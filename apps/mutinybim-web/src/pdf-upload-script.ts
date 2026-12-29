@@ -29,7 +29,7 @@ const help = {
   script, check: { tool: "bim_check_output", args: target },
   preview: { tool: "bim_run_script", args: { ...target, values: { name: "drawing.pdf", part0: "<base64>", part1: "<continuation>" } } },
   example: 'const values = { name: "drawing.pdf" }; bytes.toString("base64").match(/.{1,400}/g).forEach((s,i) => { values["part"+i] = s });',
-  instructions: "Use a Node Buffer of PDF bytes up to 32 MiB. No URLs or paths. For multiple requests, send up to 2 MiB of raw bytes per request, restarting part0 each time. Set values.totalBytes to the full decimal byte count as a string on every call. Include the returned upload and offset strings in subsequent values. Finish within ten minutes. Uploads are shared across all branches. Show the name, size and digest, then send apply_with.args unchanged to bim_apply_output for approval. Preview again after 30 minutes or a host restart. Use the returned assetRef and digest in a separate branch script for PDF page evidence. Use Files in the browser for larger PDFs.",
+  instructions: "Use a Node Buffer of PDF bytes up to 32 MiB. No URLs or paths. For multiple requests, send up to 2 MiB of raw bytes per request, restarting part0 each time. Set values.totalBytes to the full decimal byte count as a string on every call. Include the returned upload and offset strings in subsequent values. Keep the same session until all chunks arrive within ten minutes. A complete preview can be approved after reconnecting under the same grant. Uploads are shared across all branches. Show the name, size and digest, then send apply_with.args unchanged to bim_apply_output for approval. Preview again after 30 minutes or a host restart. Use the returned assetRef and digest in a separate branch script for PDF page evidence. Use Files in the browser for larger PDFs.",
 };
 const key = z.object({ script: z.object({ key: z.string() }) });
 const request = z.object({
@@ -41,7 +41,7 @@ const reply = (body: object, isError = false) => ({ isError, content: [{ type: "
 const refuse = (message: string) => reply({ status: "refused", message, nothing_changed: true }, true);
 const stale = "The upload preview changed or expired. Preview the PDF again.";
 const unavailable = "Choose Main on a native model where you can edit shared files.";
-type Pending = { user: string; bytes: Buffer; expires: number; hash: string; timer: NodeJS.Timeout };
+type Pending = { reviewing?: boolean; user: string; runId: string; grantId: string; bytes: Buffer; expires: number; hash: string; timer: NodeJS.Timeout };
 /** All sessions on this host share one small preview budget. Lost previews fail closed. */
 export function pdfUploads(host: PdfHost) {
   const previews = new Map<string, Pending>();
@@ -71,7 +71,11 @@ export function pdfUploads(host: PdfHost) {
         base_revision: revision, label: "Upload shared PDF", steps: 1,
         changes: { creates: 1, edits: 0, deletes: 0 }, approval: "ask_every_time",
       };
-      const hash = "sha256:" + createHash("sha256").update(canonicalJson({ user, grantId, runId, envelope })).digest("hex");
+      // A complete preview survives a transport reconnect under the same grant.
+      // Keep the originating run in the receipt. Only the host supplies it.
+      const row = proposed ? undefined : previews.get(token);
+      if (apply && (!row || row.user !== user || row.grantId !== grantId || row.expires <= Date.now())) return refuse(stale);
+      const hash = "sha256:" + createHash("sha256").update(canonicalJson({ user, grantId, runId: row?.runId ?? runId, envelope })).digest("hex");
       const expected = { ...envelope, output_hash: hash };
       const summary = "Add PDF to shared model files: " + details.name;
       const reasons = ["Everyone with model access can read this file on all branches.", details.bytes + " bytes. " + details.digest];
@@ -81,21 +85,28 @@ export function pdfUploads(host: PdfHost) {
             rows.reduce((n, p) => n + p.bytes.length, proposed.bytes.length) > 2 * pdfLimit)
           return refuse("Finish an upload or wait for a preview to expire.");
         const timer = setTimeout(() => previews.delete(token), lifetime).unref();
-        previews.set(token, { user, bytes: proposed.bytes, expires: Date.now() + lifetime, hash, timer });
+        previews.set(token, { user, runId, grantId, bytes: proposed.bytes, expires: Date.now() + lifetime, hash, timer });
         return reply({ status: "preview", summary, reasons, nothing_changed: true, apply_with: { tool: "bim_apply_output", args: expected } });
       }
-      const row = previews.get(token);
-      if (!details.name || !row || row.hash !== hash || row.expires <= Date.now() || canonicalJson(args) !== canonicalJson(expected)) return refuse(stale);
-      const decision = await ctx.approvals.decide(extra, {
-        tool, projectId, modelId: model, summary, reasons, tier: "ask_every_time", previewBinding: hash,
-        outputEvidence: { baseRevision: revision, previewHash: hash, outputHash: hash },
-      }, approvalIoFromRequest(extra));
-      if (!decision.approved) {
-        if (decision.declined && previews.delete(token)) clearTimeout(row.timer);
-        return refuse(decision.message);
-      }
+      if (!details.name || !row || row.hash !== hash || canonicalJson(args) !== canonicalJson(expected)) return refuse(stale);
+      // Reconnected clients can submit the same preview while the first prompt is open.
+      if (row.reviewing) return refuse("This PDF preview is already awaiting approval. Wait for that request to finish and check Files.");
       const allowed = async () => await ctx.access(model) === access && await ctx.revision(model) === revision && await ctx.access(model) === access;
-      if (!await allowed() || row.expires <= Date.now() || !previews.delete(token)) return refuse(stale);
+      row.reviewing = true;
+      try {
+        const decision = await ctx.approvals.decide(extra, {
+          tool, projectId, modelId: model, summary, reasons, tier: "ask_every_time", previewBinding: hash,
+          outputEvidence: { baseRevision: revision, previewHash: hash, outputHash: hash },
+        }, approvalIoFromRequest(extra));
+        if (!decision.approved) {
+          if (decision.declined && previews.delete(token)) clearTimeout(row.timer);
+          return refuse(decision.message);
+        }
+        if (!await allowed() || row.expires <= Date.now() || !previews.delete(token)) return refuse(stale);
+      } finally {
+        // An interruption or an unanswered prompt leaves the same preview available for retry.
+        row.reviewing = false;
+      }
       clearTimeout(row.timer);
       if (!host.allow(user)) return refuse("Wait a minute before uploading more files.");
       const unconfirmed = () => reply({ status: "not_saved_yet", message: "Could not confirm the upload. Check Files before retrying." }, true);

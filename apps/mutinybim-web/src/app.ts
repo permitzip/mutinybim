@@ -42,7 +42,7 @@ import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { hostedEditorInputs } from "./editor-inputs";
 import { BODY_LIMIT } from "./body-limit";
 import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
-import { parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
+import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalPage, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
 import { ApprovalBook, approvalTitle, needsReviewAccess } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
@@ -147,7 +147,7 @@ function clientIp(req: IncomingMessage, trustProxy: boolean): string {
   return req.socket.remoteAddress ?? "?";
 }
 
-export type { HostedApprovalProvider, HostedApprovalTarget, HostedApprovalCard, HostedApprovalDetail, HostedApprovalSubmission } from "./hosted-approvals";
+export type { HostedApprovalPage, HostedApprovalProvider, HostedApprovalTarget, HostedApprovalCard, HostedApprovalDetail, HostedApprovalSubmission } from "./hosted-approvals";
 export type { ModelReview, ModelReviewProvider, ModelReviewTarget, ReviewDetail, ReviewProposal, ReviewAlternativeRequest, ReviewAlternativeResponse } from "./model-reviews";
 
 /** Identity read from the app's existing native session, never from a request body. */
@@ -478,6 +478,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     void work.then(done, done);
   }
   const { models, creator, files: fileStore, library: libraryAssetStore, uploads, content, ifc, pictures, figures } = storage;
+  const templates = db.markTemplate && creator.fromTemplate && creator.template
+    ? { start: creator.fromTemplate.bind(creator), save: creator.template.bind(creator) } : undefined;
   // The sample's own files are the same in every copy, so none is kept per model. Any other is this model's own upload.
   const meshFiles: ModelMeshFiles = async (modelId, digest) => showcaseMeshFile(digest) ?? await content?.read(modelId, digest) ?? null;
   const meshFileAsks = new Throttle(MESH_FILE_READS.perMinute, 60_000), meshFileReads = new MeshFileReads();
@@ -910,7 +912,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       });
       if (file) large.set(id, file);
     }
-    return { status, body: modelsPage(config, user, { models: own, shared, flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start }) };
+    return { status, body: modelsPage(config, user, { models: own, shared, flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates }) };
   }
 
   /** One of the person's own templates. Null for any other model: a form can name any id. */
@@ -1974,14 +1976,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         };
         if (!name) return refuse("Give the model a name.");
         const templateId = start.startsWith(TEMPLATE_START) ? start.slice(TEMPLATE_START.length) : null;
+        if (templateId !== null && !templates) return refuse("Templates are unavailable on this host. Choose a different starting point.");
         const template = templateId && await ownTemplate(user, templateId) ? await models.head(templateId) : null;
         // Asked again after the read: a handover can finish while the template loads.
         if (templateId && !(template && await ownTemplate(user, templateId))) return refuse("That template is no longer yours to use. Press New model and choose another start.");
         if (!template && (!isStarterKind(start) || !previewOfStarter(start))) return refuse("That model starter is not available. Press New model and choose another start.");
         const key = form.get("creation_key") ?? randomUUID();
         if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) return refuse("Open My models and submit a fresh creation form.");
-        const result = template
-          ? await creator.fromTemplate(user.id, key, name, template, config.modelLimit)
+        const result = template && templates
+          ? await templates.start(user.id, key, name, template, config.modelLimit)
           : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, config.modelLimit);
         return madeModel(res, user, result, template?.modelId, start);
       }
@@ -2005,6 +2008,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         return html(res, view.status, view.body);
       };
       const name = (form.get("name") ?? "").trim().slice(0, 120);
+      if (!templates) return refuse("Templates are unavailable on this host. Your models are unchanged.");
       const from = form.get("from") ?? "";
       const keeps = form.get("keeps") ?? "setup";
       const key = form.get("creation_key") ?? "";
@@ -2014,7 +2018,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const source = from ? await models.head((await ownModel(user, from)).id) : null;
       // Asked again after the read, as a fork does: a handover can finish while the model loads.
       if (from) await ownModel(user, from);
-      const result = await creator.template(user.id, key, name, source, keeps, config.modelLimit);
+      const result = await templates.save(user.id, key, name, source, keeps, config.modelLimit);
+      if (result === "not-owned") return refuse("The model is no longer yours to save as a template. Check My models.");
       return madeModel(res, user, result, source?.modelId);
     }
     if (user && method === "POST" && pathname === "/models/creations/cancel") {
@@ -2529,15 +2534,24 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!options.approvalProvider) return html(res, 200, approvalsPage(config, user, pending));
       try {
         const login = await checkpointSession();
-        let hosted: ReturnType<typeof parseHostedApprovalList>;
+        const provider = options.approvalProvider;
+        const position = approvalPosition(url.searchParams);
+        if (provider.listPage && !position.success) {
+          return html(res, 400, messagePage(config, user, "Invalid request page", "Open Approvals to see current requests.", { href: "/approvals", label: "Back to approvals" }), { "cache-control": "no-store" });
+        }
+        const after = provider.listPage && position.data?.[0];
+        let hosted: ReturnType<typeof parseHostedApprovalPage>;
         try {
-          hosted = parseHostedApprovalList(await options.approvalProvider.list(login.target));
+          hosted = provider.listPage
+            ? parseHostedApprovalPage(await provider.listPage(login.target, after), after)
+            : { items: parseHostedApprovalList(await provider.list(login.target)) };
         } catch {
           await login.recheck();
           return html(res, 503, approvalsPage(config, user, pending, [], true), { "cache-control": "no-store" });
         }
         await login.recheck();
-        return html(res, 200, approvalsPage(config, user, pending, hosted.filter(item => !pending.some(existing => existing.id === item.id))), { "cache-control": "no-store" });
+        const cards = hosted.items.filter(item => !pending.some(existing => existing.id === item.id));
+        return html(res, 200, approvalsPage(config, user, after ? [] : pending, cards, false, { back: !!after, next: hosted.next }), { "cache-control": "no-store" });
       } catch {
         return html(res, 503, messagePage(config, user, "Approvals unavailable", "Your project checkpoints could not be read. Reload this page to try again.", { href: "/approvals", label: "Reload approvals" }), { "cache-control": "no-store" });
       }
@@ -2900,16 +2914,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       // The page identity is a precondition only, never an authorization source.
       if (req.headers["x-expected-user-id"] !== user.id) return json(res, 409, { error: "Your sign-in changed. Reload the editor." });
       const { model } = await reachableModel(user, reviewMarkerRoute[1]);
+      if (!models.savedVersions || !db.mainReviewMarker || !db.setMainReviewMarker) {
+        if (method === "POST") return json(res, 409, { error: "This host can't keep a private review marker." });
+        return json(res, 200, { marker: null });
+      }
       const marker: unknown = method === "GET" ? await db.mainReviewMarker(user.id, model.id) : await readJsonBody(req);
       if (!isMainReviewMarker(marker)) {
         if (method === "POST") return json(res, 400, { error: "Choose an exact saved version of Main." });
         return json(res, 200, { marker: null });
       }
       const checkpoint = marker;
-      if (!models.savedVersions) {
-        if (method === "POST") return json(res, 409, { error: "This host can't keep a private review marker." });
-        return json(res, 200, { marker: null });
-      }
       const versions = await models.savedVersions(model.id);
       // Opening a cold model may take long enough for sign-out or share revocation.
       if ((await sessionUser(req))?.id !== user.id) return json(res, 401, { error: "Sign in again and reload the editor." });
@@ -3013,7 +3027,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (approvalId && options.approvalProvider) {
         const unavailable = () => expectedVersion !== undefined ? json(res, 409, { current: false }) : html(res, 409, messagePage(config, user, "Reopen this review",
           "Check your access and the latest revisions before deciding.", { href: "/approvals", label: "All approvals" }), { "cache-control": "no-store" });
-        if (!branch || !/^[a-f0-9-]{36}$/i.test(approvalId)) return unavailable();
+        if (!branch || !/^[a-f0-9-]{36}$/i.test(approvalId) ||
+            url.searchParams.getAll("branch").length !== 1 || url.searchParams.getAll("approval").length !== 1) return unavailable();
         try {
           const login = await checkpointSession();
           const detail = parseHostedApprovalDetail(await options.approvalProvider.read(login.target, approvalId), approvalId);
@@ -3034,8 +3049,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           branchReview = { version, id: detail.id, review, model: target, actions: detail.actions };
         } catch { return unavailable(); }
       }
-      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
-      return html(res, 200, editorHtml(model.name, pageData, user.color_scheme), branchReview ? { "cache-control": "no-store" } : {}, uploads?.origin);
+      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
+      const opening = branchReview && {
+        title: branchReview.review.title, project: branchReview.review.project,
+        mainRevision: branchReview.review.mainRevision, copyRevision: branchReview.model.revision,
+      };
+      return html(res, 200, editorHtml(model.name, pageData, user.color_scheme, opening), branchReview ? { "cache-control": "no-store" } : {}, uploads?.origin);
     }
 
     if (editor && (pathname.startsWith("/dist/") || pathname.startsWith("/assets/") || (pathname.startsWith("/mutinybim/") && !/^\/mutinybim\/[^/]+\/?$/.test(pathname)) || pathname.startsWith("/pdfjs/") || pathname.startsWith("/api/") || /\.(wasm|mjs)$/.test(pathname))) {
@@ -3056,14 +3075,27 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     html(res, 404, messagePage(config, user, "Not here", "There's no page at this address.", { href: user ? "/models" : "/", label: user ? "Back to my models" : "Home" }));
   }
 
-  function editorHtml(modelName: string, pageData: string, scheme: string): string {
+  function editorHtml(modelName: string, pageData: string, scheme: string, opening?: {
+    title: string; project: string; mainRevision: number; copyRevision: number;
+  }): string {
+    // The server has admitted this review. Keep decisions out of the loading
+    // screen until the editor connects and rechecks this exact working copy.
+    const loading = opening ? `<main id="loading" style="box-sizing:border-box;min-height:100dvh;display:grid;place-content:center;padding:24px;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;color-scheme:${scheme === "dark" ? "dark" : scheme === "light" ? "light" : "light dark"};background:Canvas;color:CanvasText">
+  <div style="max-width:30rem">
+    <p role="status" style="display:flex;align-items:center;gap:10px;font-size:14px"><img width="24" height="24" src="/assets/bim-ui/mutiny-icon.svg" alt="">Opening review…</p>
+    <h1 style="font-size:24px;font-weight:650;text-wrap:balance;line-height:1.25;margin:16px 0 6px">${esc(opening.title)}</h1>
+    <p style="margin:0;font-size:14px">${esc(opening.project)} · Main ${opening.mainRevision} → Copy ${opening.copyRevision}</p>
+    <p style="margin:18px 0 10px;text-wrap:pretty">We’ll check your access and both revisions before showing the comparison.</p>
+    <a href="/approvals" style="display:inline-block;padding:10px 0;color:inherit;text-decoration:underline;text-underline-offset:3px">Back to Approvals</a>
+  </div>
+</main>` : '<p style="font:15px system-ui,sans-serif;padding:24px;color:#5d6670" id="loading">Opening MutinyBIM…</p>';
     return `<!doctype html>
 <html lang="en" data-mutiny-scheme="${esc(scheme)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(modelName)} · MutinyBIM</title>
 <link rel="icon" type="image/svg+xml" href="/assets/bim-ui/mutiny-icon.svg">
 <link rel="stylesheet" href="/dist/styles.css">
 <script type="application/json" id="mutinybim-page">${pageData}</script>
-</head><body><div id="app"><p style="font:15px system-ui,sans-serif;padding:24px;color:#5d6670" id="loading">Opening MutinyBIM…</p></div>
+</head><body><div id="app">${loading}</div>
 <script type="module" src="/dist/app.js"></script></body></html>`;
   }
 
