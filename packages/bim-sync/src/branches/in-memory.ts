@@ -5,8 +5,8 @@ import {
   openRebaseChild,
   branchWriteRefusal,
   forkState,
-  markCoordinationHistoryGap,
   pullRuleFor,
+  MAIN_LINE_ID,
   type BimElement,
   type BranchRef,
   type BranchState,
@@ -34,7 +34,10 @@ import { branchHistory, lazyHistory, storeHistory, type HistoryReader, type Merg
 import { computeBranchRebase } from "./rebase";
 import { receivedReader } from "./received";
 import { BranchRefusal, InMemoryBranchRegistry, type InMemoryRegistrySnapshot } from "./registry";
-import { BranchService, createDurableCoordinationPublisher } from "./service";
+import { BranchService } from "./service";
+import { answerQuestion } from "./answer-question";
+import { createCoordinationFeed, type CoordinationFeed } from "./coordination-feed";
+import { boardLines, unsharedLines, type LineReads } from "./coordination-lines";
 import type { BranchMergeIntoHost } from "./merge-into";
 import type { MergeApprovalSource, MergeSides } from "../merge/engine";
 import { sequencerLander } from "../merge/lander";
@@ -143,8 +146,8 @@ export class InMemoryBranchHost {
   private pendingRecords: { registry: InMemoryRegistrySnapshot; replacement?: { id: string; history: readonly Changeset[] } } | null = null;
   private recordsGeneration = 0;
   private readonly changeListeners = new Set<(what: InMemoryHostChange) => void>();
-  private pendingPublishers = new Set<() => boolean>();
-  private publishers = new Map<string, ReturnType<typeof createDurableCoordinationPublisher>>();
+  /** What shares each open line's edits with the coordination board. */
+  private readonly feeds = new Map<string, CoordinationFeed>();
 
   private constructor(
     readonly main: ServedModel,
@@ -181,59 +184,6 @@ export class InMemoryBranchHost {
       const opened = await h.line(branchId);
       return { history: opened.history, branch };
     };
-    const readLineHead = async (lineId: string): Promise<ModelState | null> => {
-      const h = served.host;
-      if (!h) return null;
-      if (lineId === "main") return h.main.sequencer.head();
-      const opened = await h.open(`${modelId}~${lineId}`);
-      return opened ? opened.sequencer.head() : null;
-    };
-    const answerQuestionOnLine = async (input: { readonly lineId: string; readonly questionId: string; readonly answer: string; readonly expectedQuestionText?: string; readonly actor: import("@permitzip/bim-kernel").Actor }): Promise<{ readonly ok: boolean; readonly alreadyAnswered?: boolean; readonly existingAnswer?: string; readonly reason?: string }> => {
-      const h = served.host;
-      if (!h) return { ok: false, reason: "Host is not ready." };
-      const target = input.lineId === "main" ? h.main : await h.open(`${modelId}~${input.lineId}`);
-      if (!target) return { ok: false, reason: `Branch "${input.lineId}" could not be opened.` };
-      const head = await target.sequencer.head();
-      const q = head.elements[input.questionId];
-      if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
-      if (input.expectedQuestionText !== undefined && typeof q.text === "string" && q.text.trim() !== input.expectedQuestionText.trim()) {
-        return {
-          ok: false,
-          reason: `Question "${input.questionId}" text changed since this decision was proposed. Propose an updated decision against the current question.`,
-        };
-      }
-      if (q.status === "answered") {
-        const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
-        return {
-          ok: false,
-          alreadyAnswered: true,
-          ...(existingAnswer ? { existingAnswer } : {}),
-          reason: `Question "${input.questionId}" is already answered.`,
-        };
-      }
-      const outcome = await target.sequencer.submit({
-        idempotencyKey: `coord-answer-${input.questionId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-        baseRevision: head.revision,
-        actor: input.actor,
-        command: {
-          type: "answer_question",
-          questionId: input.questionId as import("@permitzip/bim-kernel").ElementId,
-          answer: input.answer,
-          at: new Date().toISOString(),
-        },
-      });
-      return outcome.status === "committed" ? { ok: true } : { ok: false, reason: outcome.error.message };
-    };
-    const broadcastCoordination = (latestSeq: number): void => {
-      const h = served.host;
-      if (!h) return;
-      h.broadcastCoordinationChanged(latestSeq);
-    };
-    const pendingPublishers = new Set<() => boolean>();
-    const hasPendingCoordination = (): boolean => {
-      for (const check of pendingPublishers) if (check()) return true;
-      return false;
-    };
     const service = new BranchService({
       modelId,
       registry,
@@ -241,81 +191,35 @@ export class InMemoryBranchHost {
       historyOfBranch,
       head: () => sequencer.head(),
       mergeInto: InMemoryBranchHost.mergeIntoVia(served),
-      readLineHead,
-      answerQuestionOnLine,
-      onCoordinationChanged: broadcastCoordination,
-      hasPendingCoordination,
+      ...InMemoryBranchHost.coordinationVia(served),
     });
     const lineages = InMemoryBranchHost.lineageService(modelId, ROOT_LINEAGE_ID, registry, served, lineageOptions);
     const hub = new SyncHub(sequencer, { ...hubOptions, branches: service, lineages });
     const host: InMemoryBranchHost = new InMemoryBranchHost({ store, sequencer, hub, opened: null }, registry, hubOptions, mergeSource, lineageOptions, persistence);
-    host.pendingPublishers = pendingPublishers;
     served.host = host;
     for (const [modelId, own] of Object.entries(restored?.copies ?? {})) host.ownLog.set(modelId, own);
-    const mainPublisher = createDurableCoordinationPublisher({
+    const feed = createCoordinationFeed({
       registry,
       baseModelId: modelId,
-      sourceLine: "main",
-      branchName: () => "Main",
-      readHead: () => sequencer.head(),
-      initialHead: await sequencer.head(),
-      onPublished: (seq) => host.broadcastCoordinationChanged(seq),
+      line: MAIN_LINE_ID,
+      lineName: () => "Main",
+      startRevision: () => 0,
+      head: () => sequencer.head(),
+      changesSince: (revision) => sequencer.changesSince(revision),
+      lineRevisions: () => host.lineRevisions(),
+      opened: await sequencer.head(),
+      onShared: (seq) => host.broadcastCoordinationChanged(seq),
       logPrefix: "[bim-sync]",
     });
-    host.publishers.set("main", mainPublisher);
-    pendingPublishers.add(() => mainPublisher.hasPending());
-    // Codex R18 B1: On restart/restore, detect any committed revisions on Main or restored copies that were
-    // never published into the coordination board and record a durable gap so restored reads never falsely `holds`.
-    if (restored) {
-      const mainRev = Number(restored.main.head.revision);
-      const branchMap = new Map(restored.registry.branches.map((b) => [b.modelId, b] as const));
-      const missingGapLines: { readonly lineId: string; readonly rev: number }[] = [];
-      const curCoord = await registry.coordination(modelId);
-      if (
-        curCoord.publishedRevisions?.main !== undefined &&
-        mainRev > curCoord.publishedRevisions.main &&
-        (curCoord.historyGapLines?.main?.[1] ?? 0) < mainRev
-      ) {
-        missingGapLines.push({ lineId: "main", rev: mainRev });
-      }
-      const hasBoard =
-        curCoord.dependencies.length > 0 ||
-        curCoord.claims.length > 0 ||
-        curCoord.publishedRevisions !== undefined;
-      if (hasBoard) {
-        for (const [copyModelId, own] of Object.entries(restored.copies ?? {})) {
-          if (own.length === 0) continue;
-          const ref = branchMap.get(copyModelId);
-          if (!ref || ref.state !== "open") continue;
-          const maxOwnRev = Math.max(...own.map((c) => Number(c.revision)));
-          const pubRev = Math.max(ref.baseRevision, curCoord.publishedRevisions?.[ref.branchId] ?? 0);
-          if (maxOwnRev > pubRev && (curCoord.historyGapLines?.[ref.branchId]?.[1] ?? 0) < maxOwnRev) {
-            missingGapLines.push({ lineId: ref.branchId, rev: maxOwnRev });
-          }
-        }
-      }
-      if (missingGapLines.length > 0) {
-        await registry.changeCoordination(modelId, (st) => {
-          let next = st;
-          for (const g of missingGapLines) {
-            if ((next.historyGapLines?.[g.lineId]?.[1] ?? 0) < g.rev) {
-              next = markCoordinationHistoryGap(next, g.lineId, g.rev);
-            }
-          }
-          return next;
-        });
-      }
-    }
-    sequencer.onCommit((changeset) => {
-      host.changed("edit");
-      mainPublisher.onCommit(changeset);
-    });
-    sequencer.onDurable((rev) => mainPublisher.onDurable(rev));
+    host.feeds.set(MAIN_LINE_ID, feed);
+    sequencer.onCommit(() => host.changed("edit"));
+    sequencer.onDurable((revision) => feed.onDurable(revision));
     registry.onStored(() => {
       host.pendingRecords = null;
       host.recordsGeneration++;
       host.changed("records");
     });
+    if (restored) await host.shareLateEdits();
     return host;
   }
 
@@ -348,28 +252,7 @@ export class InMemoryBranchHost {
     const base = await this.baseModelId();
     for (;;) {
       const generation = this.recordsGeneration;
-      const rawRegistry = this.pendingRecords?.registry ?? this.registry.snapshot();
-      const pendingLines: { readonly lineId: string; readonly rev: number }[] = [];
-      for (const [lineId, pub] of this.publishers) {
-        if (pub.hasPending()) {
-          pendingLines.push({ lineId, rev: pub.pendingMaxRevision() });
-        }
-      }
-      let registry = rawRegistry;
-      if (pendingLines.length > 0) {
-        const curCoord = rawRegistry.coordination?.[base] ?? (await this.registry.coordination(base));
-        let patched = curCoord;
-        for (const p of pendingLines) {
-          patched = markCoordinationHistoryGap(patched, p.lineId, p.rev);
-        }
-        registry = {
-          ...rawRegistry,
-          coordination: {
-            ...(rawRegistry.coordination ?? {}),
-            [base]: patched,
-          },
-        };
-      }
+      const registry = this.pendingRecords?.registry ?? this.registry.snapshot();
       const replacement = this.pendingRecords?.replacement;
       const copies: Record<string, readonly Changeset[]> = {};
       for (const ref of registry.branches) {
@@ -402,6 +285,48 @@ export class InMemoryBranchHost {
       const served = await opening.catch(() => null);
       if (served) await served.sequencer.settled();
     }
+  }
+
+  /** The latest revision of Main and every open branch, opened here or not. */
+  private async lineRevisions(): Promise<ReadonlyMap<string, number>> {
+    const out = new Map<string, number>([[MAIN_LINE_ID, (await this.main.sequencer.head()).revision]]);
+    for (const ref of await this.registry.list(await this.baseModelId())) {
+      if (!branchAcceptsEdits(ref.state)) continue;
+      const served = await this.branches.get(ref.modelId)?.catch(() => null);
+      out.set(ref.branchId, served ? (await served.sequencer.head()).revision : Math.max(ref.baseRevision, ...(this.ownLog.get(ref.modelId) ?? []).map((changeset) => changeset.revision)));
+    }
+    return out;
+  }
+
+  /** Edits saved just before a restart may not be on the coordination board yet. Opening their branch shares them. */
+  private async shareLateEdits(): Promise<void> {
+    const base = await this.baseModelId();
+    const late = unsharedLines(await this.registry.coordination(base), await boardLines(this.registry, base), await this.lineRevisions());
+    for (const line of late) {
+      if (line !== MAIN_LINE_ID) await this.open(`${base}~${line}`).catch((err: unknown) => console.error("[bim-sync] opening a branch to share its late edits failed", { line, err }));
+      await this.feeds.get(line)?.settled();
+    }
+  }
+
+  /** How a line's branch service reads other branches for coordination, answers a question on one, and tells everyone the board changed. */
+  private static coordinationVia(served: { host: InMemoryBranchHost | null }): Pick<ConstructorParameters<typeof BranchService>[0], "lineReads" | "answerQuestionOnLine" | "onCoordinationChanged"> {
+    const lineReads: LineReads = {
+      lineHistory: async (lineId) => {
+        const { host } = served;
+        if (!host) return null;
+        return lineId === MAIN_LINE_ID ? storeHistory(host.main.store) : (await host.line(lineId)).history;
+      },
+      lineRevisions: async () => (served.host ? served.host.lineRevisions() : new Map()),
+    };
+    return {
+      lineReads,
+      answerQuestionOnLine: async ({ lineId, ...input }) => {
+        const { host } = served;
+        const target = !host ? null : lineId === MAIN_LINE_ID ? host.main : await host.open(`${await host.baseModelId()}~${lineId}`);
+        return target ? answerQuestion(target.sequencer, input) : { ok: false, reason: `Branch "${lineId}" could not be opened.` };
+      },
+      onCoordinationChanged: (latestSeq) => served.host?.broadcastCoordinationChanged(latestSeq),
+    };
   }
 
   private async ownChanges(ref: BranchRef): Promise<readonly Changeset[]> {
@@ -687,50 +612,7 @@ export class InMemoryBranchHost {
       branch: ref,
       head: () => sequencer.head(),
       mainHead: () => this.main.sequencer.head(),
-      readLineHead: async (lineId: string): Promise<ModelState | null> => {
-        if (lineId === "main") return this.main.sequencer.head();
-        const opened = await this.open(`${base}~${lineId}`);
-        return opened ? opened.sequencer.head() : null;
-      },
-      answerQuestionOnLine: async (input) => {
-        const target = input.lineId === "main" ? this.main : await this.open(`${base}~${input.lineId}`);
-        if (!target) return { ok: false, reason: `Branch "${input.lineId}" could not be opened.` };
-        const head = await target.sequencer.head();
-        const q = head.elements[input.questionId];
-        if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
-        if (input.expectedQuestionText !== undefined && typeof q.text === "string" && q.text.trim() !== input.expectedQuestionText.trim()) {
-          return {
-            ok: false,
-            reason: `Question "${input.questionId}" text changed since this decision was proposed. Propose an updated decision against the current question.`,
-          };
-        }
-        if (q.status === "answered") {
-          const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
-          return {
-            ok: false,
-            alreadyAnswered: true,
-            ...(existingAnswer ? { existingAnswer } : {}),
-            reason: `Question "${input.questionId}" is already answered.`,
-          };
-        }
-        const outcome = await target.sequencer.submit({
-          idempotencyKey: `coord-answer-${input.questionId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-          baseRevision: head.revision,
-          actor: input.actor,
-          command: {
-            type: "answer_question",
-            questionId: input.questionId as import("@permitzip/bim-kernel").ElementId,
-            answer: input.answer,
-            at: new Date().toISOString(),
-          },
-        });
-        return outcome.status === "committed" ? { ok: true } : { ok: false, reason: outcome.error.message };
-      },
-      onCoordinationChanged: (seq) => this.broadcastCoordinationChanged(seq),
-      hasPendingCoordination: () => {
-        for (const check of this.pendingPublishers) if (check()) return true;
-        return false;
-      },
+      ...InMemoryBranchHost.coordinationVia({ host: this }),
       mergeInto: InMemoryBranchHost.mergeIntoVia({ host: this }),
       rebaseReparents: true,
       rebase: (who, resolutions) =>
@@ -850,21 +732,23 @@ export class InMemoryBranchHost {
     const served: { host: InMemoryBranchHost | null } = { host: this };
     const lineages = InMemoryBranchHost.lineageService(base, here.lineage.id, this.registry, served, this.lineageOptions);
     const hub = new SyncHub(sequencer, { ...this.hubOptions, branches: service, lineages, ...(merge ? { merge } : {}) });
-    const branchPublisher = createDurableCoordinationPublisher({
+    const feed = createCoordinationFeed({
       registry: this.registry,
       baseModelId: base,
-      sourceLine: ref.branchId,
-      branchName: () => service.current()?.name ?? ref.name,
-      readHead: () => sequencer.head(),
-      initialHead: await sequencer.head(),
-      onPublished: (seq) => this.broadcastCoordinationChanged(seq),
+      line: ref.branchId,
+      lineName: () => service.current()?.name ?? ref.name,
+      startRevision: () => this.registry.baseRevisionOf(modelId) ?? pin,
+      head: () => sequencer.head(),
+      changesSince: (revision) => sequencer.changesSince(revision),
+      lineRevisions: () => this.lineRevisions(),
+      opened: await sequencer.head(),
+      onShared: (seq) => this.broadcastCoordinationChanged(seq),
       logPrefix: "[bim-sync]",
     });
-    onBranchRebased = (next) => branchPublisher.resetHead(next);
-    this.publishers.set(ref.branchId, branchPublisher);
-    this.pendingPublishers.add(() => branchPublisher.hasPending());
-    sequencer.onCommit((changeset) => branchPublisher.onCommit(changeset));
-    sequencer.onDurable((rev) => branchPublisher.onDurable(rev));
+    onBranchRebased = (next) => feed.onRebased(next);
+    this.feeds.get(ref.branchId)?.stop();
+    this.feeds.set(ref.branchId, feed);
+    sequencer.onDurable((revision) => feed.onDurable(revision));
     const every = this.lineageOptions.checkpointEvery ?? LINEAGE_CHECKPOINT_EVERY;
     if (this.lineageOptions.checkpoints) {
       let last = opened.fromCheckpoint ?? pin;

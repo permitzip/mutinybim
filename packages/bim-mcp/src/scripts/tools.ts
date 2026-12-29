@@ -149,7 +149,7 @@ import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { autoCaptureEditDependencies, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
+import { autoCaptureEditDependencies, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, changedDependencyForMcp, HOW_TO_REVIEW, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
@@ -4486,15 +4486,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                       : {}),
                     ...(evalEdits.changedDependencies.length > 0
                       ? {
-                          changed_dependencies: evalEdits.changedDependencies.slice(0, 6).map((d) => ({
-                            id: d.id,
-                            assumption: d.assumption,
-                            ...(d.matchingEvents.at(-1)?.summary ? { latest_change: d.matchingEvents.at(-1)?.summary } : {}),
-                            ...(d.matchingEvents.at(-1)?.deltas && (d.matchingEvents.at(-1)?.deltas.length ?? 0) > 0
-                              ? { deltas: d.matchingEvents.at(-1)?.deltas }
-                              : {}),
-                            ...(d.baselineDrifts && d.baselineDrifts.length > 0 ? { baseline_drifts: d.baselineDrifts } : {}),
-                          })),
+                          changed_dependencies: evalEdits.changedDependencies.slice(0, 6).map(changedDependencyForMcp),
+                          to_review: HOW_TO_REVIEW,
                         }
                       : {}),
                     ...(evalEdits.suggestedImpacts.length > 0

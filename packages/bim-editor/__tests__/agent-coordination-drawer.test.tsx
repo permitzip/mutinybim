@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { asRevision, DEFAULT_SETTINGS, type BranchRef, type CoordinationView, type ModelState } from '@permitzip/bim-kernel'
 import { AgentCoordinationDrawer } from '../src/editor/branches/AgentCoordinationDrawer'
 import { BranchApprovalDialog } from '../src/editor/branches/BranchApprovalDialog'
-import type { useCoordinationBoard } from '../src/editor/branches/useCoordination'
+import { useCoordinationBoard } from '../src/editor/branches/useCoordination'
 
 const SAMPLE_DECISION = {
   id: 'dec-1',
@@ -84,6 +84,16 @@ const SAMPLE_VIEW: CoordinationView = {
       updatedAt: '2026-12-28T05:05:00.000Z',
       status: 'changed',
       matchingEvents: [],
+      sources: [
+        {
+          line: 'branch-mech',
+          lineName: 'Mechanical RTU',
+          revision: 9,
+          drifts: [{ field: 'weight', label: 'Operating weight', unit: 'lb', previous: 10800, next: 12400, elementId: 'rtu-3' }],
+          liveBaseline: { 'rtu-3': { weight: 12400 } },
+          livePresence: { 'rtu-3': true },
+        },
+      ],
     },
   ],
   relevantChanges: [
@@ -172,7 +182,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(screen.getByText('1,850')).toBeVisible()
     expect(screen.queryByText(/1,300 none/)).toBeNull()
 
-    // Individual "Mark seen" calls per-event acknowledgeEvent(4), NOT cumulative acknowledge (B9).
+    // Individual "Mark seen" calls per-event acknowledgeEvent(4), NOT cumulative acknowledge.
     fireEvent.click(screen.getByTestId('coordination-ack-change'))
     await waitFor(() => {
       expect(board.acknowledgeEvent).toHaveBeenCalledWith(4)
@@ -182,7 +192,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     // Bulk button uses singular phrasing for 1 item ("Mark seen") and calls cumulative acknowledge.
     expect(screen.getByTestId('coordination-mark-all-seen')).toHaveTextContent('Mark seen')
 
-    // Expand compact decision card and confirm sourced decision bound to its exact proposal seq (N4).
+    // Expand compact decision card and confirm sourced decision bound to its exact proposal seq.
     fireEvent.click(screen.getByTestId('coordination-expand-decision'))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm decision' }))
     await waitFor(() => {
@@ -197,8 +207,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     fireEvent.keyDown(workTab, { key: 'ArrowRight' })
     expect(changesTab).toHaveAttribute('aria-selected', 'true')
 
-    // Dependency card offers inline Mark reviewed (preserving links + updating assumption) and Remove actions (B6 / Codex #8).
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    fireEvent.click(screen.getByTestId('coordination-dep-adopt'))
     fireEvent.change(screen.getByTestId('coordination-dep-review-input'), {
       target: { value: 'Roof dunnage beams re-checked for RTU-3 at 12,400 lb' },
     })
@@ -307,7 +316,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(screen.getByText(/Owner will confirm screen color/)).toBeVisible()
     expect(screen.queryByText(/Roof dunnage beams/)).toBeNull()
 
-    // Decisions tab renders "Rejected by Maya" (not "Confirmed by") and NEVER shows "Answered question" on a rejected decision (N7).
+    // Decisions tab renders "Rejected by Maya" (not "Confirmed by") and NEVER shows "Answered question" on a rejected decision.
     fireEvent.change(screen.getByLabelText('Filter coordination items'), { target: { value: '' } })
     fireEvent.click(screen.getByTestId('coordination-tab-decisions'))
     expect(screen.getByText(/Rejected by Maya/)).toBeVisible()
@@ -366,164 +375,6 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(submitCoordination).toHaveBeenCalledWith('ask_each_time')
   })
 
-  it('freezes reviewed baseline snapshot when Mark reviewed opens and supports cancel/reopen cleanly (Claude B2 / Codex B5)', async () => {
-    const depInitial = {
-      id: 'dep-rtu-review',
-      line: 'b-struct',
-      actor: { personId: 'p-devon', personName: 'Devon', kind: 'agent' as const, agentId: 'codex-struct', name: 'Codex Structural' },
-      origin: 'declared' as const,
-      kind: 'element' as const,
-      elementIds: ['rtu-1'],
-      fields: ['weight'],
-      assumption: 'Beams sized for 10,800 lb',
-      baseline: { 'rtu-1': { weight: 10800 } },
-      liveSourceLine: 'b-mech',
-      liveSourceRevision: 5,
-      liveBaseline: { 'rtu-1': { weight: 12400 } },
-      livePresence: { 'rtu-1': true },
-      baselineDrifts: [
-        { field: 'weight', label: 'Operating weight', elementId: 'rtu-1', elementLabel: 'RTU-1', previous: 10800, next: 12400, unit: 'lb', sourceLine: 'b-mech', sourceBranchName: 'Mechanical' },
-      ],
-      recordedAt: '2026-12-28T05:00:00.000Z',
-      updatedAt: '2026-12-28T05:05:00.000Z',
-      status: 'changed' as const,
-      matchingEvents: [
-        {
-          seq: 12,
-          id: 'ev-12',
-          sourceLine: 'b-mech',
-          sourceBranchName: 'Mechanical',
-          sourceRevision: 5,
-          actor: { personId: 'p-maya', personName: 'Maya', kind: 'agent' as const, agentId: 'claude-mech', name: 'Claude Mechanical' },
-          at: '2026-12-28T05:10:00.000Z',
-          kind: 'element_changed' as const,
-          elementId: 'rtu-1',
-          elementLabel: 'RTU-1',
-          deltas: [{ field: 'weight', label: 'Operating weight', previous: 10800, next: 12400, unit: 'lb' }],
-          summary: 'RTU-1 updated',
-        },
-      ],
-      canManage: true,
-    }
-    const baseView = {
-      ...SAMPLE_VIEW,
-      dependencies: [depInitial],
-      relevantChanges: [],
-      pendingConfirmations: [],
-      decisions: [],
-    }
-    const recordDependency = jest.fn(async (_dep: unknown) => ({
-      type: 'coordination_state' as const,
-      requestId: 'req-1',
-      view: baseView,
-      policy: { routine: 'autonomous' as const },
-    }))
-    const board = makeBoard({
-      state: { status: 'ready', view: baseView, policy: { routine: 'autonomous' } },
-      recordDependency,
-    })
-    const { rerender } = render(
-      <AgentCoordinationDrawer
-        board={board}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-
-    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    expect(screen.getByTestId('coordination-dep-review-form')).toBeVisible()
-
-    // Cancel and reopen resets draft cleanly:
-    fireEvent.change(screen.getByTestId('coordination-dep-review-input'), { target: { value: 'Draft to discard' } })
-    fireEvent.click(screen.getByText('Cancel'))
-    expect(screen.queryByTestId('coordination-dep-review-form')).toBeNull()
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    expect(screen.getByTestId('coordination-dep-review-input')).toHaveValue('Beams sized for 10,800 lb')
-
-    // An unrelated commit on the source branch bumps `liveSourceRevision` without changing watched values ->
-    // MUST NOT trigger the stale warning banner!
-    const depUnrelatedCommit = {
-      ...depInitial,
-      liveSourceRevision: 6,
-    }
-    rerender(
-      <AgentCoordinationDrawer
-        board={makeBoard({
-          state: { status: 'ready', view: { ...baseView, dependencies: [depUnrelatedCommit] }, policy: { routine: 'autonomous' } },
-          recordDependency,
-        })}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-    expect(screen.queryByTestId('coordination-dep-review-stale')).toBeNull()
-
-    // While the form is open showing 12,400 lb, a live prop update arrives with 15,000 lb!
-    const depLater = {
-      ...depInitial,
-      liveSourceRevision: 7,
-      liveBaseline: { 'rtu-1': { weight: 15000 } },
-      baselineDrifts: [
-        { field: 'weight', label: 'Operating weight', elementId: 'rtu-1', elementLabel: 'RTU-1', previous: 10800, next: 15000, unit: 'lb', sourceLine: 'b-mech', sourceBranchName: 'Mechanical' },
-      ],
-      matchingEvents: [{ ...depInitial.matchingEvents[0]!, seq: 13, sourceRevision: 6 }],
-    }
-    rerender(
-      <AgentCoordinationDrawer
-        board={makeBoard({
-          state: { status: 'ready', view: { ...baseView, dependencies: [depLater] }, policy: { routine: 'autonomous' } },
-          recordDependency,
-        })}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-
-    // The visible review form MUST stay frozen on 12,400 lb, show the stale notice, and disable saving until Cancel + reopen.
-    const reviewForm = screen.getByTestId('coordination-dep-review-form')
-    expect(reviewForm).toHaveTextContent('12,400')
-    expect(reviewForm).not.toHaveTextContent('15,000')
-    expect(screen.getByTestId('coordination-dep-review-stale')).toBeVisible()
-    expect(screen.getByTestId('coordination-dep-save-review')).toBeDisabled()
-
-    // Cancel and reopen picks up the latest 15,000 lb snapshot cleanly and submits exact frozen guards (omitting expectedSourceRevision).
-    fireEvent.click(screen.getByText('Cancel'))
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    expect(screen.getByTestId('coordination-dep-review-form')).toHaveTextContent('15,000')
-    expect(screen.queryByTestId('coordination-dep-review-stale')).toBeNull()
-    fireEvent.change(screen.getByTestId('coordination-dep-review-input'), { target: { value: 'Beams resized for 15,000 lb' } })
-    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
-    await waitFor(() => expect(recordDependency).toHaveBeenCalledTimes(1))
-    expect(recordDependency).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'dep-rtu-review',
-        reviewFromLine: 'b-mech',
-        expectedBaseline: { 'rtu-1': { weight: 15000 } },
-        expectedPresence: { 'rtu-1': true },
-        expectedEventSeq: 13,
-        assumption: 'Beams resized for 15,000 lb',
-      }),
-    )
-    expect(recordDependency.mock.calls[0]?.[0]).not.toHaveProperty('expectedSourceRevision')
-    expect(recordDependency.mock.calls[0]?.[0]).not.toHaveProperty('displayDrifts')
-  })
-
   it('never displays All clear when dependencies are changed or unverified with no feed events', () => {
     const viewWithFlaggedDep = {
       ...SAMPLE_VIEW,
@@ -558,17 +409,16 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
         onClose={jest.fn()}
       />,
     )
-    // Flagged dependencies without feed events appear in Needs you so header & drawer attention counts match 1:1 (Codex R8 Note 1).
+    // Flagged dependencies without feed events appear in Needs you so header & drawer attention counts match 1:1.
     expect(screen.getByTestId('coordination-attention')).toBeVisible()
     expect(screen.getByTestId('coordination-attention-dep')).toBeVisible()
     fireEvent.click(screen.getByTestId('coordination-tab-changes'))
     expect(screen.queryByText('All clear')).toBeNull()
     expect(screen.getByText('Dependencies need review')).toBeVisible()
-    // Unverified (non-redacted) dependencies expose a direct "Re-verify baseline" action:
-    expect(screen.getByTestId('coordination-dep-mark-reviewed')).toHaveTextContent('Re-verify baseline')
+    expect(screen.getByTestId('coordination-dep-again')).toHaveTextContent('Check again')
   })
 
-  it('formats Watching fields and Current baseline values with server-derived labels, units, and multi-element prefixes', () => {
+  it('shows what a dependency is based on with real labels and units', () => {
     const view: CoordinationView = {
       ...SAMPLE_VIEW,
       dependencies: [
@@ -627,660 +477,38 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       />,
     )
     fireEvent.click(screen.getByTestId('coordination-tab-changes'))
-    expect(screen.getByText('Watching: Operating weight, MCA, Supply airflow')).toBeVisible()
     const baselines = screen.getAllByTestId('coordination-dep-baseline')
-    expect(baselines[0]).toHaveTextContent('Current baseline: Operating weight: 840 kg · MCA: 28 A · Supply airflow: 2,800 CFM')
-    expect(baselines[1]).toHaveTextContent('Current baseline: deck-a · Elevation: 3,200 mm · deck-b · Elevation: 3,500 mm')
+    expect(baselines[0]).toHaveTextContent('Based on Operating weight: 840 kg · MCA: 28 A · Supply airflow: 2,800 CFM')
+    expect(baselines[1]).toHaveTextContent('Based on deck-a · Elevation: 3,200 mm · deck-b · Elevation: 3,500 mm')
   })
 
-  it('re-verifies unverified dependency against current open branch when reviewed branch closed unmerged (Claude R10 #1) and displays 3D Z coordinates (Codex R10)', async () => {
-    const closedBranch: BranchRef = {
-      ...BRANCHES[0]!,
-      branchId: 'branch-closed',
-      name: 'Abandoned Mech Study',
-      state: 'closed',
+  it('issues a single coordination_read when loadLine focuses a branch without duplicating requests', async () => {
+    const requests: unknown[] = []
+    const channel = {
+      coordinationAvailable: () => true,
+      request: jest.fn(async (req: unknown) => {
+        requests.push(req)
+        return {
+          type: 'coordination_state' as const,
+          requestId: `req-${requests.length}`,
+          view: SAMPLE_VIEW,
+          policy: { routine: 'autonomous' as const },
+        }
+      }),
     }
-    const view: CoordinationView = {
-      ...SAMPLE_VIEW,
-      dependencies: [
-        {
-          id: 'dep-closed-unverified',
-          line: 'branch-struct',
-          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
-          origin: 'declared',
-          kind: 'element',
-          elementIds: ['rtu-1'],
-          baselineLine: 'branch-closed',
-          assumption: 'Sized from abandoned branch',
-          recordedAt: '2026-12-28T05:00:00.000Z',
-          updatedAt: '2026-12-28T05:05:00.000Z',
-          status: 'unverified',
-          matchingEvents: [],
-        },
-      ],
-      relevantChanges: [
-        {
-          ...SAMPLE_VIEW.relevantChanges[0]!,
-          event: {
-            ...SAMPLE_VIEW.relevantChanges[0]!.event,
-            seq: 9,
-            deltas: [
-              { field: 'position', label: 'Position', previous: { x: 1000, y: 2000, z: 3000 }, next: { x: 1000, y: 2000, z: 3500 }, unit: 'mm' },
-            ],
-          },
-        },
-      ],
-      pendingConfirmations: [],
-      decisions: [],
+    let boardHandle: ReturnType<typeof useCoordinationBoard> | null = null
+    function Harness() {
+      boardHandle = useCoordinationBoard(channel as never, true)
+      return <div data-testid="status">{boardHandle.state.status}</div>
     }
-    const board = makeBoard({ state: { status: 'ready', view, policy: { routine: 'autonomous' } } })
-    render(
-      <AgentCoordinationDrawer
-        board={board}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={[...BRANCHES, closedBranch]}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-    // 3D point deltas include distinct Z coordinates (3000 -> 3500).
-    expect(screen.getByText('(1000, 2000, 3000) mm')).toBeVisible()
-    expect(screen.getByText('(1000, 2000, 3500) mm')).toBeVisible()
+    render(<Harness />)
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
+    expect(requests).toHaveLength(1)
 
-    // Re-verifying a dependency whose reviewed branch closed unmerged recaptures from currentBranch (branch-struct), not branch-closed.
-    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
-    await waitFor(() => {
-      expect(board.recordDependency).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'dep-closed-unverified',
-          reviewFromLine: 'branch-struct',
-        }),
-      )
-    })
-  })
-
-  it('preserves open-branch baseline on history-trimmed Re-verify and clears closed explicit targetLine (Claude R11 B2 / Codex R11 B1)', async () => {
-    const firstBranch = BRANCHES[0]
-    const structBranch = BRANCHES[1]
-    if (!firstBranch || !structBranch) throw new Error('Expected seeded branches')
-    const closedBranch: BranchRef = {
-      ...firstBranch,
-      branchId: 'branch-closed-explicit',
-      name: 'Closed Mech Target',
-      state: 'closed',
-    }
-    const view: CoordinationView = {
-      ...SAMPLE_VIEW,
-      dependencies: [
-        {
-          id: 'dep-open-trimmed',
-          line: 'branch-struct',
-          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
-          origin: 'declared',
-          kind: 'element',
-          elementIds: ['lvl-roof'],
-          fields: ['elevationMm'],
-          baseline: { 'lvl-roof': { elevationMm: 4800 } },
-          baselineLine: 'branch-mech',
-          baselineSourceLines: ['branch-mech'],
-          evaluatedAtSeq: 602,
-          assumption: 'Roof elevation 4,800 mm from open Mech branch',
-          recordedAt: '2026-12-28T05:00:00.000Z',
-          updatedAt: '2026-12-28T05:05:00.000Z',
-          status: 'unverified',
-          matchingEvents: [],
-        },
-        {
-          id: 'dep-closed-explicit-target',
-          line: 'branch-struct',
-          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
-          origin: 'declared',
-          kind: 'element',
-          targetLine: 'branch-closed-explicit',
-          elementIds: ['lvl-roof'],
-          fields: ['elevationMm'],
-          baseline: { 'lvl-roof': { elevationMm: 4800 } },
-          baselineLine: 'branch-closed-explicit',
-          baselineSourceLines: ['branch-closed-explicit'],
-          closedBaselineLines: ['branch-closed-explicit'],
-          targetClosedUnmerged: true,
-          evaluatedAtSeq: 603,
-          assumption: 'Explicitly targeted closed Mech branch',
-          recordedAt: '2026-12-28T05:00:00.000Z',
-          updatedAt: '2026-12-28T05:05:00.000Z',
-          status: 'unverified',
-          matchingEvents: [],
-        },
-      ],
-      relevantChanges: [],
-      pendingConfirmations: [],
-      decisions: [],
-    }
-    const board = makeBoard({ state: { status: 'ready', view, policy: { routine: 'autonomous' } } })
-    render(
-      <AgentCoordinationDrawer
-        board={board}
-        connected
-        canEdit
-        currentBranch={structBranch}
-        branches={[...BRANCHES, closedBranch]}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
-    const reverifyButtons = screen.getAllByTestId('coordination-dep-mark-reviewed')
-    expect(reverifyButtons).toHaveLength(2)
-
-    // 1. Open-branch history-trimmed dep: omits `reviewFromLine` so Mech's 4,800 mm is preserved, and sends `expectedEventSeq: 602`!
-    const firstBtn = reverifyButtons[0]
-    if (!firstBtn) throw new Error('Expected first re-verify button')
-    fireEvent.click(firstBtn)
-    expect(screen.getByText(/Preserving recorded baseline/i)).toBeVisible()
-    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
-    await waitFor(() => {
-      const firstCall = (board.recordDependency as jest.Mock).mock.calls[0]?.[0] as Record<string, unknown> | undefined
-      expect(firstCall).toMatchObject({
-        id: 'dep-open-trimmed',
-        expectedEventSeq: 602,
-      })
-      expect(firstCall?.reviewFromLine).toBeUndefined()
-    })
-
-    // 2. Closed-unmerged explicit target dep: sets `reviewFromLine: 'branch-struct'` AND clears dead `targetLine`!
-    const remainingButtons = screen.getAllByTestId('coordination-dep-mark-reviewed')
-    const secondBtn = remainingButtons[1]
-    if (!secondBtn) throw new Error('Expected second re-verify button')
-    fireEvent.click(secondBtn)
-    expect(screen.getByText(/clear the closed branch target/i)).toBeVisible()
-    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
-    await waitFor(() => {
-      const secondCall = (board.recordDependency as jest.Mock).mock.calls[1]?.[0] as Record<string, unknown> | undefined
-      expect(secondCall).toMatchObject({
-        id: 'dep-closed-explicit-target',
-        reviewFromLine: 'branch-struct',
-      })
-      expect(secondCall?.targetLine).toBeUndefined()
-    })
-  })
-
-  it('displays authoritative multi-element baselineDrifts matching review submission (Codex R12 B1), shows Source branch closed with recoveryBaseline binding (Codex R12 B3 / Claude #2/#3), and toggles Needs you', async () => {
-    const firstBranch = BRANCHES[0]
-    const structBranch = BRANCHES[1]
-    if (!firstBranch || !structBranch) throw new Error('Expected seeded branches')
-    const closedBranch: BranchRef = {
-      ...firstBranch,
-      branchId: 'branch-closed-r12',
-      name: 'Abandoned Mech',
-      state: 'closed',
-    }
-    const view: CoordinationView = {
-      ...SAMPLE_VIEW,
-      dependencies: [
-        {
-          id: 'dep-multi-cd',
-          line: 'branch-struct',
-          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
-          origin: 'declared',
-          kind: 'element',
-          elementIds: ['lvl-c', 'lvl-d'],
-          fields: ['elevationMm'],
-          baseline: { 'lvl-c': { elevationMm: 3000 }, 'lvl-d': { elevationMm: 3000 } },
-          baselineDrifts: [
-            {
-              field: 'elevationMm',
-              label: 'Elevation',
-              elementId: 'lvl-c',
-              elementLabel: 'Level C',
-              previous: 3000,
-              next: 3600,
-              unit: 'mm',
-              sourceLine: 'branch-mech',
-              sourceBranchName: 'MEP option: 2N CRAH study',
-            },
-          ],
-          liveSourceLine: 'branch-mech',
-          liveBaseline: { 'lvl-c': { elevationMm: 3600 }, 'lvl-d': { elevationMm: 3000 } },
-          evaluatedAtSeq: 11,
-          assumption: 'Levels C and D at 3,000 mm',
-          recordedAt: '2026-12-28T05:00:00.000Z',
-          updatedAt: '2026-12-28T05:05:00.000Z',
-          status: 'changed',
-          matchingEvents: [
-            {
-              seq: 11,
-              id: 'ev-elec-d',
-              sourceLine: 'branch-elec',
-              sourceBranchName: 'Elec',
-              sourceRevision: 5,
-              actor: { personId: 'p-elec', kind: 'human', name: 'Elec' },
-              at: '2026-12-28T05:05:00.000Z',
-              kind: 'element_changed',
-              elementId: 'lvl-d',
-              elementLabel: 'Level D',
-              deltas: [{ field: 'elevationMm', label: 'Elevation', elementId: 'lvl-d', elementLabel: 'Level D', previous: 3000, next: 3600, unit: 'mm' }],
-              summary: 'Level D updated (3,000 mm -> 3,600 mm)',
-            },
-          ],
-        },
-        {
-          id: 'dep-closed-rec',
-          line: 'branch-struct',
-          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
-          origin: 'declared',
-          kind: 'element',
-          elementIds: ['lvl-c', 'lvl-d'],
-          fields: ['elevationMm'],
-          baseline: { 'lvl-c': { elevationMm: 3500 }, 'lvl-d': { elevationMm: 3600 } },
-          baselineLine: 'branch-closed-r12',
-          baselineSourceLines: ['branch-closed-r12', 'branch-elec'],
-          closedBaselineLines: ['branch-closed-r12'],
-          recoveryBaseline: { 'lvl-c': { elevationMm: 3900 } },
-          assumption: 'Closed branch recovery test',
-          recordedAt: '2026-12-28T05:00:00.000Z',
-          updatedAt: '2026-12-28T05:05:00.000Z',
-          status: 'unverified',
-          matchingEvents: [],
-        },
-      ],
-      relevantChanges: [],
-      pendingConfirmations: [],
-      decisions: [],
-    }
-    const board = makeBoard({ state: { status: 'ready', view, policy: { routine: 'autonomous' } } })
-    render(
-      <AgentCoordinationDrawer
-        board={board}
-        connected
-        canEdit
-        currentBranch={structBranch}
-        branches={[...BRANCHES, closedBranch]}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-    // Needs you toggle hides & restores the attention cards cleanly.
-    const toggleBtn = screen.getByTestId('coordination-toggle-attention')
-    expect(toggleBtn).toHaveTextContent('Hide')
-    fireEvent.click(toggleBtn)
-    expect(toggleBtn).toHaveTextContent('Show')
-    fireEvent.click(toggleBtn)
-    expect(toggleBtn).toHaveTextContent('Hide')
-
-    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
-    // Codex R12 B1: Card MUST display Mech's authoritative Level C drift (matching what Mark reviewed submits), NOT Elec's Level D!
-    expect(screen.getByText(/Live values on MEP option: 2N CRAH study/)).toBeVisible()
-    expect(screen.getByText(/Level C · Elevation:/)).toBeVisible()
-    expect(screen.queryByText(/Level D updated/)).toBeNull()
-
-    // Claude R12 #2/#3 + Codex R12 B3: Closed branch displays "Source branch closed" (not "History incomplete"),
-    // previews exact recovery value (3,900 mm), and binds `expectedBaseline` to `recoveryBaseline`!
-    expect(screen.getAllByText('Source branch closed').length).toBeGreaterThanOrEqual(1)
-    const buttons = screen.getAllByTestId('coordination-dep-mark-reviewed')
-    const closedReverifyBtn = buttons[1]
-    if (!closedReverifyBtn) throw new Error('Expected closed re-verify button')
-    fireEvent.click(closedReverifyBtn)
-    expect(screen.getByText(/3,900 mm/)).toBeVisible()
-    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
-    await waitFor(() => {
-      expect(board.recordDependency).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'dep-closed-rec',
-          reviewFromLine: 'branch-struct',
-          expectedBaseline: { 'lvl-c': { elevationMm: 3900 } },
-        }),
-      )
-    })
-  })
-
-  it('binds absent elements in closed-branch recovery and shows pending decisions in Decisions tab when Needs you is collapsed', async () => {
-    const viewWithAbsentAndPending = {
-      ...SAMPLE_VIEW,
-      dependencies: [
-        {
-          id: 'dep-absent-rec',
-          line: 'branch-struct',
-          actor: { personId: 'p-devon', personName: 'Devon', kind: 'agent' as const, agentId: 'codex-struct', name: 'Codex Structural' },
-          origin: 'declared' as const,
-          kind: 'element' as const,
-          elementIds: ['lvl-abs'],
-          fields: ['elevationMm'],
-          assumption: 'Level abs at 3,500 mm',
-          baseline: { 'lvl-abs': { elevationMm: 3500 } },
-          baselineLine: 'branch-closed',
-          baselineSourceLines: ['branch-closed'],
-          closedBaselineLines: ['branch-closed'],
-          recoveryPresence: { 'lvl-abs': false },
-          recordedAt: '2026-12-28T05:00:00.000Z',
-          updatedAt: '2026-12-28T05:05:00.000Z',
-          status: 'unverified' as const,
-          matchingEvents: [],
-          canManage: true,
-        },
-      ],
-      relevantChanges: [],
-    }
-    const board = makeBoard({ state: { status: 'ready', view: viewWithAbsentAndPending, policy: { routine: 'autonomous' } } })
-    render(
-      <AgentCoordinationDrawer
-        board={board}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-
-    // Collapsing Needs you keeps pending decisions visible inside the Decisions tab (no empty-tab trap).
-    fireEvent.click(screen.getByTestId('coordination-toggle-attention'))
-    fireEvent.click(screen.getByTestId('coordination-tab-decisions'))
-    expect(screen.getByText(/Hold 18 in\. roof curb height under RTU-3/)).toBeVisible()
-
-    // Closed-branch absent recovery previews absent element and binds `expectedPresence: { 'lvl-abs': false }` (Codex R13 B4).
-    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    expect(screen.getByTestId('coordination-dep-review-form')).toHaveTextContent(/Will record as absent on Structural Framing: lvl-abs/)
-    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
-    await waitFor(() => {
-      expect(board.recordDependency).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'dep-absent-rec',
-          reviewFromLine: 'branch-struct',
-          expectedPresence: { 'lvl-abs': false },
-        }),
-      )
-    })
-
-    // Recovery preview displays ALL 7 recovered elements (never silently truncating past 6 before submit).
-    const sevenRecovery: Record<string, Record<string, number>> = {}
-    for (let i = 1; i <= 7; i += 1) sevenRecovery[`lvl-${i}`] = { elevationMm: 3000 + i * 100 }
-    const viewSeven = {
-      ...SAMPLE_VIEW,
-      dependencies: [
-        {
-          ...viewWithAbsentAndPending.dependencies[0]!,
-          id: 'dep-seven-rec',
-          elementIds: Object.keys(sevenRecovery),
-          recoveryBaseline: sevenRecovery,
-          recoveryPresence: Object.fromEntries(Object.keys(sevenRecovery).map((k) => [k, true])),
-        },
-      ],
-      relevantChanges: [],
-    }
-    render(
-      <AgentCoordinationDrawer
-        board={makeBoard({ state: { status: 'ready', view: viewSeven, policy: { routine: 'autonomous' } } })}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-    const changesTabs = screen.getAllByTestId('coordination-tab-changes')
-    fireEvent.click(changesTabs[changesTabs.length - 1]!)
-    const reviewBtns = screen.getAllByTestId('coordination-dep-mark-reviewed')
-    fireEvent.click(reviewBtns[reviewBtns.length - 1]!)
-    const forms = screen.getAllByTestId('coordination-dep-review-form')
-    expect(forms[forms.length - 1]).toHaveTextContent(/lvl-7/)
-    expect(forms[forms.length - 1]).toHaveTextContent(/3,700 mm/)
-  })
-
-  it('offers direct Adopt and Keep my baseline actions with live drifts, frozen guards, and stale-state disable when a dependency has historyGapLines', async () => {
-    const viewWithGap: CoordinationView = {
-      ...SAMPLE_VIEW,
-      dependencies: [
-        {
-          ...SAMPLE_VIEW.dependencies[0]!,
-          id: 'dep-gap-ui',
-          status: 'unverified',
-          baselineDrifts: undefined,
-          liveBaseline: undefined,
-          liveSourceLine: undefined,
-          matchingEvents: [],
-          evaluatedAtSeq: 13,
-          historyGapLines: ['branch-mech'],
-          historyGapDetails: [
-            {
-              line: 'branch-mech',
-              lineName: 'Mechanical Option A',
-              revision: 42,
-              drifts: [
-                {
-                  field: 'elevationMm',
-                  label: 'Elevation',
-                  elementId: 'lvl-x',
-                  previous: 3000,
-                  next: 4200,
-                  unit: 'mm',
-                  sourceLine: 'branch-mech',
-                  sourceBranchName: 'Mechanical Option A',
-                },
-              ],
-              liveBaseline: { 'lvl-x': { elevationMm: 4200 } },
-              livePresence: { 'lvl-x': true },
-            },
-          ],
-        },
-      ],
-      relevantChanges: [],
-      pendingConfirmations: [],
-      decisions: [],
-    }
-    const board = makeBoard({ state: { status: 'ready', view: viewWithGap, policy: { routine: 'autonomous' } } })
-    const { rerender } = render(
-      <AgentCoordinationDrawer
-        board={board}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-
-    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    expect(screen.getByTestId('coordination-dep-gap-actions')).toBeVisible()
-    expect(screen.getByTestId('coordination-dep-gap-drifts-branch-mech')).toHaveTextContent(/4,200 mm/)
-    expect(screen.getByTestId('coordination-dep-save-review')).toHaveTextContent('Verify unchanged')
-
-    fireEvent.click(screen.getByTestId('coordination-dep-gap-keep-branch-mech'))
-    await waitFor(() => {
-      expect(board.recordDependency).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'dep-gap-ui',
-          reviewFromLine: 'branch-mech',
-          keepBaseline: true,
-          expectedEventSeq: 13,
-          expectedBaseline: { 'lvl-x': { elevationMm: 4200 } },
-          expectedPresence: { 'lvl-x': true },
-        }),
-      )
-    })
-
-    // Reopen and adopt the gapped branch directly with frozen guards:
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    fireEvent.click(screen.getByTestId('coordination-dep-gap-adopt-branch-mech'))
-    await waitFor(() => {
-      expect(board.recordDependency).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'dep-gap-ui',
-          reviewFromLine: 'branch-mech',
-          keepBaseline: undefined,
-          expectedEventSeq: 13,
-          expectedBaseline: { 'lvl-x': { elevationMm: 4200 } },
-          expectedPresence: { 'lvl-x': true },
-        }),
-      )
-    })
-
-    // Reopen and simulate newer values arriving (5100 mm) -> stale warning disables Adopt, Keep, and Verify unchanged!
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    const updatedView: CoordinationView = {
-      ...viewWithGap,
-      dependencies: [
-        {
-          ...viewWithGap.dependencies[0]!,
-          evaluatedAtSeq: 14,
-          historyGapDetails: [
-            {
-              ...viewWithGap.dependencies[0]!.historyGapDetails![0]!,
-              liveBaseline: { 'lvl-x': { elevationMm: 5100 } },
-            },
-          ],
-        },
-      ],
-    }
-    rerender(
-      <AgentCoordinationDrawer
-        board={makeBoard({ state: { status: 'ready', view: updatedView, policy: { routine: 'autonomous' } } })}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-    expect(screen.getByTestId('coordination-dep-review-stale')).toBeVisible()
-    expect(screen.getByTestId('coordination-dep-gap-adopt-branch-mech')).toBeDisabled()
-    expect(screen.getByTestId('coordination-dep-gap-keep-branch-mech')).toBeDisabled()
-    expect(screen.getByTestId('coordination-dep-save-review')).toBeDisabled()
-  })
-
-  it('disables Adopt and Keep when a gapped branch snapshot was not preloaded and loads its live diff on demand (Codex R17 B3)', async () => {
-    const unloadedGapView: CoordinationView = {
-      ...SAMPLE_VIEW,
-      dependencies: [
-        {
-          ...SAMPLE_VIEW.dependencies[0]!,
-          id: 'dep-gap-unloaded',
-          status: 'unverified',
-          baselineDrifts: undefined,
-          liveBaseline: undefined,
-          liveSourceLine: undefined,
-          matchingEvents: [],
-          evaluatedAtSeq: 20,
-          historyGapLines: ['branch-mech'],
-          historyGapDetails: [
-            {
-              line: 'branch-mech',
-              lineName: 'Mechanical RTU',
-              drifts: [],
-            },
-          ],
-        },
-      ],
-      relevantChanges: [],
-      pendingConfirmations: [],
-      decisions: [],
-    }
-    const loadedGapView: CoordinationView = {
-      ...unloadedGapView,
-      dependencies: [
-        {
-          ...unloadedGapView.dependencies[0]!,
-          historyGapDetails: [
-            {
-              line: 'branch-mech',
-              lineName: 'Mechanical RTU',
-              revision: 15,
-              drifts: [
-                {
-                  field: 'weight',
-                  label: 'Operating weight',
-                  elementId: 'rtu-3',
-                  previous: 10800,
-                  next: 12900,
-                  unit: 'lb',
-                  sourceLine: 'branch-mech',
-                  sourceBranchName: 'Mechanical RTU',
-                },
-              ],
-              liveBaseline: { 'rtu-3': { weight: 12900 } },
-              livePresence: { 'rtu-3': true },
-            },
-          ],
-        },
-      ],
-    }
-    const loadLine = jest.fn(async () => ({
-      type: 'coordination_state' as const,
-      requestId: 'r-load',
-      view: loadedGapView,
-      policy: { routine: 'autonomous' as const },
-    }))
-    const board = makeBoard({
-      state: { status: 'ready', view: unloadedGapView, policy: { routine: 'autonomous' } },
-      loadLine,
-    })
-    const { rerender } = render(
-      <AgentCoordinationDrawer
-        board={board}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-
-    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
-    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
-    // Without a preloaded snapshot, BOTH Adopt and Keep are disabled — zero unguarded submission!
-    expect(screen.getByTestId('coordination-dep-gap-adopt-branch-mech')).toBeDisabled()
-    expect(screen.getByTestId('coordination-dep-gap-keep-branch-mech')).toBeDisabled()
-    expect(screen.getByTestId('coordination-dep-gap-load-branch-mech')).toBeEnabled()
-
-    // Clicking "Load live diff" fetches that branch's live snapshot and enables guarded actions.
-    fireEvent.click(screen.getByTestId('coordination-dep-gap-load-branch-mech'))
-    await waitFor(() => expect(loadLine).toHaveBeenCalledWith('branch-mech'))
-    rerender(
-      <AgentCoordinationDrawer
-        board={makeBoard({ state: { status: 'ready', view: loadedGapView, policy: { routine: 'autonomous' } }, loadLine, recordDependency: board.recordDependency })}
-        connected
-        canEdit
-        currentBranch={BRANCHES[1]!}
-        branches={BRANCHES}
-        selectedIds={[]}
-        onSelectElements={jest.fn()}
-        onClose={jest.fn()}
-      />,
-    )
-    expect(screen.getByTestId('coordination-dep-gap-drifts-branch-mech')).toHaveTextContent(/12,900 lb/)
-    expect(screen.getByTestId('coordination-dep-gap-adopt-branch-mech')).toBeEnabled()
-    expect(screen.getByTestId('coordination-dep-gap-keep-branch-mech')).toBeEnabled()
-    expect(screen.queryByTestId('coordination-dep-review-stale')).toBeNull()
-
-    fireEvent.click(screen.getByTestId('coordination-dep-gap-adopt-branch-mech'))
-    await waitFor(() => {
-      expect(board.recordDependency).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'dep-gap-unloaded',
-          reviewFromLine: 'branch-mech',
-          expectedEventSeq: 20,
-          expectedBaseline: { 'rtu-3': { weight: 12900 } },
-          expectedPresence: { 'rtu-3': true },
-        }),
-      )
-    })
+    await boardHandle!.loadLine('branch-mech')
+    await new Promise((r) => setTimeout(r, 30))
+    // Initial mount read + single focused read = 2 total (no duplicate useEffect re-read).
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toMatchObject({ type: 'coordination_read', focusLine: 'branch-mech' })
   })
 })

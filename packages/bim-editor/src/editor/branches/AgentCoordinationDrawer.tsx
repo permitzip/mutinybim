@@ -4,8 +4,6 @@ import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } fro
 import { toast } from 'sonner'
 import {
   AlertTriangle,
-  ArrowRight,
-  Bot,
   Check,
   CheckCircle2,
   Clock,
@@ -22,7 +20,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  User,
   Users,
   X,
 } from 'lucide-react'
@@ -32,8 +29,6 @@ import type {
   ClaimViewItem,
   DecisionSourceKind,
   DecisionViewItem,
-  DependencyViewItem,
-  PropertyDelta,
   RelevantChangeItem,
 } from '@permitzip/bim-kernel'
 import {
@@ -58,6 +53,8 @@ import {
   Switch,
   Textarea,
 } from '@permitzip/bim-ui'
+import { ActorLabel, DeltaPill, formatRelativeTime } from './coordination-parts'
+import { DependencyCard, dependencyBadge } from './DependencyCard'
 import type { useCoordinationBoard } from './useCoordination'
 
 type TabId = 'work' | 'changes' | 'decisions'
@@ -75,84 +72,6 @@ export interface AgentCoordinationDrawerProps {
   readonly onOpenBranch?: (branch: BranchRef | null) => void
   readonly onOpenRules?: () => void
   readonly onClose: () => void
-}
-
-const NON_DISPLAY_UNITS = new Set(['none', 'dimensionless', 'unitless', 'count'])
-const UNIT_SYMBOL_MAP: Readonly<Record<string, string>> = {
-  a: 'A',
-  v: 'V',
-  w: 'W',
-  kw: 'kW',
-  kva: 'kVA',
-  cfm: 'CFM',
-  gpm: 'GPM',
-  hp: 'HP',
-  btuh: 'BTU/h',
-  mbh: 'MBH',
-  psi: 'psi',
-  lb: 'lb',
-  lbs: 'lb',
-  kg: 'kg',
-  mm: 'mm',
-  in: 'in.',
-  ft: 'ft',
-}
-
-function formatDeltaVal(v: unknown, unit?: string): string {
-  const cleanUnit = unit?.trim()
-  const lower = cleanUnit?.toLowerCase()
-  const shownUnit = cleanUnit && lower && !NON_DISPLAY_UNITS.has(lower) ? (UNIT_SYMBOL_MAP[lower] ?? cleanUnit) : undefined
-  if (v === undefined || v === null) return 'none'
-  if (typeof v === 'number') {
-    const num = Number.isInteger(v) ? v.toLocaleString('en-US') : Number(v.toFixed(2)).toLocaleString('en-US')
-    return shownUnit ? `${num} ${shownUnit}` : num
-  }
-  if (typeof v === 'string') {
-    if (v.startsWith('obj:')) return 'updated definition'
-    return shownUnit ? `${v} ${shownUnit}` : v
-  }
-  if (typeof v === 'boolean') return v ? 'yes' : 'no'
-  if (typeof v === 'object' && v !== null) {
-    if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? '' : 's'}`
-    if ('x' in v && 'y' in v) {
-      const pt = v as { x: number; y: number; z?: unknown }
-      const coords = typeof pt.z === 'number' ? `(${Math.round(pt.x)}, ${Math.round(pt.y)}, ${Math.round(pt.z)})` : `(${Math.round(pt.x)}, ${Math.round(pt.y)})`
-      return `${coords}${shownUnit ? ` ${shownUnit}` : ''}`
-    }
-    const rec = v as Record<string, unknown>
-    if (typeof rec.kind === 'string' && typeof rec.elementId === 'string') {
-      const extras: string[] = []
-      if (typeof rec.side === 'string') extras.push(rec.side)
-      if (typeof rec.stationMm === 'number') extras.push(`${Math.round(rec.stationMm).toLocaleString('en-US')} mm`)
-      return `${rec.kind} ${rec.elementId}${extras.length > 0 ? ` (${extras.join(', ')})` : ''}`
-    }
-    const parts: string[] = []
-    for (const k of Object.keys(rec).sort().slice(0, 4)) {
-      const item = rec[k]
-      if (item === undefined || item === null) continue
-      const text =
-        typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean'
-          ? String(item)
-          : Array.isArray(item)
-            ? `${item.length} items`
-            : '…'
-      parts.push(`${k}: ${text}`)
-    }
-    return parts.length > 0 ? parts.join(', ').slice(0, 64) : 'updated'
-  }
-  return JSON.stringify(v).slice(0, 64)
-}
-
-function formatRelativeTime(iso: string): string {
-  const ts = Date.parse(iso)
-  if (!Number.isFinite(ts)) return ''
-  const diffMin = Math.round((Date.now() - ts) / 60_000)
-  if (diffMin < 1) return 'just now'
-  if (diffMin < 60) return `${diffMin}m ago`
-  const diffHr = Math.round(diffMin / 60)
-  if (diffHr < 24) return `${diffHr}h ago`
-  const diffDays = Math.round(diffHr / 24)
-  return `${diffDays}d ago`
 }
 
 function parseCsvTokens(raw: string): string[] | undefined {
@@ -186,31 +105,6 @@ const SOURCE_KIND_LABEL: Readonly<Record<DecisionSourceKind, string>> = {
   specification: 'Specification',
   code: 'Code reference',
   other: 'Reference',
-}
-
-function DeltaPill({ delta, showElement = false }: { readonly delta: PropertyDelta; readonly showElement?: boolean }) {
-  const baseLabel = delta.label ?? delta.field
-  const elPrefix = showElement ? (delta.elementLabel ?? delta.elementId) : undefined
-  const label = elPrefix && baseLabel.toLowerCase() !== elPrefix.toLowerCase() ? `${elPrefix} · ${baseLabel}` : baseLabel
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) px-2 py-0.5 text-xs tabular-nums">
-      <span className="font-medium text-(--mutiny-text)">{label}:</span>
-      <span className="text-(--mutiny-muted) line-through">{formatDeltaVal(delta.previous, delta.unit)}</span>
-      <ArrowRight className="size-3 text-(--mutiny-muted)" aria-hidden />
-      <span className="font-semibold text-(--mutiny-text)">{formatDeltaVal(delta.next, delta.unit)}</span>
-    </span>
-  )
-}
-
-function ActorLabel({ actor }: { readonly actor: ClaimViewItem['actor'] }) {
-  const isAgent = actor.kind === 'agent'
-  const ownerText = isAgent && actor.personName ? `${actor.name} · for ${actor.personName}` : actor.personName ?? actor.name
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1 text-xs text-(--mutiny-muted)">
-      {isAgent ? <Bot className="size-3.5 shrink-0 text-(--mutiny-text)" aria-hidden /> : <User className="size-3.5 shrink-0" aria-hidden />}
-      <span className="truncate">{ownerText}</span>
-    </span>
-  )
 }
 
 function DecisionConfirmationCard({
@@ -583,628 +477,6 @@ function ClaimCard({
   )
 }
 
-const FIELD_LABEL_OVERRIDES: Readonly<Record<string, string>> = {
-  operating_weight: 'Operating weight',
-  mca: 'MCA',
-  mop: 'MOP',
-  mocp: 'MOCP',
-  supply_cfm: 'Supply airflow',
-  return_cfm: 'Return airflow',
-  exhaust_cfm: 'Exhaust airflow',
-  outdoor_cfm: 'Outdoor airflow',
-  airflow_cfm: 'Airflow',
-  chw_loop: 'CHW loop',
-  elevationmm: 'Elevation',
-  widthmm: 'Width',
-  heightmm: 'Height',
-  depthmm: 'Depth',
-  diametermm: 'Diameter',
-  thicknessmm: 'Thickness',
-  offsetmm: 'Offset',
-  rotationdeg: 'Rotation',
-  angledeg: 'Angle',
-  areasqm: 'Area',
-}
-
-const FIELD_UNIT_OVERRIDES: Readonly<Record<string, string>> = {
-  mca: 'A',
-  mop: 'A',
-  mocp: 'A',
-  supply_cfm: 'CFM',
-  return_cfm: 'CFM',
-  exhaust_cfm: 'CFM',
-  outdoor_cfm: 'CFM',
-  airflow_cfm: 'CFM',
-  elevationmm: 'mm',
-  widthmm: 'mm',
-  heightmm: 'mm',
-  depthmm: 'mm',
-  diametermm: 'mm',
-  thicknessmm: 'mm',
-  offsetmm: 'mm',
-  rotationdeg: '°',
-  angledeg: '°',
-  areasqm: 'm²',
-}
-
-function formatFieldLabel(raw: string): string {
-  const shortKey = raw.includes('.') ? raw.slice(raw.indexOf('.') + 1) : raw
-  const lower = shortKey.toLowerCase()
-  const override = FIELD_LABEL_OVERRIDES[lower]
-  if (override) return override
-  const spaced = shortKey
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim()
-  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : shortKey
-}
-
-function summarizeBaseline(
-  baseline: DependencyViewItem['baseline'],
-  fieldMeta?: DependencyViewItem['baselineFieldMeta'],
-  limit = 6,
-): string[] {
-  if (!baseline) return []
-  const entries = Object.entries(baseline)
-  const multiElement = entries.length > 1
-  const items: string[] = []
-  const seen = new Set<string>()
-  for (const [elId, bag] of entries) {
-    for (const [k, v] of Object.entries(bag)) {
-      const meta = fieldMeta?.[elId]?.[k]
-      const shortKey = k.includes('.') ? k.slice(k.indexOf('.') + 1) : k
-      const label = meta?.label ?? formatFieldLabel(shortKey)
-      const dedupeKey = multiElement ? `${elId}:${label}` : label
-      if (seen.has(dedupeKey)) continue
-      seen.add(dedupeKey)
-      const fallbackUnit = typeof v === 'number' ? FIELD_UNIT_OVERRIDES[shortKey.toLowerCase()] : undefined
-      const unit = meta?.unit ?? fallbackUnit
-      const prefix = multiElement ? `${elId} · ${label}` : label
-      items.push(`${prefix}: ${formatDeltaVal(v, unit)}`)
-      if (items.length >= limit) return items
-    }
-  }
-  return items
-}
-
-interface FrozenDependencyReviewPayload {
-  readonly id: string
-  readonly origin: DependencyViewItem['origin']
-  readonly claimId?: string
-  readonly kind: DependencyViewItem['kind']
-  readonly targetLine?: string
-  readonly reviewFromLine?: string
-  readonly keepBaseline?: boolean
-  readonly expectedSourceRevision?: number
-  readonly expectedEventSeq?: number
-  readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
-  readonly expectedPresence?: Readonly<Record<string, boolean>>
-  readonly elementIds?: readonly string[]
-  readonly fields?: readonly string[]
-  readonly questionId?: string
-  readonly decisionId?: string
-}
-
-interface FrozenGapLineReview {
-  readonly id: string
-  readonly name: string
-  readonly revision?: number
-  readonly drifts: readonly PropertyDelta[]
-  readonly liveBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
-  readonly livePresence?: Readonly<Record<string, boolean>>
-}
-
-interface FrozenDependencyReviewState {
-  readonly payload: FrozenDependencyReviewPayload
-  readonly displayStatus: DependencyViewItem['status']
-  readonly displayHasClosedSource: boolean
-  readonly displayTargetClosedUnmerged: boolean
-  readonly displayHistoryGapLines: readonly FrozenGapLineReview[]
-  readonly displayDriftSourceName?: string
-  readonly displayDrifts: readonly PropertyDelta[]
-  readonly displayIsMultiElement: boolean
-  readonly displayRecoveryItems: readonly string[]
-  readonly displayRecoveryAbsentIds: readonly string[]
-  readonly displayBaselineItems: readonly string[]
-  readonly openFingerprint: string
-}
-
-function dependencyReviewFingerprint(dep: DependencyViewItem): string {
-  // Compare only the watched values/presence/drifts (not unrelated `liveSourceRevision` bumps)
-  // so unrelated commits on the source branch never trigger a false "Newer values arrived" warning.
-  const hasValueBinding = Boolean(dep.liveBaseline || dep.recoveryBaseline || dep.livePresence || dep.recoveryPresence)
-  return JSON.stringify({
-    status: dep.status,
-    liveSourceLine: dep.liveSourceLine,
-    ...(hasValueBinding ? {} : { liveSourceRevision: dep.liveSourceRevision, latestEventSeq: dep.matchingEvents?.at(-1)?.seq }),
-    liveBaseline: dep.liveBaseline,
-    livePresence: dep.livePresence,
-    recoveryBaseline: dep.recoveryBaseline,
-    recoveryPresence: dep.recoveryPresence,
-    baselineDrifts: dep.baselineDrifts,
-    historyGapLines: dep.historyGapLines,
-    historyGapDetails: dep.historyGapDetails?.map((g) => ({
-      line: g.line,
-      drifts: g.drifts,
-      liveBaseline: g.liveBaseline,
-      livePresence: g.livePresence,
-    })),
-  })
-}
-
-function freezeReviewSnapshot(
-  dep: DependencyViewItem,
-  branches?: readonly BranchRef[],
-  currentBranch?: BranchRef | null,
-): FrozenDependencyReviewState {
-  const latestEv = dep.matchingEvents?.at(-1)
-  const rawSourceLine = dep.liveSourceLine ?? dep.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine ?? (dep.targetLine && dep.targetLine !== 'any' ? dep.targetLine : dep.baselineLine)
-  // Claude R11 B2 / Codex R11 B1: Only recapture from the current open branch when a contributing source
-  // actually closed WITHOUT merging (`closedBaselineLines` or `state === 'closed'`). When all contributing
-  // branches are still open (e.g. history trimmed), omit `reviewFromLine` so open-branch accepted values
-  // and provenance stay intact while re-verifying against live open heads!
-  const closedUnmerged = new Set<string>(dep.closedBaselineLines ?? [])
-  if (branches) {
-    for (const b of branches) {
-      if (b.state === 'closed') closedUnmerged.add(b.branchId)
-    }
-  }
-  const hasClosedContributor =
-    closedUnmerged.size > 0 &&
-    ((dep.closedBaselineLines !== undefined && dep.closedBaselineLines.length > 0) ||
-      (rawSourceLine !== undefined && rawSourceLine !== 'main' && closedUnmerged.has(rawSourceLine)) ||
-      (dep.baselineSourceLines ?? []).some((id) => id !== 'main' && closedUnmerged.has(id)))
-  const isOpenReverify = dep.status === 'unverified' && !dep.liveSourceLine && !hasClosedContributor
-  const reviewFromLine =
-    dep.status === 'unverified' && hasClosedContributor
-      ? (currentBranch?.branchId ?? 'main')
-      : isOpenReverify
-        ? undefined
-        : rawSourceLine
-  const targetClosedUnmerged =
-    dep.targetClosedUnmerged === true ||
-    (dep.targetLine !== undefined && dep.targetLine !== 'any' && dep.targetLine !== 'main' && closedUnmerged.has(dep.targetLine))
-  const nextTargetLine = dep.status === 'unverified' && targetClosedUnmerged ? undefined : dep.targetLine
-  // Codex R12 B3 + Codex R13 B4: Bind BOTH watched values (`expectedBaseline`) AND explicit presence
-  // (`expectedPresence`, including absent/deleted elements on closed-source recovery) so any local or peer
-  // change after opening the review form refuses cleanly!
-  const expectedBaseline = dep.status === 'unverified' && hasClosedContributor ? dep.recoveryBaseline : dep.liveBaseline
-  const expectedPresence = dep.status === 'unverified' && hasClosedContributor ? dep.recoveryPresence : dep.livePresence
-  // When `liveBaseline` / `recoveryBaseline` or `expectedPresence` is present, bind to exact watched state shown so unrelated commits never block review.
-  const expectedSourceRevision =
-    expectedBaseline || expectedPresence
-      ? undefined
-      : dep.status === 'unverified' && (hasClosedContributor || isOpenReverify)
-        ? undefined
-        : dep.liveSourceRevision ??
-          (latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
-            ? latestEv.sourceRevision
-            : undefined)
-  // Use the board sequence through which this view was evaluated so already-reverted events never deadlock review (Claude R7 B2).
-  const expectedEventSeq = dep.status === 'unverified' && hasClosedContributor ? undefined : (dep.evaluatedAtSeq ?? latestEv?.seq)
-  const displayDrifts = [...(dep.baselineDrifts ?? [])]
-  const displayDriftSourceName =
-    displayDrifts[0]?.sourceBranchName ??
-    (dep.liveSourceLine === 'main'
-      ? 'Main'
-      : branches?.find((b) => b.branchId === dep.liveSourceLine)?.name ?? dep.liveSourceLine)
-  const displayIsMultiElement =
-    (dep.elementIds?.length ?? 0) > 1 ||
-    new Set(displayDrifts.map((d) => d.elementId).filter(Boolean)).size > 1
-  const displayRecoveryAbsentIds = Object.entries(dep.recoveryPresence ?? {})
-    .filter(([, present]) => present === false)
-    .map(([elId]) => elId)
-  const gapDetailByLine = new Map((dep.historyGapDetails ?? []).map((g) => [g.line, g] as const))
-  const displayHistoryGapLines: FrozenGapLineReview[] = (dep.historyGapLines ?? []).map((lineId) => {
-    const detail = gapDetailByLine.get(lineId)
-    return {
-      id: lineId,
-      name: detail?.lineName ?? (lineId === 'main' ? 'Main' : branches?.find((b) => b.branchId === lineId)?.name ?? lineId),
-      ...(detail?.revision !== undefined ? { revision: detail.revision } : {}),
-      drifts: detail?.drifts ? [...detail.drifts] : [],
-      ...(detail?.liveBaseline ? { liveBaseline: detail.liveBaseline } : {}),
-      ...(detail?.livePresence ? { livePresence: detail.livePresence } : {}),
-    }
-  })
-  return {
-    payload: {
-      id: dep.id,
-      origin: dep.origin,
-      ...(dep.claimId ? { claimId: dep.claimId } : {}),
-      kind: dep.kind,
-      ...(nextTargetLine ? { targetLine: nextTargetLine } : {}),
-      ...(reviewFromLine ? { reviewFromLine } : {}),
-      ...(expectedSourceRevision !== undefined ? { expectedSourceRevision } : {}),
-      ...(expectedEventSeq !== undefined ? { expectedEventSeq } : {}),
-      ...(expectedBaseline ? { expectedBaseline } : {}),
-      ...(expectedPresence ? { expectedPresence } : {}),
-      ...(dep.elementIds ? { elementIds: [...dep.elementIds] } : {}),
-      ...(dep.fields ? { fields: [...dep.fields] } : {}),
-      ...(dep.questionId ? { questionId: dep.questionId } : {}),
-      ...(dep.decisionId ? { decisionId: dep.decisionId } : {}),
-    },
-    displayStatus: dep.status,
-    displayHasClosedSource: hasClosedContributor,
-    displayTargetClosedUnmerged: targetClosedUnmerged,
-    displayHistoryGapLines,
-    ...(displayDriftSourceName ? { displayDriftSourceName } : {}),
-    displayDrifts,
-    displayIsMultiElement,
-    displayRecoveryItems: summarizeBaseline(dep.recoveryBaseline, dep.baselineFieldMeta, Number.POSITIVE_INFINITY),
-    displayRecoveryAbsentIds,
-    displayBaselineItems: summarizeBaseline(dep.baseline, dep.baselineFieldMeta),
-    openFingerprint: dependencyReviewFingerprint(dep),
-  }
-}
-
-function DependencyCard({
-  dep,
-  branches,
-  currentBranch,
-  canEdit,
-  onSelectElements,
-  onMarkReviewed,
-  onLoadGapLine,
-  onRemove,
-}: {
-  readonly dep: DependencyViewItem
-  readonly branches: readonly BranchRef[]
-  readonly currentBranch: BranchRef | null
-  readonly canEdit: boolean
-  readonly onSelectElements: (ids: readonly string[], label?: string) => void
-  readonly onMarkReviewed?: (snapshot: FrozenDependencyReviewPayload, updatedAssumption: string) => Promise<void>
-  readonly onLoadGapLine?: (lineId: string) => Promise<import('@permitzip/bim-kernel').CoordinationView | undefined>
-  readonly onRemove?: (dep: DependencyViewItem) => Promise<void>
-}) {
-  const [busy, setBusy] = useState<'review' | 'remove' | null>(null)
-  const [loadingGapLine, setLoadingGapLine] = useState<string | null>(null)
-  const [reviewSnapshot, setReviewSnapshot] = useState<FrozenDependencyReviewState | null>(null)
-  const [reviewedAssumption, setReviewedAssumption] = useState(dep.assumption)
-  const reviewing = reviewSnapshot !== null
-  const reviewFormStale = reviewSnapshot !== null && reviewSnapshot.openFingerprint !== dependencyReviewFingerprint(dep)
-  const latest = dep.matchingEvents?.at(-1)
-  const liveDrifts = dep.baselineDrifts ?? []
-  const baselineItems = summarizeBaseline(dep.baseline, dep.baselineFieldMeta)
-  const hasClosedSource = Boolean(dep.closedBaselineLines && dep.closedBaselineLines.length > 0)
-  const isMultiElement =
-    (dep.elementIds?.length ?? 0) > 1 ||
-    new Set(liveDrifts.map((d) => d.elementId).filter(Boolean)).size > 1
-  // Codex R12 B1: ALWAYS render authoritative `baselineDrifts` when present (1:1 WYSIWYG with what `Mark reviewed`
-  // actually submits via `liveSourceLine` / `liveBaseline` — never substituting an event from another element or branch!).
-  const showAuthoritativeDrifts = liveDrifts.length > 0
-  const driftSourceName =
-    liveDrifts[0]?.sourceBranchName ??
-    (dep.liveSourceLine === 'main'
-      ? 'Main'
-      : branches.find((b) => b.branchId === dep.liveSourceLine)?.name ?? dep.liveSourceLine)
-  const hasOtherBranchPendingEvent =
-    showAuthoritativeDrifts &&
-    dep.liveSourceLine !== undefined &&
-    dep.matchingEvents.some((ev) => ev.sourceLine !== dep.liveSourceLine)
-  return (
-    <div
-      className="flex flex-col gap-2 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-3"
-      data-testid="coordination-dependency-card"
-      data-dep-status={dep.status}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={dep.status === 'changed' ? 'destructive' : dep.status === 'holds' ? 'secondary' : 'outline'}>
-            {dep.status === 'changed'
-              ? 'Changed on another branch'
-              : dep.status === 'untracked'
-                ? 'Not tracked'
-                : dep.status === 'unverified'
-                  ? dep.sourceRedacted
-                    ? 'Restricted branch — unverified'
-                    : hasClosedSource
-                      ? 'Source branch closed'
-                      : 'History incomplete'
-                  : 'Holds'}
-          </Badge>
-          <Badge variant="outline">{dep.origin === 'auto' ? 'Auto-captured' : 'Declared'}</Badge>
-        </div>
-        <span className="text-xs text-(--mutiny-muted)">{formatRelativeTime(dep.updatedAt)}</span>
-      </div>
-      <p className="text-sm text-(--mutiny-text) [overflow-wrap:anywhere]">{dep.assumption}</p>
-      {dep.fields && dep.fields.length > 0 ? (
-        <p className="text-xs text-(--mutiny-muted)">Watching: {dep.fields.map(formatFieldLabel).join(', ')}</p>
-      ) : null}
-      {dep.status === 'holds' && baselineItems.length > 0 ? (
-        <p className="text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]" data-testid="coordination-dep-baseline">
-          Current baseline: {baselineItems.join(' · ')}
-        </p>
-      ) : null}
-      {!reviewing && showAuthoritativeDrifts ? (
-        <div className="flex flex-col gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs">
-          <span className="font-medium text-(--mutiny-text)">
-            {driftSourceName
-              ? `Live values on ${driftSourceName}`
-              : 'Live value differs from recorded baseline'}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {liveDrifts.map((d) => (
-              <DeltaPill key={`${d.elementId ?? ''}:${d.field}:${String(d.next)}`} delta={d} showElement={isMultiElement} />
-            ))}
-          </div>
-          {hasOtherBranchPendingEvent ? (
-            <span className="text-[11px] text-(--mutiny-muted)">
-              Additional changes on another branch remain pending after reviewing {driftSourceName ?? 'this branch'}.
-            </span>
-          ) : null}
-        </div>
-      ) : !reviewing && latest ? (
-        <div className="flex flex-col gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs">
-          <span className="font-medium text-(--mutiny-text)">
-            {latest.deltas.length > 0 && latest.elementLabel ? `${latest.elementLabel} updated` : latest.summary}
-          </span>
-          {latest.deltas.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {latest.deltas.map((d) => (
-                <DeltaPill key={`${d.elementId ?? ''}:${d.field}:${String(d.next)}`} delta={d} showElement={isMultiElement} />
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {reviewing && reviewSnapshot && canEdit && onMarkReviewed ? (
-        <div className="flex flex-col gap-2 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2.5" data-testid="coordination-dep-review-form">
-          <Label htmlFor={`coord-review-${dep.id}`} className="text-xs font-medium text-(--mutiny-text)">
-            {reviewSnapshot.displayStatus === 'unverified'
-              ? reviewSnapshot.displayHasClosedSource
-                ? 'Source branch closed without merging — confirm recaptured assumption'
-                : 'Re-verify existing baseline against open branches'
-              : reviewSnapshot.displayDriftSourceName
-                ? `Accepting reviewed values from ${reviewSnapshot.displayDriftSourceName}`
-                : 'Update assumption to reflect reviewed values'}
-          </Label>
-          {reviewSnapshot.displayStatus === 'changed' && reviewSnapshot.displayDrifts.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5" data-testid="coordination-dep-review-drifts">
-              {reviewSnapshot.displayDrifts.map((d) => (
-                <DeltaPill key={`rev:${d.elementId ?? ''}:${d.field}:${String(d.next)}`} delta={d} showElement={reviewSnapshot.displayIsMultiElement} />
-              ))}
-            </div>
-          ) : null}
-          {reviewSnapshot.displayStatus === 'unverified' ? (
-            <div className="max-h-36 overflow-y-auto pr-0.5 text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]">
-              {reviewSnapshot.displayHasClosedSource
-                ? reviewSnapshot.displayRecoveryItems.length > 0 || reviewSnapshot.displayRecoveryAbsentIds.length > 0
-                  ? [
-                      reviewSnapshot.displayRecoveryItems.length > 0
-                        ? `Will recapture closed-branch values from ${currentBranch?.name ?? 'Main'}: ${reviewSnapshot.displayRecoveryItems.join(' · ')}`
-                        : null,
-                      reviewSnapshot.displayRecoveryAbsentIds.length > 0
-                        ? `Will record as absent on ${currentBranch?.name ?? 'Main'}: ${reviewSnapshot.displayRecoveryAbsentIds.join(', ')}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join('; ') +
-                    `${reviewSnapshot.displayTargetClosedUnmerged ? ' (and clear the closed branch target)' : ''}; values from open branches stay intact.`
-                  : `Closed-branch values will recapture from ${currentBranch?.name ?? 'Main'}${reviewSnapshot.displayTargetClosedUnmerged ? ' and clear the closed branch target' : ''}; values from open branches stay intact.`
-                : reviewSnapshot.displayBaselineItems.length > 0
-                  ? `Preserving recorded baseline: ${reviewSnapshot.displayBaselineItems.join(' · ')}`
-                  : 'Re-verifying open branches without overwriting recorded values.'}
-            </div>
-          ) : null}
-          {reviewSnapshot.displayStatus === 'unverified' &&
-          !reviewSnapshot.displayHasClosedSource &&
-          reviewSnapshot.displayHistoryGapLines.length > 0 ? (
-            <div className="flex flex-col gap-2 rounded border border-(--mutiny-border) bg-(--mutiny-panel) p-2" data-testid="coordination-dep-gap-actions">
-              <p className="text-[11px] text-(--mutiny-muted)">
-                History gap detected. Review the live differences below to adopt a branch or keep your current baseline:
-              </p>
-              {reviewSnapshot.displayHistoryGapLines.map((gap) => {
-                const gapHasSnapshot = Boolean(gap.liveBaseline || gap.livePresence)
-                const gapGuards = {
-                  ...(reviewSnapshot.payload.expectedEventSeq !== undefined
-                    ? { expectedEventSeq: reviewSnapshot.payload.expectedEventSeq }
-                    : {}),
-                  ...(gap.liveBaseline ? { expectedBaseline: gap.liveBaseline } : {}),
-                  ...(gap.livePresence ? { expectedPresence: gap.livePresence } : {}),
-                  ...(!gapHasSnapshot && gap.revision !== undefined ? { expectedSourceRevision: gap.revision } : {}),
-                }
-                const buildGapPayload = (keepBaseline?: boolean): FrozenDependencyReviewPayload => {
-                  const {
-                    expectedBaseline: _eb,
-                    expectedPresence: _ep,
-                    expectedSourceRevision: _er,
-                    expectedEventSeq: _es,
-                    ...basePayload
-                  } = reviewSnapshot.payload
-                  return {
-                    ...basePayload,
-                    reviewFromLine: gap.id,
-                    ...(keepBaseline ? { keepBaseline: true } : { keepBaseline: undefined }),
-                    ...gapGuards,
-                  }
-                }
-                return (
-                  <div key={gap.id} className="flex flex-col gap-1.5 rounded border border-(--mutiny-border) bg-(--mutiny-subtle) p-2">
-                    <span className="text-xs font-medium text-(--mutiny-text) [overflow-wrap:anywhere]">{gap.name}</span>
-                    {gap.drifts.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5" data-testid={`coordination-dep-gap-drifts-${gap.id}`}>
-                        {gap.drifts.map((d) => (
-                          <DeltaPill
-                            key={`gap:${gap.id}:${d.elementId ?? ''}:${d.field}:${String(d.next)}`}
-                            delta={d}
-                            showElement={reviewSnapshot.displayIsMultiElement || new Set(gap.drifts.map((x) => x.elementId).filter(Boolean)).size > 1}
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-[11px] text-(--mutiny-muted)">
-                        {gapHasSnapshot
-                          ? `Live values on ${gap.name} match your recorded baseline.`
-                          : `Live values on ${gap.name} were not preloaded yet. Load the live diff before adopting or keeping your baseline.`}
-                      </span>
-                    )}
-                    <div className="flex flex-wrap items-center gap-1">
-                      {!gapHasSnapshot && onLoadGapLine ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 px-2 text-[11px]"
-                          disabled={busy !== null || loadingGapLine !== null}
-                          data-testid={`coordination-dep-gap-load-${gap.id}`}
-                          onClick={() => {
-                            setLoadingGapLine(gap.id)
-                            void onLoadGapLine(gap.id)
-                              .then((nextView) => {
-                                const refreshed = nextView?.dependencies.find((d) => d.id === dep.id)
-                                if (refreshed) {
-                                  setReviewSnapshot(freezeReviewSnapshot(refreshed, branches, currentBranch))
-                                }
-                              })
-                              .catch((err: unknown) =>
-                                toast.error(err instanceof Error ? err.message : `Could not load live diff for ${gap.name}.`),
-                              )
-                              .finally(() => setLoadingGapLine(null))
-                          }}
-                        >
-                          {loadingGapLine === gap.id ? 'Loading…' : 'Load live diff'}
-                        </Button>
-                      ) : null}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-6 px-2 text-[11px]"
-                        disabled={busy !== null || loadingGapLine !== null || !gapHasSnapshot || reviewFormStale || !reviewedAssumption.trim()}
-                        data-testid={`coordination-dep-gap-adopt-${gap.id}`}
-                        onClick={() => {
-                          setBusy('review')
-                          void onMarkReviewed(buildGapPayload(false), reviewedAssumption.trim())
-                            .then(() => setReviewSnapshot(null))
-                            .catch((err: unknown) => toast.error(err instanceof Error ? err.message : `Could not adopt ${gap.name}.`))
-                            .finally(() => setBusy(null))
-                        }}
-                      >
-                        Adopt {gap.name}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px]"
-                        disabled={busy !== null || loadingGapLine !== null || !gapHasSnapshot || reviewFormStale || !reviewedAssumption.trim()}
-                        data-testid={`coordination-dep-gap-keep-${gap.id}`}
-                        onClick={() => {
-                          setBusy('review')
-                          void onMarkReviewed(buildGapPayload(true), reviewedAssumption.trim())
-                            .then(() => setReviewSnapshot(null))
-                            .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not keep baseline.'))
-                            .finally(() => setBusy(null))
-                        }}
-                      >
-                        Keep my baseline
-                      </Button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          ) : null}
-          {reviewFormStale ? (
-            <p className="rounded border border-(--mutiny-border) bg-(--mutiny-panel) px-2 py-1 text-[11px] text-(--mutiny-text)" data-testid="coordination-dep-review-stale">
-              Newer values arrived since you opened this review. Cancel and reopen to review the latest values before saving.
-            </p>
-          ) : null}
-          <Input
-            id={`coord-review-${dep.id}`}
-            value={reviewedAssumption}
-            onChange={(e) => setReviewedAssumption(e.target.value)}
-            placeholder="Update design basis for the reviewed values…"
-            data-testid="coordination-dep-review-input"
-          />
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              className="h-7 px-2.5 text-xs"
-              disabled={busy !== null || reviewFormStale || !reviewedAssumption.trim()}
-              data-testid="coordination-dep-save-review"
-              onClick={() => {
-                if (!reviewSnapshot) return
-                setBusy('review')
-                void onMarkReviewed(reviewSnapshot.payload, reviewedAssumption.trim())
-                  .then(() => setReviewSnapshot(null))
-                  .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not save reviewed baseline.'))
-                  .finally(() => setBusy(null))
-              }}
-            >
-              {busy === 'review' ? <Spinner /> : <Check className="size-3.5" aria-hidden />}
-              {reviewSnapshot.displayStatus === 'unverified' &&
-              !reviewSnapshot.displayHasClosedSource &&
-              reviewSnapshot.displayHistoryGapLines.length > 0
-                ? 'Verify unchanged'
-                : 'Save reviewed baseline'}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs"
-              disabled={busy !== null}
-              onClick={() => {
-                setReviewedAssumption(dep.assumption)
-                setReviewSnapshot(null)
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      <div className="flex flex-col gap-1.5">
-        <ActorLabel actor={dep.actor} />
-        <div className="flex flex-wrap items-center gap-1">
-          {dep.elementIds && dep.elementIds.length > 0 ? (
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs whitespace-nowrap" onClick={() => onSelectElements(dep.elementIds ?? [], dep.assumption)}>
-              <Crosshair className="size-3.5" aria-hidden />
-              Select ({dep.elementIds.length})
-            </Button>
-          ) : null}
-          {canEdit && (dep.canManage ?? true) && (dep.status === 'changed' || (dep.status === 'unverified' && !dep.sourceRedacted)) && onMarkReviewed && !reviewing ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs whitespace-nowrap"
-              disabled={busy !== null}
-              data-testid="coordination-dep-mark-reviewed"
-              onClick={() => {
-                setReviewedAssumption(dep.assumption)
-                setReviewSnapshot(freezeReviewSnapshot(dep, branches, currentBranch))
-              }}
-            >
-              <Check className="size-3.5" aria-hidden />
-              {dep.status === 'unverified' ? 'Re-verify baseline' : 'Mark reviewed'}
-            </Button>
-          ) : null}
-          {canEdit && (dep.canManage ?? true) && onRemove ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs whitespace-nowrap"
-              disabled={busy !== null}
-              data-testid="coordination-dep-remove"
-              onClick={() => {
-                setBusy('remove')
-                void onRemove(dep)
-                  .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not remove dependency.'))
-                  .finally(() => setBusy(null))
-              }}
-            >
-              {busy === 'remove' ? <Spinner /> : <X className="size-3.5" aria-hidden />}
-              Remove
-            </Button>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/**
- * Right-rail coordination drawer (#2793): shows who owns work across branches,
- * what changed on other branches with exact old->new values, and which sourced
- * decisions actually need confirmation from this person.
- */
 export function AgentCoordinationDrawer({
   board,
   connected,
@@ -1635,15 +907,7 @@ export function AgentCoordinationDrawer({
                       data-testid="coordination-attention-dep"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <Badge variant={dep.status === 'changed' ? 'destructive' : 'outline'}>
-                          {dep.status === 'changed'
-                            ? 'Changed on another branch'
-                            : dep.sourceRedacted
-                              ? 'Restricted branch — unverified'
-                              : dep.closedBaselineLines && dep.closedBaselineLines.length > 0
-                                ? 'Source branch closed'
-                                : 'Needs verification'}
-                        </Badge>
+                        <Badge variant={dep.status === 'changed' ? 'destructive' : 'outline'}>{dependencyBadge(dep)}</Badge>
                         <Button
                           size="sm"
                           variant="outline"
@@ -1924,20 +1188,14 @@ export function AgentCoordinationDrawer({
                     <DependencyCard
                       key={dep.id}
                       dep={dep}
-                      branches={branches}
-                      currentBranch={currentBranch}
                       canEdit={canEdit}
                       onSelectElements={onSelectElements}
-                      onMarkReviewed={async (snapshot, updatedAssumption) => {
-                        await board.recordDependency({
-                          ...snapshot,
-                          assumption: updatedAssumption,
-                        })
-                        toast.success('Updated dependency baseline after review.')
+                      here={ready.view.currentLine}
+                      onSave={async (item) => {
+                        await board.recordDependency(item)
                       }}
-                      onLoadGapLine={async (lineId) => {
-                        const res = await board.loadLine(lineId)
-                        return res.view
+                      onReadBranch={async (lineId) => {
+                        await board.loadLine(lineId)
                       }}
                       onRemove={async (d) => {
                         await board.removeDependency(d.id)
@@ -1952,6 +1210,11 @@ export function AgentCoordinationDrawer({
 
               <section className="flex flex-col gap-2">
                 <h4 className="text-xs font-semibold text-(--mutiny-muted)">Relevant cross-branch updates</h4>
+                {ready.view.updatesPending && ready.view.updatesPending.length > 0 ? (
+                  <p className="text-xs text-(--mutiny-muted)" data-testid="coordination-updates-pending">
+                    Notes about the latest edits on {ready.view.updatesPending.join(', ')} are still arriving. Your dependencies above already include those edits.
+                  </p>
+                ) : null}
                 {filteredRelevantChanges.length === 0 ? (
                   (() => {
                     const hasFlaggedDeps = !query && ready.view.dependencies.some((d) => d.status === 'changed' || d.status === 'unverified')

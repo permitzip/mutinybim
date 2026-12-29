@@ -1,5 +1,7 @@
 export * from "./types";
 export * from "./coordination";
+export * from "./coordination-review";
+export { canonicalCoordinationJson, captureElementBaseline, coordinationElementLabel, fieldMetaForElement, lookupBagValue, sameField } from "./coordination-values";
 export * from "./fork";
 export * from "./state-at";
 export * from "./saved-wall-comparison";

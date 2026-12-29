@@ -497,11 +497,8 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
       next.events.length > 0 ||
       next.decisions.length > 0 ||
       next.cursors.length > 0 ||
-      next.historyGapSeq !== undefined ||
       next.trimmedBeforeSeq !== undefined ||
-      (next.historyGapLines !== undefined && Object.keys(next.historyGapLines).length > 0) ||
-      (next.touchedByLine !== undefined && Object.keys(next.touchedByLine).length > 0) ||
-      (next.touchedOverflowLines !== undefined && next.touchedOverflowLines.length > 0);
+      next.publishedRevisions !== undefined;
     if (hasEntries) this.coord.set(baseModelId, next);
     else this.coord.delete(baseModelId);
     this.stored();

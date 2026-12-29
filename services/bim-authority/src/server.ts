@@ -26,7 +26,9 @@ import {
   storeHistory,
   kernelScheduleEvaluator,
   mergeSessionHandler,
-  createDurableCoordinationPublisher,
+  answerQuestion,
+  createCoordinationFeed,
+  type CoordinationFeed,
   sequencerLander,
   receivedReader,
   type ReceivedReader,
@@ -49,7 +51,7 @@ import {
   type LineageStore,
 } from "@permitzip/bim-sync/lineages";
 import { LineageError, lineageModelId } from "@permitzip/bim-kernel/lineages";
-import { ForkHistoryError, applyChangeset, branchAcceptsEdits, branchClosedMessage, branchModelId, markCoordinationHistoryGap, parseBranchModelId, releaseClaimsOnClosedLine, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
+import { ForkHistoryError, MAIN_LINE_ID, readModelSettings, branchAcceptsEdits, branchClosedMessage, branchModelId, parseBranchModelId, releaseClaimsOnClosedLine, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
 import { unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { authorityProtocol } from "./authority-protocol";
 import { bindServedModelState, ensureFirstPartyAddOns, setInstalledPacks, touchesModelSetup } from "./packs";
@@ -59,6 +61,7 @@ import { OPENING_ELSEWHERE, RECONNECTING, REFRESHING_SIGN_IN, REVOKED, WRONG_MOD
 import { connect, LeaseHeldError, loadHeadTimed, PostgresCommitStore, type QuerySql } from "./pg-store";
 import { PgBranchRegistry, loadBranchHead, type BaseSource } from "./pg-branches";
 import { PgCoordinationStore } from "./pg-coordination";
+import { PgLineReads } from "./pg-line-history";
 import { PgLineageStore } from "./lineages/store";
 import { PgLineageCheckpointStore, lineageCheckpointer } from "./lineages/checkpoints";
 import { connectionLineageFor, copyLine, recheckCopyRights } from "./lineages/admission";
@@ -236,6 +239,15 @@ const branchRegistry: BranchRegistry & LineageStore & ChildLineageRegistry = {
   coordination: (base) => pgCoordination.read(base),
   changeCoordination: (base, change) => pgCoordination.change(base, change),
 };
+
+/** A model's settings now, without loading its building. */
+async function mainSettings(modelId: string): Promise<Pick<ModelState, "settings">> {
+  const live = models.get(modelId);
+  if (live) return { settings: (await live.sequencer.head()).settings };
+  const [row] = await sql<{ settings: unknown }[]>`select settings from bim.models where id = ${modelId}`;
+  if (!row) throw new Error(`Model ${modelId} not found`);
+  return { settings: readModelSettings(row.settings) };
+}
 
 /** A base's changesets after a revision, from the database (reusing an existing snapshot transaction when given). */
 async function storedChangesSince(modelId: string, revision: number, db: QuerySql = sql): Promise<readonly Changeset[]> {
@@ -521,6 +533,15 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
       if (baseOf === baseModelId) runtime.hub.announceCoordinationChanged(latestSeq);
     }
   };
+  const lineReads = new PgLineReads(
+    sql,
+    baseModelId,
+    (id) => models.get(id)?.sequencer,
+    async (id) => {
+      const ref = await pgBranches.get(id);
+      return ref ? pgLineages.parentModelIdOf(ref) : baseModelId;
+    },
+  );
   branchService = new BranchService({
     modelId,
     registry: coordinationReady ? branchRegistry : baseBranchRegistry,
@@ -530,58 +551,19 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     historyOfBranch,
     branch: branchRef,
     head: () => sequencer.head(),
-    ...(branchRef ? { mainHead: () => baseSourceFor(baseModelId).head() } : {}),
-    readLineHead: async (lineId: string) => {
-      const targetId = lineId === "main" ? baseModelId : `${baseModelId}~${lineId}`;
-      const live = models.get(targetId);
-      if (live) return live.sequencer.head();
-      if (lineId === "main") return baseSourceFor(baseModelId).head();
-      return lineageSourceFor(targetId).head().catch(() => null);
-    },
-    answerQuestionOnLine: async (input) => {
-      const targetId = input.lineId === "main" ? baseModelId : `${baseModelId}~${input.lineId}`;
+    ...(branchRef ? { mainHead: () => mainSettings(baseModelId) } : {}),
+    lineReads,
+    answerQuestionOnLine: async ({ lineId, ...input }) => {
+      const targetId = lineId === MAIN_LINE_ID ? baseModelId : branchModelId(baseModelId, lineId);
       try {
-        const opened = await runtimeFor(targetId);
-        const targetHead = await opened.runtime.sequencer.head();
-        const q = targetHead.elements[input.questionId];
-        if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
-        if (input.expectedQuestionText !== undefined && typeof q.text === "string" && q.text.trim() !== input.expectedQuestionText.trim()) {
-          return {
-            ok: false,
-            reason: `Question "${input.questionId}" text changed since this decision was proposed. Propose an updated decision against the current question.`,
-          };
-        }
-        if (q.status === "answered") {
-          const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
-          return {
-            ok: false,
-            alreadyAnswered: true,
-            ...(existingAnswer ? { existingAnswer } : {}),
-            reason: `Question "${input.questionId}" is already answered.`,
-          };
-        }
-        const outcome = await opened.runtime.sequencer.submit({
-          idempotencyKey: `coord-answer-${input.questionId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-          baseRevision: targetHead.revision,
-          actor: input.actor,
-          command: {
-            type: "answer_question",
-            questionId: input.questionId as import("@permitzip/bim-kernel").ElementId,
-            answer: input.answer,
-            at: new Date().toISOString(),
-          },
-        });
-        return outcome.status === "committed" ? { ok: true } : { ok: false, reason: outcome.error.message };
-      } catch (err) {
-        if (err instanceof LeaseHeldError) {
-          return { ok: false, reason: "The question's branch is open on another server right now; answer it there." };
-        }
+        return await answerQuestion((await runtimeFor(targetId)).runtime.sequencer, input);
+      } catch (err: unknown) {
+        if (err instanceof LeaseHeldError) return { ok: false, reason: "The question's branch is open on another server right now; answer it there." };
         console.error("[bim-authority] answering question after decision confirmation failed", { targetId, questionId: input.questionId, err });
         return { ok: false, reason: "Could not record the question answer automatically." };
       }
     },
     onCoordinationChanged: broadcastCoordinationChanged,
-    hasPendingCoordination: () => hasPendingCoordinationForBase(baseModelId),
     ...(branchRef && mainHistory && baseSource && parentModelId
       ? {
           rebase: (who, resolutions) =>
@@ -685,82 +667,34 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   const storage = store.storageFeatures();
   // The head as last committed, for what a comparison left unchanged (quantity deltas measure it from here).
   let headNow: ModelState = head;
-  const coordPublisher = createDurableCoordinationPublisher({
-    registry: branchRegistry,
+  const feed = createCoordinationFeed({
+    registry: coordinationReady ? branchRegistry : baseBranchRegistry,
     baseModelId,
-    sourceLine: branchRef?.branchId ?? "main",
-    branchName: () => service.current()?.name ?? branchRef?.name ?? "Main",
-    readHead: async () => {
-      const next = await sequencer.head();
-      headNow = next;
-      return next;
-    },
-    initialHead: head,
-    enabled: () => coordinationReady,
-    onPublished: broadcastCoordinationChanged,
+    line: branchRef?.branchId ?? MAIN_LINE_ID,
+    lineName: () => service.current()?.name ?? branchRef?.name ?? "Main",
+    startRevision: () => service.current()?.baseRevision ?? 0,
+    head: () => sequencer.head(),
+    changesSince: (revision) => sequencer.changesSince(revision),
+    lineRevisions: () => lineReads.lineRevisions(),
+    opened: head,
+    onShared: broadcastCoordinationChanged,
     logPrefix: "[bim-authority]",
   });
-  let startupReconciling = false;
-  const sourceLineId = branchRef?.branchId ?? "main";
-  const initialHeadRev = Number(head.revision);
-  if (coordinationReady && branchRegistry.coordination && branchRegistry.changeCoordination) {
-    startupReconciling = true;
-    void branchRegistry
-      .coordination(baseModelId)
-      .then(async (coordState) => {
-        const pubRev = coordState.publishedRevisions?.[sourceLineId];
-        const needsGap =
-          branchRef !== null && branchRef !== undefined
-            ? initialHeadRev > Math.max(branchRef.baseRevision, pubRev ?? 0) &&
-              (coordState.dependencies.length > 0 || coordState.claims.length > 0 || coordState.publishedRevisions !== undefined)
-            : pubRev !== undefined && initialHeadRev > pubRev;
-        if (needsGap && (coordState.historyGapLines?.[sourceLineId]?.[1] ?? 0) < initialHeadRev) {
-          await branchRegistry.changeCoordination?.(baseModelId, (st) =>
-            (st.historyGapLines?.[sourceLineId]?.[1] ?? 0) < initialHeadRev
-              ? markCoordinationHistoryGap(st, sourceLineId, initialHeadRev)
-              : st,
-          );
-        }
-      })
-      .catch((err: unknown) => {
-        console.error("[bim-authority] startup coordination revision check failed", { modelId, err });
-      })
-      .finally(() => {
-        startupReconciling = false;
-      });
-  }
-  registerPendingCoordinationCheck(baseModelId, modelId, () => startupReconciling || coordPublisher.hasPending());
+  coordinationFeeds.set(modelId, feed);
   onRebased = (next) => {
     headNow = next;
-    coordPublisher.resetHead(next);
+    feed.onRebased(next);
     bindServedModelState(next);
   };
-  sequencer.onCommit((changeset) => {
-    // Always advance `headNow` on every commit independently of coordination storage so hosted quantity comparisons stay current (B1/Codex #4).
-    if (Number(headNow.revision) + 1 === Number(changeset.revision)) {
-      try {
-        headNow = applyChangeset(headNow, changeset);
-      } catch {
-        sequencer
-          .head()
-          .then((next) => {
-            if (Number(next.revision) >= Number(headNow.revision)) headNow = next;
-          })
-          .catch(() => {});
-      }
-    } else {
-      sequencer
-        .head()
-        .then((next) => {
-          if (Number(next.revision) >= Number(headNow.revision)) headNow = next;
-        })
-        .catch(() => {});
-    }
-    coordPublisher.onCommit(changeset);
+  sequencer.onCommit(() => {
+    sequencer
+      .head()
+      .then((next) => {
+        headNow = next;
+      })
+      .catch((err: unknown) => console.error("[bim-authority] reading the head after a commit failed", { modelId, err }));
   });
-  sequencer.onDurable((rev) => {
-    coordPublisher.onDurable(rev);
-  });
+  sequencer.onDurable((revision) => feed.onDurable(revision));
   const merge = mergeApprovals && branchRef && mainHistory && parentModelId && parentLineageId ? mergeHandler({ modelId, branchRef, parentModelId, parentLineageId, service, sequencer, store, mainHistory, conns, source: mergeApprovals, ...(received ? { received } : {}) }) : null;
   const lineages = new LineageService({
     baseModelId,
@@ -859,25 +793,8 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   return runtime;
 }
 
-const pendingCoordChecksByBase = new Map<string, Map<string, () => boolean>>();
-function registerPendingCoordinationCheck(baseModelId: string, modelId: string, check: () => boolean): void {
-  let byModel = pendingCoordChecksByBase.get(baseModelId);
-  if (!byModel) pendingCoordChecksByBase.set(baseModelId, (byModel = new Map<string, () => boolean>()));
-  byModel.set(modelId, check);
-}
-function clearPendingCoordinationCheck(modelId: string): void {
-  const base = parseBranchModelId(modelId)?.baseModelId ?? modelId;
-  const byModel = pendingCoordChecksByBase.get(base);
-  if (!byModel) return;
-  byModel.delete(modelId);
-  if (byModel.size === 0) pendingCoordChecksByBase.delete(base);
-}
-function hasPendingCoordinationForBase(baseModelId: string): boolean {
-  const byModel = pendingCoordChecksByBase.get(baseModelId);
-  if (!byModel) return false;
-  for (const check of byModel.values()) if (check()) return true;
-  return false;
-}
+/** What shares each served model's edits with its coordination board. */
+const coordinationFeeds = new Map<string, CoordinationFeed>();
 
 /**
  * Stop serving a model: no more commits, clients told plainly and disconnected
@@ -887,7 +804,8 @@ function retire(modelId: string, reason: LeaseLossReason | "stale_lease_on_write
   const runtime = models.get(modelId);
   if (!runtime) return;
   models.delete(modelId);
-  clearPendingCoordinationCheck(modelId);
+  coordinationFeeds.get(modelId)?.stop();
+  coordinationFeeds.delete(modelId);
   unbindModelPacks(modelId);
   runtime.hub.halt(RECONNECTING);
   runtime.keeper.stop();
@@ -1483,11 +1401,19 @@ for (const modelId of config.preload) {
   });
 }
 
+let shuttingDown = false;
 function shutdown(signal: string): void {
-  console.log(`[bim-authority] ${signal}: releasing ${models.size} model(s)`);
-  for (const modelId of [...models.keys()]) retire(modelId, "shutdown");
-  // Give the releases a moment to reach the database; a lease left behind expires within the TTL anyway.
-  setTimeout(() => process.exit(0), 1500).unref();
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const waiting = [...coordinationFeeds.values()].filter((feed) => feed.hasPending());
+  console.log(`[bim-authority] ${signal}: sharing ${waiting.length} coordination update(s) and releasing ${models.size} model(s)`);
+  // What doesn't make it is shared when the model is next opened.
+  const flushDone = Promise.race([Promise.allSettled(waiting.map((feed) => feed.settled())), new Promise<void>((resolve) => setTimeout(resolve, 1000).unref())]);
+  void flushDone.finally(() => {
+    for (const modelId of [...models.keys()]) retire(modelId, "shutdown");
+    // Give the releases a moment to reach the database; a lease left behind expires within the TTL anyway.
+    setTimeout(() => process.exit(0), 1500).unref();
+  });
 }
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));

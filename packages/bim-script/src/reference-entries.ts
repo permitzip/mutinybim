@@ -8475,11 +8475,19 @@ export default defineScript({
   },
   {
     name: "branches.dependOn",
-    summary: "Record, refresh, or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share a cross-discipline handoff (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event). To accept a peer change, pass `reviewFromLine` (peer branch name/id) with optional `expectedBaseline`/`expectedPresence`/`expectedEventSeq` guards. For `status: \"unverified\"`: if `closedBaselineLines` is non-empty, pass `reviewFromLine` as your own branch with `expectedBaseline`/`expectedPresence` to recapture only closed-branch fields (omitting `targetLine` if `targetClosedUnmerged`); if `historyGapLines` is non-empty (publish failure or index cap), re-save with `id` (no `reviewFromLine`) to verify unchanged branches — if a gapped branch differs, it refuses so you can either adopt it (`reviewFromLine`) or acknowledge it without overwriting your baseline (`reviewFromLine` + `keepBaseline: true`). Routine coordination runs without extra prompts when policy is `autonomous`. Run in its own script.",
+    summary: "Record what this branch's work depends on: elements and fields on any branch, a question, a decision, or a plain assumption. From then on `branches.coordination(ctx)` says whether each still `holds`, with old and new values when it doesn't. Also shares a note with other disciplines (`handoff`), removes dependencies (`removeDependencyIds`) and marks updates seen (`ackSeq`, `ackEventSeq`). To settle a changed one, use `branches.reviewDependency`. Routine coordination runs without extra prompts when the policy is `autonomous`. Run in its own script.",
     signature: "dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void",
     example: layout(`    branches.dependOn(ctx, { dependencies: [{ elementIds: ["rtu-3"], fields: ["weight"], assumption: "Support beams sized for 10,800 lb" }] });`, "{}"),
     searchPhrases: ["record dependency", "track assumption", "watch an element", "watch equipment weight", "watch element across branches", "mark reviewed", "share loads with structural", "share an update with structural", "handoff to structural", "handoff to another trade", "notify affected discipline", "handoff", "mark changes seen", "acknowledge coordination updates"],
     topics: ["coordination", "dependencies", "assumptions", "handoff", "deltas"],
+  },
+  {
+    name: "branches.reviewDependency",
+    summary: "Settle a changed dependency after checking your work: base it on the other branch's value (`accept: \"theirs\"`, usually with a new `assumption`) or keep yours (`accept: \"ours\"`) until that branch changes it again. When several branches changed it, name one with `from`; the others stay listed. Also marks a handoff note or confirmed decision read, and replaces a value from a branch that closed without merging. It saves only against what the script read, so anything newer is refused. Run in its own script.",
+    signature: "reviewDependency(ctx: ScriptContext, spec: BranchReviewDependencySpec): void",
+    example: layout(`    const changed = branches.coordination(ctx)?.dependencies.find((dep) => dep.status === "changed");\n    if (changed) branches.reviewDependency(ctx, { id: changed.id, accept: "theirs", assumption: "Support beams checked for 12,400 lb" });\n    else ctx.report("Dependencies", "Nothing changed");`, "{ coordination: true }"),
+    searchPhrases: ["review a changed dependency", "keep my value", "dependency changed elsewhere", "mark handoff read", "settle dependency", "changed_dependencies"],
+    topics: ["coordination", "dependencies", "assumptions", "changed", "review"],
   },
   {
     name: "branches.decide",

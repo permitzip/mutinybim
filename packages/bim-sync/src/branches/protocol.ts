@@ -131,7 +131,7 @@ const coordinationDependencyInputSchema = z
     expectedBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
     /** Optional expected element presence map (`elId -> present`) displayed to the reviewer; refuses if presence changed (including absent elements on closed-source recovery). */
     expectedPresence: z.record(z.string(), z.boolean()).optional(),
-    /** When true alongside `reviewFromLine`, records the inspected branch's current values as acknowledged and advances its gap watermark WITHOUT overwriting the existing baseline. */
+    /** With `reviewFromLine`: mark that branch's values reviewed and keep the ones already accepted. */
     keepBaseline: z.boolean().optional(),
     elementIds: scopeTokens,
     fields: scopeTokens,
@@ -252,7 +252,7 @@ export const branchClientMessageSchemas = [
     requestId,
     sinceSeq: z.number().int().min(0).optional(),
     includeDone: z.boolean().optional(),
-    /** Optional branch id to prioritize inside the live-head preload budget (e.g. loading a gapped branch's live diff). */
+    /** A branch, by name or id, to show first when several changed the same dependency. */
     focusLine: z.string().trim().min(1).max(64).optional(),
   }),
   /** #2793: claim, update, pause, finish, or release work on the current line. */
@@ -502,6 +502,7 @@ export const coordinationStateMessageSchema = z.looseObject({
         id: z.string().min(1),
         line: z.string().min(1),
         status: z.string(),
+        assumption: z.string(),
         actor: coordinationActorEnvelopeSchema,
         matchingEvents: z.array(coordinationEventEnvelopeSchema),
       }),

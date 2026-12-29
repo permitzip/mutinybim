@@ -8,7 +8,9 @@ import {
   reconcileClaimLeadership,
   type ClaimViewItem,
   type CoordinationView,
+  type DependencyViewItem,
   type ModelState,
+  type PropertyDelta,
 } from "@permitzip/bim-kernel";
 import type { ScriptBranchAction, SliceBranchCoordination } from "@permitzip/bim-script";
 import { AgentSessionError, type AgentSession, type BranchServerMessage } from "@permitzip/bim-sync";
@@ -70,14 +72,13 @@ export function coordinationLines(
     for (const ev of dep.matchingEvents) add(ev.sourceLine);
     for (const drift of dep.baselineDrifts ?? []) add(drift.sourceLine);
     // Include server-visible target and baseline provenance so quiet dependencies on readable branches
-    // are confirmed openable instead of falsely redacted (Claude N3 / Codex #6).
+    // are confirmed openable instead of falsely redacted.
     if (!dep.sourceRedacted) {
       add(dep.targetLine);
       add(dep.baselineLine);
       add(dep.liveSourceLine);
       for (const srcLine of dep.baselineSourceLines ?? []) add(srcLine);
-      for (const gapLine of dep.historyGapLines ?? []) add(gapLine);
-      for (const detail of dep.historyGapDetails ?? []) add(detail.line);
+      for (const source of dep.sources ?? []) add(source.line);
     }
   }
   for (const r of coord.relevantChanges) if (r.unseen) add(r.event.sourceLine);
@@ -86,7 +87,7 @@ export function coordinationLines(
     add(d.questionLine);
   }
   for (const r of coord.relevantChanges) add(r.event.sourceLine);
-  // Prioritize incumbent lead claims and overlapping claims ahead of unrelated claims (Claude R9 B1 / Codex R9 B4).
+  // Prioritize incumbent lead claims and overlapping claims ahead of unrelated claims.
   const claimById = new Map(coord.claims.map((c) => [c.id, c] as const));
   for (const c of coord.claims) {
     if (c.onCurrentLine && c.leadClaimId) add(claimById.get(c.leadClaimId)?.line);
@@ -130,7 +131,7 @@ function isExplicitAccessDenial(err: unknown): boolean {
 /**
  * Probes host readability for `orderedLineIds` in priority order, keeping explicit host
  * access denials separate from transient host/network errors and lines skipped due to the
- * open cap or timeout (Claude R9 B1 / Codex R9 B4 / Codex R10 B5).
+ * open cap or timeout.
  */
 async function probeHostLines(
   host: Pick<ModelAccess, "withModel">,
@@ -190,7 +191,7 @@ async function probeHostLines(
 /**
  * Filters claim view items to host-readable lines and recomputes leadership excluding ONLY
  * host-denied lines (never promoting a supporting claim to `lead` when its incumbent lead
- * branch was merely unchecked due to an open cap or timeout — Claude R9 B1 / Codex R9 B4).
+ * branch was merely unchecked due to an open cap or timeout).
  */
 function projectClaimsForHost(
   claims: readonly ClaimViewItem[],
@@ -257,75 +258,41 @@ export async function readBranchCoordination(
   const decisions = reply.view.decisions.filter((d) => keepLine(d.line) && (!d.questionLine || keepLine(d.questionLine)));
   const visibleDecisionIds = new Set(decisions.map((d) => d.id));
   const pendingConfirmations = reply.view.pendingConfirmations.filter((d) => visibleDecisionIds.has(d.id));
-  const dependencies = reply.view.dependencies.map((dep) => {
-    const targetUnreadable = dep.targetLine !== undefined && dep.targetLine !== "any" && !keepLine(dep.targetLine);
-    const baselineUnreadable = dep.baselineLine !== undefined && !keepLine(dep.baselineLine);
-    const contributingUnreadable = (dep.baselineSourceLines ?? []).some((lineId) => !keepLine(lineId));
-    const liveSourceUnreadable = dep.liveSourceLine !== undefined && !keepLine(dep.liveSourceLine);
-    if (targetUnreadable || baselineUnreadable || contributingUnreadable || dep.sourceRedacted) {
-      const {
-        targetLine: _dropTarget,
-        baselineLine: _dropBaselineLine,
-        baselineRevision: _dropBaselineRev,
-        baseline: _dropBaseline,
-        baselinePresence: _dropPresence,
-        reviewedAbsentIds: _dropRevAbsent,
-        baselineSourceLines: _dropSources,
-        closedBaselineLines: _dropClosedSources,
-        targetClosedUnmerged: _dropTargetClosed,
-        recoveryBaseline: _dropRecoveryBaseline,
-        recoveryPresence: _dropRecoveryPresence,
-        historyGapLines: _dropHistoryGapLines,
-        historyGapDetails: _dropHistoryGapDetails,
-        baselineFieldMeta: _dropFieldMeta,
-        baselineDrifts: _dropDrifts,
-        derivedElementIds: _dropDerived,
-        liveSourceLine: _dropLiveLine,
-        liveSourceRevision: _dropLiveRev,
-        liveBaseline: _dropLiveBaseline,
-        livePresence: _dropLivePresence,
-        ...safeDep
-      } = dep;
+  const dependencies = reply.view.dependencies.map((dep): DependencyViewItem => {
+    const from = [dep.targetLine, dep.baselineLine, ...(dep.baselineSourceLines ?? [])].filter((id): id is string => id !== undefined && id !== "any");
+    if (dep.sourceRedacted || from.some((id) => !keepLine(id))) {
+      // What it was based on came from a branch this caller can't open: keep only what the caller wrote themselves.
+      const { id, line, actor, origin, kind, claimId, elementIds, fields, questionId, decisionId, assumption, recordedAt, updatedAt, canManage } = dep;
       return {
-        ...safeDep,
-        status: "unverified" as const,
+        id, line, actor, origin, kind, assumption, recordedAt, updatedAt,
+        ...(claimId ? { claimId } : {}),
+        ...(elementIds ? { elementIds } : {}),
+        ...(fields ? { fields } : {}),
+        ...(questionId ? { questionId } : {}),
+        ...(decisionId ? { decisionId } : {}),
+        ...(canManage !== undefined ? { canManage } : {}),
+        status: "unverified",
         matchingEvents: [],
         sourceRedacted: true,
       };
     }
-    const filteredEvents = dep.matchingEvents.filter(
-      (ev) => keepLine(ev.sourceLine) && (ev.kind !== "decision_confirmed" || (ev.decisionId !== undefined && visibleDecisionIds.has(ev.decisionId))),
-    );
-    const filteredDrifts = dep.baselineDrifts?.filter((drift) => drift.sourceLine !== undefined && keepLine(drift.sourceLine));
-    const hasDrift = (filteredDrifts?.length ?? 0) > 0;
-    const status =
-      dep.status === "changed" && filteredEvents.length === 0 && !hasDrift
-        ? notRead > 0 || liveSourceUnreadable
-          ? "unverified"
-          : "holds"
-        : dep.status;
-    const {
-      liveSourceLine: rawLiveLine,
-      liveSourceRevision: rawLiveRev,
-      liveBaseline: rawLiveBaseline,
-      livePresence: rawLivePresence,
-      historyGapLines: rawGapLines,
-      historyGapDetails: rawGapDetails,
-      ...depWithoutLive
-    } = dep;
-    const filteredGapLines = rawGapLines?.filter((ln) => keepLine(ln));
-    const filteredGapDetails = rawGapDetails?.filter((d) => keepLine(d.line));
+    const { sources: _sources, baselineDrifts: _drifts, liveSourceLine: _line, liveSourceRevision: _revision, liveBaseline: _values, livePresence: _presence, ...rest } = dep;
+    const sources = (dep.sources ?? []).filter((source) => keepLine(source.line));
+    const first = sources.find((source) => source.unread !== true);
+    const matchingEvents = dep.matchingEvents.filter((ev) => keepLine(ev.sourceLine) && (ev.kind !== "decision_confirmed" || (ev.decisionId !== undefined && visibleDecisionIds.has(ev.decisionId))));
+    const decided = dep.kind === "decision" && dep.decisionId !== undefined && visibleDecisionIds.has(dep.decisionId);
+    // A branch that couldn't be confirmed may hold the change, so what is left never reads as "holds".
+    const status = dep.status === "changed" && !first && !decided ? "unverified" : dep.status;
     return {
-      ...depWithoutLive,
-      ...(!liveSourceUnreadable && rawLiveLine ? { liveSourceLine: rawLiveLine } : {}),
-      ...(!liveSourceUnreadable && rawLiveRev !== undefined ? { liveSourceRevision: rawLiveRev } : {}),
-      ...(!liveSourceUnreadable && rawLiveBaseline ? { liveBaseline: rawLiveBaseline } : {}),
-      ...(!liveSourceUnreadable && rawLivePresence ? { livePresence: rawLivePresence } : {}),
-      ...(filteredGapLines && filteredGapLines.length > 0 ? { historyGapLines: filteredGapLines } : {}),
-      ...(filteredGapDetails && filteredGapDetails.length > 0 ? { historyGapDetails: filteredGapDetails } : {}),
+      ...rest,
       status,
-      matchingEvents: filteredEvents,
-      ...(filteredDrifts && filteredDrifts.length > 0 ? { baselineDrifts: filteredDrifts } : { baselineDrifts: undefined }),
+      matchingEvents,
+      ...(sources.length > 0 ? { sources } : {}),
+      ...(first ? { liveSourceLine: first.line } : {}),
+      ...(first?.revision !== undefined ? { liveSourceRevision: first.revision } : {}),
+      ...(first?.liveBaseline ? { liveBaseline: first.liveBaseline } : {}),
+      ...(first?.livePresence ? { livePresence: first.livePresence } : {}),
+      ...(first && first.drifts.length > 0 ? { baselineDrifts: first.drifts } : {}),
     };
   });
   const relevantChanges = reply.view.relevantChanges.filter(
@@ -333,8 +300,17 @@ export async function readBranchCoordination(
       keepLine(r.event.sourceLine) &&
       (r.event.kind !== "decision_confirmed" || (r.event.decisionId !== undefined && visibleDecisionIds.has(r.event.decisionId))),
   );
+  const { updatesPending: _pending, ...view } = reply.view;
+  const openNames = new Set([
+    ...reply.view.claims.filter((claim) => keepLine(claim.line)).map((claim) => claim.lineName),
+    ...dependencies.flatMap((dep) => (dep.sources ?? []).map((source) => source.lineName)),
+    ...relevantChanges.map((item) => item.sourceLineName),
+    "Main",
+  ]);
+  const updatesPending = (reply.view.updatesPending ?? []).filter((name) => openNames.has(name));
   return {
-    ...reply.view,
+    ...view,
+    ...(updatesPending.length > 0 ? { updatesPending } : {}),
     claims,
     dependencies,
     relevantChanges,
@@ -343,6 +319,52 @@ export async function readBranchCoordination(
     policy: reply.policy,
     ...(notRead > 0 ? { notRead } : {}),
   };
+}
+
+const changeForMcp = (drift: PropertyDelta) => ({
+  ...(drift.elementId ? { element_id: drift.elementId } : {}),
+  ...(drift.elementLabel ? { element: drift.elementLabel } : {}),
+  field: drift.label ?? drift.field,
+  was: drift.previous,
+  now: drift.next,
+  ...(drift.unit ? { unit: drift.unit } : {}),
+});
+
+export const HOW_TO_REVIEW = 'After checking your work, run branches.reviewDependency(ctx, { id, from: "<branch>", accept: "theirs" | "ours", assumption? }) in a script with reads: { coordination: true }.';
+
+/** A changed dependency as an agent reads it: which branch changed what, from what to what. */
+export function changedDependencyForMcp(dep: DependencyViewItem): Record<string, unknown> {
+  const sources = dep.sources ?? [];
+  const notes = dep.matchingEvents.filter((ev) => ev.kind === "handoff_note" || ev.kind === "decision_confirmed").map((ev) => ev.summary);
+  return {
+    id: dep.id,
+    assumption: dep.assumption,
+    ...(dep.elementIds ? { element_ids: dep.elementIds } : {}),
+    ...(sources.length > 0
+      ? {
+          changed_by: sources.slice(0, 6).map((source) => ({
+            branch: source.lineName,
+            ...(source.revision !== undefined ? { revision: source.revision } : {}),
+            ...(source.drifts.length > 0 ? { changes: source.drifts.slice(0, 12).map(changeForMcp) } : {}),
+            ...(source.handoffs ? { unread_notes: source.handoffs } : {}),
+            ...(source.unread ? { could_not_read: true } : {}),
+          })),
+        }
+      : {}),
+    ...(sources.length > 6 ? { changed_by_total: sources.length } : {}),
+    ...(notes.length > 0 ? { notes } : {}),
+  };
+}
+
+/** Why a dependency can't be called good, and what to do about it. */
+function unverifiedReason(dep: DependencyViewItem): string {
+  if (dep.sourceRedacted) return "Its values came from a branch you can't open. Ask for access, or remove it.";
+  if (dep.closedBaselineLines && dep.closedBaselineLines.length > 0) return `The branch its value came from closed without merging. Run branches.reviewDependency(ctx, { id: "${dep.id}", accept: "ours" }) to use this branch's value.`;
+  const unread = (dep.sources ?? []).filter((source) => source.unread).map((source) => `"${source.lineName}"`);
+  if (unread.length > 0) return `${unread.join(", ")} couldn't be read just now. Read again with reads: { coordination: { focusLine: "<branch>" } }.`;
+  if (dep.kind === "question" || dep.kind === "decision") return `The ${dep.kind} it waits on isn't on this branch or any branch you can open.`;
+  if (dep.elementIds && dep.elementIds.length > 0) return "Not every branch it depends on could be checked, or something it watches isn't on this branch or any branch you can open. Check element_ids, then read again.";
+  return "It couldn't be checked. Read again.";
 }
 
 /** Compact, relevance-prioritized, quiet-when-empty `coordination` block for `bim_model_summary`. */
@@ -367,7 +389,6 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
     unverifiedDeps.length > 0 ||
     coord.pendingConfirmations.length > 0 ||
     confirmedShown.length > 0 ||
-    Boolean(coord.historyTrimmedBeforeSeq) ||
     Boolean(coord.notRead);
   if (!hasAnything) return undefined;
   const shownClaims = activeClaims.slice(0, 8);
@@ -379,49 +400,16 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
     },
     latest_seq: coord.latestSeq,
     last_seen_seq: coord.lastSeenSeq,
-    ...(coord.historyTrimmedBeforeSeq !== undefined
-      ? {
-          history_trimmed_before_seq: coord.historyTrimmedBeforeSeq,
-          history_note: `Older coordination events before #${coord.historyTrimmedBeforeSeq} were trimmed; recent per-field alerts for watched dependencies and active claims are retained up to the 250-event reserve.`,
-        }
-      : {}),
     ...(changedDeps.length > 0
       ? {
-          changed_dependencies: changedDeps.slice(0, 8).map((d) => ({
-            id: d.id,
-            assumption: d.assumption,
-            element_ids: d.elementIds,
-            latest_change: d.matchingEvents.at(-1)?.summary,
-            ...(d.baselineDrifts && d.baselineDrifts.length > 0 ? { baseline_drifts: d.baselineDrifts } : {}),
-          })),
+          changed_dependencies: changedDeps.slice(0, 8).map(changedDependencyForMcp),
+          ...(changedDeps.length > 8 ? { changed_dependencies_total: changedDeps.length } : {}),
+          to_review: HOW_TO_REVIEW,
         }
       : {}),
     ...(unverifiedDeps.length > 0
       ? {
-          unverified_dependencies: unverifiedDeps.slice(0, 6).map((d) => ({
-            id: d.id,
-            assumption: d.assumption,
-            ...(d.closedBaselineLines && d.closedBaselineLines.length > 0 ? { closed_baseline_lines: d.closedBaselineLines } : {}),
-            ...(d.targetClosedUnmerged ? { target_closed_unmerged: true } : {}),
-            ...(d.historyGapLines && d.historyGapLines.length > 0 ? { history_gap_lines: d.historyGapLines } : {}),
-            ...(d.historyGapDetails && d.historyGapDetails.length > 0
-              ? {
-                  history_gap_details: d.historyGapDetails.map((g) => ({
-                    line: g.line,
-                    branch: g.lineName,
-                    ...(g.revision !== undefined ? { revision: g.revision } : {}),
-                    ...(g.drifts.length > 0 ? { drifts: g.drifts } : {}),
-                  })),
-                }
-              : {}),
-            reason: d.sourceRedacted
-              ? "A contributing branch is restricted; baseline cannot be verified from your access."
-              : d.closedBaselineLines && d.closedBaselineLines.length > 0
-                ? "A contributing branch closed without merging; recapture affected values from your branch before relying on it."
-                : d.historyGapLines && d.historyGapLines.length > 0
-                  ? "A coordination publish failure or index cap left history incomplete; pass reviewFromLine to adopt a gapped branch, pass reviewFromLine with keepBaseline: true to acknowledge it while keeping your current baseline, or re-save by id (without reviewFromLine) to verify unchanged branches."
-                  : "Unread branches or incomplete history prevented live verification; re-save by id (without reviewFromLine) to verify open branches while preserving accepted values.",
-          })),
+          unverified_dependencies: unverifiedDeps.slice(0, 6).map((d) => ({ id: d.id, assumption: d.assumption, reason: unverifiedReason(d) })),
         }
       : {}),
     ...(unseenChanges.length > 0
@@ -554,7 +542,7 @@ export async function executeCoordinationAction(
     if (reply.type !== "coordination_state") {
       return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
     }
-    // Claude R9 B1 / Codex R9 B4: Prioritize the incumbent lead and overlapping claims BEFORE unrelated claims!
+    // The incumbent lead and overlapping claims are checked before unrelated ones.
     const leadClaimLine = reply.claim?.leadClaimId
       ? reply.view.claims.find((c) => c.id === reply.claim?.leadClaimId)?.line
       : undefined;

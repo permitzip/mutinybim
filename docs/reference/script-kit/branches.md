@@ -20,7 +20,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.approvals`](#branchesapprovals): Read the owner’s rule on Main. `each_step` (default) requires approval. `none` enables unattended work on eligible development branches.
 - [`branches.coordination`](#branchescoordination): Read the shared cross-branch coordination board: who claimed what across readable branches (with lead/supporting/alternative roles, scopes and exclusions), this branch's recorded dependencies, relevant cross-branch changes with exact old→new values, sourced decisions (pending confirmation and confirmed), and the coordination policy.
 - [`branches.claimWork`](#branchesclaimwork): Claim, update, pause, complete, or release responsibility for work on the current branch before drawing.
-- [`branches.dependOn`](#branchesdependon): Record, refresh, or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share a cross-discipline handoff (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event).
+- [`branches.dependOn`](#branchesdependon): Record what this branch's work depends on: elements and fields on any branch, a question, a decision, or a plain assumption.
+- [`branches.reviewDependency`](#branchesreviewdependency): Settle a changed dependency after checking your work: base it on the other branch's value (`accept: "theirs"`, usually with a new `assumption`) or keep yours (`accept: "ours"`) until that branch changes it again.
 - [`branches.decide`](#branchesdecide): Propose resolving a question from internal project documentation, correspondence or meeting minutes (`action: "propose"`, citing `source`), or confirm/reject a proposed decision (`action: "confirm" | "reject"`).
 - [`branches.coordinationPolicy`](#branchescoordinationpolicy): Read the model's routine coordination policy (`autonomous` default, or `ask_each_time`).
 - [`branches.setCoordinationPolicy`](#branchessetcoordinationpolicy): Main's owner (model manager) sets whether routine coordination (claims, dependencies, handoffs, acks) runs without per-step prompts (`autonomous`, default) or asks each time (`ask_each_time`).
@@ -452,7 +453,7 @@ export default defineScript({
 
 ## branches.dependOn
 
-Record, refresh, or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share a cross-discipline handoff (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event). To accept a peer change, pass `reviewFromLine` (peer branch name/id) with optional `expectedBaseline`/`expectedPresence`/`expectedEventSeq` guards. For `status: "unverified"`: if `closedBaselineLines` is non-empty, pass `reviewFromLine` as your own branch with `expectedBaseline`/`expectedPresence` to recapture only closed-branch fields (omitting `targetLine` if `targetClosedUnmerged`); if `historyGapLines` is non-empty (publish failure or index cap), re-save with `id` (no `reviewFromLine`) to verify unchanged branches — if a gapped branch differs, it refuses so you can either adopt it (`reviewFromLine`) or acknowledge it without overwriting your baseline (`reviewFromLine` + `keepBaseline: true`). Routine coordination runs without extra prompts when policy is `autonomous`. Run in its own script.
+Record what this branch's work depends on: elements and fields on any branch, a question, a decision, or a plain assumption. From then on `branches.coordination(ctx)` says whether each still `holds`, with old and new values when it doesn't. Also shares a note with other disciplines (`handoff`), removes dependencies (`removeDependencyIds`) and marks updates seen (`ackSeq`, `ackEventSeq`). To settle a changed one, use `branches.reviewDependency`. Routine coordination runs without extra prompts when the policy is `autonomous`. Run in its own script.
 
 ```ts
 dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void
@@ -472,6 +473,36 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     branches.dependOn(ctx, { dependencies: [{ elementIds: ["rtu-3"], fields: ["weight"], assumption: "Support beams sized for 10,800 lb" }] });
+  },
+});
+```
+
+</details>
+
+## branches.reviewDependency
+
+Settle a changed dependency after checking your work: base it on the other branch's value (`accept: "theirs"`, usually with a new `assumption`) or keep yours (`accept: "ours"`) until that branch changes it again. When several branches changed it, name one with `from`; the others stay listed. Also marks a handoff note or confirmed decision read, and replaces a value from a branch that closed without merging. It saves only against what the script read, so anything newer is refused. Run in its own script.
+
+```ts
+reviewDependency(ctx: ScriptContext, spec: BranchReviewDependencySpec): void
+```
+
+Topics: coordination, dependencies, assumptions, changed, review
+
+Search phrases: review a changed dependency, keep my value, dependency changed elsewhere, mark handoff read, settle dependency, changed_dependencies
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { coordination: true },
+  parameters: {},
+  run(ctx) {
+    const changed = branches.coordination(ctx)?.dependencies.find((dep) => dep.status === "changed");
+    if (changed) branches.reviewDependency(ctx, { id: changed.id, accept: "theirs", assumption: "Support beams checked for 12,400 lb" });
+    else ctx.report("Dependencies", "Nothing changed");
   },
 });
 ```

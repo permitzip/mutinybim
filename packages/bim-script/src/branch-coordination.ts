@@ -115,8 +115,7 @@ const dependencyViewSchema: z.ZodType<DependencyViewItem> = z.looseObject({
   recoveryBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
   recoveryPresence: z.record(z.string(), z.boolean()).optional(),
   livePresence: z.record(z.string(), z.boolean()).optional(),
-  historyGapLines: z.array(z.string()).optional(),
-  historyGapDetails: z
+  sources: z
     .array(
       z.looseObject({
         line: z.string(),
@@ -125,9 +124,12 @@ const dependencyViewSchema: z.ZodType<DependencyViewItem> = z.looseObject({
         drifts: z.array(deltaSchema),
         liveBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
         livePresence: z.record(z.string(), z.boolean()).optional(),
+        handoffs: z.number().int().optional(),
+        unread: z.literal(true).optional(),
       }),
     )
     .optional(),
+  evaluatedAtSeq: z.number().int().min(0).optional(),
 });
 
 const relevantChangeSchema: z.ZodType<RelevantChangeItem> = z.looseObject({
@@ -184,5 +186,6 @@ export const sliceBranchCoordinationSchema: z.ZodType<SliceBranchCoordination> =
   relevantChanges: z.array(relevantChangeSchema),
   decisions: z.array(decisionViewSchema),
   pendingConfirmations: z.array(decisionViewSchema),
+  updatesPending: z.array(z.string()).optional(),
   notRead: z.number().int().min(1).optional(),
 });

@@ -471,7 +471,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     }
   });
 
-  test("MCP enforces full-text confirmation prompt (N4), targetLine resolution without poisoning reads (N5), and live Main policy with empty reads (Codex #9)", async () => {
+  test("MCP enforces full-text confirmation prompt, targetLine resolution without poisoning reads, and live Main policy with empty reads", async () => {
     const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
     await models.seed(seedBuildingModel(MODEL_ID));
     const agent = await connectAgent(models, {
@@ -485,7 +485,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       const bMech = ((await agent.save(`branches.create(ctx, { name: "Mechanical" });`, "main")).saved.branch as { id: string }).id;
       const bStruct = ((await agent.save(`branches.create(ctx, { name: "Structural" });`, "main")).saved.branch as { id: string }).id;
 
-      // N4: Propose a decision > 300 chars with a critical trailing clause; MCP confirmation prompt MUST include the FULL text (never truncated at 220 chars)!
+      // Propose a decision > 300 chars with a critical trailing clause; MCP confirmation prompt MUST include the FULL text (never truncated at 220 chars)!
       const longClause = "EXCEPT retain full 42-inch rooftop fall-protection guardrail and curb flashing around RTU-3.";
       const longDecision = `${"Use 18 in. insulated seismic curb per OAC minutes and coordinate steel dunnage with structural framing. ".repeat(3)}${longClause}`;
       await agent.save(
@@ -499,14 +499,14 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       expect(confirmLong.saved.status).toBe("saved");
       expect(agent.lastPrompt()).toContain(longClause);
 
-      // N4: Confirming a nonexistent decision ID refuses BEFORE prompting (never shows ID-only prompt).
+      // Confirming a nonexistent decision ID refuses BEFORE prompting (never shows ID-only prompt).
       const promptsBeforeMissing = agent.asked();
       const missingPreview = await agent.run(`branches.decide(ctx, { action: "confirm", decisionId: "dec-does-not-exist" });`, bMech);
       const missingApply = await agent.call("bim_apply_output", (missingPreview.apply_with as { args: Record<string, unknown> }).args);
       expect(missingApply.status).toBe("refused");
       expect(agent.asked()).toBe(promptsBeforeMissing);
 
-      // N5: targetLine by branch name resolves cleanly; unknown targetLine is refused and never breaks future coordination reads.
+      // targetLine by branch name resolves cleanly; unknown targetLine is refused and never breaks future coordination reads.
       const validByName = await agent.save(
         `branches.dependOn(ctx, { dependencies: [{ targetLine: "Mechanical", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Sized for Mechanical RTU-3" }] });`,
         bStruct,
@@ -521,7 +521,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       const stillReadable = await agent.run(`ctx.report("board", branches.coordination(ctx));`, bStruct, "{ coordination: true }");
       expect(stillReadable.status).toBe("reported");
 
-      // Codex #9: Switching Main to ask_each_time is reflected immediately by branches.coordinationPolicy(ctx) even with reads: {} on an existing branch!
+      // Switching Main to ask_each_time is reflected immediately by branches.coordinationPolicy(ctx) even with reads: {} on an existing branch!
       await agent.save(`branches.setCoordinationPolicy(ctx, { routine: "ask_each_time" });`, "main");
       const livePol = reported(await agent.run(`ctx.report("pol", branches.coordinationPolicy(ctx));`, bStruct, "{}"), "pol");
       expect(livePol).toEqual({ routine: "ask_each_time" });
@@ -529,7 +529,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       // Switch back to autonomous to verify R4 MCP fixes end-to-end through real bim_run_script + bim_apply_output:
       await agent.save(`branches.setCoordinationPolicy(ctx, { routine: "autonomous" });`, "main");
 
-      // N3 / Codex #6: Quiet dependency targeting readable "main" is NOT falsely redacted as sourceRedacted!
+      // Quiet dependency targeting readable "main" is NOT falsely redacted as sourceRedacted!
       const quietDep = await agent.save(
         `branches.dependOn(ctx, { dependencies: [{ id: "dep-quiet-main", targetLine: "main", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Sized for Main RTU-3" }] });`,
         bStruct,
@@ -543,7 +543,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       expect(projQuiet?.sourceRedacted).toBeUndefined();
       expect(projQuiet?.baseline).toBeDefined();
 
-      // N1 / Codex #1: All four advertised script inputs pass strict output schema and execute cleanly via MCP!
+      // All four advertised script inputs pass strict output schema and execute cleanly via MCP!
       const reviewRes = await agent.save(
         `branches.dependOn(ctx, { dependencies: [{ id: "dep-quiet-main", reviewFromLine: "main", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Reviewed against Main RTU-3" }] });`,
         bStruct,
@@ -568,7 +568,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       );
       expect(expConfirm.saved.status).toBe("saved");
 
-      // Codex B8 / Claude Important #2: `replace: true` with only `removeDependencyIds` (no replacement `dependencies`) is refused!
+      // `replace: true` with only `removeDependencyIds` (no replacement `dependencies`) is refused!
       const badReplaceRun = await agent.run(
         `branches.dependOn(ctx, { replace: true, removeDependencyIds: ["dep-any"] });`,
         bStruct,
@@ -598,7 +598,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     }
   });
 
-  test("readBranchCoordination strips liveBaseline, liveSourceLine, and liveSourceRevision when host denies opening the source branch (Claude B3 / Codex B4)", async () => {
+  test("readBranchCoordination strips liveBaseline, liveSourceLine, and liveSourceRevision when host denies opening the source branch", async () => {
     const { readBranchCoordination } = await import("../src/branch-coordination");
     const fakeSession = {
       coordinationAvailable: () => true,
@@ -663,7 +663,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     expect(JSON.stringify(result)).not.toContain("9999");
   });
 
-  test("MCP host filtering strips hidden leadClaimId, promotes role to lead, rebuilds claim message, and redacts multi-trade baselineSourceLines (Codex R8 B1 & B2 / Claude Note 1)", async () => {
+  test("MCP host filtering strips hidden leadClaimId, promotes role to lead, rebuilds claim message, and redacts multi-trade baselineSourceLines", async () => {
     const { executeCoordinationAction, readBranchCoordination } = await import("../src/branch-coordination");
     const hiddenClaim = {
       id: "claim-hidden-mech",
@@ -793,7 +793,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       expect(JSON.stringify(writeRes)).not.toContain("claim-hidden-mech");
     }
 
-    // 3. Claude R9 B1 / Codex R9 B4: With 9 other readable branches ahead of the lead AND under slow/timed-out host opens,
+    // 3. With 9 other readable branches ahead of the lead AND under slow/timed-out host opens,
     // a supporting claimant is NEVER falsely promoted to `lead`!
     const leadClaimB0 = {
       ...hiddenClaim,
@@ -882,7 +882,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     expect(myTimedOutClaim?.leadClaimId).toBeUndefined();
     expect(timedOutRead?.notRead).toBeGreaterThan(0);
 
-    // 3c. Codex R10 B5 / Claude Should-fix #3: Transient host error ("temporarily unavailable") is NOT access denial
+    // 3c. Transient host error ("temporarily unavailable") is NOT access denial
     // and NEVER promotes a supporting claimant to `lead` on either board reads or claim writes!
     const offlineHost = {
       withModel: async () => {
@@ -911,7 +911,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       expect(offlineWrite.message).toContain("supporting");
     }
 
-    // 3d. Codex R11 B5 / Claude R11 #1: JS `TypeError("Cannot read properties...")` is NEVER an access denial
+    // 3d. JS `TypeError("Cannot read properties...")` is NEVER an access denial
     // (must keep `supporting`), whereas plain `"You don't have access to this model"` and `"HTTP 403"` ARE explicit denials!
     const typeErrorHost = {
       withModel: async () => {
@@ -956,7 +956,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     }
   });
 
-  test("part_type parameter edits propagate instance area into preview suggested_impacts and cross-discipline relevantChanges without waking unrelated areas (Codex R11 B6 / AC4 / AC7)", async () => {
+  test("part_type parameter edits propagate instance area into preview suggested_impacts and cross-discipline relevantChanges without waking unrelated areas", async () => {
     const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
     await models.seed(seedBuildingModel(MODEL_ID));
     const mech = await connectAgent(models, { personId: "maya", personName: "Maya", agentName: "Mech Agent", approve: "auto" });
@@ -1015,7 +1015,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     }
   });
 
-  test("same-level position nudges stay silent across trades (Claude R12 B1 / AC8) while late-joining dependencies after >500 events still catch live RTU weight drift (Claude R12 B2 / AC3)", async () => {
+  test("same-level position nudges stay silent across trades while late-joining dependencies still catch live RTU weight drift", async () => {
     let base = seedBuildingModel(MODEL_ID);
     const rtuDef = exampleRooftopUnit();
     for (const [id, disc] of [
@@ -1082,20 +1082,12 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
         expect(coord?.relevant_changes ?? []).toHaveLength(0);
       }
 
-      // Claude R12 B2 (late joiner after >500 events): Mech updates RTU-3 weight to 12,400 lb,
-      // then Elec pushes 520 unrelated edits so seq #1 is trimmed, then Struct joins late and watches RTU-3!
+      // Mechanical changes RTU-3 to 12,400 lb before Structural starts watching it.
       await mech.save(
         `const p = ctx.model.get("rtu-3"); ctx.edit({ type: "set_parameters", id: p.typeId, scope: "type", values: { weight: 12400 } });`,
         branchIds[0]!,
         "{ all: true }",
       );
-      for (let batch = 0; batch < 22; batch += 1) {
-        const creates = Array.from({ length: 24 }, (_, j) =>
-          `ctx.edit({ type: "create_level", levelId: "noise-${batch}-${j}", name: "Noise ${batch}-${j}", elevationMm: ${(batch * 24 + j + 1) * 10} });`,
-        ).join(" ");
-        await elec.save(creates, branchIds[1]!, "{ all: true }");
-      }
-      // Structural joins late and records dependency on RTU-3 weight (10,800 lb on Struct):
       await struct.save(
         `branches.dependOn(ctx, { kind: "element", elementIds: ["rtu-3"], fields: ["weight"], assumption: "Beams sized for RTU-3 at 10,800 lb" });`,
         branchIds[3]!,
@@ -1103,16 +1095,16 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       const lateSum = await struct.call("bim_model_summary", { branch: branchIds[3]! });
       const lateCoord = lateSum.coordination as {
         readonly changed_dependencies?: readonly {
-          readonly baseline_drifts?: readonly { readonly previous: unknown; readonly next: unknown; readonly elementId?: string }[];
+          readonly changed_by?: readonly { readonly branch: string; readonly changes?: readonly { readonly was: unknown; readonly now: unknown; readonly element_id?: string }[] }[];
         }[];
       };
       expect(
         lateCoord.changed_dependencies?.some((d) =>
-          d.baseline_drifts?.some((dr) => dr.elementId === "rtu-3" && dr.previous === 10800 && dr.next === 12400),
+          d.changed_by?.some((by) => by.changes?.some((change) => change.element_id === "rtu-3" && change.was === 10800 && change.now === 12400)),
         ),
       ).toBe(true);
 
-      // Claude R18 B1: Nested private notes on governed records (determinations) MUST NEVER leak into the coordination board,
+      // Nested private notes on governed records (determinations) MUST NEVER leak into the coordination board,
       // `bim_model_summary`, or `branches.coordination(ctx)`!
       await mech.save(
         `ctx.edit({ type: "record_determination", determinationId: "det-r19", subject: { kind: "element", id: "rtu-3" }, key: "fire_rating", value: "2-hour", title: "Shaft fire rating", reasoning: "IBC 713.4", decidedBy: "Ann", confidence: "high", status: "recorded" });`,

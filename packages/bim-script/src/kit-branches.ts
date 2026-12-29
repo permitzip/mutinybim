@@ -6,6 +6,7 @@ import {
   branchApprovalsOf,
   claimInputProblem,
   coordinationPolicyOf,
+  dependencyReviewRequest,
   decisionInputProblem,
   type CompareToBaseOption,
   type ClaimRole,
@@ -119,13 +120,24 @@ export interface BranchDependencyInput {
   readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   /** Optional expected element presence map (`elId -> present`) displayed to the reviewer; refuses if presence changed (including absent elements). */
   readonly expectedPresence?: Readonly<Record<string, boolean>>;
-  /** When true with `reviewFromLine`, acknowledges the inspected branch and clears its gap watermark without overwriting the existing baseline. */
+  /** With `reviewFromLine`: mark that branch reviewed and keep the value you already have. */
   readonly keepBaseline?: boolean;
   readonly elementIds?: readonly string[];
   readonly fields?: readonly string[];
   readonly questionId?: string;
   readonly decisionId?: string;
   readonly assumption: string;
+}
+
+export interface BranchReviewDependencySpec {
+  /** The dependency's id, from `branches.coordination(ctx).dependencies`. */
+  readonly id: string;
+  /** `"theirs"`: base your work on what that branch shows now. `"ours"`: keep what you have, and hear about it if that branch changes it again. */
+  readonly accept: "theirs" | "ours";
+  /** The branch to review, by name or id. Needed only when several changed it. */
+  readonly from?: string;
+  /** What your work assumes now. Absent: the words stay as they are. */
+  readonly assumption?: string;
 }
 
 export interface BranchDependOnSpec {
@@ -561,6 +573,28 @@ export const branches = {
       ...(rawAckSeq !== undefined ? { ackSeq: Math.max(0, Math.floor(rawAckSeq)) } : {}),
       ...(rawAckEventSeq !== undefined ? { ackEventSeq: Math.max(1, Math.floor(rawAckEventSeq)) } : {}),
     });
+  },
+
+  /**
+   * Settle a changed dependency after checking your work: use the other branch's
+   * value (`accept: "theirs"`) or keep yours (`accept: "ours"`). Needs
+   * `reads: { coordination: true }`. It saves only against what this script read,
+   * so a value or note that arrives meanwhile is refused, never lost. Also marks a
+   * handoff note or a confirmed decision read, and takes back a value from a
+   * branch that closed without merging.
+   */
+  reviewDependency(ctx: ScriptContext, spec: BranchReviewDependencySpec): void {
+    if (!spec || typeof spec !== "object" || (spec.accept !== "theirs" && spec.accept !== "ours")) throw new ScriptBuildError('branches.reviewDependency: pass { id, accept: "theirs" | "ours", from?, assumption? }.');
+    const board = branches.coordination(ctx);
+    if (!board) throw new ScriptBuildError("branches.reviewDependency: this model server keeps no coordination board.");
+    const id = validateBranchText(spec.id, "id", 100);
+    const dep = board.dependencies.find((each) => each.id === id);
+    if (!dep) throw new ScriptBuildError(`branches.reviewDependency: there is no dependency "${id}" on this branch.${board.dependencies.length > 0 ? ` It has: ${board.dependencies.slice(0, 12).map((each) => each.id).join(", ")}.` : ""}`);
+    if (dep.status === "holds" || dep.status === "untracked") throw new ScriptBuildError(`branches.reviewDependency: "${id}" has nothing to review (${dep.status}). To change it, use branches.dependOn with its id.`);
+    const asked = dependencyReviewRequest(dep, board.currentLine.id, spec.accept, spec.from);
+    if (!asked.ok) throw new ScriptBuildError(`branches.reviewDependency: ${asked.reason}`);
+    const { origin: _origin, ...item } = asked.item;
+    branches.dependOn(ctx, { dependencies: [{ ...item, ...(spec.assumption !== undefined ? { assumption: spec.assumption } : {}) }] });
   },
 
   /**

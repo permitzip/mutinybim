@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ClaimRole,
   ClaimStatus,
@@ -74,7 +74,7 @@ export function useCoordinationBoard(
   refreshKey?: number | string | null,
 ) {
   const [nonce, setNonce] = useState(0)
-  const [focusedLine, setFocusedLine] = useState<string | null>(null)
+  const focusedLineRef = useRef<string | null>(null)
   const [answer, setAnswer] = useState<{
     readonly channel: BranchChannel
     readonly nonce: number
@@ -95,9 +95,10 @@ export function useCoordinationBoard(
       return
     }
     let live = true
+    const focused = focusedLineRef.current
     ask(
       channel,
-      { type: 'coordination_read', includeDone: true, ...(focusedLine ? { focusLine: focusedLine } : {}) },
+      { type: 'coordination_read', includeDone: true, ...(focused ? { focusLine: focused } : {}) },
       'coordination_state',
     ).then(
       (got) => {
@@ -118,7 +119,7 @@ export function useCoordinationBoard(
     return () => {
       live = false
     }
-  }, [channel, available, nonce, refreshKey, focusedLine])
+  }, [channel, available, nonce, refreshKey])
 
   const reload = useCallback(() => setNonce((n) => n + 1), [])
 
@@ -255,7 +256,7 @@ export function useCoordinationBoard(
   const loadLine = useCallback(
     async (lineId: string) => {
       if (!channel) throw new Error('Not connected to the model server yet.')
-      setFocusedLine(lineId)
+      focusedLineRef.current = lineId
       const got = await ask(channel, { type: 'coordination_read', includeDone: true, focusLine: lineId }, 'coordination_state')
       applyReply(got)
       return got

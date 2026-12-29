@@ -16,12 +16,9 @@ import {
   evaluateCoordinationForEdit,
   exampleRooftopUnit,
   executeCommand,
-  extractAuthoritativeTouchedFromChangeset,
-  markCoordinationHistoryGap,
   parseCoordinationStateStrict,
   proposeCoordinationDecision,
   readCoordinationState,
-  releaseClaimsOnClosedLine,
   releaseCoordinationDecisionReservation,
   removeCoordinationClaim,
   reserveCoordinationDecisionConfirmation,
@@ -100,7 +97,7 @@ describe("cross-branch coordination model (#2793)", () => {
     if (!second.ok) return;
     expect(second.state.claims).toHaveLength(2);
 
-    // Another owner or another branch reusing Ana's claim ID is refused (B3).
+    // Another owner or another branch reusing Ana's claim ID is refused.
     const hijack = upsertCoordinationClaim(
       second.state,
       { id: first.claim.id, line: "b2", actor: bob, title: "Hijacked claim" },
@@ -118,13 +115,13 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(removed.state.claims).toHaveLength(0);
   });
 
-  it("first claimant leads on overlapping scope, promotes next supporter on release, and detects realistic duplicate variants (AC1, B6)", () => {
+  it("first claimant leads on overlapping scope, promotes next supporter on release, and detects realistic duplicate variants", () => {
     const id = seqId();
     const sam = agent("sam", "Sam", "claude", "Claude");
     const alex = agent("alex", "Alex", "codex", "Codex");
     const jo = agent("jo", "Jo", "gemini", "Gemini");
 
-    // Documented example: excludes ["roof framing"] must NOT exclude area "Roof" by substring!
+    // Documented example: excludes ["roof framing"] must NOT exclude area "Roof" by substring.
     const exA = { title: "Rooftop mechanical equipment", scope: { disciplines: ["mechanical"], areas: ["Roof"], excludes: ["roof framing"] } };
     const exB = { title: "Rooftop mechanical equipment", scope: { disciplines: ["mechanical"], areas: ["Roof"], excludes: ["roof framing"] } };
     expect(claimsOverlap(exA, exB).overlaps).toBe(true);
@@ -196,19 +193,19 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(updatedJo?.leadClaimId).toBe(second.claim.id);
   });
 
-  it("divides interior and exterior work without false overlap (AC2)", () => {
+  it("divides interior and exterior work without false overlap", () => {
     const interior = { title: "Interior domestic water", scope: { disciplines: ["water"], areas: ["interior"], excludes: ["exterior"] } };
     const exterior = { title: "Exterior site domestic water", scope: { disciplines: ["water"], areas: ["exterior"], excludes: ["interior"] } };
     expect(claimsOverlap(interior, exterior).overlaps).toBe(false);
   });
 
-  it("emits real weight and voltage deltas on equipment replacement (set_part_type) and handles baselines, refresh, caps, handoffs, untracked deps, and per-event ack (AC3, AC4, AC6, B7, B9)", () => {
+  it("reports the weight and voltage of replaced equipment past the event cap, and marks one update read at a time", () => {
     const id = seqId();
     const sam = agent("sam", "Sam", "claude", "Claude");
     const alex = agent("alex", "Alex", "codex", "Codex");
     const unrelated = agent("pat", "Pat", "other", "Other");
 
-    // Seed a real RTU with two distinct part types (10,800 lb / 208 V vs 12,400 lb / 480 V) and swap with real `set_part_type`!
+    // Seed a real RTU with two distinct part types (10,800 lb / 208 V vs 12,400 lb / 480 V) and swap with real `set_part_type`.
     let model = emptyModel("campus-1");
     const rtuDef = exampleRooftopUnit();
     const setup: Parameters<typeof executeCommand>[1][] = [
@@ -270,7 +267,7 @@ describe("cross-branch coordination model (#2793)", () => {
             elementIds: ["rtu-3"],
             fields: ["weight", "voltage"],
             assumption: "Support beams sized for RTU-3 at 10,800 lb",
-            baseline,
+            review: { baseline, baselinePresence: { "rtu-3": true } },
             baselineRevision: beforeModel.revision,
           },
           {
@@ -305,7 +302,7 @@ describe("cross-branch coordination model (#2793)", () => {
     );
     if (cPat.ok) state = cPat.state;
 
-    // 30-element commit with rtu-3 at index 29: watchedElementIds ensures rtu-3 is NEVER dropped by the 24-event cap!
+    // 30-element commit with rtu-3 at index 29: watchedElementIds ensures rtu-3 is NEVER dropped by the 24-event cap.
     const noisyIds = Array.from({ length: 29 }, (_, i) => `lvl-extra-${i}`);
     let bigBefore = beforeModel;
     let bigAfter = afterModel;
@@ -336,13 +333,13 @@ describe("cross-branch coordination model (#2793)", () => {
         expect.objectContaining({ field: "typeValues.voltage", unit: "V", previous: 208, next: 480 }),
       ]),
     );
-    state = appendCoordinationEvents(state, events).state;
+    state = appendCoordinationEvents(state, events, { sourceLine: "b-mech", sourceRevision: 2 }).state;
 
     // Idempotent duplicate commit replay does not duplicate events.
-    const dupAppend = appendCoordinationEvents(state, events);
+    const dupAppend = appendCoordinationEvents(state, events, { sourceLine: "b-mech", sourceRevision: 2 });
     expect(dupAppend.added).toHaveLength(0);
 
-    // Even after 520 unrelated events roll through, watched RTU-3 alert is preserved AND live baseline comparison catches drift!
+    // Even after 520 unrelated events roll through, watched RTU-3 alert is preserved AND live baseline comparison catches drift.
     const filler = Array.from({ length: 520 }, (_, i) => ({
       id: `filler-${i}`,
       sourceLine: "b-mech",
@@ -357,7 +354,7 @@ describe("cross-branch coordination model (#2793)", () => {
     }));
     state = appendCoordinationEvents(state, filler).state;
 
-    // Multi-element handoff where watched id is second in elementIds still matches!
+    // Multi-element handoff where watched id is second in elementIds still matches.
     state = appendCoordinationEvents(state, [
       {
         id: "ev-handoff-multi",
@@ -386,7 +383,8 @@ describe("cross-branch coordination model (#2793)", () => {
       lineName: "Structural",
       actor: sam,
       readableLines: readable,
-      readLiveBaseline: (lineId, elIds, fields) => (lineId === "b-mech" ? captureElementBaseline(afterModel, elIds, fields) : undefined),
+      own: beforeModel,
+      readings: new Map([["b-mech", { live: afterModel, started: beforeModel, revision: 2, start: 1 }]]),
       nowMs: NOW + 5 * 86_400_000,
     });
     const elDep = samView.dependencies.find((d) => d.kind === "element");
@@ -400,7 +398,7 @@ describe("cross-branch coordination model (#2793)", () => {
     const patView = buildCoordinationView(state, { line: "b-unrelated", lineName: "Basement", actor: unrelated, readableLines: readable, nowMs: NOW + 5 * 86_400_000 });
     expect(patView.relevantChanges).toHaveLength(0);
 
-    // Per-event ack (B9): marking ONLY the newest unseen event leaves older unseen events still unseen!
+    // Per-event ack: marking ONLY the newest unseen event leaves older unseen events still unseen.
     const newestSeq = samView.relevantChanges[0]!.event.seq;
     const totalUnseenBefore = samView.relevantChanges.filter((r) => r.unseen).length;
     state = acknowledgeCoordinationSeq(state, "b-struct", sam, { eventSeq: newestSeq }, NOW + 5 * 86_400_000);
@@ -408,47 +406,13 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(samAfterSingleAck.relevantChanges.filter((r) => r.unseen).length).toBe(totalUnseenBefore - 1);
     expect(samAfterSingleAck.relevantChanges.find((r) => r.event.seq === newestSeq)?.unseen).toBe(false);
 
-    // Refreshing the dependency with the new baseline cleanly clears status back to "holds" (B7)!
-    const refreshed = upsertCoordinationDependencies(
-      state,
-      {
-        line: "b-struct",
-        actor: sam,
-        items: [
-          {
-            id: elDep!.id,
-            origin: "declared",
-            kind: "element",
-            elementIds: ["rtu-3"],
-            fields: ["weight", "voltage"],
-            assumption: "Support beams re-checked for RTU-3 at 12,400 lb",
-            baseline: captureElementBaseline(afterModel, ["rtu-3"], ["weight", "voltage"]),
-            baselineRevision: afterModel.revision,
-          },
-        ],
-      },
-      NOW + 5 * 86_400_000 + 2000,
-      id,
-    );
-    expect(refreshed.ok).toBe(true);
-    if (!refreshed.ok) return;
-    const afterRefresh = buildCoordinationView(refreshed.state, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: sam,
-      readableLines: readable,
-      readLiveBaseline: (lineId, elIds, fields) => (lineId === "b-mech" ? captureElementBaseline(afterModel, elIds, fields) : undefined),
-      nowMs: NOW + 5 * 86_400_000 + 3000,
-    });
-    expect(afterRefresh.dependencies.find((d) => d.id === elDep!.id)?.status).toBe("holds");
-
-    // evaluateCoordinationForEdit suggests impact for shared equipment spec changes without scanning connections linearly.
+    // EvaluateCoordinationForEdit suggests impact for shared equipment spec changes without scanning connections linearly.
     const mechView = buildCoordinationView(state, { line: "b-mech", lineName: "Mechanical", actor: alex, readableLines: readable, nowMs: NOW + 20_000 });
     const evalEdit = evaluateCoordinationForEdit({ view: mechView, model: afterModel, beforeModel, touchedIds: ["rtu-3"] });
     expect(evalEdit.suggestedImpacts.some((s) => s.claim.line === "b-struct")).toBe(true);
   });
 
-  it("enforces decision immutability, controlling-person canConfirm, restricted redaction, and private questionLine event filtering (AC5, AC10, B1, B3, B4)", () => {
+  it("enforces decision immutability, controlling-person canConfirm, restricted redaction, and private questionLine event filtering", () => {
     const id = seqId();
     const alexAgent = agent("alex", "Alex", "codex", "Codex");
     const alexHuman = human("alex", "Alex");
@@ -474,7 +438,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(proposed.ok).toBe(true);
     if (!proposed.ok) return;
 
-    // Non-controlling human editor (canManage: false) must see canConfirm: false (B1).
+    // Non-controlling human editor (canManage: false) must see canConfirm: false.
     const allReadable = new Map<string, string>([
       [MAIN_LINE_ID, "Main"],
       ["b-mech", "Mechanical"],
@@ -500,7 +464,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(confirmed.ok).toBe(true);
     if (!confirmed.ok) return;
 
-    // Confirmed decisions are immutable: re-proposing with the same ID MUST fail (B3).
+    // Confirmed decisions are immutable: re-proposing with the same ID MUST fail.
     const overwriteAttempt = proposeCoordinationDecision(
       confirmed.state,
       {
@@ -516,7 +480,7 @@ describe("cross-branch coordination model (#2793)", () => {
     );
     expect(overwriteAttempt.ok).toBe(false);
 
-    // Reader who can read b-mech but NOT b-private-q sees NEITHER the decision NOR its decision_confirmed event (B4)!
+    // Reader who can read b-mech but NOT b-private-q sees NEITHER the decision NOR its decision_confirmed event.
     const withoutPrivateQ = new Map<string, string>([
       [MAIN_LINE_ID, "Main"],
       ["b-mech", "Mechanical"],
@@ -533,7 +497,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(filteredView.relevantChanges).toHaveLength(0);
   });
 
-  it("refuses null, damaged or future-version payloads on strict parse and enforces Main-only set_coordination_policy (B10 / Codex #8)", () => {
+  it("refuses null, damaged or future-version payloads on strict parse and enforces Main-only set_coordination_policy", () => {
     expect(parseCoordinationStateStrict(null).ok).toBe(false);
     expect(parseCoordinationStateStrict(undefined).ok).toBe(true);
 
@@ -548,7 +512,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(unknownVersion).toBe(true);
     expect(state.claims).toEqual([]);
 
-    // Codex #7: Moving an older Roof lead into an already-claimed Basement scope demotes it so duplicate leads never exist.
+    // Moving an older Roof lead into an already-claimed Basement scope demotes it so duplicate leads never exist.
     const alex = agent("alex", "Alex", "a-1", "Alex Agent");
     const sam = agent("sam", "Sam", "a-2", "Sam Agent");
     let st = EMPTY_COORDINATION_STATE;
@@ -567,7 +531,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(basementLeads).toHaveLength(1);
     expect(basementLeads[0]?.id).toBe("c-base");
 
-    // Codex #8: 205 individual acknowledgements never discard acknowledgement #1!
+    // 205 individual acknowledgements never discard acknowledgement #1.
     let ackSt: typeof EMPTY_COORDINATION_STATE = { ...EMPTY_COORDINATION_STATE, nextSeq: 500 };
     for (let i = 1; i <= 205; i += 1) {
       ackSt = acknowledgeCoordinationSeq(ackSt, "b1", alex, { eventSeq: i * 2 }, NOW + i);
@@ -598,7 +562,7 @@ describe("cross-branch coordination model (#2793)", () => {
     if (onMain.ok) expect(coordinationPolicyOf(onMain.model.settings)).toEqual({ routine: "ask_each_time" });
   });
 
-  it("covers R3 kernel guarantees: private role isolation, claimSeq tie-breaking, numbered rooms vs Level 1, separate auto/declared caps, and restricted baseline redaction (B2/B3/B5/Codex #1/#5/#7)", () => {
+  it("keeps private roles private, breaks ties by claim order, tells room 101 from Level 1, and caps automatic and declared records apart", () => {
     const alex = agent("alex", "Alex", "a-1", "Alex Agent");
     const ben = agent("ben", "Ben", "b-1", "Ben Agent");
     const sam = agent("sam", "Sam", "s-1", "Sam Agent");
@@ -707,7 +671,7 @@ describe("cross-branch coordination model (#2793)", () => {
       {
         line: MAIN_LINE_ID,
         actor: alex,
-        items: [{ origin: "declared", kind: "element", targetLine: "b-secret", elementIds: ["roof"], baselineLine: "b-secret", baselineRevision: 3, baseline: { roof: { elevationMm: 5678 } }, assumption: "Roof elevation" }],
+        items: [{ origin: "declared", kind: "element", targetLine: "b-secret", elementIds: ["roof"], baselineLine: "b-secret", baselineRevision: 3, review: { baseline: { roof: { elevationMm: 5678 } }, baselinePresence: { roof: true } }, assumption: "Roof elevation" }],
       },
       NOW,
       () => "dep-secret",
@@ -728,11 +692,11 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(projSecret?.baselineLine).toBeUndefined();
   });
 
-  it("covers R4 kernel guarantees: reverted change restores holds (N2), derivedElementIds redacted (Codex #3), title-change demotes (Codex #7), active-first 200-claim cap, mixed areas, and 25+ distinct watched instances (Codex #4)", () => {
+  it("demotes a claim retitled onto another's work, keeps active claims past the cap, matches mixed areas, and hides type ids of a private source", () => {
     const alex = agent("alex", "Alex", "a-1", "Alex Agent");
     const ben = agent("ben", "Ben", "b-1", "Ben Agent");
 
-    // Codex #7: Changing an older unrelated claim's title to match an incumbent lead demotes it to supporting.
+    // Changing an older unrelated claim's title to match an incumbent lead demotes it to supporting.
     let st = EMPTY_COORDINATION_STATE;
     const cA = upsertCoordinationClaim(st, { line: "b1", actor: alex, title: "Electrical feeders" }, NOW, () => "c-a");
     expect(cA.ok).toBe(true);
@@ -785,7 +749,6 @@ describe("cross-branch coordination model (#2793)", () => {
     );
     expect(mixedView.relevantChanges).toHaveLength(1);
 
-    // Claude N2: Reverted change (10,800 -> 12,400 -> 10,800) reports `holds` when live snapshot confirms 10,800!
     const depRes = upsertCoordinationDependencies(
       EMPTY_COORDINATION_STATE,
       {
@@ -798,7 +761,7 @@ describe("cross-branch coordination model (#2793)", () => {
           elementIds: ["rtu-1"],
           derivedElementIds: ["secret-type-1"],
           fields: ["weight"],
-          baseline: { "rtu-1": { weight: 10800 } },
+          review: { baseline: { "rtu-1": { weight: 10800 } }, baselinePresence: { "rtu-1": true } },
           baselineLine: "b-mech",
           assumption: "Beams sized for 10,800 lb",
         }],
@@ -808,24 +771,7 @@ describe("cross-branch coordination model (#2793)", () => {
     );
     expect(depRes.ok).toBe(true);
     if (!depRes.ok) return;
-    const withRevertEvents = {
-      ...depRes.state,
-      nextSeq: 20,
-      events: [
-        { seq: 11, id: "e-up", sourceLine: "b-mech", sourceRevision: 2, actor: alex, at: new Date(NOW + 1000).toISOString(), kind: "element_changed" as const, elementId: "rtu-1", deltas: [{ field: "typeValues.weight", previous: 10800, next: 12400 }], summary: "10,800 -> 12,400" },
-        { seq: 12, id: "e-back", sourceLine: "b-mech", sourceRevision: 3, actor: alex, at: new Date(NOW + 2000).toISOString(), kind: "element_changed" as const, elementId: "rtu-1", deltas: [{ field: "typeValues.weight", previous: 12400, next: 10800 }], summary: "12,400 -> 10,800" },
-      ],
-    };
-    const revertedView = buildCoordinationView(withRevertEvents, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mechanical"]]),
-      readLiveBaseline: () => ({ "rtu-1": { weight: 10800 } }),
-    });
-    expect(revertedView.dependencies[0]?.status).toBe("holds");
-
-    // Codex #3: Redacted source strips `derivedElementIds` too (no restricted type ID leaked!).
+    // Redacted source strips `derivedElementIds` too (no restricted type ID leaked!).
     const redactedDerivedView = buildCoordinationView(depRes.state, {
       line: "b-struct",
       lineName: "Structural",
@@ -836,7 +782,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(redactedDerivedView.dependencies[0]?.derivedElementIds).toBeUndefined();
     expect(redactedDerivedView.dependencies[0]?.elementIds).toEqual(["rtu-1"]);
 
-    // Codex #4: 25 user elementIds + 25 distinct derivedElementIds stay completely untruncated!
+    // 25 user elementIds + 25 distinct derivedElementIds stay completely untruncated.
     const manyIds = Array.from({ length: 25 }, (_, i) => `inst-${i}`);
     const manyTypes = Array.from({ length: 25 }, (_, i) => `type-${i}`);
     const manyDep = upsertCoordinationDependencies(
@@ -851,7 +797,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(manyDep.saved[0]?.derivedElementIds).toHaveLength(25);
   });
 
-  it("covers R5 kernel invariants: strict live-clean suppression (Claude B1 / Codex B4), geometry & run deltas (Claude B3), tokenized confirm lock & eviction (Codex B1), watched-event trimming & trimmedBeforeSeq (Codex B7), merged target follow (Claude #1), and question/empty baselines (Codex B2)", () => {
+  it("captures fields by label, reports moved and resized work, locks a decision while it is confirmed, and keeps watched updates past the cap", () => {
     const alex = agent("alex", "Alex", "a-1", "Alex Agent");
     const alexHuman = human("alex", "Alex");
     const ben = agent("ben", "Ben", "b-1", "Ben Agent");
@@ -864,7 +810,6 @@ describe("cross-branch coordination model (#2793)", () => {
       settings: { projectName: "R5", units: "imperial" } as unknown as ModelState["settings"],
     });
 
-    // Claude B1 (cases 1-3) + Codex B4:
     const ptBefore = {
       id: asElementId("pt-rtu"),
       kind: "part_type",
@@ -897,40 +842,6 @@ describe("cross-branch coordination model (#2793)", () => {
     };
     const mBefore = baseModel({ "pt-rtu": ptBefore, "rtu-1": rtuBefore }, 1);
 
-    // Case 1: RTU moved from lvl-roof to lvl-1, dependency without `fields`
-    const mMovedLevel = baseModel({ "pt-rtu": ptBefore, "rtu-1": { ...rtuBefore, levelId: asElementId("lvl-1") } }, 2);
-    const snapNoFieldsBefore = captureElementBaseline(mBefore, ["rtu-1"]);
-    const snapNoFieldsAfter = captureElementBaseline(mMovedLevel, ["rtu-1"]);
-    const moveLevelEvents = diffElementsForCoordination({
-      before: mBefore,
-      after: mMovedLevel,
-      changedIds: ["rtu-1"],
-      removedIds: [],
-      sourceLine: "b-mech",
-      sourceRevision: 2,
-      actor: alex,
-      at: new Date(NOW + 100).toISOString(),
-      newEventId: () => "ev-lvl",
-    });
-    expect(moveLevelEvents).toHaveLength(1);
-    const depNoFields = upsertCoordinationDependencies(
-      EMPTY_COORDINATION_STATE,
-      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["rtu-1"], baseline: snapNoFieldsBefore, assumption: "RTU on Roof" }] },
-      NOW,
-      () => "dep-lvl",
-    );
-    expect(depNoFields.ok).toBe(true);
-    if (!depNoFields.ok) return;
-    const stMovedLevel = appendCoordinationEvents(depNoFields.state, moveLevelEvents).state;
-    const viewMovedLevel = buildCoordinationView(stMovedLevel, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: () => snapNoFieldsAfter,
-    });
-    expect(viewMovedLevel.dependencies[0]?.status).toBe("changed");
-
     // Case 2: fields: ["voltage", "Operating weight"], weight 10,800 -> 12,400
     const mHeavy = baseModel({
       "pt-rtu": { ...ptBefore, definition: { ...ptBefore.definition, typeValues: { weight: 12400, voltage: 480 } } },
@@ -951,28 +862,7 @@ describe("cross-branch coordination model (#2793)", () => {
     const snapMcaAfter = captureElementBaseline(mMcaSet, ["rtu-1"], ["weight", "mca"]);
     expect(snapMcaAfter["rtu-1"]?.mca).toBe(62);
 
-    // Codex B4: Partial baseline only covering `rtu-1` NEVER suppresses a change to `roof-1`!
-    const depTwoEls = upsertCoordinationDependencies(
-      EMPTY_COORDINATION_STATE,
-      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["rtu-1", "roof-1"], baseline: { "rtu-1": { weight: 10800 } }, assumption: "RTU and roof" }] },
-      NOW,
-      () => "dep-two",
-    );
-    expect(depTwoEls.ok).toBe(true);
-    if (!depTwoEls.ok) return;
-    const stRoofEv = appendCoordinationEvents(depTwoEls.state, [
-      { id: "ev-roof", sourceLine: "b-mech", sourceRevision: 2, actor: alex, at: new Date(NOW + 200).toISOString(), kind: "element_changed", elementId: "roof-1", deltas: [{ field: "elevationMm", previous: 4500, next: 4800 }], summary: "Roof raised" },
-    ]).state;
-    const viewTwoEls = buildCoordinationView(stRoofEv, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: () => ({ "rtu-1": { weight: 10800 } }),
-    });
-    expect(viewTwoEls.dependencies[0]?.status).toBe("changed");
-
-    // Claude B3: Pipe moved 1 m, pipe resized 2" -> 6", RTU rotated 90°, wall & beam moved 3 m ALL emit events!
+    // Pipe moved 1 m, pipe resized 2" -> 6", RTU rotated 90°, wall & beam moved 3 m ALL emit events.
     const pipeBefore = {
       id: asElementId("pipe-1"),
       kind: "run_segment",
@@ -1032,7 +922,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(pipeEv?.deltas.some((d) => d.field === "size")).toBe(true);
     expect(geomEvents.find((e) => e.elementId === "rtu-1")?.deltas.some((d) => d.field === "rotationDeg" && d.next === 90)).toBe(true);
 
-    // Codex B1 + Claude Important #3: Tokenized confirmation lock blocks same-person reject, second confirm, and 205-proposal eviction!
+    // Tokenized confirmation lock blocks same-person reject, second confirm, and 205-proposal eviction.
     const prop = proposeCoordinationDecision(
       EMPTY_COORDINATION_STATE,
       { line: "b-mech", title: "Curb spec", decision: "Use 18 in. curb", source: { kind: "meeting", title: "OAC #5" }, actor: alex },
@@ -1082,10 +972,10 @@ describe("cross-branch coordination model (#2793)", () => {
     );
     expect(goodConfirm.ok).toBe(true);
 
-    // Codex B7: Trimming > 500 events keeps watched event #2 (not only #1) AND persists `trimmedBeforeSeq`!
+    // Trimming > 500 events keeps watched event #2 (not only #1) AND persists `trimmedBeforeSeq`.
     const trimDep = upsertCoordinationDependencies(
       EMPTY_COORDINATION_STATE,
-      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["rtu-1"], baseline: { "rtu-1": { weight: 10800 } }, assumption: "Watch RTU" }] },
+      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["rtu-1"], review: { baseline: { "rtu-1": { weight: 10800 } }, baselinePresence: { "rtu-1": true } }, assumption: "Watch RTU" }] },
       NOW,
       () => "dep-trim",
     );
@@ -1110,66 +1000,11 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(trimSt.events.some((e) => e.id === "ev-w2")).toBe(true);
     expect((trimSt.trimmedBeforeSeq ?? 0)).toBeGreaterThan(0);
 
-    // Claude Important #1: Merged targetLine follows changes on Main; closed unmerged reports `unverified` (never `holds`)!
-    const targetDep = upsertCoordinationDependencies(
-      EMPTY_COORDINATION_STATE,
-      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", targetLine: "b-mech", elementIds: ["rtu-1"], baseline: { "rtu-1": { weight: 10800 } }, assumption: "Follow Mech" }] },
-      NOW,
-      () => "dep-merged",
-    );
-    expect(targetDep.ok).toBe(true);
-    if (!targetDep.ok) return;
-    const mergedView = buildCoordinationView(targetDep.state, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"], [MAIN_LINE_ID, "Main"]]),
-      closedLines: new Set(["b-mech"]),
-      mergedLines: new Set(["b-mech"]),
-      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 15000 } } : undefined),
-    });
-    expect(mergedView.dependencies[0]?.status).toBe("changed");
-    const closedUnmergedView = buildCoordinationView(targetDep.state, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"], [MAIN_LINE_ID, "Main"]]),
-      closedLines: new Set(["b-mech"]),
-      mergedLines: new Set(),
-      readLiveBaseline: () => ({ "rtu-1": { weight: 10800 } }),
-    });
-    expect(closedUnmergedView.dependencies[0]?.status).toBe("unverified");
-
-    // Codex B2 & Extra: Empty baseline on watched element reports `unverified`; targeted question dep reports `holds`.
-    const emptyBaseDep = upsertCoordinationDependencies(
-      EMPTY_COORDINATION_STATE,
-      {
-        line: "b-struct",
-        actor: ben,
-        items: [
-          { origin: "declared", kind: "element", elementIds: ["rtu-1"], assumption: "No captured baseline" },
-          { origin: "declared", kind: "question", targetLine: "b-mech", questionId: "q-1", assumption: "Waiting on q-1" },
-        ],
-      },
-      NOW,
-      (() => { let n = 0; return () => `dep-b2-${++n}`; })(),
-    );
-    expect(emptyBaseDep.ok).toBe(true);
-    if (!emptyBaseDep.ok) return;
-    const b2View = buildCoordinationView(emptyBaseDep.state, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
-    });
-    expect(b2View.dependencies[0]?.status).toBe("unverified");
-    expect(b2View.dependencies[1]?.status).toBe("holds");
   });
 
-  it("covers R6 kernel invariants: missing element never holds (Codex B2/Claude B6), case-insensitive direct fields (Codex B3), no false idle-Main drift after 500+ trim or gap (Claude B2), 720-char question preserved (B5), and confirmed decisions survive 200 proposals", () => {
+  it("reads a field in any letter case, keeps a long question whole, and never drops a confirmed decision for newer proposals", () => {
     const alex = agent("alex", "Alex", "a-1", "Alex Agent");
     const alexHuman = human("alex", "Alex");
-    const ben = agent("ben", "Ben", "b-1", "Ben Agent");
     const mkModel = (elements: Record<string, unknown>, rev = 1): ModelState => ({
       modelId: "m-r6",
       revision: asRevision(rev),
@@ -1178,7 +1013,7 @@ describe("cross-branch coordination model (#2793)", () => {
       settings: { projectName: "R6", units: "imperial" } as unknown as ModelState["settings"],
     });
 
-    // Codex B3: `elevationMm`, `elevationmm`, and `ELEVATIONMM` all capture 4500 and detect 4500 -> 4800!
+    // `elevationMm`, `elevationmm`, and `ELEVATIONMM` all capture 4500 and detect 4500 -> 4800.
     const m4500 = mkModel({ "lvl-roof": { id: asElementId("lvl-roof"), kind: "level", version: 1, authoredRev: {}, name: "Roof", elevationMm: 4500 } }, 1);
     const m4800 = mkModel({ "lvl-roof": { id: asElementId("lvl-roof"), kind: "level", version: 2, authoredRev: {}, name: "Roof", elevationMm: 4800 } }, 2);
     const evRaise = diffElementsForCoordination({
@@ -1192,158 +1027,12 @@ describe("cross-branch coordination model (#2793)", () => {
       at: new Date(NOW + 100).toISOString(),
       newEventId: () => "ev-raise",
     });
-    for (const fieldSpelling of ["elevationMm", "elevationmm", "ELEVATIONMM"]) {
-      const baseSnap = captureElementBaseline(m4500, ["lvl-roof"], [fieldSpelling]);
-      expect(baseSnap["lvl-roof"]?.[fieldSpelling]).toBe(4500);
-      const depRes = upsertCoordinationDependencies(
-        EMPTY_COORDINATION_STATE,
-        { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["lvl-roof"], fields: [fieldSpelling], baseline: baseSnap, assumption: "Roof 4500" }] },
-        NOW,
-        () => `dep-${fieldSpelling}`,
-      );
-      expect(depRes.ok).toBe(true);
-      if (!depRes.ok) return;
-      const st = appendCoordinationEvents(depRes.state, evRaise).state;
-      const v = buildCoordinationView(st, {
-        line: "b-struct",
-        lineName: "Structural",
-        actor: ben,
-        readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
-        readLiveBaseline: (_lineId, ids, fields) => captureElementBaseline(m4800, ids, fields),
-      });
-      expect(v.dependencies[0]?.status).toBe("changed");
-      expect(v.relevantChanges).toHaveLength(1);
+    for (const spelling of ["elevationMm", "elevationmm", "ELEVATIONMM"]) {
+      expect(captureElementBaseline(m4500, ["lvl-roof"], [spelling])["lvl-roof"]?.[spelling]).toBe(4500);
     }
+    expect(evRaise[0]?.deltas).toEqual([expect.objectContaining({ field: "elevationMm", previous: 4500, next: 4800 })]);
 
-    // Codex B2 / Claude B6: Missing/deleted watched element in liveSnap MUST NOT return `holds`!
-    const delDep = upsertCoordinationDependencies(
-      EMPTY_COORDINATION_STATE,
-      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", targetLine: "b-mech", elementIds: ["lvl-roof"], fields: ["elevationMm"], baseline: { "lvl-roof": { elevationMm: 4500 } }, assumption: "Roof exists" }] },
-      NOW,
-      () => "dep-del",
-    );
-    expect(delDep.ok).toBe(true);
-    if (!delDep.ok) return;
-    const gapped = markCoordinationHistoryGap(delDep.state);
-    const missingView = buildCoordinationView(gapped, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: () => ({}),
-    });
-    expect(missingView.dependencies[0]?.status).toBe("changed");
-    expect(missingView.dependencies[0]?.baselineDrifts?.[0]?.next).toBe("removed");
-
-    // Claude B2: Reviewing Mechanical (1850) then 520 unrelated Main events NEVER fabricates false `1850 -> 1300` from idle Main;
-    // reports `unverified` while history is trimmed, and cleanly restores `holds` after a post-trim review!
-    const mechDep = upsertCoordinationDependencies(
-      EMPTY_COORDINATION_STATE,
-      {
-        line: "b-struct",
-        actor: ben,
-        items: [{
-          origin: "declared",
-          kind: "element",
-          elementIds: ["rtu-1"],
-          fields: ["weight"],
-          baseline: { "rtu-1": { weight: 1850 } },
-          baselineLine: "b-mech",
-          assumption: "Reviewed 1,850 lb on Mechanical",
-        }],
-      },
-      NOW,
-      () => "dep-b2-trim",
-    );
-    expect(mechDep.ok).toBe(true);
-    if (!mechDep.ok) return;
-    const bulkMain = Array.from({ length: 520 }, (_, i) => ({
-      id: `main-lvl-${i}`,
-      sourceLine: MAIN_LINE_ID,
-      sourceRevision: i + 2,
-      actor: alex,
-      at: new Date(NOW + 1000 + i).toISOString(),
-      kind: "element_changed" as const,
-      elementId: `lvl-${i}`,
-      deltas: [{ field: "elevationMm", previous: 0, next: 3000 + i }],
-      summary: `Main level ${i}`,
-    }));
-    const afterTrim = appendCoordinationEvents(mechDep.state, bulkMain).state;
-    const viewAfterTrim = buildCoordinationView(afterTrim, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 1850 } }),
-    });
-    // Routine >500-event trimming keeps intact `touchedByLine` so untouched dependencies stay `holds` with zero false drift (Claude R13 #1).
-    expect(viewAfterTrim.dependencies[0]?.status).toBe("holds");
-    expect(viewAfterTrim.dependencies[0]?.baselineDrifts).toBeUndefined();
-
-    // A genuine publication gap stays quietly `holds` when the gapped branch's live head matches,
-    // flips to `unverified` with `historyGapLines` when the live head differs (or cannot be read),
-    // and restores `holds` after explicit post-gap verification.
-    const afterGap = markCoordinationHistoryGap(afterTrim, "b-mech", 5);
-    const viewAfterGapMatching = buildCoordinationView(afterGap, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 1850 } }),
-    });
-    expect(viewAfterGapMatching.dependencies[0]?.status).toBe("holds");
-
-    const viewAfterGapUnreadable = buildCoordinationView(afterGap, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : undefined),
-    });
-    expect(viewAfterGapUnreadable.dependencies[0]?.status).toBe("unverified");
-    expect(viewAfterGapUnreadable.dependencies[0]?.historyGapLines).toEqual(["b-mech"]);
-
-    const viewAfterGap = buildCoordinationView(afterGap, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 2100 } }),
-    });
-    expect(viewAfterGap.dependencies[0]?.status).toBe("changed");
-    expect(viewAfterGap.dependencies[0]?.historyGapLines).toEqual(["b-mech"]);
-    const postGapReview = upsertCoordinationDependencies(
-      afterGap,
-      {
-        line: "b-struct",
-        actor: ben,
-        items: [{
-          id: "dep-b2-trim",
-          origin: "declared",
-          kind: "element",
-          elementIds: ["rtu-1"],
-          fields: ["weight"],
-          baseline: { "rtu-1": { weight: 2100 } },
-          baselineLine: "b-mech",
-          verifiedGapLines: { "b-mech": afterGap.historyGapLines?.["b-mech"]?.[0] ?? 1 },
-          assumption: "Re-verified 2,100 lb after gap",
-        }],
-      },
-      NOW + 50_000,
-      () => "unused",
-    );
-    expect(postGapReview.ok).toBe(true);
-    if (!postGapReview.ok) return;
-    const viewPostGap = buildCoordinationView(postGapReview.state, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([[MAIN_LINE_ID, "Main"], ["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 1300 } } : { "rtu-1": { weight: 2100 } }),
-    });
-    expect(viewPostGap.dependencies[0]?.status).toBe("holds");
-
-    // Claude B5 / Codex B5: 720-char questionText is preserved in full without 600-char truncation!
+    // 720-char questionText is preserved in full without 600-char truncation.
     const longQ = "Q".repeat(720);
     const longProp = proposeCoordinationDecision(
       EMPTY_COORDINATION_STATE,
@@ -1355,7 +1044,7 @@ describe("cross-branch coordination model (#2793)", () => {
     if (!longProp.ok) return;
     expect(longProp.decision.questionText).toBe(longQ);
 
-    // Confirmed decisions are never evicted by 200 pending proposals!
+    // Confirmed decisions are never evicted by 200 pending proposals.
     const confirmed = confirmCoordinationDecision(
       longProp.state,
       { decisionId: "dec-long", outcome: "confirmed", actor: alexHuman, expectedSeq: longProp.decision.seq },
@@ -1379,11 +1068,11 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(stDec.decisions.some((d) => d.id === "dec-long" && d.status === "confirmed")).toBe(true);
   });
 
-  it("covers R8 kernel invariants: exact elementIds (Codex B5), completed-claim reopen seniority (Codex Note 2), and trimmed-history two-trade stability (Claude Note 3)", () => {
+  it("keeps ids that differ only by punctuation apart, and gives a reopened claim no old seniority", () => {
     const alex = agent("alex", "Alex", "a-1", "Alex Agent");
     const ben = agent("ben", "Ben", "b-1", "Ben Agent");
 
-    // Codex B5: Distinct element IDs `test-a` and `test_a` must never collapse during normalization.
+    // Distinct element IDs `test-a` and `test_a` must never collapse during normalization.
     const depIds = upsertCoordinationDependencies(
       EMPTY_COORDINATION_STATE,
       {
@@ -1393,8 +1082,6 @@ describe("cross-branch coordination model (#2793)", () => {
           origin: "declared",
           kind: "element",
           elementIds: ["test-a", "test_a"],
-          baseline: { "test-a": { elevationMm: 3000 }, test_a: { elevationMm: 3200 } },
-          baselinePresence: { "test-a": true, test_a: true },
           assumption: "Distinct IDs with hyphen vs underscore",
         }],
       },
@@ -1404,17 +1091,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(depIds.ok).toBe(true);
     if (!depIds.ok) return;
     expect(depIds.saved[0]?.elementIds).toEqual(["test-a", "test_a"]);
-    const idView = buildCoordinationView(depIds.state, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
-      readLiveBaseline: () => ({ "test-a": { elevationMm: 3000 }, test_a: { elevationMm: 3200 } }),
-    });
-    expect(idView.dependencies[0]?.status).toBe("holds");
-    expect(idView.dependencies[0]?.baselineDrifts).toBeUndefined();
-
-    // Codex Note 2: Reopening a completed claim resets seniority so it does not hijack an intervening active lead.
+    // Reopening a completed claim resets seniority so it does not hijack an intervening active lead.
     const c1 = upsertCoordinationClaim(
       EMPTY_COORDINATION_STATE,
       { id: "c-alex", line: "b-mech", actor: alex, title: "Roof RTU", scope: { disciplines: ["mechanical"], areas: ["Roof"] } },
@@ -1451,49 +1128,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(c1Reopen.claim.role).toBe("supporting");
     expect(c1Reopen.claim.leadClaimId).toBe("c-ben");
 
-    // Claude Note 3: Trimmed history with a merged two-trade baseline never raises a false reversal against Elec's untouched weight!
-    const twoTradeState = upsertCoordinationDependencies(
-      { ...EMPTY_COORDINATION_STATE, nextSeq: 600, trimmedBeforeSeq: 550 },
-      {
-        line: "b-struct",
-        actor: ben,
-        items: [{
-          id: "dep-trimmed-two-trade",
-          origin: "declared",
-          kind: "element",
-          elementIds: ["rtu-1"],
-          fields: ["weight", "mca"],
-          baseline: { "rtu-1": { weight: 12400, mca: 28 } },
-          baselinePresence: { "rtu-1": true },
-          baselineLine: "b-elec",
-          baselineFieldLines: { "rtu-1": { weight: "b-mech", mca: "b-elec" } },
-          reviewedLineValues: {
-            "b-mech": { "rtu-1": { weight: 12400, mca: 20 } },
-            "b-elec": { "rtu-1": { weight: 10800, mca: 28 } },
-          },
-          reviewedLineSeq: { "b-mech": 599, "b-elec": 599 },
-          assumption: "Two-trade reviewed after trim",
-        }],
-      },
-      NOW,
-      () => "dep-trimmed-two-trade",
-    );
-    expect(twoTradeState.ok).toBe(true);
-    if (!twoTradeState.ok) return;
-    const trimmedView = buildCoordinationView(twoTradeState.state, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"], ["b-elec", "Elec"]]),
-      readLiveBaseline: (lineId) =>
-        lineId === "b-mech"
-          ? { "rtu-1": { weight: 12400, mca: 20 } }
-          : { "rtu-1": { weight: 10800, mca: 28 } },
-    });
-    expect(trimmedView.dependencies[0]?.status).toBe("holds");
-    expect(trimmedView.dependencies[0]?.baselineDrifts).toBeUndefined();
-
-    // Codex R9 B5: `claimsOverlap` treats elementIds as exact identifiers (`unit-1` vs `unit_1` do NOT overlap!).
+    // `claimsOverlap` treats elementIds as exact identifiers (`unit-1` vs `unit_1` do NOT overlap!).
     const cHyphen = upsertCoordinationClaim(
       EMPTY_COORDINATION_STATE,
       { line: "b-ext", actor: alex, title: "Exterior chiller", scope: { elementIds: ["unit-1"] } },
@@ -1513,22 +1148,9 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(cUnder.claim.role).toBe("lead");
     expect(cUnder.overlaps).toHaveLength(0);
 
-    // Claude R9 Should-fix #4 & #5: Closing a reviewed branch WITHOUT merging makes the dep `unverified`,
-    // and internal `createdSeq` is stripped from public DependencyViewItem.
-    const closedContribView = buildCoordinationView(twoTradeState.state, {
-      line: "b-struct",
-      lineName: "Structural",
-      actor: ben,
-      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"], ["b-elec", "Elec"]]),
-      closedLines: new Set(["b-mech"]),
-      mergedLines: new Set(),
-      readLiveBaseline: () => ({ "rtu-1": { weight: 10800, mca: 28 } }),
-    });
-    expect(closedContribView.dependencies[0]?.status).toBe("unverified");
-    expect(Reflect.get(closedContribView.dependencies[0] ?? {}, "createdSeq")).toBeUndefined();
   });
 
-  it("aggregates shared part_type areas past the 32-instance cap and applies per-area exclusions symmetrically in preview and delivery (Codex R12 B2)", () => {
+  it("aggregates shared part_type areas past the 32-instance cap and applies per-area exclusions symmetrically in preview and delivery", () => {
     const alex = agent("alex", "Alex", "a-1", "Mech Agent");
     const sam = agent("sam", "Sam", "s-1", "Struct Agent");
     const rtuDef = exampleRooftopUnit();
@@ -1541,7 +1163,7 @@ describe("cross-branch coordination model (#2793)", () => {
       if (!r.ok) throw new Error(r.error.message);
       model = { ...r.model, revision: asRevision(model.revision + 1) };
     }
-    // Place 32 instances in Basement FIRST, then 1 instance on Roof (33 total > 32 cap)!
+    // Place 32 instances in Basement FIRST, then 1 instance on Roof (33 total > 32 cap).
     for (let i = 0; i < 33; i += 1) {
       const r = executeCommand(model, {
         type: "place_part",
@@ -1588,7 +1210,7 @@ describe("cross-branch coordination model (#2793)", () => {
       readableLines: readable,
       nowMs: NOW,
     });
-    // Preview MUST surface Roof framing even with 32 Basement instances before Roof AND `excludes: ["Basement"]`!
+    // Preview MUST surface Roof framing even with 32 Basement instances before Roof AND `excludes: ["Basement"]`.
     const preview = evaluateCoordinationForEdit({
       view: mechView,
       model: edited.model,
@@ -1596,7 +1218,7 @@ describe("cross-branch coordination model (#2793)", () => {
     });
     expect(preview.suggestedImpacts.some((s) => s.claim.id === "claim-roof-excl-base")).toBe(true);
 
-    // Delivery MUST ALSO deliver the weight change to Structural's Roof claim!
+    // Delivery MUST ALSO deliver the weight change to Structural's Roof claim.
     const evs = diffElementsForCoordination({
       before: model,
       after: edited.model,
@@ -1665,7 +1287,7 @@ describe("cross-branch coordination model (#2793)", () => {
       ["b-elec", "Elec"],
     ]);
 
-    // 1. Exact-ID claim on instance #34 (past the 32-instance display cap) MUST hit preview `overlappingClaims`!
+    // 1. Exact-ID claim on instance #34 (past the 32-instance display cap) MUST hit preview `overlappingClaims`.
     const exactClaim = upsertCoordinationClaim(
       EMPTY_COORDINATION_STATE,
       {
@@ -1701,7 +1323,7 @@ describe("cross-branch coordination model (#2793)", () => {
     });
     expect(preview.overlappingClaims.some((o) => o.claim.id === "claim-rtu-34")).toBe(true);
 
-    // 2. Active Structural area claim with NO declared dependency retains BOTH weight AND airflow alerts after >500 filler events (Codex R13 B5)!
+    // 2. Active Structural area claim with NO declared dependency retains BOTH weight AND airflow alerts after >500 filler events.
     const areaClaim = upsertCoordinationClaim(
       EMPTY_COORDINATION_STATE,
       {
@@ -1771,7 +1393,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(structView.relevantChanges.some((r) => r.event.deltas.some((d) => d.previous === 10800 && d.next === 13100))).toBe(true);
     expect(structView.relevantChanges.some((r) => r.event.deltas.some((d) => d.previous === 4000 && d.next === 5100))).toBe(true);
 
-    // 3. Same-level instance-parameter edits (`values.*`) on unconnected parts stay silent across trades (Claude R13 #2 / AC8)!
+    // 3. Same-level instance-parameter edits (`values.*`) on unconnected parts stay silent across trades.
     const instEdited = executeCommand(model, {
       type: "set_parameters",
       id: asElementId("rtu-0"),
@@ -1803,7 +1425,7 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(quietView.relevantChanges).toHaveLength(0);
   });
 
-  it("preserves historyGapLines in readCoordinationState, drops closed-branch global gap cleanly, indexes unlisted element fields, and keeps plain moves quiet in preview", () => {
+  it("keeps a small move of an unconnected part quiet in a preview", () => {
     const alex = human("u-alex", "Alex");
     const sam = human("u-sam", "Sam");
     const readable = new Map<string, string>([
@@ -1812,36 +1434,11 @@ describe("cross-branch coordination model (#2793)", () => {
       ["b-struct", "Struct"],
     ]);
 
-    // 1. Tolerant reader (`readCoordinationState`, used by Postgres) preserves `historyGapLines`.
-    const gapped = markCoordinationHistoryGap(EMPTY_COORDINATION_STATE, "b-mech", 4);
-    const reread = readCoordinationState(JSON.parse(JSON.stringify(gapped)));
-    expect(reread.dropped).toBe(0);
-    expect(reread.state.historyGapLines).toEqual({ "b-mech": [1, 4] });
-
-    // 2. Closing the gapped branch removes BOTH its `historyGapLines` entry AND its `historyGapSeq` (no phantom global gap).
-    const afterClose = releaseClaimsOnClosedLine(reread.state, "b-mech", NOW, new Set(["b-mech"]));
-    expect(afterClose.historyGapLines).toBeUndefined();
-    expect(afterClose.historyGapSeq).toBeUndefined();
-
-    // 3. Unlisted own fields (e.g. `edgeThickenings`) edited alongside a listed field (`thicknessMm`) are BOTH indexed.
     let base: ModelState = { ...emptyModel("coord-r14-fields"), settings: DEFAULT_SETTINGS };
     const lvlRes = executeCommand(base, { type: "create_level", levelId: asElementId("lvl-1"), name: "Level 1", elevationMm: 0 });
     expect(lvlRes.ok).toBe(true);
     if (lvlRes.ok) base = lvlRes.model;
-    const beforeEl = { id: asElementId("slab-1"), kind: "slab", levelId: asElementId("lvl-1"), thicknessMm: 200, edgeThickenings: [{ depthMm: 400 }] } as unknown as ModelState["elements"][string];
-    const afterEl = { id: asElementId("slab-1"), kind: "slab", levelId: asElementId("lvl-1"), thicknessMm: 250, edgeThickenings: [{ depthMm: 900 }] } as unknown as ModelState["elements"][string];
-    const beforeState: ModelState = { ...base, elements: { ...base.elements, "slab-1": beforeEl } };
-    const afterState: ModelState = { ...base, elements: { ...base.elements, "slab-1": afterEl } };
-    const touched = extractAuthoritativeTouchedFromChangeset({
-      before: beforeState,
-      after: afterState,
-      changedIds: ["slab-1"],
-      removedIds: [],
-      sourceRevision: 3,
-    });
-    expect(touched[0]?.fields).toEqual(expect.arrayContaining(["thicknessmm", "edgethickenings"]));
-
-    // 4. Preview `evaluateCoordinationForEdit` stays quiet for a 100 mm move on an unconnected part (matching delivery).
+    // Preview `evaluateCoordinationForEdit` stays quiet for a 100 mm move on an unconnected part (matching delivery).
     const rtuDef = exampleRooftopUnit();
     let partModel = base;
     const pRes = executeCommand(partModel, {

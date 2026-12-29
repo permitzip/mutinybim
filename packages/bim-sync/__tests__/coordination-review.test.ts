@@ -1,0 +1,387 @@
+/**
+ * SPDX-License-Identifier: Apache-2.0
+ * @jest-environment node
+ */
+/*
+ * What a dependency on another branch's work says, and what reviewing it does (#2793).
+ */
+import { asElementId, MAIN_LINE_ID, type CoordinationState } from "@permitzip/bim-kernel";
+import { DECK, deckAt, ROOF, roofAt, RTU, RTU_TYPE, rtuDefinition, rtuWeighs, Stage, STAGE_MODEL, watchRoof, watchWeight } from "./support/coordination-stage";
+
+const drift = (previous: unknown, next: unknown) => expect.objectContaining({ previous, next });
+
+describe("what counts as a change", () => {
+  test("another branch's new value shows old and new, and other edits stay quiet", async () => {
+    const s = await Stage.open("Mechanical", "Electrical", "Structural");
+    await s.save("Structural", watchWeight("load"));
+    await s.edit("Electrical", { type: "update_level", levelId: asElementId(ROOF), name: "Roof deck" }, deckAt(1200));
+    expect((await s.dep("Structural", "load")).status).toBe("holds");
+
+    await s.edit("Mechanical", rtuWeighs(12400));
+    const dep = await s.dep("Structural", "load");
+    expect(dep.status).toBe("changed");
+    expect(dep.sources).toHaveLength(1);
+    expect(dep.sources?.[0]).toMatchObject({ lineName: "Mechanical", drifts: [{ previous: 10800, next: 12400, unit: "lb", label: "Operating weight" }] });
+
+    await s.edit("Mechanical", rtuWeighs(10800));
+    expect((await s.dep("Structural", "load")).status).toBe("holds");
+  });
+
+  test("a branch's own edits are quiet for its own dependencies", async () => {
+    const s = await Stage.open("Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Structural", roofAt(3300));
+    expect((await s.dep("Structural", "roof")).status).toBe("holds");
+  });
+
+  test("a new dependency reports a difference that was already there", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.edit("Mechanical", roofAt(3300));
+    const saved = await s.save("Structural", watchRoof("roof"));
+    expect(saved.view.dependencies[0]).toMatchObject({ status: "changed", baselineDrifts: [{ previous: 3000, next: 3300 }] });
+  });
+
+  test("pulling Main in doesn't review what Main changed", async () => {
+    const s = await Stage.open("Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("main", roofAt(3300));
+    expect((await s.ask("Structural", { type: "branch_rebase" })).type).toBe("branch_rebase_result");
+    expect(await s.dep("Structural", "roof")).toMatchObject({ status: "changed", baselineDrifts: [{ previous: 3000, next: 3300 }] });
+  });
+
+  test("a branch started from another branch compares Main from where its parent left it", async () => {
+    const s = await Stage.open("Mechanical");
+    await s.edit("Mechanical", deckAt(1100), deckAt(1200), deckAt(1300));
+    await s.edit("main", roofAt(3300));
+    await s.branch("Child", "Mechanical");
+    const saved = await s.save("Child", watchRoof("roof"), watchRoof("deck", { elementIds: [DECK] }));
+    expect(saved.view.dependencies.find((dep) => dep.id === "roof")).toMatchObject({ status: "changed", liveSourceLine: MAIN_LINE_ID });
+    expect(saved.view.dependencies.find((dep) => dep.id === "deck")?.status).toBe("holds");
+  });
+
+  test("a change that merges here before anyone reviewed it still waits", async () => {
+    const s = await Stage.open("Mechanical");
+    await s.save("main", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.edit("main", roofAt(3300));
+    await s.host.registry.markMerged(s.modelId("Mechanical"));
+    const dep = await s.dep("main", "roof");
+    expect(dep).toMatchObject({ status: "changed", sources: [{ lineName: "Mechanical", drifts: [{ previous: 3000, next: 3300 }] }] });
+    await s.review("main", dep, "adopt");
+    expect(await s.dep("main", "roof")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: 3300 } } });
+  });
+
+  test("a type's shape counts as geometry, on the type and on every part of it; a new description or weight doesn't", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural",
+      { id: "type", kind: "element", elementIds: [RTU_TYPE], fields: ["geometry"], assumption: "Curb opening fits the unit" },
+      { id: "part", kind: "element", elementIds: [RTU], fields: ["geometry"], assumption: "RTU-1 fits the curb" },
+      watchWeight("load"),
+    );
+    const statuses = async () => Object.fromEntries((await s.view("Structural")).dependencies.map((dep) => [dep.id, dep.status]));
+    const save = (definition: ReturnType<typeof rtuDefinition>) => s.edit("Mechanical", { type: "save_part_types", types: [{ typeId: RTU_TYPE, definition }] });
+
+    await save({ ...rtuDefinition(), description: "Per submittal 23 74 13-02" });
+    expect(await statuses()).toEqual({ type: "holds", part: "holds", load: "holds" });
+    await save(rtuDefinition(12400));
+    expect(await statuses()).toEqual({ type: "holds", part: "holds", load: "changed" });
+    const longer = rtuDefinition();
+    await save({ ...longer, typeValues: { ...longer.typeValues, length: 3000 } });
+    expect(await statuses()).toEqual({ type: "changed", part: "changed", load: "holds" });
+  });
+
+  test("a deleted element is a change, and accepting it is remembered", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchWeight("load"));
+    await s.edit("Mechanical", { type: "delete_elements", ids: [RTU], policy: "cascade" });
+    const dep = await s.dep("Structural", "load");
+    expect(dep).toMatchObject({ status: "changed", baselineDrifts: [{ field: "element", previous: "present", next: "removed" }], livePresence: { [RTU]: false } });
+    await s.review("Structural", dep, "adopt");
+    expect((await s.dep("Structural", "load")).status).toBe("holds");
+    await s.edit("Mechanical", deckAt(1200));
+    expect((await s.dep("Structural", "load")).status).toBe("holds");
+  });
+
+  test("a value set for the first time is a change, and one cleared is too", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    const saved = await s.save("Structural", { id: "room", kind: "element", elementIds: [RTU], fields: ["room"], assumption: "RTU-1 serves no named room yet" });
+    expect(saved.message).toContain('"room" has no value yet');
+    await s.edit("Mechanical", { type: "set_parameters", id: asElementId(RTU), scope: "instance", values: { room: "Lobby" } });
+    const dep = await s.dep("Structural", "room");
+    expect(dep.baselineDrifts).toEqual([drift(null, "Lobby")]);
+    await s.review("Structural", dep, "adopt");
+    await s.edit("Mechanical", { type: "set_parameters", id: asElementId(RTU), scope: "instance", values: { room: null } });
+    expect((await s.dep("Structural", "room")).baselineDrifts).toEqual([drift("Lobby", null)]);
+  });
+});
+
+describe("reviewing", () => {
+  test("adopting takes the shown value; keeping leaves yours; either is quiet until the next change", async () => {
+    for (const how of ["adopt", "keep"] as const) {
+      const s = await Stage.open("Mechanical", "Structural");
+      await s.save("Structural", watchRoof("roof"));
+      await s.edit("Mechanical", roofAt(3300));
+      const reply = await s.review("Structural", await s.dep("Structural", "roof"), how);
+      const kept = how === "adopt" ? 3300 : 3000;
+      expect(reply.view.dependencies[0]).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: kept } } });
+      await s.edit("Mechanical", roofAt(3600));
+      expect((await s.dep("Structural", "roof")).baselineDrifts).toEqual([drift(kept, 3600)]);
+    }
+  });
+
+  test("a review of values that moved meanwhile is refused", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300));
+    const seen = await s.dep("Structural", "roof");
+    await s.edit("Mechanical", roofAt(3600));
+    expect(await s.refusal("Structural", s.reviewItem(seen, "adopt"))).toMatch(/changed while you were reviewing/);
+    expect(await s.refusal("Structural", s.reviewItem(seen, "keep"))).toMatch(/changed while you were reviewing/);
+    // The same guard for a caller who only knows how far it had read.
+    expect(await s.refusal("Structural", watchRoof("roof", { reviewFromLine: "Mechanical", expectedEventSeq: seen.evaluatedAtSeq ?? 0 }))).toMatch(/newer cross-branch change/);
+  });
+
+  test("reviewing one branch leaves another's change waiting, whichever comes first", async () => {
+    const s = await Stage.open("Mechanical", "Electrical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300));
+    const seen = await s.dep("Structural", "roof");
+    await s.edit("Electrical", roofAt(3600));
+    const reply = await s.review("Structural", seen, "adopt", "Mechanical");
+    expect(reply.view.dependencies[0]).toMatchObject({ status: "changed", sources: [{ lineName: "Electrical", drifts: [{ previous: 3300, next: 3600 }] }] });
+    await s.review("Structural", await s.dep("Structural", "roof"), "keep", "Electrical");
+    expect((await s.dep("Structural", "roof")).status).toBe("holds");
+  });
+
+  test("each value keeps the branch it came from", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("both", { elementIds: [ROOF, DECK] }));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.review("Structural", await s.dep("Structural", "both"), "adopt", "Mechanical");
+    await s.edit("main", deckAt(1200));
+    await s.review("Structural", await s.dep("Structural", "both"), "adopt", "main");
+    expect(await s.dep("Structural", "both")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: 3300 }, [DECK]: { elevationMm: 1200 } } });
+  });
+
+  test("a branch that agreed with the old value doesn't speak up when you accept a newer one", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.review("Structural", await s.dep("Structural", "roof"), "adopt");
+    await s.edit("main", roofAt(3300));
+    await s.edit("Mechanical", roofAt(3600));
+    await s.review("Structural", await s.dep("Structural", "roof"), "adopt", "Mechanical");
+    expect((await s.dep("Structural", "roof")).status).toBe("holds");
+    await s.edit("main", roofAt(3900));
+    expect((await s.dep("Structural", "roof")).baselineDrifts).toEqual([drift(3600, 3900)]);
+  });
+
+  test("saving it again without naming a branch keeps what was accepted and says how to review", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300));
+    const reply = await s.save("Structural", watchRoof("roof", { assumption: "Joists sized for this roof height" }));
+    expect(reply.view.dependencies[0]).toMatchObject({ status: "changed", assumption: "Joists sized for this roof height", baseline: { [ROOF]: { elevationMm: 3000 } } });
+    expect(reply.message).toContain('reviewFromLine "Mechanical"');
+  });
+
+  test("a field is the same field by its stored name or its label", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", { id: "unit", kind: "element", elementIds: [RTU], assumption: "RTU-1 as scheduled" });
+    await s.edit("Mechanical", rtuWeighs(12400));
+    await s.save("Structural", { id: "unit", kind: "element", elementIds: [RTU], assumption: "RTU-1 as scheduled", reviewFromLine: "Mechanical" });
+    for (const field of ["Operating weight", "weight", "typeValues.weight"]) {
+      const reply = await s.save("Structural", watchWeight("unit", { fields: [field] }));
+      expect(reply.view.dependencies[0]).toMatchObject({ status: "holds", baseline: { [RTU]: { [field]: 12400 } } });
+    }
+    await s.edit("Mechanical", rtuWeighs(13100));
+    expect(await s.refusal("Structural", watchWeight("unit", { reviewFromLine: "Mechanical", expectedBaseline: { [RTU]: { "Operating weight": 12400 } } }))).toMatch(/changed while you were reviewing/);
+  });
+
+  test("adding to what is watched starts the new part from your own branch and keeps the rest", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300), deckAt(1200));
+    await s.review("Structural", await s.dep("Structural", "roof"), "adopt");
+    const reply = await s.save("Structural", watchRoof("roof", { elementIds: [ROOF, DECK] }));
+    expect(reply.view.dependencies[0]?.baselineDrifts).toEqual([expect.objectContaining({ elementId: DECK, previous: 1000, next: 1200 })]);
+    expect(await s.refusal("Structural", watchRoof("roof", { elementIds: [ROOF, DECK, RTU], reviewFromLine: "Mechanical", keepBaseline: true }))).toMatch(/save the expanded scope first/);
+  });
+
+  test("two people saving the same dependency at once never lose what either accepted", async () => {
+    const s = await Stage.open("Mechanical", "Electrical", "Structural");
+    await s.save("Structural", watchRoof("both", { elementIds: [ROOF, DECK] }));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.edit("Electrical", deckAt(1200));
+    const seen = await s.dep("Structural", "both");
+    await Promise.all([s.review("Structural", seen, "adopt", "Mechanical"), s.review("Structural", seen, "adopt", "Electrical")]);
+    expect(await s.dep("Structural", "both")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: 3300 }, [DECK]: { elevationMm: 1200 } } });
+  });
+});
+
+describe("handoffs, questions and decisions", () => {
+  test("a handoff waits until its own branch is reviewed", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.handoff("main", "Curb moved 6 in. north");
+    await s.review("Structural", await s.dep("Structural", "roof"), "adopt", "Mechanical");
+    const dep = await s.dep("Structural", "roof");
+    expect(dep).toMatchObject({ status: "changed", sources: [{ line: MAIN_LINE_ID, handoffs: 1, drifts: [] }], matchingEvents: [{ kind: "handoff_note", summary: "Curb moved 6 in. north" }] });
+    await s.review("Structural", dep, "keep", "main");
+    expect((await s.dep("Structural", "roof")).status).toBe("holds");
+  });
+
+  test("a handoff that lands while you save a review isn't marked read", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300));
+    const seen = await s.dep("Structural", "roof");
+    await s.handoff("Mechanical", "Curb needs 14 in. clear");
+    await s.review("Structural", seen, "adopt");
+    expect(await s.dep("Structural", "roof")).toMatchObject({ status: "changed", baseline: { [ROOF]: { elevationMm: 3300 } }, matchingEvents: [{ summary: "Curb needs 14 in. clear" }] });
+  });
+
+  test("a question asked on another branch holds when recorded and changes when it is answered", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.edit("Mechanical", { type: "add_question", questions: [{ questionId: asElementId("q-curb"), number: "Q-1", text: "What curb height?", askOf: "Architecture", anchor: { elementIds: [asElementId(ROOF)] } }] });
+    const saved = await s.save("Structural", { id: "curb", kind: "question", questionId: "q-curb", assumption: "18 in. curb" });
+    expect(saved.view.dependencies[0]?.status).toBe("holds");
+    await s.edit("Mechanical", { type: "answer_question", questionId: asElementId("q-curb"), answer: "24 in.", at: "2026-12-28T01:00:00.000Z" });
+    const dep = await s.dep("Structural", "curb");
+    expect(dep.baselineDrifts).toEqual(expect.arrayContaining([expect.objectContaining({ field: "answer", next: "24 in." })]));
+    await s.review("Structural", dep, "adopt");
+    expect((await s.dep("Structural", "curb")).status).toBe("holds");
+  });
+
+  test("a confirmed decision stays unread after 500 later updates, until its reader saves it again", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    const proposed = await s.ask("Mechanical", { type: "coordination_decision_propose", title: "Curb height", decision: "18 in. curb", source: { kind: "meeting", title: "OAC 12" } });
+    if (proposed.type !== "coordination_state" || !proposed.decision) throw new Error("proposal refused");
+    const { id: decisionId, seq } = proposed.decision;
+    const item = { id: "curb", kind: "decision" as const, decisionId, assumption: "Waiting for the curb height" };
+    expect((await s.save("Structural", item)).view.dependencies[0]?.status).toBe("holds");
+    await s.ask("Mechanical", { type: "coordination_decision_confirm", decisionId, outcome: "confirmed", expectedSeq: seq });
+    for (let i = 0; i < 510; i += 1) await s.edit("Mechanical", deckAt(1001 + i));
+    expect((await s.dep("Structural", "curb")).status).toBe("changed");
+    expect((await s.save("Structural", item)).view.dependencies[0]?.status).toBe("holds");
+  });
+
+  test("a dependency on something nobody has never holds", async () => {
+    const s = await Stage.open("Structural");
+    const saved = await s.save("Structural", { id: "gone", kind: "question", questionId: "q-none", assumption: "Answered already" });
+    expect(saved.view.dependencies[0]?.status).toBe("unverified");
+    expect(saved.message).toContain("stays unverified until it is added");
+    expect(await s.refusal("Structural", { id: "d", kind: "decision", decisionId: "dec-none", assumption: "Decided" })).toMatch(/was not found/);
+    expect(await s.refusal("Structural", { id: "q", kind: "question", assumption: "Which?" })).toMatch(/requires questionId/);
+  });
+});
+
+describe("branches that close or can't be read", () => {
+  test("a value from a branch closed without merging is unverified until it is taken back from your own", async () => {
+    const s = await Stage.open("Mechanical", "Electrical", "Structural");
+    await s.save("Structural", watchRoof("both", { elementIds: [ROOF, DECK] }));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.edit("Electrical", deckAt(1200));
+    await s.review("Structural", await s.dep("Structural", "both"), "adopt", "Mechanical");
+    await s.review("Structural", await s.dep("Structural", "both"), "adopt", "Electrical");
+    await s.close("Mechanical");
+    const dep = await s.dep("Structural", "both");
+    expect(dep).toMatchObject({ status: "unverified", closedBaselineLines: [s.id("Mechanical")], recoveryBaseline: { [ROOF]: { elevationMm: 3000 } } });
+
+    // A handoff that arrives while the recovery form is open stays unread.
+    await s.handoff("main", "Roof height is under review");
+    await s.save("Structural", watchRoof("both", { elementIds: [ROOF, DECK], expectedBaseline: dep.recoveryBaseline ?? {}, expectedEventSeq: dep.evaluatedAtSeq ?? 0 }));
+    const recovered = await s.dep("Structural", "both");
+    expect(recovered).toMatchObject({ status: "changed", baseline: { [ROOF]: { elevationMm: 3000 }, [DECK]: { elevationMm: 1200 } }, matchingEvents: [{ summary: "Roof height is under review" }] });
+    expect(recovered.closedBaselineLines).toBeUndefined();
+  });
+
+  test("work that merged is followed to where it landed", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof", { targetLine: "Mechanical" }));
+    await s.edit("main", roofAt(3300));
+    expect((await s.dep("Structural", "roof")).status).toBe("holds");
+    await s.host.registry.markMerged(s.modelId("Mechanical"));
+    expect(await s.dep("Structural", "roof")).toMatchObject({ status: "changed", liveSourceLine: MAIN_LINE_ID });
+  });
+
+  test("a branch you can't open is never named, and a value from it is hidden", async () => {
+    const s = await Stage.open("Private", "Structural");
+    await s.save("Structural", watchRoof("roof"), watchWeight("load"));
+    await s.edit("Private", roofAt(3300));
+    await s.review("Structural", await s.dep("Structural", "roof"), "adopt");
+    await s.handoff("Private", "Not for everyone", [RTU]);
+    s.hide("Private", "Structural");
+    const view = await s.view("Structural");
+    expect(JSON.stringify(view)).not.toMatch(new RegExp(`Private|${s.id("Private")}|3300|Not for everyone`));
+    expect(view.dependencies.map((dep) => [dep.id, dep.status])).toEqual([["roof", "unverified"], ["load", "holds"]]);
+    expect(await s.refusal("Structural", watchRoof("roof", { reviewFromLine: "Private" }))).toMatch(/not found or is not readable/);
+    await expect(s.view("Structural", "Private")).rejects.toThrow(/not found or is not readable/);
+  });
+
+  test("a branch that can't be read leaves the dependency unverified and named", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", deckAt(1200));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const open = s.host.line.bind(s.host);
+    s.host.line = (id) => (id === s.id("Mechanical") ? Promise.reject(new Error("disk")) : open(id));
+    expect(await s.dep("Structural", "roof")).toMatchObject({ status: "unverified", sources: [{ lineName: "Mechanical", unread: true }] });
+    jest.restoreAllMocks();
+  });
+
+  test("25 branches changing one value all show, focusLine comes first, and all can be settled", async () => {
+    const peers = Array.from({ length: 25 }, (_, i) => `Peer ${i + 1}`);
+    const s = await Stage.open("Structural", ...peers);
+    await s.save("Structural", watchRoof("roof"));
+    for (const [i, peer] of peers.entries()) await s.edit(peer, roofAt(4000 + i));
+    const [dep] = (await s.view("Structural", "peer 25")).dependencies;
+    expect(dep?.sources).toHaveLength(25);
+    expect(dep?.liveSourceLine).toBe(s.id("Peer 25"));
+    if (!dep) return;
+    for (const peer of peers) await s.review("Structural", dep, "keep", peer);
+    expect((await s.dep("Structural", "roof")).status).toBe("holds");
+  });
+});
+
+describe("the feed and restarts", () => {
+  const board = (s: Stage): Promise<CoordinationState> => s.host.registry.coordination(STAGE_MODEL);
+
+  test("an edit the board refused is shared later, in order, and never hidden meanwhile", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const change = s.host.registry.changeCoordination.bind(s.host.registry);
+    s.host.registry.changeCoordination = () => Promise.reject(new Error("database is down"));
+    await s.edit("Mechanical", roofAt(3300));
+    expect(await s.view("Structural")).toMatchObject({ updatesPending: ["Mechanical"], dependencies: [{ status: "changed", baselineDrifts: [{ previous: 3000, next: 3300 }] }] });
+    s.host.registry.changeCoordination = change;
+    await s.edit("Mechanical", roofAt(3600));
+    jest.restoreAllMocks();
+    const updates = (await board(s)).events.filter((ev) => ev.sourceLine === s.id("Mechanical"));
+    expect(updates.map((ev) => ev.deltas.map((d) => [d.previous, d.next]))).toEqual([[[3000, 3300]], [[3300, 3600]]]);
+    expect((await s.view("Structural")).updatesPending).toBeUndefined();
+  });
+
+  test("a crash before the board was written loses nothing on Main or on a branch nobody opened", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("both", { elementIds: [ROOF, DECK] }));
+    const before = await board(s);
+    await s.edit("main", deckAt(1200));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.restart((saved) => ({ ...saved, registry: { ...saved.registry, coordination: { [STAGE_MODEL]: before } } }));
+    const dep = await s.dep("Structural", "both");
+    expect(dep.sources?.map((source) => [source.lineName, source.drifts.map((d) => [d.previous, d.next])])).toEqual(expect.arrayContaining([["Main", [[1000, 1200]]], ["Mechanical", [[3000, 3300]]]]));
+    expect((await board(s)).events.map((ev) => ev.sourceLine)).toEqual(expect.arrayContaining([MAIN_LINE_ID, s.id("Mechanical")]));
+  });
+
+  test("a reader's own acknowledgment is kept across a restart", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.review("Structural", await s.dep("Structural", "roof"), "keep");
+    await s.restart();
+    expect(await s.dep("Structural", "roof")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: 3000 } } });
+  });
+});
