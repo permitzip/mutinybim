@@ -5065,6 +5065,27 @@ export default defineScript({
     topics: ["photometric overlay", "lighting heatmap", "footcandle heat map", "illuminance color bands", "lighting color scale", "photometric heatmap", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
   },
   {
+    name: "electrical.branchWireSettings",
+    summary: "Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent. Include determination in reads.kinds. Start with these defaults by leaving conductors unset. Leave unwired spares blank. Call electrical.reviewBranchWires before committing.",
+    signature: "branchWireSettings(ctx: ScriptContext): BranchWireSettings",
+    example: kitExampleSource("branch-wire-settings"),
+    topics: ["branch wire defaults", "breaker wire size", "default wire size", "copper AWG", "spare breaker", "project wire settings"],
+  },
+  {
+    name: "electrical.setBranchWireSettings",
+    summary: "Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%. Use #14, #12, #10, #8 or #6 copper at or above each breaker minimum (14, 12, 10 respectively for 15, 20, 30 A). Include determination in reads.kinds. Record who chose them, when and why. Manual conductors stay in place. Check ampacity, terminals and installation conditions separately.",
+    signature: "setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void",
+    example: kitExampleSource("branch-wire-settings"),
+    topics: ["set default wire size", "change branch wire defaults", "project wire settings", "voltage drop target", "breaker defaults", "minimum wire size"],
+  },
+  {
+    name: "electrical.reviewBranchWires",
+    summary: "Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }. Before committing, check oversized conductors and verify voltage drop against actual routing and loads. Supply one-way lengthFt for the far-end connected-load estimate. A null drop means the estimate is unavailable. Keep justified overrides.",
+    signature: "reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[]",
+    example: kitExampleSource("branch-wire-settings"),
+    topics: ["review branch wires", "oversized wire", "oversized conductors", "check voltage drop", "wire size audit", "panel schedule wire"],
+  },
+  {
     name: "electrical.setBranchWire",
     summary: "Set a single-set branch wire size for voltage drop. Keeps the breaker, sizes the equipment grounding conductor by NEC 250.122(B) from the breaker minimum and preserves a larger ground. For an existing circuit include its link, panel and members in reads. Give necEdition or also read determinations and views for the code basis. Check installation conditions separately. To return to breaker defaults, clear conductors with edit_service_link.",
     signature: 'setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult',
