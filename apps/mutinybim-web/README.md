@@ -580,7 +580,29 @@ personal view and team edit can edit. Shared models appear once in **My
 models** and the assistant's model list, with the names of the teams through
 which the person has access. Team owners, managers and ordinary members use
 the role granted to their team. Each model counts toward its individual
-owner's limit. The roster and team-sharing forms are a following feature.
+owner's limit.
+
+### Organizations
+
+Choose **Organizations** in My models or the account menu. With a confirmed
+email you can create an organization and paste up to 30 email addresses at
+once. People join from My models using the invited, confirmed email address.
+They have seven days to accept. With email off, tell them to check My models.
+The owner can name managers. Managers can invite people and remove ordinary
+members. Only owners and managers can see pending addresses.
+
+In **New model**, leave **Only me** selected for a personal model, or select
+an organization and its access level. On an existing model, use **Share** to
+add organizations, change access or stop sharing. You keep ownership and the
+model still counts toward your limit. Search My models by organization name
+to find shared work. Joining gives access to existing organization shares.
+Leaving removes only the access you got that way. Models you shared with the
+organization remain shared until you stop sharing them.
+
+Each organization uses one team roster. For Supabase, apply
+`20261229000000_organizations.sql` before updating the web server. SQLite
+upgrades on startup. Run `db/tests/organizations.sql` on a disposable
+PostgreSQL database after the migrations.
 
 Run the access matrix with `npm test -- --runInBand --runTestsByPath apps/mutinybim-web/__tests__/team-access.test.ts`.
 To exercise the same cases on a migrated disposable PostgREST stack, set
