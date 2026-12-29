@@ -10413,6 +10413,17 @@ export interface ClashReport {
   };
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
+  /** Which elements were looked at. whole_model false: a total of 0 does not clear the model, and whole_model_check says how to check all of it. Rules left out are in filtered_by. */
+  readonly coverage: {
+    readonly whole_model: boolean;
+    readonly limited_by?: readonly ("touched elements" | "ids" | "level" | "id prefix" | "partial read")[];
+    /** With "touched elements" or "ids": how many elements the check started from. */
+    readonly elements?: number;
+    readonly looked_at?: string;
+    /** Given when a limited check found nothing: its 0 does not clear the model. */
+    readonly note?: string;
+    readonly whole_model_check?: string;
+  };
   readonly detail: "summary" | "compact" | "full";
   /** Every finding that passes the filters, listed or not. */
   readonly total: number;
