@@ -1,7 +1,9 @@
 import { loadPointAt } from "../load-points/model";
+import type { ValidationCoverage } from "../validate";
 import type { BimElement, ElementId } from "../types";
-import { linksOf } from "./geometry";
-import type { PortRef, RunFitting } from "./types";
+import { isPlumbRiserSegment, linksOf } from "./geometry";
+import { collectRiserSpine } from "./run-direction";
+import { RUN_FACE_PORT, TAP_FITTING, type PortRef, type RunFitting, type RunSegment } from "./types";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -11,6 +13,12 @@ export type OrphanedFittingReason = "zero_links" | "dead_branch_takeoff" | "fitt
 /** True for branch takeoffs hosted on a continuous trunk (every hosted fitting except inline accessories). */
 export function isBranchTakeoff(el: RunFitting): boolean {
   return el.host !== undefined && el.fittingType !== "accessory";
+}
+
+/** A face-mounted part is served at the tap itself, without a downstream segment. */
+export function isFaceConnection(elements: Elements, f: RunFitting): boolean {
+  const link = f.ports[0]?.link;
+  return !!f.host && f.fittingType === TAP_FITTING && f.ports.length === 1 && f.ports[0]?.id === RUN_FACE_PORT && !!link && elements[link.elementId]?.kind === "part";
 }
 
 /** True for an inline accessory (`accessory`) still hosted on an existing run segment. */
@@ -38,6 +46,7 @@ function portHasLiveLoadPoint(
 interface FittingComponentAnalysis {
   readonly component: RunFitting[];
   readonly anchored: boolean;
+  readonly incomplete: boolean;
 }
 
 /**
@@ -63,11 +72,13 @@ function analyzeFittingComponent(
   const seen = new Set<ElementId>([seed.id]);
   const queue: RunFitting[] = [seed];
   let hasRunOrLoadAnchor = false;
+  let incomplete = false;
   const partConnectorAnchors = new Set<string>();
 
   while (queue.length > 0) {
     const cur = queue.shift() as RunFitting;
     component.push(cur);
+    if (cur.host && !elements[cur.host.segmentId]) incomplete = true;
     if (isHostedAccessory(elements, cur, excluded)) {
       hasRunOrLoadAnchor = true;
     }
@@ -78,10 +89,14 @@ function analyzeFittingComponent(
       const link = p.link;
       if (!link || excluded?.has(link.elementId)) continue;
       const target = elements[link.elementId];
-      if (!target) continue;
+      if (!target) {
+        incomplete = true;
+        continue;
+      }
       if (target.kind === "run_segment" || target.kind === "load_point") {
         hasRunOrLoadAnchor = true;
       } else if (target.kind === "part") {
+        if (cur.host && isFaceConnection(elements, cur) && !excluded?.has(cur.host.segmentId) && elements[cur.host.segmentId]?.kind === "run_segment") hasRunOrLoadAnchor = true;
         partConnectorAnchors.add(`${target.id}:${link.port}`);
       } else if (target.kind === "run_fitting" && !seen.has(target.id)) {
         seen.add(target.id);
@@ -93,9 +108,9 @@ function analyzeFittingComponent(
   const anchored =
     hasRunOrLoadAnchor ||
     partConnectorAnchors.size >= 2 ||
-    (partConnectorAnchors.size === 1 && component.length === 1 && component[0]!.fittingType === "cap");
+    (partConnectorAnchors.size === 1 && component.length === 1 && component[0]?.fittingType === "cap");
 
-  return { component, anchored };
+  return { component, anchored, incomplete };
 }
 
 /**
@@ -109,11 +124,13 @@ export function orphanedFittingReason(
   elements: Elements,
   el: RunFitting,
   excluded?: ReadonlySet<ElementId>,
+  coverage: ValidationCoverage = "whole-model",
 ): OrphanedFittingReason | null {
   if (isHostedAccessory(elements, el, excluded)) return null;
 
   const liveLinks: PortRef[] = [];
   for (const p of el.ports) {
+    if (coverage === "visible-slice" && p.link && !elements[p.link.elementId]) return null;
     if (p.link && !excluded?.has(p.link.elementId) && elements[p.link.elementId]) {
       liveLinks.push(p.link);
     } else if (portHasLiveLoadPoint(elements, el, p.id, excluded)) {
@@ -128,7 +145,9 @@ export function orphanedFittingReason(
     return "zero_links";
   }
 
-  const { anchored } = analyzeFittingComponent(elements, el, excluded);
+  const { anchored, incomplete } = analyzeFittingComponent(elements, el, excluded);
+  // The only segment anchoring a chain of fittings can be on the next floor.
+  if (incomplete && coverage === "visible-slice") return null;
   return anchored ? null : "fitting_only_island";
 }
 
@@ -279,6 +298,31 @@ export function collectBranchElements(
   };
 }
 
+/**
+ * An in-line fitting (not hosted on a trunk, not a cap) that loses at least one
+ * side to `removed` and keeps at most one side joined to something (a piece, a
+ * part, a load point): it no longer joins anything to anything.
+ */
+function isOneSidedAfter(elements: Elements, el: RunFitting, removed: ReadonlySet<ElementId>): boolean {
+  if (el.host || el.fittingType === "cap" || el.fittingType === "accessory") return false;
+  let lost = false;
+  let kept = 0;
+  for (const p of el.ports) {
+    if (p.link && removed.has(p.link.elementId)) {
+      lost = true;
+      continue;
+    }
+    if ((p.link && elements[p.link.elementId]) || portHasLiveLoadPoint(elements, el, p.id, removed)) kept += 1;
+  }
+  return lost && kept <= 1;
+}
+
+/** What `collectRunElements` takes `prefix` to mean: a run's id (`cd-1a-dis` for `cd-1a-dis-s1`), with or without a trailing hyphen. */
+export function runPrefixMatches(id: string, prefix: string): boolean {
+  const run = prefix.replace(/-+$/, "");
+  return run.length > 0 && (id === run || id.startsWith(`${run}-`));
+}
+
 export interface RunCollection {
   readonly elementIds: readonly ElementId[];
   readonly segmentIds: readonly ElementId[];
@@ -316,9 +360,8 @@ export function collectRunElements(
   const includeSubBranches = spec.includeSubBranches ?? true;
 
   if (spec.prefix) {
-    const head = `${spec.prefix}-`;
     for (const el of Object.values(elements)) {
-      if ((el.kind === "run_segment" || el.kind === "run_fitting") && (el.id === spec.prefix || el.id.startsWith(head))) {
+      if ((el.kind === "run_segment" || el.kind === "run_fitting") && runPrefixMatches(el.id, spec.prefix)) {
         removed.add(el.id);
       }
     }
@@ -366,6 +409,15 @@ export function collectRunElements(
   for (const orphanId of findOrphanedFittingsAfterDelete(elements, removed, cutNeighbors)) {
     removed.add(orphanId);
   }
+  // An in-line fitting (an elbow, a transition, a tee) the run left with one side or none joined goes too, so the
+  // piece it still holds ends open and can be routed to again. Repeat: taking one off can leave the next one-sided.
+  for (let queue = [...cutNeighbors]; queue.length > 0; ) {
+    const id = queue.shift() as ElementId;
+    const el = elements[id];
+    if (removed.has(id) || el?.kind !== "run_fitting" || !isOneSidedAfter(elements, el, removed)) continue;
+    removed.add(id);
+    for (const [, link] of linksOf(el)) if (!removed.has(link.elementId)) queue.push(link.elementId);
+  }
 
   const segmentIds: ElementId[] = [];
   const fittingIds: ElementId[] = [];
@@ -395,5 +447,130 @@ export function collectRunElements(
     fittingIds,
     trunkIds: [...trunkSet],
     freedParts: [...freedMap.values()],
+  };
+}
+
+export interface RiserCollection {
+  /** Everything a move of the riser names: its plumb pieces, the fittings in line between them, its takeoffs and its stubs. */
+  readonly elementIds: readonly ElementId[];
+  /** The plumb pieces joined end to end, lowest first. */
+  readonly segmentIds: readonly ElementId[];
+  /** Fittings in line between plumb pieces (a reducer, a coupling). */
+  readonly fittingIds: readonly ElementId[];
+  /** Takeoffs and inline accessories hosted on the plumb pieces. */
+  readonly takeoffIds: readonly ElementId[];
+  /** Branches that hang on the riser alone and reach nothing fixed (a stub with an open end): they move whole with it. */
+  readonly stubIds: readonly ElementId[];
+  /** Takeoffs whose branch goes on to a part or to another trunk: that branch follows by the move's own rules. */
+  readonly connectedTakeoffIds: readonly ElementId[];
+  /** The riser's centreline in plan, mm; null when nothing was found. */
+  readonly position: { readonly x: number; readonly y: number } | null;
+}
+
+/** The plumb piece `seed` names or hangs on: itself, the trunk of a takeoff, or the trunk a stub leaves from. */
+function plumbSeed(elements: Elements, seed: ElementId): RunSegment | null {
+  const el = elements[seed];
+  if (el?.kind === "run_segment" && isPlumbRiserSegment(el)) return el;
+  const hostOf = (f: BimElement | undefined): RunSegment | null => {
+    if (f?.kind !== "run_fitting" || !f.host) return null;
+    const host = elements[f.host.segmentId];
+    return host?.kind === "run_segment" && isPlumbRiserSegment(host) ? host : null;
+  };
+  if (el?.kind === "run_fitting") return hostOf(el);
+  if (el?.kind === "run_segment") {
+    for (const [, link] of linksOf(el)) {
+      const host = hostOf(elements[link.elementId]);
+      if (host) return host;
+    }
+  }
+  return null;
+}
+
+/**
+ * A riser from any one piece of it: the plumb pieces joined end to end (across
+ * levels, through fittings in line between them), the takeoffs and accessories
+ * hosted on them, and the stubs that hang on it alone. `seed` is a plumb
+ * piece, a takeoff on one, or the first piece of a branch off one. A branch
+ * that reaches a part or another trunk is not collected: it is reported in
+ * `connectedTakeoffIds`. The walk visits the riser and its own branches only,
+ * and leaves a branch at the first fixed thing it meets.
+ */
+export function collectRiserElements(elements: Elements, seed: ElementId): RiserCollection {
+  const first = plumbSeed(elements, seed);
+  if (!first) return { elementIds: [], segmentIds: [], fittingIds: [], takeoffIds: [], stubIds: [], connectedTakeoffIds: [], position: null };
+
+  const { segments, inline } = collectRiserSpine(elements, first);
+  const riser = new Set<ElementId>([...segments.keys(), ...inline]);
+  const takeoffIds: ElementId[] = [];
+  const stubIds: ElementId[] = [];
+  const connectedTakeoffIds: ElementId[] = [];
+  for (const seg of segments.values()) {
+    for (const id of seg.branches) {
+      const f = elements[id];
+      if (f?.kind !== "run_fitting") continue;
+      takeoffIds.push(f.id);
+      riser.add(f.id);
+    }
+  }
+  for (const id of takeoffIds) {
+    const takeoff = elements[id];
+    if (takeoff?.kind !== "run_fitting") continue;
+    // Walk the branch; it is a stub when nothing in it is fixed anywhere but on this riser.
+    const seen = new Set<ElementId>();
+    const walk: ElementId[] = [];
+    let fixed = false;
+    const visit = (ref: PortRef): void => {
+      const el = elements[ref.elementId];
+      if (!el || riser.has(el.id) || seen.has(el.id)) return;
+      if (el.kind !== "run_segment" && el.kind !== "run_fitting") {
+        fixed = true;
+        return;
+      }
+      if (el.kind === "run_fitting" && el.host && !seen.has(el.host.segmentId) && !riser.has(el.host.segmentId)) {
+        fixed = true;
+        return;
+      }
+      seen.add(el.id);
+      walk.push(el.id);
+    };
+    for (const [, link] of linksOf(takeoff)) visit(link);
+    for (let i = 0; i < walk.length && !fixed; i++) {
+      const el = elements[walk[i] as ElementId];
+      if (!el) continue;
+      for (const [, link] of linksOf(el)) visit(link);
+      if (el.kind === "run_segment") {
+        for (const bid of el.branches) {
+          const b = elements[bid];
+          if (!b || seen.has(b.id)) continue;
+          seen.add(b.id);
+          walk.push(b.id);
+        }
+      }
+    }
+    if (fixed) {
+      if (walk.length > 0 || linksOf(takeoff).length > 0) connectedTakeoffIds.push(takeoff.id);
+      continue;
+    }
+    for (const w of walk) {
+      stubIds.push(w);
+      riser.add(w);
+    }
+  }
+
+  // Heights are above each piece's own level, so the order needs the level's elevation too.
+  const foot = (g: RunSegment): number => {
+    const level = elements[g.levelId];
+    return (level?.kind === "level" ? level.elevationMm : 0) + Math.min(g.start.z, g.end.z);
+  };
+  const ordered = [...segments.values()].sort((a, b) => foot(a) - foot(b) || (a.id < b.id ? -1 : 1));
+  return {
+    elementIds: [...ordered.map((g) => g.id), ...inline, ...takeoffIds, ...stubIds],
+    segmentIds: ordered.map((g) => g.id),
+    fittingIds: [...inline],
+    takeoffIds,
+    stubIds,
+    connectedTakeoffIds,
+    // The lowest piece's centreline, so a riser with an offset reads the same whichever piece named it.
+    position: { x: (ordered[0] ?? first).start.x, y: (ordered[0] ?? first).start.y },
   };
 }

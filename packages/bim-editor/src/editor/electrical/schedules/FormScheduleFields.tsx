@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { CircleAlert } from 'lucide-react'
-import { builtinFormTemplate, type FormScheduleDefinition, type FormScheduleKind, type ModelState } from '@permitzip/bim-kernel'
+import { builtinFormTemplate, formScheduleRow, type FormScheduleDefinition, type FormScheduleKind, type ModelState } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert'
 import { Field, FieldDescription, FieldLabel } from '../../../ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '../../../ui/select'
 import type { NecRules } from '../use-nec-rules'
 import type { FormScheduleReady, NewScheduleFormFieldsProps, NewScheduleFormSlot } from '../../schedules/new-schedule-plan'
-import { RULE_CHOICES, boundKindFor, isBoundKind, nextScheduleSheetNumber, scheduleChoiceLabel, uniqueScheduleName, withRules, type RuleChoice } from './schedule-plan'
+import { ruleChoices, boundKindFor, isBoundKind, nextScheduleSheetNumber, scheduleChoiceLabel, uniqueScheduleName, withRules, type RuleChoice } from './schedule-plan'
 import type { ScheduleTemplates } from './use-schedule-templates'
 
 const BUILTIN = 'builtin'
@@ -115,13 +115,13 @@ function FormScheduleFields({ model, kind, onReady, nec, templates, initialPanel
       )}
       <Field>
         <FieldLabel htmlFor="bm-schedule-rules">Demand figures</FieldLabel>
-        <Select value={rule} onValueChange={(v) => setRule(RULE_CHOICES.find((r) => r.value === v)?.value ?? 'none')}>
+        <Select value={rule} onValueChange={(v) => setRule(ruleChoices(model).find((r) => r.value === v)?.value ?? 'none')}>
           <SelectTrigger id="bm-schedule-rules" data-testid="schedule-rules-select">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
-              {RULE_CHOICES.map((r) => (
+              {ruleChoices(model).map((r) => (
                 <SelectItem key={r.value} value={r.value}>
                   {r.label}
                 </SelectItem>
@@ -138,7 +138,8 @@ function FormScheduleFields({ model, kind, onReady, nec, templates, initialPanel
 /** What the Electrical workflow lends the New schedule window (shared `newScheduleForms`). */
 export function electricalFormSlot(kinds: readonly string[], lent: Lent): NewScheduleFormSlot {
   return {
-    kinds,
+    kinds: kinds.filter(kind => !formScheduleRow(kind)?.subjects),
+    templates: lent.templates.firm,
     renderFields: (props) => <FormScheduleFields key={props.kind} {...props} {...lent} />,
     newSheet: (model: ModelState) => ({ number: nextScheduleSheetNumber(model), name: 'Electrical schedules' }),
   }

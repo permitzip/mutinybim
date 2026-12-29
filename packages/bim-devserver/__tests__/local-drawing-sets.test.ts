@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { IssueSetResult, PrintSetResult } from '@permitzip/bim-editor/contracts/bim/drawing-set-results';
@@ -14,7 +14,7 @@ const modelId = 'electrical-plan-demo';
 const target = { modelId, projectId: modelId };
 
 async function start(dir: string) {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'packages/bim-devserver/src/server.ts'], {
+  const child = spawn(process.execPath, ['packages/bim-devserver/scripts/start.mjs'], {
     cwd: path.resolve(__dirname, '../../..'),
     env: { ...process.env, BIM_DEV_AUTHORITY_URL: '', BIM_DEV_NATIVE_SIGNIN: '0', BIM_DEV_BIND_HOST: '127.0.0.1',
       BIM_DEV_PORT: '0', BIM_DEV_EDITOR: 'lazy', BIM_DEV_MODEL: 'electrical-plan', BIM_DEV_DRAWING_SETS_DIR: dir },
@@ -71,6 +71,10 @@ it('prints and issues from the saved model, keeping the first issue after a late
     expect(issued).toMatchObject({ status: 'issued', revision: input.expectedRevision + 1, sheets: [{ number: sheets[0], revision: addRevision.number }], filed: { status: 'not_filed' } });
     if (issued.status !== 'issued') throw new Error(issued.message);
     expect(await (await server.drawingSets.issue({ ...target, input })).json()).toMatchObject({ status: 'already_issued', issueId: issued.issueId });
+    const historyOnly = await server.drawingSets.history!(target);
+    expect(await historyOnly.json()).toMatchObject({ issues: [expect.objectContaining({ issueId: issued.issueId })] });
+    const wrongProject = await server.drawingSets.history!({ ...target, projectId: 'foreign' });
+    expect(wrongProject.status).toBe(404);
     const firstManifest: unknown = await (await server.get(issued.manifestUrl)).json();
     expect(firstManifest).toMatchObject({ modelRevision: issued.revision, snapshotSha256: issued.snapshotSha256, pdfSha256: issued.pdfSha256 });
     const pdf = await server.get(issued.downloadUrl);
@@ -101,6 +105,11 @@ it('prints and issues from the saved model, keeping the first issue after a late
     expect(Buffer.from(await (await server.get(printed.downloadUrl)).arrayBuffer())).toEqual(printedBytes);
 
     await server.stop();
+    // Existing installations can keep the configured sets directory on a separate volume.
+    const sets = path.join(dir, 'sets');
+    const volume = path.join(dir, 'archive');
+    await rename(sets, volume);
+    await symlink(volume, sets, 'junction');
     server = await start(dir);
     const reopened = await (await server.drawingSets.status(target)).json();
     expect(reopened).toMatchObject({ history: { lastPrint: { downloadUrl: printed.downloadUrl, sheets }, issues: expect.arrayContaining([

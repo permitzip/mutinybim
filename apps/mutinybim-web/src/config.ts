@@ -15,7 +15,7 @@
  *                                 Off when unset: no button, page or wording about quotes anywhere.
  *   MUTINYBIM_WEB_SCRIPTS         where outside assistants' scripts run: "sealed" (default; the sealed box,
  *                                 Linux with bubblewrap), "off", or "local" (a fresh process on this
- *                                 computer, allowed only when the public address is a loopback address)
+ *                                 computer, requires a loopback listener and a loopback public address)
  *   MUTINYBIM_WEB_SCRIPT_RUNNER   folder holding the runner's two built files (default /usr/local/lib/mutinybim/script-runner)
  *   MUTINYBIM_WEB_SCRIPT_RUNS     scripts running at once on this machine (default 2; each may use about 1.2 GB)
  *   MUTINYBIM_WEB_SUPABASE_URL    optional Supabase project URL (e.g. https://<ref>.supabase.co); turns on Supabase Auth (email, Google, password reset emails)
@@ -27,6 +27,21 @@
  *   MUTINYBIM_WEB_MAIL_URL        SMTP server, e.g. smtps://user:password@smtp.example.com:465 or smtp://…:587 (STARTTLS
  *                                 is required unless the server is this computer); a secret, so set it as one
  *   MUTINYBIM_WEB_MAIL_FROM       sender, e.g. "MutinyBIM <no-reply@app.example.com>"; required when mail is on
+ *   MUTINYBIM_WEB_RENDER_URL      optional render machine, e.g. http://mutinybim-render.flycast (Fly's private network):
+ *                                 presentation renders run there instead of on this machine (README "Render machine")
+ *   MUTINYBIM_WEB_RENDER_SECRET   the secret this app and its render machine share (at least 32 characters); a secret
+ *   MUTINYBIM_WEB_RENDER_FALLBACK "refuse" (default): a render the render machine can't take is refused in words;
+ *                                 "local": it renders on this machine instead
+ *   MUTINYBIM_WEB_SCRIPT_URL      optional script machine, e.g. http://mutinybim-scripts.flycast (Fly's private network):
+ *                                 sealed script runs happen in the box there instead of on this machine (README "Script machine")
+ *   MUTINYBIM_WEB_SCRIPT_SECRET   the secret this app and its script machine share (at least 32 characters); a secret
+ *   MUTINYBIM_WEB_SCRIPT_FALLBACK "refuse" (default): a script the script machine can't take is refused in words;
+ *                                 "local": it runs in this machine's box instead
+ *   MUTINYBIM_WEB_MEETING_VOICE   "on" (default) or "off": project meetings without voice
+ *   MUTINYBIM_WEB_ICE_SERVERS     how meeting browsers find each other: a JSON list of STUN servers (default []; README "Meetings")
+ *   MUTINYBIM_WEB_TURN_URLS, MUTINYBIM_WEB_TURN_SHARED_SECRET  your own coturn relay, for networks that block direct calls
+ *   MUTINYBIM_WEB_CF_TURN_API_ORIGIN, _KEY_ID, _API_TOKEN, _TTL_SECONDS  or Cloudflare's relay instead
+ *   MUTINYBIM_BUILD               this build's commit (a Docker build argument); the render and script machines refuse another build
  *
  * Provider and quote settings are addresses and labels only. No secret is
  * read here: providers are public clients (authorization code with PKCE,
@@ -34,7 +49,12 @@
  * may also be a linked host (its `models`, docs/LINKED-HOSTS.md); the key the
  * app keeps those passes under is read by linked-hosts.ts, not here.
  */
+import { isIPv4 } from "node:net";
 import path from "node:path";
+import { z } from "zod";
+import { iceProvider, type IceProvider } from "@permitzip/bim-meetings/ice";
+import { storageAddress } from "./upload-target";
+import { err, ok } from "@permitzip/bim-object-store/result";
 
 export interface SupabaseConfig {
   /** Project URL, e.g. https://<ref>.supabase.co (no trailing slash). */
@@ -112,7 +132,45 @@ export interface WebConfig {
   readonly trustProxy?: boolean;
   /** Outgoing mail (MUTINYBIM_WEB_MAIL). Absent or null: the app sends no email. */
   readonly mail?: MailConfig | null;
+  /** A render machine for presentation renders (MUTINYBIM_WEB_RENDER_URL). Absent or null: they render on this machine. */
+  readonly render?: RenderMachineConfig | null;
+  /** A script machine for sealed script runs (MUTINYBIM_WEB_SCRIPT_URL). Absent or null: they run in this machine's box. */
+  readonly scriptMachine?: ScriptMachineConfig | null;
+  /** Makes each meeting guest's short-lived connection settings (MUTINYBIM_WEB_ICE_SERVERS and the relay settings). Absent: browsers connect directly where they can. */
+  readonly meetingIce?: IceProvider;
+  /** False: project meetings have no voice, and everything else in them works (MUTINYBIM_WEB_MEETING_VOICE=off). Default on. */
+  readonly meetingVoice?: boolean;
 }
+
+/** Where presentation renders run when not on this machine. */
+export type RenderMachineConfig =
+  | {
+      /** The render machine's address on the private network. */
+      readonly url: string;
+      /** The secret both machines share. Never logged. */
+      readonly secret: string;
+      /** When it can't be reached: refuse in words (default) or render here. */
+      readonly fallback: "refuse" | "local";
+      /** This build's id, sent so the render machine can refuse a different build. */
+      readonly build?: string;
+    }
+  /** Configured, but not usably: every render is refused with these words (the server still starts). */
+  | { readonly issue: string };
+
+/** Where sealed scripts run when not in this machine's box. */
+export type ScriptMachineConfig =
+  | {
+      /** The script machine's address on the private network. */
+      readonly url: string;
+      /** The secret both machines share. Never logged. */
+      readonly secret: string;
+      /** When it can't be reached: refuse in words (default) or run in this machine's box. */
+      readonly fallback: "refuse" | "local";
+      /** This build's id, sent so the script machine can refuse a different build. */
+      readonly build?: string;
+    }
+  /** Configured, but not usably: scripts are refused with these words (the server still starts). */
+  | { readonly issue: string };
 
 /** The app's own outgoing mail. Absent: the app sends no email. */
 export interface MailConfig {
@@ -131,10 +189,18 @@ export interface ScriptsConfig {
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-function parseScripts(env: NodeJS.ProcessEnv, origin: string): ScriptsConfig {
+/** Local scripts are unsealed. Pin the listener to an IP before DNS or any request headers come into play. */
+export function localScriptHost(host: string, origin: string): string {
+  if (!LOOPBACK.has(new URL(origin).hostname)) throw new Error("[mutinybim-web] MUTINYBIM_WEB_SCRIPTS=local requires a loopback MUTINYBIM_WEB_ORIGIN. Use sealed scripts for remote users.");
+  if (host.toLowerCase() === "localhost") return "127.0.0.1";
+  if (host === "::1" || host === "[::1]") return "::1";
+  if (isIPv4(host) && host.startsWith("127.")) return host;
+  throw new Error("[mutinybim-web] MUTINYBIM_WEB_SCRIPTS=local requires a loopback MUTINYBIM_WEB_HOST. Use 127.0.0.1 or ::1, or switch to sealed scripts for remote users.");
+}
+
+function parseScripts(env: NodeJS.ProcessEnv): ScriptsConfig {
   const mode = env.MUTINYBIM_WEB_SCRIPTS ?? "sealed";
   if (mode !== "sealed" && mode !== "off" && mode !== "local") throw new Error(`[mutinybim-web] MUTINYBIM_WEB_SCRIPTS="${mode}" must be sealed, off or local`);
-  if (mode === "local" && !LOOPBACK.has(new URL(origin).hostname)) throw new Error("[mutinybim-web] MUTINYBIM_WEB_SCRIPTS=local runs scripts unsealed; it is allowed only when MUTINYBIM_WEB_ORIGIN is a loopback address");
   const runs = Number(env.MUTINYBIM_WEB_SCRIPT_RUNS ?? 2);
   return { mode, ...(env.MUTINYBIM_WEB_SCRIPT_RUNNER ? { runnerDir: env.MUTINYBIM_WEB_SCRIPT_RUNNER } : {}), maxRunning: Number.isInteger(runs) && runs > 0 ? runs : 2 };
 }
@@ -159,8 +225,10 @@ function text(value: unknown): string | undefined {
 function linkedAddress(id: string, what: string, value: unknown): string {
   const raw = text(value);
   if (!raw) throw new Error(`[mutinybim-web] provider ${id}: models.${what} is required`);
-  const parsed = new URL(raw);
-  if (parsed.protocol !== "https:" && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost" && !parsed.hostname.endsWith(".localhost")) {
+  const parsed = URL.parse(raw);
+  if (!parsed || parsed.username || parsed.password || parsed.hash) throw new Error(`[mutinybim-web] provider ${id}: models.${what} needs a valid address without credentials or a fragment`);
+  const local = LOOPBACK.has(parsed.hostname) || parsed.hostname.endsWith(".localhost");
+  if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) {
     throw new Error(`[mutinybim-web] provider ${id}: models.${what} must be https (or this computer)`);
   }
   return parsed.toString();
@@ -279,6 +347,40 @@ export function parseMail(env: NodeJS.ProcessEnv): MailConfig | null {
   return { kind: "smtp", url, from };
 }
 
+const bucketSettings = z.object({
+  bucket: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+  endpoint: z.url().transform((s) => new URL(s)).refine((url) => !url.search && storageAddress(url)),
+  region: z.string().default("us-east-1"),
+  pathStyle: z.stringbool().default(false),
+  accessKeyId: z.string().min(1),
+  secretAccessKey: z.string().min(1),
+  downloads: z.enum(["stream", "signed"]).default("stream"),
+});
+export type BucketSettings = z.infer<typeof bucketSettings>;
+
+class InvalidStorageConfig extends Error {
+  readonly _tag = "InvalidStorageConfig";
+}
+
+/** Disk needs no configuration. Never include credential values in startup errors. */
+export function parseStorage(env: NodeJS.ProcessEnv) {
+  const kind = text(env.MUTINYBIM_WEB_STORAGE)?.toLowerCase() ?? "disk";
+  if (kind === "disk") return ok(null);
+  if (kind !== "s3") return err(new InvalidStorageConfig("MUTINYBIM_WEB_STORAGE must be disk or s3."));
+  const settings = bucketSettings.safeParse({
+    bucket: text(env.MUTINYBIM_WEB_STORAGE_BUCKET),
+    endpoint: text(env.MUTINYBIM_WEB_STORAGE_ENDPOINT),
+    region: text(env.MUTINYBIM_WEB_STORAGE_REGION),
+    pathStyle: text(env.MUTINYBIM_WEB_STORAGE_PATH_STYLE),
+    accessKeyId: text(env.MUTINYBIM_WEB_STORAGE_ACCESS_KEY_ID),
+    secretAccessKey: text(env.MUTINYBIM_WEB_STORAGE_SECRET_ACCESS_KEY),
+    downloads: text(env.MUTINYBIM_WEB_STORAGE_DOWNLOADS),
+  });
+  if (settings.success) return ok(settings.data);
+  const fields = settings.error.issues.map((issue) => issue.path.join(".")).join(", ");
+  return err(new InvalidStorageConfig(`Check the MUTINYBIM_WEB_STORAGE settings for ${fields}.`));
+}
+
 /** The sender's domain, which the startup log may show. */
 export function senderDomain(mail: MailConfig): string {
   return mail.from.match(/@([^\s>]+)>?$/)?.[1] ?? "?";
@@ -296,10 +398,11 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
   if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`[mutinybim-web] MUTINYBIM_WEB_PORT="${env.MUTINYBIM_WEB_PORT}" is not a port`);
   const host = env.MUTINYBIM_WEB_HOST ?? "127.0.0.1";
   const origin = (env.MUTINYBIM_WEB_ORIGIN ?? `http://127.0.0.1:${port}`).replace(/\/$/, "");
+  const scripts = parseScripts(env);
   const modelLimit = Number(env.MUTINYBIM_WEB_MODEL_LIMIT ?? 25);
   return {
     port,
-    host,
+    host: scripts.mode === "local" ? localScriptHost(host, origin) : host,
     origin,
     dataDir: path.resolve(env.MUTINYBIM_WEB_DATA ?? "mutinybim-web-data"),
     modelLimit: Number.isInteger(modelLimit) && modelLimit > 0 ? modelLimit : 25,
@@ -307,9 +410,70 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     providers: parseProviders(env.MUTINYBIM_WEB_PROVIDERS),
     quote: parseQuote(env.MUTINYBIM_WEB_QUOTE),
     secure: origin.startsWith("https://"),
-    scripts: parseScripts(env, origin),
+    scripts,
     supabase: parseSupabase(env),
     trustProxy: parseTrustProxy(env),
     mail: parseMail(env),
+    render: parseRender(env),
+    scriptMachine: parseScriptMachine(env),
+    meetingIce: parseMeetingIce(env, origin),
+    meetingVoice: env.MUTINYBIM_WEB_MEETING_VOICE !== "off",
   };
+}
+
+/** A mistake here costs meetings their relay, not the app: the start-up log names the setting, and people on open networks still connect. */
+function parseMeetingIce(env: NodeJS.ProcessEnv, origin: string): IceProvider | undefined {
+  try {
+    return iceProvider(env, { prefix: "MUTINYBIM_WEB", ...(origin.startsWith("https://") ? { publicOrigin: origin } : {}) });
+  } catch (err) {
+    console.error("[mutinybim-web] meetings have no relay:", err instanceof Error ? err.message : "the settings can't be read");
+    return undefined;
+  }
+}
+
+/** A machine of the app's own on the private network (render machine, script machine), as configured. */
+type MachineSetting = { readonly url: string; readonly secret: string; readonly fallback: "refuse" | "local"; readonly build?: string } | { readonly issue: string };
+
+/**
+ * A machine of the app's own from its three settings. A half-set
+ * configuration doesn't stop the server: the work it would take is refused
+ * in words that name what to set, and the start-up log says the same.
+ * Neither ever shows the secret.
+ */
+function parseMachine(env: NodeJS.ProcessEnv, names: { readonly url: string; readonly secret: string; readonly fallback: string }, machine: string, nothing: string): MachineSetting | null {
+  const url = text(env[names.url]);
+  const secret = env[names.secret]?.trim() || undefined;
+  const fallbackRaw = (text(env[names.fallback]) ?? "refuse").toLowerCase();
+  if (!url) {
+    return secret ? { issue: `This server has ${names.secret} but no ${names.url}, so it doesn't know where its ${machine} is. ${nothing} Ask the server's operator to set both, or neither.` } : null;
+  }
+  const off = (why: string) => ({ issue: `This server's ${machine} isn't set up: ${why} ${nothing} Ask the server's operator to fix it.` });
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return off(`${names.url} isn't an address.`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return off(`${names.url} isn't http or https.`);
+  if (parsed.username || parsed.password) return off(`${names.url} carries a user name or password; put the secret in ${names.secret}.`);
+  if (!secret) return off(`${names.secret} isn't set.`);
+  if (secret.length < 32) return off(`${names.secret} is shorter than 32 characters.`);
+  if (fallbackRaw !== "refuse" && fallbackRaw !== "local") return off(`${names.fallback} is "refuse" or "local", not "${fallbackRaw}".`);
+  const build = text(env.MUTINYBIM_BUILD);
+  return { url: parsed.href.replace(/\/$/, ""), secret, fallback: fallbackRaw, ...(build ? { build } : {}) };
+}
+
+/** The render machine (MUTINYBIM_WEB_RENDER_URL, _SECRET, _FALLBACK). */
+export function parseRender(env: NodeJS.ProcessEnv): RenderMachineConfig | null {
+  return parseMachine(env, { url: "MUTINYBIM_WEB_RENDER_URL", secret: "MUTINYBIM_WEB_RENDER_SECRET", fallback: "MUTINYBIM_WEB_RENDER_FALLBACK" }, "render machine", "Nothing was rendered.");
+}
+
+/**
+ * The script machine (MUTINYBIM_WEB_SCRIPT_URL, _SECRET, _FALLBACK): where
+ * the sealed box runs outside assistants' scripts when not on this machine.
+ * Only the sealed setting sends scripts there; with scripts off or local it
+ * is unused.
+ */
+export function parseScriptMachine(env: NodeJS.ProcessEnv): ScriptMachineConfig | null {
+  return parseMachine(env, { url: "MUTINYBIM_WEB_SCRIPT_URL", secret: "MUTINYBIM_WEB_SCRIPT_SECRET", fallback: "MUTINYBIM_WEB_SCRIPT_FALLBACK" }, "script machine", "The script didn't run.");
 }

@@ -7,7 +7,8 @@
  * The screen keeps "1⅜""; the PDF prints "1-3/8"" and says it substituted.
  */
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
-import type { Primitive, SheetScene } from "@permitzip/bim-kernel";
+import { layoutMarkupLabels, type DrawingItem, sceneToSvg, markupToPrimitives, asElementId, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
+import { nodeNoteFonts } from "../src/pdf";
 import { renderSheetPdfWith } from "../src/pdf-core";
 import { winAnsiText } from "../src/text/win-ansi";
 
@@ -19,7 +20,7 @@ function scene(texts: readonly string[]): SheetScene {
 }
 
 /** The page's standard-font strings, decoded from their WinAnsi hex. */
-async function pageStrings(bytes: Uint8Array): Promise<string[]> {
+async function pageStrings(bytes: Uint8Array, streams?: string[]): Promise<string[]> {
   const doc = await PDFDocument.load(bytes);
   const contents = doc.getPage(0).node.Contents();
   const refs = contents && "asArray" in contents ? contents.asArray() : contents ? [contents] : [];
@@ -28,6 +29,7 @@ async function pageStrings(bytes: Uint8Array): Promise<string[]> {
     const stream = r instanceof PDFRawStream ? r : doc.context.lookup(r);
     if (!(stream instanceof PDFRawStream)) continue;
     const text = new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
+    streams?.push(text);
     for (const m of text.matchAll(/<([0-9A-Fa-f]*)> Tj/g)) {
       const hex = m[1] ?? "";
       out.push(String.fromCharCode(...(hex.match(/../g) ?? []).map((h) => parseInt(h, 16))));
@@ -38,6 +40,78 @@ async function pageStrings(bytes: Uint8Array): Promise<string[]> {
 }
 
 describe("standard-font text in a sheet PDF", () => {
+  it("keeps the original lettering unless the project enables capitals", async () => {
+    const original = scene(["Supply air", "40 µm filter", "Trip 30 mA", "Trip 30 MA"]);
+    const caps = await renderSheetPdfWith({ ...original, printCapitals: true }, META, null);
+    expect(await pageStrings(caps.bytes)).toEqual(["SUPPLY AIR", "40 µm FILTER", "TRIP 30 mA", "TRIP 30 MA"]);
+    const normal = await renderSheetPdfWith(original, META, null);
+    expect(await pageStrings(normal.bytes)).toEqual(["Supply air", "40 µm filter", "Trip 30 mA", "Trip 30 MA"]);
+  });
+
+  it("prints each adjacent callout once and paints the shelf extensions beneath their masks (#1154)", async () => {
+    const paper = { x: 210, y: 100 };
+    const notes = ["Verify demand before release", "Check existing service"];
+    const marks: DrawingItem[] = notes.map((note, i) => ({
+      id: asElementId("callout-" + i), ownerId: asElementId("sheet"), version: 1, authoredRev: {},
+      kind: "drawing_item", shape: "markup", points: [{ x: 60, y: 45 }, { x: 44, y: 45 }, { x: 20, y: 61 }].map(({ x, y }) => ({ x: x + i * 3, y: y + i * 3 })),
+      markup: { tool: "marker", status: "open", widthMm: 1.8, color: "#dc2626", note, markupKind: "callout" },
+    }));
+    const labels = layoutMarkupLabels(marks, paper);
+    const primitives = marks.flatMap((mark, i) => markupToPrimitives(mark, { label: labels[i]! }));
+    const sheet = { ...scene([]), paper, primitives };
+    const svg = sceneToSvg(sheet, {});
+    const lastLeader = svg.indexOf('<line x1="63" y1="48"');
+    expect(lastLeader).toBeGreaterThan(0);
+    expect(svg.indexOf(notes[0]!)).toBeGreaterThan(lastLeader);
+    const pdf = await renderSheetPdfWith(sheet, META, null);
+    expect(await pageStrings(pdf.bytes)).toEqual(notes);
+  });
+
+  it("draws both shelf extensions before a shared note in SVG and PDF", async () => {
+    const paper = { x: 210, y: 100 };
+    const marks: DrawingItem[] = [0, 3].map((d) => ({
+      id: asElementId("shelf-" + d), ownerId: asElementId("sheet"), version: 1, authoredRev: {},
+      kind: "drawing_item", shape: "markup", points: [{ x: 60 + d, y: 45 + d }, { x: 44 + d, y: 45 + d }, { x: 20 + d, y: 61 + d }],
+      markup: { tool: "marker", status: "open", widthMm: 1.8, color: "#dc2626", note: "Verify", markupKind: "callout" },
+    }));
+    const [label] = layoutMarkupLabels(marks, paper);
+    const primitives = marks.flatMap((m, i) => markupToPrimitives(m, i ? {} : { label: label! }));
+    const sheet = { ...scene([]), paper, primitives };
+    const svg = sceneToSvg(sheet, {});
+    const streams: string[] = [];
+    const pdf = await renderSheetPdfWith(sheet, META, null);
+    expect(await pageStrings(pdf.bytes, streams)).toEqual(["Verify"]);
+    const content = streams.join("\n");
+    // A line runs from the shelf to the left edge of the shared mask. PDF points run up the page.
+    const paths = [...content.matchAll(/([\d.]+) ([\d.]+) m\s+([\d.]+) ([\d.]+) l/g)];
+    for (const d of [0, 3]) {
+      const start = svg.indexOf(`<line x1="${60 + d}" y1="${45 + d}"`);
+      expect(start).toBeGreaterThan(0);
+      expect(start).toBeLessThan(svg.indexOf("Verify"));
+      const path = paths.find((m) => Math.abs(Number(m[1]) * 25.4 / 72 - (60 + d)) < 0.01 &&
+        Math.abs(Number(m[2]) * 25.4 / 72 - (55 - d)) < 0.01 && Math.abs(Number(m[3]) * 25.4 / 72 - label!.at.x) < 0.01);
+      expect(path?.index).toBeLessThan(content.indexOf(" Tj"));
+    }
+  });
+
+  it("prints the full wrapped review note once for an addressed callout near the page edge (#830)", async () => {
+    const paper = { x: 210, y: 297 };
+    const note = "Verify the existing demand for both services before releasing the main panel";
+    const primitives = markupToPrimitives({
+      id: asElementId("audit"), ownerId: asElementId("sheet"), version: 1, authoredRev: {},
+      kind: "drawing_item", shape: "markup", points: [{ x: 207, y: 3 }, { x: 190, y: 3 }, { x: 165, y: 20 }],
+      markup: { tool: "marker", status: "addressed", widthMm: 1.8, color: "#dc2626", note, markupKind: "callout" },
+    }, { paper });
+    const labels = primitives.flatMap(p => p.kind === "stroke" && p.markupLabel ? [p.markupLabel] : []);
+    expect(labels).toHaveLength(1);
+    const label = labels[0]!;
+    expect(label.lines.length).toBeGreaterThan(1);
+    expect(label.at.x + label.width).toBeLessThan(paper.x);
+    expect(label.at.y).toBeGreaterThan(0);
+    const pdf = await renderSheetPdfWith({ ...scene([]), paper, primitives }, META, null);
+    expect((await pageStrings(pdf.bytes)).join(" ")).toBe(note);
+  });
+
   it("prints a 1⅜\" pipe tag as 1-3/8\" instead of failing the print, and reports the substitution", async () => {
     // Old code: renderSheetPdfWith threw `WinAnsi cannot encode "⅜" (0x215c)`.
     const pdf = await renderSheetPdfWith(scene(['1⅜" CW', '⅜" HW', '¾" CW', "1½\" G", "480V Δ − 208Y/120V"]), META, null);
@@ -53,6 +127,42 @@ describe("standard-font text in a sheet PDF", () => {
     ]);
   });
 
+  it("honors an explicit sans-serif family without changing serif or fixed-width faces", async () => {
+    const labels = scene(["PŘÍČKA", "ŁAZIENKA", "ÁRVÍZTŰRŐ", "KUCHYNĚ"]);
+    const families = ["sans-serif", "Arial, sans-serif", "serif", "monospace"];
+    const primitives = labels.primitives.map((p, i) => ({ ...p, fontFamily: families[i] }));
+    const pdf = await renderSheetPdfWith({ ...labels, primitives }, META, null, nodeNoteFonts());
+    expect(pdf.substitutedText).toEqual([{ text: "ÁRVÍZTŰRŐ", printed: "ÁRVÍZT?R?" }, { text: "KUCHYNĚ", printed: "KUCHYN?" }]);
+    // Ordinary text with the same explicit family retains its original face.
+    const plain = scene(["OFFICE 101"]);
+    const legacy = await renderSheetPdfWith({ ...plain, primitives: plain.primitives.map((p) => ({ ...p, fontFamily: "sans-serif" })) }, META, null, nodeNoteFonts());
+    expect(Buffer.from(legacy.bytes).toString("latin1")).toContain("/BaseFont /Times-Roman");
+  });
+
+  it("prints plan text with Central European letters in the note face, and leaves every other sheet's bytes alone", async () => {
+    const pdf = await renderSheetPdfWith(scene(["LOŽNICE PŘÍZEMÍ", "ŁAZIENKA", "OFFICE 101"]), META, null, nodeNoteFonts());
+    expect(pdf.substitutedText).toEqual([]);
+    expect(Buffer.from(pdf.bytes).toString("latin1")).toMatch(/\/BaseFont \/[A-Z]{6}\+MutinyBIMText-regular/);
+    // A character neither face draws keeps the stand-ins, and so does a print without the note fonts.
+    expect((await renderSheetPdfWith(scene(["PŘÍČKA 漢"]), META, null, nodeNoteFonts())).substitutedText).toEqual([{ text: "PŘÍČKA 漢", printed: "P?Í?KA ?" }]);
+    expect((await renderSheetPdfWith(scene(["PŘÍČKA"]), META, null)).substitutedText).toEqual([{ text: "PŘÍČKA", printed: "P?Í?KA" }]);
+    const plain = scene(["OFFICE 101", 'Ø25 1⅜"']);
+    expect(Buffer.from((await renderSheetPdfWith(plain, META, null, nodeNoteFonts())).bytes).equals(Buffer.from((await renderSheetPdfWith(plain, META, null)).bytes))).toBe(true);
+  });
+
+  it("keeps the stand-ins and the bytes of a sheet whose only unusual characters are symbols", async () => {
+    // The note faces draw these symbols too, but only letters call for them.
+    const symbols = ["480V Δ − 208Y/120V", "Ø25 ≤ 50", "50 Ω"];
+    const without = await renderSheetPdfWith(scene(symbols), META, null);
+    const withFonts = await renderSheetPdfWith(scene(symbols), META, null, nodeNoteFonts());
+    expect(without.substitutedText.map((s) => s.text)).toEqual(symbols);
+    expect(withFonts.substitutedText).toEqual(without.substitutedText);
+    expect(Buffer.from(withFonts.bytes).equals(Buffer.from(without.bytes))).toBe(true);
+    // A symbol in the same text as such a letter prints with it. On the same sheet, a text of its own keeps its stand-in.
+    const mixed = await renderSheetPdfWith(scene(["PŘÍČKA ≥ 2 m, 50 Ω", "Ø25 ≤ 50"]), META, null, nodeNoteFonts());
+    expect(mixed.substitutedText).toEqual([{ text: "Ø25 ≤ 50", printed: "Ø25 <= 50" }]);
+  });
+
   it("maps every vulgar fraction to ASCII, hyphenated after a whole number, and anything else unknown to ?", () => {
     const supported = new Set<number>([...Array.from({ length: 95 }, (_, i) => 0x20 + i), 0xbc, 0xbd, 0xbe]);
     expect(winAnsiText('2⅝"', supported)).toBe('2-5/8"');
@@ -60,6 +170,9 @@ describe("standard-font text in a sheet PDF", () => {
     expect(winAnsiText("½ ¾", supported)).toBe("\u00bd \u00be");
     expect(winAnsiText("≤ 4 ≥ 2 → ok", supported)).toBe("<= 4 >= 2 -> ok");
     expect(winAnsiText("漢", supported)).toBe("?");
+    const standard = new Set([...supported, 0xb5]);
+    expect(winAnsiText("μ = 0.40, 5 μm", standard)).toBe("µ = 0.40, 5 µm");
+    expect(winAnsiText("μ", new Set([...standard, 0x3bc]))).toBe("μ");
     expect(winAnsiText("plain", supported)).toBe("plain");
   });
 });

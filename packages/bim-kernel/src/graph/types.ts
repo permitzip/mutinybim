@@ -505,6 +505,12 @@ export interface QuantityDelta {
    * this field existed: pricing then matches the whole `group` exactly.
    */
   readonly classification?: { readonly system: string; readonly code: string };
+  /**
+   * "demolition": what the change adds to (or takes off) what is to be taken
+   * out, priced at demolition rates. "existing": something that was there
+   * before the job and stays, so it is not priced. Absent: new work.
+   */
+  readonly work?: "demolition" | "existing";
   readonly delta: number;
   /** bim-units code. */
   readonly unit: string;
@@ -560,6 +566,12 @@ export interface DecisionImpactSummary {
   /** Anchored element/space/zone id, or `"model"` for model-wide records. */
   readonly subjectId: string;
   readonly key: string;
+  /** A determination's decided value (a code of record's edition, a chosen method); absent on rules and requirement states. */
+  readonly value?: number | string | boolean;
+  /** The value's unit, when the determination gives one. */
+  readonly unit?: string;
+  /** The adopted edition the determination was decided under, when it names one ("2023"). */
+  readonly edition?: string;
   readonly title: string;
   readonly status: string;
   /** Included when present. */

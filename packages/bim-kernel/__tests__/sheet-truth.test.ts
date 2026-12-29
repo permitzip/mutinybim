@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { builtinPartTypes, builtinFormTemplate, buildSheetSceneFor, buildViewScene, evaluateDiagram, evaluateFormSchedule, evaluateSchedule, formTable, scheduleHeadingsCut, scheduleTable, sceneToSvg, type Primitive, type ScheduleDefinition, type ViewElement } from "../src";
+import { builtinPartType, placedConnectors, builtinFormTemplate, buildSheetSceneFor, buildViewScene, evaluateDiagram, evaluateFormSchedule, evaluateSchedule, formTable, scheduleHeadingsCut, scheduleTable, sceneToSvg, titleBlockTextWidthMm, type Primitive, type ScheduleDefinition, type ViewElement } from "../src";
 import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, type FeederTypeEntry } from "@permitzip/bim-pack-electrical";
 import { Building, referenceDistribution } from "./fixtures/electrical-building";
 
@@ -70,20 +70,25 @@ describe("title block (#1)", () => {
     expect(valueUnder(scene.primitives, "PROJECT")).toBeNull();
   });
 
-  it("shrinks a long project name to the block's width instead of running off it", () => {
+  it("fits a long project name to the block's width instead of running off it", () => {
     const b = sheetBuilding();
     const name = "Hilltop Bistro restaurant fit-out and rooftop mechanical replacement, phase 2";
     const scene = buildSheetSceneFor(b.head, "s-m101", { projectName: name });
-    const t = scene.primitives.find((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text" && p.text === name.toUpperCase());
-    if (!t) throw new Error("project name not printed");
-    // Title block: 100 mm wide on a 36 x 24 sheet, text starts 3 mm in.
-    expect(t.text.length * t.size * 0.62).toBeLessThanOrEqual(94 + 1e-6);
+    // Wrapped (and shrunk if need be) in the PROJECT slot: the lines read back as the whole name.
+    const fit = scene.titleBlockFits?.find((f) => f.field === "project_name");
+    if (!fit) throw new Error("project name not fitted");
+    expect(fit.fits).toBe(true);
+    expect(fit.lines.join(" ")).toBe(name.toUpperCase());
+    const printed = scene.primitives.filter((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text" && fit.lines.includes(p.text));
+    expect(printed).toHaveLength(fit.lines.length);
+    // Title block: 100 mm wide on a 36 x 24 sheet, text starts 3 mm in; widths measured with the printed font's advances.
+    for (const t of printed) expect(titleBlockTextWidthMm(t.text, t.size, true)).toBeLessThanOrEqual(94 + 1e-6);
   });
 });
 
-/** Built-in parts placed the way the ribbon places them. */
+/** Place by exact catalogue ID, including versions already stored in older drawings. */
 function placeBuiltin(b: Building, id: string, libId: string, values: Record<string, string | number> = {}, x = 0): void {
-  const entry = builtinPartTypes().find((e) => e.id === libId);
+  const entry = builtinPartType(libId);
   if (!entry) throw new Error(`no ${libId}`);
   const typeId = `type-${libId}`;
   b.ok({ type: "place_part", partId: id, typeId, ...(b.head.elements[typeId] ? {} : { partType: entry.definition }), levelId: "lvl-1", position: { x, y: 0 }, mark: id.toUpperCase(), values });
@@ -92,17 +97,26 @@ function placeBuiltin(b: Building, id: string, libId: string, values: Record<str
 const MECH: ScheduleDefinition = { category: "mechanical_equipment", title: "Mechanical equipment schedule", columns: [{ field: "mark" }, { field: "type" }, { field: "cfm" }] };
 
 describe("equipment schedule CFM (#12)", () => {
-  it("a part's CFM is its supply connectors' design flow", () => {
+  it.each([
+    { id: "builtin:rtu-5-ton@2", returnCfm: 2000 },
+    { id: "builtin:rtu-5-ton@3", returnCfm: 1600 },
+  ])("$id schedules supply CFM independently of return and outdoor flow", ({ id, returnCfm }) => {
     const b = sheetBuilding();
-    placeBuiltin(b, "rtu-1", "builtin:rtu-5-ton@2");
+    placeBuiltin(b, "rtu-1", id);
+    const part = b.head.elements["rtu-1"];
+    if (part?.kind !== "part") throw new Error("RTU missing");
+    const type = b.head.elements[part.typeId];
+    if (type?.kind !== "part_type") throw new Error("RTU type missing");
+    const flows = Object.fromEntries(placedConnectors(type, part).map((c) => [c.id, c.flow]));
+    expect(flows).toMatchObject({ supply: 2000, outdoor_air: 400, return: returnCfm });
     const s = evaluateSchedule(b.head, MECH);
     expect(s.headings).toEqual(["MARK", "TYPE", "CFM"]);
     expect(s.rows).toEqual([["RTU-1", expect.any(String), "2000"]]);
   });
 
-  it("the column follows the type value, and prints on a sheet", () => {
+  it.each(["builtin:rtu-5-ton@2", "builtin:rtu-5-ton@3"])("%s column follows the type value and prints on a sheet", (id) => {
     const b = sheetBuilding();
-    placeBuiltin(b, "rtu-1", "builtin:rtu-5-ton@2");
+    placeBuiltin(b, "rtu-1", id);
     b.ok({ type: "set_parameters", id: "rtu-1", scope: "type", values: { supply_cfm: 1600 } });
     expect(evaluateSchedule(b.head, MECH).rows[0]?.[2]).toBe("1600");
     b.ok({ type: "create_view", viewId: "v-mech", name: "Mechanical equipment schedule", viewType: "schedule", props: { schedule: MECH } });
@@ -202,7 +216,7 @@ describe("typed Fed from against the feeder link (#29)", () => {
 
   it("warns on the one-line and in the panel's findings when the text names other equipment", () => {
     const b = linkedWithText("MSB");
-    const ev = evaluateDiagram(b.head.elements, view(b));
+    const ev = evaluateDiagram(b.head.elements, view(b), "imperial");
     const w = ev?.warnings.find((x) => x.kind === "fed_from_text_mismatch");
     expect(w?.elementId).toBe("h1");
     expect(w?.message).toBe('H1\'s typed Fed from says "MSB", but its feeder comes from MDP. Schedules and this diagram show MDP; clear the typed text or re-feed H1.');
@@ -213,7 +227,7 @@ describe("typed Fed from against the feeder link (#29)", () => {
   it("stays quiet when the text names the feeder's source", () => {
     for (const ok of ["MDP", "mdp via 225A/3P", "MDP-1,3,5"]) {
       const b = linkedWithText(ok);
-      expect(evaluateDiagram(b.head.elements, view(b))?.warnings.some((x) => x.kind === "fed_from_text_mismatch")).toBe(false);
+      expect(evaluateDiagram(b.head.elements, view(b), "imperial")?.warnings.some((x) => x.kind === "fed_from_text_mismatch")).toBe(false);
     }
   });
 });

@@ -1,6 +1,7 @@
 import type { Command, ModelState, SheetRevision, ViewBackgrounds, ViewElement } from "@permitzip/bim-kernel";
-import type { FiledInProject } from "@permitzip/bim-editor/contracts/bim/filed-in-project";
-import type { LinkedModelStoreys } from "@permitzip/bim-editor/contracts/building-model/linked-levels-contract";
+import type { SavedDrawings } from "@permitzip/bim-mcp";
+import type { FiledInProject } from "@permitzip/bim-editor-contracts/bim/filed-in-project";
+import type { LinkedModelStoreys } from "@permitzip/bim-editor-contracts/building-model/linked-levels-contract";
 import type { Extra } from "../runtime";
 import type { FirmClassesSource, SheetImagesFor, StoreSheetPdf } from "../views/capabilities";
 import type { ResolveSheetTitle } from "../views/sheet-title";
@@ -35,6 +36,8 @@ export const NO_LINKED_BACKGROUNDS: LinkedBackgrounds = { backgrounds: {}, missi
 export const ISSUED_FOLDER = "Issued drawings";
 
 export interface StoredFile {
+  /** For hosts that serve the manifest through the issued PDF's access grant. */
+  readonly manifestUrl?: string;
   readonly existed: boolean;
   readonly downloadUrl: string;
   readonly expiresInSeconds: number;
@@ -141,6 +144,8 @@ export interface DrawingSetToolsHost {
   readonly verify?: IssuedSheetRecorderFor;
   readonly issueCheck: IssueApprovalCheck;
   readonly questionNotices: QuestionNotices;
+  /** Who draws the sets: `savedDrawingsApart` for a server that has other people to answer. Absent: the calling thread. */
+  readonly drawings?: SavedDrawings;
 }
 
 /** Everything the picture and view-PDF tools need from their host. */
@@ -150,4 +155,6 @@ export interface RenderToolsHost {
   readonly backgrounds: LinkedBackgroundsFor;
   readonly sheetTitle: ResolveSheetTitle;
   readonly firmClasses: FirmClassesSource;
+  /** Who draws: `savedDrawingsApart` for a server that has other people to answer. Absent: the calling thread. */
+  readonly drawings?: SavedDrawings;
 }

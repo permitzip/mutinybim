@@ -1,0 +1,103 @@
+# Headless IFC exchange and independent readback
+
+`mutiny export ifc` still writes IFC4X3_ADD2 by default. Use `--schema IFC4` to explicitly request the bounded exchange profile. The profile shares the native writer's STEP construction, but has its own source gate, target layout and value checks before serialization. It does not relabel an already written IFC4X3 file.
+
+The IFC4 profile accepts simple straight, centred, constant-height walls on named storeys and their rectangular hosted doors and windows. It writes the explicitly supported wall/opening fields, the local and shared placement frames, storey and opening relationships, and organization phase metadata. It refuses physical kinds outside that profile, unknown element fields, named types, unsupported enumerations, and extended site data such as climate or benchmarks. Sheets, views and decision records are not IFC products and are outside the claim. It does not substitute geometry or switch schemas on failure. Unsupported input leaves the target untouched.
+
+The bounded export refuses project names, project numbers, combined building names, storey names, wall types and opening marks that exceed the writer’s 255-character limit. The building name includes the space between a project number and name. A saved line placement must agree with the wall endpoints within 0.1 mm. Hosted openings must fit within their wall and their saved centres must agree with the offsets along that wall. A refusal leaves an existing output file untouched. Local IFC exports in either schema refuse to replace the model file being exported.
+
+## Services on a surveyed site
+
+For a small coordination file the IFC4 profile also accepts straight round or rectangular supply ducts, heating water supply pipes and storm pipes, with two-port elbows. Each joint must point back to its mate on the same storey and system. Each system must have exactly its authored members. The straight pieces are swept solids and the elbows are open tessellated surfaces. Insulation, branches, flex, equipment and other services remain outside this profile.
+
+A named metre CRS may include horizontal and vertical datums and a grid scale of 1. IFC4 applies one scale to all three axes. The project grid factor acts horizontally, so any other factor is refused before writing a file to preserve elevations. Scripts request this profile with `documents.exportModel(ctx, { format: "ifc", schema: "IFC4" })`. The writer emits one closed prism for each terrain triangle. Use the example from Showcase G-938 in a separate blank model. The full Showcase contains unsupported products.
+
+```sh
+node packages/bim-cli/bin/mutiny.mjs new services.model.json --example ifc-interchange-services-site
+node packages/bim-cli/bin/mutiny.mjs export ifc services.model.json --schema IFC4 --out services.ifc
+node packages/bim-cli/bin/mutiny.mjs export ifc services.model.json --out services43.ifc
+python packages/bim-ifc-witness/interchange/review_services_site_ifc.py services.ifc --compare services43.ifc --negative-controls
+```
+
+The optional IfcOpenShell check compares the six joints, 18 ports, service bodies, survey frame and two terrain prisms to the example inputs. It also removes a joint and expects verification to fail. The two schemas differ in their coordinate-list layout and the default writer retains its original site transform.
+
+## Text and remote models
+
+The bounded IFC4 profile rejects unpaired UTF-16 surrogates in STEP attributes. Both exporters write supplementary characters as STEP `X4` escapes so independent readers can recover the original text.
+
+A [remote export](../packages/bim-cli/README.md#remote-models) uses the same local writer on the downloaded snapshot. Choose the bounded profile with `mutiny export ifc --model <id> --schema IFC4 --out building.ifc`. An unsupported snapshot leaves the output untouched.
+
+## Write moved objects back onto the original file
+
+`mutiny export ifc <model> --base <original.ifc> --out <new.ifc>` starts from the IFC file the model was imported from instead of writing a new one. Objects nobody touched keep their bytes. An object that was moved gets a new placement and nothing else. With no change at all the output is the original file, byte for byte.
+
+It imports the original again and compares the imported records with the model. A change to them other than a move stops the export, names the objects and writes no file: a new size, recess, phase, group, construction stage, type, value or level, a new or copied object, a new or removed connection, or a record of the model's own that an ordinary export would write and the file doesn't have, such as grid lines or a true north. It can't tell whether you added that before or after the import. **Most wall moves stop too**, because moving a wall also stretches the walls, slabs and ceilings joined to it. Beams, columns, pipes and ducts can't be moved yet, equipment joined to pipes or ducts stops because they are carried along, and so does a model with two imported IFC files in it. Doors, windows, furniture and equipment that isn't joined to anything are what it suits today.
+
+- Moving an object requires one project length unit with a known, positive conversion to millimetres. For example, a yard defined as three feet moves the object 914.4 mm per file unit. If nothing moved, the exporter can return the original bytes without converting distances.
+- A door slides with its own hole. A moved wall takes its doors, windows and holes along, and equipment takes its ports. Anything else placed relative to a moved object stays where it was, and the report names it.
+- An object, level, type, property set or material of the file that isn't in the model stays in the file, with a warning that names it. The import didn't bring it in, or it was deleted since; the model doesn't show which.
+- A level, material or layer set the model had before the import, and that the import used, keeps what it is in the model, and the file keeps its own. The report names those that differ and says how. So such a level can be renamed after the import. These still stop, with `--keep-original` too: raising or lowering it when the objects on it show it, as walls do, two levels that swapped names, a new name the file uses for another storey, renaming a level when another level of the model within 50 mm of the storey comes before it (the import would take that one), and renaming a level the import made. The error names the level when objects with property sets no longer read back because of it.
+- Locks don't stop the export. The report says they aren't in the file.
+- A model whose active phase or group wasn't the default when the file was imported stops, because every object got that phase or group. `--keep-original` doesn't change that.
+- If the link was moved or turned before the import, give its place with `--base-placement x,y,z,degrees` (metres, then degrees). When every object is off by one shift, the error suggests the numbers. **Use them only if the link was moved in the app.** An original whose storey was shifted sideways with everything on it looks the same, and is accepted with those numbers. The report names the place that was used. A model where you moved every object by one shift looks the same, so it stops too.
+- `--schema`, `--name` and `--time` aren't allowed with `--base`: the original decides them. Its header and owner history stay as they are.
+
+MutinyBIM's importer changes often, so a model imported a while ago can read differently from its own file now:
+
+- **An object with property sets carries a mark of how it was imported.** When the mark still fits, nobody edited the object. If the file only gives more for it now, such as a material or a room's height, it stays as the file has it and the report names it. A wall, slab or room that stood on its level when it was imported and is above or below it in the file stops the export: the file was edited since. When the model doesn't show where the object stood, such as a room imported before rooms kept their height, it needs `--keep-original`.
+- When an earlier import created an opening that the current importer skips, its GlobalId must still name one product in the file. If two records for that ID disagree about the move, the export stops even with `--keep-original`.
+- **An object you moved or edited that also reads differently now stops the export**, because the edit can't be told apart from the difference. So does an object whose place, level or property sets don't match the file. The mark holds only the level's name, so the level itself is compared too: it has to stand at the height the file gives. Renaming a level keeps the marks of the untouched objects on it.
+- **Materials, layer sets, types and shared property sets carry no mark.** When one differs, or the objects use one that the file no longer leads to, the export stops and names it. It also stops for an untouched object the file gives another value for (such as a door's swing), has up to 0.1 mm from where it was imported, or that this version no longer reads. An object without property sets that is up to 0.1 mm from its place in the file stops the export too: older versions rounded places differently, and that can't be told from a small move. Add `--keep-original` to keep the original file's version of all of these. The report names them again. **An edit you made to one of them is then not in the new file.** The option lets no other change through.
+- An object with no property sets has no mark, so any difference in it stops the export. Then import the original again into a new model, or export without `--base`.
+
+What it can't tell you:
+
+- **Linked objects**, the ones the import left in the file, are taken from the original as they are. If they were edited in that file since the import, or an older version converted one and it was deleted from the model, nothing in the model shows it. The command prints the original's SHA-384 so you can check which file it was.
+- The file is read again with the model's add-ons as they are now. A change to those since the import can't be seen, and the report names them.
+- Changes to the project's settings aren't checked or carried over. Records an ordinary IFC export doesn't write, such as views, are counted in the report. So are construction stages of the model's own: only an export that asks for the work schedule (`include4d`) writes those, and it can't be combined with `--base`. Room boundaries and wall connections in the file still describe a moved object where it was.
+
+Known limits: the export can stop although nothing would be lost, when the model has a phase or a material of its own from before the import, or when a material, layer set or level was added since that has a name or height the file also uses. A model with pipes whose product or size was chosen at the import can stop, because the file is read again without those choices. With `--keep-original` it can go through, and the pipes stay as the file has them. If such a pipe was deleted from the model, it is still in the new file and the report doesn't name it. An object without property sets that an older version rounded, and that you then move further than 0.1 mm, can end up to 0.05 mm out in x and in y. When this version no longer reads an object, a group, phase or construction stage that was taken off it since the import doesn't show. An object the file places along an alignment can't be moved. An object with property sets that was moved before its level was renamed stops too; give the level its old name for the export. So does a level renamed in an older version, which left the marks as they were, and one renamed since when a wall with openings on it was imported before marks held the extra cut around those.
+
+## Try it on synthetic data
+
+From a checkout with the usual Node dependencies installed:
+
+```sh
+npm run example -- ifc-interchange-architecture --out ./exchange-proof
+node packages/bim-cli/bin/mutiny.mjs export ifc ./exchange-proof/ifc-interchange-architecture.model.json --out ./exchange-proof/witness-ifc4.ifc --schema IFC4 --time 2026-12-04T00:00:00Z
+node packages/bim-cli/bin/mutiny.mjs export ifc ./exchange-proof/ifc-interchange-architecture.model.json --out ./exchange-proof/witness-ifc43.ifc --schema IFC4X3_ADD2 --time 2026-12-04T00:00:00Z
+```
+
+To run the optional independent example checker, install IfcOpenShell 0.9.0 and pytest in a separate Python environment. The IfcOpenShell EXPRESS rule runner imports pytest. It does not import the Mutiny IFC reader or use its writer receipt as an oracle.
+
+```sh
+python packages/bim-ifc-witness/interchange/review_architecture_ifc.py ./exchange-proof/witness-ifc4.ifc --schema IFC4 --negative-controls --compare ./exchange-proof/witness-ifc43.ifc
+```
+
+The checker independently reopens both files and checks exact schema, EXPRESS rules, class and stable identities, project units, the placement chain and shared transform, containment, void/fill endpoints, tessellated bodies, net wall volume, and selected phase and opening properties. It rejects duplicate opening names, a missing fill, a missing body and an incorrect length unit even if the remaining entities can be read. The JSON is pinned to the files' byte digests. This is example-specific evidence, not an arbitrary model equivalence checker, a general IFC4 exporter, a benchmark acceptance result, or a claim of DXF or DWG parity.
+
+The IFC4 opening and wall relationship and schema layouts are described in the official buildingSMART documentation. [IfcOpeningElement](https://standards.buildingsmart.org/IFC/RELEASE/IFC4/ADD2_TC1/HTML/schema/ifcproductextension/lexical/ifcopeningelement.htm) · [IfcWall](https://standards.buildingsmart.org/IFC/RELEASE/IFC4/ADD2/HTML/schema/ifcsharedbldgelements/lexical/ifcwall.htm)
+
+## A sloped beam's depth
+
+A beam in the model has plumb ends. Its stated depth is measured vertically, or
+square to the beam when the beam says so (`depthMeasured: "square"`), as a
+rafter's or a steel section's size is sold. The file's body is the same either
+way: the section with plumb ends, swept along the slope. When the depth is
+square to the beam, that section is taller than the stated depth by the slope
+(5.4% at 4:12, 41% at 12:12), so its profile leaves out the catalogue name. The
+`MutinyBIM_Placement` property set says what it stands for: `DepthMeasured` is
+`SquareToMember` and `StatedDepth` is the size. `SectionName` still names the
+section.
+
+Reading our own file back gives a rectangular beam, rolled or not, the same
+stated size and the same body, checked corner by corner.
+
+Known limits:
+
+- The file never holds a section square to the beam with its ends cut plumb.
+  Another program that reads only the profile sees the taller one.
+- A sloped steel, precast or outlined beam stays on the linked model when the
+  file is read back, as it did before.
+- A square depth stops at 45°. The vertical depth grows without limit as a beam
+  nears plumb, so a steeper one is refused: draw it as a brace or a column.

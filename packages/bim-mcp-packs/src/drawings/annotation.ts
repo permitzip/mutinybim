@@ -17,6 +17,7 @@ import {
   createTagStyleFromPreset,
   defaultTagStyleFor,
   detailItemBounds,
+  unitSystemOf,
   dimensionLabels,
   dimensionPoints,
   documentIndex,
@@ -160,7 +161,7 @@ function boxOf(model: ModelState, owner: Owner, item: DrawingItem): { min: Vec2;
   }
   if (!item.dim && item.shape !== "text") {
     // Circles and arcs store a centre and an edge point, components an insertion point: box what prints.
-    const drawn = detailItemBounds(item, owner.toPaper);
+    const drawn = detailItemBounds(item, owner.toPaper, unitSystemOf(model));
     if (drawn) return { min: { x: drawn.min.x - 0.5, y: drawn.min.y - 0.5 }, max: { x: drawn.max.x + 0.5, y: drawn.max.y + 0.5 } };
   }
   const pts = (item.dim ? dimensionPoints(model, owner.view, item).points : item.points).map(owner.toPaper);
@@ -431,7 +432,7 @@ export function registerBimAnnotationTools(server: McpServer, caller: ResolveBim
     {
       title: "Dimension runs or grid lines automatically",
       description:
-        "Deterministic dimensions for elements in a plan or section: mode each puts one aligned dimension along every run, wall or grid given (its start to end, offset beside it); mode chain puts one continuous string across them (horizontal or vertical) through each one's centreline, ordered along the string. All of it is one edit and every dimension follows its element.",
+        "Each measures every run, wall or grid from start to end. Chain measures across up to 50 elements through their centrelines, except plan grid chains sit 1/4 inch inside the top or left bubbles. Other offsets default to 3/8 inch. Dimensions follow their elements.",
       inputSchema: {
         ...target,
         ...baseRevision,
@@ -439,7 +440,7 @@ export function registerBimAnnotationTools(server: McpServer, caller: ResolveBim
         element_ids: z.array(z.string().min(1).max(200)).min(1).max(200),
         mode: z.enum(["each", "chain"]),
         direction: z.enum(["horizontal", "vertical"]).optional().describe("chain only (default: horizontal)."),
-        offset_in: z.number().min(-8).max(8).default(0.375),
+        offset_in: z.number().min(-8).max(8).optional(),
       },
     },
     async (args, extra) =>
@@ -448,7 +449,7 @@ export function registerBimAnnotationTools(server: McpServer, caller: ResolveBim
         if (typeof owner === "string") return owner;
         if (!owner.view) return "Automatic dimensions measure model elements; give a plan or a section.";
         const prefix = stableId("adim", extra, { ...args, base_revision: undefined });
-        return autoDimensionCommand(model, owner.id, owner.view, args.element_ids, { mode: args.mode, ...(args.direction ? { direction: args.direction } : {}), offsetMm: (args.offset_in ?? 0.375) * IN, idPrefix: prefix });
+        return autoDimensionCommand(model, owner.id, owner.view, args.element_ids, { mode: args.mode, ...(args.direction ? { direction: args.direction } : {}), ...(args.offset_in !== undefined ? { offsetMm: args.offset_in * IN } : {}), idPrefix: prefix });
       }),
   );
 

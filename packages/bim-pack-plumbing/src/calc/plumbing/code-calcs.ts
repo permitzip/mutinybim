@@ -1,7 +1,8 @@
-import { PIPE_DESIGN_DEFAULTS, PIPE_MATERIALS, PIPE_SPEC_IDS, pipeSpec } from "@permitzip/bim-kernel";
+import { stackRowFor } from "./drain-capacity";
+import { PIPE_DESIGN_DEFAULTS, PIPE_MATERIALS, PIPE_SPEC_IDS, pipeSpec, slopeColumn, slopeMeets } from "@permitzip/bim-kernel";
 import { flowTestSupplyPsi, hazenWilliamsPsiPer100Ft, hunterStyleGpm, interpolateTable } from "../../routing/pipe/hydraulics";
 import { z } from "zod";
-import { GAS_IN_WC_PER_PSI, nominalLabel, parseGasCapacityTable, lookupGasSize, pressureInWc, type GasCapacityTable, type GasTableSize, type Pressure, methodCite, findGasTable, gasTableCite, GAS_PROPERTIES, highPressureCfh, highPressureDiameter, ifgcCite, isIfgcEdition, lowPressureCfh, lowPressureDiameter, usesHighPressure, type IfgcEdition, ipcCite, isIpcEdition, type IpcEdition, defineCalc, round, ipcTables } from "@permitzip/bim-calc";
+import { gasPressurePair, gasPressurePsi, nominalLabel, parseGasCapacityTable, lookupGasSize, pressureInWc, type GasCapacityTable, type GasTableSize, type Pressure, methodCite, findGasTable, gasTableCite, GAS_PROPERTIES, highPressureCfh, highPressureDiameter, ifgcCite, isIfgcEdition, lowPressureCfh, lowPressureDiameter, usesHighPressure, type IfgcEdition, ipcCite, isIpcEdition, type IpcEdition, defineCalc, round, ipcTables } from "@permitzip/bim-calc";
 import { ASHRAE_CURVES, BUILDING_TYPES, LEGACY_FIT_CITE, readCurve, type DemandCurve } from "../packs/hunter/curves";
 import type { CalcIssue, CalcStep, CalcValue, Citation, CodeEdition } from "@permitzip/bim-calc";
 import { greaseFixturesPipedTo, type PipedGreaseFixture } from "./grease-fixtures";
@@ -390,8 +391,10 @@ export const sizeDrainCalc = defineCalc({
       cite = [ipcCite(ed, "building_drain"), ipcCite(ed, "drain_slope")];
       for (const row of TABLE_710_1_1) {
         if (input.serves_water_closet && row.nominalIn < BUILDING_DRAIN_MIN_WITH_WC_IN) continue;
-        const slope = Math.max(input.slope_in_per_ft ?? 0, minSlope(row.nominalIn));
-        const idx = [...TABLE_710_1_1_SLOPES].map((s, i) => [s, i] as const).filter(([s]) => s <= slope + 1e-9).pop()?.[1];
+        const slope = input.slope_in_per_ft ?? minSlope(row.nominalIn);
+        if (!slopeMeets(slope, minSlope(row.nominalIn))) continue;
+        const col = slopeColumn(TABLE_710_1_1_SLOPES, slope);
+        const idx = col < 0 ? undefined : col;
         const max = idx === undefined ? null : row.maxDfu[idx];
         if (max !== null && max !== undefined && max >= dfu) {
           size = row.nominalIn;
@@ -400,7 +403,6 @@ export const sizeDrainCalc = defineCalc({
           break;
         }
       }
-      if (input.slope_in_per_ft !== undefined && size !== null && input.slope_in_per_ft < minSlope(size) - 1e-9) issues.push({ severity: "error", message: `${input.slope_in_per_ft} in/ft is below Table 704.1's ${minSlope(size)} in/ft for ${nominalLabel(size)} in.`, cite: [ipcCite(ed, "drain_slope")] });
     } else if (input.role === "horizontal_branch") {
       cite = [ipcCite(ed, "branch_stack")];
       const row = TABLE_710_1_2.find((r) => r.branch >= dfu);
@@ -409,10 +411,7 @@ export const sizeDrainCalc = defineCalc({
     } else {
       cite = [ipcCite(ed, "branch_stack"), ipcCite(ed, "stack_reduction")];
       const intervals = input.branch_intervals ?? 1;
-      const row = TABLE_710_1_2.find((r) => {
-        const total = intervals <= 3 ? r.stackUpTo3 : r.stackOver3;
-        return total !== null && total >= dfu && (input.max_interval_dfu === undefined || (r.oneInterval !== null && r.oneInterval >= input.max_interval_dfu));
-      });
+      const row = stackRowFor(dfu, intervals, input.max_interval_dfu);
       size = row?.nominalIn ?? null;
       if (row) steps.push({ label: "Stack", detail: `${dfu} DFU over ${intervals} branch interval${intervals === 1 ? "" : "s"}${input.max_interval_dfu !== undefined ? `, ${input.max_interval_dfu} DFU into one interval` : ""}: ${nominalLabel(row.nominalIn)} in.`, cite });
       if (input.branch_intervals === undefined) issues.push({ severity: "info", message: "Sized as three branch intervals or fewer; give branch_intervals for a taller stack.", cite });
@@ -470,7 +469,11 @@ const gasInput = z
       .max(500),
     extra_tables: z.array(z.object({ citation: z.string().min(1).max(40), heading: z.string().min(1).max(120), text: z.string().min(1).max(20_000), code: z.string().min(1).max(20).default("VFGC"), edition: z.string().min(1).max(10).default("2021") }).strict()).max(10).optional().describe("402.4(n) tables loaded from the code library or a firm import, in the library's row text."),
   })
-  .strict();
+  .strict()
+  .superRefine(({ inlet, drop }, ctx) => {
+    const pair = gasPressurePair(inlet, drop);
+    if (!pair.ok) ctx.addIssue({ code: "custom", path: [pair.input], message: pair.reason });
+  });
 
 interface GasSegmentResult {
   readonly id: string;
@@ -491,8 +494,7 @@ interface GasSegmentResult {
 
 function equationCfh(d: number, lengthFt: number, inlet: Pressure, drop: Pressure, gas: "natural" | "propane"): number {
   if (usesHighPressure(inlet)) {
-    const p1 = inlet.unit === "psi" ? inlet.value : inlet.value / GAS_IN_WC_PER_PSI;
-    const dp = drop.unit === "psi" ? drop.value : drop.value / GAS_IN_WC_PER_PSI;
+    const p1 = gasPressurePsi(inlet), dp = gasPressurePsi(drop);
     return highPressureCfh(d, lengthFt, p1, p1 - dp, gas);
   }
   return lowPressureCfh(d, lengthFt, pressureInWc(drop), gas);
@@ -500,8 +502,7 @@ function equationCfh(d: number, lengthFt: number, inlet: Pressure, drop: Pressur
 
 function equationDiameter(cfh: number, lengthFt: number, inlet: Pressure, drop: Pressure, gas: "natural" | "propane"): number {
   if (usesHighPressure(inlet)) {
-    const p1 = inlet.unit === "psi" ? inlet.value : inlet.value / GAS_IN_WC_PER_PSI;
-    const dp = drop.unit === "psi" ? drop.value : drop.value / GAS_IN_WC_PER_PSI;
+    const p1 = gasPressurePsi(inlet), dp = gasPressurePsi(drop);
     return highPressureDiameter(cfh, lengthFt, p1, p1 - dp, gas);
   }
   return lowPressureDiameter(cfh, lengthFt, pressureInWc(drop), gas);
@@ -509,10 +510,10 @@ function equationDiameter(cfh: number, lengthFt: number, inlet: Pressure, drop: 
 
 export const sizeGasCalc = defineCalc({
   id: "plumbing.size_gas",
-  version: "1.0.0",
+  version: "1.0.1",
   domain: "plumbing",
   title: "Gas pipe sizing (IFGC 402.4)",
-  summary: "Sizes each gas segment for the load it carries by the longest length method (402.4.1) or the branch length method (402.4.2): from the matching Table 402.4(n) capacity table (code library or firm import) and from the 402.4 sizing equation, with their agreement. Natural gas or undiluted propane; Schedule 40, copper, CSST, PE.",
+  summary: "Refuses a drop that leaves a non-positive absolute outlet pressure. Sizes each gas segment for the load it carries by the longest length method (402.4.1) or the branch length method (402.4.2): from the matching Table 402.4(n) capacity table (code library or firm import) and from the 402.4 sizing equation, with their agreement. Natural gas or undiluted propane; Schedule 40, copper, CSST, PE.",
   codeFamily: "ifgc",
   needsModel: false,
   input: gasInput,
@@ -772,10 +773,10 @@ const greaseInput = z
 
 export const greaseInterceptorCalc = defineCalc({
   id: "plumbing.grease_interceptor",
-  version: "1.1.0",
+  version: "1.1.1",
   domain: "plumbing",
   title: "Grease interceptor flow and retention",
-  summary: "Required flow rating by the PDI G101 fixture-volume method (volume × fill factor / drain-down time) and the grease retention capacity from Table 1003.3.5.1 (twice the rating over 100 gpm); checks a rated unit. Given an interceptor in the model, sizes from the fixtures piped to it. Never names a product.",
+  summary: "Required flow rating by the PDI G101 fixture-volume method (volume × fill factor / drain-down time) and the grease retention capacity from Table 1003.3.5.1 (twice the rating over 100 gpm); checks a rated unit. Given an interceptor in the model, sizes from its drain loads. A sink can use the live sheet’s numeric bowl_length_in, bowl_width_in, bowl_depth_in and bowl_count for one load covering all bowls. Never names a product.",
   codeFamily: "ipc",
   needsModel: false,
   input: greaseInput,
@@ -792,7 +793,8 @@ export const greaseInterceptorCalc = defineCalc({
       if (!piped) return { values: [], steps: [], issues: [{ severity: "error", message: ctx.model ? `No grease interceptor ${input.interceptor_id} in this model.` : "Give the model to size from what is piped to the interceptor, or list the fixtures.", cite: [pdi] }], detail: null };
       fixtures = piped.fixtures;
       steps.push({ label: "Fixtures", detail: `${piped.loadIds.length} fixture${piped.loadIds.length === 1 ? " drains" : "s drain"} through ${piped.interceptorName}`, cite: [pdi] });
-      for (const m of piped.missing) issues.push({ severity: "warning", message: `${m} drains through ${piped.interceptorName} but has no bowl size; give its compartment length, width and depth (or volume) to count it.`, cite: [pdi] });
+      for (const m of piped.missing) issues.push({ severity: "error", message: `${m} drains through ${piped.interceptorName}. Check its bowl dimensions in inches or volume in gallons, compartment count and units before sizing.`, cite: [pdi] });
+      if (piped.missing.length > 0) return { values: [], steps, issues, detail: null };
       if (fixtures.length === 0) return { values: [], steps, issues: [...issues, { severity: "error", message: `Nothing with a bowl size drains through ${piped.interceptorName} yet: pipe the kitchen fixtures to its inlet, or name it as their source.`, cite: [pdi] }], detail: null };
     }
     for (const f of fixtures) {
@@ -805,6 +807,7 @@ export const greaseInterceptorCalc = defineCalc({
       volume += v;
       steps.push({ label: f.label, detail: `${f.quantity} × ${f.compartments} compartment${f.compartments === 1 ? "" : "s"} × ${round(each, 2)} gal = ${round(v, 1)} gal`, cite: [pdi] });
     }
+    if (issues.length > 0) return { values: [], steps, issues, detail: null };
     const gpm = (volume * input.fill_factor) / input.drain_down_min;
     const row = TABLE_1003_3_5_1.find((r) => r.gpm >= gpm - 1e-9);
     const lb = gpm > 100 ? 2 * gpm : (row?.lb ?? 2 * gpm);

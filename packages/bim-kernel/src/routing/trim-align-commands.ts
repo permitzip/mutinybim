@@ -3,7 +3,8 @@ import { finish, refuse, type ExecuteResult } from "../command-core";
 import { unitSystemOf } from "../display-units";
 import { TrackedReader } from "../model";
 import { draftElements } from "../store";
-import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
+import { gridArcOf } from "../datums/grid-curve";
+import { asElementId, type BimElement, type ElementId, type GridLine, type ModelState, type Vec2 } from "../types";
 import { isReferencePlane } from "../datums/reference-plane";
 import type { Command } from "../commands";
 import { Chain } from "./command-chain";
@@ -12,7 +13,6 @@ import {
   add3,
   angleBetween,
   dir3,
-  dot3,
   isVertical,
   len3,
   p3,
@@ -22,12 +22,17 @@ import {
   sub3,
 } from "./geometry";
 import { isGravity } from "./pipe/design";
+import { shortestStraightMm } from "./pipe/geometry";
 import { isPitchedOrLevel, isPumpedSegment, turnOrientation } from "./pipe/gravity";
 import { pipeTurnAngles } from "./pipe/turn-angles";
 import { anyAngleTurnLimit, elbowTurnFor } from "./route-angles";
 import { fittingLabel, sameSize, systemRules, transitionReason } from "./rules";
 import { ELBOW_FITTING, type MepSystem, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "./types";
 import { PIPE_TURN_TOLERANCE_DEG, runLabel } from "./validate";
+import { moveTrimEnd } from "./trim-end";
+import { executeAxisTrimExtend } from "./trim-axis";
+import { ELEMENT_ID_MAX_LENGTH } from "../ids";
+import { levelElevationOf } from "./levels-across";
 
 /**
  * Trade-neutral run trim/extend and element alignment commands:
@@ -41,22 +46,39 @@ import { PIPE_TURN_TOLERANCE_DEG, runLabel } from "./validate";
  *     ends to a boundary (`run_segment`, `wall`, `grid`, or `reference_plane`).
  *     Joining a same-system `run_segment` at matching elevation places a branch
  *     takeoff cleanly.
+ *   - `axis`: one straight run (a riser, a stack) grows or shrinks along its
+ *     own axis, to a height, by a length, or back to a takeoff hosted on it,
+ *     which then becomes an elbow or is plugged past (trim-axis.ts).
  * - `align_elements`:
  *   - Align parallel `run_segment`s (via `drag_run` so connected fittings and
  *     neighbours follow), `part`s (via `move_elements`), or `wall`s (via
  *     `move_wall`) to a reference element's centerline, X, Y, or elevation.
  */
 
-const idSchema = z.string().min(1).max(200);
+const idSchema = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 
 export const trimAlignCommandSchemas = [
   z.object({
     type: z.literal("trim_extend_runs"),
-    mode: z.enum(["corner", "single", "multiple"]),
+    /** `axis`: `primaryId` grows or shrinks along its own axis (the trim/extend a riser takes); see trim-axis.ts. */
+    mode: z.enum(["corner", "single", "multiple", "axis"]),
     primaryId: idSchema,
-    targetIds: z.array(idSchema).min(1).max(200),
+    /** Every mode but `axis`, which takes none. */
+    targetIds: z.array(idSchema).min(1).max(200).optional(),
     keepSide: z.enum(["auto", "start", "end"]).optional(),
     idPrefix: z.string().min(1).max(80).optional(),
+    /** `axis`: the end that moves (`top` / `bottom` for a run that isn't level). Absent: the capped end, else the open one. */
+    end: z.enum(["start", "end", "top", "bottom"]).optional(),
+    /** `axis`: the moved end's height above the run's level, mm. */
+    toHeightMm: z.number().finite().optional(),
+    /** `axis`: how far the moved end goes, mm: more than 0 extends, less trims. */
+    byMm: z.number().finite().optional(),
+    /** `axis`: trim back to this takeoff hosted on the run; it becomes an elbow, or the run is capped just past it. */
+    toFittingId: idSchema.optional(),
+    /** `axis` with `toFittingId`: `elbow` (a smaller branch gets a reducer past it), `cap` (plug the run past the takeoff), or `auto` (an elbow where one fits; for a smaller branch only where the service drains back by gravity). */
+    closeWith: z.enum(["auto", ELBOW_FITTING, "cap"]).optional(),
+    /** `axis` with `toHeightMm` or `byMm`: cap the moved end if it is open (a cap already there moves with it). `byMm: 0` caps the end where it is. */
+    cap: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("align_elements"),
@@ -214,10 +236,10 @@ export function joinSegmentsAtCorner(
   const fixedB = moveEndB === "start" ? segB.end : segB.start;
   const lenA = len3(sub3(c, fixedA));
   const lenB = len3(sub3(c, fixedB));
-  if (lenA < minStraight - 1e-3) {
+  if (lenA < shortestStraightMm(model.settings, segA.size) - 1e-3) {
     refuse("min_straight_length", `Trimming ${runLabel(model.elements, segA)} to the corner leaves less than the minimum straight length`, [segA.id]);
   }
-  if (lenB < minStraight - 1e-3) {
+  if (lenB < shortestStraightMm(model.settings, segB.size) - 1e-3) {
     refuse("min_straight_length", `Trimming ${runLabel(model.elements, segB)} to the corner leaves less than the minimum straight length`, [segB.id]);
   }
 
@@ -239,22 +261,8 @@ export function joinSegmentsAtCorner(
     const working = draftElements(model.elements);
     const touched = new Set<ElementId>([segA.id, segB.id]);
 
-    const applyMoveEnd = (seg: RunSegment, moveEnd: "start" | "end"): RunSegment => {
-      if (moveEnd === "start") {
-        const along = dot3(sub3(c, seg.start), segmentAxis(seg));
-        for (const bid of seg.branches) {
-          const b = reader.find(bid);
-          if (b?.kind !== "run_fitting" || !b.host) continue;
-          working[b.id] = { ...b, host: { ...b.host, s: r3(b.host.s - along) } };
-          touched.add(b.id);
-        }
-        return { ...seg, start: c };
-      }
-      return { ...seg, end: c };
-    };
-
-    const nextA = applyMoveEnd(segA, moveEndA);
-    const nextB = applyMoveEnd(segB, moveEndB);
+    const nextA = moveTrimEnd(reader, working, touched, segA, moveEndA, c);
+    const nextB = moveTrimEnd(reader, working, touched, segB, moveEndB, c);
 
     const gravity = isPipe && isGravity(sys.systemKind) && !isPumpedSegment(segA) && !isPumpedSegment(segB);
     const orientation = gravity ? turnOrientation(dirIntoA, dirIntoB) : undefined;
@@ -362,8 +370,15 @@ function requireSegment(model: ModelState, id: string, role: string): RunSegment
   if (!el) refuse("element_not_found", `${role} (${id}) does not exist`, [asElementId(id)]);
   if (el.kind !== "run_segment") refuse("wrong_kind", `${role} (${id}) is not a straight run segment`, [el.id]);
   if (el.flex) refuse("unsupported_geometry", `Cannot trim or extend flexible run ${runLabel(model.elements, el)}`, [el.id]);
-  if (isVertical(segmentAxis(el))) refuse("unsupported_geometry", `Cannot trim or extend vertical run ${runLabel(model.elements, el)} in plan`, [el.id]);
+  if (isVertical(segmentAxis(el))) {
+    refuse("unsupported_geometry", `Cannot trim or extend vertical run ${runLabel(model.elements, el)} to a plan boundary; trim it along its own axis (mode "axis" with toHeightMm, byMm or toFittingId)`, [el.id]);
+  }
   return el;
+}
+
+/** These edits work to a straight line; an arc grid line's chord is not where it is drawn. */
+function refuseArcGrid(grid: GridLine, doing: string): void {
+  if (gridArcOf(grid)) refuse("unsupported_geometry", `Can't ${doing} grid line ${grid.label}: it is drawn on an arc, and this works to straight lines. Use a straight grid line, or a reference plane across the arc`, [grid.id]);
 }
 
 function boundaryLineOf(model: ModelState, id: string): {
@@ -379,6 +394,7 @@ function boundaryLineOf(model: ModelState, id: string): {
     if (isVertical(segmentAxis(el))) refuse("unsupported_geometry", `Boundary ${runLabel(model.elements, el)} is vertical`, [el.id]);
     return { element: el, start: { x: el.start.x, y: el.start.y }, end: { x: el.end.x, y: el.end.y }, segment: el };
   }
+  if (el.kind === "grid") refuseArcGrid(el, "trim or extend to");
   if (el.kind === "wall" || el.kind === "grid") {
     return { element: el, start: el.start, end: el.end, segment: null };
   }
@@ -471,10 +487,22 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
   const prefix = cmd.idPrefix ?? defaultPrefix("tr", cmd.primaryId, model.revision);
   const tol = model.settings.connectorToleranceMm;
 
+  if (cmd.mode === "axis") {
+    if (cmd.targetIds && cmd.targetIds.length > 0) refuse("invalid_value", "Axis trim/extend moves one run (primaryId) and takes no targetIds");
+    if (cmd.keepSide !== undefined) refuse("invalid_value", "Axis trim/extend takes end, not keepSide");
+    return executeAxisTrimExtend(model, { ...cmd, idPrefix: prefix }, exec);
+  }
+  for (const key of ["end", "toHeightMm", "byMm", "toFittingId", "closeWith", "cap"] as const) {
+    if (cmd[key] !== undefined) refuse("invalid_value", `${key} applies only to mode "axis"`);
+  }
+  const targetIds = cmd.targetIds ?? [];
+  if (targetIds.length === 0) refuse("invalid_value", `Trim/extend (${cmd.mode}) needs targetIds`);
+
   if (cmd.mode === "corner") {
-    if (cmd.targetIds.length !== 1) refuse("invalid_value", "Corner trim/extend takes exactly two runs (primaryId and one targetId)");
+    const [targetId] = targetIds;
+    if (targetIds.length !== 1 || targetId === undefined) refuse("invalid_value", "Corner trim/extend takes exactly two runs (primaryId and one targetId)");
     const segA = requireSegment(model, cmd.primaryId, "Primary run");
-    const segB = requireSegment(model, cmd.targetIds[0]!, "Target run");
+    const segB = requireSegment(model, targetId, "Target run");
     if (segA.id === segB.id) refuse("invalid_value", "Pick two different runs for corner trim/extend", [segA.id]);
     if (segA.domain !== segB.domain || segA.systemId !== segB.systemId) {
       refuse("profile_incompatible", `The ${runLabel(model.elements, segA)} and ${runLabel(model.elements, segB)} are on different systems`, [segA.id, segB.id]);
@@ -496,7 +524,7 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
     return joinSegmentsAtCorner(model, segA, moveEndA, segB, moveEndB, p3(hit.point.x, hit.point.y, r3((zA + zB) / 2)), prefix, exec);
   }
 
-  if (cmd.mode === "single" && cmd.targetIds.length !== 1) {
+  if (cmd.mode === "single" && targetIds.length !== 1) {
     refuse("invalid_value", "Single trim/extend takes exactly one target run");
   }
 
@@ -504,8 +532,7 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
   const chain = new Chain(model, exec);
   let count = 0;
 
-  for (let i = 0; i < cmd.targetIds.length; i++) {
-    const tid = cmd.targetIds[i]!;
+  for (const [i, tid] of targetIds.entries()) {
     if (tid === cmd.primaryId) refuse("invalid_value", "A run cannot trim or extend to itself", [asElementId(tid)]);
     const target = requireSegment(chain.current, tid, `Target run ${i + 1}`);
     const bFresh = boundary.segment ? requireSegment(chain.current, boundary.segment.id, "Boundary run") : null;
@@ -553,10 +580,11 @@ function executeTrimExtend(model: ModelState, cmd: Extract<TrimAlignCommand, { t
 interface ReferenceFrame {
   readonly line: { readonly start: Vec2; readonly end: Vec2; readonly dir: Vec2; readonly normal: Vec2 } | null;
   readonly point: Vec2;
-  readonly z: number | null;
+  /** Height above the project's zero, so it compares with an element on any level. */
+  readonly heightMm: number | null;
 }
 
-function referenceFrameOf(model: ModelState, id: string): ReferenceFrame {
+function referenceFrameOf(model: ModelState, id: string, axis: "center" | "x" | "y" | "elevation"): ReferenceFrame {
   const el = model.elements[asElementId(id)];
   if (!el) refuse("element_not_found", `Reference element ${id} does not exist`, [asElementId(id)]);
   if (el.kind === "run_segment") {
@@ -565,16 +593,17 @@ function referenceFrameOf(model: ModelState, id: string): ReferenceFrame {
     return {
       line: lu ? { start: el.start, end: el.end, dir: lu.u, normal: { x: -lu.u.y, y: lu.u.x } } : null,
       point: mid,
-      z: r3((el.start.z + el.end.z) / 2),
+      heightMm: levelElevationOf(model.elements, el.levelId) + (el.start.z + el.end.z) / 2,
     };
   }
+  if (el.kind === "grid") refuseArcGrid(el, "align to");
   if (el.kind === "wall" || el.kind === "grid") {
     const lu = planUnit(el.start, el.end);
     const mid: Vec2 = { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
     return {
       line: lu ? { start: el.start, end: el.end, dir: lu.u, normal: { x: -lu.u.y, y: lu.u.x } } : null,
       point: mid,
-      z: null,
+      heightMm: null,
     };
   }
   if (isReferencePlane(el)) {
@@ -582,26 +611,30 @@ function referenceFrameOf(model: ModelState, id: string): ReferenceFrame {
     return {
       line: lu ? { start: el.start, end: el.end, dir: lu.u, normal: { x: -lu.u.y, y: lu.u.x } } : null,
       point: { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 },
-      z: null,
+      heightMm: null,
     };
   }
   if (el.kind === "part") {
-    return { line: null, point: el.position, z: el.offsetMm };
+    return { line: null, point: el.position, heightMm: levelElevationOf(model.elements, el.levelId) + el.offsetMm };
   }
   if (el.kind === "column") {
-    return { line: null, point: el.position, z: null };
+    return { line: null, point: el.position, heightMm: null };
   }
   if (el.kind === "level") {
-    return { line: null, point: { x: 0, y: 0 }, z: el.elevationMm };
+    // A level is a height with no place in plan, so it can't set a plan position.
+    if (axis !== "elevation") {
+      refuse("unsupported_geometry", `${el.name} is a level, so it only sets a height. Align by elevation, or pick a run, wall, grid, column or part to line up with.`, [el.id]);
+    }
+    return { line: null, point: { x: 0, y: 0 }, heightMm: el.elevationMm };
   }
   refuse("wrong_kind", `Reference ${id} cannot be used as an alignment target`, [el.id]);
 }
 
 function executeAlignElements(model: ModelState, cmd: Extract<TrimAlignCommand, { type: "align_elements" }>, exec: Execute): ExecuteResult {
-  const ref = referenceFrameOf(model, cmd.referenceId);
   const axis = cmd.axis ?? "center";
+  const ref = referenceFrameOf(model, cmd.referenceId, axis);
   const tol = model.settings.connectorToleranceMm;
-  if (axis === "elevation" && ref.z === null) {
+  if (axis === "elevation" && ref.heightMm === null) {
     refuse("unsupported_geometry", `Reference ${cmd.referenceId} has no elevation to align to`, [asElementId(cmd.referenceId)]);
   }
 
@@ -620,9 +653,9 @@ function executeAlignElements(model: ModelState, cmd: Extract<TrimAlignCommand, 
 
     if (axis === "elevation") {
       if (el.kind === "run_segment") {
-        dz = r3((ref.z ?? 0) - (el.start.z + el.end.z) / 2);
+        dz = r3((ref.heightMm ?? 0) - levelElevationOf(chain.current.elements, el.levelId) - (el.start.z + el.end.z) / 2);
       } else if (el.kind === "part") {
-        dz = r3((ref.z ?? 0) - el.offsetMm);
+        dz = r3((ref.heightMm ?? 0) - levelElevationOf(chain.current.elements, el.levelId) - el.offsetMm);
       } else {
         refuse("wrong_kind", `Element ${rawId} (${el.kind}) cannot be aligned by elevation`, [el.id]);
       }

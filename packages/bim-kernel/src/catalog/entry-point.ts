@@ -44,6 +44,15 @@ export interface CatalogEntryTypeRow {
   trade?(entry: object): string;
   /** What names a record of this type, so a rename follows and a delete refuses while it is used. Absent: nothing names one. (Round 12, additive.) */
   readonly references?: CatalogEntryReferences;
+  /**
+   * Only a model manager may add, change or remove records of this type (a
+   * project-wide standard everyone's work is checked against). A host that
+   * knows roles refuses any edit that touches one from anyone else, whatever
+   * command makes it (a save, a delete, an undo, a batch, a merge), and an
+   * agent acting for someone holds that person's role. Absent: anyone who may
+   * edit the model. (Additive.)
+   */
+  readonly managedOnly?: boolean;
 }
 
 /** An element that names a catalog record. */
@@ -56,10 +65,20 @@ export interface CatalogEntryUse {
 export interface CatalogEntryReferences {
   /** What a list of them is called in a refusal ("devices and load points"). */
   readonly plural: string;
+  /** Existing uses invalidated by an edit, checked under the original key before any rename. */
+  editConflict?(elements: Readonly<Record<string, BimElement>>, key: string, prior: object, next: object): {
+    readonly uses: readonly CatalogEntryUse[];
+    readonly reason: string;
+  } | null;
   /** Elements naming the record whose key (`catalogKey`) is `key`, in model order. */
   find(elements: Readonly<Record<string, BimElement>>, key: string): readonly CatalogEntryUse[];
-  /** `el` renamed to name the record `name`, with the value the edit authors on it (if any); null when `el` isn't one of this row's uses. */
-  rename(el: BimElement, name: string): { readonly element: BimElement; readonly authored?: { readonly field: string; readonly value: AuthoredWrite["value"] } } | null;
+  /**
+   * `el` renamed to name the record `name`, with the value the edit authors on
+   * it (if any); null when `el` isn't one of this row's uses. `fromKey` is the
+   * old name's key (`catalogKey`), for a row whose uses can name the record in
+   * more than one place. (Additive: rows that ignore it keep working.)
+   */
+  rename(el: BimElement, name: string, fromKey?: string): { readonly element: BimElement; readonly authored?: { readonly field: string; readonly value: AuthoredWrite["value"] } } | null;
 }
 
 export const CATALOG_ENTRY_POINT = defineExtensionPoint<CatalogEntryTypeRow>({
@@ -106,4 +125,29 @@ export function catalogEntryRow(type: string): CatalogEntryTypeRow | null {
 /** Every catalog record type the set in force reads, in row order. */
 export function catalogEntryRows(): readonly CatalogEntryTypeRow[] {
   return [...activePackSet().memo(TABLE_KEY, tableOf).values()];
+}
+
+/** A record the edit touches that only a model manager may change. */
+export interface ManagedRecordChange {
+  readonly id: ElementId;
+  /** What a person calls the record type ("Check rule settings"). */
+  readonly label: string;
+}
+
+/** The managed catalog records (`managedOnly` rows) that a decided edit adds, changes or removes. */
+export function managedRecordsChanged(changeset: { readonly elements: readonly BimElement[]; readonly removedIds?: readonly ElementId[]; readonly before?: Readonly<Record<string, BimElement | null>> }): readonly ManagedRecordChange[] {
+  const out = new Map<string, ManagedRecordChange>();
+  const look = (el: BimElement | null | undefined) => {
+    if (el?.kind !== "service_catalog") return;
+    const entry: object = el.entry;
+    const type = "type" in entry && typeof entry.type === "string" ? entry.type : undefined;
+    const row = type ? catalogEntryRow(type) : null;
+    if (row?.managedOnly && !out.has(el.id)) out.set(el.id, { id: el.id, label: row.label });
+  };
+  for (const el of changeset.elements) {
+    look(el);
+    look(changeset.before?.[el.id]);
+  }
+  for (const id of changeset.removedIds ?? []) look(changeset.before?.[id]);
+  return [...out.values()];
 }

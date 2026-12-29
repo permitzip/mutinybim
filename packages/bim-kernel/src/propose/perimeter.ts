@@ -267,31 +267,7 @@ export function clearCorners(run: PerimeterSpan, existing: readonly number[], fr
   return out;
 }
 
-/** Shortest distance from a point to a polygon's edges (0 inside is not special: the edge distance). */
-export function distanceToOutline(q: Vec2, outline: readonly Vec2[]): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < outline.length; i++) {
-    const a = outline[i];
-    const b = outline[(i + 1) % outline.length];
-    if (!a || !b) continue;
-    const d = sub(b, a);
-    const len = length(d);
-    const t = len < EPS ? 0 : Math.min(Math.max(dot(sub(q, a), d) / (len * len), 0), 1);
-    best = Math.min(best, distance(q, { x: a.x + d.x * t, y: a.y + d.y * t }));
-  }
-  return best;
-}
-
-export function pointInOutline(q: Vec2, outline: readonly Vec2[]): boolean {
-  let inside = false;
-  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
-    const a = outline[i];
-    const b = outline[j];
-    if (!a || !b) continue;
-    if (a.y > q.y !== b.y > q.y && q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
+export { distanceToOutline, pointInOutline } from "../geometry";
 
 export function centroid(outline: readonly Vec2[]): Vec2 {
   const n = outline.length || 1;

@@ -40,17 +40,17 @@ export async function answerMerge(msg: MergeClientMessage, deps: { readonly side
 export function mergeSessionHandler(input: {
   readonly sides: () => Promise<MergeSides>;
   readonly source: MergeApprovalSource;
-  readonly lander: (actor: Actor) => MainLander;
-  readonly who: (connectionId: string, principal: ConnectionPrincipal) => MergeWho | null;
+  readonly lander: (actor: Actor, managerRequired: boolean) => MainLander;
+  readonly who: (connectionId: string, principal: ConnectionPrincipal, actor: Actor | null) => MergeWho | null;
   readonly onAnswered?: (msg: MergeClientMessage, reply: MergeServerMessage) => Promise<void>;
 }): (msg: MergeClientMessage, from: { readonly connectionId: string; readonly principal: ConnectionPrincipal; readonly actor: Actor | null }) => Promise<MergeServerMessage> {
   return async (msg, from) => {
-    const who = input.who(from.connectionId, from.principal);
+    const who = input.who(from.connectionId, from.principal, from.actor);
     if (!who || !from.actor) return { type: "merge_refused", requestId: msg.requestId, message: MERGE_NO_SIGN_IN };
     if (msg.type === "merge_apply" && (from.actor.kind !== "human" || effectiveActorKind(from.principal) === "agent")) {
       return { type: "merge_refused", requestId: msg.requestId, message: MERGE_NEEDS_PERSON };
     }
-    const reply = await answerMerge(msg, { sides: await input.sides(), source: input.source, lander: input.lander(from.actor), who });
+    const reply = await answerMerge(msg, { sides: await input.sides(), source: input.source, lander: input.lander(from.actor, from.principal.canManage === false), who });
     await input.onAnswered?.(msg, reply);
     return reply;
   };

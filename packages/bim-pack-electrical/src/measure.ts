@@ -1,5 +1,6 @@
 import { catalogElementId, linkAdapterId, type BimElement, type ConductorSet, type MeasureRuleDef, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
-import { necRuleSets } from "./calc/aggregation-rules";
+import { NEC_EDITIONS } from "@permitzip/bim-calc";
+import { necRulesFor } from "./calc/aggregation-rules";
 import { linkConstruction } from "./catalog/feeder-types";
 import { electricalConnectorOf } from "./connections/systems";
 
@@ -45,6 +46,10 @@ function manhattan3Mm(a: Point3, b: Point3): number {
   return Math.abs(b.x - a.x) + Math.abs(b.y - a.y) + Math.abs(b.z - a.z);
 }
 
+function missingDevice(index: number): Error {
+  return new RangeError(`Device ${index + 1} on this circuit has no position to measure from.`);
+}
+
 /**
  * 3D rectilinear (Manhattan) geometric run length in meters from the placed
  * source part to its placed connected members (home run to nearest member +
@@ -67,41 +72,51 @@ export function geometricRunLengthM(elements: Elements, link: ServiceLink): numb
     const pt = partWorld3Mm(elements, el);
     if (pt) members.push({ id: m.elementId, pt });
   }
-  if (members.length === 0) return null;
   members.sort((a, b) => a.id.localeCompare(b.id));
 
-  let homeIdx = 0;
-  let homeDist = manhattan3Mm(srcPt, members[0]!.pt);
-  for (let i = 1; i < members.length; i++) {
-    const d = manhattan3Mm(srcPt, members[i]!.pt);
+  let [home] = members;
+  if (!home) return null;
+  let homeDist = manhattan3Mm(srcPt, home.pt);
+  for (const m of members) {
+    const d = manhattan3Mm(srcPt, m.pt);
     if (d < homeDist) {
       homeDist = d;
-      homeIdx = i;
+      home = m;
     }
   }
 
   let totalMm = homeDist;
-  const home = members[homeIdx]!;
-  const remaining = members.filter((_, i) => i !== homeIdx);
-  if (remaining.length > 0) {
-    const bestDist = remaining.map((m) => manhattan3Mm(home.pt, m.pt));
-    while (remaining.length > 0) {
-      let bi = 0;
-      let bd = bestDist[0]!;
-      for (let i = 1; i < remaining.length; i++) {
-        const d = bestDist[i]!;
-        if (d < bd) {
-          bd = d;
-          bi = i;
-        }
+  // Distances sit in their own packed array: other layouts took up to three times as long on a 300-device circuit.
+  const remaining: Point3[] = [];
+  const bestDist: number[] = [];
+  for (const m of members) {
+    if (m === home) continue;
+    remaining.push(m.pt);
+    bestDist.push(manhattan3Mm(home.pt, m.pt));
+  }
+  while (remaining.length > 0) {
+    let bi = 0;
+    let bd = bestDist[0];
+    if (bd === undefined) throw missingDevice(0);
+    for (let i = 1; i < bestDist.length; i++) {
+      const d = bestDist[i];
+      if (d === undefined) throw missingDevice(i);
+      if (d < bd) {
+        bd = d;
+        bi = i;
       }
-      const next = remaining.splice(bi, 1)[0]!;
-      bestDist.splice(bi, 1);
-      totalMm += bd;
-      for (let i = 0; i < remaining.length; i++) {
-        const d = manhattan3Mm(next.pt, remaining[i]!.pt);
-        if (d < bestDist[i]!) bestDist[i] = d;
-      }
+    }
+    const next = remaining[bi];
+    if (next === undefined) throw missingDevice(bi);
+    remaining.splice(bi, 1);
+    bestDist.splice(bi, 1);
+    totalMm += bd;
+    for (let i = 0; i < remaining.length; i++) {
+      const pt = remaining[i];
+      const best = bestDist[i];
+      if (pt === undefined || best === undefined) throw missingDevice(i);
+      const d = manhattan3Mm(next, pt);
+      if (d < best) bestDist[i] = d;
     }
   }
   return totalMm > 0 ? totalMm / MM_PER_M : null;
@@ -129,9 +144,10 @@ function effectiveConductors(elements: Elements, link: ServiceLink): ConductorSe
   if (link.role !== "branch") return null;
   const ratingA = link.electrical?.ratingA;
   if (ratingA === undefined || !Number.isFinite(ratingA) || ratingA <= 0) return null;
-  const ruleSets = necRuleSets();
-  const rules = ruleSets[ruleSets.length - 1];
-  const min = rules?.conductorsFor?.(ratingA, "cu");
+  // The newest edition's standard rules, by id: the list also holds occupancy variants and profiles.
+  const newest = NEC_EDITIONS.at(-1);
+  if (newest === undefined) throw new Error("No NEC edition is available to size conductors.");
+  const min = necRulesFor(newest).conductorsFor?.(ratingA, "cu");
   if (!min) return null;
   const poles = hots(elements, link);
   return {

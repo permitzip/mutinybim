@@ -1,6 +1,7 @@
 import { elementsOfKind, paramValue, type BimElement, type ElementId, type PartInstance, type SpaceLocator } from "@permitzip/bim-kernel";
 import { lookupTable, type LookupTable } from "@permitzip/bim-kernel/policy";
 import { qty, type Quantity } from "@permitzip/bim-units";
+import { hoodLabel, HOODED_WORDS, UNHOODED_WORDS } from "./hood-labels";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -90,9 +91,9 @@ const yes = (cell: number | string | null): boolean | null => {
   if (cell === 1) return true;
   if (cell === 0) return false;
   if (typeof cell !== "string") return null;
-  const t = cell.trim().toLowerCase();
-  if (["yes", "y", "hooded", "true"].includes(t)) return true;
-  if (["no", "n", "unhooded", "false"].includes(t)) return false;
+  const t = hoodLabel(cell);
+  if (HOODED_WORDS.has(t) || ["yes", "y", "true"].includes(t)) return true;
+  if (UNHOODED_WORDS.has(t) || ["no", "n", "false"].includes(t)) return false;
   return null;
 };
 
@@ -105,14 +106,16 @@ export interface KitchenHeatRow {
 
 /** A kitchen heat table's rows as read: appliance, hood (null: the row doesn't say) and heat, rows without a number left out. */
 export function kitchenHeatRows(table: LookupTable): KitchenHeatRow[] {
-  const at = (key: string, fallback: number) => {
-    const i = table.columns.findIndex((c) => c.key === key);
-    return i >= 0 ? i : fallback;
-  };
-  const a = at("appliance", 0);
-  const h = at("hooded", 1);
-  const s = at("sensible_btuh", 2);
-  const l = at("latent_btuh", 3);
+  const keys = ["appliance", "hooded", "sensible_btuh", "latent_btuh"];
+  // Legacy tables use four positions. Once the table names any of these
+  // fields, an unrelated column in a vacant position can be a quantity or
+  // mark, so only the named fields can supply values.
+  const legacy = !table.columns.some(c => keys.includes(c.key));
+  const at = (key: string) => table.columns.findIndex((column, index) => legacy ? keys[index] === key : column.key === key);
+  const a = at("appliance");
+  const h = at("hooded");
+  const s = at("sensible_btuh");
+  const l = at("latent_btuh");
   const out: KitchenHeatRow[] = [];
   for (const row of table.rows) {
     const name = row[a];
@@ -125,7 +128,7 @@ export function kitchenHeatRows(table: LookupTable): KitchenHeatRow[] {
 }
 
 /** The row for an appliance: same name (any case), the hood matching, or a row that doesn't say. */
-function rowFor(rows: readonly KitchenHeatRow[], a: KitchenAppliance): KitchenHeatRow | null {
+export function kitchenHeatRowFor(rows: readonly KitchenHeatRow[], a: { readonly appliance: string; readonly hooded: boolean | null }): KitchenHeatRow | null {
   const name = a.appliance.toLowerCase();
   const same = rows.filter((r) => r.appliance.toLowerCase() === name);
   return same.find((r) => r.hooded === a.hooded) ?? same.find((r) => r.hooded === null) ?? null;
@@ -146,7 +149,7 @@ export function kitchenHeatOfSpace(elements: Elements, spaceId: ElementId, locat
   let sensible = 0;
   let latent = 0;
   for (const a of appliances) {
-    const r = rowFor(rows, a);
+    const r = kitchenHeatRowFor(rows, a);
     if (!r) {
       missing.push({ partId: a.partId, message: `${a.mark} (${a.appliance}, ${hoodWord(a.hooded)}) has no row in '${table.name}': add a ${a.appliance} row to the table` });
       continue;
@@ -157,8 +160,9 @@ export function kitchenHeatOfSpace(elements: Elements, spaceId: ElementId, locat
   }
   const citation = [table.citation.source, table.citation.section, table.citation.edition].filter((p): p is string => typeof p === "string" && p.length > 0).join(", ");
   const rowWords = lines.map((l) => l.row).join("; ");
-  const message = lines.length > 0 ? `Kitchen equipment: ${btuh(sensible)} Btu/h sensible, ${btuh(latent)} latent (firm table '${table.name}', row ${rowWords})` : `Kitchen equipment: no heat added; '${table.name}' has no rows for the appliances here`;
-  return { kind: "heat", spaceId, sensible: qty("thermal_power", sensible, "Btu/h"), latent: qty("thermal_power", latent, "Btu/h"), lines, missing, table: { id: table.id, name: table.name, citation, scope: kitchenHeatTableScope(table, sources) }, message };
+  const scope = kitchenHeatTableScope(table, sources);
+  const message = lines.length > 0 ? `Kitchen equipment: ${btuh(sensible)} Btu/h sensible, ${btuh(latent)} latent (${scope} table '${table.name}', row ${rowWords})` : `Kitchen equipment: no heat added; '${table.name}' has no rows for the appliances here`;
+  return { kind: "heat", spaceId, sensible: qty("thermal_power", sensible, "Btu/h"), latent: qty("thermal_power", latent, "Btu/h"), lines, missing, table: { id: table.id, name: table.name, citation, scope }, message };
 }
 
 export function kitchenHeatTableScope(table: LookupTable, sources: KitchenHeatSources): "project" | "firm" {
@@ -179,7 +183,7 @@ export function kitchenHeatOfPart(elements: Elements, partId: ElementId, sources
   if (!a) return { kind: "none" };
   const table = lookupTable(KITCHEN_HEAT_TABLE_SLOT, sources.stage, sources);
   if (!table) return { kind: "needs_table", message: KITCHEN_HEAT_NEEDS_TABLE };
-  const r = rowFor(kitchenHeatRows(table), a);
+  const r = kitchenHeatRowFor(kitchenHeatRows(table), a);
   if (!r) return { kind: "needs_row", message: `${a.mark} (${a.appliance}, ${hoodWord(a.hooded)}) has no row in '${table.name}': add a ${a.appliance} row to the table` };
   const line: KitchenHeatLine = { ...a, sensible: qty("thermal_power", r.sensibleBtuh, "Btu/h"), latent: qty("thermal_power", r.latentBtuh, "Btu/h"), row: r.hooded === null ? r.appliance : `${r.appliance}, ${hoodWord(r.hooded)}` };
   return { kind: "heat", line, scope: kitchenHeatTableScope(table, sources), tableName: table.name };

@@ -14,6 +14,8 @@ import {
   disciplineDef,
   exampleFloorDrain,
   exampleRooftopUnit,
+  findImpactedSheets,
+  sheetsShowingElements,
   leftOutOfDisciplineView,
   listDisciplines,
   paperToModel,
@@ -75,6 +77,29 @@ describe("plans drawn for a discipline", () => {
     expect(lineCount(without(m, "p-drain"), "v-p")).toBeLessThan(lineCount(m, "v-p"));
   });
 
+  it("includes explicitly screened runs in the printed plan, sheet lookup and change highlights only while visible", () => {
+    let model = ok(office(), { type: "create_sheet", sheetId: "plumbing", number: "P-1", name: "Plumbing" });
+    model = ok(model, { type: "place_viewport", viewportId: "vp", viewId: "v-p", sheetId: "plumbing", center: { x: 310, y: 285 } });
+    const id = "sa-s1";
+    const duct = model.elements[id];
+    if (duct?.kind !== "run_segment") throw new Error("missing duct");
+    const check = (props: Record<string, unknown>) => {
+      const m = ok(model, { type: "set_view_properties", viewId: "v-p", props });
+      const before = without(m, id);
+      return {
+        printed: lineCount(m, "v-p") > lineCount(before, "v-p"),
+        found: sheetsShowingElements(m, [id]).map(s => s.sheetId),
+        impacted: findImpactedSheets(before, m, undefined, { verifyWithSceneDiff: false }).map(s => s.sheetId),
+      };
+    };
+    const hidden = { printed: false, found: [], impacted: [] };
+    expect(check({ categoryOverrides: { walls: { halftone: true } } })).toEqual(hidden);
+    const categoryOverrides = { duct: { halftone: true } };
+    expect(check({ categoryOverrides })).toEqual({ printed: true, found: ["plumbing"], impacted: ["plumbing"] });
+    expect(check({ categoryOverrides, hiddenElementIds: [id] })).toEqual(hidden);
+    expect(check({ categoryOverrides: { duct: { halftone: true, visible: false } } })).toEqual(hidden);
+  });
+
   it("each space prints its name and number; hiding rooms or tagging the space removes the plain label", () => {
     let m = office();
     expect(texts(m, "v-all")).toEqual(expect.arrayContaining(["TOILET ROOM", "101"]));
@@ -82,6 +107,19 @@ describe("plans drawn for a discipline", () => {
     m = ok(m, { type: "set_view_properties", viewId: "v-all", props: { hiddenCategories: ["rooms"] } });
     expect(texts(m, "v-all")).not.toContain("TOILET ROOM");
     expect(texts(m, "v-all")).not.toContain("101");
+  });
+
+  it("hides an individual space label and its pick target in just that view", () => {
+    const m = ok(office(), { type: "set_view_properties", viewId: "v-all", props: { hiddenElementIds: ["s-101"] } });
+    for (const id of ["v-all", "v-p"]) {
+      const view = m.elements[id];
+      if (view?.kind !== "view") throw new Error("no plan");
+      const { frame } = buildViewScene(m, id);
+      const labels = texts(m, id);
+      expect(labels.includes("TOILET ROOM")).toBe(id === "v-p");
+      expect(labels.includes("101")).toBe(id === "v-p");
+      expect(planAutoPartMarks(m, view, frame).some((mark) => mark.partId === "s-101")).toBe(id === "v-p");
+    }
   });
 
   it("moves a label off a reentrant corner and picks both printed lines when only space labels are on", () => {
@@ -158,5 +196,31 @@ describe("plans drawn for a discipline", () => {
     const rectAnchor = paperToModel(rectPlan.frame, { x: rect.HALL!.x, y: (rect.HALL!.y + rect["101"]!.y) / 2 });
     expect(rectAnchor.x).toBeCloseTo(3000, 6);
     expect(rectAnchor.y).toBeCloseTo(750, 6);
+  });
+
+  it("keeps a displaced label and its pick point out of a narrow notch between the label corners", () => {
+    let m: ModelState = { modelId: "notch", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = ok(m, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    // A run blocks the default centre (3000, 4050). The nearest gap above
+    // crosses the notch even though all four corners of the text box fit.
+    const outline = [
+      { x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 6000 }, { x: 3100, y: 6000 },
+      { x: 3100, y: 4200 }, { x: 2900, y: 4200 }, { x: 2900, y: 6000 }, { x: 0, y: 6000 },
+    ];
+    m = ok(m, { type: "create_space", spaces: [{ spaceId: "hall", levelId: "L1", name: "Hall", number: "101", outline }] });
+    m = ok(m, { type: "route_run", idPrefix: "sa", levelId: "L1", domain: "duct", size: { shape: "rect", width: 400, height: 250 }, elevationMm: 2700, system: { id: "sys-sa", kind: "supply_air", name: "Supply Air 1" }, points: [{ x: 50, y: 3970 }, { x: 5950, y: 3970 }] });
+    m = ok(m, { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 },
+      crop: { min: { x: -500, y: -500 }, max: { x: 6500, y: 6500 } } });
+    const view = m.elements.plan;
+    if (view?.kind !== "view") throw new Error("no plan");
+    const { scene, frame } = buildViewScene(m, view.id);
+    const hit = planAutoPartMarks(m, view, frame).find((mark) => mark.partId === "hall");
+    if (!hit) throw new Error("missing hall hit");
+    const anchor = paperToModel(frame, hit.at);
+    expect(pointInPolygon(anchor, outline)).toBe(true);
+    expect(Math.abs(anchor.y - 3970)).toBeGreaterThan(200);
+    const labels = scene.primitives.flatMap((p) => p.kind === "text" && (p.text === "HALL" || p.text === "101") ? [p.at] : []);
+    expect(labels).toHaveLength(2);
+    for (const at of labels) expect(pointInPolygon(paperToModel(frame, at), outline)).toBe(true);
   });
 });

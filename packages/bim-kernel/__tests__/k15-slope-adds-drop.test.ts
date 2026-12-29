@@ -13,6 +13,15 @@ import { FT, IN, K15Model, LAV, PVC, SAN, zAtX } from "./k15-fixtures";
 describe("pitchNodes: the drop it adds", () => {
   const base = { flowWithPoints: true, inPerFt: 0.25, fixed: "last", other: "rigid", tol: 0.5, minStraightMm: 100 } as const;
 
+  it.each(["first", "last"] as const)("rounds each fall once even with a vertical leg, fixed at %s", (fixed) => {
+    const points = [{ x: 0, y: 0, z: -930 }, { x: 488, y: 0, z: -930 }, { x: 488, y: 0, z: 3300 }, { x: 976, y: 0, z: 3300 }];
+    const out = pitchNodes(points, { ...base, flowWithPoints: false, fixed, other: "free" });
+    if ("refusal" in out) throw new Error(out.refusal);
+    expect(out.nodes.map((p) => p.z)).toEqual(fixed === "first" ? [-930, -919.833, 3310.167, 3320.334] : [-950.334, -940.167, 3289.833, 3300]);
+    const reversed = pitchNodes([...points].reverse(), { ...base, flowWithPoints: true, fixed: fixed === "first" ? "last" : "first", other: "free" });
+    expect(reversed).toEqual({ nodes: [...out.nodes].reverse() });
+  });
+
   it("upstream connector 175 mm above where the fall brings the drain: a drop 200 mm from it, the short piece keeps the fall", () => {
     const out = pitchNodes([{ x: 0, y: 0, z: 800 }, { x: 6000, y: 0, z: 500 }], base);
     if ("refusal" in out) throw new Error(out.refusal);
@@ -53,6 +62,28 @@ describe("pitchNodes: the drop it adds", () => {
     if ("refusal" in out) throw new Error(out.refusal);
     // From the fixed end: 3000 mm at 1/4" per ft rises 62.5 mm, then the drop; the first leg keeps its own fall (20.8 mm) and the drop stretches so the far end stays at 1000.
     expect(out.nodes.map((n) => n.z)).toEqual([1000, 979.167, 662.5, 600]);
+  });
+});
+
+describe("an open drain with a specified terminal drop", () => {
+  const route = (elevationMm?: number): Command => ({
+    type: "route_run", idPrefix: "stub", levelId: "lvl-1", domain: "pipe",
+    size: PVC(2), elevationMm: 1000, system: SAN,
+    points: [{ x: 0, y: 0 }, { x: 40 * FT, y: 0, elevationMm }],
+  });
+
+  it("takes the 10 inch fall out of the drop while leaving an unpinned leg free", () => {
+    const free = new K15Model();
+    free.ok(route());
+    expect(free.seg("stub-s1").end.z).toBe(746);
+    const fixed = new K15Model();
+    fixed.ok(route(150));
+    expect(fixed.seg("stub-s1").end.z).toBe(746);
+    expect(fixed.seg("stub-s2").end.z).toBe(150);
+  });
+
+  it("refuses a stub that would have to turn uphill after grading", () => {
+    expect(new K15Model().refused(route(800))).toMatch(/the drain would reach its other end/);
   });
 });
 
@@ -105,6 +136,14 @@ describe("drain commands use metric message units without changing slope or geom
       if (bad.ok) throw new Error("The same slope below the minimum must still be refused");
       expect(bad.error.message).toMatch(/1\.04\s?% is flatter than the 2\.09\s?%/);
       expect(bad.error.message).not.toContain("per ft");
+    }
+    for (const edit of [
+      { ...command, idPrefix: "below", slopeInPerFt: 0.25 - Number.EPSILON },
+      { type: "set_slope", segmentId: "main-s1", inPerFt: 0.25 - Number.EPSILON },
+    ] as const) {
+      const bad = executeCommand(metric, edit);
+      if (bad.ok) throw new Error("A specified grade has no drawing allowance");
+      expect(bad.error.message).toMatch(/flatter than/);
     }
     const good = { type: "set_slope", segmentId: "main-s1", inPerFt: 0.5 } as const;
     const a = executeCommand(m.head, good);

@@ -1,10 +1,14 @@
 'use client'
 
+import { DrawingScaleSelect } from './DrawingScaleSelect'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, Box, ChevronsDownUp, ChevronsUpDown, Eye, FileText, Pencil, Scan, Undo2 } from 'lucide-react'
 import {
+  isReadonlyArray,
   elementsOfKind,
-  STANDARD_SCALES,
+  DEFAULT_PLAN_SCALE,
+  DEFAULT_UNIT_SYSTEM,
+  type UnitSystem,
   firstPartyServiceRegistry,
   VIEW_PROJECTIONS,
   type BimElement,
@@ -13,6 +17,7 @@ import {
   type ModelState,
   type Rect,
   type ViewElement,
+  type ViewProps,
   type ViewPropsPatch,
   type ViewTemplateLockKey,
   resolveViewProps,
@@ -29,10 +34,13 @@ import { Spinner } from '../../ui/spinner'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipHint, TooltipTrigger } from '../../ui/tooltip'
-import { VIEW_TYPE_LABEL, type SubmitCommand } from './types'
+import { ChartViewFacts } from './ChartViewFacts'
+import { VIEW_TYPE_LABEL, isDrawingOnlyView, type SubmitCommand } from './types'
 import type { BackgroundNote, BackgroundState } from './view-backgrounds'
 import { Crop3dFields, type Crop3dControls } from './Crop3dFields'
 import { CircuitGraphicsFields } from './CircuitGraphicsFields'
+import { ComponentFootprintFields } from './ComponentFootprintFields'
+import { StructuralAnnotationFields } from './StructuralAnnotationFields'
 import { SheetTableGraphicsSection } from './SheetTableGraphicsSection'
 import { PhotometricsFields } from './PhotometricsFields'
 import {
@@ -45,6 +53,7 @@ import {
   viewDisciplineChoices,
   type QuickProps,
 } from './ViewPropertyFields'
+import { heldByTemplate } from './template-lock'
 import { TemplateLockNotice, ViewTemplateSection, type ManageTemplateRequest } from './ViewTemplateSection'
 import { LinkedModelDisplayFields } from '../linked-display/LinkedModelDisplayControls'
 import { makeLinkedDisplay } from '../linked-display/use-linked-display'
@@ -65,6 +74,7 @@ const SMALL_OBJECT_CHOICES_IN = [0, 3, 6, 12, 18] as const
 export type ViewDisplay = 'model' | 'drawing'
 
 interface Props {
+  readonly units?: UnitSystem
   readonly view: ViewElement
   readonly canEdit: boolean
   readonly blockedReason: string
@@ -99,7 +109,7 @@ type QuickKey = keyof QuickProps
 type QuickSet = (patch: QuickProps, send: () => string | null) => void
 
 function sameValue(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && [...a].map(String).sort().join('\u0000') === [...b].map(String).sort().join('\u0000')
+  if (isReadonlyArray(a) && isReadonlyArray(b)) return a.length === b.length && [...a].map(String).sort().join('\u0000') === [...b].map(String).sort().join('\u0000')
   return (a ?? null) === (b ?? null)
 }
 
@@ -152,6 +162,17 @@ export function useQuickViewProps(view: ViewElement, onRefused: (message: string
   return { view: shown, updating: Object.keys(pending).length > 0, setQuick }
 }
 
+/** The linked elements a view hides one by one, per linked model (its label when it is loaded, else its id). */
+export function hiddenLinkedElementsOf(
+  stored: ViewProps['references'],
+  references: ReadonlyArray<{ readonly id: string; readonly label: string }>,
+): { readonly id: string; readonly label: string; readonly globalIds: readonly string[] }[] {
+  return Object.entries(stored ?? {})
+    .filter(([, d]) => (d?.hiddenElements?.length ?? 0) > 0)
+    .map(([id, d]) => ({ id, label: references.find((r) => r.id === id)?.label ?? id, globalIds: [...(d.hiddenElements ?? [])].sort() }))
+    .sort((a, b) => a.label.localeCompare(b.label))
+}
+
 function hiddenElementLabel(elements: ModelState['elements'] | undefined, id: string): string {
   const el: BimElement | undefined = elements?.[id]
   if (!el) return id
@@ -163,7 +184,7 @@ function hiddenElementLabel(elements: ModelState['elements'] | undefined, id: st
   return id
 }
 
-export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submit, references, display, onDisplay, onRename, background, hostLevelId = null, levelName = null, phaseFields, crop3d, schedule, diagram, onOpenTextStyles, elements, onSelectElement }: Props) {
+export function ViewPropertiesPanel({ view: saved, units = DEFAULT_UNIT_SYSTEM, canEdit, blockedReason, submit, references, display, onDisplay, onRename, background, hostLevelId = null, levelName = null, phaseFields, crop3d, schedule, diagram, onOpenTextStyles, elements, onSelectElement }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [manageTemplateReq, setManageTemplateReq] = useState<ManageTemplateRequest | null>(null)
   const quick = useQuickViewProps(saved, setError)
@@ -177,11 +198,12 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
     [rawView, resolvedTemplate],
   )
   const props = resolvedTemplate.props
+  const { schedule: scheduleV1, scheduleV2 } = props
   const boundTemplate = resolvedTemplate.template
   const locked = resolvedTemplate.lockedGroups
   const disabledHint = canEdit ? undefined : blockedReason
   const lockHint = (group: ViewTemplateLockKey) =>
-    locked.has(group) && boundTemplate ? `Controlled by view template "${boundTemplate.name}". Edit template or detach to change here.` : disabledHint
+    locked.has(group) && boundTemplate ? heldByTemplate(boundTemplate.name) : disabledHint
   const send = (patch: ViewPropsPatch, label: string): string | null =>
     submit({ type: 'set_view_properties', viewId: view.id, props: patch, ...(view.viewType === 'schedule' ? { keepViewportCenter: true } : {}) }, label)
   const set = (patch: ViewPropsPatch, label: string) => setError(send(patch, label))
@@ -215,11 +237,21 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
 
   const showWiringSection = Boolean(props.discipline?.toLowerCase().startsWith('elec'))
   const showPhases = Boolean(phaseFields) && view.viewType !== 'detail'
+  const showStructuralSection = Boolean(props.discipline?.toLowerCase().startsWith('struct') || (props as Record<string, unknown>).structuralAnnotation)
   const showPhotometricsSection = Boolean(props.photometrics?.photometricsMode && props.photometrics.photometricsMode !== 'off')
   const layoutPrefs = useLayoutPrefs()
   const hiddenElementCount = props.hiddenElementIds?.length ?? 0
+  const hiddenLinked = hiddenLinkedElementsOf(props.references, references)
+  const hiddenLinkedCount = hiddenLinked.reduce((n, l) => n + l.globalIds.length, 0)
+  const linkedDisplay = makeLinkedDisplay({
+    targetLabel: view.props?.workingFor ? 'your 3D view' : 'this view',
+    surface: referenceSurfaceOf(view),
+    stored: (id) => props.references?.[id],
+    discipline: (id) => references.find((r) => r.id === id)?.discipline ?? 'architecture',
+    save: (id, next, label) => set({ references: withReferenceDisplay(props.references, id, next) }, label),
+  })
   const visibleSections = useMemo<readonly { readonly id: string; readonly defaultCollapsed: boolean }[]>(() => {
-    if (view.viewType === 'schedule') return []
+    if (view.viewType === 'schedule' || view.viewType === 'chart') return []
     const sections: { readonly id: string; readonly defaultCollapsed: boolean }[] = [
       { id: 'vp-general', defaultCollapsed: false },
     ]
@@ -230,7 +262,10 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
         { id: 'vp-annotations', defaultCollapsed: true },
         { id: 'vp-wiring', defaultCollapsed: !showWiringSection },
         { id: 'vp-photometrics', defaultCollapsed: !showPhotometricsSection },
+        { id: 'vp-structural', defaultCollapsed: !showStructuralSection },
       )
+    } else if (view.viewType === 'section' || view.viewType === 'elevation') {
+      sections.push({ id: 'vp-annotations', defaultCollapsed: true })
     }
     if (view.viewType !== 'detail') {
       sections.push(
@@ -247,9 +282,12 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
     if (view.viewType !== 'detail' && hiddenElementCount > 0) {
       sections.push({ id: 'vp-hidden-elements', defaultCollapsed: false })
     }
+    if (view.viewType !== 'detail' && hiddenLinkedCount > 0) {
+      sections.push({ id: 'vp-hidden-linked-elements', defaultCollapsed: false })
+    }
     sections.push({ id: 'vp-crop', defaultCollapsed: false })
     return sections
-  }, [view.viewType, isPlan, showPhases, showWiringSection, showPhotometricsSection, references.length, hiddenElementCount])
+  }, [view.viewType, isPlan, showPhases, showWiringSection, showPhotometricsSection, showStructuralSection, references.length, hiddenElementCount, hiddenLinkedCount])
   const allCollapsed =
     visibleSections.length > 0 &&
     visibleSections.every((s) => layoutPrefs.isCollapsed(PROPERTIES_SURFACE, s.id, s.defaultCollapsed))
@@ -259,7 +297,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
     <div className="@container/properties flex min-w-0 flex-col gap-1.5" data-testid="view-properties">
       <div className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
         <span className="mr-auto min-w-0 break-words whitespace-normal font-medium">
-          {view.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[view.viewType]}
+          {VIEW_TYPE_LABEL[view.viewType]}
           {props.level && view.viewType !== 'detail' && <span data-testid="view-properties-level"> · {levelName ?? props.level}</span>}
         </span>
         <TooltipHint text={disabledHint ?? 'Rename view'}>
@@ -303,7 +341,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
         <DetailLinkedElements model={{ elements }} viewId={view.id} onSelectElement={onSelectElement} />
       )}
       {view.viewType === 'section' && <p className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">A section opens as its drawing: the cut at the line, what is beyond it, and its levels. Show the live model to edit in it.</p>}
-      {view.viewType !== 'detail' && (
+      {!isDrawingOnlyView(view) && (
         <ToggleGroup
           type="single"
           size="sm"
@@ -323,11 +361,13 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
       )}
 
       {/* A schedule is a table: it has no scale, crop, discipline, linked models or lines to set. */}
-      {view.viewType === 'schedule' ? (
+      {view.viewType === 'chart' ? (
+        props.chart && <ChartViewFacts chart={props.chart} elements={elements} units={units} />
+      ) : view.viewType === 'schedule' ? (
         <>
-          {!props.formSchedule && props.scheduleV2 && (
+          {!props.formSchedule && scheduleV2 && (
             <SheetTableGraphicsSection
-              graphics={props.scheduleV2.display.graphics}
+              graphics={scheduleV2.display.graphics}
               canEdit={canEdit}
               defaults={{
                 border: 'box',
@@ -336,20 +376,19 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
                 headerFill: 'none',
                 zebraStripe: false,
                 titleAlign: 'center',
-                textSizeMm: props.scheduleV2.display.textSizeMm,
+                textSizeMm: scheduleV2.display.textSizeMm,
                 cellPaddingMm: 1.5,
               }}
               onChange={(next, label) => {
-                const v2 = props.scheduleV2!
-                const { graphics: _prev, ...restDisplay } = v2.display
+                const { graphics: _prev, ...restDisplay } = scheduleV2.display
                 const display = next ? { ...restDisplay, graphics: next } : restDisplay
-                set({ scheduleV2: { ...v2, display } }, `${view.name}: ${label}`)
+                set({ scheduleV2: { ...scheduleV2, display } }, `${view.name}: ${label}`)
               }}
             />
           )}
-          {!props.formSchedule && !props.scheduleV2 && props.schedule && (
+          {!props.formSchedule && !scheduleV2 && scheduleV1 && (
             <SheetTableGraphicsSection
-              graphics={props.schedule.graphics}
+              graphics={scheduleV1.graphics}
               canEdit={canEdit}
               defaults={{
                 border: 'box',
@@ -358,12 +397,11 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
                 headerFill: 'none',
                 zebraStripe: false,
                 titleAlign: 'center',
-                textSizeMm: props.schedule.textSizeMm ?? 2.5,
+                textSizeMm: scheduleV1.textSizeMm ?? 2.5,
                 cellPaddingMm: 1.5,
               }}
               onChange={(next, label) => {
-                const v1 = props.schedule!
-                const { graphics: _prev, ...rest } = v1
+                const { graphics: _prev, ...rest } = scheduleV1
                 set({ schedule: next ? { ...rest, graphics: next } : rest }, `${view.name}: ${label}`)
               }}
             />
@@ -380,6 +418,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
       <LayoutSection surface={PROPERTIES_SURFACE} id="vp-general" title="General & scale">
         {!props.diagram && (
           <ViewTemplateSection
+            units={units}
             view={view}
             resolvedProps={props}
             boundTemplate={boundTemplate}
@@ -395,20 +434,13 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
         {view.viewType !== 'three_d' && !props.diagram && (
           <Field className={PROPERTY_ROW}>
             <FieldLabel className="text-xs" htmlFor="vp-view-scale">Scale</FieldLabel>
-            <Select value={String(props.scale ?? 48)} onValueChange={(v) => set({ scale: Number(v) }, 'change the scale')} disabled={!canEdit || locked.has('detail_level')}>
-              <SelectTrigger id="vp-view-scale" size="sm" data-testid="vp-view-scale">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {STANDARD_SCALES.map((s) => (
-                    <SelectItem key={s.scale} value={String(s.scale)}>
-                      {s.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <DrawingScaleSelect
+              id="vp-view-scale"
+              units={units}
+              value={props.scale ?? DEFAULT_PLAN_SCALE}
+              onChange={(scale) => set({ scale }, 'change the scale')}
+              disabled={!canEdit || locked.has('detail_level')}
+            />
             {lockHint('detail_level') && <FieldDescription className="col-span-full text-xs">{lockHint('detail_level')}</FieldDescription>}
           </Field>
         )}
@@ -434,7 +466,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
               </SelectContent>
             </Select>
             {(lockHint('discipline') || props.discipline) && (
-              <FieldDescription className="col-span-full text-xs">{lockHint('discipline') ?? 'Other disciplines print in halftone. Plans omit their runs.'}</FieldDescription>
+              <FieldDescription className="col-span-full text-xs">{lockHint('discipline') ?? 'Other disciplines print in halftone. Plans omit their runs, and beams, columns and trusses above the cut.'}</FieldDescription>
             )}
           </Field>
         )}
@@ -464,6 +496,28 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
                   ? 'Parallel lines stay parallel on screen and on paper.'
                   : 'Sheets always use orthographic projection.')}
             </FieldDescription>
+          </Field>
+        )}
+
+        {view.viewType === 'three_d' && props.camera3d && (
+          <Field orientation="horizontal">
+            <Checkbox
+              id="vp-view-locked"
+              data-testid="view-locked"
+              checked={props.locked === true}
+              disabled={!canEdit}
+              onCheckedChange={(v) => set({ locked: v === true }, v === true ? 'lock the view' : 'unlock the view')}
+            />
+            <FieldContent>
+              <FieldLabel htmlFor="vp-view-locked" className="font-normal">
+                Lock for annotation
+              </FieldLabel>
+              <FieldDescription className="text-xs">
+                {props.locked === true
+                  ? 'Camera, projection and crop box are frozen. Its notes, tags and dimensions print with it on any sheet. Unlock to turn the camera.'
+                  : 'Freezes the camera, projection and crop box, so the view can take notes, tags and dimensions that print with it.'}
+              </FieldDescription>
+            </FieldContent>
           </Field>
         )}
 
@@ -516,18 +570,19 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
               <TemplateLockNotice template={boundTemplate} group="view_range" canEdit={canEdit} onEditLocks={() => openManageTemplate('view_range')} onDetach={() => applyTemplate(null)} />
             )}
             <HeightRangeFields view={view} levels={levels} canEdit={canEdit && !locked.has('view_range')} set={set} />
+            {view.viewType === 'floor_plan' && <ComponentFootprintFields view={view} canEdit={canEdit && !locked.has('pack_props')} disabledHint={lockHint('pack_props')} set={set} />}
           </LayoutSection>
         </>
       )}
 
-      {isPlan && (
+      {(isPlan || view.viewType === 'section' || view.viewType === 'elevation') && (
         <>
           <Separator />
           <LayoutSection surface={PROPERTIES_SURFACE} id="vp-annotations" defaultCollapsed title="Annotations & clearances" meta={locked.has('annotations') ? 'Template' : undefined}>
             {locked.has('annotations') && boundTemplate && (
               <TemplateLockNotice template={boundTemplate} group="annotations" canEdit={canEdit} onEditLocks={() => openManageTemplate('annotations')} onDetach={() => applyTemplate(null)} />
             )}
-            <AnnotationsFields props={props} canEdit={canEdit && !locked.has('annotations')} setQuick={setQuick} />
+            <AnnotationsFields showDeviceMarks={isPlan} props={props} canEdit={canEdit && !locked.has('annotations')} setQuick={setQuick} />
           </LayoutSection>
         </>
       )}
@@ -548,6 +603,14 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
             )}
             <PhotometricsFields view={view} canEdit={canEdit && !locked.has('pack_props')} disabledHint={lockHint('pack_props')} set={set} />
           </LayoutSection>
+          {elements && (
+            <>
+              <Separator />
+              <LayoutSection surface={PROPERTIES_SURFACE} id="vp-structural" title="Structural annotation" meta={locked.has('pack_props') ? 'Template' : undefined} defaultCollapsed={!showStructuralSection}>
+                <StructuralAnnotationFields view={view} elements={elements} units={units} hostLevelId={hostLevelId} canEdit={canEdit && !locked.has('pack_props')} disabledHint={lockHint('pack_props')} set={set} />
+              </LayoutSection>
+            </>
+          )}
         </>
       )}
 
@@ -635,13 +698,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
               />
               {view.viewType !== 'three_d' && <LinkedSimplifyFields view={view} canEdit={canEdit} set={set} setQuick={setQuick} onChangeSmall={(previousMm) => setSimplifyBefore({ linkedMinObjectMm: previousMm })} />}
               <LinkedModelDisplayFields
-                display={makeLinkedDisplay({
-                  targetLabel: view.props?.workingFor ? 'your 3D view' : 'this view',
-                  surface: referenceSurfaceOf(view),
-                  stored: (id) => props.references?.[id],
-                  discipline: (id) => references.find((r) => r.id === id)?.discipline ?? 'architecture',
-                  save: (id, next, label) => set({ references: withReferenceDisplay(props.references, id, next) }, label),
-                })}
+                display={linkedDisplay}
                 references={references}
                 canEdit={canEdit}
                 disabledHint={disabledHint ?? null}
@@ -699,6 +756,54 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
                   </div>
                 )
               })}
+            </div>
+          </LayoutSection>
+        </>
+      )}
+
+      {view.viewType !== 'detail' && hiddenLinkedCount > 0 && (
+        <>
+          <Separator />
+          <LayoutSection
+            surface={PROPERTIES_SURFACE}
+            id="vp-hidden-linked-elements"
+            title="Hidden linked elements"
+            meta={hiddenLinkedCount}
+            testId="view-hidden-linked-elements"
+          >
+            <FieldDescription className="text-xs">Linked elements hidden one by one in this view (right-click › Hide in this view). The rest of their category still draws.</FieldDescription>
+            <div className="flex max-h-36 flex-col gap-1 overflow-y-auto pt-1">
+              {hiddenLinked.map((link) => (
+                <div key={link.id} className="flex flex-col gap-1" data-testid="view-hidden-linked-model">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-muted-foreground" title={link.id}>{link.label}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-5 px-1.5 text-xs"
+                      disabled={!canEdit}
+                      onClick={() => linkedDisplay.setElementsHidden(link.id, link.label, 'all', false)}
+                    >
+                      <Eye data-icon="inline-start" className="size-3" />
+                      Show all
+                    </Button>
+                  </div>
+                  {link.globalIds.map((globalId) => (
+                    <div key={globalId} className="flex items-center justify-between gap-2 rounded border px-2 py-1 text-xs">
+                      <span className="truncate font-mono" title={`IFC GlobalId ${globalId}`}>{globalId}</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-5 px-1.5 text-xs"
+                        disabled={!canEdit}
+                        onClick={() => linkedDisplay.setElementsHidden(link.id, link.label, [globalId], false)}
+                      >
+                        Show
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ))}
             </div>
           </LayoutSection>
         </>
@@ -806,7 +911,7 @@ function BackgroundStatus({ background, onUndo, choice }: { background: Backgrou
   if (background.state === 'error') {
     return (
       <FieldDescription className="text-xs text-danger-600" data-testid="view-background-status" role="alert">
-        The linked models couldn&apos;t be cut for this drawing ({background.message}). It prints without them; reopen the view to try again.
+        The linked models couldn&apos;t be cut for this drawing ({background.message}). Reopen this view to retry. Print PDF also retries before creating the file.
       </FieldDescription>
     )
   }
@@ -900,7 +1005,7 @@ function CropFields({
   const props = view.props ?? {}
   const cropOn = props.cropView !== false
   const crop: Rect = { min: view.cropMin, max: view.cropMax }
-  const section = view.viewType === 'section'
+  const section = view.viewType === 'section' || view.viewType === 'elevation'
   const edge = (key: 'minX' | 'maxX' | 'minY' | 'maxY', ft: number) => {
     const mm = Math.round(ft * FT)
     const next: Rect = {
@@ -975,7 +1080,7 @@ function CropFields({
               </Button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>{disabledHint ?? (view.viewType === 'detail' ? 'Size the crop box around the lines, text and dimensions drawn here' : 'Size the crop box around everything on this level')}</TooltipContent>
+          <TooltipContent>{disabledHint ?? (view.viewType === 'detail' ? 'Size the crop box around the lines, text and dimensions drawn here' : 'Fit the crop box around the visible work in this view')}</TooltipContent>
         </Tooltip>
       </FieldGroup>
     </FieldSet>

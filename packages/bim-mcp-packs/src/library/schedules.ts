@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { NEC_EDITIONS, resolveNecEdition } from "@permitzip/bim-calc";
-import { necElectricalRules, distributionEquipment, electricalRulesById } from "@permitzip/bim-pack-electrical";
+import { necElectricalRules, distributionEquipment, electricalNodeDisplayReport, electricalRulesById } from "@permitzip/bim-pack-electrical";
 import { fieldPaths, formScheduleKindLabel, formScheduleKinds, formScheduleRow, isBoundFormKind, builtinFormTemplate, canonicalJson, commandIssueMessage, commandSchema, documentIndex, elementsOfKind, evaluateFormSchedule, executeCommand, fieldProviderRegistry, formScheduleSchema, scheduleEditStepSchema, scheduleV2Form, sheetDrawingArea, viewportFrameSize, withBaseFields, withPackParameters, type Command, type FormScheduleDefinition, type ModelState, type Registry, type ScheduleColumnDef, type ScheduleDefinitionV2, type SchedulePin, type UnitSystem, type Vec2, type ViewCommand, unitSystemOf } from "@permitzip/bim-kernel";
-import { ScheduleDefinitionError, applyScheduleSteps, openSchedule, scheduleProfile, scheduleV1ToV2, type CellValue, type ColumnValues, type RowSet, type RowSetColumn, type ScheduleSession } from "@permitzip/bim-kernel/schedules";
+import { beginScheduleEdits, ScheduleDefinitionError, applyScheduleSteps, openSchedule, scheduleProfile, scheduleV1ToV2, type CellValue, type ColumnValues, type RowSet, type RowSetColumn, type ScheduleSession } from "@permitzip/bim-kernel/schedules";
 import {
   FileLibraryProvider,
   ITEM_SECTIONS,
@@ -21,6 +21,7 @@ import {
   type StoredLibraryItem,
 } from "@permitzip/bim-library";
 import { bimFormulaEngine, bimUnitsCatalog } from "@permitzip/bim-library/bim-formula";
+import { bimDemandProfileCheck } from "@permitzip/bim-library/bim-calc";
 import type { AgentSession } from "@permitzip/bim-sync";
 import { displayUnit, formatter, parseToSI, type DisplayOverride, type DisplayProfile, type Measure } from "@permitzip/bim-units";
 import { ensureFirstPartyAddOns, withPinnedPacks } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
@@ -68,7 +69,7 @@ let builtinLibrary: Promise<ScheduleLibrary> | undefined;
 export function builtinScheduleLibrary(): Promise<ScheduleLibrary> {
   builtinLibrary ??= (async () => {
     const base = fieldProviderRegistry();
-    const provider = new FileLibraryProvider({ sources: [builtinMepLibrarySource(), builtinLibrarySource()], env: { formula: bimFormulaEngine, units: bimUnitsCatalog, registry: base } });
+    const provider = new FileLibraryProvider({ sources: [builtinMepLibrarySource(), builtinLibrarySource()], env: { formula: bimFormulaEngine, units: bimUnitsCatalog, checkDemandProfile: bimDemandProfileCheck, registry: base } });
     try {
       const { resolved } = await provider.resolved();
       const layered = registryForLibrary(base, resolved);
@@ -88,7 +89,8 @@ export function formScheduleReport(model: ModelState, def: FormScheduleDefinitio
   return {
     kind: def.kind,
     template: def.template.name,
-    rules: electricalRulesById(def.rules).label,
+    // The label the schedule printed under: a panel's own profile, or a refusal, when it has one.
+    rules: (def.elementId ? electricalNodeDisplayReport(model, def.elementId, def.rules).report?.rules.label : undefined) ?? electricalRulesById(def.rules, model).label,
     title: form.title,
     header: form.header,
     headings: form.grid.headings,
@@ -330,19 +332,6 @@ function oneEdit(commands: readonly Command[], label: string): Command | string 
   if (commands.length === 1 && commands[0]) return commands[0];
   const parsed = commandSchema.safeParse({ type: "batch_edits", label: label.slice(0, 160), commands });
   return parsed.success ? parsed.data : notSent(commandIssueMessage(parsed.error, { type: "batch_edits", commands }));
-}
-
-function partTypeName(model: ModelState, partId: string): string {
-  const part = model.elements[partId];
-  const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
-  return type?.kind === "part_type" ? type.definition.typeName || type.definition.familyName : partId;
-}
-
-/** "WH-1 type: 14 parts": who a type-scope edit changes, named by the type and counted. */
-function typeScopeLine(model: ModelState, commands: readonly Command[], affected: number): string {
-  const ids = commands.flatMap((c) => (c.type === "set_parameters" ? [c.id] : []));
-  const names = [...new Set(ids.map((id) => partTypeName(model, id)))];
-  return `${names.join(", ")} type: ${affected} part${affected === 1 ? "" : "s"}`;
 }
 
 const confirmArg = z.boolean().optional().describe("Absent/false: preview only. true: commit the previewed change (needs base_revision and preview_token); it pauses for approval.");
@@ -725,6 +714,7 @@ export function registerBimScheduleTools(server: McpServer, caller: ResolveBimCa
         const changes: Record<string, unknown>[] = [];
         const typeScope: string[] = [];
         const refusals: { row: string; column: string; reason: string }[] = [];
+        const planCell = beginScheduleEdits(session);
         for (const e of args.edits) {
           const column = columns.find((c) => c.id === e.column) ?? columns.find((c) => c.heading.toLowerCase() === e.column.toLowerCase());
           if (!column) {
@@ -736,15 +726,15 @@ export function registerBimScheduleTools(server: McpServer, caller: ResolveBimCa
             refusals.push({ row: e.row, column: column.id, reason: value.reason });
             continue;
           }
-          const plan = session.planEdit({ rowKey: e.row, columnId: column.id, value: value.value });
+          const plan = planCell({ rowKey: e.row, columnId: column.id, value: value.value });
           if (!plan.ok) {
             refusals.push({ row: e.row, column: column.id, reason: plan.reason });
             continue;
           }
           commands.push(...plan.commands);
-          const scope = plan.scope === "type" ? typeScopeLine(model, plan.commands, plan.affectedElementIds.length) : null;
+          const scope = plan.scope === "type" ? `${plan.typeLabel} type: ${plan.affectedElementIds.length} part${plan.affectedElementIds.length === 1 ? "" : "s"}` : null;
           if (scope && !typeScope.includes(scope)) typeScope.push(scope);
-          changes.push({ row: e.row, column: column.heading, to: e.value, scope: plan.scope, affects: plan.affectedElementIds.length, ...(plan.confirm ? { confirm: plan.confirm } : {}) });
+          changes.push({ row: e.row, column: column.heading, to: plan.normalizedValue === undefined ? e.value : plan.normalizedValue, scope: plan.scope, affects: plan.affectedElementIds.length, ...(plan.confirm ? { confirm: plan.confirm } : {}) });
         }
         const preview = { schedule: resolved.name, view_id: resolved.viewId, changes, ...(typeScope.length > 0 ? { type_scope: typeScope } : {}), ...(refusals.length > 0 ? { refused: refusals } : {}) };
         if (refusals.length > 0) return { refused: `${refusals.length} of ${args.edits.length} cell${args.edits.length === 1 ? "" : "s"} can't change (see refused). Fix or drop them; nothing is saved while any is refused.`, preview };
@@ -799,7 +789,7 @@ export function registerBimScheduleTools(server: McpServer, caller: ResolveBimCa
             const access = await libraryAccess(extra);
             const firm = firmName && access.read ? (await (await templates(extra)).list({ kind: formKind })).find((t) => t.name === firmName) : undefined;
             if (firmName && !firm) return failure(access.read ? `No firm ${formKind} template "${firmName}".` : "You have no access to the firm library. Ask an admin for it.");
-            return text({ kind: formKind, template: firm ? firm.template : builtinFormTemplate(formKind), ...(firm ? { revision: firm.revision, is_default: firm.isDefault } : { built_in: true }), field_paths: fieldPaths().map((f) => ({ path: f.path, label: f.label, on: f.on, example: f.example })), template_language: TEMPLATE_LANGUAGE });
+            return text({ kind: formKind, template: firm ? firm.template : builtinFormTemplate(formKind), ...(firm ? { revision: firm.revision, is_default: firm.isDefault } : { built_in: true }), field_paths: fieldPaths().map((f) => ({ ...f })), template_language: TEMPLATE_LANGUAGE });
           }
           const stored: StoredLibraryItem = await provider.get(args.id, args.revision);
           const pin = pinItem(stored);
@@ -838,5 +828,5 @@ function testItem(item: LibraryItem, registry: Registry): { message: string; lin
   const section = ITEM_SECTIONS[item.type];
   const bundle = libraryBundleSchema.safeParse({ format: "mutinybim-library", version: 1, id: "agent-test", name: "Agent test", publisher: "Agent", revision: 1, [section]: [item.body] });
   if (!bundle.success) return bundle.error.issues.slice(0, 6).map((i) => ({ message: `${i.path.join(".")}: ${i.message}` }));
-  return checkBundle(bundle.data, { formula: bimFormulaEngine, units: bimUnitsCatalog, registry }).map((p) => ({ message: p.message, ...(p.line !== undefined ? { line: p.line } : {}) }));
+  return checkBundle(bundle.data, { formula: bimFormulaEngine, units: bimUnitsCatalog, checkDemandProfile: bimDemandProfileCheck, registry }).map((p) => ({ message: p.message, ...(p.line !== undefined ? { line: p.line } : {}) }));
 }

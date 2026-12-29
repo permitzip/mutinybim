@@ -1,3 +1,4 @@
+import { withoutOpenEndMark } from "../connections/open-end-keys";
 import { partToWorld, resolveConnectors, type ResolvedConnector } from "../parts";
 import { mountPoint } from "../part-mount";
 import type { BimElement, ElementId, PartInstance, PartTypeElement } from "../types";
@@ -13,13 +14,22 @@ export const dot3 = (a: RunPoint, b: RunPoint): number => a.x * b.x + a.y * b.y 
 export const len3 = (a: RunPoint): number => Math.hypot(a.x, a.y, a.z);
 export const dist3 = (a: RunPoint, b: RunPoint): number => len3(sub3(a, b));
 
+/** A flat oval is the sweep of a circle along the longer section axis.
+ * Both the preview and a fitting ring may present the long axis upright. */
+export function flatOvalSection(halfWidth: number, halfHeight: number) {
+  return { wide: halfWidth >= halfHeight, radius: Math.min(halfWidth, halfHeight), halfStraight: Math.abs(halfWidth - halfHeight) };
+}
+
 export function unit3(a: RunPoint): RunPoint {
   const l = len3(a);
   return l === 0 ? p3(0, 0, 0) : scale3(a, 1 / l);
 }
 
+/** Stored run coordinates use whole micrometres. */
+export const RUN_POINT_UNITS_PER_MM = 1000;
+
 function r(v: number): number {
-  return Math.round(v * 1000) / 1000;
+  return Math.round(v * RUN_POINT_UNITS_PER_MM) / RUN_POINT_UNITS_PER_MM;
 }
 
 export function round3(a: RunPoint): RunPoint {
@@ -44,12 +54,56 @@ export function angleBetween(a: RunPoint, b: RunPoint): number {
 
 export const isVertical = (d: RunPoint): boolean => Math.abs(d.x) < 1e-6 && Math.abs(d.y) < 1e-6 && Math.abs(d.z) > 0;
 
+/** Test an unnormalized leg in millimetres. The plan residual allowed for a
+ * plumb piece is independent of the tolerance between mating connectors. */
+export function isPlumbLeg(delta: RunPoint): boolean {
+  return Math.hypot(delta.x, delta.y) < 0.01 && Math.abs(delta.z) >= 0.01;
+}
+
+const PLUMB_PLAN_TOLERANCE = 1e-6;
+
+/** Use the same centreline tolerance when moving a riser in plan or changing a network's elevation. */
+export function isPlumbRiserSegment(seg: Pick<RunSegment, "start" | "end">): boolean {
+  const dx = seg.end.x - seg.start.x;
+  const dy = seg.end.y - seg.start.y;
+  const dz = seg.end.z - seg.start.z;
+  return Math.abs(dz) > PLUMB_PLAN_TOLERANCE && Math.hypot(dx, dy) <= PLUMB_PLAN_TOLERANCE * Math.max(1, Math.abs(dz));
+}
+
 export function segmentAxis(seg: Pick<RunSegment, "start" | "end">): RunPoint {
   return unit3(sub3(seg.end, seg.start));
 }
 
 export function segmentLength3(seg: Pick<RunSegment, "start" | "end">): number {
   return dist3(seg.start, seg.end);
+}
+
+/** Full 3D centreline before fitting cutbacks. A flex segment follows its stored path. */
+export function segmentAxisLengthMm(seg: Pick<RunSegment, "start" | "end" | "flex">): number {
+  if (!seg.flex) return segmentLength3(seg);
+  let previous = seg.start;
+  let length = 0;
+  for (const point of seg.flex.path) {
+    length += dist3(previous, point);
+    previous = point;
+  }
+  return length + dist3(previous, seg.end);
+}
+
+/** Halfway along the stored 3D centreline, with height relative to the segment's level. */
+export function segmentAxisMidpoint(seg: Pick<RunSegment, "start" | "end" | "flex">): RunPoint {
+  if (!seg.flex) return scale3(add3(seg.start, seg.end), 0.5);
+  let remaining = segmentAxisLengthMm(seg) / 2;
+  let from = seg.start;
+  const path = seg.flex.path;
+  for (let i = 0; i <= path.length; i++) {
+    const to = path[i] ?? seg.end;
+    const length = dist3(from, to);
+    if (length > 0 && remaining <= length) return add3(from, scale3(sub3(to, from), remaining / length));
+    remaining -= length;
+    from = to;
+  }
+  return seg.end;
 }
 
 /** A part connector in model coordinates: plan from the part's insertion point and rotation, height above the level. */
@@ -60,7 +114,9 @@ export interface WorldConnector {
 }
 
 export function partConnector(part: PartInstance, type: PartTypeElement, connectorId: string): WorldConnector | null {
-  const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connectorId);
+  // An omitted filter resolves every connector. A failed ID lookup must never select the first one.
+  if (typeof connectorId !== "string" || !connectorId) return null;
+  const c = resolveConnectors(type.definition, part.values, connectorId)[0];
   if (!c) return null;
   return worldConnector(part, c);
 }
@@ -75,8 +131,27 @@ export function worldConnector(part: PartInstance, c: ResolvedConnector): WorldC
   return { connector: c, position: round3(p3(plan.x, plan.y, part.offsetMm + position[2])), direction: d };
 }
 
-/** Does a part connector take a run of this size? Rectangular connectors take either orientation. */
+/** Optional material restriction on a size-specific port. Unspecified ports keep their existing size rules. */
+export const CONNECTOR_RUN_MATERIAL = "kernel.run_material";
+
+/** Only a dimensional mismatch may be resolved by the router's ordinary transition. */
+export function connectorRunFit(c: ResolvedConnector, size: RunSize): "direct" | "transition" | { refused: string } {
+  const required = c.values?.[CONNECTOR_RUN_MATERIAL];
+  if (required !== undefined) {
+    const actual = size.shape === "pipe" ? size.material : size.shape === "conduit" ? size.conduitType : undefined;
+    if (actual !== required) {
+      return { refused: `${c.label} requires ${String(required).toUpperCase()} and cannot take ${(actual ?? size.shape).toUpperCase()}` };
+    }
+  }
+  return connectorDimensionsFit(c, size) ? "direct" : "transition";
+}
+
 export function connectorAccepts(c: ResolvedConnector, size: RunSize): boolean {
+  return connectorRunFit(c, size) === "direct";
+}
+
+/** Rectangular connectors take either orientation. */
+function connectorDimensionsFit(c: ResolvedConnector, size: RunSize): boolean {
   const close = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 0.5;
   switch (c.shape) {
     case "none":
@@ -112,9 +187,13 @@ export interface PortInfo {
 }
 
 export function segmentPort(seg: RunSegment, port: string): PortInfo | null {
-  if (port === "start") return { position: seg.start, direction: dir3(sub3(seg.start, seg.end)), size: seg.size, link: seg.links.start };
-  if (port === "end") return { position: seg.end, direction: dir3(sub3(seg.end, seg.start)), size: seg.size, link: seg.links.end };
-  return null;
+  if (port !== "start" && port !== "end") return null;
+  const position = seg[port];
+  const delta = sub3(position, port === "start" ? seg.end : seg.start);
+  // Normalize only after classifying the stored piece, or a short plumb leg
+  // can incorrectly acquire a sloping connector from rounding in plan.
+  const direction = isPlumbLeg(delta) ? p3(0, 0, Math.sign(delta.z)) : dir3(delta);
+  return { position, direction, size: seg.size, link: seg.links[port] };
 }
 
 export function fittingPort(f: RunFitting, port: string): RunPort | null {
@@ -140,6 +219,20 @@ export function portInfo(elements: Elements, ref: PortRef): PortInfo | null {
     }
     default:
       return null;
+  }
+}
+
+/** Read one stored link without resolving the connector geometry. */
+export function linkAt(el: BimElement, port: string): PortRef | undefined {
+  switch (el.kind) {
+    case "run_segment":
+      return port === "start" ? el.links.start : port === "end" ? el.links.end : undefined;
+    case "run_fitting":
+      return el.ports.find((p) => p.id === port)?.link;
+    case "part":
+      return el.links?.[port];
+    default:
+      return undefined;
   }
 }
 
@@ -171,7 +264,7 @@ export function withLink(el: BimElement, port: string, link: PortRef | null): Bi
       const links = { ...el.links };
       if (link) links[port] = link;
       else delete links[port];
-      return { ...el, links };
+      return { ...withoutOpenEndMark(el, port), links };
     }
     case "run_fitting": {
       if (!el.ports.some((p) => p.id === port)) return null;

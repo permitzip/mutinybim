@@ -1,3 +1,5 @@
+import { readingKinds } from "./elements/reads";
+import { round } from "./geometry";
 import { GLOBAL_LEVEL, hasPartitionLevel, partitionMembers } from "./partition";
 import { elementValues } from "./store";
 import type { Level, ModelState } from "./types";
@@ -26,10 +28,50 @@ export function normalizeLevelName(name: string): string {
 
 type LevelSource = Pick<ModelState, "elements"> & Partial<Pick<ModelState, "connections">>;
 
-/** The model's level elements. They live in the global partition, read through the shared partition index when the model has one. */
+/**
+ * Without the old copies. An import used to store its levels without a partition, where a sync didn't see them and
+ * added a second level for the same storey. That second level is the one kept in step since, so the older one stays out
+ * of the way: its height may be long out of date. A level without a partition and without such a stand-in stays.
+ */
+export function withoutOldCopies(levels: Level[]): Level[] {
+  const standIns = levels.filter((l) => l.partition);
+  if (standIns.length === 0 || standIns.length === levels.length) return levels;
+  const storeyKey = (l: Level) => l.source && JSON.stringify([l.source.referenceId, l.source.storeyId]);
+  const storeys = new Set(standIns.map(storeyKey));
+  // The name as it may be used once: ignoring case only, so "Level 01" is no stand-in for "Level 1".
+  const names = new Set(standIns.map((l) => l.name.toLowerCase()));
+  return levels.filter((l) => l.partition || !(names.has(l.name.toLowerCase()) || (l.source && storeys.has(storeyKey(l)))));
+}
+
+/** Per elements record (one per revision, as the partition index is keyed): its levels, found once. */
+const levelsByElements = new WeakMap<object, readonly Level[]>();
+
+/**
+ * The model's level elements, as a new array the caller may sort. They live in the global partition, read through
+ * the shared partition index when the model has one; the global partition also holds every sheet, view and record,
+ * so the levels are picked out once per elements record.
+ */
 export function modelLevels(model: LevelSource): Level[] {
-  const all = model.connections ? partitionMembers({ elements: model.elements, connections: model.connections }, (p) => p.level === GLOBAL_LEVEL) : elementValues(model.elements);
-  return all.filter((el): el is Level => el.kind === "level");
+  const known = levelsByElements.get(model.elements);
+  if (known) return [...known];
+  // Asked of a view that notes what is read: it notes the kind, and the model's own answer serves.
+  const elements = readingKinds(model.elements, ["level"]);
+  let levels = levelsByElements.get(elements);
+  if (!levels) {
+    const all = model.connections ? partitionMembers({ elements, connections: model.connections }, (p) => p.level === GLOBAL_LEVEL) : elementValues(elements);
+    levels = withoutOldCopies(all.filter((el): el is Level => el.kind === "level"));
+    levelsByElements.set(elements, levels);
+  }
+  return [...levels];
+}
+
+/** A level this near project zero can be the one the site stands on, mm. */
+export const SITE_LEVEL_MM = 500;
+
+/** The level the site stands on: the lowest one near project zero, else the lowest of all. */
+export function siteLevelOf(levels: readonly Level[]): Level | undefined {
+  const sorted = [...levels].sort((a, b) => a.elevationMm - b.elevationMm);
+  return sorted.find((l) => Math.abs(l.elevationMm) < SITE_LEVEL_MM) ?? sorted[0];
 }
 
 /** Does a model level name the same floor as a view's level? */
@@ -44,8 +86,11 @@ export function sameFloor(level: Pick<Level, "name" | "elevationMm">, viewLevel:
  * shows every level).
  */
 export function viewLevelNames(model: LevelSource, level: string | undefined, elevationMm?: number): ReadonlySet<string> | null {
-  if (!level) return null;
-  const levels = modelLevels(model);
+  return level ? viewLevelNamesIn(modelLevels(model), level, elevationMm) : null;
+}
+
+/** `viewLevelNames` from levels already read, so a loop over many views reads them once. */
+export function viewLevelNamesIn(levels: readonly Level[], level: string, elevationMm?: number): ReadonlySet<string> {
   const byId = levelById(levels, level);
   const name = byId?.name ?? level;
   const floorMm = elevationMm ?? byId?.elevationMm;
@@ -160,4 +205,16 @@ export function viewModelLevel(model: LevelSource, level: string | undefined, el
  */
 export function viewFloorMm(model: LevelSource, level: string | undefined, elevationMm?: number): number | null {
   return viewModelLevel(model, level, elevationMm)?.elevationMm ?? elevationMm ?? null;
+}
+
+/** A level-relative point after changing its reference level, shared by edits and script readback. */
+export function positionOnNewLevel(
+  from: Pick<Level, "elevationMm">,
+  to: Pick<Level, "elevationMm">,
+  oldOffsetMm: number,
+  keep: "offset" | "elevation",
+): { readonly offsetMm: number; readonly elevationMm: number; readonly dz: number } {
+  const oldElevation = from.elevationMm + oldOffsetMm;
+  const offsetMm = keep === "offset" ? oldOffsetMm : round(oldElevation - to.elevationMm);
+  return { offsetMm, elevationMm: round(to.elevationMm + offsetMm), dz: round(to.elevationMm + offsetMm - oldElevation) };
 }

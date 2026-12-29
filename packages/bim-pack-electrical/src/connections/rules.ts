@@ -1,4 +1,7 @@
-import type { ConductorSet, ElectricalLoadClass } from "@permitzip/bim-kernel";
+import { DEMAND_FACT_NAME, noTablesForCode, type DemandProfileResult } from "@permitzip/bim-calc";
+import type { ConductorSet } from "@permitzip/bim-kernel";
+import type { LoadClassId } from "../catalog/load-classes";
+import type { LinkedDemandArea } from "./demand-area";
 import type { MotorLoad } from "./loads";
 import type { VoltageSystem } from "./systems";
 
@@ -13,7 +16,8 @@ import type { VoltageSystem } from "./systems";
 /** Identical loads below one node: `quantity` units of `va` each. */
 export interface DemandLoad {
   readonly label: string;
-  readonly loadClass: ElectricalLoadClass;
+  /** A registered load class id; rules count a class they have no row for at 100% and say so. */
+  readonly loadClass: LoadClassId;
   /** VA of one unit. */
   readonly va: number;
   readonly quantity: number;
@@ -26,6 +30,51 @@ export interface DemandInput {
   readonly system: VoltageSystem;
   /** The raw inventory of everything below the node, never the demands of the panels it feeds. */
   readonly loads: readonly DemandLoad[];
+  /** What the node itself says about the facts a demand profile reads (`NODE_DEMAND_FACTS_KEY`), as written: "floor_area=120; laundry_circuits=1". Rules that read no facts ignore it. */
+  readonly nodeFacts?: string;
+  readonly linkedArea?: LinkedDemandArea;
+  readonly manualAreaM2?: number;
+}
+
+/** The value on a panel, switchboard or transformer that gives its own facts for a demand profile, each in the unit the profile declares. */
+export const NODE_DEMAND_FACTS_KEY = "electrical.demand_facts";
+export const NODE_DEMAND_AREA_KEY = "electrical.demand_floor_area_m2";
+
+export interface DemandAreaBasis {
+  readonly areaM2: number;
+  readonly source: "read" | "zone" | "manual" | "panel" | "profile";
+  readonly zoneId?: string;
+  readonly spaces?: LinkedDemandArea["spaces"];
+  readonly review: string;
+}
+
+/**
+ * `name=value` pairs split on semicolons, commas or new lines. What can't be
+ * read is returned in words, never guessed: `problems` says what, and
+ * `unread` the name each problem gives ("" when none can be read), so a
+ * profile can refuse a fact it declares instead of using its default.
+ * Names follow the one pattern every profile declares facts with
+ * (`DEMAND_FACT_NAME`).
+ */
+export function parseNodeDemandFacts(text: string): { readonly facts: Readonly<Record<string, number>>; readonly problems: readonly string[]; readonly unread: readonly string[] } {
+  const facts: Record<string, number> = {};
+  const problems: string[] = [];
+  const unread: string[] = [];
+  for (const piece of text.split(/[;,\n]/)) {
+    const part = piece.trim();
+    if (part === "") continue;
+    const at = part.indexOf("=");
+    const name = at > 0 ? part.slice(0, at).trim() : "";
+    const value = at > 0 ? Number(part.slice(at + 1).trim()) : Number.NaN;
+    if (!DEMAND_FACT_NAME.test(name) || !Number.isFinite(value) || part.slice(at + 1).trim() === "") {
+      problems.push(`"${part}" is not name=number`);
+      unread.push(DEMAND_FACT_NAME.test(name) ? name : "");
+    } else if (name in facts) {
+      problems.push(`${name} is given twice`);
+      unread.push(name);
+    } else facts[name] = value;
+  }
+  return { facts, problems, unread };
 }
 
 export interface DemandLine {
@@ -44,14 +93,16 @@ export interface DemandLine {
 }
 
 export interface DemandResult {
+  readonly areaBasis?: DemandAreaBasis;
   readonly lines: readonly DemandLine[];
   readonly connectedVa: number;
   /** The calculated load: each class after its demand factor, plus 25% of the largest motor. */
   readonly demandVa: number;
   /** The share of the calculated load that is continuous. */
   readonly continuousVa: number;
-  /** What conductors and the device are sized for: the calculated load with the continuous part at 125%. */
-  readonly sizingVa: number;
+  /** Sizing basis from this profile's continuous factor. A separate feeder calculation can use a different factor. */
+  readonly sizingVa: number | null;
+  readonly sizingHold?: DemandProfileResult["sizingHold"];
   readonly largestMotor: { readonly label: string; readonly va: number; readonly adderVa: number } | null;
   /** The smallest standard overcurrent device for the sizing load, when the rules know the ratings. */
   readonly minimumDeviceA: number | null;
@@ -70,13 +121,19 @@ export interface ElectricalRules {
   readonly label: string;
   /** True when these are not a code calculation (no code pack chosen). Reports say so on every page. */
   readonly placeholder: boolean;
+  /** Project label when the base calculation has no verified NEC basis. */
+  readonly outsideNec?: string;
+  /** A selected profile failed. Ordinary connected-only reports have no refusal. */
+  readonly unavailableReason?: string;
+  /** A floor-area profile belongs to one served area. Its supply gets its own calculation. */
+  readonly areaUpstreamRulesId?: string;
   demand(input: DemandInput): DemandResult;
   /** What a feeder's conductors may carry, behind a device of `deviceA` (it decides the terminal column), or null when the rules can't read the size. */
   conductorAmpacity(conductors: ConductorSet, deviceA: number | null): AmpacityAnswer | null;
   /** A motor's VA from its horsepower (the code's full-load current tables), for motors that state no load. Absent: such motors count nothing. */
   readonly motorLoad?: MotorLoad;
   /** Whether a load of this class is continuous (sized at 125%) when nothing on the load says; the NEC pack: lighting, and fixed electric space heating (424.4(B)). Absent: lighting only. */
-  readonly continuousByDefault?: (loadClass: ElectricalLoadClass) => boolean;
+  readonly continuousByDefault?: (loadClass: LoadClassId) => boolean;
   /** The smallest conductors (and equipment ground) a branch circuit or feeder behind a `deviceA` breaker may use; schedules print it where the engineer chose none. */
   conductorsFor?(deviceA: number, material: ConductorSet["material"]): MinimumConductors | null;
 }
@@ -114,3 +171,40 @@ export const CONNECTED_LOAD_ONLY: ElectricalRules = {
     return null;
   },
 };
+
+const WITHOUT_TABLES = new Map<string, ElectricalRules>();
+const WITHOUT_TABLES_KEPT = 64;
+
+/**
+ * Connected loads only, for a project recorded under `code`, which MutinyBIM
+ * has no tables for (`recordedCodeOutsideNec`): the same totals, naming that
+ * code instead of saying none was chosen. `CONNECTED_LOAD_ONLY` without one.
+ * The same code gives the same rules, so engines on them are shared.
+ */
+export function connectedLoadsOnly(code: string | null): ElectricalRules {
+  if (code === null) return CONNECTED_LOAD_ONLY;
+  const known = WITHOUT_TABLES.get(code);
+  if (known) return known;
+  const says = noTablesForCode(code);
+  const rules: ElectricalRules = {
+    ...CONNECTED_LOAD_ONLY,
+    outsideNec: code,
+    label: `Connected loads only. ${says}`,
+    demand(input) {
+      const result = CONNECTED_LOAD_ONLY.demand(input);
+      return {
+        ...result,
+        lines: result.lines.map((l) => ({ ...l, basis: `100%: MutinyBIM has no tables for ${code}, so no demand factor applied` })),
+        notes: [`${says} These are connected loads, not a code calculation.`],
+      };
+    },
+  };
+  if (WITHOUT_TABLES.size >= WITHOUT_TABLES_KEPT) WITHOUT_TABLES.clear();
+  WITHOUT_TABLES.set(code, rules);
+  return rules;
+}
+
+/** The value on a panel, switchboard or transformer that names the demand profile it is calculated under. */
+export const NODE_DEMAND_PROFILE_KEY = "electrical.demand_profile";
+/** Why: required. A profile named without a reason is not used, and the schedule says so. */
+export const NODE_DEMAND_REASON_KEY = "electrical.demand_profile_reason";

@@ -4,7 +4,7 @@ import { canonicalJson } from "../canonical";
 import { sourceDocumentPinSchema, worksheetCellRangeSchema, type SourceDocumentPin } from "../graph/document-evidence";
 import { takeoffTotals, type TakeoffTotal } from "../qto/takeoff";
 import type { ModelState } from "../types";
-import { isConstructionStage, stageMembersOf } from "./members";
+import { constructionStageRecordDigest, isConstructionStage, stageMembersOf } from "./members";
 
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/);
 const text = z.string().trim().min(1).max(200);
@@ -179,14 +179,16 @@ export function mapConstructionActivities(model: ModelState, input: unknown, cov
       continue;
     }
     const { name, plannedStart, plannedFinish } = element.stage;
-    stages.set(stageId, { status: "found", stageId, recordVersion: element.version, recordDigest: contentDigest(element), name,
+    stages.set(stageId, { status: "found", stageId, recordVersion: element.version, recordDigest: constructionStageRecordDigest(element), name,
       ...(plannedStart ? { plannedStart } : {}), ...(plannedFinish ? { plannedFinish } : {}),
       visibleMemberCount: members.get(stageId)?.size ?? 0, quantities: measured.get(stageId) ?? [] });
   }
   const byQuantity = new Map<string, { readonly stageId: string; readonly uses: ActivityQuantityAttribution["uses"][number][] }>();
   const mapped = activities.map((row): ActivityStageMap["activities"][number] => {
-    const mappedLinks = byActivity.get(row.id)!.map((link): ActivityStageLink => {
-      const stage = stages.get(link.stageId)!;
+    // Every activity got its list above, empty when no link names it.
+    const mappedLinks = (byActivity.get(row.id) ?? []).map((link): ActivityStageLink => {
+      const stage = stages.get(link.stageId);
+      if (!stage) throw new Error(`Stage ${link.stageId} was linked but never read.`);
       const selected = stage.status === "found" && link.purpose === "quantity_basis" ? stage.quantities.filter((line) => !link.measures || link.measures.includes(line.measure)) : [];
       const available = new Set(selected.map((line) => line.measure));
       const missingMeasures = coverage.scope === "full" && stage.status === "found" ? (link.measures ?? []).filter((measure) => !available.has(measure)) : [];
@@ -211,13 +213,14 @@ export function mapConstructionActivities(model: ModelState, input: unknown, cov
   const quantityAttributions: ActivityQuantityAttribution[] = [...byQuantity].sort(([a], [b]) => compareText(a, b)).map(([quantityRef, { stageId, uses }]) => {
     uses.sort((a, b) => compareText(a.activityId, b.activityId));
     const primary = uses.filter((use) => use.attribution === "primary");
+    const [firstPrimary] = primary;
     const undeclared = uses.filter((use) => use.attribution === "undeclared").length;
     const status = primary.length > 1 ? "conflicting_primary"
       : undeclared === uses.length ? "undeclared"
         : undeclared > 0 ? "partially_declared"
           : primary.length === 1 ? "attributed" : "reference_only";
     if (status === "conflicting_primary" || status === "partially_declared") review = true;
-    return { quantityRef, stageId, status, ...(status === "attributed" ? { primaryActivityId: primary[0]!.activityId } : {}), uses };
+    return { quantityRef, stageId, status, ...(status === "attributed" && firstPrimary ? { primaryActivityId: firstPrimary.activityId } : {}), uses };
   });
   return { format: "mutiny-activity-stage-map-v1", status: review ? "review_required" : "review_only", plannedOnly: true, model: modelReceipt,
     sources: { activities: activitySource, links: mappingSource, mappingDigest: contentDigest(parsed.data) },

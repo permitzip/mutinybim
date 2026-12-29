@@ -11,7 +11,7 @@
 import { fittingBody, hostedPoints, type BimElement, type RunFitting } from "@permitzip/bim-kernel";
 import type { ReadEntity } from "../src";
 import { ref, text } from "./a13a-ifc-support";
-import { dist, dot, exportShowcase, type ShowcaseFile, type V3 } from "./showcase-ports-support";
+import { dist, dot, exportShowcase, SHOWCASE_INLINE_ITEMS, type ShowcaseFile, type V3 } from "./showcase-ports-support";
 
 let x: ShowcaseFile;
 let items: RunFitting[];
@@ -22,8 +22,11 @@ beforeAll(() => {
 }, 120_000);
 
 describe("inline items on a pipe", () => {
-  it("the showcase has the six inline items this checks, with no ports of their own in the model", () => {
-    expect(items.length).toBe(6);
+  it("the showcase has the expected inline items this checks, with no ports of their own in the model", () => {
+    expect(items.map((item) => [item.id, item.family]).sort()).toEqual([...SHOWCASE_INLINE_ITEMS].sort());
+    expect(items.find((f) => f.id === "p109-stack-co")).toMatchObject({
+      family: "dwv.cleanout_tee", host: { segmentId: "p109-stack-s1" },
+    });
     for (const item of items) expect({ id: item.id, ports: item.ports.length, hosted: item.host !== undefined }).toEqual({ id: item.id, ports: 0, hosted: true });
   });
 
@@ -68,6 +71,6 @@ describe("inline items on a pipe", () => {
       }
       expect(runProduct.type).toBe("IFCPIPESEGMENT");
     }
-    expect(pairs).toBe(12);
+    expect(pairs).toBe(2 * items.length);
   });
 });

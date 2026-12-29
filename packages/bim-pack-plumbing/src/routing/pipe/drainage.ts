@@ -1,5 +1,5 @@
 import type { BimElement, MepSystem, RunFitting, RunPoint, RunSegment, FlowTurn, PipeRunCheckDef } from "@permitzip/bim-kernel";
-import { resolveSegmentFlowSign, fittingFamily, resolveFitting, type FittingFamily, segmentAxis, runLabel, inPerFtLabel, minSlopeFor, serviceOf, type DirectionAllowance, type DirectionRule, type PipeDesign, TURN_PHRASE, branchOrientation, isPitchedOrLevel, isVerticalLeg, nominalInOf, slopeInPerFt, turnOrientation } from "@permitzip/bim-kernel";
+import { resolveSegmentFlowSign, fittingFamily, resolveFitting, type FittingFamily, segmentAxis, runLabel, inPerFtLabel, minSlopeFor, serviceOf, slopeAssessment, type DirectionAllowance, type DirectionRule, type PipeDesign, TURN_PHRASE, branchOrientation, isPitchedOrLevel, isVerticalLeg, nominalInOf, slopeInPerFt, turnOrientation } from "@permitzip/bim-kernel";
 
 /**
  * Drainage rules: slope on horizontal drains, which fittings may change the
@@ -108,18 +108,20 @@ export function drainageFittingIssue(elements: Elements, f: RunFitting): string 
   }
   if ((f.fittingType === "tee" || f.fittingType === "wye") && f.host) {
     const host = elements[f.host.segmentId];
-    const port = f.ports[0];
-    if (host?.kind !== "run_segment" || !port) return null;
+    if (host?.kind !== "run_segment" || !f.ports[0]) return null;
     // A lateral stores the direction it was cut for, including angles within the fitting tolerance.
     if (f.host.downstreamSign !== undefined && f.host.downstreamSign !== resolveSegmentFlowSign(elements, host)) {
       return `The ${name} would direct flow upstream. Keep the current flow direction or reroute the lateral first.`;
     }
-    const turn = branchOrientation(segmentAxis(host), port.direction);
-    const why = directionIssue(rf.family, turn, inches, design, "branch");
-    if (why) return why;
-    const b = linkedSegment(elements, f, port.id);
-    const t = b ? drainsToward(b.seg, b.end) : null;
-    if (b && t === false) return `The ${runLabel(elements, b.seg)} slopes away from the ${name}, so it can't drain into the run it joins; slope it down towards the ${name}`;
+    // Every branch it takes: a double fitting's two, from opposite sides.
+    for (const port of f.ports) {
+      const turn = branchOrientation(segmentAxis(host), port.direction);
+      const why = directionIssue(rf.family, turn, nominalInOf(port.size), design, "branch");
+      if (why) return why;
+      const b = linkedSegment(elements, f, port.id);
+      const t = b ? drainsToward(b.seg, b.end) : null;
+      if (b && t === false) return `The ${runLabel(elements, b.seg)} slopes away from the ${name}, so it can't drain into the run it joins; slope it down towards the ${name}`;
+    }
     return null;
   }
   if (f.fittingType === "transition") {
@@ -150,7 +152,11 @@ export function slopeIssue(elements: Elements, seg: RunSegment): string | null {
   const inches = nominalInOf(seg.size);
   const need = minSlopeFor(inches, system.design?.pipe);
   const has = slopeInPerFt(seg);
-  if (has + 1e-3 >= need) return null;
+  const grade = slopeAssessment(seg, need);
+  // The routing command checks an explicit input before drawing. An ambiguous
+  // pair of rounded endpoints is drawable, but sizing withholds the higher
+  // table column and asks for verification.
+  if (grade !== "below") return null;
   const name = runLabel(elements, seg);
   return has < 1e-3
     ? `The ${name} is level; ${inches}" ${system.name} drains need at least ${inPerFtLabel(need)}. Slope it (set_slope), or change the system's slope rule`

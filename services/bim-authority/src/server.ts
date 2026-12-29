@@ -27,12 +27,14 @@ import {
   kernelScheduleEvaluator,
   mergeSessionHandler,
   sequencerLander,
+  receivedReader,
+  type ReceivedReader,
+  type BranchMergeIntoHost,
   type HistoryReader,
   type MainLander,
   parseClientMessage,
   percentiles,
-  PROTOCOL_FEATURES,
-  serverProtocol,
+  presenceSender,
   type BranchRegistry,
   type ConnectionPrincipal,
   type MergeApprovalSource,
@@ -46,8 +48,9 @@ import {
   type LineageStore,
 } from "@permitzip/bim-sync/lineages";
 import { LineageError, lineageModelId } from "@permitzip/bim-kernel/lineages";
-import { ForkHistoryError, branchAcceptsEdits, branchClosedMessage, branchModelId, hostedIds, parseBranchModelId, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
+import { ForkHistoryError, branchAcceptsEdits, branchClosedMessage, branchModelId, parseBranchModelId, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
 import { unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
+import { authorityProtocol } from "./authority-protocol";
 import { bindServedModelState, ensureFirstPartyAddOns, setInstalledPacks, touchesModelSetup } from "./packs";
 import { loadOptInAddOns } from "./opt-in";
 import { loadConfig, servedModelId, type ServedModels } from "./config";
@@ -65,6 +68,7 @@ import { nativeSocketAccess, readNativeSaveReceipt } from "./auth/native-socket"
 import { nativeBrowserRoutes } from "./auth/native-browser";
 import { PgNativeModelMembers } from "./native-model-members";
 import { nativeMembershipRequest } from "./native-members-http";
+import { resolveNativeSessionInTransaction } from "./native-session-store";
 import { installedMode } from "./native-migrations";
 import { PERMISSION_CHECK_FAILED } from "./host/contract";
 import { createHost, loadModelServerHostModule } from "./host/load";
@@ -235,7 +239,7 @@ async function storedChangesSince(modelId: string, revision: number, db: QuerySq
  * it (shared element objects, copy on write), otherwise one consistent read of
  * the base's stored head. Never leases the base.
  */
-function baseSourceFor(baseModelId: string): BaseSource {
+function baseSourceFor(baseModelId: string): BaseSource & Required<Pick<BaseSource, "snapshotSince">> {
   return {
     async head(): Promise<ModelState> {
       const live = models.get(baseModelId);
@@ -297,7 +301,7 @@ function lineageSourceFor(modelId: string): BaseSource {
     async snapshotSince(revision: number, callerTx?: QuerySql): Promise<{ readonly head: ModelState; readonly changes: readonly Changeset[] }> {
       const live = models.get(modelId);
       const ref = live || !parseBranchModelId(modelId) ? null : await pgBranches.get(modelId);
-      if (!ref) return plain.snapshotSince!(revision, callerTx);
+      if (!ref) return plain.snapshotSince(revision, callerTx);
       const parent = lineageSourceFor(await pgLineages.parentModelIdOf(ref));
       if (callerTx) {
         const head = (await loadBranchHead(callerTx, modelId, ref.baseRevision, parent)).model;
@@ -333,6 +337,7 @@ function mergeHandler(input: {
   readonly mainHistory: HistoryReader;
   readonly conns: ReadonlyMap<string, LiveConn>;
   readonly source: MergeApprovalSource;
+  readonly received?: ReceivedReader;
 }) {
   return mergeSessionHandler({
     source: input.source,
@@ -341,6 +346,7 @@ function mergeHandler(input: {
       mainHistory: input.mainHistory,
       branchHistory: branchHistory(() => input.service.current()?.baseRevision ?? input.branchRef.baseRevision, input.store, input.mainHistory),
       branchHead: await input.sequencer.head(),
+      ...(input.received ? { received: input.received } : {}),
     }),
     who: (connectionId, principal) => {
       const conn = input.conns.get(connectionId);
@@ -348,7 +354,7 @@ function mergeHandler(input: {
       const canEdit = principal.lineage ? (principal.lineage.rights.get(input.parentLineageId)?.has("edit") ?? false) : conn?.canWrite === true;
       return conn ? { userId: conn.userId, token: conn.token, canEdit } : null;
     },
-    lander: (actor) => {
+    lander: (actor, managerRequired) => {
       // One lander per apply: its parts share one session, so later parts don't read earlier ones as someone else's change.
       let onMain: MainLander | null = null;
       return {
@@ -356,7 +362,7 @@ function mergeHandler(input: {
           if (!onMain) {
             try {
               const main = await runtimeFor(input.parentModelId);
-              onMain = sequencerLander({ sequencer: main.runtime.sequencer, actor, branchModelId: input.modelId });
+              onMain = sequencerLander({ sequencer: main.runtime.sequencer, actor, managerRequired, branchModelId: input.modelId });
             } catch (err) {
               if (err instanceof LeaseHeldError) return { ok: false, message: "Main is open on another model server right now, so this part didn't land. Try Merge approved parts again in a moment." };
               console.error("[bim-authority] opening Main to land a merge failed", { branch: input.modelId, err });
@@ -440,10 +446,61 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     const opened = await copyLine(pgLineages, baseModelId, branchId, lineageSourceFor);
     return { history: opened.history, branch: ref };
   };
+  // #1339: branch-to-branch merges read each copy's line and land on the target's own runtime (one revision, recording the source's head).
+  const mergeInto: BranchMergeIntoHost = {
+    line: (branchId) => copyLine(pgLineages, baseModelId, branchId, lineageSourceFor),
+    upgradePolicy: async (branchId) => models.get(branchModelId(baseModelId, branchId))?.sequencer.upgradePolicy(),
+    // A branch served elsewhere is read from the database, where a rebase is one transaction.
+    decided: async (branchId) => models.get(branchModelId(baseModelId, branchId))?.sequencer.decided(),
+    closeSource: async (source, revision, mayClose) => {
+      let opened;
+      try {
+        opened = await runtimeFor(source.modelId);
+      } catch (err) {
+        if (err instanceof LeaseHeldError) return null;
+        throw err;
+      }
+      const { runtime } = opened;
+      return runtime.sequencer.serialize(async () => {
+        if ((await runtime.sequencer.head()).revision !== revision) return null;
+        const latest = await pgLineages.rows(baseModelId);
+        const term = runtime.store.leaseTerm();
+        if (!term || !mayClose(latest)) return null;
+        const closed = await pgBranches.closeSource(source, revision, term);
+        return closed && branchChanged(closed);
+      });
+    },
+    land: async ({ target, source, actor, managerRequired, plan, sourceRevision, targetHead, label, recheck }) => {
+      let opened;
+      try {
+        opened = await runtimeFor(target.modelId);
+      } catch (err) {
+        if (err instanceof LeaseHeldError) return { ok: false, message: `Branch "${target.name}" is open on another model server right now, so nothing landed. Try the merge again in a moment.` };
+        console.error("[bim-authority] opening a branch to merge into it failed", { target: target.modelId, source: source.modelId, err });
+        return { ok: false, message: STORAGE_UNAVAILABLE };
+      }
+      return sequencerLander({ sequencer: opened.runtime.sequencer, actor, managerRequired, branchModelId: source.modelId, sourceFork: source, recheck }).land({
+        writes: plan.writes,
+        add: plan.addConnections,
+        remove: plan.removeConnections,
+        label,
+        discipline: "branch",
+        ...(plan.settings ? { settings: plan.settings } : {}),
+        mainHead: targetHead,
+        sourceRevision,
+      });
+    },
+  };
+  const parentLineageId = chain?.[1]?.lineage.id ?? null;
+  // What the parent got of this branch's work through other branches: for merging into it and for updating from it.
+  const received = parentLineageId && branchRef
+    ? receivedReader({ baseModelId, rows: () => pgLineages.rows(baseModelId), line: mergeInto.line, decided: mergeInto.decided }, branchRef.branchId, () => parentLineageId)
+    : undefined;
   branchService = new BranchService({
     modelId,
     registry: branchRegistry,
     history: ownHistory,
+    mergeInto,
     ...(mainHistory ? { main: mainHistory } : {}),
     historyOfBranch,
     branch: branchRef,
@@ -467,7 +524,9 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
                 branchHeadModel,
                 mainHistory,
                 branchHistory: ownHistory,
+                ...(received ? { received } : {}),
                 upgradePolicy: sequencer.upgradePolicy(),
+                ...(chain?.[1] && chain[1].lineage.parent !== null ? { ontoName: `"${chain[1].lineage.name}"` } : {}),
                 ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
                 actor: {
                   id: who.actorId,
@@ -506,6 +565,9 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
                 mainHead: computed.mainHead,
                 autoMergedIds: computed.autoMergedIds,
                 conflicts: [],
+                ...(computed.warnings ? { warnings: computed.warnings } : {}),
+                ...(computed.notDeleted ? { notDeleted: computed.notDeleted } : {}),
+                ...(computed.checkCutShort ? { checkCutShort: true } : {}),
                 message: computed.message,
               };
             }),
@@ -527,7 +589,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     head = await store.head();
   } catch (err) {
     keeper.stop();
-    await store.releaseLease().catch((releaseErr) => console.error("[bim-authority] release after failed load failed", { modelId, releaseErr }));
+    await store.releaseLease().catch((releaseErr: unknown) => console.error("[bim-authority] release after failed load failed", { modelId, releaseErr }));
     throw err;
   }
   const t2 = performance.now();
@@ -538,13 +600,13 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     sequencer
       .head()
       .then((next) => bindServedModelState(next))
-      .catch((err) => console.error("[bim-authority] rebind after a model setup change failed", { modelId, revision: changeset.revision, err }));
+      .catch((err: unknown) => console.error("[bim-authority] rebind after a model setup change failed", { modelId, revision: changeset.revision, err }));
   });
   // Index and check the building now, while nobody waits on the first edit.
   const warm = config.prewarm ? withModelPacks(modelId, () => warmModel(head)) : null;
   const conns = new Map<string, LiveConn>();
   const storage = store.storageFeatures();
-  // The head as last committed, for what a host holds now (quantity deltas read openings through it).
+  // The head as last committed, for what a comparison left unchanged (quantity deltas measure it from here).
   let headNow: ModelState = head;
   onRebased = (next) => {
     headNow = next;
@@ -556,10 +618,9 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
       .then((next) => {
         headNow = next;
       })
-      .catch((err) => console.error("[bim-authority] reading the head after a commit failed", { modelId, err }));
+      .catch((err: unknown) => console.error("[bim-authority] reading the head after a commit failed", { modelId, err }));
   });
-  const parentLineageId = chain?.[1]?.lineage.id ?? null;
-  const merge = mergeApprovals && branchRef && mainHistory && parentModelId && parentLineageId ? mergeHandler({ modelId, branchRef, parentModelId, parentLineageId, service, sequencer, store, mainHistory, conns, source: mergeApprovals }) : null;
+  const merge = mergeApprovals && branchRef && mainHistory && parentModelId && parentLineageId ? mergeHandler({ modelId, branchRef, parentModelId, parentLineageId, service, sequencer, store, mainHistory, conns, source: mergeApprovals, ...(received ? { received } : {}) }) : null;
   const lineages = new LineageService({
     baseModelId,
     lineageId: chain?.[0]?.lineage.id ?? (await pgLineages.rows(baseModelId))[0]?.lineage.id ?? "",
@@ -583,7 +644,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
             }
             return opened.runtime.sequencer.upgradePolicy();
           },
-          lander: async (targetLineageId: string, actor: Actor, fromLineageId: string) => {
+          lander: async (targetLineageId, actor, fromLineageId, managerRequired) => {
             const rows = await pgLineages.rows(baseModelId);
             const target = rows.find((r) => r.lineage.id === targetLineageId);
             const from = rows.find((r) => r.lineage.id === fromLineageId);
@@ -596,7 +657,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
               console.error("[bim-authority] opening a copy to accept records back failed", { baseModelId, targetLineageId, err });
               throw new LineageError(STORAGE_UNAVAILABLE);
             }
-            return sequencerLander({ sequencer: opened.runtime.sequencer, actor, branchModelId: lineageModelId(baseModelId, from.lineage) });
+            return sequencerLander({ sequencer: opened.runtime.sequencer, actor, managerRequired, branchModelId: lineageModelId(baseModelId, from.lineage) });
           },
         }
       : {}),
@@ -626,14 +687,14 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     lineages,
     ...(merge ? { merge } : {}),
     quantityDelta: async (msg) =>
-      (await handleQuantityDeltaMessage(msg, { history: ownHistory, ...(mainHistory ? { main: mainHistory } : {}), branch: service.current() ?? branchRef, hostedNow: (hostId) => hostedIds(headNow.elements, hostId) }, modelId)) ?? {
+      (await handleQuantityDeltaMessage(msg, { history: ownHistory, ...(mainHistory ? { main: mainHistory } : {}), branch: service.current() ?? branchRef, headNow: headNow.elements, model: headNow }, modelId)) ?? {
         type: "quantity_delta_refused",
         requestId: msg.requestId,
         reason: "That comparison request wasn't understood. Reload and try again.",
       },
     schedules: scheduleEvaluator,
     // Storage features ride in welcome so clients and drills can see what this database holds; none changes the wire.
-    protocol: serverProtocol([PROTOCOL_FEATURES.pagedBoot, PROTOCOL_FEATURES.branchesImport, ...(storage.changesetPatch ? [PROTOCOL_FEATURES.changesetPatch] : [])]),
+    protocol: authorityProtocol(storage),
     onLeaseLost: (err: StaleLeaseError) => retire(modelId, "stale_lease_on_write", err),
     onReport: ({ actorId, report }) => {
       const actorKind = actorId.startsWith("agent:") ? "agent" : "human";
@@ -677,13 +738,13 @@ function retire(modelId: string, reason: LeaseLossReason | "stale_lease_on_write
   }
   runtime.conns.clear();
   // The kept validation state: on shutdown the lease still holds, so a pending write lands first; a lost lease can't write, so it only stops.
-  const validationSettled = (reason === "shutdown" ? runtime.store.flushValidationState() : runtime.store.settleValidationState()).catch((stateErr) =>
+  const validationSettled = (reason === "shutdown" ? runtime.store.flushValidationState() : runtime.store.settleValidationState()).catch((stateErr: unknown) =>
     console.error("[bim-authority] settling the kept validation state failed; the next open checks the model from scratch", { modelId, stateErr }),
   );
   validationSettled
     .then(() => runtime.store.releaseLease())
     .then((released) => console.log(`[bim-authority] lease on ${modelId} ${released ? "released" : "was already gone"}`))
-    .catch((releaseErr) => console.error("[bim-authority] lease release failed; it expires on its own", { modelId, releaseErr }));
+    .catch((releaseErr: unknown) => console.error("[bim-authority] lease release failed; it expires on its own", { modelId, releaseErr }));
 }
 
 // ----------------------------------------------------------------- sign-in
@@ -776,6 +837,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
     clearTimeout(authTimer);
     authTimer = null;
   };
+  const send = presenceSender(socket, req.socket);
   const hubConn = {
     id,
     send: (data: string) => {
@@ -783,7 +845,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
         welcomed = true;
         sample(cold ? timings.joinColdMs : timings.joinWarmMs, performance.now() - helloAt);
       }
-      socket.send(data);
+      send(data);
     },
   };
   let queue: Promise<void> = Promise.resolve();
@@ -895,7 +957,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
         got.runtime.hub.join(hubConn, admission.principal);
         await got.runtime.hub.handle(hubConn, raw);
       })
-      .catch((err) => console.error("[bim-authority] message failed", { id, err }));
+      .catch((err: unknown) => console.error("[bim-authority] message failed", { id, err }));
   });
   socket.on("close", leave);
   socket.on("error", (err) => console.error("[bim-authority] socket error", { id, err }));
@@ -985,7 +1047,7 @@ async function recheckAccess(): Promise<void> {
         conn.canWrite = canWrite;
         if (!canWrite) counters.downgraded += 1;
       }
-      runtime.hub.setPrincipal(conn.id, { actorId: conn.actor.id, actorKind: conn.actor.kind, canWrite, lineage: copy.lineage });
+      runtime.hub.setPrincipal(conn.id, { actorId: conn.actor.id, actorKind: conn.actor.kind, canWrite, canManage: grant.capabilities.has("model.issue"), lineage: copy.lineage });
     }
   }
 }
@@ -1017,7 +1079,7 @@ let rechecking = false;
 setInterval(() => {
   if (rechecking) return;
   rechecking = true;
-  Promise.all([
+  void Promise.all([
     recheckAccess().catch((err) => console.error("[bim-authority] access re-check pass failed", err)),
     refreshServedBranchStates().catch((err) => console.error("[bim-authority] reading served branches' states failed; their write fence still refuses a closed branch", err)),
   ]).finally(() => {
@@ -1119,7 +1181,7 @@ function metrics(): Record<string, unknown> {
 }
 
 const server = createServer((req, res) => {
-  handleHttp(req, res).catch((err) => {
+  handleHttp(req, res).catch((err: unknown) => {
     console.error("[bim-authority] request failed", { url: req.url, err });
     if (!res.headersSent) json(res, 500, { error: "Something went wrong on the model server; see its log" });
   });
@@ -1127,6 +1189,19 @@ const server = createServer((req, res) => {
 
 async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
+  if (nativeMembers && req.method === "GET" && url.pathname === "/cli/account") {
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
+    const account = token && await sql.begin("isolation level repeatable read", async tx => {
+      const user = await resolveNativeSessionInTransaction(tx, token);
+      if (!user) return null;
+      const models = await tx<{ id: string; name: string; access: string }[]>`
+        select model_id as id, model_id as name, role as access from bim.model_members
+        join bim.model_authority using (model_id)
+        where person_id = ${user.personId}::uuid and permission_source = 'native' order by model_id`;
+      return { name: user.personId, scope: "native:member", models: models.filter(m => servedModelId(served, m.id) === m.id) };
+    });
+    return json(res, account ? 200 : 401, account || { error: "Sign in again." }, { "cache-control": "no-store" });
+  }
   if (nativeBrowser && url.pathname.startsWith("/auth/native/")) return nativeBrowser(req, res, url.pathname);
   if (req.method === "OPTIONS") {
     res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "POST, GET, OPTIONS" });
@@ -1227,7 +1302,7 @@ server.on("upgrade", (req, socket, head) => {
       socket.off("error", onPreUpgradeError);
       wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req, requested, url.searchParams.get("project")));
     })
-    .catch((err) => {
+    .catch((err: unknown) => {
       console.error("[bim-authority] routing lookup failed", { requested, err });
       rejectUpgrade(socket, 503, "Service Unavailable", { "retry-after": "1" });
     });

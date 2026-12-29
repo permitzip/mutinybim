@@ -1,0 +1,83 @@
+/**
+ * Kit helpers that didn't refuse an unread option when `option-coverage.test.ts`
+ * was written, by namespace. The test asks with no valid spec, so a helper that
+ * checks something else first is here too, even if it checks its options later.
+ * Never add a name. Take one off once its options are the first thing it checks.
+ */
+export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
+  automation: `
+    configure drawings review simulate`,
+  branches: `
+    checkout close create discardChanges mergeInto questions rebase rebaseFromMain setApprovals undo`,
+  building: `
+    anchor annotateBeam annotateColumn buttFooting compareMaterialFlowAlternatives
+    compareWallAlternatives foundationType hollowRectangle layoutSpaceRegion
+    levelAreaCoverage levelSyncPlan materialFlow passageBottleneckEvidence
+    previewSpaceRejoin readCampusDisciplineHandoff readCampusFootprints redrawSpaceRegion reviewHostedFinish roomAssemblyProvenance scaffoldCampus
+    setMullions setSprinklered storeyWallFacePartCopy
+    surfaceElevation syncLevels unbuttFooting zoneCeilingAssembly`,
+  charts: `
+    create update`,
+  checks: `
+    buildingCode clashReport clashes collapseHistoryRows configureRules doorClearance exitWidth floorFinishCoverage groupedClashReport historyGraph
+    inspectDecision insulationFit insulationPenetration mergeBranches move openEnds orphanRuns partInventory rebaseCommands routingZones rules
+    stairArrival whichChanged`,
+  civil: `
+    buildGradingSurface detentionRouting earthwork escTakeoff exportLandXml featureLine gradingDiagnostics hec22Hgl importLandXml
+    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart sanitaryHydraulics setZoningRequirements
+    siteCompliance siteConstraints siteStatistics siteZone spotElevation stormHydraulics stormNetwork
+    terrainWallContact timeOfConcentration`,
+  controls: `
+    addPoints link pointsList setPoint starterPoints`,
+  cost: `
+    auditIntegrity compareBids price priceDelta proForma takeoff`,
+  documents: `
+    addCodeReference addQuestion addSubmittal applyDecisionTemplate applyNativeStageDateRebase applyViewTemplate attachEvidence autoDimension autoTag
+    captureDetailAssembly checkUnderlayAlignment codeReferences compareUnderlayLinework componentFootprints detachViewTemplate
+    detailAssemblies diagram dimension drawDesignOptionPair editStaticTable editUnderlay
+    formSchedule gridHeads hideLinkedElements keynoteList keynoteTag linkCad linkRecords mapConstructionActivities moveTag oneLine packSheet
+    placeCalcBlock placeChart placeDetailAssembly placeImage placeLegend placePdf placeSpecSheet placeStandardNotes planPicks
+    previewPublicationMetadata profileView proofSheet readDrawingSchedule readDrawingTags recordDivergence recordIssuedArtifact recordOpeningReview
+    recordReferenceMeasurement reloadCad renderSheet renderView replyQuestion reviewClarificationEvidence reviewNativeStageDateRebase
+    reviewReferenceMeasurement reviewUnderlayControls reviewUnderlayOpeningImpacts schedule setCircuitGraphics
+    setDiagram setDiagramLabel setHomeRun setTagStyle setTextStyle sheetContentLibrary sheets
+    showLinkedElements stagePublicationMetadata staticTable structuralAnnotation tagStyle takeoffSchedule technicalRoomFit textStyle
+    unifiedStorybook updateCalcBlock updateKeynoteList updateLegend updatePlacedDetail updateTag`,
+  drafting: `
+    group modify`,
+  electrical: `
+    applyLibraryDemandProfile comparePowerVariants enablePhotometricOverlay exportRadiance insertDisconnect luminaireSourceEvidence powerScenario
+    runDaylightAnalysis runEgressLightingCheck runExteriorPhotometrics runPhotometrics saveDemandProfile setDemandProfile setLuminaireIes`,
+  equipment: `
+    changeType reviewSubsystemAssembly`,
+  fireAlarm: `
+    addCircuit`,
+  markups: `
+    add arrow attachRevision callout cloud comment highlight list markAddressed renderAllMarkedSheets renderSheet resolve setRevisionStatus
+    sheetsWithMarkups`,
+  mechanical: `
+    airBalance connectDiffusers createSchematicView designDayLoads ductAcoustics energyCodeCheck envelopeSchedule fabricDuct fabricDuctOutlets
+    indoorAirQuality linkSystems loadCalculationReport mountRegister outdoorAirDelivery placeAccessory placeDamper placeLoadReport psychrometrics
+    roomCrosstalk selectUnit setAirDistribution setPressureDrop setSpaceThermalLoads setSystemDesign setTerminalAirflow sizeDucts unitFlows
+    ventilationMultiZone`,
+  parts: `
+    previewParameterDefinitions previewTypeReload refreshBuiltins setPlanSymbol`,
+  plumbing: `
+    configureCodeRules connectCombustionVent drainFall gasReport manageStack markOpenEnd outfallReport placeAccessory proposeCleanouts
+    requiredFixtures reviewIndirectWaste serviceDemand setInsulationSchedule setSystemDesign sizeSystem waterReport`,
+  pullRequests: `
+    comment finding reply requestReview`,
+  rendering: `
+    addSurfaceDecal attachLibraryAsset cameraPath importSiteBuildingsGeoJson importSiteDemGrid setMaterialPlanarReflection setSiteContext
+    setSiteImageryGeoBounds solarPosition stillSpec visualAssets`,
+  routes: `
+    branch connectInto continueToSide deleteRun drop ductBank fittingSlots fittingTypes reachableFrom removeBranch reviewSelection setSystemGraphics`,
+  schedule: `
+    addStage analyzeGantt editStage shiftStage stages`,
+  sequence: `
+    addStarter addStep recordTest setStep`,
+  sightlines: `
+    section study table viewpoints visibility`,
+  thermal: `
+    compareScenarios compileEpJson exportEpJson placeVentilationChart returnPlenum roomGainSchedule runEnergyPlus`,
+};

@@ -155,10 +155,9 @@ export function ReviewGuideTab({ guide, onLocate, initiallyOpen = false, locateL
   const [summary, setSummary] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const { stops } = guide
-  const stop = stops[index] ?? stops[0]!
-  const drawing = stop.drawings[view] ?? stop.drawings[0]!
-  const target = drawing.target
-  const last = index === stops.length - 1
+  const stop = stops[index]
+  const drawing = stop?.drawings[view]
+  const nextStop = stops[index + 1]
   useLayoutEffect(() => { panel.current?.scrollTo(0, 0) }, [summary, index, open])
   // Keep one drawing mounted when the review fills a small screen. A
   // replaced navigation control must not send shortcuts back to the model.
@@ -190,6 +189,8 @@ export function ReviewGuideTab({ guide, onLocate, initiallyOpen = false, locateL
     setSummary(false)
   }
   function close() { setOpen(false) }
+  if (!stop || !drawing) return null
+  const target = drawing.target
   if (!open) return <div className="rg-entry"><style>{guideStyles}</style>
     <Button size="sm" type="button" onClick={() => setOpen(true)}><Layers />{guide.name} · {guide.badge}</Button></div>
   return <section ref={root} tabIndex={-1} className="rg-root" aria-label={guide.name} onKeyDown={e => {
@@ -240,8 +241,8 @@ export function ReviewGuideTab({ guide, onLocate, initiallyOpen = false, locateL
         </div>
         <div className="rg-nav">
           {!summary && index > 0 && <Button variant="outline" type="button" aria-label="Previous change" onClick={() => select(index - 1)}><ArrowLeft /></Button>}
-          <Button type="button" className="rg-next" onClick={() => summary ? setSummary(false) : last ? setSummary(true) : select(index + 1)}>
-            {summary ? 'Back to change ' + (index + 1) : last ? guide.summaryLabel : 'Next · ' + stops[index + 1]!.name}<ArrowRight />
+          <Button type="button" className="rg-next" onClick={() => summary ? setSummary(false) : !nextStop ? setSummary(true) : select(index + 1)}>
+            {summary ? 'Back to change ' + (index + 1) : nextStop ? 'Next · ' + nextStop.name : guide.summaryLabel}<ArrowRight />
           </Button>
         </div>
       </aside>

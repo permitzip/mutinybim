@@ -19,7 +19,7 @@ import { MM_PER_FT } from '../placement'
 import { parseLengthMm } from '../parse-feet'
 import type { LinkedSupply } from '../electrical/linked-supply'
 import { builtinEquipmentParameters, declareOnType, type EquipmentParameter } from '../equipment-list/parameters'
-import { displayText, inspectorSections, planParameterEdit, storedValue, type InspectorParameter, type InspectorSection } from './parameter-model'
+import { displayText, inspectorSections, keysEditedElsewhere, planParameterEdit, storedValue, type InspectorParameter, type InspectorSection } from './parameter-model'
 import { partTypeEditBlockedReason } from '../parts-list/part-edit'
 import { PartPositionControls, type PartPositionPreview } from './PartPositionControls'
 
@@ -63,6 +63,7 @@ export interface PartInspectorProps {
   onCommand?: (command: Command) => string | null
   onPositionPreview?: (preview: PartPositionPreview | null) => string | null
   onShowTravel?: (enabled: boolean) => string | null
+  getTravelModel?: () => ModelState | null
   /** The unit profile values are shown in (`displayProfileOf(model)` in a metric model). Absent: each value in the unit the part stores it (lengths in feet). */
   profile?: DisplayProfile
   /** Facets the sections come from (built-in plus the firm's library rows). Absent: the built-in registry. */
@@ -77,6 +78,7 @@ const MARK = '__mark'
 /** The unit after a label: the v1 wording for a part's own number ("CFM", "V"), else the display unit. */
 function unitLabel(p: InspectorParameter): string | null {
   if (p.def?.kind === 'length') return p.displayUnit ?? 'ft'
+  if (p.displayUnit === 'kVA') return p.displayUnit
   if (p.def?.kind === 'number' && p.displayUnit === p.storedUnit) return p.def.unit && p.def.unit !== 'none' ? p.def.unit.toUpperCase() : null
   return p.displayUnit && p.displayUnit !== '1' ? p.displayUnit : null
 }
@@ -209,11 +211,11 @@ function PartInspectorFields(props: PartInspectorProps) {
     type !== null &&
     (type.category === 'mechanical_equipment' || type.category === 'plumbing_fixture' || type.category === 'electrical_equipment') &&
     type.connectors.some((c) => c.domain === 'electrical')
-  const UNIFIED_ELECTRICAL_KEYS = new Set(['electrical.disconnect_required', 'electrical.local_disconnect', 'electrical.disconnect_note'])
+  const editedElsewhere = keysEditedElsewhere(part, props.elements, { unifiedDisconnectCard: hasUnifiedDisconnectCard })
   const instanceSections = sections
     .map((s) => ({
       ...s,
-      parameters: s.parameters.filter((p) => p.scope === 'instance' && !(hasUnifiedDisconnectCard && UNIFIED_ELECTRICAL_KEYS.has(p.name))),
+      parameters: s.parameters.filter((p) => p.scope === 'instance' && !editedElsewhere.has(p.name)),
     }))
     .filter((s) => s.parameters.length > 0)
   const typeSections = sections.map((s) => ({ ...s, parameters: s.parameters.filter((p) => p.scope === 'type') })).filter((s) => s.parameters.length > 0)
@@ -313,7 +315,7 @@ function PartInspectorFields(props: PartInspectorProps) {
         </span>
       </div>
       {type?.positions?.some((position) => position.role !== 'travel' || position.sweep) && props.onPositionPreview && props.onCommand && (
-        <PartPositionControls part={part} type={type} canEdit={canEdit} onPreview={props.onPositionPreview} onShowTravel={props.onShowTravel} onCommand={props.onCommand} />
+        <PartPositionControls part={part} type={type} canEdit={canEdit} onPreview={props.onPositionPreview} onShowTravel={props.onShowTravel} getTravelModel={props.getTravelModel} onCommand={props.onCommand} />
       )}
       <form onSubmit={apply} className="flex flex-col gap-3">
         <FieldSet data-testid="inspector-section-this-part" className="min-w-0 gap-2">
@@ -415,7 +417,7 @@ function PartInspectorFields(props: PartInspectorProps) {
           Edit type
         </Button>
       </div>
-      {type?.model && props.onEditDefinition && (
+      {type && (type.model || type.geometry.length > 0) && props.onEditDefinition && (
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="inline-flex w-fit">
@@ -423,11 +425,11 @@ function PartInspectorFields(props: PartInspectorProps) {
                 size="sm"
                 variant="outline"
                 onClick={props.onEditDefinition}
-                disabled={partTypeEditBlockedReason(type) !== null}
+                disabled={!canEdit || partTypeEditBlockedReason(type) !== null}
                 data-testid="edit-part-definition"
               >
                 <PencilRuler data-icon="inline-start" />
-                Edit definition
+                {type.model ? 'Edit definition' : 'Edit this part'}
               </Button>
             </span>
           </TooltipTrigger>

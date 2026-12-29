@@ -5,6 +5,7 @@ import {
   buildSheetSceneFor,
   buildViewScene,
   detailItemBounds,
+  unitSystemOf,
   documentIndex,
   elementsAabb,
   frameForViewport,
@@ -14,6 +15,7 @@ import {
   sheetViewports,
   viewMapping,
   type DrawingItem,
+  type LinkedSurfaceSource,
   type ModelState,
   type SheetScene,
   type Vec2,
@@ -41,6 +43,25 @@ function clampBox(b: PaperBox, paper: { readonly x: number; readonly y: number }
   return { min: { x: minX, y: minY }, max: { x: maxX, y: maxY } };
 }
 
+/** A partial script can miss printed text that moves a label. Only expand an
+ * automatic crop for labels already drawn in this sheet's authorized scene. */
+function includeRenderedLabels(scene: SheetScene, req: ScriptRenderRequest, region: PaperBox): PaperBox {
+  if (req.kind !== "sheet" || !req.markupCrop || req.includeMarkups === false) return region;
+  const ids = new Set(req.markupCrop.ids);
+  const pad = req.markupCrop.padMm;
+  let { x: x0, y: y0 } = region.min;
+  let { x: x1, y: y1 } = region.max;
+  for (const p of scene.primitives) {
+    if (p.kind !== "stroke" || !p.markupLabel?.markupIds?.some(id => ids.has(id))) continue;
+    const { at, width, height } = p.markupLabel;
+    x0 = Math.min(x0, at.x - pad);
+    y0 = Math.min(y0, at.y - pad);
+    x1 = Math.max(x1, at.x + width + pad);
+    y1 = Math.max(y1, at.y + height + pad);
+  }
+  return { min: { x: x0, y: y0 }, max: { x: x1, y: y1 } };
+}
+
 function unionPaperBoxes(boxes: readonly PaperBox[]): PaperBox | null {
   if (boxes.length === 0) return null;
   return {
@@ -49,8 +70,8 @@ function unionPaperBoxes(boxes: readonly PaperBox[]): PaperBox | null {
   };
 }
 
-function drawnItemBox(item: DrawingItem, toPaper: (p: Vec2) => Vec2): PaperBox | null {
-  return detailItemBounds(item, toPaper) ?? unionPaperBoxes(item.points.map((p) => toPaper(p)).map((p) => ({ min: p, max: p })));
+function drawnItemBox(model: ModelState, item: DrawingItem, toPaper: (p: Vec2) => Vec2): PaperBox | null {
+  return detailItemBounds(item, toPaper, unitSystemOf(model)) ?? unionPaperBoxes(item.points.map((p) => toPaper(p)).map((p) => ({ min: p, max: p })));
 }
 
 function corners3d(box: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } }) {
@@ -92,7 +113,7 @@ function highlightBoxesForView(model: ModelState, view: ViewElement, frame: View
   for (const id of ids) {
     const item = drawn.get(id);
     if (item && !item.deleted && item.points.length > 0) {
-      const box = drawnItemBox(item, (p) => modelToPaper(frame, p));
+      const box = drawnItemBox(model, item, (p) => modelToPaper(frame, p));
       if (box) {
         boxes.push({ min: { x: box.min.x - 1.5, y: box.min.y - 1.5 }, max: { x: box.max.x + 1.5, y: box.max.y + 1.5 } });
         continue;
@@ -109,6 +130,69 @@ function highlightBoxesForView(model: ModelState, view: ViewElement, frame: View
     if (box) boxes.push({ min: { x: box.min.x - 1.5, y: box.min.y - 1.5 }, max: { x: box.max.x + 1.5, y: box.max.y + 1.5 } });
   }
   return boxes;
+}
+
+type ModelBox = { readonly min: { readonly x: number; readonly y: number; readonly z: number }; readonly max: { readonly x: number; readonly y: number; readonly z: number } };
+
+/** A model-space box (mm) on a view's paper: its eight corners through the view's mapping, boxed. Null where the view can't map model points. */
+function modelBoxOnPaper(model: ModelState, view: ViewElement, frame: ViewFrame, box: ModelBox): PaperBox | null {
+  let mapping: ReturnType<typeof viewMapping>;
+  try {
+    mapping = viewMapping(model, view);
+  } catch {
+    return null;
+  }
+  if (mapping.modelReason !== null) return null;
+  const pts = corners3d(box).map((c) => {
+    const d = mapping.toDrawing(c);
+    return modelToPaper(frame, { x: d.u, y: d.v });
+  });
+  return unionPaperBoxes(pts.map((p) => ({ min: p, max: p })));
+}
+
+const overlaps = (b: PaperBox, paper: { readonly x: number; readonly y: number }) => b.max.x > 0 && b.max.y > 0 && b.min.x < paper.x && b.min.y < paper.y;
+const fmt = (n: number) => String(Math.round(n * 10) / 10);
+const boxText = (b: PaperBox) => `(${fmt(b.min.x)}, ${fmt(b.min.y)})-(${fmt(b.max.x)}, ${fmt(b.max.y)})`;
+
+/**
+ * The paper region a view render crops to. `regionMm` is paper millimetres from the image's
+ * top-left, the same on every view and sheet; `modelRegionMm` (model millimetres) and
+ * `aroundIds` (elements' boxes, grown by `aroundPadMm`) go through the view's own mapping, so a
+ * plan or a section crops to that part of the model. A region off the paper is refused in words
+ * rather than shrunk to a 1 mm corner.
+ */
+function viewRenderRegion(model: ModelState, view: ViewElement, frame: ViewFrame, scene: SheetScene, req: ScriptRenderRequest): PaperBox | undefined {
+  const paper = scene.paper;
+  const size = `${fmt(paper.x)} x ${fmt(paper.y)} mm`;
+  if (req.regionMm) {
+    if (!overlaps(req.regionMm, paper)) {
+      throw new Error(`regionMm ${boxText(req.regionMm)} is off view "${view.name}", whose paper is ${size}. regionMm is paper millimetres from the image's top-left corner; to crop to model coordinates pass modelRegion, or around: [ids].`);
+    }
+    return req.regionMm;
+  }
+  if (req.modelRegionMm) {
+    const r = req.modelRegionMm;
+    const box = modelBoxOnPaper(model, view, frame, {
+      min: { x: Math.min(r.min.x, r.max.x), y: Math.min(r.min.y, r.max.y), z: Math.min(r.min.z ?? 0, r.max.z ?? 0) },
+      max: { x: Math.max(r.min.x, r.max.x), y: Math.max(r.min.y, r.max.y), z: Math.max(r.min.z ?? 0, r.max.z ?? 0) },
+    });
+    if (!box) throw new Error(`View "${view.name}" can't place model coordinates on paper; pass regionMm in paper millimetres (its paper is ${size}).`);
+    if (!overlaps(box, paper)) throw new Error(`modelRegion is outside view "${view.name}" (on its paper at ${boxText(box)}; the paper is ${size}). Check the coordinates are model millimetres in this view's crop.`);
+    return box;
+  }
+  if (req.aroundIds && req.aroundIds.length > 0) {
+    const aabb = elementsAabb(model, [...req.aroundIds]);
+    if (!aabb) throw new Error(`around: none of ${req.aroundIds.slice(0, 5).join(", ")} has a body in the model to crop to.`);
+    const pad = req.aroundPadMm ?? 1000;
+    const box = modelBoxOnPaper(model, view, frame, {
+      min: { x: aabb.min.x - pad, y: aabb.min.y - pad, z: aabb.min.z - pad },
+      max: { x: aabb.max.x + pad, y: aabb.max.y + pad, z: aabb.max.z + pad },
+    });
+    if (!box) throw new Error(`View "${view.name}" can't place model elements on paper; pass regionMm in paper millimetres (its paper is ${size}).`);
+    if (!overlaps(box, paper)) throw new Error(`around: those elements are outside view "${view.name}" (its crop doesn't show them).`);
+    return box;
+  }
+  return undefined;
 }
 
 function highlightBoxesForSheet(model: ModelState, sheetId: string, ids: readonly string[] | undefined): PaperBox[] {
@@ -131,7 +215,7 @@ function highlightBoxesForSheet(model: ModelState, sheetId: string, ids: readonl
     }
     const item = ownItems.get(id);
     if (item && !item.deleted && item.points.length > 0) {
-      const b = drawnItemBox(item, (p) => p);
+      const b = drawnItemBox(model, item, (p) => p);
       if (b) {
         boxes.push({ min: { x: b.min.x - 1.5, y: b.min.y - 1.5 }, max: { x: b.max.x + 1.5, y: b.max.y + 1.5 } });
         continue;
@@ -154,7 +238,7 @@ function highlightBoxesForSheet(model: ModelState, sheetId: string, ids: readonl
   return boxes;
 }
 
-type ResvgModule = {
+export type ResvgModule = {
   Resvg: new (
     svg: string,
     options?: {
@@ -232,7 +316,7 @@ export function resolveRenderFontFiles(opts: {
   return [...cachedDefaultFontFiles];
 }
 
-async function loadResvg(): Promise<ResvgModule | null> {
+export async function loadResvg(): Promise<ResvgModule | null> {
   if (!resvgLoader) {
     // Dynamic runtime import so @permitzip/bim-mcp keeps zero mandatory native deps in edge/lightweight builds.
     const pkgName = "@resvg/resvg-js";
@@ -249,6 +333,7 @@ async function rasterizeScene(
   highlights: readonly PaperBox[],
   fontFiles: readonly string[],
   fontDirs: readonly string[],
+  asked: PaperBox | undefined = req.regionMm,
 ): Promise<{ png: Buffer; widthPx: number; heightPx: number; dpi: number; region: PaperBox }> {
   const resvgMod = await loadResvg();
   if (!resvgMod) {
@@ -257,7 +342,7 @@ async function rasterizeScene(
     );
   }
   const full: PaperBox = { min: { x: 0, y: 0 }, max: { x: scene.paper.x, y: scene.paper.y } };
-  const region = req.regionMm ? clampBox(req.regionMm, scene.paper) : full;
+  const region = asked ? clampBox(includeRenderedLabels(scene, req, asked), scene.paper) : full;
   const wMm = Math.max(1, region.max.x - region.min.x);
   const hMm = Math.max(1, region.max.y - region.min.y);
   const askedDpi = req.dpi ?? DEFAULT_DPI;
@@ -299,8 +384,20 @@ export interface RenderScriptRequestsOptions {
    * Optional lazy loader for linked-model backgrounds. Invoked once per
    * `renderScriptRequests` call with the deduplicated list of views touched by
    * the requests (standalone views and every viewport's view on requested sheets).
+   * When drawing apart, the signal stops further reads on timeout or cancellation.
    */
-  readonly loadBackgrounds?: (views: readonly ViewElement[]) => Promise<ViewBackgrounds>;
+  readonly loadBackgrounds?: (views: readonly ViewElement[], signal?: AbortSignal) => Promise<ViewBackgrounds>;
+  /**
+   * Linked models (the host's linked index) drawn as halftone context in saved
+   * 3D views, inside each view's crop box (`linked-3d.ts` in the kernel). A
+   * request with `linkedModels: false` leaves them out.
+   */
+  readonly linked3d?: readonly LinkedSurfaceSource[];
+}
+
+/** Whether a render shows a saved 3D view (itself, or on a sheet), so the host loads linked models for it. */
+export function renderNeedsLinked3d(model: ModelState, requests: readonly ScriptRenderRequest[]): boolean {
+  return requests.some((req) => req.linkedModels !== false && collectTargetViews(model, [req]).some((v) => v.viewType === "three_d" && !!v.props?.camera3d));
 }
 
 function collectTargetViews(model: ModelState, requests: readonly ScriptRenderRequest[]): ViewElement[] {
@@ -321,10 +418,19 @@ function collectTargetViews(model: ModelState, requests: readonly ScriptRenderRe
   return [...seen.values()];
 }
 
+/** The linked-plan backgrounds these requests draw: the ones given, and the ones the host loads for their views. */
+export async function renderBackgrounds(model: ModelState, requests: readonly ScriptRenderRequest[], opts: Pick<RenderScriptRequestsOptions, "backgrounds" | "loadBackgrounds">): Promise<ViewBackgrounds> {
+  const targetViews = opts.loadBackgrounds ? collectTargetViews(model, requests.filter(r => r.linkedModels !== false)) : [];
+  const loaded = opts.loadBackgrounds && targetViews.length > 0 ? await opts.loadBackgrounds(targetViews) : undefined;
+  return { ...loaded, ...opts.backgrounds };
+}
+
 /**
  * Default host-side image renderer for `bim_run_script` (`ctx.render` / `markups.renderSheet`).
  * Renders each requested sheet or view at the requested region/DPI using `@permitzip/bim-kernel`
- * SVG output + `@resvg/resvg-js` when available.
+ * SVG output + `@resvg/resvg-js` when available. It draws on the calling
+ * thread: a server calls `renderViewsApart` (`../render/views`) instead, which
+ * runs this in a process with limits.
  */
 export async function renderScriptRequests(
   model: ModelState,
@@ -334,27 +440,32 @@ export async function renderScriptRequests(
   if (requests.length === 0) return [];
   const fontDirs = opts.fontDirs ?? [];
   const fontFiles = resolveRenderFontFiles({ fontFiles: opts.fontFiles, fontDirs });
-  const targetViews = opts.loadBackgrounds ? collectTargetViews(model, requests) : [];
-  const loadedBackgrounds = opts.loadBackgrounds && targetViews.length > 0 ? await opts.loadBackgrounds(targetViews) : undefined;
-  const backgrounds: ViewBackgrounds = loadedBackgrounds
-    ? { ...loadedBackgrounds, ...(opts.backgrounds ?? {}) }
-    : (opts.backgrounds ?? {});
+  const backgrounds = await renderBackgrounds(model, requests, opts);
   const hasBackgrounds = Object.keys(backgrounds).length > 0;
+  const linked3d = opts.linked3d ?? [];
   const out: ScriptRenderedImage[] = [];
   for (const req of requests) {
     if (req.kind === "sheet") {
       const sheet = model.elements[req.targetId];
       if (!sheet || sheet.kind !== "sheet" || sheet.deleted) continue;
       const scene = buildSheetSceneFor(model, sheet.id, {
-        projectName: model.modelId || "Building Model",
-        projectNumber: "",
-        firmName: "",
-        ...(hasBackgrounds ? { backgrounds } : {}),
+        // The kernel resolves project and sheet fields. This preview has no host-supplied name.
+        projectName: "",
+        ...(hasBackgrounds && req.linkedModels !== false ? { backgrounds } : {}),
         includeMarkups: req.includeMarkups ?? true,
         includeResolvedMarkups: req.includeResolvedMarkups ?? false,
+        ...(linked3d.length > 0 && req.linkedModels !== false ? { linked3d } : {}),
       });
       const rendered = await rasterizeScene(scene, req, highlightBoxesForSheet(model, sheet.id, req.highlightIds), fontFiles, fontDirs);
+      // This SVG path has no PDF preview resolver. Count only frames in the
+      // final crop, including any expansion for review labels.
+      const { min, max } = rendered.region;
+      let pdfPlaceholderCount = 0;
+      for (const { pdf, at, size } of scene.images ?? []) {
+        if (pdf && at.x < max.x && at.y < max.y && at.x + size.x > min.x && at.y + size.y > min.y) pdfPlaceholderCount++;
+      }
       out.push({
+        ...(pdfPlaceholderCount ? { pdfPlaceholderCount } : {}),
         label: req.label,
         kind: "sheet",
         targetId: sheet.id,
@@ -369,8 +480,9 @@ export async function renderScriptRequests(
     } else {
       const view = model.elements[req.targetId];
       if (!view || view.kind !== "view" || view.deleted) continue;
-      const { scene, frame } = buildViewScene(model, view.id, backgrounds[view.id] ?? []);
-      const rendered = await rasterizeScene(scene, req, highlightBoxesForView(model, view, frame, req.highlightIds), fontFiles, fontDirs);
+      const { scene, frame } = buildViewScene(model, view.id, req.linkedModels === false ? [] : backgrounds[view.id] ?? [], req.linkedModels !== false && linked3d.length > 0 ? { linked3d } : {});
+      const region = viewRenderRegion(model, view, frame, scene, req);
+      const rendered = await rasterizeScene(scene, req, highlightBoxesForView(model, view, frame, req.highlightIds), fontFiles, fontDirs, region);
       out.push({
         label: req.label,
         kind: "view",

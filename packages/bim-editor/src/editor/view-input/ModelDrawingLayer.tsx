@@ -15,7 +15,9 @@ import {
   modelToPaperPoint,
   type SheetReference,
   paperToDrawing,
+  partToWorld,
   planAutoPartMarks,
+  planSymbolResize,
   unitSystemOf,
   viewModelLevel,
   visiblePlanParts,
@@ -51,10 +53,14 @@ import {
   type WireMenuState,
   type WireSwitchLabelOnPaper,
 } from '../electrical/WireContextMenu'
+import { matchesWire, type WireSelection } from '../electrical/WireProperties'
 import { parseLength } from '../views-sheets/draft/draft-input'
-import { clipOf, copiedHint, currentClip, pasteCommand, pasteIds, rememberClip, typingIn } from '../views-sheets/draft/copy-paste'
+import { clipOf, clipWords, copiedHint, currentClip, pasteCommand, pasteIds, rememberClip, typingIn } from '../views-sheets/draft/copy-paste'
+import { snapMemberMove } from '../architecture/member-move'
 import type { ModelEditBridge } from './bridge'
+import { PlanSymbolGrips } from './PlanSymbolGrips'
 import { dragToModel, idsAt, idsInBox, outlineOnPaper, paperOffsetFor, toleranceMm } from './drawing-pick'
+import { useDedupedHint } from './use-deduped-hint'
 import {
   alignmentTrackingFrom,
   isRunPiece,
@@ -262,7 +268,7 @@ class PickIndexCache {
 
 type Drag =
   | { readonly kind: 'press'; readonly from: Vec2; readonly id: string | null }
-  | { readonly kind: 'move'; readonly from: Vec2; readonly to: Vec2; readonly ids: readonly string[]; readonly free: boolean }
+  | { readonly kind: 'move'; readonly from: Vec2; readonly to: Vec2; readonly ids: readonly string[]; readonly grab: string; readonly free: boolean }
   | { readonly kind: 'box'; readonly a: Vec2; readonly b: Vec2 }
   /** A plan wire (or one of its spline vertices) dragged to reshape it. */
   | { readonly kind: 'bend'; readonly from: Vec2; readonly to: Vec2; readonly join: WireJoinOnPaper; readonly vertexIndex: number | null }
@@ -277,12 +283,10 @@ type Drag =
 
 /** Insert `pt` into `existing` waypoints at the position closest along the segment `a -> ... -> b`. */
 function insertWaypointOrdered(a: Vec2, b: Vec2, existing: readonly Vec2[], pt: Vec2): Vec2[] {
-  const chain = [a, ...existing, b]
   let bestIdx = 0
   let bestDist = Infinity
-  for (let i = 0; i + 1 < chain.length; i++) {
-    const p0 = chain[i]!
-    const p1 = chain[i + 1]!
+  let p0 = a
+  for (const [i, p1] of [...existing, b].entries()) {
     const dx = p1.x - p0.x
     const dy = p1.y - p0.y
     const l2 = dx * dx + dy * dy
@@ -292,6 +296,7 @@ function insertWaypointOrdered(a: Vec2, b: Vec2, existing: readonly Vec2[], pt: 
       bestDist = d
       bestIdx = i
     }
+    p0 = p1
   }
   const out = [...existing]
   out.splice(bestIdx, 0, pt)
@@ -305,11 +310,13 @@ interface Props {
   readonly view: ViewOnPaper
   readonly bridge: ModelEditBridge
   /** Paper point under a pointer event on the overlay. */
-  readonly paperOf: (e: React.PointerEvent<SVGElement>) => Vec2 | null
+  readonly paperOf: (e: React.MouseEvent<SVGElement>) => Vec2 | null
   /** Paper millimetres per screen pixel at the current zoom. */
   readonly paperMmPerPx: number
   /** A model element was picked here (the drawing's own selection of notes and viewports clears). */
   readonly onPicked?: () => void
+  readonly selectedWire?: WireSelection
+  readonly onSelectWire?: (join: WireJoinOnPaper, at: Vec2) => void
   /** Called when the user clicks an auto-placed pipe/part label (cleared when clicking a regular element) so Create Similar starts Tag mode instead of Route/Place. */
   readonly onSelectAutoMark?: (mark: AutoPartMarkHit | null) => void
 }
@@ -490,11 +497,10 @@ export function prioritizePickIds(model: Pick<ModelState, 'elements'>, ids: read
     .map((x) => x.id)
 }
 
-export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, paperMmPerPx, onPicked, onSelectAutoMark }: Props) {
+export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, paperMmPerPx, onPicked, selectedWire, onSelectWire, onSelectAutoMark }: Props) {
   const [cache] = useState(() => new PickIndexCache())
   const index = useMemo(() => cache.get(model, view.view), [cache, model, view.view])
   const locks = useSelectionLocks()
-  const lastHintRef = useRef<string | null>(null)
   const runDragRafRef = useRef<number | null>(null)
   const pendingRunMoveRef = useRef<{
     readonly p: Vec2
@@ -507,11 +513,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
   const latestToolHoverRef = useRef<(p: Vec2, free: boolean) => void>(() => {})
   const trimAlignRef = useRef<TrimExtendSession | AlignSession | null>(null)
   const [trimAlignPrimaryId, setTrimAlignPrimaryId] = useState<string | null>(null)
-  const emitHint = (msg: string | null) => {
-    if (lastHintRef.current === msg) return
-    lastHintRef.current = msg
-    bridge.hint(msg)
-  }
+  const { emitHint, hoverHint, clearHoverHint } = useDedupedHint(bridge.hint, bridge.tool, bridge.selectedIds, bridge.hintRef)
   useEffect(() => {
     return () => {
       if (runDragRafRef.current !== null) cancelAnimationFrame(runDragRafRef.current)
@@ -569,6 +571,13 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
   }, [tool])
   const snapTolerance = toleranceMm(view, paperMmPerPx, SNAP_PX)
   const isPlanView = view.view.viewType === 'floor_plan' || view.view.viewType === 'ceiling_plan'
+  // A dragged beam, column or footing lands on column centres, beam ends and grid intersections; Alt drags free.
+  const memberMove = (d: Extract<Drag, { kind: 'move' }>): { readonly delta: RunPoint; readonly label: string | null } | null => {
+    const delta = dragToModel(view, d.from, d.to, d.free)
+    if (!delta || d.free || !isPlanView) return delta && { delta, label: null }
+    const snapped = snapMemberMove({ model, ids: d.ids, grabbedId: d.grab, delta, toleranceMm: snapTolerance })
+    return { delta: { ...snapped.delta, z: delta.z }, label: snapped.snap?.label ?? null }
+  }
   const shownPlanParts = useMemo(() => {
     if (!isPlanView) return new Map<string, PartInstance>()
     return visiblePlanParts(model, view.view)
@@ -578,6 +587,10 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
     if (!isPlanView) return []
     return wireJoinsOnPaper(model, view.view, shownPlanParts, view.frame.scale, (q) => modelToPaperPoint(view, { x: q.x, y: q.y, z: 0 }))
   }, [isPlanView, model, shownPlanParts, view])
+  const pickedWire = useMemo(() => selectedWire && wireJoins.find((join) => matchesWire(selectedWire, join)), [selectedWire, wireJoins])
+  useEffect(() => {
+    if (selectedWire && !pickedWire) onPicked?.()
+  }, [selectedWire, pickedWire, onPicked])
   // Home runs on paper (plans only): drag arrow tip, curve shaft, or label.
   const wireHomeRuns = useMemo(() => {
     if (!isPlanView) return []
@@ -648,14 +661,14 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
   const commitTyped = (d: Extract<Drag, { kind: 'run' }>) => {
     const mm = parseLength(d.typed)
     if (mm === null || mm <= 0) {
-      bridge.hint(`"${d.typed}" isn't a length. Type it like 12'6", 12.5' or 150mm, then Enter.`)
+      emitHint(`"${d.typed}" isn't a length. Type it like 12'6", 12.5' or 150mm, then Enter.`)
       setDrag({ ...d, typed: '' })
       return
     }
     const hint = bridge.runDrag.toLength(mm)
     setDrag(null)
     const refused = bridge.runDrag.end(true)
-    bridge.hint(refused ?? hint)
+    emitHint(refused ?? hint)
     if (refused) toast.error(refused)
   }
 
@@ -670,9 +683,9 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         if (!pointerAt.current || bridge.selectedIds.length === 0) return
         const clip = clipOf(model, bridge.selectedIds)
         e.preventDefault()
-        if (typeof clip === 'string') return bridge.hint(clip)
+        if (typeof clip === 'string') return emitHint(clip)
         rememberClip(clip)
-        bridge.hint(copiedHint(clip))
+        emitHint(copiedHint(clip))
       } else if (key === 'v') {
         const at = pointerAt.current
         const clipboard = currentClip()
@@ -683,11 +696,11 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
           return
         }
         const m = view.mapping.toModel(paperToDrawing(view, at))
-        if (!m) return bridge.hint(view.mapping.modelReason ?? "This drawing can't place parts, so there is nowhere to paste them.")
+        if (!m) return emitHint(view.mapping.modelReason ?? "This drawing can't place parts, so there is nowhere to paste them.")
         const command = pasteCommand(clipboard, { x: m.x, y: m.y }, pasteIds())
-        const refused = bridge.submit(command, command.ids.length === 1 ? 'paste 1 part' : `paste ${command.ids.length} parts`)
+        const refused = bridge.submit(command, `paste ${clipWords(clipboard)}`)
         if (refused) toast.error(refused)
-        bridge.hint(refused ?? `Pasted ${command.ids.length} ${command.ids.length === 1 ? 'part' : 'parts'}. Undo takes them back; Ctrl+V again pastes another set.`)
+        emitHint(refused ?? `Pasted ${clipWords(clipboard)}. Undo takes them back; Ctrl+V again pastes another set.`)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -703,7 +716,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       if (field) {
         e.stopPropagation()
         field.blur()
-        bridge.hint(leftFieldHint(bridge.tool))
+        emitHint(leftFieldHint(bridge.tool))
         return
       }
       if (drag?.kind === 'run' && !e.metaKey && !e.ctrlKey && (LENGTH_KEY.test(e.key) || e.key === 'Backspace' || (e.key === 'Enter' && drag.typed))) {
@@ -711,7 +724,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         e.stopPropagation()
         if (e.key === 'Enter') return commitTyped(drag)
         const typed = e.key === 'Backspace' ? drag.typed.slice(0, -1) : drag.typed + e.key
-        bridge.hint(typed ? `Length: ${typed} (Enter to make it exactly that long; a bare number is inches, 12' is feet)` : drag.hint)
+        emitHint(typed ? `Length: ${typed} (Enter to make it exactly that long; a bare number is inches, 12' is feet)` : drag.hint)
         setDrag({ ...drag, typed })
         return
       }
@@ -733,16 +746,16 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
           const el = id ? model.elements[id] : undefined
           const label = el ? ('name' in el && typeof el.name === 'string' && el.name ? el.name : 'mark' in el && typeof el.mark === 'string' && el.mark ? el.mark : el.kind.replace(/_/g, ' ')) : ''
           bridge.hover(id)
-          bridge.hint(`Tab (${nextIdx + 1}/${ov.stack.length}): ${label} — click to select, Tab for next`)
+          emitHint(`Tab (${nextIdx + 1}/${ov.stack.length}): ${label} — click to select, Tab for next`)
           setHover(id ? [id] : null)
         } else {
-          bridge.hint(bridge.tab(e.shiftKey ? -1 : 1))
+          emitHint(bridge.tab(e.shiftKey ? -1 : 1))
           setHover(bridge.highlighted())
         }
       } else if (routing && e.key === 'Enter') {
         e.preventDefault()
         e.stopPropagation()
-        bridge.hint(bridge.tools.finishRoute())
+        emitHint(bridge.tools.finishRoute())
         setToolMark(null)
       } else if (e.key === 'Escape' && !e.defaultPrevented) {
         if (twoClickModify && trimAlignPrimaryId !== null && trimAlignRef.current) {
@@ -792,7 +805,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         setHoverHomeRun(null)
         setHoverMark(null)
         setHoverJoin(vh.join)
-        emitHint(`${vh.join.kind === 'switch_leg' ? vh.join.name : `Circuit ${vh.join.name}`}: drag spline vertex to reshape, right-click to add or remove vertices.`)
+        hoverHint(`${vh.join.kind === 'switch_leg' ? vh.join.name : `Circuit ${vh.join.name}`}: drag spline vertex to reshape, right-click to add or remove vertices.`)
         return
       }
       const hr = homeRunAt(p)
@@ -802,7 +815,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         setHoverJoin(null)
         setHoverMark(null)
         setHoverHomeRun(hr)
-        emitHint(
+        hoverHint(
           hr.part === 'tip'
             ? `Home run ${hr.homeRun.name}: drag tip to aim or resize arrow; right-click to reset.`
             : `Home run label ${hr.homeRun.label}: drag to move label; right-click to reset.`,
@@ -817,7 +830,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         setHoverHomeRun(null)
         setHoverMark(null)
         setHoverSwitchLabel(sw)
-        emitHint(`Switch leg "${sw.text}": drag to reposition letter; right-click to reset.`)
+        hoverHint(`Switch leg "${sw.text}": drag to reposition letter; right-click to reset.`)
         return
       }
       const mark = autoMarkAt(p)
@@ -828,7 +841,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         setHoverHomeRun(null)
         setHoverSwitchLabel(null)
         setHoverMark(mark)
-        emitHint(`Mark ${mark.text}: drag to reposition as a movable tag (pull away for a leader).`)
+        hoverHint(`Mark ${mark.text}: drag to reposition as a movable tag (pull away for a leader).`)
         return
       }
     }
@@ -845,7 +858,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       const hint = bridge.hover(id)
       setHoverJoin(null)
       setHoverHomeRun(null)
-      emitHint(hint ? `${hint}${tabNote}` : tabNote ? `Tab cycles ${stack.length} overlapping elements` : null)
+      hoverHint(hint ? `${hint}${tabNote}` : tabNote ? `Tab cycles ${stack.length} overlapping elements` : null)
       setHover(sameStack && idx > 0 && id ? [id] : (bridge.highlighted() ?? (id ? [id] : null)))
       return
     }
@@ -856,7 +869,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         bridge.hover(null)
         setHoverJoin(null)
         setHoverHomeRun(hr)
-        emitHint(`Home run ${hr.homeRun.name}: drag tip to aim/resize, drag shaft to curve, drag label to move; right-click to reset.`)
+        hoverHint(`Home run ${hr.homeRun.name}: drag tip to aim/resize, drag shaft to curve, drag label to move; right-click to reset.`)
         setHover(null)
         return
       }
@@ -865,7 +878,8 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         bridge.hover(null)
         setHoverHomeRun(null)
         setHoverJoin(join)
-        emitHint(`${join.kind === 'switch_leg' ? join.name : `Circuit ${join.name}`}: drag to bend, right-click to insert/remove spline vertices or flip arc.`)
+        const actions = join.style === 'chamfered' ? 'Click to edit the radius in Properties. Drag to bend.' : 'Drag to bend, right-click to insert/remove spline vertices or flip arc.'
+        hoverHint(`${join.kind === 'switch_leg' ? join.name : `Circuit ${join.name}`}. ${actions}`)
         setHover(null)
         return
       }
@@ -873,7 +887,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
     const hint = bridge.hover(id)
     setHoverHomeRun(null)
     setHoverJoin(null)
-    emitHint(hint ? `${hint}${tabNote}` : tabNote ? `Tab cycles ${stack.length} overlapping elements` : null)
+    hoverHint(hint ? `${hint}${tabNote}` : tabNote ? `Tab cycles ${stack.length} overlapping elements` : null)
     setHover(sameStack && idx > 0 && id ? [id] : (bridge.highlighted() ?? (id ? [id] : null)))
   }
 
@@ -1092,7 +1106,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       bridge.hover(null)
       setHover(null)
       setDrag({ kind: 'box', a: p, b: p })
-      bridge.hint(BOX_HINT)
+      emitHint(BOX_HINT)
       return
     }
     setDrag({ kind: 'press', from: p, id })
@@ -1100,7 +1114,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
 
   const onContextMenu = (e: React.MouseEvent<SVGRectElement>) => {
     if (tool !== 'select' || !isPlanView || !bridge.canEdit) return
-    const p = paperOf(e as unknown as React.PointerEvent<SVGElement>)
+    const p = paperOf(e)
     if (!p) return
     const sw = switchLabelAt(p)
     if (sw) {
@@ -1165,12 +1179,12 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
     }
     if (drag.kind === 'bend') {
       setDrag({ ...drag, to: p })
-      bridge.hint(drag.vertexIndex !== null ? 'Release to move spline vertex here, Esc to cancel.' : 'Release to reshape wire here (right-click wire to insert more spline vertices), Esc to cancel.')
+      emitHint(drag.vertexIndex !== null ? 'Release to move spline vertex here, Esc to cancel.' : 'Release to reshape wire here (right-click wire to insert more spline vertices), Esc to cancel.')
       return
     }
     if (drag.kind === 'homerun') {
       setDrag({ ...drag, to: p })
-      bridge.hint(
+      emitHint(
         drag.part === 'tip'
           ? 'Release to aim and resize home run arrow here, Esc to cancel.'
           : drag.part === 'label'
@@ -1181,7 +1195,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
     }
     if (drag.kind === 'switch_label') {
       setDrag({ ...drag, to: p })
-      bridge.hint(`Release to place switch-leg letter "${drag.label.text}" here, Esc to cancel.`)
+      emitHint(`Release to place switch-leg letter "${drag.label.text}" here, Esc to cancel.`)
       return
     }
     if (drag.kind === 'mark') {
@@ -1193,7 +1207,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         const aP = modelToPaperPoint(view, { x: hostEl.start.x, y: hostEl.start.y, z: floor + hostEl.start.z })
         const bP = modelToPaperPoint(view, { x: hostEl.end.x, y: hostEl.end.y, z: floor + hostEl.end.z })
         const proj = projectTagOntoRunSegment(aP, bP, p, RUN_TAG_SLIDE_THRESHOLD_MM)
-        bridge.hint(
+        emitHint(
           proj.alongSegment
             ? `Slide ${drag.mark.text} along segment (${Math.round(proj.t * 100)}%); pull away for a leader, Esc to cancel.`
             : `Release to place ${drag.mark.text} tag with leader, Esc to cancel.`,
@@ -1201,7 +1215,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         return
       }
       const far = Math.hypot(p.x - drag.mark.partAt.x, p.y - drag.mark.partAt.y) > 7
-      bridge.hint(far ? `Release to place ${drag.mark.text} tag with leader, Esc to cancel.` : `Release to reposition ${drag.mark.text}, Esc to cancel.`)
+      emitHint(far ? `Release to place ${drag.mark.text} tag with leader, Esc to cancel.` : `Release to reposition ${drag.mark.text}, Esc to cancel.`)
       return
     }
     if (drag.kind === 'run') {
@@ -1242,7 +1256,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       setHover(null)
       const delta = runDragDelta(view, drag.from, p, e.shiftKey)
       const hint = (delta ? bridge.runDrag.preview(delta, e.altKey) : null) ?? began
-      bridge.hint(hint)
+      emitHint(hint)
       setDrag({ kind: 'run', from: drag.from, to: p, hint, exclude: joinedTo(model, drag.id), typed: '', snap: null })
       return
     }
@@ -1250,7 +1264,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
     if (!bridge.selectedIds.includes(drag.id)) bridge.select(drag.id)
     bridge.hover(null)
     setHover(null)
-    setDrag({ kind: 'move', from: drag.from, to: p, ids, free: e.altKey })
+    setDrag({ kind: 'move', from: drag.from, to: p, ids, grab: drag.id, free: e.altKey })
   }
 
   const onPointerUp = (e: React.PointerEvent<SVGRectElement>) => {
@@ -1280,10 +1294,13 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
     }
     if (d.kind === 'run' && d.typed) return commitTyped(d)
     if (d.kind === 'bend') {
-      if (Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) < CLICK_PX * paperMmPerPx) return
+      if (Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) < CLICK_PX * paperMmPerPx) {
+        if (d.join.style === 'chamfered') onSelectWire?.(d.join, d.from)
+        return
+      }
       const at = view.mapping.toModel(paperToDrawing(view, d.to))
       if (!at) {
-        bridge.hint(view.mapping.modelReason)
+        emitHint(view.mapping.modelReason)
         return
       }
       const nextPt = { x: at.x, y: at.y }
@@ -1306,7 +1323,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         nextWaypoints = d.join.waypointsModel.map((wp, i) => (i === closest ? nextPt : wp))
       }
       const refused = submitWireWaypoints(bridge, view, d.join, nextWaypoints)
-      bridge.hint(refused ?? 'Wire reshaped. Right-click the wire to add/remove spline vertices, flip arc, or reset.')
+      emitHint(refused ?? 'Wire reshaped. Right-click the wire to add/remove spline vertices, flip arc, or reset.')
       if (refused) toast.error(refused)
       return
     }
@@ -1314,11 +1331,11 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       if (Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) < CLICK_PX * paperMmPerPx) return
       const at = view.mapping.toModel(paperToDrawing(view, d.to))
       if (!at) {
-        bridge.hint(view.mapping.modelReason)
+        emitHint(view.mapping.modelReason)
         return
       }
       const refused = submitWireHomeRun(bridge, view, d.homeRun, d.part, at)
-      bridge.hint(refused ?? 'Home run updated (it still follows the device when moved). Right-click to reset.')
+      emitHint(refused ?? 'Home run updated (it still follows the device when moved). Right-click to reset.')
       if (refused) toast.error(refused)
       return
     }
@@ -1330,12 +1347,12 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       }
       const at = view.mapping.toModel(paperToDrawing(view, d.to))
       if (!at) {
-        bridge.hint(view.mapping.modelReason)
+        emitHint(view.mapping.modelReason)
         return
       }
       const offset = { x: at.x - d.label.memberAnchorModel.x, y: at.y - d.label.memberAnchorModel.y }
       const refused = submitSwitchLabelOffset(bridge, view, d.label, offset)
-      bridge.hint(refused ?? `Moved switch-leg letter "${d.label.text}". Right-click it to reset.`)
+      emitHint(refused ?? `Moved switch-leg letter "${d.label.text}". Right-click it to reset.`)
       if (refused) toast.error(refused)
       return
     }
@@ -1351,7 +1368,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       const runSlide = computeRunTagSlideCommand(model, view, d.mark.partId, d.to, null, d.mark)
       if (runSlide) {
         const refused = bridge.submit(runSlide.command, runSlide.label)
-        bridge.hint(
+        emitHint(
           refused ??
             (runSlide.alongSegment
               ? `Slid ${d.mark.text} along the run (${Math.round(runSlide.t * 100)}%). Drag it anywhere along the run, or pull away for a leader.`
@@ -1362,7 +1379,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       }
       const at = view.mapping.toModel(paperToDrawing(view, d.to))
       if (!at) {
-        bridge.hint(view.mapping.modelReason)
+        emitHint(view.mapping.modelReason)
         return
       }
       const pulledFar = d.mark.allowLeader !== false && Math.hypot(d.to.x - d.mark.partAt.x, d.to.y - d.mark.partAt.y) > 7
@@ -1388,7 +1405,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         },
         `move ${d.mark.text} mark`,
       )
-      bridge.hint(refused ?? `Moved ${d.mark.text} as a movable tag. Drag it again anytime or right-click to toggle its leader.`)
+      emitHint(refused ?? `Moved ${d.mark.text} as a movable tag. Drag it again anytime or right-click to toggle its leader.`)
       if (refused) toast.error(refused)
       return
     }
@@ -1397,31 +1414,32 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
       // A tool drawing on the plan (an add-on's Wall) takes a click on empty paper as its next point.
       if (d.id === null && bridge.claimEmptyClick?.()) return
       bridge.select(d.id)
-      if (d.id) onPicked?.()
+      if (d.id || selectedWire) onPicked?.()
       return
     }
     if (d.kind === 'box') {
       onSelectAutoMark?.(null)
       if (Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) < CLICK_PX * paperMmPerPx) {
-        bridge.hint(null)
+        emitHint(null)
         const id = pickIdsAt(d.a)[0] ?? null
         if (id === null && bridge.claimEmptyClick?.()) return
         bridge.select(id)
+        if (selectedWire) onPicked?.()
         return
       }
       const { ids: rawIds, mode } = idsInBox(index, view, d.a, d.b)
       const ids = rawIds.filter((id) => isSelectableUnderLocks(model.elements[id], locks, model))
-      bridge.hint(bridge.selectBox(ids, mode))
-      if (ids.length > 0) onPicked?.()
+      emitHint(bridge.selectBox(ids, mode))
+      if (ids.length > 0 || selectedWire) onPicked?.()
       return
     }
     if (d.kind === 'run') {
       const refused = bridge.runDrag.end(true)
-      bridge.hint(refused)
+      emitHint(refused)
       if (refused) toast.error(refused)
       return
     }
-    const delta = dragToModel(view, d.from, d.to, d.free)
+    const delta = memberMove(d)?.delta
     if (!delta || (delta.x === 0 && delta.y === 0 && delta.z === 0)) return
     const snap = !d.free && isPlanView ? dragWallFace(model, d.ids, delta, view, backgrounds) : null
     const refused = snap
@@ -1439,8 +1457,14 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
         : null
   const runStrokes = runPreviewModel ? runPreviewOnPaper(model, runPreviewModel, view, MAX_OUTLINES, previewChangedIds) : []
   const routeTicks = routing && runStrokes.length > 0 ? routeTicksAcross((bridge.tools.routeTicks?.() ?? []).map((q) => modelToPaperPoint(view, q)), runStrokes, TICK_HALF_MM) : []
-  const moveDelta: RunPoint | null = drag?.kind === 'move' ? dragToModel(view, drag.from, drag.to, drag.free) : null
-  const moveOffset = drag?.kind === 'move' ? paperOffsetFor(view, drag.from, drag.to, drag.free) : null
+  const memberDrag = drag?.kind === 'move' ? memberMove(drag) : null
+  const moveDelta: RunPoint | null = memberDrag?.delta ?? null
+  const rawOffset = drag?.kind === 'move' ? paperOffsetFor(view, drag.from, drag.to, drag.free) : null
+  // The outline follows the snap, not the pointer.
+  const rawDelta = drag?.kind === 'move' && memberDrag?.label ? dragToModel(view, drag.from, drag.to, drag.free) : null
+  const snappedPaper = rawDelta && moveDelta ? modelToPaperPoint(view, moveDelta) : null
+  const rawPaper = rawDelta ? modelToPaperPoint(view, rawDelta) : null
+  const moveOffset = rawOffset && snappedPaper && rawPaper ? { x: rawOffset.x + snappedPaper.x - rawPaper.x, y: rawOffset.y + snappedPaper.y - rawPaper.y } : rawOffset
   const moveWallPreview = useMemo(() => {
     if (drag?.kind !== 'move' || drag.free || !isPlanView || !moveDelta || !drag.ids[0]) return null
     const el = model.elements[drag.ids[0]]
@@ -1513,11 +1537,45 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
   const gripId = bridge.canEdit && !drag ? (bridge.selectedIds.length === 1 ? bridge.selectedIds[0] : hover?.length === 1 ? hover[0] : undefined) : undefined
   const gripAnswer = useMemo(() => (gripId ? gripFor(model, asElementId(gripId)) : null), [model, gripId])
   const gripOutline = gripId && gripAnswer ? outlineOnPaper(index, view, gripId) : null
-  const gripAt = gripOutline && gripOutline.length > 0 ? { x: Math.max(...gripOutline.map((q) => q.x)) + 3 * paperMmPerPx, y: Math.min(...gripOutline.map((q) => q.y)) - 3 * paperMmPerPx } : null
+  const resize = useMemo(() => {
+    if (!gripId || bridge.selectedIds.length !== 1 || tool !== 'select' || wallEndDrag || selectedWire || wireMenu) return null
+    const part = shownPlanParts.get(gripId)
+    if (!part || isElementLockedInModel(model, part)) return null
+    const axes = planSymbolResize(model, view.view, part, view.frame.scale)
+    if (!axes) return null
+    const center = modelToPaperPoint(view, { ...part.position, z: 0 })
+    const axis = (x: number, y: number) => {
+      const end = modelToPaperPoint(view, { ...partToWorld(part, { x, y }), z: 0 })
+      return { x: end.x - center.x, y: end.y - center.y }
+    }
+    return { id: part.id, axes, frame: { center, u: axis(1, 0), v: axis(0, 1) } }
+  }, [bridge.selectedIds.length, gripId, model, selectedWire, shownPlanParts, tool, view, wallEndDrag, wireMenu])
+  const gripGap = (resize ? 14 : 3) * paperMmPerPx
+  const gripAt = gripOutline && gripOutline.length > 0 ? { x: Math.max(...gripOutline.map((q) => q.x)) + gripGap, y: Math.min(...gripOutline.map((q) => q.y)) - gripGap } : null
   const gripDrop = (d: GripDrop): string | null => submitGripDrop(model, d, newElementId('lnk'), bridge.submit)
 
   return (
-    <g data-testid="model-drawing-layer" data-view-id={view.view.id} data-pickable={index.footprints.size}>
+    <g
+      data-testid="model-drawing-layer"
+      data-view-id={view.view.id}
+      data-pickable={index.footprints.size}
+      // The hit rectangle and the grip are siblings. Crossing onto the grip stays inside this drawing.
+      onPointerLeave={() => {
+        pointerAt.current = null
+        if (toolHoverRafRef.current !== null) {
+          cancelAnimationFrame(toolHoverRafRef.current)
+          toolHoverRafRef.current = null
+        }
+        pendingToolHoverRef.current = null
+        if (drag) return
+        clearHoverHint()
+        bridge.hover(null)
+        setHover(null)
+        setHoverJoin(null)
+        setHoverHomeRun(null)
+        setHoverMark(null)
+      }}
+    >
       <defs>
         <clipPath id={clipId}>
           <rect x={r.min.x} y={r.min.y} width={r.max.x - r.min.x} height={r.max.y - r.min.y} />
@@ -1658,6 +1716,9 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
           })()}
         </g>
       )}
+      {pickedWire && !drag && (
+        <polyline pointerEvents="none" data-testid="selected-wire" points={points(pickedWire.points)} fill="none" stroke={PRIMARY} strokeWidth={0.8} />
+      )}
       {hoverJoin && !drag && (
         <g pointerEvents="none" data-testid="model-wire-hover">
           <polyline points={points(hoverJoin.points)} fill="none" stroke={PRIMARY} strokeOpacity={0.55} strokeWidth={0.9} />
@@ -1745,7 +1806,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
                     })
             return (
               <>
-                <polyline points={points(previewWireCurve(start, wps, end, drag.join.style))} fill="none" stroke={PRIMARY} strokeWidth={0.5} strokeDasharray="1.5 1" />
+                <polyline points={points(previewWireCurve(start, wps, end, drag.join.style, drag.join.chamferRadiusMm))} fill="none" stroke={PRIMARY} strokeWidth={0.5} strokeDasharray="1.5 1" />
                 {wps.map((wp, i) => (
                   <circle key={`dwp-${i}`} cx={wp.x} cy={wp.y} r={1.15} fill="#ffffff" stroke={PRIMARY} strokeWidth={0.45} />
                 ))}
@@ -1851,20 +1912,6 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
           if (drag?.kind === 'run') bridge.runDrag.end(false)
           setDrag(null)
         }}
-        onPointerLeave={() => {
-          pointerAt.current = null
-          if (toolHoverRafRef.current !== null) {
-            cancelAnimationFrame(toolHoverRafRef.current)
-            toolHoverRafRef.current = null
-          }
-          pendingToolHoverRef.current = null
-          if (drag) return
-          bridge.hover(null)
-          setHover(null)
-          setHoverJoin(null)
-          setHoverHomeRun(null)
-          setHoverMark(null)
-        }}
         data-testid="model-drawing-hit"
       >
         <title>{`${view.view.name}: click to select, drag devices by their symbol, drag any mark to reposition as a tag, drag wires or home run tips/labels to reshape, right-click wires for spline vertices.`}</title>
@@ -1877,11 +1924,12 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
           bridge={bridge}
           homeRuns={wireHomeRuns}
           insertWaypoint={insertWaypointOrdered}
+          onSelectWire={onSelectWire}
           onClose={() => setWireMenu(null)}
         />
       )}
       {bridge.canEdit && bridge.plus && !drag && !routing && (
-        <DrawingPlusSpots model={model} view={view} selectedIds={bridge.selectedIds} serverFeatures={bridge.serverFeatures ?? []} paperMmPerPx={paperMmPerPx} onPick={bridge.plus} hint={bridge.hint} />
+        <DrawingPlusSpots model={model} view={view} selectedIds={bridge.selectedIds} serverFeatures={bridge.serverFeatures ?? []} paperMmPerPx={paperMmPerPx} onPick={bridge.plus} hint={hoverHint} />
       )}
       {(() => {
         // Printed-plan Revit-style wall end grips when 1 editable wall is selected on a floor plan.
@@ -1943,7 +1991,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
                     if (next) {
                       setWallEndDrag(next)
                       const len = Math.hypot(next.at.x - (end === 'start' ? line.end.x : line.start.x), next.at.y - (end === 'start' ? line.end.y : line.start.y))
-                      bridge.hint(endDragHint(model.elements, el.id, end, next.snap, len, next.disjoin))
+                      emitHint(endDragHint(model.elements, el.id, end, next.snap, len, next.disjoin))
                     }
                   }}
                   onPointerMove={(e) => {
@@ -1953,7 +2001,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
                     if (next) {
                       setWallEndDrag(next)
                       const len = Math.hypot(next.at.x - (wallEndDrag.end === 'start' ? line.end.x : line.start.x), next.at.y - (wallEndDrag.end === 'start' ? line.end.y : line.start.y))
-                      bridge.hint(endDragHint(model.elements, el.id, wallEndDrag.end, next.snap, len, next.disjoin))
+                      emitHint(endDragHint(model.elements, el.id, wallEndDrag.end, next.snap, len, next.disjoin))
                     }
                   }}
                   onPointerUp={(e) => {
@@ -1961,7 +2009,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
                     e.stopPropagation()
                     const d = wallEndDrag
                     setWallEndDrag(null)
-                    bridge.hint(null)
+                    emitHint(null)
                     const cmd = endDropCommand(wallObj, d.end, d.at, d.disjoin)
                     if (typeof cmd === 'string') return
                     const err = bridge.submit(cmd, d.disjoin ? "disjoin and move the wall's end" : "move the wall's end")
@@ -1971,12 +2019,12 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
                     if (!wallEndDrag) return
                     e.stopPropagation()
                     setWallEndDrag(null)
-                    bridge.hint(null)
+                    emitHint(null)
                   }}
                   onLostPointerCapture={() => {
                     if (!wallEndDrag) return
                     setWallEndDrag(null)
-                    bridge.hint(null)
+                    emitHint(null)
                   }}
                   onClick={(e) => e.stopPropagation()}
                 />
@@ -1985,6 +2033,17 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
           </g>
         )
       })()}
+      {resize && (
+        <PlanSymbolGrips
+          key={[resize.id, model.revision, clipId, view.frame.scale].join(':')}
+          {...resize}
+          clipId={clipId}
+          pixel={paperMmPerPx}
+          units={unitSystemOf(model)}
+          submit={bridge.submit}
+          paperOf={paperOf}
+        />
+      )}
       {gripId && gripAnswer && gripAt && (
         <Suspense fallback={null}>
           <PlanConnectGrip
@@ -1999,7 +2058,8 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
             }}
             outlineOf={(id) => outlineOnPaper(index, view, id)}
             onDrop={gripDrop}
-            hint={bridge.hint}
+            hint={emitHint}
+            firstUseHint={hoverHint}
           />
         </Suspense>
       )}

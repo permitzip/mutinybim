@@ -10,6 +10,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   acceptBack,
+  changedRecordNames,
   ancestorAnchor,
   commonAncestor,
   compareLineages,
@@ -29,7 +30,7 @@ import {
 import type { PrincipalLineage } from "../authorization";
 import type { HistoryReader } from "../branches/history";
 import type { MainLander } from "../merge/engine";
-import { peerHas, serverProtocol } from "../protocol-version";
+import { thisServerReads } from "../upgrade-policy";
 import { LINEAGES_ACCEPT_BACK_FEATURE, LINEAGES_REVIEW_FEATURE, LINEAGES_ROLES_FEATURE, type LineageClientMessage, type LineageServerMessage } from "./protocol";
 import { canAct, LINEAGE_RIGHTS_WORDS, rightsOn, type LineageEditScope, type LineageRights, type LineageRow } from "./rights";
 
@@ -89,13 +90,14 @@ export interface LineageServiceOptions {
   /** Absent: reviews and accept backs are not served (their features are not advertised). */
   readonly acts?: LineageActRecorder;
   /** Lands an accept back on the target copy as the person. Absent: accept back is not served. */
-  readonly lander?: (targetLineageId: string, actor: Actor, fromLineageId: string) => Promise<MainLander>;
+  readonly lander?: (targetLineageId: string, actor: Actor, fromLineageId: string, managerRequired: boolean) => Promise<MainLander>;
   /** Peer-read policy for gated schema features on the target lineage (defaults to this server's protocol). */
   readonly upgradePolicy?: (targetLineageId: string) => Promise<UpgradePolicy> | UpgradePolicy;
   readonly now?: () => string;
 }
 
 export interface LineageCaller {
+  readonly canManage?: boolean;
   readonly actorId: string;
   /** The connection the request came on (the host finds the person's sign-in from it). */
   readonly connectionId?: string;
@@ -202,7 +204,7 @@ export class LineageService {
         const child = await this.side(msg.lineageId, anchor.revision);
         if (msg.atRevision !== undefined && child.head.revision !== msg.atRevision) throw new LineageError(LINEAGE_DELTA_WORDS.moved);
         const whole = lineageDelta(lookup, child, msg.to);
-        if (!msg.recordIds) return { type: "lineage_delta_result", requestId, anchor: whole.anchor, headRevision: child.head.revision, changedIds: whole.changedIds, deltaDigest: whole.deltaDigest };
+        if (!msg.recordIds) return { type: "lineage_delta_result", requestId, anchor: whole.anchor, headRevision: child.head.revision, changedIds: whole.changedIds, names: changedRecordNames(child, anchor.revision, whole.changedIds), deltaDigest: whole.deltaDigest };
         const chosen = [...new Set(msg.recordIds)].sort();
         const changed = new Set<string>(whole.changedIds);
         const missing = chosen.find((id) => !changed.has(id));
@@ -234,11 +236,12 @@ export class LineageService {
         const [child, target] = await Promise.all([this.side(msg.from, pin), this.side(to, pin)]);
         const policy: UpgradePolicy = this.opts.upgradePolicy
           ? await this.opts.upgradePolicy(to)
-          : (feature) => peerHas(serverProtocol(), feature);
+          : thisServerReads;
         const result = withUpgradePolicy(policy, () =>
           acceptBack({ lookup, child, target, recordIds: msg.recordIds, deltaDigest: msg.deltaDigest }),
+          thisServerReads,
         );
-        if (!result.ok) throw new LineageError(`${result.conflicts.length} of these records were also changed on the copy they go back to. Look at the differences again, then pick records that weren't.`);
+        if (!result.ok) throw new LineageError(result.words);
         if (!result.landing.ok) throw new LineageError(result.landing.error.message);
         const landed = result.landing;
         const writes: MergeWrite[] = [
@@ -249,7 +252,7 @@ export class LineageService {
         // Signed first: a host that refuses the act lands nothing. Landing after a recorded act can be
         // retried; the same act records once.
         const recorded = await acts.record({ baseModelId: this.opts.baseModelId, act: result.act, anchor: result.anchor, by: authorOf(who), caller: who });
-        const lander = await landerFor(to, actor, msg.from);
+        const lander = await landerFor(to, actor, msg.from, who.canManage === false);
         const fromName = lookup(msg.from)?.name ?? msg.from;
         const outcome = await lander.land({ writes, add: landed.addedConnections, remove: landed.removedConnections, label: `Accept back from ${fromName}`, mainHead: target.head.revision });
         if (!outcome.ok) throw new LineageError(outcome.message);
