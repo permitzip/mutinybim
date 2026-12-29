@@ -257,6 +257,9 @@
     "civil.slope_too_steep",
     "civil.turf_slope_too_flat"
   ],
+  "packages/bim-pack-civil/__tests__/pools.test.ts": [
+    "civil.pool_part_left_over"
+  ],
   "packages/bim-pack-civil/__tests__/ponding-model.test.ts": [
     "civil.water_trapped"
   ],
@@ -513,5 +516,8 @@
   ],
   "packages/bim-lint/__tests__/annotation-leader-unresolved.test.ts": [
     "annotation-leader-unresolved"
+  ],
+  "packages/bim-pack-architecture/__tests__/opening-rating-rule.test.ts": [
+    "architecture.opening_rating_below_wall"
   ]
 }
