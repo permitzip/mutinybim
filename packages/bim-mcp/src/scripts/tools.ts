@@ -1650,7 +1650,7 @@ async function checkRun(
   // Named dependencies can fill out a slice without proving that the host
   // has every cutter or neighbour. Trust only a certified complete read of
   // the same records.
-  if (clashOptions && run.readSurfaces && (run.slice.areaOnly || !run.slice.complete ||
+  if (clashOptions && run.readSurfaces && (!run.slice.complete ||
       elementCount(run.head.elements) !== elementCount(run.slice.elements) ||
       run.head.connections.length !== run.slice.connections.length)) {
     clashOptions = { ...clashOptions, partialModel: true };

@@ -216,7 +216,9 @@ it("an all-record read of a storey cannot clear the rest of the model", async ()
     // report() asserts the partial-read coverage and the limited-zero note.
     const report = await env.report("Level 2", "Level 1", { scope: "all", zone: "Z1" });
     expect(report.total).toBe(0);
-    expect(env.run.mock.calls[0]![0].slice).toMatchObject({ complete: true, areaOnly: true });
+    const slice = env.run.mock.calls[0]![0].slice;
+    expect(slice).toMatchObject({ reads: { all: true }, areaOnly: true });
+    expect(slice.complete).toBeUndefined();
   } finally { await env.close(); }
 });
 
