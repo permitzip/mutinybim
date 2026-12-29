@@ -601,6 +601,12 @@ function doorHits(ctx: RuleContext, el: BimElement): DoorHit[] {
         pieces = beyond;
         inLandings = beyond.filter((piece) => !isLeafTrim(piece, doorway));
       } else maybeHardware = beyond.length === 0;
+      if (d.rolling) {
+        // Test projections per solid. A pull bar can share a part with jambs
+        // that reach the floor. A sectional door's own shallow struts move with it.
+        inLandings = inLandings.filter((piece) => acrossWall(piece, doorway).proudMm > PROTRUSION_MM ||
+          (!accessory && piece.points.some((p) => p.z < d.baseMm + PROTRUSION_BOTTOM_MM)));
+      }
       // A frame at the jambs and head is no obstruction, nor is a leaf or sill placed at this door.
       inDoorway = mountedAtDoor(el, doorway.door) ? [] : pieces;
     }
