@@ -17,6 +17,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.installSequence`](#documentsinstallsequence): Read an assembly's install sequence against the model.
 - [`documents.installSheet`](#documentsinstallsheet): One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing and unreadable elements) and, unless pictures: false, one isometric per step showing the assembly once that step is done: what earlier steps put in is greyed (halftone), the step's own elements are in ink and later steps are hidden.
 - [`documents.billOfMaterialsSchedule`](#documentsbillofmaterialsschedule): Create a live bill of materials schedule view: one row per part type (family and type) with its count, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver.
+- [`documents.runBillOfMaterialsSchedule`](#documentsrunbillofmaterialsschedule): Create a live bill of materials by length: one row per system with runs (busway, cable tray, duct, pipe), with its sizes, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, LONG LEAD over longLeadOver, and the centreline LENGTH. systemKinds keeps only those kinds.
 - [`documents.longLeadTimelineSchedule`](#documentslongleadtimelineschedule): Create a live long-lead timeline schedule view: one row per long-lead type and 4D stage with the lead time and its source, the stage, NEED BY (the stage's planned start) and ORDER BY (that date less the lead time), earliest order-by first.
 - [`documents.spoolSheets`](#documentsspoolsheets): Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system.
 - [`documents.componentCatalogDigest`](#documentscomponentcatalogdigest): Pin one retained component catalog.
@@ -146,6 +147,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.placePcfLinework`](#documentsplacepcflinework): Places a live sheet table of a PCF's straight pipes (the documents.pcfLinework read, stored text up to 64 KiB).
 - [`documents.compareUnderlayLinework`](#documentscompareunderlaylinework): Compares stored segments from two placed vector underlays on the same plane.
 - [`documents.reviewUnderlayOpeningImpacts`](#documentsreviewunderlayopeningimpacts): Check named saved wall openings on the level shared by two saved CAD or vector PDF underlays.
+- [`documents.reviewUnderlayVectorMarks`](#documentsreviewunderlayvectormarks): Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored.
 - [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks.
 - [`documents.readDrawingSchedule`](#documentsreaddrawingschedule): Read a calibrated vector plan schedule by source column edges (left inclusive, right exclusive) and inclusive y range without the header.
 - [`documents.readDrawingTags`](#documentsreaddrawingtags): Reads tags like WC-1 from a scaled plan linked on a level: mark, model position and layer of each, and a count per mark.
@@ -1405,6 +1407,77 @@ export default defineScript({
     ctx.report("Not selected", bom.notSelected);
 
     const view = documents.billOfMaterialsSchedule(ctx, { name: "Bill of materials", longLeadOver: { weeks: 12 } });
+    ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
+
+## documents.runBillOfMaterialsSchedule
+
+Create a live bill of materials by length: one row per system with runs (busway, cable tray, duct, pipe), with its sizes, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, LONG LEAD over longLeadOver, and the centreline LENGTH. systemKinds keeps only those kinds. Prints the same rows as schedule.billOfMaterials runs. Returns the view id.
+
+```ts
+runBillOfMaterialsSchedule(ctx: ScriptContext, input?: RunBillOfMaterialsScheduleOptions): string
+```
+
+Topics: bill of materials, busway, cable tray, by length, run length, schedule, cut sheet, long lead, procurement
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Busway and cable tray in the bill of materials, by length. They are runs,
+ * not part types, so their product is stored on their system: a person
+ * enters the busway's manufacturer, model, cut sheet reference and lead time
+ * with where the figure came from (here a synthetic quote). The read lists
+ * each system once with its centreline length by size, and flags the busway
+ * long-lead because its lead time is over the 12 weeks the script gives. The
+ * tray has no product yet and reads "Generic, not selected"; no lead time is
+ * guessed. A live schedule prints the same rows with a linked cut sheet.
+ */
+import { building, defineScript, documents, routes, schedule, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "submittal", "run_segment", "mep_system"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: busway and cable tray in the bill of materials by length, with a long-lead flag from a lead time stored on the busway's system." },
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    ctx.edit({
+      type: "route_run", idPrefix: "example-busway", levelId, domain: "profile", elevationMm: 3150,
+      system: { id: "example-busway-a", kind: "electrical.busway_path", name: "Busway A" },
+      size: { shape: "rect", width: 203.2, height: 127 },
+      points: [{ x: 0, y: 0 }, { x: 12_000, y: 0 }, { x: 12_000, y: 6_000 }],
+    });
+    ctx.edit({
+      type: "route_run", idPrefix: "example-tray", levelId, domain: "profile", elevationMm: 2900,
+      system: { id: "example-tray", kind: "electrical.data_tray", name: "Data cable tray" },
+      size: { shape: "rect", width: 457.2, height: 101.6, openWallMm: 2 },
+      points: [{ x: 0, y: 2_000 }, { x: 9_000, y: 2_000 }],
+    });
+
+    // Entered by a person, with its source. No source: refused.
+    routes.setSystemProduct(ctx, "example-busway-a", {
+      manufacturer: "Example Busway Co",
+      model: "XB-4000",
+      cutSheet: "cut-sheet:example-xb-4000",
+      leadTime: { weeks: 30, source: "Synthetic quote Q-400 (example)", basis: "selected" },
+    });
+
+    // Only busway and tray: runs: {} would list every duct and pipe system too.
+    const kinds = ["electrical.busway_path", "electrical.data_tray"];
+    const bom = schedule.billOfMaterials(ctx, { longLeadOver: { weeks: 12 }, runs: { systemKinds: kinds } });
+    ctx.report(
+      "Runs by length",
+      bom.runs.map((r) => ({ system: r.label, lengthM: r.quantity, sizes: r.sizes.map((s) => s.size), product: r.product, cutSheet: r.cutSheet, leadTimeWeeks: r.leadTime?.weeks ?? null, longLead: r.longLead })),
+    );
+
+    const view = documents.runBillOfMaterialsSchedule(ctx, { name: "Bill of materials by length", longLeadOver: { weeks: 12 }, systemKinds: kinds });
     ctx.report("Schedule", view);
   },
 });
@@ -5959,6 +6032,37 @@ export default defineScript({
     } else {
       ctx.report("Opening revision contacts", "Choose two saved underlays and a saved opening on their level.");
     }
+  },
+});
+```
+
+</details>
+
+## documents.reviewUnderlayVectorMarks
+
+Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored. Exact integer comparison of the stored segments. A transformed copy counts only when allow names it. Raster or no vectors is unavailable, never no match. Counts and places nothing. Example review-vector-mark-transforms.
+
+```ts
+reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview
+```
+
+Topics: pdf, vector, symbol, mark, copy, match, rotate, mirror, scale, underlay, count symbols
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const mark = (x: number, flip: number) => [[x, 0, x + 20 * flip, 0], [x + 20 * flip, 0, x + 20 * flip, 12], [x + 20 * flip, 12, x + 30 * flip, 21]].map(([x1, y1, x2, y2]) => ({ x1, y1, x2, y2, layer: "SYMBOL" }));
+    const pdf = documents.linkCad(ctx, { name: "E-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "SYMBOL" }], segments: [...mark(0, 1), ...mark(100, -1)] } });
+    // Segments 0-2 are the exemplar; 3-5 are the same mark drawn mirrored.
+    ctx.report("Mirrored, not allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5] }));
+    ctx.report("Mirrored, allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5], allow: ["mirror"] }));
   },
 });
 ```

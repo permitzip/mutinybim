@@ -4,6 +4,47 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Straight pipe in a skewed plan
+
+Draws 10, 15 and 21.3 degree straight cold-water spokes on one opted-in pipe system, shows resetting and restoring its policy, and reports unchanged discrete elbow turn rules. The matching synthetic saved pipes are on Showcase P-140; no connected network or sizing claim.
+
+Run it: `npm run example -- pipe-plan-headings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pipe-plan-headings.ts`](../../packages/bim-script/examples/pipe-plan-headings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic straight spokes: choose Any heading for this pipe system only. */
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const point = (r: number, deg: number) => ({ x: mm(r * Math.cos(deg * Math.PI / 180)), y: mm(r * Math.sin(deg * Math.PI / 180)) });
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Synthetic separate straight spokes demonstrate independent plan headings, not a connected or sized network." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Synthetic fan plan", elevation: mm(30000), buildingStory: false });
+    const system = { id: "example-skew-water", kind: "domestic_cold_water", name: "Synthetic skew-water" } as const;
+    const size = routes.pipe(units.in(1), "copper");
+    const spoke = (deg: number, first = false) => routes.along(ctx, {
+      id: `example-skew-${deg}`, level, domain: "pipe", size,
+      system: { ...system, ...(first ? { planHeadings: "any" as const } : {}) },
+      height: mm(2500), points: [point(10000, deg), point(16000, deg)],
+    });
+    spoke(10, true);
+    spoke(15);
+    // Null restores the standard heading rule; it does not move existing geometry.
+    plumbing.setSystemDesign(ctx, system.id, { planHeadings: null });
+    plumbing.setSystemDesign(ctx, system.id, { planHeadings: "any" });
+    spoke(21.3);
+    ctx.report("Straight plan headings, degrees", [10, 15, 21.3]);
+    ctx.report("Fitting turns unchanged", routes.legalAngles({ domain: "pipe", systemKind: system.kind, size, planHeadings: "any" }).turnAnglesDeg);
+    ctx.label("Drew three synthetic water spokes; separate headings, normal elbow turn rules");
+  },
+});
+```
+
 ## Where the EnergyPlus input uses defaults
 
 Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.
@@ -5357,6 +5398,74 @@ export default defineScript({
     });
     ctx.report("left behind", copy.leftBehind.map((l) => `${l.id} (${l.kind}): ${l.reason}`));
     ctx.label(`Copied wall 1C-N with ${up?.openings.length ?? 0} openings to ${up?.levelName ?? "Level 2"}; left ${copy.leftBehind.length} behind`);
+  },
+});
+```
+
+## Copy several joined walls to another level
+
+Draws three walls on Level 1 meeting at two corners, a door in one and a partition teeing into another, plus a core wall already on Level 2, then copies the three walls and the door to Level 2 in one edit with building.copyToLevels: the corners join again on Level 2 in the same style (each copied end's rewired copies in wallEnds), the partition is named in leftBehind as a joined wall that isn't copied, and the copied north wall's start reports the core wall it now meets.
+
+Run it: `npm run example -- copy-joined-walls-to-typical-floor`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/copy-joined-walls-to-typical-floor.ts`](../../packages/bim-script/examples/copy-joined-walls-to-typical-floor.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Typical floors for joined walls (#2325): copy three walls that meet at two
+ * corners, and the door in one of them, from Level 1 to Level 2 in one edit
+ * with `building.copyToLevels`.
+ *
+ * Demonstrates:
+ * - several walls copying together: the corners among them join again on
+ *   Level 2, in the same style, because joins are worked out from the walls'
+ *   plan lines (`copies[0].wallEnds`, each end's `rewired` copies);
+ * - a wall that tees into a copied wall and isn't copied: `leftBehind` names
+ *   it (`joined_wall`), so the gap upstairs is said, not silent;
+ * - a wall already on Level 2 that a copied end now meets: that end's `met`
+ *   names it, and the edit summary says so.
+ *
+ * Run it: `npm run example -- copy-joined-walls-to-typical-floor`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// An isolated demonstration area, away from the building and other Showcase units.
+const at = (x: number, y: number) => ({ x: ft(1340 + x), y: ft(1340 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "part", "element_type", "drawing_item"] },
+  parameters: {},
+  notes: { publicNote: "Copy walls 1J-N, 1J-E and 1J-S with their door to Level 2; partition 1J-T stays on Level 1." },
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+    const wall = (id: string, level: string, from: [number, number], to: [number, number], label: string) =>
+      building.wall(ctx, { id, level, from: at(...from), to: at(...to), thickness: units.in(8), height: ft(10), label });
+
+    // 1. On Level 1: north, east and south walls meeting at two corners, a door in the north wall,
+    //    and a partition teeing into the south wall from inside.
+    const north = wall("w-1j-north", l1, [0, 0], [20, 0], "1J-N");
+    const east = wall("w-1j-east", l1, [20, 0], [20, 14], "1J-E");
+    const south = wall("w-1j-south", l1, [20, 14], [0, 14], "1J-S");
+    wall("w-1j-tee", l1, [10, 14], [10, 6], "1J-T");
+    const door = building.door(ctx, { id: "d-1j-1", wall: north, along: ft(6), width: units.in(36), height: units.in(84), mark: "1J-D1" });
+    // On Level 2 a core wall already runs north from where the north wall starts.
+    wall("w-2j-core", l2, [0, 0], [0, 8], "2J-C");
+
+    // 2. Copy the three walls and the door to Level 2. The partition is left out on purpose.
+    const copy = building.copyToLevels(ctx, { ids: [north, east, south, door], levels: [l2], fromToken: "1j", marks: "renumber" });
+    const up = copy.copies[0];
+
+    ctx.report("copied", { from: copy.sourceLevelName, to: up?.levelName, ids: up?.ids });
+    ctx.report("wall ends", up?.wallEnds.map((e) =>
+      `${e.copyId} ${e.end}: ${e.style} (was ${e.sourceStyle})` +
+      (e.rewired.length ? `, meets copies ${e.rewired.join(", ")}` : "") +
+      (e.lost.length ? `, lost ${e.lost.join(", ")}` : "") +
+      (e.met.length ? `, now meets ${e.met.join(", ")} already on ${up.levelName}` : "")));
+    ctx.report("left behind", copy.leftBehind.map((l) => `${l.id} (${l.kind}): ${l.reason}`));
+    const corners = up?.wallEnds.filter((e) => e.rewired.length > 0).length ?? 0;
+    ctx.label(`Copied 3 joined walls and a door to ${up?.levelName ?? "Level 2"}; ${corners} wall ends rejoined, ${copy.leftBehind.length} left behind`);
   },
 });
 ```
@@ -22097,6 +22206,76 @@ export default defineScript({
 });
 ```
 
+## Installed-status view filter: the classes the editor colours by
+
+Draws four walls, puts three in a construction stage due done by 2027-01-29, records one installed and inspected and the fourth (in no stage) installed, then reads schedule.installStatusFilter on 2027-01-31: one inspected, one installed, two late. The editor's Colour by installed status colours the same classes. Places the key on a new sheet as a live block.
+
+Run it: `npm run example -- install-status-filter`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/install-status-filter.ts`](../../packages/bim-script/examples/install-status-filter.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The installed-status view filter (#2291): the classes the editor colours
+ * the live model by, read from a script.
+ *
+ * The script draws four walls and puts three of them in a construction
+ * stage planned from 2027-01-04 to 2027-01-29. It records one wall
+ * installed on 2027-01-10 and inspected on 2027-01-20, and the fourth wall,
+ * in no stage, installed on 2027-01-12. It then reads the filter on
+ * 2027-01-31.
+ *
+ * Counted by hand: the stage's finish has passed, so its two walls with no
+ * install are late; the inspected wall is inspected; the wall in no stage is
+ * installed, because it has a record. Nothing is not started. In the editor,
+ * Manage, then Colour by installed status, colours the same walls with the
+ * theme's status colours.
+ *
+ * Last, it places the key on a new sheet as a live block: each class with
+ * its count, named rather than coloured, read again each time it draws.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- install-status-filter`.
+ */
+import { building, defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    on: { type: "text", label: "Day to colour by (YYYY-MM-DD)", default: "2027-01-31", maxLength: 10 },
+  },
+  notes: { publicNote: "Worked example: walls recorded installed and inspected, classed the way the editor's installed-status filter colours them." },
+  run(ctx, { on }) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const at = (x: number, y: number) => ({ x: mm(280_000 + x), y: mm(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: m(0) });
+    const wall = (x: number) => building.wall(ctx, { level, from: at(x, 0), to: at(x, 4000), thickness: mm(150), height: m(3) });
+    const staged = [wall(0), wall(3000), wall(6000)];
+    const loose = wall(9000);
+
+    schedule.addStage(ctx, { name: "Example filter walls", plannedStart: "2027-01-04", plannedFinish: "2027-01-29", elementIds: staged });
+    schedule.setInstallStatus(ctx, [staged[0]!], { status: "installed", on: "2027-01-10", by: "Framing crew" });
+    schedule.setInstallStatus(ctx, [staged[0]!], { status: "inspected", on: "2027-01-20", by: "Site inspector" });
+    schedule.setInstallStatus(ctx, [loose], { status: "installed", on: "2027-01-12", by: "Framing crew" });
+
+    const mine = new Set([...staged, loose]);
+    const filter = schedule.installStatusFilter(ctx, { on });
+    ctx.report("Filter classes for this example's walls", filter.groups.map((g) => ({
+      class: g.label,
+      walls: g.elementIds.filter((id) => mine.has(id)).length,
+    })));
+    ctx.report("Whole model", { on: filter.on, classed: filter.classed, unreadable: filter.problems.length });
+
+    const key = schedule.installStatusKeyBlock({ on });
+    const sheet = documents.sheet(ctx, { number: "G-999", name: "EXAMPLE INSTALLED STATUS KEY (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, key.template, { x: units.mm(19), y: units.mm(40) }, { title: `INSTALLED STATUS ON ${on}`, options: key.options, textSize: units.mm(1.8) });
+    ctx.label(`Colour-by-status classes on ${on} for 4 example walls; key placed live on G-999`);
+  },
+});
+```
+
 ## Install sheet for one assembly
 
 Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.
@@ -22362,6 +22541,69 @@ export default defineScript({
 });
 ```
 
+## Busway and cable tray in the bill of materials, by length
+
+Routes a busway and a cable tray, stores the busway's product, cut sheet reference and lead time with its source on its system, then reads the runs by length (one row per system, length by size) and creates a live schedule that flags the busway long-lead and says the tray is generic, not selected.
+
+Run it: `npm run example -- bill-of-materials-runs`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/bill-of-materials-runs.ts`](../../packages/bim-script/examples/bill-of-materials-runs.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Busway and cable tray in the bill of materials, by length. They are runs,
+ * not part types, so their product is stored on their system: a person
+ * enters the busway's manufacturer, model, cut sheet reference and lead time
+ * with where the figure came from (here a synthetic quote). The read lists
+ * each system once with its centreline length by size, and flags the busway
+ * long-lead because its lead time is over the 12 weeks the script gives. The
+ * tray has no product yet and reads "Generic, not selected"; no lead time is
+ * guessed. A live schedule prints the same rows with a linked cut sheet.
+ */
+import { building, defineScript, documents, routes, schedule, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "submittal", "run_segment", "mep_system"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: busway and cable tray in the bill of materials by length, with a long-lead flag from a lead time stored on the busway's system." },
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    ctx.edit({
+      type: "route_run", idPrefix: "example-busway", levelId, domain: "profile", elevationMm: 3150,
+      system: { id: "example-busway-a", kind: "electrical.busway_path", name: "Busway A" },
+      size: { shape: "rect", width: 203.2, height: 127 },
+      points: [{ x: 0, y: 0 }, { x: 12_000, y: 0 }, { x: 12_000, y: 6_000 }],
+    });
+    ctx.edit({
+      type: "route_run", idPrefix: "example-tray", levelId, domain: "profile", elevationMm: 2900,
+      system: { id: "example-tray", kind: "electrical.data_tray", name: "Data cable tray" },
+      size: { shape: "rect", width: 457.2, height: 101.6, openWallMm: 2 },
+      points: [{ x: 0, y: 2_000 }, { x: 9_000, y: 2_000 }],
+    });
+
+    // Entered by a person, with its source. No source: refused.
+    routes.setSystemProduct(ctx, "example-busway-a", {
+      manufacturer: "Example Busway Co",
+      model: "XB-4000",
+      cutSheet: "cut-sheet:example-xb-4000",
+      leadTime: { weeks: 30, source: "Synthetic quote Q-400 (example)", basis: "selected" },
+    });
+
+    // Only busway and tray: runs: {} would list every duct and pipe system too.
+    const kinds = ["electrical.busway_path", "electrical.data_tray"];
+    const bom = schedule.billOfMaterials(ctx, { longLeadOver: { weeks: 12 }, runs: { systemKinds: kinds } });
+    ctx.report(
+      "Runs by length",
+      bom.runs.map((r) => ({ system: r.label, lengthM: r.quantity, sizes: r.sizes.map((s) => s.size), product: r.product, cutSheet: r.cutSheet, leadTimeWeeks: r.leadTime?.weeks ?? null, longLead: r.longLead })),
+    );
+
+    const view = documents.runBillOfMaterialsSchedule(ctx, { name: "Bill of materials by length", longLeadOver: { weeks: 12 }, systemKinds: kinds });
+    ctx.report("Schedule", view);
+  },
+});
+```
+
 ## Long-lead timeline against the 4D stages
 
 Places three switchboards and a generic fan, adds an early power stage and a later fit-out stage with planned starts, puts one switchboard in each, stores the switchboard's lead time with its source, then reads when it must be ordered against the stage that first needs it (checked against a status date) and creates a live long-lead timeline schedule.
@@ -22497,6 +22739,55 @@ export default defineScript({
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
     ctx.label("Spool the example header and draw its shop sheets");
+  },
+});
+```
+
+## Contract milestone documents
+
+Lists which advance, delivery, commissioning and acceptance milestones have their documents and an accepted review on record, and flags a document whose digest changed. Creates no invoice and marks nothing complete.
+
+Run it: `npm run example -- contract-milestones`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/contract-milestones.ts`](../../packages/bim-script/examples/contract-milestones.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { cost, defineScript, type MilestonePlan, type MilestoneRegister } from "@permitzip/bim-script";
+
+// Synthetic pins. A real register cites each document's sha384 or sha512 digest.
+const pin = (c: string) => "sha384:" + c.repeat(96);
+const cite = (id: string, c: string) => ({ id, revision: "A", digest: pin(c) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const plan: MilestonePlan = {
+      scopeId: "pump-supply",
+      contract: cite("CON-22-11", "0"),
+      milestones: [
+        { id: "Advance", trigger: "advance", shareBasisPoints: 1000, decision: cite("DEC-3", "1"), documents: ["advance bond"] },
+        { id: "Delivery", trigger: "delivery", shareBasisPoints: 6000, decision: cite("DEC-3", "1"), documents: ["delivery note", "test report"] },
+        { id: "Commissioning", trigger: "commissioning", shareBasisPoints: 2000, decision: cite("DEC-3", "1"), documents: ["commissioning sheet"] },
+        { id: "Acceptance", trigger: "acceptance", shareBasisPoints: 1000, decision: cite("DEC-3", "1"), documents: ["acceptance letter"] },
+      ],
+    };
+    const register: MilestoneRegister = {
+      entries: [
+        { milestoneId: "Advance", slot: "advance bond", document: cite("BOND-1", "2"), receivedOn: "2027-01-04",
+          review: { decision: "accepted", on: "2027-01-06", source: cite("RVW-1", "3") } },
+        { milestoneId: "Delivery", slot: "delivery note", document: cite("DN-1", "4"), receivedOn: "2027-03-10",
+          review: { decision: "accepted", on: "2027-03-11", source: cite("RVW-2", "5") } },
+        { milestoneId: "Commissioning", slot: "commissioning sheet", document: cite("CX-1", "6"), receivedOn: "2027-04-20",
+          review: { decision: "rejected", on: "2027-04-22", source: cite("RVW-3", "7") } },
+        { milestoneId: "Acceptance", slot: "acceptance letter", document: cite("ACC-1", "8"), receivedOn: "2027-05-02" },
+      ],
+    };
+    // The bond as the script read it today: a different digest from the one on record.
+    const read = cost.reviewMilestones(plan, register, { observed: [{ id: "BOND-1", revision: "A", digest: pin("9") }] });
+    ctx.report("Milestones", read.totals);
+    ctx.report("Rows", read.rows.map((r) => ({ id: r.id, trigger: r.trigger, status: r.status, missing: r.missing, invoiceCreated: r.invoiceCreated })));
+    ctx.report("Shares", read.shares.words);
   },
 });
 ```
@@ -23424,6 +23715,69 @@ export default defineScript({
     building.resizeOpening(ctx, door, { width: mm(2400) });
     tell("With a 2400 mm door");
     ctx.label("Boards for a sample room");
+  },
+});
+```
+
+## Try furniture in a room before placing it
+
+A 5 m by 4 m office with a door and a column. Three pieces that don't fit are tried, moved and placed, and a live block on a new sheet lists them.
+
+Run it: `npm run example -- room-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/room-layout.ts`](../../packages/bim-script/examples/room-layout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Try furniture in a room before placing it.
+ *
+ * Builds a 5 m by 4 m office with a door that opens in and a column. It tries
+ * three pieces where they don't fit: a cabinet in the door's swing, a desk
+ * through a column and a bookcase through a wall. Then it moves them, checks
+ * again, and places only the pieces that are clear. Sheet A-1155 lists the
+ * room with a live block, checked again each time the sheet draws.
+ *
+ * Run: npm run example -- room-layout
+ */
+import { building, defineScript, documents, units, type RoomLayoutPieceSpec, type RoomLayoutResult } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of anything else in the model.
+const X = 700_000, Y = 300_000;
+const at = (x: number, y: number) => ({ x: mm(X + x), y: mm(Y + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const piece = (label: string, x: number, y: number, width: number, depth: number, height: number): RoomLayoutPieceSpec =>
+  ({ label, at: at(x, y), width: mm(width), depth: mm(depth), height: mm(height) });
+const brief = (r: RoomLayoutResult) => r.pieces.map((p) => ({ piece: p.label, status: p.status, runsInto: p.clashes.map((c) => c.label) }));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Try furniture in an office, then place the pieces that fit." });
+    const level = building.level(ctx, { name: "Room layout sample", elevation: mm(0) });
+    const walls = building.walls(ctx, { level, points: rect(0, 0, 5200, 4200), closed: true, thickness: mm(200), height: mm(2700) });
+    building.door(ctx, { wall: walls.element(1), along: mm(1000), width: mm(900), height: mm(2100), mark: "D-1", swing: "inward" });
+    building.column(ctx, { level, at: at(3600, 2100), width: mm(300), depth: mm(300), height: mm(2700), mark: "C-1" });
+    building.space(ctx, { level, number: "LAY-1", name: "Office", outline: rect(100, 100, 5100, 4100), use: "office_space" });
+
+    const first = [piece("Cabinet", 1000, 600, 900, 450, 1200), piece("Desk", 3600, 2400, 1600, 800, 740), piece("Bookcase", 5000, 3000, 300, 1200, 1800)];
+    const tried = building.checkLayout(ctx, { space: "LAY-1", pieces: first });
+    ctx.report("First try", brief(tried));
+
+    const second = [piece("Cabinet", 550, 3000, 450, 900, 1200), piece("Desk", 3000, 3600, 1600, 800, 740), piece("Bookcase", 4950, 3000, 300, 1200, 1800)];
+    const moved = building.checkLayout(ctx, { space: "LAY-1", pieces: second });
+    ctx.report("After moving them", brief(moved));
+
+    const clear = new Set(moved.pieces.filter((p) => p.status === "clear").map((p) => p.label));
+    for (const p of second) if (clear.has(p.label)) building.furniture(ctx, { level, ...p });
+
+    const placed = building.checkLayout(ctx, { space: "LAY-1" });
+    ctx.report("Placed", brief(placed));
+    const plan = documents.planView(ctx, { level, name: "Office layout", scale: 50, discipline: "architecture", crop: { from: at(-300, -300), to: at(5500, 4500) } });
+    const sheet = documents.sheet(ctx, { number: "A-1155", name: "ROOM LAYOUT", discipline: "architecture" });
+    documents.place(ctx, sheet, plan, { x: mm(90), y: mm(110) });
+    documents.placeCalcBlock(ctx, sheet, "architecture.room_layout", { x: mm(182), y: mm(20) }, { title: "ROOM LAYOUT", options: { spaceId: placed.space } });
   },
 });
 ```
@@ -46060,6 +46414,54 @@ export default defineScript({
 });
 ```
 
+## Is this PDF mark a copy of the one I picked?
+
+Compares five marks on Showcase G-958's linked E-601 PDF page with exemplar mark A: moved, turned, scaled, mirrored and one with its outline changed. Reports match, needs opt in or no match with the reason; tick a box to count that transform. Counts and places nothing.
+
+Run it: `npm run example -- review-vector-mark-transforms --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/review-vector-mark-transforms.ts`](../../packages/bim-script/examples/review-vector-mark-transforms.ts).
+
+```ts
+/**
+ * Is each mark on a linked vector PDF a copy of the one I picked? Reads Showcase G-958's E-601 Device Marks
+ * page, where mark A is the exemplar and B to F are candidates, five segments each in page order. A moved copy
+ * always matches; a turned, scaled or mirrored one counts only when its box below is ticked. Counts and places
+ * nothing.
+ */
+import { defineScript, documents, type VectorMarkTransform } from "@permitzip/bim-script";
+
+const UNDERLAY = "underlay-g958-device-marks";
+const MARKS = ["A", "B", "C", "D", "E", "F"];
+/** Mark n is segments 5n to 5n + 4. */
+const segmentsOf = (n: number) => [0, 1, 2, 3, 4].map((i) => n * 5 + i);
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["drawing_underlay"] },
+  parameters: {
+    allow_turn: { type: "boolean", label: "Count a mark turned a quarter turn", default: false },
+    allow_scale: { type: "boolean", label: "Count a mark scaled uniformly (0.5x to 2x)", default: false },
+    allow_mirror: { type: "boolean", label: "Count a mirrored mark", default: false },
+  },
+  run(ctx, values) {
+    if (!documents.underlays(ctx).some((u) => u.id === UNDERLAY)) {
+      ctx.report("Vector marks", "Open the Showcase: this reads the E-601 marks page on sheet G-958.");
+      return;
+    }
+    const allow: VectorMarkTransform[] = [
+      ...(values.allow_turn ? ["quarter_turn" as const] : []),
+      ...(values.allow_scale ? ["uniform_scale" as const] : []),
+      ...(values.allow_mirror ? ["mirror" as const] : []),
+    ];
+    const results = MARKS.slice(1).map((mark, i) => {
+      const r = documents.reviewUnderlayVectorMarks(ctx, { underlayId: UNDERLAY, exemplar: segmentsOf(0), candidate: segmentsOf(i + 1), allow });
+      return { mark, status: r.status, transform: "transform" in r ? r.transform : null, reason: r.reason };
+    });
+    ctx.report("Copies of mark A", { allowed: allow, matches: results.filter((r) => r.status === "match").map((r) => r.mark), results });
+    ctx.label("Compare PDF marks with an exemplar");
+  },
+});
+```
+
 ## Plumbing fixtures and lockers on a staff room plan
 
 Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.
@@ -47942,6 +48344,79 @@ export default defineScript({
     // The section draws the zone, dashed, at the housing.
     documents.sectionView(ctx, { name: "Hung panel", from: at(-6, 0), to: at(6, 0), direction: 1, depth: ft(3), scale: 48, discipline: "mechanical" });
     ctx.label("Measure a hung panel's clearance from its housing");
+  },
+});
+```
+
+## Recess a wall for a cabinet
+
+An 8 in. wall with a door. building.wallRecess cuts a 24 x 30 in. recess 5 1/2 in. deep for a cabinet, and one 2 in. deep that runs to the wall's end. Reports the wall's volume before and after, and the refusals for a recess over the door and one over the cabinet's.
+
+Run it: `npm run example -- wall-cuts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-cuts.ts`](../../packages/bim-script/examples/wall-cuts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A wall with a recess for a cabinet beside a door, and a thinner stretch at its end.
+ *
+ * `building.wallRecess` takes a box out of one face of a wall. `from` and `to`
+ * are along the wall from its start, `bottom` and `top` above its foot, and
+ * `depth` in from the face. Leave out `from` or `to` and the recess runs to that
+ * end of the wall and follows it when the wall gets longer or shorter.
+ * `building.wallOpening` is the other thing: a hole right through.
+ *
+ * This wall is 20 ft long, 10 ft high and 8 in. thick, with a 3 ft door. A
+ * recess 24 x 30 in. and 5 1/2 in. deep makes room for a cabinet. A second one
+ * 2 in. deep, in the other face, runs to the wall's end. Then
+ * the script asks for one over the door and one over the cabinet's recess, and both
+ * are refused with the reason.
+ *
+ * The wall's volume loses exactly what is cut out: 24 x 30 x 5 1/2 in. is
+ * 2.29 cu ft, and 4 x 7 ft x 2 in. is 4.67 cu ft. Its face area, the room
+ * beside it and its layers' own thicknesses don't change.
+ *
+ * Run it: `npm run example -- wall-cuts`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3200 + xFt), y: ft(1500 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Cut a recess for a cabinet beside a door, and one that runs to the wall's end." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(20, 0), thickness: inch(8), height: ft(10), values: { mark: "W-1" } });
+    building.door(ctx, { wall, along: ft(5), width: ft(3), height: ft(7), mark: "D1" });
+
+    const cubicFeet = () => Math.round(units.in_(building.wallRecesses(ctx, wall).volume, "ft3") * 100) / 100;
+    const before = { wallCuFt: cubicFeet() };
+
+    building.wallRecess(ctx, { wall, id: "cabinet", face: "left", from: ft(8), to: ft(10), bottom: ft(3), top: ft(5.5), depth: inch(5.5) });
+    const withCabinet = { wallCuFt: cubicFeet() };
+    // No `to`: it runs to the wall's end, wherever that goes.
+    building.wallRecess(ctx, { wall, id: "shelves", face: "right", from: ft(16), bottom: ft(0), top: ft(7), depth: inch(2) });
+
+    const refusal = (id: string, fromFt: number, toFt: number): string => {
+      try {
+        building.wallRecess(ctx, { wall, id, face: "left", from: ft(fromFt), to: ft(toFt), bottom: ft(3), top: ft(5), depth: inch(3) });
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+    const refused = [refusal("over-door", 6, 8), refusal("over-cabinet", 9, 11)];
+    const read = building.wallRecesses(ctx, wall);
+    ctx.report("Wall recesses", {
+      before, withCabinet, withBoth: { wallCuFt: cubicFeet() },
+      recesses: read.recesses.map((r) => ({ id: r.id, face: r.face, runsToEnd: r.to === undefined, cut: r.cut })),
+      problems: read.problems, refused,
+    });
+    ctx.label("Recess a wall for a cabinet beside a door");
   },
 });
 ```
@@ -53667,6 +54142,10 @@ Run it: `npm run example -- fall-hazards`, or paste it to an assistant connected
  * rooftop unit 3 ft in from the open edge. checks.fallHazards reports the open
  * north edge (with the unit near it), the low parapet and the opening.
  *
+ * The floor and walls go in a "frame" construction stage and the railing in a
+ * later "guards" stage, so the south edge is guarded in the finished model but
+ * open while the frame goes up: it is listed with timing "construction_only".
+ *
  * The guard height and the drop are the script's to supply: none is assumed.
  * This is a design review of what is modelled, not a code compliance check or
  * a safety certification.
@@ -53675,7 +54154,7 @@ Run it: `npm run example -- fall-hazards`, or paste it to an assistant connected
  * Level 2 floor, south terrace and east roof instead.
  * Run locally with `npm run example -- fall-hazards`.
  */
-import { building, checks, defineScript, equipment, units } from "@permitzip/bim-script";
+import { building, checks, defineScript, equipment, schedule, units } from "@permitzip/bim-script";
 
 const { ft } = units;
 const inch = units.in;
@@ -53704,9 +54183,14 @@ export default defineScript({
       const upper = building.level(ctx, { name: "Fall review deck", elevation: ft(12) });
       building.floor(ctx, { level: ground, points: rect(-10, -10, 40, 30), thickness: inch(6), mark: "FALL REVIEW GROUND" });
       const floor = building.floor(ctx, { level: upper, points: rect(0, 0, 30, 20), holes: [rect(20, 6, 24, 10)], thickness: inch(8), mark: "FALL REVIEW DECK" });
-      building.railing(ctx, { level: upper, from: at(0, 0.25), to: at(30, 0.25), height: inch(42), style: "glass" });
-      building.wall(ctx, { level: upper, from: at(30, 0), to: at(30, 20), thickness: inch(8), height: ft(3) });
-      building.wall(ctx, { level: upper, from: at(0, 0), to: at(0, 20), thickness: inch(8), height: ft(10) });
+      const rail = building.railing(ctx, { level: upper, from: at(0, 0.25), to: at(30, 0.25), height: inch(42), style: "glass" });
+      const parapet = building.wall(ctx, { level: upper, from: at(30, 0), to: at(30, 20), thickness: inch(8), height: ft(3) });
+      const wall = building.wall(ctx, { level: upper, from: at(0, 0), to: at(0, 20), thickness: inch(8), height: ft(10) });
+      // The railing goes up after the frame: its edge is open until then.
+      const stages = schedule.stages(ctx);
+      const next = stages.length === 0 ? 0 : Math.max(...stages.map((s) => s.order)) + 1;
+      schedule.addStage(ctx, { name: "Fall review: frame", order: next, elementIds: [floor, parapet, wall] });
+      schedule.addStage(ctx, { name: "Fall review: guards", order: next + 1, elementIds: [rail] });
       equipment.place(ctx, {
         id: "fall-rtu-1", type: "example.fall.rtu", level: upper, at: at(10, 15), height: ft(0), mark: "RTU-1",
         definition: {
@@ -53724,14 +54208,15 @@ export default defineScript({
     ctx.report("Fall hazards: unguarded edges", {
       basis: `Guard ${inches(review.basis.guardHeightMm)} in where the drop is over ${inches(review.basis.minDropMm)} in`,
       summary: review.summary,
-      edges: review.edges.map((e) => `${e.tag} ${e.surfaceId} edge ${e.edge}: ${feet(e.lengthMm)} ft, drop ${feet(e.dropMm)} ft, ${e.guard === "low" ? `guard ${inches(e.guardMm ?? 0)} in (${e.guardIds.join(", ")})` : "no guard"}${e.nearby.length ? `; near ${e.nearby.map((n) => `${n.id} ${feet(n.distanceMm)} ft`).join(", ")}` : ""}`),
+      edges: review.edges.map((e) => `${e.tag} ${e.surfaceId} edge ${e.edge}: ${feet(e.lengthMm)} ft, drop ${feet(e.dropMm)} ft, ${e.guard === "low" ? `guard ${inches(e.guardMm ?? 0)} in (${e.guardIds.join(", ")})` : "no guard"}${e.nearby.length ? `; near ${e.nearby.map((n) => `${n.id} ${feet(n.distanceMm)} ft`).join(", ")}` : ""}; ${e.openWhile ? `open during construction, from ${e.openWhile.from.name} until ${e.openWhile.until.name} (${e.openWhile.laterIds.join(", ")})` : "permanent"}`),
       note: review.note,
     });
     ctx.report("Fall hazards: openings", review.openings.map((o) => ({
-      tag: o.tag, surface: o.surfaceId, size_ft: `${feet(o.widthMm)} x ${feet(o.depthMm)}`, drop_ft: feet(o.dropMm), covered: o.covered, guarded: o.guarded, hazard: o.hazard,
+      tag: o.tag, surface: o.surfaceId, size_ft: `${feet(o.widthMm)} x ${feet(o.depthMm)}`, drop_ft: feet(o.dropMm), covered: o.covered, guarded: o.guarded, hazard: o.hazard, timing: o.timing ?? "never open",
     })));
     ctx.report("Fall hazards: guarded length per surface", review.surfaces.map((s) => ({ surface: s.id, kind: s.kind, guarded_ft: feet(s.guardedMm), unguarded_ft: feet(s.unguardedMm), guards: s.guardIds.join(", ") })));
     if (review.skipped.length > 0) ctx.report("Fall hazards: left out", review.skipped);
+    if (review.unstaged.length > 0) ctx.report("Fall hazards: surfaces in no construction stage", review.unstaged);
   },
 });
 ```
