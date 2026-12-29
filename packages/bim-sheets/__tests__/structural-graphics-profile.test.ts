@@ -5,11 +5,13 @@
  * and that the screen, SVG and PDF agree.
  */
 import { inflateSync } from "node:zlib";
-import { asElementId, asRevision, buildSheetSceneFor, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, graphicsProfileRowProblems, GRAPHICS_PROFILE_POINT, sceneToSvg, withUpgradePolicy, type ModelState, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, buildSheetSceneFor, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, graphicsProfileRowProblems, GRAPHICS_PROFILE_POINT, sceneToSvg, sheetProof, withUpgradePolicy, type ModelState, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withPackSet } from "@permitzip/bim-kernel/packs";
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { STRUCTURAL_GRAPHICS_PROFILE, STRUCTURAL_GRAPHICS_PROFILE_ID as ID } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+
+import { showcaseStructuralGraphics, STRUCTURAL_GRAPHICS_SHEET } from "../../bim-first-party/src/seed/showcase-structural-graphics";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -195,4 +197,22 @@ describe("the structural graphics profile", () => {
   it("is one set of values", () => {
     expect(STRUCTURAL_GRAPHICS_PROFILE).toMatchObject({ penMm: { thin: 0.25, medium: 0.35, wide: 0.5, heavy: 0.5 }, annotationMm: 0.13, patternMm: 0.09 });
   });
+});
+
+it("prints the stated height in the model units on both S-543 details and preserves an edited spot", () => {
+  const base = showcaseStructuralGraphics().reduce<ModelState>(run, EMPTY);
+  const metric = run(base, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+  const opts = { projectName: "Showcase" };
+  const captions = (model: ModelState) => buildSheetSceneFor(model, STRUCTURAL_GRAPHICS_SHEET, opts).primitives
+    .flatMap(p => p.kind === "text" && p.text.startsWith("T.O. PEDESTAL") ? [p.text.replace(/\s/g, " ")] : []);
+  const feet = "T.O. PEDESTAL EL. 102'-6\"";
+  const mm = "T.O. PEDESTAL EL. 31 242 mm";
+  expect(captions(base)).toEqual([feet, feet]);
+  expect(captions(metric)).toEqual([mm, mm]);
+  expect(sheetProof(metric, STRUCTURAL_GRAPHICS_SHEET, opts).findings).toEqual([]);
+  const dim = { kind: "spot_elevation", offsetMm: 0, textOverride: "T.O. PEDESTAL SEE PLAN" };
+  const edited = run(metric, { type: "update_drawing_item", itemId: "it-s543-spot", dim });
+  expect(captions(edited).sort()).toEqual([mm, dim.textOverride].sort());
+  const spot = showcaseStructuralGraphics().find(c => c.type === "add_drawing_item" && c.itemId === "it-s543-spot");
+  expect(attempt(metric, { ...spot, itemId: "mismatched", dim }).ok).toBe(false);
 });

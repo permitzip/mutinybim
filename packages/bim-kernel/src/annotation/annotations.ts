@@ -15,6 +15,7 @@ import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
 import { detailsLinkedToElement, formatSeeDetailRef, linkedDetailRefForView, type LinkedDetailRef } from "../drawing/detail-staleness";
 import { sectionProjector } from "../drawing/projection";
 import { modelToShared, siteOf, formatSharedFt } from "../site";
+import { lengthLabelText } from "../length-label";
 import type { DrawingItem } from "../documents";
 import { addSource } from "../drawing/primitive-source";
 import type { DimensionSpan, Primitive } from "../drawing/sheet";
@@ -1130,6 +1131,11 @@ export function dimensionLabels(model: Pick<ModelState, "elements"> & { readonly
     case "diameter":
       return values.map((v) => dimText(spec, `Ø ${formatLength(v, style)}`));
     case "spot_elevation": {
+      // A drawn detail can state a height without a model reference. Keep a hand-edited caption literal.
+      if (view?.viewType === "detail" && !spec.refs?.some(Boolean) && !spec.style?.fixedUnits &&
+          item.lengthLabel && spec.textOverride === lengthLabelText(item.lengthLabel)) {
+        return [dimText({ ...spec, textOverride: lengthLabelText(item.lengthLabel, unitSystemOf(model)) }, "")];
+      }
       const offset = view ? viewSpotElevationOffsetMm(model.elements, view) : 0;
       if (values.length === 0 || offset === null) return [dimText(spec, "EL. ?")];
       const v = (values[0] ?? 0) + offset;

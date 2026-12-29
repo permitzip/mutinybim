@@ -1053,7 +1053,7 @@ export interface DrawingItem {
   /** Pinned: Move, Rotate, trims, splits and Delete refuse it until it is unpinned. */
   readonly pinned?: boolean;
   readonly text?: string;
-  /** For a generated caption, text remains the editable fallback for older readers. */
+  /** For a generated caption, text (or a detail spot’s textOverride) is the editable fallback for older readers. */
   readonly lengthLabel?: LengthLabel;
   /** Cap height, paper mm (a rich note's default run size). */
   readonly textSize?: number;

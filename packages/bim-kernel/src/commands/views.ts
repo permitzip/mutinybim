@@ -3092,7 +3092,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (onSheet && command.shape === "dimension") fail("Dimensions on a sheet measure a view; draw them in the view.", [command.ownerId]);
         if (command.shape === "tag" && !inModelView && !in3dView) fail("Tags label the model, so they go in a plan, a section or a locked 3D view.", [command.ownerId]);
         checkOn3dView(reader, owner, command.itemId, command.shape, command.dim, command.tag);
-        if (command.lengthLabel && (command.shape !== "text" || command.text !== lengthLabelText(command.lengthLabel))) fail("A measured note needs its matching caption.", [command.itemId]);
+        if (command.lengthLabel) {
+          const caption = command.shape === "text" ? command.text
+            : inDetail && command.shape === "dimension" && command.dim?.kind === "spot_elevation" && !command.dim.refs?.some(Boolean)
+              ? command.dim.textOverride : undefined;
+          if (caption !== lengthLabelText(command.lengthLabel)) fail("A measured note needs its matching caption.", [command.itemId]);
+        }
         if (command.dim && command.shape !== "dimension") fail("Only a dimension takes a dimension spec.", [command.itemId]);
         if (command.tag && command.shape !== "tag") fail("Only a tag takes a tag spec.", [command.itemId]);
         if (command.shape === "figure" && (!onSheet || !command.figure)) fail(onSheet ? "A figure needs its chart or picture." : "Charts and pictures go on a sheet.", [command.ownerId], onSheet ? "invalid_value" : "wrong_kind");

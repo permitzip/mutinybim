@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command } from "@permitzip/bim-kernel";
+import { lengthLabelText, type Command, type LengthLabel } from "@permitzip/bim-kernel";
 
 /**
  * S-543: the structural graphics profile. One pad footing with a pedestal, on a detail view that takes
@@ -12,6 +12,9 @@ export const STRUCTURAL_GRAPHICS_VIEW = "view-s543-pad";
 export const STRUCTURAL_GRAPHICS_PLAIN_VIEW = "view-s543-pad-plain";
 
 const IN = 25.4;
+const PEDESTAL_ELEVATION: LengthLabel = {
+  kind: "length", mm: (102 * 12 + 6) * IN, units: "imperial", prefix: "T.O. PEDESTAL EL. ", suffix: "",
+};
 const pt = (x: number, y: number) => ({ x: x * IN, y: y * IN });
 const rect = (x: number, y: number, w: number, h: number) => [pt(x, y), pt(x + w, y), pt(x + w, y + h), pt(x, y + h)];
 
@@ -36,7 +39,7 @@ export function showcaseStructuralGraphics(): readonly Command[] {
       { type: "add_drawing_item", itemId: "it-s543-dim" + suffix, ownerId: v, shape: "dimension", points: [pt(-36, -30), pt(36, -30)], dim: { kind: "linear", direction: "horizontal", offsetMm: 8 } } as Command,
       { type: "add_drawing_item", itemId: "it-s543-dim-depth" + suffix, ownerId: v, shape: "dimension", points: [pt(-36, -18), pt(-36, 0)], dim: { kind: "linear", direction: "vertical", offsetMm: -16 } } as Command,
       // A native spot elevation with its value stated: a drawn detail has no model height to read.
-      { type: "add_drawing_item", itemId: "it-s543-spot" + suffix, ownerId: v, shape: "dimension", points: [pt(-12, 30), pt(-30, 36)], dim: { kind: "spot_elevation", offsetMm: 0, textOverride: "T.O. PEDESTAL EL. 102'-6\"" } } as Command,
+      { type: "add_drawing_item", itemId: "it-s543-spot" + suffix, ownerId: v, shape: "dimension", points: [pt(-12, 30), pt(-30, 36)], lengthLabel: PEDESTAL_ELEVATION, dim: { kind: "spot_elevation", offsetMm: 0, textOverride: lengthLabelText(PEDESTAL_ELEVATION) } } as Command,
       note("it-s543-note-pedestal", pt(78, 30), "CAST-IN-PLACE CONCRETE PEDESTAL", pt(12, 21)),
       note("it-s543-note-bars", pt(78, -6), "BOTTOM BARS, SEE SCHEDULE", pt(27, -15)),
       note("it-s543-note-grade", pt(78, 12), "FINISHED GRADE", pt(48, 0)),
