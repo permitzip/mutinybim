@@ -31,7 +31,7 @@ Elevation datum (added after G18):
 | --- | --- | --- | --- | --- | --- |
 | G19 | A profiled elevation is one datum: a line from just off the point to a quartered circle at its far end, description over, value under, no added "EL.". The helper and the native spot elevation both draw it, sized by the profile | Owner direction, after rejecting the symbol-at-the-target arrangement | `annotation/annotations.ts`, `kit-drafting-paths.ts`, profile `elevationMark` | Built; awaiting the owner's visual approval | Original reference sheets are available to measure |
 | G21 | Note columns are laid out at a few fixed distances from the cut work, and from everything drawn, and the best is kept. A note goes to the far column only for a target near the middle, or when nothing else holds it | A column set by whichever note landed first came out ragged. The search is a heuristic with a fixed budget, not a proof that no better layout exists | `drawing/annotation-composition.ts` | Built from validation findings | A dense detail stays unresolved where a hand arrangement is clear |
-| G22 | There is no one-call note layout. One was built, then removed: in the independent test no agent's final drawing used it | It ran past the 30 s script limit on two drawings and left long leaders. Composing stays as `composeNotes` then `applyComposition` | `drawing/annotation-composition.ts` | Removed by the owner | Composing becomes fast and dependable on ten or more notes |
+| G22 | There is no one-call note layout. One was built, then removed: in the independent test no agent's final drawing used it | It ran past the 30 s script limit on two drawings and left long leaders. Composing stays as `composeNotes` then `applyComposition` | `drawing/annotation-composition.ts` | Removed by the owner, 29 Dec 2026. See [Note layout](#note-layout-decision) | Composing becomes fast and dependable on ten or more notes |
 | G23 | Non-level dimension text runs along its line, read from the right; a whole number and its fraction don't split | Owner direction. Both apply only to profiled views | `annotation/annotations.ts`, `annotation/text-layout.ts` | Directed by the owner | Another discipline adopts a profile and wants level text |
 | G20 | Words may stand in place of a value (`valueText`), for levels another discipline sets | A structural drawing often points to civil or architectural drawings; a made-up number would be worse than a reference | `kit-drafting-paths.ts` | Directed by the owner | Civil grades can be read from a shared civil model |
 
@@ -83,9 +83,38 @@ Recorded on the pull request that introduced the profile, with the commit each r
 - Showcase compared view by view and sheet by sheet against `main`: apart from printed counts, only structural detail views and their sheets change, plus the new sheet S-543.
 - No mechanical, electrical, plumbing or architectural drawing changed.
 
+## Note layout decision
+
+Decided by the owner, 29 December 2026 (commit `c8336d23`).
+
+- **Decision:** `drafting.arrangeNotes` is removed. Notes are placed by the author. `composeNotes` and `applyComposition` stay, with the landing, routing and conflict work under them.
+- **Evidence:** in six independent drawings none kept it. Two ran past the 30 s script limit, two rejected its leaders, two never tried it. It was on an unmerged pull request, so no script depended on it.
+- **Rejected:** keeping it and making it faster (another layout project); keeping it as it was (a recommended call that fails on dense details); changing what `calloutStack` writes so composing moves its notes (changes existing behaviour).
+- **Consequence:** note quality depends on the author. `drafting.check` reports crossings; nothing forces it to run.
+- **Reopen if:** people or agents repeatedly ship crossed or covered notes after running the check, or a layout finishes dense details inside the script limit.
+
+## Final acceptance, 29 December 2026
+
+Code: `c8336d23`. Three fresh sessions drew a retaining wall, an equipment pad with a bollard, and a braced column base not used in development. Each drawing was redrawn from its final script, unchanged.
+
+| ID | Decision or finding | Status | Consequence | Reopen if |
+| --- | --- | --- | --- | --- |
+| G24 | The graphic conventions are frozen: widths, built-in styles, default activation, lettering, datums, dimensions, titles, concrete, earth, grout, breaks, landings, one angled leg, mixed fractions | Approved by the owner | Changes need a concrete defect | A drawing or a print shows one |
+| G25 | 0.13 and 0.09 stay provisional | Approved by the owner | Values may still change | A print is made |
+| G26 | Leader length and note distribution are left to the author | Proposed, awaiting the owner | Hand-placed notes sit in far columns with long leaders (retaining wall, pad) | The owner judges it blocks use |
+| G27 | The fillet weld symbol's arrow can't be aimed; mirroring it flips the triangle | Deferred, proposed. A new option needs a peer feature gate | Weld symbols can only point up and left (`bim-pack-structural/src/detail-components.ts`) | A steel detail needs another direction |
+| G28 | Title block lettering is not embedded | Open | Breaks a mandatory lettering rule in every PDF, profiled or not | Before an issued set relies on it |
+
+Verified: 4,663 tests in the structural, annotation, dimension, drafting and Showcase groups (29 skipped), and 119 style and override tests; PDF, SVG and image for the three drawings; in the editor, the profile shown, cleared, kept cleared after reload and chosen again, with no page errors.
+
+Not verified: the full test suite and CI (the pull request is a draft and the head commit has no check runs); printing on paper; manual editing of the new geometry in the editor. Two sessions reported the standalone tool server refusing halftone and graphic styles; it could not be reproduced on the three built-in models.
+
+The professional drawings measured in the first phase were not recorded, so the comparison used the owner's anchor rod sheet, a public Washington State DOT bollard plan and the ERDC standard's figures.
+
 ## Approval status
 
 - The owner accepted pen resolution (G5, G6) and the implementation direction of the pull request, subject to the remaining merge gates.
 - Default activation for new structural detail views (G7) was directed by the owner and awaits review of its effect on the Showcase.
+- The owner froze the conventions (G24) on 29 December 2026.
 - The line widths have not been checked on paper and may still change.
 - The pull request is not merged.
