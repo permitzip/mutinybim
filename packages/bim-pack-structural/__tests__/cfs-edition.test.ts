@@ -8,9 +8,11 @@
  *
  * Hand cases for the 2020 rules themselves are in cfs-2020.test.ts.
  */
-import type { ModelState } from "@permitzip/bim-kernel";
+import { asElementId, type ModelState } from "@permitzip/bim-kernel";
 import { cfsShearWallSchema, cfsStrapWallSchema, cfsWallOf, checkCfsShearWall, checkCfsStrapWall, type CfsWallRead } from "@permitzip/bim-pack-structural";
 import { building, structural, units } from "@permitzip/bim-script";
+import { cfsDeckSheet } from "../src/cfs/cfs-deck-views";
+import { cfsWallSheet } from "../src/cfs/cfs-wall-views";
 import { cautions, cite } from "../src/cfs/cfs-cite";
 import { cfsCodes, editionMarks, sheetClauses } from "../src/cfs/cfs-edition";
 import { edit, empty, floor, read as deckOf, withCodes } from "./fixtures/steel-deck";
@@ -68,6 +70,8 @@ beforeAll(async () => { quake = await wall("seismic"); quake2020 = await wall("s
 
 describe("the editions a steel wall is worked out under", () => {
   it("are read with it, and S400's only where a panel is seismic", () => {
+    expect(quake.read(quake.model).dependsOn).toContain(det("s400"));
+    expect(wind.read(wind.model).dependsOn).not.toContain(det("s400"));
     expect(quake.read(quake.model)).toMatchObject({ choice: "current", editions: { s100: "2016", s240: "2015", s400: "2015" } });
     expect(wind.read(wind.model)).toMatchObject({ choice: "current", editions: { s100: "2016", s240: "2015", s400: null } });
   });
@@ -156,6 +160,18 @@ describe("the editions a steel wall is worked out under", () => {
     expect(read(taller).choice).toBe("stale");
   });
 
+  it("keeps an acceptance with open checks tied to the editions and reasons actually reviewed", async () => {
+    const id = quake.read(quake.model).id;
+    const pending = await edit(recorded(quake.model, "s400", null), (ctx) => structural.acceptSteelWall(ctx, id, { despite: "Synthetic: S400 still to be recorded" }));
+    expect(quake.read(pending).choice).toBe("current");
+    const added = recorded(quake.model, "s400", { edition: "2020" });
+    const changed = { ...pending, elements: { ...pending.elements, [det("s400")]: added.elements[det("s400")]! } };
+    expect(quake.read(changed).choice).toBe("stale");
+    const accepted = await edit(changed, (ctx) => structural.acceptSteelWall(ctx, id, { despite: "Synthetic: S400-20 checked separately" }));
+    expect(quake.read(accepted).choice).toBe("current");
+    expect(quake.read(recorded(accepted, "s400", { edition: "2026" })).choice).toBe("stale");
+  });
+
   it("are not guessed: none, a draft or two leave the checks undone and the acceptance stale", () => {
     const m = quake.model;
     const states = {
@@ -195,8 +211,37 @@ describe("what a result cites", () => {
     expect(cite("E2, E3.1")?.[0]).toMatchObject({ code: "AISI S100", edition: "2016" });
   });
   it("doesn't put 2015's clause numbers on a 2020 sheet", () => {
-    expect(sheetClauses({ s100: "2016", s240: "2015", s400: null }, "wall")).toContain("S400-15 E1 to E3");
+    expect(sheetClauses({ s100: "2016", s240: "2015", s400: "2020" }, "wall")).not.toContain("S400");
+    expect(sheetClauses({ s100: "2016", s240: "2026", s400: null }, "deck")).not.toContain("S240-15");
+    expect(sheetClauses({ s100: "2016", s240: "2015", s400: null }, "wall")).not.toContain("S400");
+    expect(sheetClauses({ s100: "2016", s240: "2020", s400: "2015" }, "wall")).not.toContain("S400");
+    expect(sheetClauses({ s100: "2016", s240: "2020", s400: null }, "deck")).toContain("S240-20 B1.3.2");
+    expect(sheetClauses({ s100: "2016", s240: "2015", s400: "2015" }, "wall")).toContain("S400-15 E1 to E3");
     expect(sheetClauses({ s100: "2016", s240: "2020", s400: "2020" }, "wall")).toBe("AISI S100-16 (2020) with S2-20; S240-20 B1.2.3, B3.2.5, B3.3, B3.4, C3.4.3, B5; S400-20 B3, E1 to E3, E6");
+  });
+  it("prints only the standards the wall or deck could use", async () => {
+    const wallClauses = (m: ModelState, id: string) => {
+      const sheet = cfsWallSheet(m, { subjectId: asElementId(id) });
+      if ("refused" in sheet) throw new Error(sheet.refused);
+      return sheet.citations.map((c) => c.section).join(" ");
+    };
+    const id = quake.read(quake.model).id;
+    expect(wallClauses(quake.model, id)).toContain("S400-15 E1 to E3");
+    expect(wallClauses(wind.model, wind.read(wind.model).id)).not.toContain("S400");
+    expect(wallClauses(recorded(quake.model, "s400", { edition: "2020" }), id)).not.toContain("S400");
+    expect(wallClauses(recorded(quake.model, "s100", null), id)).not.toContain("S100-16");
+    const m = await floor();
+    const current = recorded(m, "s240", { edition: "2020" });
+    const supported = cfsDeckSheet(current, { subjectId: asElementId("SF") });
+    if ("refused" in supported) throw new Error(supported.refused);
+    expect(supported.citations.map((c) => c.section).join(" ")).toContain("S240-20 B1.3.2");
+    const unsupported = recorded(m, "s240", { edition: "2026" });
+    const sheet = cfsDeckSheet(unsupported, { subjectId: asElementId("SF") });
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    expect(sheet.citations.map((c) => c.section).join(" ")).not.toMatch(/S240-(15|20)/);
+    expect(sheet.citations.find((c) => c.section === "Steel strength checks unavailable")?.note).toMatch(/S240.*2026/);
+    expect(deckOf(unsupported, "SF").digest).not.toBe(deckOf(current, "SF").digest);
+    expect(deckOf(unsupported, "SF").digest).not.toBe(deckOf(recorded(m, "s240", { edition: "2025" }), "SF").digest);
   });
   it("says a caution once", () => {
     const c = { key: "a", label: "Axial compression", status: "ok" as const, demand: 1, capacity: 2, unit: "lbf" as const, ratio: 0.5, clause: "E2", how: "", caution: "Compare it." };

@@ -554,7 +554,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     }
     offCampus.push(...eastWalls, ...storefrontWalls);
     // These isolated studies sit east of the campus DWG, including the G-058 device host. Check each wall’s actual location before counting it.
-    for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 3], ["group-a1108-wall-type-thickness", 6], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1], ["group-a208-recesses", 2]] as const) {
+    for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 5], ["group-a1108-wall-type-thickness", 6], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1], ["group-a208-recesses", 2]] as const) {
       const exampleWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
       expect(exampleWalls).toHaveLength(count);
       for (const wall of exampleWalls) {
@@ -657,6 +657,13 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       if (leaf?.kind !== "wall") throw new Error(`Missing G-914 imported leaf ${id}`);
       expect(Math.max(leaf.start.x, leaf.end.x) + leaf.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
       offCampus.push(leaf.id);
+    }
+    // G-952 imports two coded partitions west of the DWG. Both must stay unmatched.
+    for (const id of ["imp.showcase-ifc-codes.0cOdEsWaLlOnE0dQX3x8v1", "imp.showcase-ifc-codes.0cOdEsWaLlTwO0dQX3x8v2"]) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall") throw new Error(`Missing G-952 imported wall ${id}`);
+      expect(Math.max(wall.start.x, wall.end.x) + wall.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
+      offCampus.push(wall.id);
     }
     // The two G-934 imported walls are west of the survey, including both faces.
     for (const id of ["imp.showcase-ifc-checks.0cHeCkWaLlOnE0dQX3x8v1", "imp.showcase-ifc-checks.0cHeCkWaLlTwIcE0dQX3x2"]) {

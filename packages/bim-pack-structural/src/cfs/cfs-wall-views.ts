@@ -104,7 +104,7 @@ export function cfsWallSheet(model: ModelState, request: CalcSheetBuildRequest):
   const d = read.settings.design;
   const say = (mm: number) => lengthText(mm, units);
   const state = !read.complete ? "INCOMPLETE" : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every member and item settled" : "strength not fully checked";
-  const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS OR GEOMETRY" : "not accepted";
+  const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS, GEOMETRY OR EDITIONS" : "not accepted";
   const screws = cfsFasteners(read);
   const made = (designation: string) => { const x = selectedProduct(read.settings.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${print(evidenceOf(x))})` : print(designation); };
   return {
@@ -114,7 +114,7 @@ export function cfsWallSheet(model: ModelState, request: CalcSheetBuildRequest):
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "Section sizes", note: "Dimensions follow the designation, with the trade's usual lip and bend radius unless a maker's are entered." },
-      { section: sheetClauses(read.editions, "wall"), note: `${d ? `${d.method}, ${print(d.combination)}. ` : ""}Effective Width Method. Punchout effects are included where punchouts are stated.` },
+      { section: sheetClauses(read.editions, "wall"), note: !read.code.ok ? print(read.code.reason) : `${d ? `${d.method}, ${print(d.combination)}. ` : ""}Effective Width Method. Punchout effects are included where punchouts are stated.` },
       { section: "Not covered", note: CFS_NOT_CHECKED },
     ],
     sections: [

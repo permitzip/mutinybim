@@ -107,7 +107,7 @@ export const FITTING_EDIT_ARGS = {
   }),
   bim_set_slope: z.object({
     segment_id: id,
-    in_per_ft: z.number().min(0).max(1).optional().describe("Fall in inches per foot of run. Leave out for the system's minimum for the pipe's size (1/4\" per ft up to 3\", 1/8\" per ft larger, unless the project changed it)."),
+    in_per_ft: z.number().min(0).max(1).optional().describe("Fall in inches per foot of run. Leave out for the usual slope for the pipe's size (1/4\" per ft up to 3\" and in grease waste, 1/8\" per ft larger, unless the project changed it). A 3\" drain may go as flat as 1/8\" per ft."),
     flow: z.enum(["toward_start", "toward_end"]).optional().describe("Which end it drains to. Leave out to keep the way it already slopes (or into the run it branches into)."),
     keep: z.enum(["upstream", "downstream"]).optional().describe("Which end stays where it is. Leave out to keep the end that meets a trunk or fixture."),
   }),
@@ -136,7 +136,7 @@ export const FITTING_EDIT_ARGS = {
     east_ft: z.number().min(-5000).max(5000).default(0),
     north_ft: z.number().min(-5000).max(5000).default(0),
     up_ft: z.number().min(-500).max(500).default(0).describe("Negative lowers."),
-    end: z.enum(["start", "end"]).optional().describe("Move only this end of a segment (the elbow there, or an open end), e.g. the top of a rise to make it taller."),
+    end: z.enum(["start", "end"]).optional().describe("Move only this end of a segment (the elbow there, or an open end), e.g. the top of a rise to make it taller. A free or capped end of a sloped pipe keeps the pipe's grade when up_ft is 0."),
     strict: z.boolean().optional().describe("Don't flip elbows: a leg that would be pulled back past its elbow stops at the elbow's limit instead (as holding Alt does in the view)."),
     stop_at_limit: z.boolean().optional().describe("Kept for older callers: a move that can't go all the way always stops at the limit now, as dragging does."),
   }),
@@ -244,7 +244,10 @@ export function buildFittingCommand(tool: BimFittingEditToolName, raw: unknown, 
     }
     case "bim_drag_run": {
       const a = FITTING_EDIT_ARGS.bim_drag_run.parse(raw);
-      const plain = { type: "drag_run" as const, elementId: a.element_id, delta: { x: ft(a.east_ft), y: ft(a.north_ft), z: ft(a.up_ft) }, ...(a.end ? { grip: a.end } : {}) };
+      // Only an input of zero requests an inferred fall. Let the kernel
+      // round a smaller explicit height after it has interpreted the grip.
+      const z = ft(a.up_ft);
+      const plain = { type: "drag_run" as const, elementId: a.element_id, delta: { x: ft(a.east_ft), y: ft(a.north_ft), z: a.end && z === 0 ? a.up_ft * MM_PER_FT : z }, ...(a.end ? { grip: a.end } : {}) };
       // As in the view: past an elbow it flips by default, and where it can't move all the way it stops at the limit; strict never flips.
       const command = a.strict ? plain : { ...plain, reroute: true };
       const tried = executeCommand(model, command);

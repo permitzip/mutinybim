@@ -80,6 +80,14 @@ function addedBy<T>(point: ExtensionPoint<T>, key: (item: T) => string): string[
 }
 
 describe("c5x the Structural pack goes through the contract", () => {
+  it("versions the changed wall and deck strength findings independently of the clash rules", () => {
+    const versions = Object.fromEntries(SET.packItems(LINT_RULE_POINT).map((rule) => [rule.id, rule.version]));
+    expect(versions).toMatchObject({
+      "struct.cfs_wall_inputs": 2, "struct.cfs_wall_review": 2, "struct.cfs_wall_clash": 1,
+      "struct.cfs_deck_inputs": 2, "struct.cfs_deck_review": 2, "struct.cfs_deck_clash": 1,
+    });
+  });
+
   it("passes the pack conformance suite", () => {
     expect(runPackConformance(STRUCTURAL_PACK)).toEqual({ ok: true, problems: [] });
   });
