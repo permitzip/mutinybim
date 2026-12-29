@@ -734,6 +734,8 @@ export class ModelSession {
     readonly facing: RunPoint | null
     delta: { x: number; y: number; z: number } | null
     reroute: boolean
+    /** Whether the last preview used a server that keeps the pipe's grade on a level pull. */
+    gradeSupport?: boolean
     /** An open end dragged onto another run's side: that run (release taps into it). */
     connectTo: string | null
     readonly label: string
@@ -2856,7 +2858,12 @@ export class ModelSession {
     // Projecting a plan pull onto a pitched axis gives it an incidental Z.
     // Leave the fall to the same command used by scripts and the drag limit.
     const features = this.serverFeatures()
-    const previewDrag = <T>(run: () => T): T => features ? kernel.withUpgradePolicy((key) => features.includes(key), run) : run()
+    let gradeSupport: boolean | undefined
+    const previewDrag = <T>(run: () => T): T => features ? kernel.withUpgradePolicy((key) => {
+      const supported = features.includes(key)
+      if (key === kernel.ROUTING_DRAG_GRADE_FEATURE) gradeSupport = supported
+      return supported
+    }, run) : run()
     let delta = snapped.delta
     if ((!features || features.includes(kernel.ROUTING_DRAG_GRADE_FEATURE)) && !exact && raw.z === 0 && d.kind === 'end' && effectiveGrip && draggedEl?.kind === 'run_segment' &&
         draggedEl.domain === 'pipe' && !draggedEl.flex && kernel.isPitchedOrLevel(draggedEl)) delta = { ...delta, z: 0 }
@@ -2896,6 +2903,7 @@ export class ModelSession {
     d.delta = delta
     d.effectiveGrip = effectiveGrip
     d.reroute = rerouted
+    d.gradeSupport = delta.z === 0 ? gradeSupport : undefined
     d.connectTo = null
     // An open end pulled onto another run's side (including a vertical riser): release taps a tee into it.
     const onto = d.kind === 'end' && effectiveGrip ? sideUnderEnd(res.model, d.id, effectiveGrip) : null
@@ -3022,6 +3030,9 @@ export class ModelSession {
       const onto = this.view?.elements[d.connectTo]
       const cmd = this.view && onto?.kind === 'run_segment' ? connectEndToSideCommand(this.view, d.id, commitGrip, onto, newElementId('run')) : null
       return this.submit(cmd ?? { type: 'stretch_to_side', from: { elementId: d.id, port: commitGrip }, onto: d.connectTo, idPrefix: newElementId('run') })
+    }
+    if (d.gradeSupport !== undefined && this.kernel && d.gradeSupport !== this.serverFeatures()?.includes(this.kernel.ROUTING_DRAG_GRADE_FEATURE)) {
+      return 'The model server changed how it handles pipe slopes. Drag the end again to check the new height before saving.'
     }
     return this.submit({ type: 'drag_run', elementId: d.id, delta: d.delta, ...(commitGrip ? { grip: commitGrip } : {}), ...(d.reroute ? { reroute: true } : {}) })
   }
