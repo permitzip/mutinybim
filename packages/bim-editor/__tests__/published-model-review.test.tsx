@@ -48,6 +48,30 @@ test('read-only native review exposes context controls but no apply/rebase/retur
   expect(close).toHaveBeenCalled()
 })
 
+test('opening and reopening a received comparison fits both the existing part and the proposed addition', async () => {
+  const received: PublishedModelReview = { ...review, comparison: { ...review.comparison, changes: [
+    ...review.comparison.changes,
+    { id: 'standby', label: 'Standby unit', rationale: 'Provide backup cooling.',
+      after: { kind: 'part', typeId: 'type', levelId: 'L1', mark: 'Unit B', values: {}, position: { x: 12000, y: 2 },
+        offsetMm: 0, rotationDeg: 0, partition: { level: 'L1', zone: '*', discipline: 'mechanical' } } },
+  ] } }
+  const viewer = { frameElements: jest.fn().mockResolvedValue(true), frameRedlineComparison: jest.fn().mockResolvedValue(true),
+    setRedlineComparison: jest.fn(), setRedlineComparisonSide: jest.fn(), setHighlight: jest.fn(), setFocusIsolation: jest.fn() }
+  const props = { review: received, model, connected: true, branchId: null, onClose: jest.fn(), selectedIds: [], onShowInModel: jest.fn() }
+  const { rerender } = render(<PublishedModelReviewPanel {...props} viewer={null} />)
+  rerender(<PublishedModelReviewPanel {...props} viewer={viewer} />)
+  await waitFor(() => expect(viewer.frameRedlineComparison).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Open in model' }))
+  expect(viewer.frameRedlineComparison).toHaveBeenCalledTimes(2)
+  for (const [ids] of viewer.frameRedlineComparison.mock.calls) expect([...ids].sort()).toEqual(['standby', 'unit'])
+  fireEvent.click(screen.getByRole('button', { name: 'Standby unit' }))
+  expect(viewer.frameRedlineComparison).toHaveBeenLastCalledWith(['standby'])
+  expect(viewer.frameElements).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Cooling unit A' }))
+  expect(viewer.frameElements).toHaveBeenCalledWith(['unit'], true)
+  expect(viewer.frameRedlineComparison).toHaveBeenCalledTimes(3)
+})
+
 test('a seller must have a framed native preview before returning to separate confirmation', async () => {
   const back = jest.fn()
   const props = { review: { ...review, publicationPreview: true }, model, connected: true, branchId: null,
