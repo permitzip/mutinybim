@@ -388,7 +388,8 @@ function intakeTargetsInModel(ctx: RuleContext, vtrId: ElementId): IntakeTarget[
   const targets: IntakeTarget[] = [];
 
   for (const part of elementsOfKind(els, "part")) {
-    if (part.id === vtrId || isVtrPart(els, part)) continue;
+    // A planned part has no place yet: its position is a placeholder.
+    if (part.id === vtrId || part.planned !== undefined || isVtrPart(els, part)) continue;
     const type = els[part.typeId];
     if (type?.kind !== "part_type") continue;
     const def = type.definition;
@@ -1206,7 +1207,7 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     kinds: ["part"],
     reads: ["part", "opening"],
     run: (ctx, el) => {
-      if (el.kind !== "part") return;
+      if (el.kind !== "part" || el.planned !== undefined) return;
       const els = ctx.model.elements;
       if (!isVtrPart(els, el)) return;
       const def = partDef(els, el);
@@ -1234,7 +1235,7 @@ export const plumbingCodeRules: readonly RuleDef[] = [
           ...(target.linked ? { linked: [target.linked] } : {}),
           at: atElement(ctx, el),
           message: clip(`${partName(els, el.id)} is ${len(ctx, horizMm)} horizontally from ${target.label} and ${vertDesc}; keep VTR >= ${atLeast(ctx, horizLimitMm)} away or >= ${atLeast(ctx, vertLimitMm)} above (${rules.codeBasis} / IPC 903.5)`),
-          fix: { tool: "bim_move_part", hint: `relocate the VTR at least ${atLeast(ctx, horizLimitMm)} horizontally from the intake/opening, or extend it at least ${atLeast(ctx, vertLimitMm)} above` },
+          fix: { tool: "bim_move_elements", hint: `relocate the VTR at least ${atLeast(ctx, horizLimitMm)} horizontally from the intake/opening, or extend it at least ${atLeast(ctx, vertLimitMm)} above` },
         });
       }
     },

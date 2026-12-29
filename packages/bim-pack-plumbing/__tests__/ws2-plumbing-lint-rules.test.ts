@@ -491,6 +491,15 @@ describe("WS-2 Part 4: Real-world plumbing code lint rules", () => {
     expect(hits[0]?.severity).toBe("error");
     expect(hits[0]?.message).toContain("IPC 903.5");
 
+    expect(hits[0]?.fix?.tool).toBe("bim_move_elements");
+    // A part that is only planned has no place to measure from.
+    for (const planned of ["vtr-1", "rtu-1"]) {
+      const part = near.head.elements[planned];
+      if (part?.kind !== "part") throw new Error(`no ${planned}`);
+      const model = { ...near.head, elements: { ...near.head.elements, [planned]: { ...part, planned: {} } } };
+      expect(runRules(model, plumbingRules).filter((f) => f.rule === "vtr-air-intake-clearance")).toEqual([]);
+    }
+
     // 2. VTR 6 ft away, raised so its top is >= 3 ft above the OA intake (offsetMm = 8 ft -> top = 9 ft vs intake top ~3.8 ft) -> CLEAN.
     const high = new Ws2Building();
     high.ok({ type: "place_part", partId: "rtu-1", typeId: "type-rtu", partType: RTU_WITH_OA, levelId: "lvl-1", position: { x: 0, y: 0 }, mark: "RTU-1" });

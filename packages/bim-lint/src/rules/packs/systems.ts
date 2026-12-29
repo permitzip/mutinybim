@@ -111,7 +111,7 @@ export const systemRules: readonly RuleDef[] = [
         elementIds: [el.id],
         at: { level: ctx.levelNameOf(el), x_ft: feet(x), y_ft: feet(y), z_ft: feet(z + levelElevationOf(ctx.model.elements, el.levelId)) },
         message: clip(message),
-        fix: { tool: "delete_elements", hint: "delete the orphaned fitting or use routes.removeBranch / routes.deleteRun" },
+        fix: { tool: "bim_delete_elements", hint: "delete the orphaned fitting or use routes.removeBranch / routes.deleteRun" },
       });
     },
   },
@@ -268,12 +268,12 @@ export const systemRules: readonly RuleDef[] = [
       if (el.kind === "part" && (el.offsetMm > 1000 * MM_PER_FT || el.offsetMm < -200 * MM_PER_FT)) {
         emit(`${ctx.name(el.id)} sits ${lengthText(el.offsetMm, units)} from its level (feet vs mm?)`, "check the height's units", "bim_set_parameters");
       }
-      // A live diagram is as big as what it draws: it has no crop box to set.
-      if (el.kind === "view" && !el.deleted && el.viewType !== "schedule" && el.viewType !== "three_d" && !el.props?.diagram) {
+      // A live diagram is as big as what it draws, and a chart keeps its own size: neither has a crop box to set.
+      if (el.kind === "view" && !el.deleted && el.viewType !== "schedule" && el.viewType !== "three_d" && el.viewType !== "chart" && !el.props?.diagram) {
         const w = el.cropMax.x - el.cropMin.x;
         const h = el.cropMax.y - el.cropMin.y;
         if (Math.min(w, h) < MM_PER_FT || Math.max(w, h) > TWO_MILES_MM) {
-          emit(`View ${el.name}'s crop is ${lengthText(w, units)} x ${lengthText(h, units)} (crops are in mm in batch edits)`, "set the crop in feet with bim_set_view_crop", "bim_preview_views_sheets_edit");
+          emit(`View ${el.name}'s crop is ${lengthText(w, units)} x ${lengthText(h, units)} (crops are in mm in batch edits)`, "set the crop in mm with a set_view_crop edit", "bim_preview_views_sheets_edit");
         } else if (ctx.previous) {
           const before = ctx.previous.elements[el.id];
           if (before?.kind === "view") {
