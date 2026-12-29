@@ -407,7 +407,7 @@ import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-propertie
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
-import { showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet } from "./showcase-fp-wet";
+import { showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
@@ -11080,6 +11080,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWetSheet(m, "fp604"));
   m = runCmds(m, showcaseWetNetwork("fp607"));
   m = runCmds(m, showcaseWetSheet(m, "fp607"));
+  m = runCmds(m, showcaseWetNetwork("fp609"));
+  m = runCmds(m, [showcaseWetSupplyMarkers(m, "tee")]);
+  m = runCmds(m, [showcaseWetSupplyMarkers(m, "supply")]);
+  m = runCmds(m, showcaseWetSheet(m, "fp609"));
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.

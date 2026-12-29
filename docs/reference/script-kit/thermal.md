@@ -80,6 +80,9 @@ export default defineScript({
     // Each frame lists air cells 0, 1, 2 on the lower layer, then 4, 5, 6, 7 above.
     thermal.setTracerVolume(ctx, plan, { ...grid, nx: 2, ny: 2, nz: 2, z0Mm: 700, dzMm: 1400,
       sourceCell: 0, outletCells: [7], mask: thermal.encodeTracerRuns([1, 1, 1, 0, 1, 1, 1, 1]),
+      downstream: { method: "Synthetic transfer test", watchedIds: [spaceId], stations: [
+        { label: "Test inlet", pointMm: [4100, 3000, 700], upstream: [0], passedFractions: [0, 0.05, 0.64] },
+      ] },
       frames: [
         thermal.encodeTracerRuns([0, 0, 0, 0, 0, 0, 0]),
         thermal.encodeTracerRuns([6, 3, 4, 5, 4, 3, 2]),
@@ -1488,15 +1491,15 @@ export default defineScript({
 
 ## thermal.setTracerVolume
 
-Run OpenFOAM separately or use another external CFD solver. With reads: { all: true }, attach the 3D concentration bands once to an existing thermal.setTracerSlice playback with the same runId. Give absolute first cell centre and spacing in mm. Index from zero along +X fastest, then +Y, then +Z. Use full grid indices for sourceCell and outletCells in playback outlet order. Use thermal.encodeTracerRuns on the full mask (1 air, 0 solid) and separately on each frame of air cells only, in playback time order. Code 0 is below 0.0001 C/Cref. Codes 1 through 7 start at 0.0001, 0.001, 0.01, 0.05, 0.2, 1 and 5. Match the plan's sampled centres, masks and bands. Supply the full solved field at each time. The outlet amounts come from the recorded integrals. Limits are 256 cells per axis, 131072 cells per grid, 8000000 across frames and 256000 encoded characters in total.
+Run OpenFOAM separately or use another external CFD solver. With reads: { all: true }, attach the 3D concentration bands once to an existing thermal.setTracerSlice playback with the same runId. Give absolute first cell centre and spacing in mm. Index from zero along +X fastest, then +Y, then +Z. Use full grid indices for sourceCell and outletCells in playback outlet order. Use thermal.encodeTracerRuns on the full mask (1 air, 0 solid) and separately on each frame of air cells only, in playback time order. Code 0 is below 0.0001 C/Cref. Codes 1 through 7 start at 0.0001, 0.001, 0.01, 0.05, 0.2, 1 and 5. Match the plan's sampled centres, masks and bands. Supply the full solved field at each time. The outlet amounts come from the recorded integrals. Optional downstream stations report separately solved cumulative fractions passing world points in model mm. Give the method, watched equipment and route IDs, and unique station labels. Use zero-based upstream outlet indices once across stations. Passed mass cannot exceed the connected outlet totals. Never add downstream totals to room removal. Limits are 256 cells per axis, 131072 cells per grid, 8000000 across frames and 256000 encoded characters in total.
 
 ```ts
-setTracerVolume(ctx: ScriptContext, viewId: string, spec: { runId: string, nx: number, ny: number, nz: number, x0Mm: number, y0Mm: number, z0Mm: number, dxMm: number, dyMm: number, dzMm: number, sourceCell: number, outletCells: number[], mask: string, frames: string[] }): void
+setTracerVolume(ctx: ScriptContext, viewId: string, spec: { runId: string, nx: number, ny: number, nz: number, x0Mm: number, y0Mm: number, z0Mm: number, dxMm: number, dyMm: number, dzMm: number, sourceCell: number, outletCells: number[], mask: string, frames: string[], downstream?: { method: string, watchedIds: string[], stations: { label: string, pointMm: [number, number, number], upstream: number[], passedFractions: number[] }[] } }): void
 ```
 
 Topics: thermal, CFD, 3D concentration field, volumetric playback, contaminant transport, exhaust
 
-Search phrases: tracer volume, 3D contaminant playback, volumetric tracer, openfoam volume, 3D tracer playback, exhaust removal, tracer voxels, contaminant volume, 3D tracer, volumetric contaminant playback
+Search phrases: tracer volume, 3D contaminant playback, volumetric tracer, openfoam volume, 3D tracer playback, exhaust removal, tracer voxels, contaminant volume, fan inlet tracer, 3D tracer, volumetric contaminant playback
 
 <details><summary>Example script</summary>
 
@@ -1534,6 +1537,9 @@ export default defineScript({
     // Each frame lists air cells 0, 1, 2 on the lower layer, then 4, 5, 6, 7 above.
     thermal.setTracerVolume(ctx, plan, { ...grid, nx: 2, ny: 2, nz: 2, z0Mm: 700, dzMm: 1400,
       sourceCell: 0, outletCells: [7], mask: thermal.encodeTracerRuns([1, 1, 1, 0, 1, 1, 1, 1]),
+      downstream: { method: "Synthetic transfer test", watchedIds: [spaceId], stations: [
+        { label: "Test inlet", pointMm: [4100, 3000, 700], upstream: [0], passedFractions: [0, 0.05, 0.64] },
+      ] },
       frames: [
         thermal.encodeTracerRuns([0, 0, 0, 0, 0, 0, 0]),
         thermal.encodeTracerRuns([6, 3, 4, 5, 4, 3, 2]),

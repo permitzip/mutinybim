@@ -1784,6 +1784,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-602",
       "FP-604",
       "FP-607",
+      "FP-609",
       "G-011",
       "G-012",
       "G-019",
@@ -2181,6 +2182,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "FP-607") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const label of ["FP607-A", "FP607-B", "fp607-valve", "fp607-size-f1", "fp607-size-f2", "Tee losses omitted", "No supply or compliance assessment"])
+          expect(plan).toContain(drawingCaps(label));
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-609") {
+        const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["FP609-A", "FP609-B", "35.632 gpm at 14.761 psi", "37.381 psi available", "22.620 psi margin", "No extrapolation"])
           expect(plan).toContain(drawingCaps(label));
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-604") {

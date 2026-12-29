@@ -3689,8 +3689,8 @@ export const documents = {
    * a finding) and `viewport_overhang` (a viewport whose printed frame runs past the drawing area, inside the border
    * and left of the title block: the same rule and words as the warning an edit gets, and as
    * `documents.inspectSheetLayout`'s `outOfBounds`) and `viewport_overlap` (two viewports whose printed frames
-   * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags a sheet's
-   * own notes, keynote lists, tables and blocks printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
+   * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags sheet notes,
+   * notes inside fitting detail frames, keynote lists, tables and blocks printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
    * surfaces passing through each other to put in order, so some may print over nearer ones. `labelsOnly` skips these
    * layout checks.
    * `printHash` names the sheet's native drawing as it prints now (not the model revision, nor linked backgrounds).

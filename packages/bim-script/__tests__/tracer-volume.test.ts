@@ -22,7 +22,7 @@ function run(script: ScriptDefinition, model = blank) {
 describe("tracer volumes in the script kit", () => {
   it.each([
     "tracer volume", "3D contaminant playback", "volumetric tracer", "OpenFOAM volume",
-    "3D tracer playback", "exhaust removal", "tracer voxels", "contaminant volume",
+    "3D tracer playback", "exhaust removal", "tracer voxels", "contaminant volume", "fan inlet tracer",
   ])("finds the import first for %s", query => {
     expect(searchHits(query, true)[0]?.name).toBe("thermal.setTracerVolume");
   });

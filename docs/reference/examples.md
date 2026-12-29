@@ -21208,6 +21208,7 @@ Run it: `npm run example -- print-proof`, or paste it to an assistant connected 
  * A storage room drawn in the middle of an office prints its name and number on top of the
  * office's, so the proof reports two collisions. A separate sheet note crosses the left border, and
  * a keynote list placed too low runs off the bottom of the sheet.
+ * A detail frame fits but the note edited inside it grows below the border.
  * The proof also gives the sheet's print hash: keep it with the checked page to tell later which pages changed.
  */
 import { building, defineScript, documents, drafting, units } from "@permitzip/bim-script";
@@ -21236,6 +21237,12 @@ export default defineScript({
     // The border's bottom edge is 596.9 mm down the sheet, so the end of this list prints past it.
     const keynotes = ["PATCH AND PAINT", "NEW DOOR AND FRAME", "MATCH EXISTING BASE"].map((text, i) => ({ key: String(i + 1), text }));
     documents.keynoteList(ctx, sheet, { x: units.mm(60), y: units.mm(585) }, { title: "PLAN KEYNOTES", keynotes, keyScope: "all_defined" });
+    // The frame fits, but extra lines added after placement print below the border.
+    const pt = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const detail = drafting.view(ctx, { name: "Proof detail", scale: 1, crop: { from: pt(-40, -30), to: pt(40, 30) } });
+    const note = drafting.note(ctx, { view: detail, at: pt(0, 0), width: units.mm(65), text: "DOOR NOTES" });
+    documents.place(ctx, sheet, detail, pt(610, 545));
+    drafting.editNote(ctx, { note, append: Array.from({ length: 16 }, (_, i) => ({ runs: [{ text: `CHECK CLEARANCE AT DOOR ${i + 1}` }] })) });
     const proof = documents.proofSheet(ctx, sheet, { kinds: ["collision", "note_overhang"] });
     ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} label collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof);
     // The hash covers the native drawing. Check linked backgrounds, host-supplied pictures and the finished PDF separately.
@@ -44063,6 +44070,79 @@ export default defineScript({
 });
 ```
 
+## Wet sprinkler entry supply
+
+Prints the required and available pressure for one synthetic sprinkler on FP-605. The comparison stops at the residual flow.
+
+Run it: `npm run example -- fp-supply-study`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fp-supply-study.ts`](../../packages/bim-script/examples/fp-supply-study.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** One synthetic supply comparison. Run once on a scratch copy. */
+import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
+    const system = {id:"ex-fp605",name:"Synthetic FP-605 tree",kind:"fire_protection_wet"} as const;
+    const x = 311000, y = 289000, id = "S605-A", segment = "s605-main-s1";
+    ctx.edit({type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
+      size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"},
+      idPrefix:"s605-main",points:[{x,y},{x:x+5000,y}]});
+    ctx.edit({type:"set_system_design",systemId:system.id,design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
+    const head = parts.part("FP-605 sprinkler",{category:"pipe_accessory",type:id});
+    head.cylinder({diameter:units.mm(40),height:units.mm(50)});
+    head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
+      at:[units.mm(0),units.mm(0),units.mm(50)],facing:[-1,0,0],flowDirection:"in",role:"load"});
+    const partType = parts.fpDeviceType(head.build(),"sprinkler",
+      units.of("k_factor",5.6,"gpm/psi^0.5"),units.of("pressure",10,"psi"));
+    ctx.edit({type:"place_part",partId:id,typeId:id+"-type",mark:id,partType,levelId,
+      position:{x:x+5000,y},offsetMm:2450,discipline:"fire_protection"});
+    ctx.edit({type:"connect_runs",a:{elementId:segment,port:"end"},b:{elementId:id,port:"inlet"}});
+    const markerId = plumbing.markWetSupply(ctx, {
+      systemId:system.id, staticPsi:35, residualPsi:18, residualGpm:50, source:"Synthetic S1",
+    });
+    const result = plumbing.wetTree(ctx,system.id);
+    const curve = result.audit.supplyCurve;
+    const pipe = result.audit.products.find(p => p.runId === segment);
+    if (!pipe) throw Error("Missing listed pipe for the entry run");
+    if (!curve || curve.id !== markerId || curve.availablePsi === null || curve.marginPsi === null)
+      throw Error("Expected an in-range entry comparison with complete loss coverage");
+    ctx.report("Entry supply", {curve, receipt:result.receipt});
+    const sheetId = "sheet-fp605";
+    ctx.edit({type:"create_sheet",sheetId,number:"FP-605",name:"WET ENTRY SUPPLY",
+      discipline:"fire_protection",group:"Fire protection",titleBlock:"ansi_b_mutinybim"});
+    const note = (key:string,y:number,size:number,lines:string[]) => ctx.edit({
+      type:"create_text_note",itemId:"fp605-"+key,ownerId:sheetId,at:{x:25,y},width:300,textSize:size,
+      paragraphs:lines.map(text => ({runs:[{text}]})),
+    });
+    note("title",22,5,["FP-605   /   WET ENTRY SUPPLY"]);
+    note("comparison",46,3.8,[
+      curve.totalGpm.toFixed(3)+" gpm at "+curve.entryId+"   /   "+curve.entryPsi.toFixed(3)+" psi required",
+      curve.availablePsi.toFixed(3)+" psi available   /   "+curve.marginPsi.toFixed(3)+" psi margin",
+    ]);
+    note("supply",86,3.2,[
+      curve.source+"   /   "+curve.id+"   /   "+curve.typeId,
+      curve.staticPsi+" psi static   /   "+curve.residualPsi+" psi at "+curve.residualGpm+" gpm",
+      "Pressure drop scales with (flow / residual flow) raised to "+curve.exponent+". No extrapolation.",
+    ]);
+    note("demand",126,3.2,[
+      id+"   /   K = 5.6 gpm per square root psi   /   10 psi minimum",
+      "5000 mm level run   /   "+pipe.listedBoreMm.toFixed(3)+" mm bore, Schedule 40 black steel   /   Hazen-Williams C = 120",
+    ]);
+    note("basis",166,2.8,[
+      "Synthetic inputs at the entry datum. No compliance assessment.",
+      "Static working result before sheet creation. Rerun plumbing.wetTree on "+system.id+" after edits.",
+      "Result "+result.receipt.resultDigest.slice(0,32)+"...   /   Full tagged digests in the script report.",
+    ]);
+    ctx.note({publicNote:"Synthetic FP-605. Supply comparison only."});
+  },
+});
+```
+
 ## Outgoing wet tee losses
 
 Authors a synthetic wet tee and prints both outgoing losses on FP-603. Compare with the unmarked FP-602 in Showcase.
@@ -57863,6 +57943,9 @@ export default defineScript({
     // Each frame lists air cells 0, 1, 2 on the lower layer, then 4, 5, 6, 7 above.
     thermal.setTracerVolume(ctx, plan, { ...grid, nx: 2, ny: 2, nz: 2, z0Mm: 700, dzMm: 1400,
       sourceCell: 0, outletCells: [7], mask: thermal.encodeTracerRuns([1, 1, 1, 0, 1, 1, 1, 1]),
+      downstream: { method: "Synthetic transfer test", watchedIds: [spaceId], stations: [
+        { label: "Test inlet", pointMm: [4100, 3000, 700], upstream: [0], passedFractions: [0, 0.05, 0.64] },
+      ] },
       frames: [
         thermal.encodeTracerRuns([0, 0, 0, 0, 0, 0, 0]),
         thermal.encodeTracerRuns([6, 3, 4, 5, 4, 3, 2]),

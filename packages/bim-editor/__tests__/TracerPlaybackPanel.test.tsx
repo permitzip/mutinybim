@@ -118,3 +118,21 @@ it('shows the solved cells, isolates the exhaust and clears the overlay on stale
   rerender(<TracerPlaybackPanel model={model} scalarViewer={viewer} />)
   expect(viewer.setScalarField).toHaveBeenLastCalledWith(null)
 })
+
+it('shows a separate downstream station and watches changed route inputs', () => {
+  const volume = { runId: 'A', nx: 2, ny: 2, nz: 2, x0Mm: 500, y0Mm: 500, z0Mm: 3900,
+    dxMm: 1000, dyMm: 500, dzMm: 200, sourceCell: 2, outletCells: [7], mask: 'IAAAIF',
+    frames: ['AG', 'AAgAwAAAIAYA4A', 'ABYAAD'], downstream: { method: 'Test transfer', watchedIds: ['fan'],
+      stations: [{ label: 'Inlet', pointMm: [5000, 300, 4100] as [number, number, number], upstream: [0], passedFractions: [0, .4, .89] }] } }
+  const props = tracerSliceCommand(model, 'plan', { ...spec, watchedIds: [], playback: { ...spec.playback!, volume } }).props
+  expect(props.velocitySlice.watchedIds).toContain('fan')
+  const live = { ...saved, elements: { ...saved.elements, plan: { ...plan, props: { ...plan.props, ...props } } } } as ModelState
+  const viewer = { setScalarField: jest.fn(), frameScalarField: jest.fn() }
+  render(<TracerPlaybackPanel model={live} scalarViewer={viewer} />)
+  for (const name of ['Tracer playback', 'Show tracer in 3D', 'Inlet']) fireEvent.click(screen.getByRole('button', { name }))
+  fireEvent.change(screen.getByLabelText('Tracer frame'), { target: { value: '1' } })
+  expect(screen.getByText('40.00%')).toBeTruthy()
+  expect(viewer.setScalarField).toHaveBeenLastCalledWith(expect.objectContaining({ markers: [
+    expect.objectContaining({ pointMm: [5000, 300, 4100], strength: .4 / .55 }),
+  ] }))
+})

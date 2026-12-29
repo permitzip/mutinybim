@@ -31,6 +31,9 @@ export default defineScript({
     // Each frame lists air cells 0, 1, 2 on the lower layer, then 4, 5, 6, 7 above.
     thermal.setTracerVolume(ctx, plan, { ...grid, nx: 2, ny: 2, nz: 2, z0Mm: 700, dzMm: 1400,
       sourceCell: 0, outletCells: [7], mask: thermal.encodeTracerRuns([1, 1, 1, 0, 1, 1, 1, 1]),
+      downstream: { method: "Synthetic transfer test", watchedIds: [spaceId], stations: [
+        { label: "Test inlet", pointMm: [4100, 3000, 700], upstream: [0], passedFractions: [0, 0.05, 0.64] },
+      ] },
       frames: [
         thermal.encodeTracerRuns([0, 0, 0, 0, 0, 0, 0]),
         thermal.encodeTracerRuns([6, 3, 4, 5, 4, 3, 2]),

@@ -9,7 +9,7 @@ type Outlet = { label: string; removedFractions: number[] }
 type Viewer = NonNullable<RailSectionProps['scalarViewer']>
 // Fixed scientific scale across plans, display themes and time.
 const colors = ['#4279d8', '#2fc1fa', '#36e8bb', '#bcdc40', '#ffcc39', '#ff7629', '#ff265e']
-const pins = ['#00e7ff', '#ffc531', '#f584ff', '#88fa5b', '#ff9066', '#a5a6ff']
+const pins = ['#00e7ff', '#ffc531', '#f584ff', '#88fa5b', '#ff9066', '#a5a6ff', '#ff3978', '#c7f6ff']
 const removed = (o: Outlet, i: number) => i > 0 ? (o.removedFractions[i] ?? 0) - (o.removedFractions[i - 1] ?? 0) : 0
 
 export function TracerVolume({ volume, outlets, index, viewer, active, source }: {
@@ -17,7 +17,10 @@ export function TracerVolume({ volume, outlets, index, viewer, active, source }:
 }) {
   const [minimum, setMinimum] = useState(1)
   const [focus, setFocus] = useState<number | null>(null)
-  const peak = useMemo(() => Math.max(0, ...outlets.flatMap(o => o.removedFractions.map((_, i) => removed(o, i)))), [outlets])
+  const { downstream } = volume
+  const readings = useMemo(() => [...outlets, ...(downstream?.stations.map(s =>
+    ({ label: s.label, removedFractions: s.passedFractions })) ?? [])], [outlets, downstream])
+  const peak = useMemo(() => Math.max(0, ...readings.flatMap(o => o.removedFractions.map((_, i) => removed(o, i)))), [readings])
   const bands = useMemo(() => {
     const result = tracerVolumeBands(volume, index)
     if (minimum > 1) for (let i = 0; i < result.length; i++) if ((result[i] ?? 0) < minimum) result[i] = 0
@@ -31,9 +34,15 @@ export function TracerVolume({ volume, outlets, index, viewer, active, source }:
       if (cell === undefined || (focus !== null && focus !== i)) return []
       return [{ cell, color: pins[i % pins.length] ?? '#00e7ff', strength: peak ? removed(o, index) / peak : 0 }]
     })
+    const stations = downstream?.stations.flatMap((s, j) => {
+      const i = j + outlets.length
+      const o = readings[i]
+      if (!o || (focus !== null && focus !== i)) return []
+      return [{ pointMm: s.pointMm, color: pins[i % pins.length] ?? '#fff', strength: peak ? removed(o, index) / peak : 0 }]
+    }) ?? []
     if (focus === null) markers.push({ cell: sourceCell, outer: true, color: '#ffffff', strength: active ? 1 : 0 })
-    viewer.setScalarField({ nx, ny, nz, x0Mm, y0Mm, z0Mm, dxMm, dyMm, dzMm, bands, colors, markers })
-  }, [viewer, bands, index, active, outlets, peak, focus, nx, ny, nz, x0Mm, y0Mm, z0Mm, dxMm, dyMm, dzMm, sourceCell, outletCells])
+    viewer.setScalarField({ nx, ny, nz, x0Mm, y0Mm, z0Mm, dxMm, dyMm, dzMm, bands, colors, markers: [...markers, ...stations] })
+  }, [viewer, bands, index, active, outlets, readings, downstream, peak, focus, nx, ny, nz, x0Mm, y0Mm, z0Mm, dxMm, dyMm, dzMm, sourceCell, outletCells])
   return <div className="grid min-w-0 gap-2 tabular-nums">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <strong>{nx} × {ny} × {nz} cells</strong>
@@ -55,7 +64,8 @@ export function TracerVolume({ volume, outlets, index, viewer, active, source }:
     {outlets.length > 0 && <>
       <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-2 gap-y-1">
         <strong>Outlet</strong><span>Interval</span><span>Total</span>
-        {outlets.map((o, i) => <div className="contents" key={o.label}>
+        {readings.map((o, i) => <div className="contents" key={o.label}>
+          {i === outlets.length && <strong className="col-span-3 mt-1">Downstream · same mass</strong>}
           <Button size="sm" type="button" variant={focus === i ? 'secondary' : 'outline'}
             className="min-w-0 justify-start px-1" aria-pressed={focus === i} title={o.label}
             onClick={() => setFocus(focus === i ? null : i)}>
@@ -66,7 +76,8 @@ export function TracerVolume({ volume, outlets, index, viewer, active, source }:
           <strong className="text-right">{(100 * Number(o.removedFractions[index])).toFixed(2)}%</strong>
         </div>)}
       </div>
-      <p>Select an outlet to isolate its ring. Fill shows removal since the prior frame relative to the peak interval ({(100 * peak).toFixed(3)}% of full release). Tracking ends at the solver boundary.</p>
+      {downstream && <p>{downstream.method}. Downstream totals include mass already counted at the outlets.</p>}
+      <p>Select a row to isolate its ring. Fill shows mass passed since the prior frame relative to the peak interval ({(100 * peak).toFixed(3)}% of full release). Only sampled locations are shown.</p>
     </>}
   </div>
 }

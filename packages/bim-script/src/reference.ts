@@ -1394,10 +1394,10 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.setTracerVolume",
-    summary: "Run OpenFOAM separately or use another external CFD solver. With reads: { all: true }, attach the 3D concentration bands once to an existing thermal.setTracerSlice playback with the same runId. Give absolute first cell centre and spacing in mm. Index from zero along +X fastest, then +Y, then +Z. Use full grid indices for sourceCell and outletCells in playback outlet order. Use thermal.encodeTracerRuns on the full mask (1 air, 0 solid) and separately on each frame of air cells only, in playback time order. Code 0 is below 0.0001 C/Cref. Codes 1 through 7 start at 0.0001, 0.001, 0.01, 0.05, 0.2, 1 and 5. Match the plan's sampled centres, masks and bands. Supply the full solved field at each time. The outlet amounts come from the recorded integrals. Limits are 256 cells per axis, 131072 cells per grid, 8000000 across frames and 256000 encoded characters in total.",
+    summary: "Run OpenFOAM separately or use another external CFD solver. With reads: { all: true }, attach the 3D concentration bands once to an existing thermal.setTracerSlice playback with the same runId. Give absolute first cell centre and spacing in mm. Index from zero along +X fastest, then +Y, then +Z. Use full grid indices for sourceCell and outletCells in playback outlet order. Use thermal.encodeTracerRuns on the full mask (1 air, 0 solid) and separately on each frame of air cells only, in playback time order. Code 0 is below 0.0001 C/Cref. Codes 1 through 7 start at 0.0001, 0.001, 0.01, 0.05, 0.2, 1 and 5. Match the plan's sampled centres, masks and bands. Supply the full solved field at each time. The outlet amounts come from the recorded integrals. Optional downstream stations report separately solved cumulative fractions passing world points in model mm. Give the method, watched equipment and route IDs, and unique station labels. Use zero-based upstream outlet indices once across stations. Passed mass cannot exceed the connected outlet totals. Never add downstream totals to room removal. Limits are 256 cells per axis, 131072 cells per grid, 8000000 across frames and 256000 encoded characters in total.",
     topics: ["thermal", "CFD", "3D concentration field", "volumetric playback", "contaminant transport", "exhaust"],
-    searchPhrases: ["tracer volume", "3D contaminant playback", "volumetric tracer", "openfoam volume", "3D tracer playback", "exhaust removal", "tracer voxels", "contaminant volume", "3D tracer", "volumetric contaminant playback"],
-    signature: "setTracerVolume(ctx: ScriptContext, viewId: string, spec: { runId: string, nx: number, ny: number, nz: number, x0Mm: number, y0Mm: number, z0Mm: number, dxMm: number, dyMm: number, dzMm: number, sourceCell: number, outletCells: number[], mask: string, frames: string[] }): void",
+    searchPhrases: ["tracer volume", "3D contaminant playback", "volumetric tracer", "openfoam volume", "3D tracer playback", "exhaust removal", "tracer voxels", "contaminant volume", "fan inlet tracer", "3D tracer", "volumetric contaminant playback"],
+    signature: "setTracerVolume(ctx: ScriptContext, viewId: string, spec: { runId: string, nx: number, ny: number, nz: number, x0Mm: number, y0Mm: number, z0Mm: number, dxMm: number, dyMm: number, dzMm: number, sourceCell: number, outletCells: number[], mask: string, frames: string[], downstream?: { method: string, watchedIds: string[], stations: { label: string, pointMm: [number, number, number], upstream: number[], passedFractions: number[] }[] } }): void",
     example: kitExampleSource("tracer-volume"),
   },
   {
@@ -12727,6 +12727,32 @@ export interface WetBodyWitness extends WetBodyLoss {
   readonly ports: readonly string[];
 }
 
+/** Synthetic supply at the same upstream datum as the required entry pressure. */
+export interface WetSupplyStudy {
+  readonly systemId: string;
+  readonly staticPsi: number;
+  readonly residualPsi: number;
+  readonly residualGpm: number;
+  readonly source: string;
+}
+
+export interface WetSupplyWitness extends WetSupplyStudy {
+  readonly id: string;
+  readonly version: number | null;
+  readonly typeId: string;
+  readonly typeVersion: number | null;
+  readonly entryId: string;
+  readonly totalGpm: number;
+  readonly entryPsi: number;
+  readonly exponent: number;
+  readonly status: "evaluated" | "above_range";
+  readonly availablePsi: number | null;
+  readonly marginPsi: number | null;
+  readonly modeledMarginPsi: number | null;
+  readonly marginBasis: "all_supported_losses_modeled" | "modeled_losses_only_tee_losses_omitted";
+  readonly omittedTeeIds: readonly string[];
+}
+
 export interface WetTreeReport {
   readonly systemId: string;
   readonly modelId: string;
@@ -12743,6 +12769,7 @@ export interface WetTreeReport {
       readonly loss: "tee losses included" | "tee loss omitted";
     }[];
     readonly teeLosses?: readonly WetTeeWitness[];
+    readonly supplyCurve?: WetSupplyWitness;
     readonly fittings?: readonly WetBodyWitness[];
     readonly products: readonly {
       readonly runId: string; readonly materialId: string; readonly productId: string;

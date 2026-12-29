@@ -59,3 +59,12 @@ it("refuses to reuse a texture across reshaped grids or show misplaced markers",
   expect(() => field.update({ ...grid, markers: [{ cell: 12, color: "blue", strength: 1 }] })).toThrow("Invalid scalar field");
   field.dispose();
 });
+
+it("frames a separately sampled world point outside the scalar grid", () => {
+  const field = new ScalarField({ ...grid, markers: [{ pointMm: [4000, 5000, 2000], color: "green", strength: .4 }] });
+  expect(field.bounds().containsPoint(new THREE.Vector3(4, 2, -5))).toBe(true);
+  field.update({ ...grid, markers: [] });
+  expect(field.bounds().containsPoint(new THREE.Vector3(4, 2, -5))).toBe(false);
+  expect(() => field.update({ ...grid, markers: [{ pointMm: [0, NaN, 0], color: "blue", strength: 0 }] })).toThrow();
+  field.dispose();
+});

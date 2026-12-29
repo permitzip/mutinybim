@@ -18,6 +18,16 @@ const packed = z.string().min(2).max(256000);
 export const tracerVolumeSchema = z.strictObject({
   runId: z.string().min(1).max(32), nx: dimension, ny: dimension, nz: dimension,
   x0Mm: coordinate, y0Mm: coordinate, z0Mm: coordinate, dxMm: spacing, dyMm: spacing, dzMm: spacing,
+  downstream: z.strictObject({
+    method: z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/),
+    watchedIds: z.array(z.string().trim().min(1).max(160)).min(1).max(128),
+    stations: z.array(z.strictObject({
+      label: z.string().trim().min(1).max(24).regex(/^[^\r\n]+$/),
+      pointMm: z.tuple([coordinate, coordinate, coordinate]),
+      upstream: z.array(z.int().min(0).max(15)).min(1).max(16),
+      passedFractions: z.array(z.number().min(0).max(1)).min(2).max(120),
+    })).min(1).max(15),
+  }).optional(),
   sourceCell: cell, outletCells: z.array(cell).max(16), mask: packed, frames: z.array(packed).min(2).max(120),
 });
 export type TracerVolumeInput = z.input<typeof tracerVolumeSchema>;
@@ -75,7 +85,7 @@ interface Plane {
   x0Mm: number; y0Mm: number; zMm: number; dxMm: number; dyMm: number;
   playback?: {
     frames: { rows: (number | null)[][] }[];
-    outlets?: { label: string }[];
+    outlets?: { label: string; removedFractions?: number[] }[];
     volume?: TracerVolumeInput;
   };
 }
@@ -95,6 +105,23 @@ export function matchesTracerVolume(s: Plane) {
     v.frames.length !== p.frames.length || v.outletCells.length !== (p.outlets?.length ?? 0) ||
     new Set(v.outletCells).size !== v.outletCells.length ||
     v.frames.reduce((sum, f) => sum + f.length, v.mask.length) > 256000) return false;
+  if (v.downstream) {
+    // One downstream section per flow path. Its mass already crossed a room boundary.
+    const labels = new Set(p.outlets?.map(o => o.label.toLowerCase()));
+    const assigned = new Set<number>();
+    for (const station of v.downstream.stations) {
+      const name = station.label.toLowerCase();
+      if (labels.has(name) || station.passedFractions.length !== p.frames.length) return false;
+      labels.add(name);
+      for (const j of station.upstream) {
+        if (assigned.has(j) || !p.outlets?.[j]?.removedFractions) return false;
+        assigned.add(j);
+      }
+      if (!station.passedFractions.every((value, i, values) =>
+        value >= (values[i - 1] ?? 0) && value <= 1e-7 + station.upstream.reduce((sum, j) =>
+          sum + (p.outlets?.[j]?.removedFractions?.[i] ?? 0), 0))) return false;
+    }
+  }
   const mask = new Uint8Array(n);
   if (!expand(v.mask, mask, 1) || !mask[v.sourceCell] || v.outletCells.some(c => !mask[c])) return false;
   const sourceX = v.x0Mm + (v.sourceCell % v.nx) * v.dxMm;

@@ -18,7 +18,8 @@ export interface ScalarFieldFrame {
   readonly dzMm: number;
   readonly bands: Uint8Array;
   readonly colors: readonly string[];
-  readonly markers: readonly { readonly cell: number; readonly color: string; readonly strength: number; readonly outer?: boolean }[];
+  readonly markers: readonly (({ readonly cell: number } | { readonly pointMm: readonly [number, number, number] }) &
+    { readonly color: string; readonly strength: number; readonly outer?: boolean })[];
 }
 
 const VERTEX = /* glsl */ `
@@ -182,8 +183,9 @@ export class ScalarField {
         ![x0Mm, y0Mm, z0Mm].every(Number.isFinite) ||
         ![dxMm, dyMm, dzMm].every(d => Number.isFinite(d) && d > 0) ||
         !this.fits(frame) || bands.length !== nx * ny * nz || colors.length !== this.palette.length ||
-        markers.length > this.markers.position.count || markers.some(m => !Number.isInteger(m.cell) || m.cell < 0 ||
-          m.cell >= bands.length || !(m.strength >= 0 && m.strength <= 1))) throw Error("Invalid scalar field frame.");
+        markers.length > this.markers.position.count || markers.some(m => !(m.strength >= 0 && m.strength <= 1) ||
+          ("cell" in m ? !Number.isInteger(m.cell) || m.cell < 0 || m.cell >= bands.length
+            : m.pointMm.length !== 3 || !m.pointMm.every(Number.isFinite)))) throw Error("Invalid scalar field frame.");
     this.pitch.set(dxMm * MM, dyMm * MM, dzMm * MM);
     this.box.scale.set(nx, ny, nz).multiply(this.pitch);
     this.box.position.set(...kernelToScene(x0Mm + (nx - 1) * dxMm / 2, y0Mm + (ny - 1) * dyMm / 2, z0Mm + (nz - 1) * dzMm / 2));
@@ -197,12 +199,14 @@ export class ScalarField {
     const { points, position, paint, outer } = this.markers;
     points.visible = markers.length > 0;
     points.geometry.setDrawRange(0, markers.length);
-    markers.forEach(({ cell, color, strength, outer: ring }, i) => {
-      position.setXYZ(i, ...kernelToScene(
+    markers.forEach((marker, i) => {
+      const { color, strength, outer: ring } = marker;
+      const cell = "cell" in marker ? marker.cell : 0;
+      position.setXYZ(i, ...("pointMm" in marker ? kernelToScene(...marker.pointMm) : kernelToScene(
         x0Mm + (cell % nx) * dxMm,
         y0Mm + (Math.floor(cell / nx) % ny) * dyMm,
         z0Mm + Math.floor(cell / (nx * ny)) * dzMm,
-      ));
+      )));
       outer.setX(i, ring ? 1 : 0);
       rgb.set(color);
       paint.setXYZW(i, rgb.r, rgb.g, rgb.b, strength);
@@ -211,7 +215,10 @@ export class ScalarField {
   }
 
   bounds() {
-    return new THREE.Box3().setFromObject(this.box);
+    const bounds = new THREE.Box3().setFromObject(this.box);
+    const { position, points } = this.markers;
+    for (let i = 0; i < points.geometry.drawRange.count; i++) bounds.expandByPoint(new THREE.Vector3().fromBufferAttribute(position, i));
+    return bounds;
   }
 
   dispose() {

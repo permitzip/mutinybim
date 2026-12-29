@@ -35,3 +35,17 @@ it("refuses non-numeric or out-of-range bands before packing a run", () => {
     expect(() => Reflect.apply(encodeTracerRuns, null, [[1, 1, band]])).toThrow("integer bands");
   }
 });
+
+it("counts each exit once and never credits a station before mass passes its upstream exit", () => {
+  const station = { label: "Fan", pointMm: [2200, 0, 0] as [number, number, number], upstream: [0], passedFractions: [0, .41] };
+  const accepts = (stations: typeof station[]) => matchesTracerVolume({ ...data, playback: { ...data.playback,
+    outlets: [{ label: "Exit", removedFractions: [0, .5] }],
+    volume: { ...volume, downstream: { method: "Test", watchedIds: ["unit"], stations } },
+  } });
+  expect(accepts([station])).toBe(true);
+  expect(accepts([{ ...station, passedFractions: [0, .51] }])).toBe(false);
+  expect(accepts([{ ...station, upstream: [1] }])).toBe(false);
+  expect(accepts([{ ...station, upstream: [0, 0] }])).toBe(false);
+  expect(accepts([{ ...station, passedFractions: [0] }])).toBe(false);
+  expect(accepts([station, { ...station, label: "Second" }])).toBe(false);
+});

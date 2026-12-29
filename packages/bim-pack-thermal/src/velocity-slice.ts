@@ -121,7 +121,9 @@ function sliceCommand(model: ModelState, viewId: string, parsed: z.ZodSafeParseR
   const prior = view.props?.velocitySlice;
   // The scale is a display choice. A refresh keeps it unless explicitly changed.
   if (request.unit === "m/s" && !request.scale && prior?.unit === "m/s" && prior.scale) request.scale = prior.scale;
-  const watchedIds = [...new Set([request.spaceId, level.id, ...(request.watchedIds ?? prior?.watchedIds ?? [])])].sort();
+  const extra = request.unit === "C/Cref" ? request.playback?.volume?.downstream?.watchedIds : undefined;
+  const watchedIds = [...new Set([request.spaceId, level.id, ...(request.watchedIds ?? prior?.watchedIds ?? []), ...(extra ?? [])])].sort();
+  if (watchedIds.length > 256) throw Error("Watch at most 256 inputs including the space and level.");
   if (watchedIds.some(k => k === viewId || !isLiveElement(model.elements[k]))) throw Error("Watch existing inputs only. Leave out the plan itself.");
   const velocitySlice = { ...request, watchedIds, inputDigest: analysisInputDigest(model, { watchedIds }) };
   if (prior?.runId !== replacesRunId || (prior && (prior.runId === request.runId ||
@@ -175,7 +177,7 @@ export function readTracerPlayback(model: ModelState, view: ViewElement) {
   return { ...s, playback: s.playback };
 }
 
-/** Add results to the matching run only. Never re-stamp stale input watches. */
+/** Add results to the matching run only. Refuse stale input watches before adding any. */
 export function tracerVolumeCommand(model: ModelState, viewId: string, spec: TracerVolumeInput) {
   const view = model.elements[viewId];
   if (view?.kind !== "view" || !isLiveElement(view)) throw Error("Choose a live tracer plan.");
@@ -184,7 +186,13 @@ export function tracerVolumeCommand(model: ModelState, viewId: string, spec: Tra
   if (slice.playback.volume) throw Error("This run already has a tracer volume.");
   const volume = tracerVolumeSchema.safeParse(spec);
   if (!volume.success || volume.data.runId !== slice.runId) throw Error("Use a valid tracer volume and the displayed runId.");
-  const velocitySlice = { ...slice, playback: { ...slice.playback, volume: volume.data } };
+  // readTracerPlayback has already verified every original input. Extend those watches only.
+  const watchedIds = [...new Set([...slice.watchedIds, ...(volume.data.downstream?.watchedIds ?? [])])].sort();
+  if (watchedIds.length > 256 || watchedIds.some(k => k === viewId || !isLiveElement(model.elements[k]))) {
+    throw Error("Watch at most 256 existing inputs including the space and level. Leave out the plan.");
+  }
+  const velocitySlice = { ...slice, watchedIds, inputDigest: analysisInputDigest(model, { watchedIds }),
+    playback: { ...slice.playback, volume: volume.data } };
   if (!matchesTracerVolume(velocitySlice)) throw Error("Check the tracer volume grid, mask, source, outlets and bands against every playback frame.");
   return { type: "set_view_properties" as const, viewId: asElementId(viewId), props: { velocitySlice } };
 }
