@@ -46,10 +46,10 @@ authored `holes`. The software cannot tell on its own whether that polygon came
 from a laser scan, field dimensions, or a placeholder rectangle.
 
 - **If field verification confirms a `6'-0" × 4'-0"` (`24 ft²`) duct chase
-  cutout** inside the room, the verified net ceiling area drops from `384 ft²`
-  to **`360 ft²` (`33.45 m²`)**, and perimeter wall-angle molding increases
-  around the chase — even though the ceiling assembly (`CLG-ACT-2x4`) has not
-  changed at all.
+  cutout** inside the room, the assumed net area falls from `384 ft²`
+  to **`360 ft²` (`33.45 m²`)**. Verify the outer boundary and all other
+  openings before reporting a measured area. A fully internal chase adds
+  `20 ft` of edge if all four sides receive trim. The assembly stays `CLG-ACT-2x4`.
 - **If a demising partition sits `1'-0"` further in than assumed**, the ceiling
   footprint becomes `23'-0" × 16'-0"` (`368 ft²`), again without changing the
   assembly specification.
