@@ -1,5 +1,6 @@
 import { add, dot, perp, scale, sub, unit } from "../geometry";
 import { paperTextWidth } from "../annotation/text-layout";
+import { INLINE_CODE_MM, inlineCount, inlineGapMm } from "../annotation/inline-codes";
 import { partToWorld, type ResolvedSymbol } from "../parts";
 import { flexPlanLines, flexPlanPoints } from "../routing/flex";
 import { drawPartModelPlan } from "./part-plan-lines";
@@ -11,7 +12,6 @@ import { pipeBranchStyle, type PipeBranchStyle } from "../routing/pipe/families"
 import { drawnWidth, hostedHalfLength } from "../routing/pipe/geometry";
 import { sizeLabel, sizeWidth } from "../routing/rules";
 import type { BimElement, ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../types";
-import { elementsOfKind } from "../store";
 import type { Pen } from "./sheet";
 import { drawInsulationPlan } from "./insulation";
 import { styleOfSystemId, systemLineCode } from "../routing/system-graphics";
@@ -58,7 +58,7 @@ export type TextFn = (at: Vec2, text: string, size: number, anchor?: "start" | "
 export type InlineTextFn = (at: Vec2, text: string, size: number, rotationDeg: number) => boolean;
 export type FillFn = (points: readonly Vec2[], grey: number) => void;
 
-type IndexedObstacle = PartLabelBox & { readonly line?: readonly [Vec2, Vec2] };
+type IndexedObstacle = PartLabelBox & { readonly line?: readonly [Vec2, Vec2]; readonly runId?: string };
 
 /**
  * Spatial hash index for occupied label/symbol boxes — O(1) average lookup so large plans stay linear.
@@ -82,7 +82,7 @@ export class PartLabelIndex {
 
   /** Store a leg, its ends on the page, once and test its actual line, rather than filling a diagonal with boxes.
    * Split long legs only to bound the number of hash cells covered by each piece. */
-  addSegment(a: Vec2, b: Vec2): void {
+  addSegment(a: Vec2, b: Vec2, runId?: string): void {
     const dx = b.x - a.x, dy = b.y - a.y;
     const count = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / (4 * this.cellSize)));
     let from = a;
@@ -92,6 +92,7 @@ export class PartLabelIndex {
         min: { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y) },
         max: { x: Math.max(from.x, to.x), y: Math.max(from.y, to.y) },
         line: [from, to],
+        runId,
       });
       from = to;
     }
@@ -115,7 +116,7 @@ export class PartLabelIndex {
     }
   }
 
-  private visitOverlaps(box: PartLabelBox, found: (other: PartLabelBox) => boolean): boolean {
+  private visitOverlaps(box: PartLabelBox, found: (other: IndexedObstacle) => boolean): boolean {
     const [x0, x1, y0, y1] = this.range(box);
     let inModel: PartLabelBox | undefined;
     const meets = (other: IndexedObstacle) =>
@@ -132,8 +133,8 @@ export class PartLabelIndex {
     return false;
   }
 
-  overlaps(box: PartLabelBox): boolean {
-    return this.visitOverlaps(box, () => true);
+  overlaps(box: PartLabelBox, exceptRun?: string): boolean {
+    return this.visitOverlaps(box, (other) => exceptRun === undefined || other.runId !== exceptRun);
   }
 
   /** Whether the box covers printed words (a mark, a tag, a size label, a room name); linework doesn't count. */
@@ -704,8 +705,6 @@ function visibleParamRange(a: Vec2, b: Vec2, clip: { readonly min: Vec2; readonl
   return [t0, t1];
 }
 
-const INLINE_CODE_MM = 1.8;
-
 /** Draw a single-line run, breaking for repeating inline service codes ("CW", "SAN", "G") when configured and actually placed. */
 function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | undefined, line: LineFn, scaleMmPerPaperMm: number, lineCode: string | undefined, inlineText: InlineTextFn | undefined, clipBounds?: { readonly min: Vec2; readonly max: Vec2 }): void {
   const len = Math.hypot(b.x - a.x, b.y - a.y);
@@ -715,15 +714,12 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
     return;
   }
   const paperLen = len / scaleMmPerPaperMm;
-  const textSize = INLINE_CODE_MM;
-  // Conservative glyph width (1.0 * cap height per char + generous end padding) so wide glyphs like W/M never get struck through.
-  const gapPaper = lineCode.length * textSize * 1.0 + 2.8;
-  if (paperLen < gapPaper + 12) {
+  const gapPaper = inlineGapMm(lineCode);
+  const count = inlineCount(paperLen, gapPaper);
+  if (!count) {
     line(a, b, pen, dash);
     return;
   }
-  const pitchPaper = Math.max(55, gapPaper + 24);
-  const count = Math.max(1, Math.floor((paperLen - 12) / pitchPaper));
   const u = unit(sub(b, a));
   const angle = uprightAngleDeg(u);
   const halfGapModel = (gapPaper / 2) * scaleMmPerPaperMm;
@@ -739,12 +735,20 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
     iStart = Math.max(0, Math.floor((range[0] - padT) * count - 0.5));
     iEnd = Math.min(count - 1, Math.ceil((range[1] + padT) * count - 0.5));
   }
+  // Search each repeat's own span nearest-first, keeping 6 paper mm of
+  // unbroken line at either end. Even a rejected repeat leaves the line intact.
+  const travel = (paperLen / count - gapPaper) / 2 - 6;
+  const tryAt = (d: number) => inlineText(add(a, scale(u, d)), lineCode, INLINE_CODE_MM, angle);
   let cursor = 0;
   for (let i = iStart; i <= iEnd; i++) {
-    const centerDist = ((i + 0.5) / count) * len;
-    const at = add(a, scale(u, centerDist));
-    // Only cut a gap in the pipe when the label is actually accepted & emitted.
-    if (!inlineText(at, lineCode, textSize, angle)) continue;
+    const preferred = ((i + 0.5) / count) * len;
+    let centerDist = tryAt(preferred) ? preferred : undefined;
+    for (let step = 1; centerDist === undefined && step <= Math.ceil(travel); step++) {
+      const shift = Math.min(step, travel) * scaleMmPerPaperMm;
+      if (tryAt(preferred - shift)) centerDist = preferred - shift;
+      else if (tryAt(preferred + shift)) centerDist = preferred + shift;
+    }
+    if (centerDist === undefined) continue;
     const gapStart = Math.max(cursor, centerDist - halfGapModel);
     const gapEnd = Math.min(len, centerDist + halfGapModel);
     if (gapStart - cursor > 1e-3) line(add(a, scale(u, cursor)), add(a, scale(u, gapStart)), pen, dash);
@@ -1100,8 +1104,9 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     let gaps = opts?.crossingGaps ? [...opts.crossingGaps] : undefined;
     if (opts && drawLen > 1e-3) {
       const nodeR = SCHEMATIC_NODE_RADIUS_MM * symScaleMm;
-      for (const el of elementsOfKind(model.elements, "run_fitting")) {
-        if (el.host?.segmentId !== seg.id) continue;
+      for (const id of seg.branches) {
+        const el = model.elements[id];
+        if (el?.kind !== "run_fitting" || el.host?.segmentId !== seg.id) continue;
         const rd = classifyRiseDrop(model, el);
         if (!rd || (rd.kind !== "tee_up" && rd.kind !== "up_and_down")) continue;
         const fp = off ? add(plan(el.position), off) : plan(el.position);
