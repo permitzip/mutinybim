@@ -126,11 +126,15 @@ it('opens the requested second plan paused and never substitutes the first when 
   const base = { ...saved, elements: { ...saved.elements, second } } as ModelState
   const props = velocityPlaybackCommand(base, 'second', { ...spec, runId: 'B' }).props
   const both = { ...base, elements: { ...base.elements, second: { ...second, props: { ...second.props, ...props } } } } as ModelState
-  const { rerender } = render(<VelocityPlaybackPanel model={both} initialPlanId="second" />)
+  const viewer = { setVectorField: jest.fn(), frameVectorField: jest.fn() }
+  const { rerender } = render(<VelocityPlaybackPanel model={both} initialPlanId="second" vectorViewer={viewer} />)
   expect(screen.getByLabelText('Velocity plan').title).toBe('Second case')
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
   expect(document.activeElement === screen.getByRole('button', { name: 'Close airflow playback' })).toBe(true)
-  rerender(<VelocityPlaybackPanel model={saved} initialPlanId="second" />)
+  fireEvent.click(screen.getByText('Show in 3D'))
+  expect(viewer.setVectorField.mock.lastCall?.[0]).toHaveLength(3)
+  rerender(<VelocityPlaybackPanel model={saved} initialPlanId="second" vectorViewer={viewer} />)
+  expect(viewer.setVectorField).toHaveBeenLastCalledWith(null)
   expect(screen.queryByLabelText('Velocity frame')).toBeNull()
   expect(screen.getByRole('status').textContent).toMatch(/no longer available/)
 })
@@ -150,4 +154,45 @@ it('stops on removal of the default case and lets the user choose another withou
   fireEvent.click(screen.getByRole('option', { name: 'Remaining case' }))
   expect(screen.getByLabelText('Velocity plan').title).toBe('Remaining case')
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
+})
+
+it('shows actual XYZ samples in the live viewer, follows time and clears them on stale data', () => {
+  const setVectorField = jest.fn()
+  const viewer = { setVectorField, frameVectorField: jest.fn() }
+  const { rerender } = render(<VelocityPlaybackPanel model={saved} vectorViewer={viewer} />)
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  click('Airflow playback')
+  expect(setVectorField).not.toHaveBeenCalled()
+  click('Show in 3D')
+  const vectors = () => setVectorField.mock.lastCall?.[0]
+  expect(vectors()).toMatchObject([
+    { centerMm: [500, 500, 3900], direction: [1, 0, 0] },
+    { centerMm: [500, 500, 4900], direction: [0, 0, 1] },
+    { centerMm: [1500, 500, 4900], direction: [0, 0, 0] },
+  ])
+  click('Frame arrows')
+  expect(viewer.frameVectorField).toHaveBeenCalledTimes(1)
+  fireEvent.change(screen.getByLabelText('Velocity frame'), { target: { value: '2' } })
+  expect(vectors()[1].direction).toEqual([0, 0, -1])
+  click('Selected height only')
+  expect(vectors()).toHaveLength(1)
+  expect(vectors()[0].direction).toEqual([-1, 0, 0])
+  click('Hide in 3D')
+  expect(vectors()).toBeNull()
+  click('Show in 3D')
+  rerender(<VelocityPlaybackPanel model={changed} vectorViewer={viewer} />)
+  expect(vectors()).toBeNull()
+})
+
+it('can open the model from plan and clears the old viewer on exit', () => {
+  const onOpenModel3d = jest.fn()
+  const viewer = { setVectorField: jest.fn(), frameVectorField: jest.fn() }
+  const { rerender, unmount } = render(<VelocityPlaybackPanel model={saved} onOpenModel3d={onOpenModel3d} />)
+  fireEvent.click(screen.getByText('Airflow playback'))
+  fireEvent.click(screen.getByText('Show in 3D'))
+  expect(onOpenModel3d).toHaveBeenCalled()
+  rerender(<VelocityPlaybackPanel model={saved} vectorViewer={viewer} />)
+  expect(viewer.setVectorField.mock.lastCall?.[0]).toHaveLength(3)
+  unmount()
+  expect(viewer.setVectorField).toHaveBeenLastCalledWith(null)
 })

@@ -171,6 +171,9 @@ export interface InspectorSectionProps {
 export interface RailSectionProps {
   /** A view's Properties opened this tool. Repeated requests can refocus just that control. */
   readonly viewRequest?: { readonly viewId: string; readonly nonce: number }
+  /** Rails can present directional samples in the open model without changing its documents. */
+  readonly vectorViewer?: Pick<ModelViewer3D, 'setVectorField' | 'frameVectorField'>
+  readonly onOpenModel3d?: () => void
   readonly model: ModelState | null
   readonly error: string | null
   /** The level the open plan shows; null: the whole model. */
