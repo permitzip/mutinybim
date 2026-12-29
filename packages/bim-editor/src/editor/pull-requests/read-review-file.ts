@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-import { REVIEW_PICTURE_LIMIT, reviewPictureSchema } from '@permitzip/bim-kernel'
+import { PICTURE_LIMITS, REVIEW_PICTURE_LIMIT, readPictureFile, reviewPictureSchema } from '@permitzip/bim-kernel'
 
 // Rasterize locally so EXIF metadata and unneeded pixels never leave the browser.
 export async function readReviewFile(file: File): Promise<string> {
-  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 12 * 1024 * 1024) {
-    throw new Error('Choose a PNG or JPEG up to 12 MB.')
+  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > PICTURE_LIMITS.bytes) {
+    throw new Error('Choose a PNG or JPEG up to 8 MB.')
+  }
+  // Check bytes and dimensions before the browser allocates the source bitmap.
+  const sourceFile = readPictureFile(new Uint8Array(await file.arrayBuffer()))
+  if ('problem' in sourceFile || sourceFile.mime !== file.type) {
+    throw new Error('Choose a valid PNG or JPEG up to 4096 pixels per side.')
   }
   const bitmap = await createImageBitmap(file)
   try {

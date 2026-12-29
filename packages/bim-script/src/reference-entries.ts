@@ -8377,17 +8377,17 @@ export default defineScript({
   },
   {
     name: "pullRequests.comment",
-    summary: "Optional image: { alt, dataUrl } attaches a PNG or JPEG screenshot of a plan, detail or 3D render. Use a data URI up to 160000 characters, 4 megapixels and 4096 px per side. The body supports Markdown. Start a discussion on one model pull request. Set reads.pullRequests to its id. Supply a body and optionally an element, view, sheet or revision anchor at the reviewed branch head. A person confirms each assistant post. Use one action per script without edits.",
+    summary: "Start a discussion on one model pull request. Set reads.pullRequests to its id. Supply a body and optionally an element, view, sheet or revision anchor at the reviewed branch head. A person confirms each assistant post. Use one action per script without edits. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "comment(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; body: string; anchor?: ScriptPullAnchor }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     if (pr?.canComment) pullRequests.comment(ctx, { body: "Please check the clearance at the door." });
     else ctx.report("Review", "Open a writable model pull request.");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
-    searchPhrases: ["comment on a model pull request", "add a PR comment", "start a discussion"],
+    searchPhrases: ["comment on a model pull request", "add a PR comment", "start a discussion", "attach a screenshot to a pull request"],
     topics: ["model PR", "pull request comment", "discussion thread", "review note", "comment"],
   },
   {
     name: "pullRequests.reply",
-    summary: "Optional image: { alt, dataUrl } attaches a PNG or JPEG screenshot of a plan, detail or 3D render. Use a data URI up to 160000 characters, 4 megapixels and 4096 px per side. The body supports Markdown. Reply as the assistant to one open thread in the model pull request named by reads.pullRequests. Use the thread id from pullRequests.get. The person confirms the reply.",
+    summary: "Reply as the assistant to one open thread in the model pull request named by reads.pullRequests. Use the thread id from pullRequests.get. The person confirms the reply. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "reply(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; threadId: string; body: string }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     const thread = pr?.threads.find(t => !t.resolved);
@@ -8398,7 +8398,7 @@ export default defineScript({
   },
   {
     name: "pullRequests.finding",
-    summary: "Optional image: { alt, dataUrl } attaches a PNG or JPEG screenshot of a plan, detail or 3D render. Use a data URI up to 160000 characters, 4 megapixels and 4096 px per side. The body supports Markdown. Record a finding as an assistant comment anchored to the reviewed revision or an element, view or sheet. Use the pull request id in reads.pullRequests and its branchHead as revision. The person confirms the post. Findings do not change automated checks or review decisions.",
+    summary: "Record a finding as an assistant comment anchored to the reviewed revision or an element, view or sheet. Use the pull request id in reads.pullRequests and its branchHead as revision. The person confirms the post. Findings do not change automated checks or review decisions. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "finding(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; anchor: ScriptPullAnchor; body: string }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     if (pr?.canComment) pullRequests.finding(ctx, { anchor: { kind: "revision", id: String(pr.branchHead), revision: pr.branchHead }, body: "The return path needs coordination." });

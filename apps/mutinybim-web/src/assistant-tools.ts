@@ -41,7 +41,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { canonicalJson, parseBranchModelId, type Command, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
+import { canonicalJson, parseBranchModelId, type Command, type ReviewPicture, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import { approvalIoFromRequest, proposalLines, branchRuleApplies, createActiveBranchStore, createApplyLedger, createBimToolServer, exportScriptRequests, familySlug, listSessionBranches, LOCAL_SCHEMAS, MERGE_REVIEWS_UNAVAILABLE_MESSAGE, PACK_CONTROL_TOOL, parseKeptScript, printPdfsApart, readKeptScript, renderViewsApart, sessionBranchActions, type ApprovalDecision, type BranchActions, type BranchProposalInfo, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper, type PresentationRenderer } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
@@ -590,7 +590,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
    * otherwise the approvals page (shown by the assistant as a link when it
    * can open links), waiting a little under a minute.
    */
-  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly elicitationDetails?: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null; readonly landing?: Landing | ForwardLanding; readonly plan?: RequestedPlanReview; readonly includeDetailsInPrompt?: boolean; readonly browserOnly?: boolean; readonly waiting?: ApprovalIo["waiting"]; readonly answeredPending?: ApprovalIo["answeredPending"] }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval; readonly outdated?: true; readonly saved?: true }> {
+  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly elicitationDetails?: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null; readonly landing?: Landing | ForwardLanding | { format: "pull-picture/v1"; image: ReviewPicture }; readonly plan?: RequestedPlanReview; readonly includeDetailsInPrompt?: boolean; readonly browserOnly?: boolean; readonly waiting?: ApprovalIo["waiting"]; readonly answeredPending?: ApprovalIo["answeredPending"] }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval; readonly outdated?: true; readonly saved?: true }> {
     const extra = asExtra(extraValue);
     const elicitation = server.server.getClientCapabilities()?.elicitation;
     const canForm = Boolean(elicitation) && (Boolean(elicitation?.form) || !elicitation?.url);
@@ -865,6 +865,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
             ...(proposal.verifiedScriptRun ? { work: proposal.outputEvidence.previewHash } : {}),
             ...(proposal.touchedIds ? { touchedIds: proposal.touchedIds } : {}),
           } } : {}),
+          ...(proposal.pullComment && proposal.pullPicture ? { landing: { format: "pull-picture/v1" as const, image: proposal.pullPicture } } : {}),
           includeDetailsInPrompt: Boolean(proposal.previewBinding), browserOnly: !!cli || proposal.pullComment,
           ...(io.waiting ? { waiting: io.waiting } : {}),
           ...(io.answeredPending ? { answeredPending: io.answeredPending } : {}),

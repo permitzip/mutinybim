@@ -108,7 +108,7 @@ test("scripts can explain destination roles without receiving admin identities o
 
 test("review evidence survives script output and keeps the text budget independent", async () => {
   const { reads, input } = reviewFixture();
-  const image = { alt: "Plan crop", dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lxoAAAAASUVORK5CYII=" };
+  const image = { alt: "Plan crop", dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII=" };
   const script = defineScript({
     kind: "layout", reads, parameters: {},
     run(ctx) { pullRequests.comment(ctx, { body: "**Verify** this opening", image }); },
