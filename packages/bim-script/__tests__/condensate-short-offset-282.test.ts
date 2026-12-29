@@ -58,6 +58,18 @@ describe("a 45° drop between two fixed ends", () => {
     expect(validateModel(next)).toEqual([]);
   });
 
+  it("takes the extra fall over a shorter graded run between the same two ends", () => {
+    const { m, link } = ends(1.25, "pvc", 3);
+    const [before, drop, after] = segs(commit(m, link()));
+    if (!before || !drop || !after) throw new Error("expected three pieces");
+    // A 45° drop replaces the same plan length at 1:48. It contributes 47/48 of its height beyond grade.
+    const expected = 3 * IN * 48 / 47;
+    expect(drop.end.x - drop.start.x).toBeCloseTo(expected, 2);
+    expect(drop.start.z - drop.end.z).toBeCloseTo(expected, 2);
+    expect(before.start.z - after.end.z).toBeCloseTo((6 * 0.25 + 3) * IN, 2);
+    expect(after.end.x - before.start.x).toBeCloseTo(6 * FT, 2);
+  });
+
   it("is refused when the drop is shorter than the pipe's shortest piece", () => {
     const { m, link } = ends(1.25, "pvc", 0.75);
     expect(refusal(m, link())).toMatch(/above the connection there|shortest straight piece/);

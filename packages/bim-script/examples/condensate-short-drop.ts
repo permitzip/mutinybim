@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A 1¼ in. condensate drain that drops 3 in. at 45° between two pipes already in place.
+ * A 1¼ in. condensate drain with a 45° offset that adds 3 in. of fall beyond grade.
  *
  * A square drop (riseStyle "vertical", the default) needs room for two quarter
  * bends: 7⅜ in. at this size. Two eighth bends fit in far less, so a wall
@@ -41,7 +41,7 @@ export default defineScript({
     const stub = routes.along(ctx, { ...drain, height: top, points: [at(0), at(1)] });
     const main = routes.along(ctx, { ...drain, height: low, points: [at(7), at(12)] });
 
-    // Between them: 2 ft at the slope, a 45° drop, and on at the slope.
+    // Request the offset 2 ft from the stub. Its bends shift to keep both ends at grade.
     const link = routes.along(ctx, { ...drain, riseStyle: "45", from: routes.atRunEnd(stub.segment(1), "end"), to: routes.atRunEnd(main.segment(1), "start"), points: [at(3), { ...at(3), height: low }] });
 
     ctx.report("condensate-short-drop", {
