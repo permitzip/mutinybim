@@ -2402,6 +2402,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - toHeightMm?: number
 - byMm?: number
 - toFittingId?: string
+- carryToCapId?: string
 - closeWith?: "auto"|"elbow"|"cap"
 - cap?: boolean
 

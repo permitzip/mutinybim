@@ -7827,6 +7827,8 @@ export interface TrimExtendRunsOptions {
   readonly toHeight?: Measure;
   readonly by?: Measure;
   readonly toFitting?: string;
+  /** Named terminal cap beyond an inline part. Requires axis mode, an explicit end and by. */
+  readonly carryToCap?: string;
   readonly closeWith?: "auto" | "elbow" | "cap";
   /** \`axis\` with \`toHeight\` or \`by\`: cap the moved end when it is open. \`by: 0\` caps it where it is. */
   readonly cap?: boolean;
