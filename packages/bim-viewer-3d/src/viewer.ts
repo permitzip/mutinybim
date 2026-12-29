@@ -5,6 +5,7 @@
  * discipline visibility and picking.
  */
 import * as THREE from "three";
+import { VectorField, type VectorSymbol } from "./vector-field";
 import { holdStill, isLineSegments, isMesh } from "./scene-objects";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -958,6 +959,7 @@ export class ModelViewer3D {
   private cropOn = true;
   private cropCaps: CropCaps | null = null;
   private assetCapsDirty = false;
+  private field: VectorField | null = null;
   private readonly overlayScene = new THREE.Scene();
   private readonly cropOutline: CropBoxOutline;
   private readonly cameraListeners = new Set<() => void>();
@@ -1485,6 +1487,13 @@ export class ModelViewer3D {
     this.peopleInFrame(false);
     this.origin.visible = originShown;
     this.walkLightInFrame(false, cam);
+    // Draw the analysis through the building, with its own depth for overlapping samples.
+    if (this.field && this.mode !== "plan" && !this.gameWalkOn) {
+      this.renderer.autoClear = false;
+      this.renderer.clearDepth();
+      this.renderer.render(this.field.scene, cam);
+      this.renderer.autoClear = true;
+    }
     if (this.cropToolShown) {
       // The outline sits exactly on the clipping planes; draw it in its own pass with clipping off.
       const planes = this.renderer.clippingPlanes;
@@ -7038,6 +7047,22 @@ export class ModelViewer3D {
     this.controls.setPointerBlocked(this.pointerClaims.size > 0);
   }
 
+  /** A temporary direction field in the live camera. Never part of a sheet or export. */
+  setVectorField(samples: readonly VectorSymbol[] | null): void {
+    if (this.disposed) return;
+    if (!samples || !this.field || samples.length > this.field.capacity) {
+      this.field?.dispose();
+      this.field = samples ? new VectorField(Math.max(1, samples.length)) : null;
+    }
+    if (samples) this.field?.update(samples);
+    this.pace.wake();
+  }
+
+  async frameVectorField(): Promise<void> {
+    const box = this.field?.bounds();
+    if (box && !box.isEmpty() && this.mode !== "plan" && !this.gameWalkOn) await this.frame(box);
+  }
+
   /** Display or clear a trade-agnostic 3D false-color scalar heatmap overlay over floors/workplanes. */
   setScalarHeatmap(overlay: ScalarHeatmapOverlay | null): void {
     disposeObject(this.scalarHeatmapRoot);
@@ -7084,6 +7109,8 @@ export class ModelViewer3D {
     disposeObject(this.planSymbolRoot);
     disposeObject(this.cadUnderlayRoot);
     disposeObject(this.scalarHeatmapRoot);
+    this.field?.dispose();
+    this.field = null;
     this.lightingController?.dispose();
     this.roomLight?.dispose();
     disposeObject(this.selectedRoot);
