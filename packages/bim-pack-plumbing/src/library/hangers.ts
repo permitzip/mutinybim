@@ -45,8 +45,8 @@ function hanger(slug: string, version: string, d: Pick<PartTypeDefinition, "fami
     hosting: "suspended",
     definition: {
       ...rest, category: "pipe_accessory",
-      typeParams: [...params, ...ROD_TYPE_PARAMS, { name: "material_id", label: "Material", kind: "text" }],
-      typeValues: { ...values, material_id: steel },
+      typeParams: [...params, ...ROD_TYPE_PARAMS, { name: "accessory_role", label: "Accessory role", kind: "text" }, { name: "material_id", label: "Material", kind: "text" }],
+      typeValues: { ...values, accessory_role: "pipe_hanger", material_id: steel },
       instanceParams: [ROD_LENGTH],
       connectors: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: version },
     },

@@ -18,7 +18,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { runScript, sliceModel, type ScriptDefinition } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { derivedIfcGuid, exportIfc, ifcEntityName, importIfc, isUuid, ownAttributes, predefinedTypes, primaryClass, projectNamespace, readStep, uuidToIfcGuid, type ReadEntity, type StepFile } from "../src";
-import { partHomes } from "../src/part-entities";
+import { partEntity, partHomes } from "../src/part-entities";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import kitchen from "../../bim-script/examples/commercial-kitchen-dwv-grease";
 import recirc from "../../bim-script/examples/domestic-water-recirc-pressure-loss";
@@ -202,10 +202,11 @@ describe("a part is written as what it is (#258 item 6)", () => {
     expect(got).toEqual(EXPECTED);
   });
 
-  it("recognizes the exported hanger families without claiming unrelated discrete accessories", () => {
-    expect(partHomes("IfcDiscreteAccessory", "USERDEFINED", "Pipe hanger, clevis")).toEqual(["IfcValve"]);
+  it("reads hanger roles independently of display names and leaves unrelated accessories alone", () => {
+    expect(partHomes("IfcDiscreteAccessory", "USERDEFINED", "pipe_hanger")).toEqual(["IfcValve"]);
     expect(partHomes("IfcDiscreteAccessory", "USERDEFINED", "Firm brace")).toEqual([]);
-    expect(partHomes("IfcDiscreteAccessory", "BRACKET", "Pipe hanger, clevis")).toEqual([]);
+    expect(partHomes("IfcDiscreteAccessory", "BRACKET", "pipe_hanger")).toEqual([]);
+    expect(partEntity("IfcValve", {}, "Pipe hanger, clevis")?.entity).toBe("IfcValve");
   });
 
   it("names a user-defined kind by the part's family, and its type object agrees", () => {
@@ -308,6 +309,27 @@ describe("our own export brings every part back as the class it had", () => {
     for (const el of plan.records) if (el.kind === "part" && el.provenance?.ifcGlobalId && el.provenance.ifcGlobalId in before) after[el.provenance.ifcGlobalId] = is(el);
     return { before, after, entities };
   }
+
+  it("round trips renamed hangers and roof parts by role, even with translated labels", () => {
+    const roles = new Set(["pipe_hanger", "roof_scupper", "downspout_nozzle"]);
+    const renamed = activePackSet().items(PART_TYPE_POINT).flatMap(({ entry }, i) => {
+      const role = entry.definition.typeValues.accessory_role;
+      if (typeof role !== "string" || !roles.delete(role)) return [];
+      const definition = { ...entry.definition, familyName: "Familia " + i, typeName: "Tipo " + i,
+        typeParams: entry.definition.typeParams.map(p => p.name === "accessory_role" ? { ...p, label: "Función" } : p) };
+      const typeId = asElementId("renamed-type-" + i);
+      return [
+        { version: 1, authoredRev: {}, id: typeId, kind: "part_type", definition },
+        { version: 1, authoredRev: {}, id: asElementId("renamed-part-" + i), kind: "part", typeId, levelId: asElementId("lvl-1"),
+          position: { x: i * 1000, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "P-" + i, values: {} },
+      ] as BimElement[];
+    });
+    expect(roles.size).toBe(0);
+    const { before, after, entities } = roundTrip(syntheticModel(renamed));
+    expect(Object.keys(before)).toHaveLength(3);
+    expect(entities).toEqual(new Set(["IfcDiscreteAccessory", "IfcWasteTerminal"]));
+    expect(after).toEqual(before);
+  });
 
   it("the showcase", () => {
     const { before, after, entities } = roundTrip(createShowcaseDemoModel("showcase-part-classes"));

@@ -21,6 +21,7 @@ const f = (formula: string): Dim => ({ formula });
 const p = (param: string): Dim => ({ param });
 const length = (name: string, label: string, min = 10): ParamDef => ({ name, label, kind: "length", unit: "mm", min });
 const WALL_DEPTH: ParamDef = { name: WALL_DEPTH_PARAM, label: "Depth through the wall", kind: "length", unit: "mm", min: 25, max: 1500, default: 200 };
+const ACCESSORY_ROLE: ParamDef = { name: "accessory_role", label: "Accessory role", kind: "text" };
 const ROLE: ParamDef = { name: "drain_role", label: "Roof drain role", kind: "choice", choices: ["primary", "overflow"] };
 const COMMON = { category: "pipe_accessory", hosting: "wall_face", tagFields: ["mark"] } as const;
 
@@ -34,8 +35,8 @@ export function roofScuppers(version: string): LibraryEntry[] {
         ...COMMON, familyName: "Roof scupper, through wall", typeName: '12" x 6" with conductor head, 4" outlet', tagFields: ["mark"], source,
         description: "Generic lined opening through a parapet into a conductor head. Cut the wall separately. Opening size, overflow height and flashing aren't checked.",
         typeParams: [length("opening_width", "Clear opening width", 50), length("opening_height", "Clear opening height", 50), length("head_depth", "Conductor head depth", 60),
-          length("head_height", "Conductor head height", 100), length("connection_size", "Leader connection", 25), ROLE, { name: "material_id", label: "Material", kind: "text" }],
-        typeValues: { opening_width: 12 * IN, opening_height: 6 * IN, head_depth: 8 * IN, head_height: 12 * IN, connection_size: 4 * IN, drain_role: "overflow", material_id: metal },
+          length("head_height", "Conductor head height", 100), length("connection_size", "Leader connection", 25), ROLE, ACCESSORY_ROLE, { name: "material_id", label: "Material", kind: "text" }],
+        typeValues: { opening_width: 12 * IN, opening_height: 6 * IN, head_depth: 8 * IN, head_height: 12 * IN, connection_size: 4 * IN, drain_role: "overflow", accessory_role: "roof_scupper", material_id: metal },
         instanceParams: [WALL_DEPTH],
         // The stub ends exactly on the leader's point, clear below the head.
         connectors: [{ id: "out", label: "Overflow storm outlet", domain: "pipe", systemKind: "storm", flowDirection: "out", shape: "round", diameter: p("connection_size"),
@@ -61,8 +62,8 @@ export function roofScuppers(version: string): LibraryEntry[] {
       definition: {
         ...COMMON, familyName: "Downspout nozzle, overflow", typeName: '4"', tagFields: ["mark"], source,
         description: "Generic nozzle where an overflow leader discharges through an outside wall. The mouth is open by design. Discharge height and location aren't checked.",
-        typeParams: [length("connection_size", "Leader connection", 25), length("flange_diameter", "Wall flange", 50), length("projection", "Projection from the wall", 10), ROLE, { name: "material_id", label: "Material", kind: "text" }],
-        typeValues: { connection_size: 4 * IN, flange_diameter: 8 * IN, projection: 4 * IN, drain_role: "overflow", material_id: bronze },
+        typeParams: [length("connection_size", "Leader connection", 25), length("flange_diameter", "Wall flange", 50), length("projection", "Projection from the wall", 10), ROLE, ACCESSORY_ROLE, { name: "material_id", label: "Material", kind: "text" }],
+        typeValues: { connection_size: 4 * IN, flange_diameter: 8 * IN, projection: 4 * IN, drain_role: "overflow", accessory_role: "downspout_nozzle", material_id: bronze },
         instanceParams: [WALL_DEPTH],
         connectors: [{ id: "in", label: "Overflow leader", domain: "pipe", systemKind: "storm", flowDirection: "in", shape: "round", diameter: p("connection_size"),
           position: [0, f("-wall_depth"), 0], direction: [0, -1, 0], endType: "plumbing_gas.no_hub" }],
