@@ -7225,6 +7225,20 @@ export default defineScript({
     topics: ["gutter", "downpipe", "downspout", "eave", "roof gutter", "rain gutter", "roof drainage", "drain roof edge", "storm outlet", "open termination"],
   },
   {
+    name: "plumbing.setFixtureUnits",
+    summary: "Set a connection type's water supply units (cold, hot, total) or drainage units together with where they were read: the document, its edition, the method, and the table and row. The source belongs to those values: if a value changes later, schedules print \"Check:\" beside it instead of the source. A value you leave out keeps what the type has, and the source isn't claimed for it. Everything else on the type is kept. The kit holds no code table and doesn't check your source against one. Needs service_catalog in reads.kinds.",
+    signature: "setFixtureUnits(ctx: ScriptContext, spec: FixtureUnitsSpec): void",
+    example: kitExampleSource("fixture-unit-sources"),
+    topics: ["fixture units", "WSFU", "DFU", "fixture unit source", "code table source", "water supply fixture units", "drainage fixture units", "provenance", "connection type"],
+  },
+  {
+    name: "plumbing.fixtureUnitSources",
+    summary: "List every fixture's supply and drainage fixture units with where each value comes from: stated (a source is given for this value), override (set on this fixture, with the reason if one was given), stale (the source was given for another value) or not_stated. The same words print in a schedule's load.basis.wsfu_cold, load.basis.wsfu_hot, load.basis.wsfu_total and load.basis.dfu columns, and in the Fixture units and their sources schedule. A stated source is what someone entered; it isn't checked against the document. Pass fixtures to read only those. Read only. Needs part, part_type, load_point and service_catalog in reads.kinds.",
+    signature: "fixtureUnitSources(ctx: ScriptContext, fixtures?: ReadonlyArray<string | PlacedPart>): FixtureUnitSourcesReport",
+    example: kitExampleSource("fixture-unit-sources"),
+    topics: ["fixture units", "WSFU", "DFU", "fixture unit source", "override", "stale value", "not stated", "fixture schedule", "load.basis"],
+  },
+  {
     name: "plumbing.setSystemDesign",
     summary: "Set planHeadings to \"any\" for deliberately skewed straight pipe, or null to restore standard headings; off-angle pieces are then reported by validation. Elbow turns do not change. Configures design inputs on a pipe system via `set_system_design`: fuel gas (inlet pressure, allowable drop, `longest_length` vs `branch_length`, natural gas/propane, heating value), domestic water (static pressure, WS-1 `flowTest` curve, demand curve, fixed losses), DHWR (`dhwr` loop settings), storm (`rainfallInPerHr`), and drainage slopes/rules.",
     signature: "setSystemDesign(ctx: ScriptContext, systemRef: string, spec: PlumbingSystemDesignSpec): { readonly systemId: string }",

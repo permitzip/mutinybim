@@ -19370,7 +19370,40 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface FixtureUnitsSpec {
+  /** The connection type's designator, as the project's catalog has it ("LAV"). */
+  readonly connectionType: string;
+  /** Water supply fixture units, with the one source they were read from. A value left out keeps what the type has, and this source isn't claimed for it. */
+  readonly supply?: { readonly cold?: number; readonly hot?: number; readonly total?: number; readonly source: FixtureUnitSourceSpec };
+  /** Drainage fixture units and their source. */
+  readonly drainage?: { readonly dfu: number; readonly source: FixtureUnitSourceSpec };
+}
+export interface FixtureUnitSourcesReport {
+  readonly rows: readonly {
+    readonly id: string;
+    readonly mark: string;
+    readonly connectionType: string | null;
+    readonly values: Readonly<Partial<Record<"wsfu_cold" | "wsfu_hot" | "wsfu_total" | "dfu", FixtureUnitReading>>>;
+  }[];
+  readonly counts: Readonly<Record<FixtureUnitStatus, number>>;
+}
+/** Where a value was read: the document, its edition, how it was read or worked out, and the table and row. Up to 80 characters each, with no "|". */
+export interface FixtureUnitSourceSpec {
+  readonly document: string;
+  readonly edition: string;
+  readonly method: string;
+  readonly table: string;
+}
+export interface FixtureUnitReading {
+  readonly status: FixtureUnitStatus;
+  /** As a schedule prints it. */
+  readonly text: string;
+  readonly value: number | null;
+  readonly source: FixtureUnitSourceSpec | null;
+  /** The value the source was given for; differs from \`value\` when stale. */
+  readonly statedFor: number | null;
+}
+export type FixtureUnitStatus = "stated" | "override" | "stale" | "not_stated";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

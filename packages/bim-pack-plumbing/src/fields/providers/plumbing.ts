@@ -1,6 +1,7 @@
 import { QUANTITY_BINDINGS } from "@permitzip/bim-units";
 import { CONNECTION_SIZE_KEYS, QUANTITIES, QUANTITY_KEYS, quantityParameterKey, type QuantityKey, nominalInOf, segmentLength3, pipeSegmentOf, resolvePipingField, command, finite, locked, resolvedNumber, resolvedText, textOrNull, type BimElement, type ProviderField } from "@permitzip/bim-kernel";
 import type { FieldProvider } from "@permitzip/bim-kernel";
+import { FIXTURE_UNIT_KEYS } from "../fixture-unit-basis";
 import { pipeCarriesQuantity, plumbingQuantity, systemTotalQuantity } from "../plumbing";
 import { resolveStackField, stackOwnerOf, STACK_FIELD_PATHS } from "../../plumbing/stack-fields";
 import { projectPlumbingSettings } from "../../routing/pipe/plumbing-catalog";
@@ -43,6 +44,17 @@ const loadFields: ProviderField[] = QUANTITY_KEYS.map((q) => {
     read: (el, ctx) => finite(plumbingQuantity(ctx.elements, el, q)),
   } satisfies ProviderField;
 });
+
+const basisFields: ProviderField[] = FIXTURE_UNIT_KEYS.map((q) => ({
+  path: `load.basis.${q}`,
+  label: `${QUANTITIES[q].label}: source`,
+  classes: LOADED,
+  valueType: "text",
+  writer: locked("Stated on the connection type.", "connection_type.mark"),
+  deps: { elementKinds: ["load_point", "service_catalog"] },
+  group: "Loads",
+  read: resolvedText(`load.basis.${q}`),
+}));
 
 const sizeFields: ProviderField[] = CONNECTION_SIZE_KEYS.map((k) => ({
   path: `load.size.${k}`,
@@ -270,5 +282,5 @@ const insulationFields: ProviderField[] = [
 
 export const PLUMBING_FIELD_PROVIDER: FieldProvider = {
   id: "mep.plumbing",
-  fields: [...loadFields, ...sizeFields, ...connectionTypeFields, ...carriesFields, ...pipeFields, ...insulationFields, ...stackFields, ...waterFields],
+  fields: [...loadFields, ...basisFields, ...sizeFields, ...connectionTypeFields, ...carriesFields, ...pipeFields, ...insulationFields, ...stackFields, ...waterFields],
 };
