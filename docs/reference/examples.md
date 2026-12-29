@@ -3179,6 +3179,63 @@ export default defineScript({
 });
 ```
 
+## Refresh an imported EnergyPlus design day
+
+Link a synthetic eplusout.csv extract to a placed fan and sequence step. Refresh all 96 quarter hours on the existing M-791 chart with a second import.
+
+Run it: `npm run example -- design-day-chart`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-day-chart.ts`](../../packages/bim-script/examples/design-day-chart.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run npm run example -- design-day-chart. Synthetic data for testing the import only. */
+import { building, charts, defineScript, documents, equipment, parts, sequence, thermal, units } from "@permitzip/bim-script";
+
+// In use, copy one day's Date/Time and one variable column from eplusout.csv.
+function extract(power: number): string {
+  const rows = ["Date/Time,DEMO FAN:Fan Electricity Rate [W](TimeStep)"];
+  const pad = (n: number) => String(n).padStart(2, "0");
+  for (let minute = 15; minute <= 1440; minute += 15) {
+    const time = pad(Math.floor(minute / 60)) + ":" + pad(minute % 60) + ":00";
+    rows.push(" 08/08  " + time + "," + (minute > 480 && minute <= 1080 ? power : 0));
+  }
+  return rows.join("\n");
+}
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Added a synthetic fan design-day example to M-791. No building simulation was run." });
+    const level = building.level(ctx, { name: "Example plant", elevation: units.ft(0) });
+    const typeId = "example.day.fan";
+    const part = parts.part("Demo fan", { type: "Example", category: "mechanical_equipment",
+      assembly: { sections: [{ id: "fan", name: "Fan", role: "fan" }] } });
+    part.box({ length: units.in(24), width: units.in(24), height: units.in(24) });
+    ctx.edit({ type: "save_part_types", label: "Demo fan", types: [{ typeId, definition: part.build() }] });
+    const fan = equipment.place(ctx, { level, type: typeId, at: { x: units.ft(4), y: units.ft(4) }, height: units.ft(8), mark: "EF-DEMO" });
+    const sequenceId = sequence.addStep(ctx, { unit: fan, title: "Enable", text: "Run 08:00 to 18:00." });
+    const link = { equipmentId: fan.id, sequenceId, seriesId: "summer-power", engineVersion: "26.1" };
+    const data = thermal.importDesignDay(ctx, { ...link, runId: "demo-1", ranAt: "2026-08-01T12:00:00Z", csv: extract(500) });
+    const view = charts.create(ctx, {
+      name: "Example fan power (synthetic)", title: "EF-DEMO · Synthetic data for import testing only", data,
+      layers: [{ mark: "line", fields: { x: "hour", y: "value" } }],
+      x: { label: "Hour ending", unit: "h", min: 0, max: 24, step: 3 },
+      y: { label: "Fan power", unit: "kW", min: 0 },
+    });
+    const sheet = documents.sheet(ctx, { number: "M-791", name: "Design day example" });
+    documents.place(ctx, sheet, view, { x: units.mm(180), y: units.mm(240) });
+    const before = charts.values(ctx, view);
+    // Only this call is needed on a later run. The sheet, placement and chart keep their ids.
+    thermal.importDesignDay(ctx, { ...link, runId: "demo-2", ranAt: "2026-08-02T12:00:00Z", csv: extract(400) });
+    const after = charts.values(ctx, view);
+    ctx.report("Synthetic design-day refresh", { view, data, points: after.series[0]?.points.length,
+      beforeKw: before.series[0]?.points[39]?.y, afterKw: after.series[0]?.points[39]?.y, status: after.statuses });
+    ctx.label("Refresh design day on M-791");
+  },
+});
+```
+
 ## EnergyPlus annual comfort chart
 
 Charts the percentage of the year each room spends above a temperature. A full-year thermal.runEnergyPlus with writeback refreshes the saved results. A design day leaves them alone.
@@ -3915,6 +3972,48 @@ export default defineScript({
     // Nobody has said whether there is a transition duct.
     check("Transition duct not stated", { basis: maker, route });
     ctx.label("Dryer exhaust duct");
+  },
+});
+```
+
+## Longitudinal seam flat patterns for rolled round duct
+
+Saves a shop cut list for a 300 mm inside diameter duct with two full joints and a shorter end piece. Reports the neutral diameter and stock limits, then requests a true-size DXF per mark. Illustrative inputs only.
+
+Run it: `npm run example -- round-duct-flat-patterns`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/round-duct-flat-patterns.ts`](../../packages/bim-script/examples/round-duct-flat-patterns.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Synthetic shop inputs only. Check the seam, connectors and diameter convention before cutting.
+import { building, defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    ctx.note({ publicNote: "Lay out a synthetic round supply duct. Confirm the diameter convention and seam allowances with the shop before cutting." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Shop", elevation: mm(0) });
+    const run = routes.along(ctx, {
+      id: "round-stock", level, domain: "duct", system: { id: "roll-sa", kind: "supply_air" },
+      height: mm(3200), size: routes.round(mm(300)), insulation: null,
+      points: [{ x: mm(515000), y: mm(235000) }, { x: mm(518400), y: mm(235000) }],
+    });
+    // 300 mm inside diameter, 0.7 mm sheet. At mid-thickness the diameter is
+    // 300.7 mm. Each blank is pi * 300.7 + 20 + 6 mm wide, with no extra end metal.
+    const { name, report } = mechanical.saveDuctCutList(ctx, "Rolled supply", {
+      elements: [run.segment(1)], marks: "RS",
+      sheet: { gauge: "0.7 mm steel", thickness: mm(0.7), density: units.of("density", 7850, "kg/m3") },
+      jointLength: mm(1500),
+      round: { seam: "longitudinal", diameter: "inside", ends: "plain", minimumJointLength: mm(100), maxBlankWidth: mm(1200) },
+      seam: { name: "Longitudinal lock", pocket: mm(20), flange: mm(6) },
+      connector: { name: "Separate sleeve", allowance: mm(0), cornerNotch: mm(0) },
+    });
+    ctx.report("Rolled joints", report.rows);
+    ctx.report("No blank", report.notLaidOut);
+    ctx.report("Shop assumptions", report.basis);
+    if (!report.notLaidOut.length) mechanical.exportDuctBlanks(ctx, { saved: name, unit: "mm" });
   },
 });
 ```
@@ -7309,6 +7408,44 @@ export default defineScript({
       proposal: "Section assignment is staged in this script output. It changes the model only after the host's normal approval.",
     });
     ctx.label("Review the synthetic W-beam sizing proposal");
+  },
+});
+```
+
+## Schedule code references on a sheet
+
+Places a live doc.code_reference schedule of a local rule, then compares its printed citation with documents.codeReferences. Verification is the status of the reference itself.
+
+Run it: `npm run example -- code-reference-schedule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/code-reference-schedule.ts`](../../packages/bim-script/examples/code-reference-schedule.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Put local citations on a drawing and read back the cells. Run with npm run example -- code-reference-schedule. */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Print a synthetic service access reference and verify that the sheet uses the local citation." },
+  reads: { kinds: ["rule", "sheet", "view", "viewport"] },
+  parameters: {},
+  run(ctx) {
+    const id = documents.addCodeReference(ctx, {
+      ruleId: "sample.access", title: "Service access", summary: "Keep the access route clear.", discipline: "general",
+      citation: { instrument: "Synthetic brief", edition: "1", section: "G.2" },
+    });
+    const view = documents.schedule(ctx, {
+      name: "Project code references", classes: ["doc.code_reference"],
+      columns: ["discipline", "citation", "title", "summary", "verification"],
+      filters: [{ path: "rule_id", op: "equals", value: "sample.access" }], sort: ["section"],
+    });
+    const sheet = documents.sheet(ctx, { number: "G-CS-01", name: "Study references" });
+    documents.place(ctx, sheet, view, { x: units.mm(300), y: units.mm(140) });
+    const row = documents.scheduleRows(ctx, view).rows.find((r) => r.element === id);
+    if (!row || row.cells.citation !== documents.codeReferences(ctx).find((r) => r.id === id)?.citation) {
+      throw new Error("The schedule must show the local reference with its current citation.");
+    }
+    ctx.report("Reference on G-CS-01", row.cells);
+    ctx.label("Place the local code reference schedule");
   },
 });
 ```
@@ -15202,7 +15339,9 @@ Run it: `npm run example -- service-call`, or paste it to an assistant connected
  *
  * Open the view "Service RTU-1", start a walk, and play. In your own model,
  * keep only the calls of games.serviceCall, with your equipment's ids: run them
- * again after the design has changed, and the same games come up to date.
+ * again after the design has changed. For a saved game that generated props,
+ * first review and explicitly clean up those props, or use a fresh game id;
+ * a saved game binding cannot establish ownership of a physical record.
  * Run it: `npm run example -- service-call`.
  */
 import { building, defineScript, equipment, games, parts, units, type ServiceStep } from "@permitzip/bim-script";
@@ -24545,6 +24684,62 @@ export default defineScript({
 });
 ```
 
+## List what goes through a fire-rated wall
+
+A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, and a live block that lists them on a new sheet.
+
+Run it: `npm run example -- rated-crossings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rated-crossings.ts`](../../packages/bim-script/examples/rated-crossings.ts).
+
+```ts
+/**
+ * What goes through a fire-rated wall and floor, before and after a firestop note is typed for one of them.
+ *
+ * The report finds the pipes and ducts. It never says a firestop is right: you type the note, such as the tested
+ * system's number from your submittal, and it lists the crossings that still have none.
+ *
+ * Run it: `npm run example -- rated-crossings`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm, ft } = units;
+const NOTE = "fire.firestop_note";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "A-1148", maxLength: 20 },
+    note: { type: "text", label: "Firestop note for the pipe, from your submittal", default: "Sample note: replace with your tested system", maxLength: 120 },
+  },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Run a pipe and a duct through a sample rated wall and list which has a firestop note." });
+    const level = building.level(ctx, { name: "Rated crossing sample level", elevation: ft(560) });
+    ctx.edit({ type: "create_element_type", typeId: "crossing-wall-2h", name: "Sample 2-hour wall", forKinds: ["wall"], values: { "arch.fire_resistance": 2 } });
+    const wall = building.wall(ctx, { id: "rc-wall", level, from: { x: mm(0), y: mm(0) }, to: { x: mm(6000), y: mm(0) }, height: mm(3000), typeId: "crossing-wall-2h", label: "W-2HR" });
+    const bore = building.wallOpening(ctx, { wall, along: mm(1500), diameter: mm(100), sill: mm(1950), mark: "SL-1" });
+    ctx.edit({
+      type: "route_run", idPrefix: "rc-water", levelId: level, domain: "pipe", size: { shape: "pipe", nominalMm: 50.8, material: "copper" }, elevationMm: 2000,
+      system: { id: "rc-cw", kind: "domestic_cold_water", name: "Sample cold water" }, points: [{ x: 1500, y: -1000 }, { x: 1500, y: 1000 }],
+    });
+    // No hole is modeled for the duct.
+    ctx.edit({
+      type: "route_run", idPrefix: "rc-air", levelId: level, domain: "duct", size: { shape: "rect", width: 400, height: 200 }, elevationMm: 2400,
+      system: { id: "rc-sa", kind: "supply_air", name: "Sample supply air" }, points: [{ x: 4000, y: -1000 }, { x: 4000, y: 1000 }],
+    });
+    const tell = (title: string) => {
+      const read = building.ratedCrossings(ctx, { hostIds: [wall], evidenceKey: NOTE });
+      ctx.report(title, read.hosts.flatMap((h) => h.crossings.map((c) => ({ wall: h.name, hours: h.hours, run: c.domain, size: c.size, hole: c.opening?.id ?? null, space: c.opening && c.opening.spaceMm !== null ? Math.round(c.opening.spaceMm) : null, status: c.status }))));
+    };
+    tell("Before");
+    ctx.edit({ type: "set_element_values", elementIds: [bore], values: { [NOTE]: params.note } });
+    tell("After the pipe's note is typed");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "RATED CROSSINGS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", { x: mm(20), y: mm(20) }, { title: "SAMPLE CROSSINGS", options: { hostIds: wall, evidenceKey: NOTE } });
+  },
+});
+```
+
 ## Count the direct sun on a terrace before and after a wall goes up
 
 A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.
@@ -30956,36 +31151,39 @@ export default defineScript({
 });
 ```
 
-## IFC of chosen slabs and run segments
+## IFC of chosen slabs, walls, parts, run segments and fittings
 
-Checks the two Showcase G-926 samples, one slab and one run segment per campus building. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.
+Checks the three Showcase G-926 samples: one slab and one run segment per campus building, and a studio wall with its window, a worktable and a duct elbow. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.
 
 Run it: `npm run example -- campus-ifc --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/campus-ifc.ts`](../../packages/bim-script/examples/campus-ifc.ts).
 
 ```ts
 /**
- * IFC of chosen pieces (Showcase G-926). Each campus building gets one file with one slab and one run segment, their
- * storey and the site, and nothing else from the model. By default the script only checks that both samples are in
- * the model; set write_files to export the two IFC files.
+ * IFC of chosen pieces (Showcase G-926). Each sample gets one file with only its chosen pieces, their storey and the
+ * site, and nothing else from the model: one slab and one run segment from each campus building, and a studio fit-out
+ * of a wall with the window cut in it, a worktable and a duct elbow. By default the script only checks that every
+ * sample is in the model; set write_files to export the three IFC files.
  */
 import { defineScript, documents } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["slab", "run_segment"] },
-  parameters: { write_files: { type: "boolean", label: "Export both IFC samples", default: false } },
+  reads: { kinds: ["slab", "run_segment", "wall", "opening", "part", "run_fitting"] },
+  parameters: { write_files: { type: "boolean", label: "Export the IFC samples", default: false } },
   run(ctx, { write_files }) {
     const samples = [
       { name: "studio", elements: ["slab-l1-main", "sa-main-s3"] },
       { name: "data-hall", elements: ["slab-dh-l1", "show-hall-tray-s1"] },
+      // A window goes with the wall it is cut in: the wall alone is refused, so it is never written uncut.
+      { name: "studio-fit-out", elements: ["w-l1-w", "win-101", "tbl-studio-1", "sa-main-f2"] },
     ];
+    const kinds = ["slab", "run_segment", "wall", "opening", "part", "run_fitting"] as const;
+    const present = new Set<string>(kinds.flatMap((kind) => ctx.model.ofKind(kind).map((el) => el.id)));
     for (const { name, elements } of samples) {
-      const [slab, segment] = elements;
-      const ready = ctx.model.ofKind("slab").some((el) => el.id === slab)
-        && ctx.model.ofKind("run_segment").some((el) => el.id === segment);
-      ctx.report(name, { elements, ready });
+      const missing = elements.filter((id) => !present.has(id));
+      ctx.report(name, { elements, ready: missing.length === 0 });
       if (write_files) {
-        if (!ready) throw new Error(`Open the Showcase to export the ${name} sample: ${elements.join(" and ")} are not in this model.`);
+        if (missing.length > 0) throw new Error(`Open the Showcase to export the ${name} sample: ${missing.join(", ")} not in this model.`);
         documents.exportModel(ctx, { format: "ifc", scope: { elements }, fileName: `${name}-sample.ifc` });
       }
     }
@@ -35364,8 +35562,8 @@ export default defineScript({
         ["bearing_pressure", "pu", "phi_vc_two_way", "as_min_x", "as_provided_x"],
       );
       ctx.report("Showcase F2B spread footing (ACI 318-19)", {
-        // The load path's dead load leaves out the deck and superimposed dead: a pass here is preliminary, never a verified design.
-        status: "PRELIMINARY: not a verified design. The gravity load path's dead load leaves out deck self-weight and superimposed dead.",
+        // The load path omits unstated dead loads: a pass here is preliminary, never a verified design.
+        status: "PRELIMINARY: not a verified design. The gravity load path omits unstated dead loads and foundation weights.",
         ...result,
         footingsWithoutReactions: missing.map((row) => row.cells.mark),
       });
@@ -49303,6 +49501,54 @@ export default defineScript({
     documents.assignTagStyle(ctx, [t1, t2], style);
     ctx.report("Beam tags", { style, tags: [t1, t2] });
     ctx.label("Tag beams with section and camber");
+  },
+});
+```
+
+## Metal deck canopy, loads to footings
+
+A bare steel deck canopy as its own element, on three beams, two girders, four columns and four footings. The deck's weight, superimposed dead and roof live load go down that path, and it is checked against an allowable load and span entered with their source. Wind uplift and diaphragm shear are not checked.
+
+Run it: `npm run example -- metal-deck-canopy`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/metal-deck-canopy.ts`](../../packages/bim-script/examples/metal-deck-canopy.ts).
+
+```ts
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+/**
+ * A bare steel deck canopy, loads to footings.
+ *
+ * The deck is its own element, not a slab. It spans between three beams, which bear on two girders, on four columns, on
+ * four footings. Its weight, superimposed dead load and live load go down that path. The allowable load and span are
+ * what the engineer reads from the deck maker's table, with the source; none is built in. Every value here is synthetic.
+ * Wind uplift and diaphragm shear are not checked.
+ */
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "A steel deck canopy on beams, girders, columns and footings, checked against stated deck values." });
+    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const ground = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const top = building.level(ctx, { name: "Canopy", elevation: units.ft(10) });
+    for (const [x, y] of [[0, 0], [20, 0], [0, 20], [20, 20]] as const) {
+      const column = building.column(ctx, { level: ground, at: p(x, y), section: "W8X31", height: units.ft(10) });
+      const footing = building.footing(ctx, { level: ground, at: p(x, y), width: units.ft(4), depth: units.ft(4), thickness: units.in(12), classId: "struct.footing_pad" });
+      building.annotateColumn(ctx, column, { footing });
+    }
+    const [south, north] = [0, 20].map((y) => building.beam(ctx, { level: top, from: p(0, y), to: p(20, y), section: "W12X26", mark: "G-1" }));
+    if (!south || !north) return;
+    for (const x of [0, 20]) building.beam(ctx, { level: top, from: p(x, 0), to: p(x, 20), section: "W10X33", mark: "B-1" });
+    // The middle beam frames into the girders, not onto columns, so it names them: the load path never guesses a girder.
+    building.beam(ctx, { level: top, from: p(10, 0), to: p(10, 20), section: "W10X33", mark: "B-2", values: { "struct.start_support": south, "struct.end_support": north } });
+    const deck = building.metalDeck(ctx, {
+      level: top, points: [p(0, 0), p(20, 0), p(20, 20), p(0, 20)], spanDirectionDeg: 0, occupancy: "struct.roof_ordinary",
+      profile: "1.5B", gauge: "22", reference: "S0.02",
+      selfWeightPsf: 2, superimposedDeadPsf: 5, allowableLoadPsf: 40, maxSpan: units.ft(10), capacitySource: "Synthetic table, not a maker's",
+    });
+    const [check] = structural.metalDeckChecks(ctx, [deck]);
+    ctx.report("Deck check", check ?? null);
+    ctx.label("Lay a steel deck canopy");
   },
 });
 ```

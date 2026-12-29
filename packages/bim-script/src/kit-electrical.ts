@@ -1,5 +1,6 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { partMountState, isReadonlyArray, elementsOfKind, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
 import { schoolLightingMinimum2020 } from "@permitzip/bim-library/bim-calc";
@@ -303,15 +304,18 @@ export interface InsertDisconnectResult {
 
 function asFt(value: Measure | number | undefined): number | undefined {
   if (value === undefined) return undefined;
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "ft");
 }
 
 function asIn(value: Measure | number | undefined): number | undefined {
   if (value === undefined) return undefined;
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "in");
 }
 
 function asMm(value: Measure | number): number {
+  refuseExtraUnit(value, "The length");
   return typeof value === "number" ? value : measureIn(value, "mm");
 }
 
@@ -468,11 +472,23 @@ export interface BranchWireResult {
   readonly conductors: { readonly sets: number; readonly phaseSize: string; readonly material: "cu" | "al"; readonly neutralSize?: string; readonly groundSize: string };
 }
 
+const RACEWAY_BASE = {
+  maker: true, catalog: true, source: true, conduitType: true, tradeInches: true,
+  outsideDiameterMm: true, internalAreaMm2: true, kind: true,
+} as const satisfies Record<keyof RacewayProductSpec, true>;
+const SWEEP_OPTIONS = knownOptionKeys<Extract<RacewayProductSpec, { kind: "sweep" }>>({
+  ...RACEWAY_BASE, angleDeg: true, radiusMm: true, inletStraightMm: true, outletStraightMm: true,
+});
+const BODY_OPTIONS = knownOptionKeys<Exclude<RacewayProductSpec, { kind: "sweep" }>>({
+  ...RACEWAY_BASE, widthMm: true, lengthMm: true, depthMm: true, hubs: true, pullPointSource: true,
+});
+
 const BRANCH_WIRE_OPTIONS = knownOptionKeys<Parameters<typeof electrical.setBranchWire>[1]>({ linkId: true, phaseSize: true, necEdition: true });
 
 export const electrical = {
   /** Compile one documented conduit body or sweep. Saving and placing it are separate edits. */
   racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition {
+    assertKnownOptions(spec, spec.kind === "sweep" ? SWEEP_OPTIONS : BODY_OPTIONS, "electrical.racewayProduct");
     return ctx.read<PartTypeDefinition>("electrical.raceway_product", spec);
   },
   /** Override a single-set branch for voltage drop, keeping its breaker and material. */
