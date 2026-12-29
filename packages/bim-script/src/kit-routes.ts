@@ -23,11 +23,13 @@ import {
   supportAnchorPoints,
   unitSystemOf,
   reviewRouteSelection,
+  runEndIsOpen,
   reviewPipeBody,
   measureRunEnds,
   routeFittingSlotsFor,
   segmentWidthAxis,
   collectHeightChange,
+  collectBranch,
   anchorPointsFieldPath,
   ANCHOR_POINTS_HINTS_KEY,
   type AnchorPointSet,
@@ -52,6 +54,8 @@ import {
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
+import { placeHanger as placeHangerImpl, setRodLength as setRodLengthImpl, type PlacedHanger, type PlaceHangerSpec, type SetRodLengthSpec } from "./kit-run-parts";
+export type { PlacedHanger, PlaceHangerSpec, RunStation, SetRodLengthSpec } from "./kit-run-parts";
 import { runReachability, type ReachableFromOptions, type RunReachability } from "./kit-reachability";
 import { suggestConduitRoutes, type ConduitRouteSuggestions, type ConduitRouteSuggestionSpec } from "./kit-conduit-routes";
 import { onCompleteWorking, onUneditedInput, onWorking, sliceOf } from "./working";
@@ -627,6 +631,15 @@ function serviceLink(ctx: ScriptContext, linkId: string) {
   return link;
 }
 
+export interface SetBranchSystemSpec {
+  /** What `routes.branch` returned for the branch, or the id of the fitting it leaves its trunk by. */
+  readonly takeoff: string | RouteHandle;
+  /** The branch's own system: one in the model, or a new one. Name the trunk's system to put it back. */
+  readonly system: RouteSpec["system"];
+}
+
+const SET_BRANCH_SYSTEM_OPTIONS = knownOptionKeys<SetBranchSystemSpec>({ takeoff: true, system: true });
+
 export const routes = {
   /**
    * Store the product a system's runs are bought as (busway, cable tray, duct, pipe): manufacturer, model,
@@ -658,6 +671,23 @@ export const routes = {
   /** Declare the segment a placed saddle, hanger or rack supports. Null clears it. */
   setSupport(ctx: ScriptContext, partId: string, segmentId: string | null): void {
     ctx.edit({ type: "set_run_support", partId, segmentId });
+  },
+  /**
+   * Hangs a straight run: a hanger at a point along it, turned to the run, tied to it, with rods as long as
+   * you say or up to the slab, deck or beam above (`rods: "to_structure"`). With no `type`, the library clevis
+   * that fits the pipe; name a trapeze (`builtin:hanger-trapeze-24@1`) or strut for anything else. Refused: a
+   * riser, a hanger too small for the run, a rod length outside the type's limits, nothing above to reach.
+   * It places geometry. Load, spacing, rod size and anchors aren't checked.
+   */
+  placeHanger(ctx: ScriptContext, spec: PlaceHangerSpec): PlacedHanger {
+    return placeHangerImpl(ctx, spec);
+  },
+  /**
+   * Changes how long placed hangers' rods are, to a length or to the structure above as it stands now (run it
+   * again after the slab or the run moves). Every hanger is checked before any changes.
+   */
+  setRodLength(ctx: ScriptContext, spec: SetRodLengthSpec): readonly { readonly id: string; readonly rodLengthMm: number }[] {
+    return setRodLengthImpl(ctx, spec);
   },
   /**
    * Where to drill for each hanger, trapeze or rack that carries a run: its
@@ -1209,7 +1239,9 @@ export const routes = {
   /**
    * Removes a branch cleanly — its segments, elbows/transitions/caps, and its
    * hosted trunk takeoff (`tap`, `tee`, or `wye`) — while keeping the trunk
-   * whole and freeing any connected part connectors.
+   * whole and freeing any connected part connectors. With `keepTakeoff`, the
+   * takeoff stays on the trunk with its branch port open, and `openPorts`
+   * names that port to route the next branch from (`from: routes.atRunEnd(...)`).
    */
   removeBranch(
     ctx: ScriptContext,
@@ -1222,8 +1254,12 @@ export const routes = {
       readonly policy?: "disconnect" | "cascade";
       /** An end the removal leaves open (a run end, or a part port the run fed): `"refuse"` stops the script and names each one (a part port marked with `parts.setConnectorDisposition` doesn't count), `"cap"` caps run ends, `"leave"` leaves them open on purpose. Absent: cascade caps, disconnect leaves open. List what stays open with `checks.openEnds`. */
       readonly openEnds?: "refuse" | "cap" | "leave";
+      /** Keep the tee, wye or tap on the trunk for a new branch (default `false`: it goes and the trunk is plain there). Its port is an open end: `openEnds` caps, leaves or refuses it. */
+      readonly keepTakeoff?: boolean;
     },
-  ): BranchCollection & { readonly removedIds: readonly ElementId[] } {
+  ): BranchCollection & { readonly removedIds: readonly ElementId[]; readonly openPorts: readonly { readonly elementId: ElementId; readonly port: string }[] } {
+    assertKnownOptions(spec, knownOptionKeys<typeof spec>({ from: true, includeSubBranches: true, policy: true, openEnds: true, keepTakeoff: true }), "routes.removeBranch");
+    if (spec.keepTakeoff !== undefined && typeof spec.keepTakeoff !== "boolean") throw new ScriptRunError("routes.removeBranch: keepTakeoff must be true or false.");
     const seed =
       typeof spec.from === "string"
         ? asElementId(spec.from)
@@ -1231,15 +1267,26 @@ export const routes = {
           ? asElementId(spec.from.segment(1))
           : { partId: asElementId(typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id), connectorId: spec.from.connector };
     const collected = onWorking(ctx, "routes.removeBranch", (m) =>
-      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true }),
+      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true, keepTakeoffs: spec.keepTakeoff ?? false }),
     );
     if (collected.elementIds.length === 0) {
       throw new ScriptRunError(
         `routes.removeBranch found no run segments or fittings at ${typeof spec.from === "string" ? spec.from : "segment" in spec.from ? spec.from.prefix : `${typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id}.${spec.from.connector}`}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
       );
     }
-    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
-    return { ...collected, removedIds: collected.elementIds };
+    const kept = new Set<ElementId>(spec.keepTakeoff ? collected.takeoffIds : []);
+    const removedIds = collected.elementIds.filter((id) => !kept.has(id));
+    const going = new Set<string>(removedIds);
+    const cutPorts = kept.size === 0 ? [] : onWorking(ctx, "routes.removeBranch", (m) =>
+      [...kept].flatMap((elementId) => {
+        const el = m.elements[elementId];
+        return el?.kind === "run_fitting" ? el.ports.filter((p) => p.link && going.has(p.link.elementId)).map((p) => ({ elementId, port: p.id })) : [];
+      }),
+    );
+    if (removedIds.length === 0) throw new ScriptRunError("routes.removeBranch found only the takeoff there, and `keepTakeoff` keeps it, so there is nothing to remove.");
+    ctx.edit({ type: "delete_elements", ids: [...removedIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}), ...(spec.keepTakeoff ? { takeoffs: "keep" as const } : {}) });
+    const openPorts = cutPorts.length === 0 ? [] : onWorking(ctx, "routes.removeBranch", (m) => cutPorts.filter((port) => runEndIsOpen(m.elements, port)));
+    return { ...collected, elementIds: removedIds, fittingIds: collected.fittingIds.filter((id) => !kept.has(id)), removedIds, openPorts };
   },
 
   /**
@@ -1286,6 +1333,30 @@ export const routes = {
     }
     ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
     return { ...collected, removedIds: collected.elementIds };
+  },
+
+  /**
+   * Puts everything past a takeoff on a system of its own (`set_branch_system`), still joined to its trunk: a hot
+   * water return drawn as part of the supply becomes a return, with its own code, line style and sizing. Nothing
+   * moves. Only a service that may leave the trunk's by a takeoff is taken (a return off hot water, a vent off a
+   * drain); anything else, a branch that comes back to its trunk, or equipment at the far end that takes another
+   * service is refused and changes nothing. Returns the pieces moved.
+   * Reads: `run_segment`, `run_fitting`, `mep_system`, `part`, `part_type`.
+   */
+  setBranchSystem(ctx: ScriptContext, spec: SetBranchSystemSpec): { readonly systemId: string; readonly elementIds: readonly string[] } {
+    assertKnownOptions(spec, SET_BRANCH_SYSTEM_OPTIONS, "routes.setBranchSystem");
+    const { takeoffId, elementIds } = onWorking(ctx, "routes.setBranchSystem", (m) => {
+      const named = typeof spec.takeoff === "string" ? spec.takeoff : spec.takeoff.segment(1);
+      let el = m.elements[named];
+      if (typeof spec.takeoff !== "string" && el?.kind === "run_segment") {
+        el = [el.links.start, el.links.end].map((l) => (l ? m.elements[l.elementId] : undefined)).find((f) => f?.kind === "run_fitting" && f.host);
+        if (!el) throw new ScriptRunError(`routes.setBranchSystem: ${named} doesn't leave a trunk by a takeoff. Draw the branch with routes.branch, or name its takeoff.`);
+      }
+      if (el?.kind !== "run_fitting") throw new ScriptRunError(`routes.setBranchSystem: "${named}" ${el ? "isn't a fitting" : "isn't in what the script reads"}. Name the fitting the branch leaves its trunk by, or pass what routes.branch returned.`);
+      return { takeoffId: el.id, elementIds: collectBranch(m.elements, el).ids };
+    });
+    ctx.edit({ type: "set_branch_system", takeoffId, system: { id: spec.system.id, kind: spec.system.kind, ...(spec.system.name ? { name: spec.system.name } : {}) } });
+    return { systemId: spec.system.id, elementIds };
   },
 
   /**

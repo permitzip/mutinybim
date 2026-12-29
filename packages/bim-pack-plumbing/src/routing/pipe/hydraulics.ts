@@ -1,3 +1,4 @@
+import { pipeRootElevationMm, pipeStationMm } from "./pressure-path";
 import { fittingFamily, slopeMeets, connectionTypeOf, connectorRoleOf, paramValue, resolveCoefficient, tableSource, type CoefficientQuery, type CoefficientSource, type CoefficientValue, resolveFitting, type ResolvedFitting, len3, segmentAxis, sub3, isSourceNode, isCouplingOutlet, runHeightMm, runNeighbours, type RunGraphNode, gravityOutfallNode, loadPointLoads, loadPointLabel, loadPointQuantities, primaryQuantity, QUANTITIES, frictionFactor, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, serviceOf, type PipeDesign, isVerticalLeg, nominalInOf, slopeInPerFt, pipeDims, pipeSizeIssue, specOfSize, accumulateBelow, sumMonoid, typicalEdgeFactor, elementsOfKind, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree, type PipeWalk as Walk } from "@permitzip/bim-kernel";
 import type { BimElement, ElementId, ModelState, PartInstance, MepSystem, RunFitting, RunSegment, RunSize } from "@permitzip/bim-kernel";
 import { ipcTables } from "@permitzip/bim-calc";
@@ -283,6 +284,9 @@ export interface FixtureEnd {
   readonly elevationFt: number;
 }
 
+/** Numeric tolerance for a residual pressure comparison, shared with the worked sheet. */
+export const PRESSURE_TOLERANCE_PSI = 1e-9;
+
 export interface WaterReport extends ReportBase {
   readonly kind: "water";
   readonly unit: "psi";
@@ -509,7 +513,9 @@ function wholeWaterReport(elements: Elements, system: MepSystem, options: PipeHy
   const serving = runs.filter(({ report }) => report.kind !== "water" || report.totalFixtureUnits > 0 || report.critical?.isFixture === true);
   const water = serving.flatMap(({ report }) => (report.kind === "water" ? [report] : [])).sort(governsBefore);
   const [governing, ...others] = water;
-  if (!governing) return first.report;
+  // The first component may be an unloaded stub. Preserve a refusal on a
+  // serving component instead of using the stub's pressure as the verdict.
+  if (!governing) return serving[0]?.report ?? first.report;
   if (serving.length === 1) return governing;
   const unsolved = serving.flatMap(({ report }) => (report.kind === "not_calculated" ? [report.reason] : []));
   const reasons = [...new Set(water.flatMap((w) => w.unverified ?? []).concat(unsolved))];
@@ -886,7 +892,10 @@ export function pipeLoadWalk(elements: Elements, system: MepSystem, anchor: Elem
   if (!root && service === "drainage") root = gravityOutfallNode(elements, nodes);
   const sourced = root !== undefined;
   if (!root) {
-    root = system.entryId && nodes.includes(system.entryId) ? system.entryId : nodes.find((n) => !n.includes("#")) ?? anchor;
+    // A load point can sort before every pipe in an unconnected water tree.
+    // Taking it as the supply would leave the pipe feeding it with no demand.
+    root = system.entryId && nodes.includes(system.entryId) ? system.entryId
+      : nodes.find((n) => !n.includes("#") && (service !== "water" || elements[n]?.kind !== "load_point")) ?? anchor;
     warnings.push({ elementId: null, message: service === "drainage" ? `No outfall found; flows are counted towards ${labelOf(elements, root)}` : `No ${service === "gas" ? "meter" : "water source"} is connected to ${system.name}; pressures are counted from ${labelOf(elements, root)}` });
   }
   const walk = tree(elements, nodes, root);
@@ -1181,31 +1190,8 @@ function pressureWalk(
     const curve = ctx.toFlow(units);
     return capFlows ? branchCappedFlow(curve, ceiling) : curve;
   };
-  const rootZ = (() => {
-    const el = elements[idOf(walk.root)];
-    if (el?.kind === "run_segment") return runHeightMm(elements, el.levelId, el.start.z);
-    if (el?.kind === "run_fitting") return runHeightMm(elements, el.levelId, el.position.z);
-    const first = walk.children.get(walk.root)?.[0];
-    const firstEl = first ? elements[idOf(first)] : undefined;
-    if (firstEl?.kind === "run_segment") {
-      const link = idOf(walk.root);
-      const localZ = firstEl.links.start?.elementId === link ? firstEl.start.z : firstEl.end.z;
-      return runHeightMm(elements, firstEl.levelId, localZ);
-    }
-    if (firstEl?.kind === "run_fitting") return runHeightMm(elements, firstEl.levelId, firstEl.position.z);
-    if (el?.kind === "part") return runHeightMm(elements, el.levelId, el.offsetMm);
-    return 0;
-  })();
+  const rootZ = pipeRootElevationMm(elements, walk);
   const rootElevationFt = rootZ / MM_PER_FT;
-
-  const nodePositionOn = (els: Elements, seg: RunSegment, n: RunGraphNode | null, total: number): number => {
-    if (n === null) return 0;
-    const el = els[idOf(n)];
-    if (el?.kind === "load_point" && el.host?.elementId === seg.id) {
-      return el.host.port === "end" ? total : 0;
-    }
-    return positionOn(els, seg, n, total);
-  };
 
   // DHWR loop flow setup: explicit GPM (design, load point, or recirc pump) or steady-state heat loss / ΔT.
   const dhwrDesign = isDhwr ? resolveDhwrDesign(elements, system, design) : null;
@@ -1368,12 +1354,12 @@ function pressureWalk(
       const seg = el;
       const total = len3(sub3(seg.end, seg.start));
       const axis = segmentAxis(seg);
-      const entry = nodePositionOn(elements, seg, parentNode, total);
+      const entry = pipeStationMm(elements, seg, parentNode, total);
       const segStartZ = runHeightMm(elements, seg.levelId, seg.start.z);
       const entryWorldZ = total > 0 ? segStartZ + entry * axis.z : segStartZ;
       const stepDz = n === walk.root ? 0 : entryWorldZ - z0;
       const segEntryStart = start - stepDz * headPerMm;
-      const exits = kids.map((k) => ({ k, s: nodePositionOn(elements, seg, k, total), q: exitLoad(k, n) }));
+      const exits = kids.map((k) => ({ k, s: pipeStationMm(elements, seg, k, total), q: exitLoad(k, n) }));
       let friction = 0;
       let firstFlow = 0;
       let firstRate = 0;
@@ -1577,7 +1563,9 @@ function pressureWalk(
   const fixtures = ends.filter((e) => e.isFixture);
   const pool = fixtures.length > 0 ? fixtures : ends;
   const critical = [...pool].sort((a, c) => a.pressure - c.pressure)[0] ?? null;
-  const rounded = (e: FixtureEnd): FixtureEnd => ({ ...e, pressure: r(e.pressure, 5), elevationFt: r(e.elevationFt, 2) });
+  // Water feeds the worked sheet as well as the display. Keep the same
+  // pressure the minimum was checked against, including near a threshold.
+  const rounded = (e: FixtureEnd): FixtureEnd => ({ ...e, pressure: service === "water" ? e.pressure : r(e.pressure, 5), elevationFt: r(e.elevationFt, 2) });
   if (service === "gas") {
     // Developed length from source to each node's farthest downstream outlet (IFGC 402.4.2 branch length).
     const anyLoaded = [...load.values()].some((v) => v > 0);
@@ -1710,7 +1698,7 @@ function pressureWalk(
             ? `Demand from fixture units via ${effectiveCurveLabel}`
             : `Demand from fixture units by a Hunter-curve-style fit (Q = 1.47 FU^0.735 gpm), ${VERIFY}`,
     ...(flowTestResult
-      ? [`Supply pressure ${flowTestResult.availableAtDesignPsi} psi at ${r(peak, 1)} gpm from hydrant/service flow test (${flowTestResult.staticPsi} psi static, ${flowTestResult.residualPsi} psi @ ${flowTestResult.testGpm} gpm, N^1.85 curve${flowTestResult.elevationAdjustPsi !== 0 ? `, ${flowTestResult.elevationAdjustPsi > 0 ? "+" : ""}${flowTestResult.elevationAdjustPsi} psi elevation adj` : ""})`]
+      ? [`Supply pressure ${r(flowTestResult.availableAtDesignPsi, 3)} psi at ${r(peak, 1)} gpm from hydrant/service flow test (${flowTestResult.staticPsi} psi static, ${flowTestResult.residualPsi} psi @ ${flowTestResult.testGpm} gpm, N^1.85 curve${flowTestResult.elevationAdjustPsi !== 0 ? `, ${flowTestResult.elevationAdjustPsi > 0 ? "+" : ""}${flowTestResult.elevationAdjustPsi} psi elevation adj` : ""})`]
       : []),
     ...(branchCapped > 0
       ? [`${branchCapped} small branch${branchCapped === 1 ? "" : "es"} carry what their fixtures draw at once (IPC Table 604.3 flow by fixture, else 1.47 FU^0.735 gpm, ${VERIFY}), not the curve's building-level reading, as Pipe sizing sizes them`]
@@ -1719,7 +1707,7 @@ function pressureWalk(
     "Static head from each fixture's height above the source",
   ];
   const dhwrPass = dhwrSummary ? segs.every((s) => !s.overVelocity) && (dhwrSummary.pump?.meetsDuty ?? true) : null;
-  const pressurePass = isDhwr ? dhwrPass : minPsi === null || !supplyKnown || !critical ? null : critical.pressure >= minPsi - 1e-9;
+  const pressurePass = isDhwr ? dhwrPass : minPsi === null || !supplyKnown || !critical ? null : critical.pressure - minPsi >= -PRESSURE_TOLERANCE_PSI;
   return {
     kind: "water",
     unit: "psi",
@@ -1732,7 +1720,7 @@ function pressureWalk(
       ...((selectedCurveId || usedCurveId) && effectiveCurveLabel ? { demandCurveLabel: effectiveCurveLabel } : {}),
       waterTempF: tempF,
     },
-    supplyPsi: supplyKnown ? r(resolvedSupplyPsi as number, 3) : null,
+    supplyPsi: resolvedSupplyPsi ?? null,
     rootElevationFt: r(rootElevationFt, 2),
     segments: segs,
     fittings: fits,
