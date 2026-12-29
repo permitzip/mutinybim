@@ -110,7 +110,7 @@ import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { ShadowPace, walkPixelRatio } from "./walk-frame";
 import { WalkEffects } from "./walk-effects";
-import { metName, type DriveCheck, type DriveGuard } from "./walk-guard";
+import { metName, type DriveCheck, type DriveGuard, type JointCheck } from "./walk-guard";
 import type { DrivePaint } from "./walk-paint";
 import { WalkPlay, type WalkDriving, type WalkPlayHost } from "./walk-play";
 import { interactionHit } from "./collider-index";
@@ -626,6 +626,8 @@ export class ModelViewer3D {
   private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
   private driveGuard: DriveGuard | null = null;
+  private joints: ((model: ModelState) => JointCheck) | null = null;
+  private jointCache?: { model: ModelState; check: JointCheck };
   /** The part last asked about, for as long as the model stays the same. */
   private driveChecked: { readonly model: ModelState; readonly id: string; readonly check: DriveCheck | null } | null = null;
   private readonly walkPlayHost: WalkPlayHost = {
@@ -692,6 +694,12 @@ export class ModelViewer3D {
     settled: () => {
       this.syncCropCaps();
       this.invalidateShadows();
+    },
+    jointCheck: () => {
+      const model = this.lastAuthored?.view;
+      if (!model || !this.joints) return null;
+      if (this.jointCache?.model !== model) this.jointCache = { model, check: this.joints(model) };
+      return this.jointCache.check;
     },
     driveCheck: (id) => {
       const model = this.lastAuthored?.view;
@@ -4659,6 +4667,11 @@ export class ModelViewer3D {
    * idempotent release function.
    */
   claimCameraMode(id: string, onStop: () => void): () => void {
+    if (this.walk.look.size) {
+      this.releaseLook();
+      // End the held turn at the current aim, including any rotation still easing toward its target.
+      void this.controls.rotateTo(this.controls.azimuthAngle, this.controls.polarAngle, false);
+    }
     this.releaseCameraMode();
     const release = () => {
       if (this.activeCameraMode !== claim) return;
@@ -4755,15 +4768,18 @@ export class ModelViewer3D {
   }
 
   /**
-   * An arrow key went down or came up. Held during a walk, it turns and tilts
-   * the view where the eye stands, as a drag does. False without a walk, so
-   * the host may use the key.
+   * An arrow key went down or came up. Held, it turns and tilts the 3D view
+   * as a drag does: about the orbit point or, walking, where the eye stands.
+   * False when there is nothing to turn (plan) or something else has the
+   * camera, so the host may use the key. Pass KeyboardEvent.repeat so a
+   * released key stays released across a camera handoff until a fresh press.
    */
-  lookKey(code: string, down: boolean): boolean {
+  lookKey(code: string, down: boolean, repeat = false): boolean {
     const key = lookKeyOf(code);
     if (!key) return false;
     if (!down) return this.walk.look.delete(key);
-    if (!this.walkOn || this.paused || !this.controls.enabled) return false;
+    if (this.mode === "plan" || this.paused || !this.controls.enabled || (this.activeCameraMode && !this.walkOn)) return false;
+    if (repeat) return this.walk.look.has(key);
     this.walk.look.add(key);
     return true;
   }
@@ -4842,7 +4858,9 @@ export class ModelViewer3D {
   }
 
   /** Check what someone drives while walking against the model itself, as well as by the look around the walk always has. */
-  setDriveGuard(guard: DriveGuard | null): void {
+  setDriveGuard(guard: DriveGuard | null, joints: ((model: ModelState) => JointCheck) | null = null): void {
+    this.joints = joints;
+    this.jointCache = undefined;
     this.driveGuard = guard;
     this.driveChecked = null;
   }
