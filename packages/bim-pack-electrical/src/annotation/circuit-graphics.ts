@@ -1,3 +1,4 @@
+import { readBranchWireSettings, DEFAULT_BRANCH_WIRE_SETTINGS } from "../circuiting/wire-settings";
 import {
   drawingCaps,
   peerReads,
@@ -1459,16 +1460,14 @@ function linkGraphic(model: ModelState, view: ViewElement, link: ServiceLink, sh
         }
         const viaMatch = desc.match(/\bVIA\s+(?:TIME\s*CLOCK|CONTACTOR|RELAY|PHOTOCELL|EM\s*TRANSFER|UPS)\b/);
         if (viaMatch) tags.push(viaMatch[0]);
-        const cond = l.electrical?.conductors;
         const rating = l.electrical?.ratingA;
-        if (
-          settings.style === "chamfered" &&
-          cond &&
-          rating &&
-          ((rating <= 20 && cond.phaseSize !== "12" && cond.phaseSize !== "14") ||
-            (rating > 20 && rating <= 30 && cond.phaseSize !== "10" && cond.phaseSize !== "12"))
-        ) {
-          tags.push(`#${cond.phaseSize} ${cond.material.toUpperCase()}`);
+        if (settings.style === "chamfered" && (rating === 15 || rating === 20 || rating === 30)) {
+          const cond = l.electrical?.conductors;
+          const size = cond?.phaseSize ?? readBranchWireSettings(model.elements).copper[rating];
+          const material = cond?.material ?? "cu";
+          if (size !== DEFAULT_BRANCH_WIRE_SETTINGS.copper[rating] || material !== "cu") {
+            tags.push(`#${size} ${material.toUpperCase()}`);
+          }
         }
         if (tags.length > 0) parts.push(`(${tags.join(", ")})`);
       }

@@ -1,3 +1,4 @@
+import { projectBranchMinimum } from "../circuiting/wire-settings";
 import { faultCurrentKA, interruptingRatingA } from "../calc/fault-current";
 import { equipmentRole } from "../connections/equipment-role";
 import { hasIncompleteLoad } from "../connections/engine";
@@ -500,7 +501,7 @@ function linkConductors(elements: Elements, link: ServiceLink, opts: FieldOption
   const rating = design?.ratingA;
   const rules = electricalEngineForNode(opts.rules, { elements }, link.source.elementId).engine.rules;
   if (rating === undefined || !rules.conductorsFor) return null;
-  const min = rules.conductorsFor(rating, "cu");
+  const min = projectBranchMinimum(elements, link, rating, rules.conductorsFor(rating, "cu"));
   return min ? { set: { sets: 1, phaseSize: min.phaseSize, ...(min.groundSize ? { groundSize: min.groundSize } : {}), material: "cu" }, chosen: false } : null;
 }
 

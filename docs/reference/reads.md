@@ -41,6 +41,8 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.utility_ground_profile` | Ground, crown and invert at even stations along chosen straight pipes, from one grading surface |
 | `civil.zoning_envelope` | Derive a parcel's buildable footprint from a setback per edge, and check a drawn setback zone against it |
 | `electrical.branch_wire` | Manual branch wire and proportional equipment ground for voltage drop |
+| `electrical.branch_wire_review` | Review branch wire sizes and voltage drop against project defaults |
+| `electrical.branch_wire_settings` | Read or plan project copper wire defaults by breaker and voltage drop target |
 | `electrical.catalog` | Connection types, feeder types and room templates |
 | `electrical.check` | The electrical design check |
 | `electrical.circuit_template_plan` | A room template's circuits for the units given |

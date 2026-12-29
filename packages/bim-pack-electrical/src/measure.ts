@@ -1,3 +1,4 @@
+import { projectBranchMinimum } from "./circuiting/wire-settings";
 import { catalogElementId, linkAdapterId, type BimElement, type ConductorSet, type MeasureRuleDef, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
 import { NEC_EDITIONS } from "@permitzip/bim-calc";
 import { necRulesFor } from "./calc/aggregation-rules";
@@ -147,7 +148,7 @@ function effectiveConductors(elements: Elements, link: ServiceLink): ConductorSe
   // The newest edition's standard rules, by id: the list also holds occupancy variants and profiles.
   const newest = NEC_EDITIONS.at(-1);
   if (newest === undefined) throw new Error("No NEC edition is available to size conductors.");
-  const min = necRulesFor(newest).conductorsFor?.(ratingA, "cu");
+  const min = projectBranchMinimum(elements, link, ratingA, necRulesFor(newest).conductorsFor?.(ratingA, "cu"));
   if (!min) return null;
   const poles = hots(elements, link);
   return {

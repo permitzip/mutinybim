@@ -12215,6 +12215,30 @@ export type ConduitReview = {
   });
 });
 
+/** Project copper wire sizes in AWG by breaker rating in amps, and branch voltage drop target in percent. */
+export interface BranchWireSettings {
+  readonly copper: { readonly 15: string; readonly 20: string; readonly 30: string };
+  readonly dropPct: number;
+}
+
+export interface BranchWireDecision {
+  readonly decidedBy: string;
+  /** ISO timestamp with time zone. */
+  readonly decidedAt: string;
+  readonly reasoning: string;
+}
+
+export interface BranchWireReview {
+  readonly linkId: string;
+  readonly name: string;
+  readonly ratingA: number;
+  readonly baseline: string;
+  readonly actual: string;
+  /** Estimated voltage drop in percent, or null when unavailable. */
+  readonly dropPct: number | null;
+  readonly issues: readonly string[];
+}
+
 /** Breaker minimum, table ground and the complete manual conductors for electrical.setBranchWire. */
 export interface BranchWireResult {
   readonly edition: string;

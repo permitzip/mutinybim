@@ -1671,6 +1671,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "precast", "double tee", "inverted tee", "piece mark", "framing plan", "tag beams", "tag columns", "tag slabs", "autoTag", "dedupeBy", "one tag per mark", "midspan", "same_piece", "no_mark"],
   },
   {
+    name: "branch-wire-settings",
+    title: "Set project wire defaults and review branch circuits",
+    builds: "Keep the project copper sizes, set a 2.5% voltage drop target and check a wired branch and an unwired spare before committing.",
+    topics: ["electrical.branchWireSettings", "electrical.setBranchWireSettings", "electrical.reviewBranchWires", "breaker wire defaults", "voltage drop", "spare breaker"],
+  },
+  {
     name: "branch-wire",
     title: "Upsize a branch wire and equipment ground for voltage drop",
     builds: "Keeps a 20 A breaker, selects #10 copper and reports the #10 equipment grounding conductor calculated under NEC 2020 250.122(B).",

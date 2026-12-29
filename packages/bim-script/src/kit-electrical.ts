@@ -1,5 +1,5 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { partMountState, isReadonlyArray, elementsOfKind, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -579,6 +579,30 @@ export type ConduitReview = {
   });
 });
 
+/** Project copper wire sizes in AWG by breaker rating in amps, and branch voltage drop target in percent. */
+export interface BranchWireSettings {
+  readonly copper: { readonly 15: string; readonly 20: string; readonly 30: string };
+  readonly dropPct: number;
+}
+
+export interface BranchWireDecision {
+  readonly decidedBy: string;
+  /** ISO timestamp with time zone. */
+  readonly decidedAt: string;
+  readonly reasoning: string;
+}
+
+export interface BranchWireReview {
+  readonly linkId: string;
+  readonly name: string;
+  readonly ratingA: number;
+  readonly baseline: string;
+  readonly actual: string;
+  /** Estimated voltage drop in percent, or null when unavailable. */
+  readonly dropPct: number | null;
+  readonly issues: readonly string[];
+}
+
 export interface BranchWireResult {
   readonly edition: string;
   readonly minimum: string;
@@ -631,6 +655,24 @@ export const electrical = {
     assertKnownOptions(spec, spec.kind === "sweep" ? SWEEP_OPTIONS : BODY_OPTIONS, "electrical.racewayProduct");
     return ctx.read<PartTypeDefinition>("electrical.raceway_product", spec);
   },
+  /** Read the project's starting wire sizes before circuiting. */
+  branchWireSettings(ctx: ScriptContext): BranchWireSettings {
+    return ctx.read<BranchWireSettings>("electrical.branch_wire_settings");
+  },
+
+  /** Record the project defaults without rewriting manual conductor sets. */
+  setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void {
+    const { command } = ctx.read<{ command: Command }>("electrical.branch_wire_settings", {
+      plan: { id: ctx.id("branch-wire-settings"), settings, decision },
+    });
+    ctx.edit(command);
+  },
+
+  /** Check the working copy against project sizes and voltage drop before applying edits. */
+  reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[] {
+    return ctx.read<readonly BranchWireReview[]>("electrical.branch_wire_review");
+  },
+
   /** Override a single-set branch for voltage drop, keeping its breaker and material. */
   setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult {
     assertKnownOptions(spec, BRANCH_WIRE_OPTIONS, "electrical.setBranchWire");
