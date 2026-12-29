@@ -165,3 +165,15 @@ test("only sustained stalls cut resolution below the starting picture, and fast 
   detail.begin();
   expect(frame(16)).toBe(0.5);
 });
+
+test("a sustained stall cancels an upgrade that is still waiting for shaders", () => {
+  const pace = new FramePace(3);
+  const ready = jest.fn(() => false);
+  for (let i = 0; i < 30; i++) pace.frame(16, ready);
+  expect(ready).toHaveBeenCalledWith(2);
+  for (let i = 0; i < 30; i++) pace.frame(250, ready);
+  expect(pace.stalled).toBe(true);
+  pace.frame(250, () => true);
+  expect(pace.step).toBe(3);
+  expect(run(pace, 30, () => 16).at(-1)).toBe(0);
+});

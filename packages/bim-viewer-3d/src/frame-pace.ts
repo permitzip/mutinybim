@@ -76,7 +76,7 @@ export class FramePace {
    * while a richer step is wanted, and that waits until it says yes.
    */
   frame(ms: number, ready: (step: number) => boolean = () => true): boolean {
-    if (this.wanted !== null) return ready(this.wanted) && this.go(this.wanted);
+    if (this.wanted !== null && ready(this.wanted)) return this.go(this.wanted);
     if (!(ms > 0) || ms > NOT_A_FRAME_MS) return false;
     this.spentMs += ms;
     if (this.settling) {
@@ -99,6 +99,8 @@ export class FramePace {
       return true;
     }
     if (usual >= STALL_MS) {
+      // The picture can become too slow while shaders for a richer one are still building.
+      this.wanted = null;
       this.leaveItMs = this.comparedMs = this.slowMs = 0;
       if (this.now === this.steps) {
         this.stalledAtLeast = true;
@@ -106,6 +108,7 @@ export class FramePace {
       }
       return this.down(usual, lookedMs, ready);
     }
+    if (this.wanted !== null) return false;
     if (this.leaveItMs > 0) {
       this.leaveItMs -= lookedMs;
       return false;
