@@ -146,6 +146,9 @@
     "load-unserved",
     "load-voltage-mismatch"
   ],
+  "packages/bim-lint/__tests__/note-about-elements-2732.test.ts": [
+    "note-about-missing-element"
+  ],
   "packages/bim-lint/__tests__/off-linked-drawing.test.ts": [
     "off-linked-drawing"
   ],
