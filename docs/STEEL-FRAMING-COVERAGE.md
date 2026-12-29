@@ -40,7 +40,7 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 | Type I and II sheathed walls, strength | `struct.cfs_shear_wall`; `cfs-systems` | Complete | The table's nominal strength is typed in with its row |
 | Drift by the standard's equation | S400-15 E1.4.1.4 and E2.4.1.4; `cfs-verification` | Complete | Blocked wood panels or steel sheet, Type I. Checked against published calculations for six walls |
 | Drift of other walls | A stated test or analysis (`measured`); `cfs-systems` | Complete | Gypsum, fiberboard, unblocked and Type II have no equation in the standard. The value is never scaled |
-| Strap walls | `struct.cfs_strap_wall`; `cfs-systems` | Complete | One story each, with tall frames, chord bending, hold-downs and drift |
+| Strap walls | `struct.cfs_strap_wall`; `cfs-systems` | Partial | One story each, with tall frames, chord bending, hold-downs and drift, to S400-15, or S400-20 for a seismic wall by itself. Walls with straps on one face or a frame stay open: how the building's lean grows their chord moments isn't worked out |
 | Several stories | The wall below takes `above`; `cfs-systems` | Partial | Overturning and its drift pass down. The building's own analysis, the sum of drifts and the diaphragms are the engineer's |
 
 ## Floors and roofs

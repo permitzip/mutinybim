@@ -1,8 +1,9 @@
 # AISI edition gaps, by clause
 
 What would change if the program covered the editions it refuses today. Written
-2026-12-29 for planning. No 2020 strength is built. The edition is tracked: a result
-says which one it used, and a change of edition makes an acceptance stale.
+2026-12-29 for planning. One 2020 strength is built: a seismic strap wall calculated
+by itself. The edition is tracked: a result says which one it used, and a change of
+edition makes an acceptance stale.
 
 **Read:** AISI's own published copies of S100-16 with S2-20 and with S3-22, S240-15 and -20, S400-15 with S1-16 and -20, and SFIA's copies of the 2026 editions. They are copyrighted, so nothing is quoted. **Not read:** the IBC itself. That IBC 2024 references S100-16 (2020) with S2-20, S240-20 and S400-20 comes from ICC's Chapter 35 page as shown in search results. For IBC 2021 it comes from secondary sources. An adopting state or city can amend either.
 
@@ -20,8 +21,8 @@ says which one it used, and a change of edition makes an acceptance stale.
 S400 makes the chords, hold-downs, anchors and collector stronger than the strap,
 so the strap yields first. The two editions work out that strap force differently:
 
-- **S400-15 E3.3.3, in the program:** the strap's yield strength times Ry.
-- **S400-20 E3.3.3:** the same, plus the strength of the wall's finish. The
+- **S400-15 E3.3.3:** the strap's yield strength times Ry.
+- **S400-20 E3.3.3, for a wall calculated by itself:** the same, plus the strength of the wall's finish. The
   finish counts for at least 0.2 of the wall's nominal strength, and the total
   stops at 1.8 times nominal.
 
@@ -36,7 +37,7 @@ This holds where the strap's strength sets the force. Where the load times the
 overstrength factor is less, it sets the force in both editions and there is no
 increase. A stronger finish raises it further, up to 1.8: 64% more than 2015 for
 a Ry of 1.1. [Which parts carry the finish's share](S400-20-WALLS.md) is not the
-same for all of them, and the strap's own connections are open.
+same for all of them: the strap's own connections hold the strap alone.
 
 Sheathed walls go the other way. The program takes a flat 1.8 (1.5 for gypsum
 and fiberboard). S400-20 gives 1.2 to 1.8 for wood and steel sheet, and keeps 1.5.
@@ -44,7 +45,7 @@ Its rule fits only [some sheathed walls](S400-20-WALLS.md#sheathed-walls).
 
 **So 2015 results are not a safe stand-in on a project under the 2020 editions.**
 A strap wall's chords and hold-downs could be under strength. The program is
-right to refuse the 2020 records.
+right to refuse the 2020 records in a model until its walls can use them.
 
 - **For issue 147:** S400-20 can't be added by accepting its name. It needs a new
   stated input, the finish strength with its source, and its own rule. Strap
@@ -76,9 +77,9 @@ S201 was folded in, and Appendix 2 tests moved to S921.
 | Clause (2020) | Change | Effect | Files | Size |
 | --- | --- | --- | --- | --- |
 | E1.3.3, E2.3.3 | Expected strength factor for wood and steel sheet: 1.1 plus finish strength over nominal, from 1.2 to 1.8 | Design force falls or stays | `cfs-shear-wall.ts:146` | M: **new input**, finish strength with its source |
-| E3.3.3 | Strap walls: Ry plus finish strength over nominal, at least Ry + 0.2, at most 1.8 | **Design force rises** | `cfs-strap-wall.ts:130` | M: same new input |
+| E3.3.3 | Strap walls: Ry plus finish strength over nominal, at least Ry + 0.2, at most 1.8 | **Design force rises** | `cfs-strap-wall.ts`, `strapWallExpected` | **Done** for a wall by itself |
 | E6.3.3 | Gypsum and fiberboard stay at 1.5 | None | `cfs-shear-wall.ts` | - |
-| B3, E1.4.1.2, E2.4.1.2, E3.4.2, E6.4.1.2 | One name, "capacity protected component", for what must outlast the wall. The rule for its force moved to B3 | The parts are the same. For strap ends the force is [open](S400-20-WALLS.md) | labels, `cfs-strap-wall.ts` | S |
+| B3, E1.4.1.2, E2.4.1.2, E3.4.2, E6.4.1.2 | One name, "capacity protected component", for what must outlast the wall. The rule for its force moved to B3 | The parts are the same. For strap ends the force is [the strap's own](S400-20-WALLS.md#the-straps-own-ends) | labels, `cfs-strap-wall.ts` | Strap walls **done** |
 | E1.4 | Drift under masonry or concrete goes to the building code; blocking thickness cap removed | Small | `cfs-shear-wall.ts` | S |
 | F3 | Bare steel deck diaphragm | Out of scope | - | - |
 

@@ -90,8 +90,8 @@ un("Weak axis; twist with other loads", "cfs-weak-axis.ts, cfs-twist-combined.ts
 un("Flange holes; web holes in distortional buckling", "cfs-strength.ts", `${S100} E4.2, F4.2`, "NOT VERIFIED", "No independent number");
 for (const [c, e, l] of [["Direct Strength Method", "S100-16", "Not implemented"], ["Z, hat, angle sections in the member check", "S100-16", "Refused"], ["Tension with bending both ways", "S100-16 H", "Reported as unsupported"], ["Diaphragms", "S400, S310", "Not implemented"], ["S100-12, S100-24, S240-20, S400-20", "other editions", "Recordable, refused by name"], ["S220, S310", "other standards", "No edition record exists"], ["Drift of gypsum, fiberboard, unblocked and Type II walls", "S400-15", "Refused unless a measured value is stated"]] as const) un(c, "-", e, "UNSUPPORTED", l);
 for (const [c, l] of [["wood panels, Type I, blocked, up to 2:1, one face", "Fits the rule; not built"], ["gypsum or fiberboard", "Fits the rule; not built"], ["over 2:1", "Not covered"], ["unblocked", "Not covered"], ["Type II", "Not covered"], ["both faces", "Not covered"], ["steel sheet", "Not covered: the text and its commentary name different tables"], ["effective strip method", "Not covered: no input"], ["a different material on each face", "Not covered: no input"]] as const) un(`S400-20 sheathed wall: ${c}`, "-", "S400-20 E1.3.3, E2.3.3, E6.3.3", "UNSUPPORTED", `${l}. See S400-20-WALLS.md`);
-un("S400-20 strap wall: chords, hold-downs, anchorage, collector", "-", "S400-20 B3, E3.3.3, E3.4.2", "UNSUPPORTED", "Refused by name; planned. See S400-20-WALLS.md");
-un("S400-20 strap wall: strap end, gusset, eccentric moment", "-", "S400-20 E3.4.2", "UNSUPPORTED", "The text and the load path give different forces: open. See S400-20-WALLS.md");
+un("S400-20 strap wall: chords, hold-downs, anchorage, collector", "cfs-strap-wall.ts", "S400-20 B3, E3.3.3, E3.4.2", "NOT VERIFIED", "Clause text read; hand arithmetic by the same agent, at the end of this list. Refused in a model");
+un("S400-20 strap wall: strap end, gusset, eccentric moment", "cfs-strap-wall.ts", "S400-20 E3.4.2", "NOT VERIFIED", "Strap end by the strap's own force, CFS-P2-05; moment by an upper bound, CFS-P2-11; gusset is not an input");
 {
   const sweep = j("short-columns.json"); let [all, high, told, most] = [0, 0, 0, 0];
   for (const [name, ksi] of Object.entries<number[]>(sweep.stripKsi)) { const p = parseCfsDesignation(name); if (!p.ok) continue; const s = p.shape, area = cfsGross(s).areaIn2, fcrd = st.distortionalStress(s, "compression").fcrdKsi;
@@ -100,6 +100,24 @@ un("S400-20 strap wall: strap end, gusset, eccentric moment", "-", "S400-20 E3.4
       const over = a.nominal / Math.min(st.effectiveArea(s, fn) * fn, dist) - 1, says = st.shortColumnCaution(s, len) !== null; all++; if (over > 0.1) high++; if (says) told++; else most = Math.max(most, over); }); }
   add({ c: "Closely braced columns: the most one without the caution reads high, %", f: "cfs-strength.ts shortColumnCaution", e: `${S100} E2, App. 2`, i: `${all} columns, 225 sections, 36 to 120 in, 33 and 50 ksi; upper estimate`, r: "independent.py, short_columns.py", t: "Same-agent independent program (finite strip)", w: "under 10", g: +(most * 100).toFixed(1), tol: "10", why: "The trigger in CFS-P1-05", ls: "whole-member buckling", d: "OPEN DIFFERENCE", lim: `${high} read over 10% high and all carry the caution, as do ${told - high} that don't. Strength is unchanged` });
 }
+// By hand from Ag Fy, the wall's shape and E3.3.3, before the rule was in the program: strap end force along the strap, then the wall's force across it, lb.
+{
+  const { cfsStrapWallSchema, checkCfsStrapWall } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-strap-wall.ts"));
+  const s = "case", g50 = { widthIn: 4, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, ry: 1.1, rt: 1.1, source: s }, g33 = { widthIn: 5, thicknessIn: 0.0451, fyKsi: 33, fuKsi: 45, faces: 1, ry: 1.5, rt: 1.2, source: s };
+  const plf = (meanPlf: number) => ({ finish: { kind: "stated", meanPlf, source: s } }), two = { overstrength: { factor: 2, source: s } };
+  const chord = { designation: "600S162-68", count: 2, fyKsi: 50, fuKsi: 65, materialSource: s, gravityLb: 1500, leastGravityLb: 800, lyIn: 54, ltIn: 54, bracingSource: s, end: { kind: "connector", source: s } };
+  const walls: [string, object, number, number][] = [
+    ["bare, one face", {}, 12452, 9777], ["finish 220 plf, two faces", { shearLb: 12183, strap: { ...g50, faces: 2 }, ...plf(220) }, 24904, 19554], ["finish 350 plf", plf(350), 12452, 11073], ["finish 746 plf, at the 1.8 limit", plf(746), 12452, 13537],
+    ["Ry 1.5, finish 700 plf, at the 1.8 limit", { heightFt: 10, lengthFt: 9, shearLb: 4000, strap: g33, ...plf(700) }, 11162, 8961], ["overstrength sets both", { shearLb: 3384, ...two }, 10187, 6768], ["overstrength sets the wall only", { shearLb: 4400, ...two }, 12452, 8800],
+    ["9 x 4 ft with a frame", { lengthFt: 4, shearLb: 2500, strap: { ...g33, widthIn: 3, faces: 2 }, chord: { ...chord, designation: "800S250-97" }, frame: { topInertiaIn4: 0.5, topAreaIn2: 0.6, holdDownHeightIn: 12, source: s } }, 13395, 6165],
+  ];
+  for (const [name, o, strapLb, wallLb] of walls) {
+    const got = checkCfsStrapWall(cfsStrapWallSchema.parse({ edition: "2020", finish: { kind: "none", source: s }, basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 6092, combination: s, loadSource: s, strap: g50, chord, ...o }));
+    const row = { f: "cfs-strap-wall.ts", i: "see cfs-strap-wall-2020.test.ts", r: "Hand arithmetic", t: "Same agent", tol: "1 lb", why: "worked to the pound", ls: "expected strength", lim: "Shows the rule is built as read, not that it is read right" };
+    for (const [what, w, g] of [["strap end", strapLb, got.designTensionLb], ["wall's force", wallLb, got.expected.wallShearLb]] as const) add({ ...row, c: `S400-20 strap wall, ${name}: ${what}, lb`, e: what === "strap end" ? "S400-20 E3.4.2, CFS-P2-05" : "S400-20 B3, E3.3.3", w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL" });
+  }
+}
+un("Strap wall chord moments grown for the wall's lean (B2)", "cfs-strap-wall.ts", `${S100} C1.2.1.1`, "UNSUPPORTED", "Reported as not checked in both editions, CFS-P2-12");
 const q = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
 writeFileSync(join(import.meta.dirname, "matrix.csv"), [cols, ...rows].map((r) => r.map(q).join(",")).join("\n") + "\n");
 const by: Record<string, number> = {}; rows.forEach((r) => (by[r[14]!] = (by[r[14]!] ?? 0) + 1)); console.log(rows.length, by);
