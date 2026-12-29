@@ -449,6 +449,8 @@ export function ViewPropertiesPanel({ model, view: saved, units = DEFAULT_UNIT_S
           </Field>
         )}
 
+        {view.viewType === 'detail' && <GraphicsProfileField profile={props.graphicsProfile} canEdit={canEdit && !locked.has('detail_level')} set={set} />}
+
         {view.viewType === 'detail' && (!props.diagram || props.graphicsProfile) && (
           <>
             <GraphicsProfileField

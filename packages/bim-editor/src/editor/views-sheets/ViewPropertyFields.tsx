@@ -152,6 +152,45 @@ export function viewDisciplineChoices(current?: string | null): ReadonlyArray<{ 
     : rows
 }
 
+/** The graphics profile a detail view or view template draws with, or none. Nothing to show when no add-on provides one. */
+export function GraphicsProfileField({
+  profile,
+  canEdit,
+  set,
+  idPrefix = 'vp',
+}: {
+  profile: string | undefined
+  canEdit: boolean
+  set: (patch: ViewPropsPatch, label: string) => void
+  idPrefix?: string
+}) {
+  const profiles = graphicsProfiles()
+  // A profile no add-on in use provides stays listed, so it can be seen and cleared.
+  const rows = profile && !profiles.some((p) => p.id === profile) ? [...profiles, { id: profile, label: `${profile} (not in this model's add-ons)` }] : profiles
+  if (rows.length === 0) return null
+  return (
+    <Field>
+      <FieldLabel className="text-xs" htmlFor={`${idPrefix}-graphics-profile`}>Graphics profile</FieldLabel>
+      <Select value={profile ?? 'none'} disabled={!canEdit} onValueChange={(v) => set({ graphicsProfile: v === 'none' ? null : v }, v === 'none' ? 'turn the graphics profile off' : 'change the graphics profile')}>
+        <SelectTrigger id={`${idPrefix}-graphics-profile`} size="sm" data-testid={`${idPrefix}-graphics-profile`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            <SelectItem value="none">None</SelectItem>
+            {rows.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      <FieldDescription className="text-xs">Sets the line widths this detail prints. Geometry and wording stay as they are.</FieldDescription>
+    </Field>
+  )
+}
+
 /**
  * Lines and colours: how the view (or view template) draws (visual style, detail, hidden lines,
  * cut fill), symbol scaling, and inline service codes.
@@ -167,6 +206,7 @@ export function LinesFields({
   showDetail = true,
   showPlanDetailOptions,
   showCutPattern,
+  showGraphicsProfile,
   showVisibilityGraphicsLink = true,
   idPrefix = 'vp',
   children,
@@ -181,6 +221,8 @@ export function LinesFields({
   showDetail?: boolean
   showPlanDetailOptions?: boolean
   showCutPattern?: boolean
+  /** Offer the graphics profile; by default on detail views, the only ones that draw with one. */
+  showGraphicsProfile?: boolean
   showVisibilityGraphicsLink?: boolean
   idPrefix?: string
   children?: ReactNode
@@ -297,6 +339,9 @@ export function LinesFields({
             </ToggleGroup>
             <FieldDescription className="text-xs">{DETAIL_HINT[detail]}</FieldDescription>
           </Field>
+        )}
+        {showDetail && (showGraphicsProfile ?? view.viewType === 'detail') && (
+          <GraphicsProfileField profile={props.graphicsProfile} canEdit={canEditDetail} set={set} idPrefix={idPrefix} />
         )}
         {showDetail && planDetails && (
           <>

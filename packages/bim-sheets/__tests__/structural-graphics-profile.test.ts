@@ -75,10 +75,14 @@ describe("the structural graphics profile", () => {
     expect(strokes(only(m, "cut")).map((p) => p.pen)).toContain("heavy");
   });
 
-  it("changes widths only: same primitives, places, words and stored items", () => {
+  it("changes widths and the ends of dimensions and leaders only: same linework, words and stored items", () => {
     const off = detail();
     const on = run(off, { type: "set_view_properties", viewId: "v", props: { graphicsProfile: ID } });
-    expect(shapeOnly(scene(on))).toBe(shapeOnly(scene(off)));
+    // A dimension's ticks and extension lines and a leader's arrowhead take the profile's sizes (bim-script's structural-vocabulary.test.ts).
+    const linework = (m: ModelState): ModelState => ({ ...m, elements: Object.fromEntries(Object.entries(m.elements).filter(([id]) => id !== "dim" && id !== "note")) as ModelState["elements"] });
+    expect(shapeOnly(scene(linework(on)))).toBe(shapeOnly(scene(linework(off))));
+    const words = (m: ModelState) => scene(m).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+    expect(words(on)).toEqual(words(off));
     const items = (m: ModelState) => Object.values(m.elements).filter((e) => e.kind !== "view");
     expect(items(on)).toEqual(items(off));
     const cleared = run(on, { type: "set_view_properties", viewId: "v", props: { graphicsProfile: null } });

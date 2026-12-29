@@ -60,6 +60,9 @@ import {
   type TextReplaceOp,
   type Vec2,
   type ViewElement,
+  graphicsProfileOf,
+  paperTextWidth,
+  type GraphicsProfile,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import {
@@ -594,7 +597,11 @@ export interface DraftDimensionSpec extends DimensionTextSpec {
   /** Paper-space offset from measured points to the dimension line (default `units.in(0.35)`). For `angular`, the arc's radius on paper. */
   readonly offset?: Measure;
   /** `angular`: `points` is the vertex, then a point on each arm; prints the angle between the arms (at most 180°). */
-  readonly kind?: "linear" | "aligned" | "angular";
+  /**
+   * `spot_elevation`: a native spot elevation. `from` is the point it marks and `to` where its text sits. Give the
+   * elevation as `textOverride` (a drawn detail has no model height to read), or `refs` to a model element.
+   */
+  readonly kind?: "linear" | "aligned" | "angular" | "spot_elevation";
   readonly prefix?: string;
   readonly suffix?: string;
   readonly textOverride?: string;
@@ -709,6 +716,14 @@ function requireWholeDrawing(ctx: ScriptContext, view: ViewElement, helper: stri
 
 function ownerOf(ctx: ScriptContext, ref: string, caller: string): OwnerInfo {
   return onWorking(ctx, caller, (m) => resolveOwner(ctx, m, ref, caller));
+}
+
+/** The graphics profile the view `ref` draws with, or null (a sheet, or a view without one). */
+function profileOfView(ctx: ScriptContext, ref: string, caller: string): GraphicsProfile | null {
+  return onWorking(ctx, caller, (m) => {
+    const owner = resolveOwner(ctx, m, ref, caller);
+    return owner.view ? graphicsProfileOf(m, owner.view) : null;
+  });
 }
 
 function styleProps(spec: DraftStyleSpec): {
@@ -1671,10 +1686,13 @@ export const drafting = {
     const owner = ownerOf(ctx, spec.view, "drafting.detailTitle");
     const at = ptMm(spec.at, "detailTitle.at");
     const widthMm = spec.width ? mm(spec.width, "detailTitle.width") : 5.5 * IN_MM;
-    const textSizeMm = spec.textHeight ? mm(spec.textHeight, "detailTitle.textHeight") : 0.13 * IN_MM;
+    // A profiled view's title is regular weight at the profile's title height, over a rule fitted to the words.
+    const form = profileOfView(ctx, spec.view, "drafting.detailTitle")?.viewTitle;
+    const textSizeMm = spec.textHeight ? mm(spec.textHeight, "detailTitle.textHeight") : form?.capMm ?? 0.13 * IN_MM;
+    const bold = form?.bold ?? true;
     const cadReady = hasSliceFeature(ctx, DRAFTING_CAD_STANDARDS_FEATURE);
     const titleId = spec.id ?? ctx.id("title");
-    const titleParagraphs: NoteParagraph[] = [{ runs: [{ text: spec.title, bold: true }] }];
+    const titleParagraphs: NoteParagraph[] = [{ runs: [{ text: spec.title, ...(bold ? { bold: true } : {}) }] }];
     const titleLayout = layoutNote(titleParagraphs, { width: widthMm, height: null, size: textSizeMm });
     ctx.edit({
       type: "create_text_note",
@@ -1688,7 +1706,8 @@ export const drafting = {
     });
 
     const ruleY = at.y - (titleLayout.height + 0.04 * IN_MM) * owner.scale;
-    const ruleLen = spec.ruleLength ? mm(spec.ruleLength, "detailTitle.ruleLength") : widthMm * owner.scale;
+    const fitted = form ? Math.min(widthMm, paperTextWidth(spec.title, textSizeMm, bold)) : widthMm;
+    const ruleLen = spec.ruleLength ? mm(spec.ruleLength, "detailTitle.ruleLength") : fitted * owner.scale;
     let ruleId: string | undefined;
     if (spec.underline !== false) {
       ruleId = `${titleId}-rule`;
@@ -1701,7 +1720,8 @@ export const drafting = {
           { x: at.x, y: Math.round(ruleY * 1000) / 1000 },
           { x: Math.round((at.x + ruleLen) * 1000) / 1000, y: Math.round(ruleY * 1000) / 1000 },
         ],
-        lineStyle: { weight: "wide", pattern: "solid" },
+        // A stored pen wins over a profile, so a profiled view's rule names none.
+        ...(form ? {} : { lineStyle: { weight: "wide" as const, pattern: "solid" as const } }),
       });
     }
 
@@ -1735,7 +1755,10 @@ export const drafting = {
     } else {
       throw new ScriptRunError("drafting.dimension requires `from` and `to`, or `points` (>= 2 points).");
     }
-    if (spec.kind !== undefined && spec.kind !== "linear" && spec.kind !== "aligned" && spec.kind !== "angular") throw new ScriptRunError('drafting.dimension: kind is "linear", "aligned" or "angular".');
+    if (spec.kind !== undefined && !["linear", "aligned", "angular", "spot_elevation"].includes(spec.kind)) throw new ScriptRunError('drafting.dimension: kind is "linear", "aligned", "angular" or "spot_elevation".');
+    const spot = spec.kind === "spot_elevation";
+    if (spot && (pts.length !== 2 || spec.chain !== undefined)) throw new ScriptRunError("drafting.dimension: a spot_elevation takes `from` (the point it marks) and `to` (where its text sits).");
+    if (spot && !spec.textOverride && !spec.refs?.length) throw new ScriptRunError("drafting.dimension: a spot_elevation needs `textOverride` (the elevation as it reads) or `refs` to a model element. It is never read from where it sits on a drawn detail.");
     const angular = spec.kind === "angular";
     if (angular) {
       const problem = angularDimensionProblem(spec, pts);
@@ -1749,7 +1772,7 @@ export const drafting = {
     const dim: DimOf = {
       kind: spec.kind ?? "aligned",
       ...(chain ? { chain } : {}),
-      offsetMm: spec.offset ? mm(spec.offset, "dimension.offset") : 0.35 * IN_MM,
+      offsetMm: spec.offset ? mm(spec.offset, "dimension.offset") : spot ? 0 : 0.35 * IN_MM,
       ...(spec.direction ? { direction: spec.direction } : {}),
       ...(spec.refs ? { refs: spec.refs } : {}),
       ...(spec.prefix ? { prefix: spec.prefix } : {}),

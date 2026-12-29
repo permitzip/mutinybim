@@ -1,4 +1,4 @@
-import { elementsOfKind, lengthLabelText, paperTextWidth, unitSystemOf, type LengthLabel, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, graphicsProfileOf, graphicStylePresets, layoutNote, lengthLabelText, paperTextWidth, unitSystemOf, type LengthLabel, type ModelState, type NoteRun } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { DraftArcSpec, DraftCircleSpec, DraftGroupSpec, DraftLineSpec, DraftNoteSpec, DraftPoint, DraftRegionSpec, DraftStyleSpec } from "./kit-drafting";
@@ -316,9 +316,9 @@ export function elevationMarker(d: DraftingEmit, ctx: ScriptContext, spec: Draft
   const side = spec.side ?? "right";
   if (side !== "left" && side !== "right") throw new ScriptRunError(`${caller}: side is "left" or "right".`);
   const at = pointMm(spec.at, `${caller} at`);
-  const { scale, system } = onWorking(ctx, caller, (model) => {
+  const { scale, system, profiled } = onWorking(ctx, caller, (model) => {
     const owner = resolveDrawingOwner(ctx, model, spec.view, "exact");
-    return { scale: owner.kind === "view" ? (owner.props?.scale ?? 16) : 1, system: unitSystemOf(model) };
+    return { scale: owner.kind === "view" ? (owner.props?.scale ?? 16) : 1, system: unitSystemOf(model), profiled: owner.kind === "view" && graphicsProfileOf(model, owner) !== null };
   });
   const elevationMm = spec.elevation !== undefined ? toMm(spec.elevation, `${caller} elevation`) : onWorking(ctx, caller, (model) => levelElevation(model, spec.level as string, caller));
   const dir = side === "right" ? 1 : -1;
@@ -328,13 +328,27 @@ export function elevationMarker(d: DraftingEmit, ctx: ScriptContext, spec: Draft
   const s = sizePaper * scale;
   const group = spec.group ?? ctx.id("elev");
   const base = spec.id ?? group;
-  const look = appearance(spec);
+  // On a profiled view the marker is annotation linework, unless the author said how to draw it.
+  const annotation = profiled && spec.style === undefined && spec.lineStyle === undefined && spec.weight === undefined
+    ? graphicStylePresets().find((p) => p.lineRole === "annotation")?.id
+    : undefined;
+  const look = { ...appearance(spec), ...(annotation ? { style: annotation } : {}) };
   const items: string[] = [];
-  if (spec.lineLength) {
-    const length = toMm(spec.lineLength, `${caller} lineLength`);
-    if (!(length > 0)) throw new ScriptRunError(`${caller}: lineLength must be more than zero.`);
-    items.push(d.line(ctx, { view: spec.view, from: pt(at), to: pt({ x: at.x + dir * length, y: at.y }), ...look, group, id: `${base}-ref` }));
-  }
+  const lengthLabel: LengthLabel = {
+    kind: "length", units: system, mm: Math.abs(elevationMm),
+    // On a profiled view the description has its own line, over the level line.
+    prefix: `${spec.label && !profiled ? `${spec.label} ` : ""}EL. ${elevationMm < 0 ? "-" : ""}`, suffix: "",
+  };
+  const text = lengthLabelText(lengthLabel);
+  const other = lengthLabelText(lengthLabel, system === "metric" ? "imperial" : "metric");
+  const description = profiled ? spec.label : undefined;
+  const noteWidth = Math.max(paperTextWidth(text, textPaper), paperTextWidth(other, textPaper), description ? paperTextWidth(description, textPaper) : 0, 12);
+  const gap = profiled ? s / 2 + textPaper * scale * 0.5 : s * 0.9 + textPaper * scale * 0.6;
+  const length = spec.lineLength ? toMm(spec.lineLength, `${caller} lineLength`) : undefined;
+  if (length !== undefined && !(length > 0)) throw new ScriptRunError(`${caller}: lineLength must be more than zero.`);
+  // A profiled marker's words sit on the level line, so that line runs at least under all of them.
+  const reach = profiled ? Math.max(length ?? 0, gap + noteWidth * scale) : length;
+  if (reach !== undefined) items.push(d.line(ctx, { view: spec.view, from: pt(at), to: pt({ x: at.x + dir * reach, y: at.y }), ...look, group, id: `${base}-ref` }));
   if (spec.glyph === "target") {
     items.push(d.circle(ctx, { view: spec.view, center: pt(at), radius: mm(s / 2), ...look, group, id: `${base}-ring` }));
     const quarter = (a0: number, a1: number): V2[] => [at, ...Array.from({ length: 9 }, (_, k) => { const a = ((a0 + ((a1 - a0) * k) / 8) * Math.PI) / 180; return { x: at.x + (s / 2) * Math.cos(a), y: at.y + (s / 2) * Math.sin(a) }; })];
@@ -346,19 +360,20 @@ export function elevationMarker(d: DraftingEmit, ctx: ScriptContext, spec: Draft
     for (let i = 0; i < 3; i++) items.push(d.line(ctx, { view: spec.view, from: pt(tri[i] as V2), to: pt(tri[i + 1] as V2), ...look, group, id: `${base}-tri${i}` }));
     items.push(d.line(ctx, { view: spec.view, from: pt({ x: at.x - s * 0.9, y: at.y }), to: pt({ x: at.x + s * 0.9, y: at.y }), ...look, group, id: `${base}-tick` }));
   }
-  const lengthLabel: LengthLabel = {
-    kind: "length", units: system, mm: Math.abs(elevationMm),
-    prefix: `${spec.label ? `${spec.label} ` : ""}EL. ${elevationMm < 0 ? "-" : ""}`, suffix: "",
-  };
-  const text = lengthLabelText(lengthLabel);
-  const other = lengthLabelText(lengthLabel, system === "metric" ? "imperial" : "metric");
-  const noteWidth = Math.max(paperTextWidth(text, textPaper), paperTextWidth(other, textPaper), 12);
-  const gap = s * 0.9 + textPaper * scale * 0.6;
   const left = side === "right" ? at.x + gap : at.x - gap - noteWidth * scale;
-  const noteId = d.note(ctx, {
-    view: spec.view, at: pt({ x: left, y: at.y + textPaper * scale * 0.9 }), width: mm(noteWidth), textHeight: mm(textPaper),
-    paragraphs: [{ runs: [{ text, lengthLabel }], align: side === "right" ? "left" : "right" }],
+  const align = side === "right" ? "left" as const : "right" as const;
+  const write = (run: NoteRun, top: number): string => d.note(ctx, {
+    view: spec.view, at: pt({ x: left, y: top }), width: mm(noteWidth), textHeight: mm(textPaper), paragraphs: [{ runs: [run], align }],
+    // A profiled marker's words sit against its level line, which an opaque background would paint over.
+    ...(profiled ? { mask: false } : {}),
   });
+  if (description) {
+    const above = layoutNote([{ runs: [{ text: description }] }], { width: noteWidth, height: null, size: textPaper }).height;
+    const descriptionId = write({ text: description }, at.y + (above + textPaper * 0.2) * scale);
+    d.group(ctx, { view: spec.view, items: [descriptionId], group });
+    items.push(descriptionId);
+  }
+  const noteId = write({ text, lengthLabel }, at.y + textPaper * scale * (profiled ? -0.25 : 0.9));
   d.group(ctx, { view: spec.view, items: [noteId], group });
   items.push(noteId);
   return { group, items };

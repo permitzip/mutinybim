@@ -4,6 +4,8 @@ import { DEFAULT_DETAIL_SCALE, type DrawingItem } from "../documents";
 import { documentIndex } from "../commands/views";
 import { viewCrop } from "../crop";
 import { drawDetailItem } from "../annotation/detailing";
+import { organizationOf } from "../organization/model";
+import { choosesNoFill, setsAppearance } from "./graphic-style-items";
 import { tagItemBox } from "../annotation/annotations";
 import { hiddenById } from "../categories/element";
 import type { ModelState, Vec2 } from "../types";
@@ -404,7 +406,10 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
         else if (!list.includes(it.id)) list.push(it.id);
       }
       if (it.shape === "region" && it.points.length >= 3) regionById.set(it.id, it.points.map(toPaper));
-      if (it.shape === "region" && it.points.length >= 3 && !it.fill?.masking && (it.fill?.pattern !== "solid" || it.styleRef)) regionPolys.push({ id: it.id, poly: it.points.map(toPaper) });
+      // A region drawn as an outline only (its style says just what the line is) hatches nothing.
+      const style = it.styleRef === undefined ? undefined : organizationOf(model).graphicStyleById.get(it.styleRef)?.entry;
+      const outlineOnly = style !== undefined && !setsAppearance(style) && choosesNoFill(it.fill);
+      if (it.shape === "region" && it.points.length >= 3 && !outlineOnly && !it.fill?.masking && (it.fill?.pattern !== "solid" || it.styleRef)) regionPolys.push({ id: it.id, poly: it.points.map(toPaper) });
     }
   }
   const lines: Line[] = [];

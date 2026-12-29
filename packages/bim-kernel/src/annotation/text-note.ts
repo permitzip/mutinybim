@@ -1,6 +1,7 @@
 import { lengthLabelText } from "../length-label";
 import type { UnitSystem } from "../display-units";
 import type { DrawingItem } from "../documents";
+import type { GraphicsSymbols } from "../drawing/graphics-profile";
 import type { Primitive } from "../drawing/sheet";
 import type { Vec2 } from "../types";
 import { DEFAULT_NOTE_SIZE_MM, NOTE_LIMITS, paragraphsFromPlain, quantityLabelText, type NoteLeader, type NoteParagraph, type RichTextNote } from "./rich-text";
@@ -248,6 +249,7 @@ export function noteDrawing(
   fits?: (corners: readonly Vec2[]) => boolean,
   units?: UnitSystem,
   routed?: ReadonlyMap<number, readonly Vec2[]>,
+  symbols?: GraphicsSymbols,
 ): { block: TextBlock; leader: Array<[Vec2, Vec2]>; primitives: Primitive[] } | null {
   const block = textBlockFor(item, toPaper, units);
   if (!block) return null;
@@ -259,7 +261,7 @@ export function noteDrawing(
     // A leader routed when drawn (`leader-routing.ts`) prints along the path it was given, paper mm.
     const path = routed?.get(i);
     if (path && path.length >= 2) {
-      for (const pr of routedLeaderPrimitives(path, l.arrow)) {
+      for (const pr of routedLeaderPrimitives(path, l.arrow, symbols)) {
         primitives.push({ ...pr, noteId: item.id });
         if (pr.kind === "line") leader.push([pr.a, pr.b]);
       }
@@ -269,19 +271,19 @@ export function noteDrawing(
     const elbow = l.elbow ? toPaper(l.elbow) : undefined;
     const start = leaderStart(block, elbow ?? to);
     leader.push(...(elbow || l.arrow ? leaderPrims(start, to, elbow, l.arrow) : leaderSegments(block, to)));
-    const rawPrims = elbow || l.arrow ? leaderPrimitives(start, to, elbow, l.arrow) : leaderSegments(block, to).map(([a, b]): Primitive => ({ kind: "line", a, b, pen: "thin" }));
+    const rawPrims = elbow || l.arrow ? leaderPrimitives(start, to, elbow, l.arrow, symbols) : leaderSegments(block, to).map(([a, b]): Primitive => ({ kind: "line", a, b, pen: "thin" }));
     for (const pr of rawPrims) primitives.push({ ...pr, noteId: item.id });
   }
   return { block, leader, primitives };
 }
 
 /** A leader drawn along `path` (paper mm, note to tip), with the leader's own terminator on its last leg. */
-export function routedLeaderPrimitives(path: readonly Vec2[], arrow: NoteLeader["arrow"]): Primitive[] {
+export function routedLeaderPrimitives(path: readonly Vec2[], arrow: NoteLeader["arrow"], symbols?: GraphicsSymbols): Primitive[] {
   const out: Primitive[] = [];
   for (let i = 1; i < path.length - 1; i++) out.push({ kind: "line", a: path[i - 1] as Vec2, b: path[i] as Vec2, pen: "thin" });
   const from = path[path.length - 2] as Vec2;
   const to = path[path.length - 1] as Vec2;
-  out.push(...leaderPrimitives(from, to, undefined, arrow));
+  out.push(...leaderPrimitives(from, to, undefined, arrow, symbols));
   return out;
 }
 
