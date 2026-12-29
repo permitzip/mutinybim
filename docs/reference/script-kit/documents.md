@@ -147,6 +147,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.placePcfLinework`](#documentsplacepcflinework): Places a live sheet table of a PCF's straight pipes (the documents.pcfLinework read, stored text up to 64 KiB).
 - [`documents.compareUnderlayLinework`](#documentscompareunderlaylinework): Compares stored segments from two placed vector underlays on the same plane.
 - [`documents.reviewUnderlayOpeningImpacts`](#documentsreviewunderlayopeningimpacts): Check named saved wall openings on the level shared by two saved CAD or vector PDF underlays.
+- [`documents.reviewUnderlayVectorMarks`](#documentsreviewunderlayvectormarks): Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored.
 - [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks.
 - [`documents.readDrawingSchedule`](#documentsreaddrawingschedule): Read a calibrated vector plan schedule by source column edges (left inclusive, right exclusive) and inclusive y range without the header.
 - [`documents.readDrawingTags`](#documentsreaddrawingtags): Reads tags like WC-1 from a scaled plan linked on a level: mark, model position and layer of each, and a count per mark.
@@ -6031,6 +6032,37 @@ export default defineScript({
     } else {
       ctx.report("Opening revision contacts", "Choose two saved underlays and a saved opening on their level.");
     }
+  },
+});
+```
+
+</details>
+
+## documents.reviewUnderlayVectorMarks
+
+Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored. Exact integer comparison of the stored segments. A transformed copy counts only when allow names it. Raster or no vectors is unavailable, never no match. Counts and places nothing. Example review-vector-mark-transforms.
+
+```ts
+reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview
+```
+
+Topics: pdf, vector, symbol, mark, copy, match, rotate, mirror, scale, underlay, count symbols
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const mark = (x: number, flip: number) => [[x, 0, x + 20 * flip, 0], [x + 20 * flip, 0, x + 20 * flip, 12], [x + 20 * flip, 12, x + 30 * flip, 21]].map(([x1, y1, x2, y2]) => ({ x1, y1, x2, y2, layer: "SYMBOL" }));
+    const pdf = documents.linkCad(ctx, { name: "E-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "SYMBOL" }], segments: [...mark(0, 1), ...mark(100, -1)] } });
+    // Segments 0-2 are the exemplar; 3-5 are the same mark drawn mirrored.
+    ctx.report("Mirrored, not allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5] }));
+    ctx.report("Mirrored, allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5], allow: ["mirror"] }));
   },
 });
 ```

@@ -38,6 +38,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`civil.import_landxml_surfaces`](#civilimport_landxml_surfaces) | add-on |
 | [`civil.import_street_reference`](#civilimport_street_reference) | add-on |
 | [`civil.layout_junction`](#civillayout_junction) | add-on |
+| [`civil.layout_pool`](#civillayout_pool) | add-on |
 | [`civil.layout_road`](#civillayout_road) | add-on |
 | [`civil.layout_storm`](#civillayout_storm) | add-on |
 | [`clear_classification`](#clear_classification) | kernel |
@@ -255,6 +256,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_viewport_north_arrow`](#set_viewport_north_arrow) | kernel |
 | [`set_viewport_scale`](#set_viewport_scale) | kernel |
 | [`set_viewport_title`](#set_viewport_title) | kernel |
+| [`set_wall_cut`](#set_wall_cut) | kernel |
 | [`set_wall_end_attachment`](#set_wall_end_attachment) | kernel |
 | [`set_working_angle`](#set_working_angle) | kernel |
 | [`slide_branch`](#slide_branch) | kernel |
@@ -584,6 +586,24 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - rightRadiusMm: number
 - depthMm?: number
 - materialId?: string
+- replace?: boolean
+
+## civil.layout_pool
+
+- poolId: string
+- name: string
+- levelId: string
+- copingTopMm: number
+- waterBelowMm: number
+- outline: { x: number; y: number; radiusMm?: number }[]
+- depthLine?: { from: { x: number; y: number }; to: { x: number; y: number } }
+- depths: { alongMm: number; depthMm: number }[]
+- features: { kind: "steps"|"bench"|"ledge"; name: string; side: number; fromMm: number; lengthMm: number; treads: { runMm: number; depthMm: number }[]; materialId?: string }[]
+- finishMm?: number
+- coping?: { widthMm: number; thicknessMm: number; overhangMm: number; materialId?: string }
+- deck?: { thicknessMm: number; widthMm?: number; outline?: { x: number; y: number }[]; materialId?: string }
+- floorMaterialId?: string
+- wallMaterialId?: string
 - replace?: boolean
 
 ## civil.layout_road
@@ -1709,7 +1729,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## route_into_flex
 
-- route: { idPrefix: string; levelId: string; zone?: string; domain: "duct"|"pipe"|"conduit"|"profile"; size: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc"|"ser"|"seu" }; elevationMm?: number; system: { id: string; kind: unknown; name?: string }; points: { x: number; y: number; elevationMm?: number; fitting?: {…} }[]; riseStyle?: "45"|"60"|"vertical"|"22.5"; from?: { kind: "part"; partId: string; connectorId: string } | { kind: "run_end"; elementId: string; port: string } | { kind: "run_branch"; segmentId: string; face?: "top"|"bottom"; t?: number; angleDeg?: number }; turnAtStart?: boolean; fittings?: object; slopeInPerFt?: number; flow?: "with_points"|"against_points"; pumped?: boolean; insulation?: { kind: "wrap"|"liner"; thicknessMm: number; material?: string; rValue?: number; surface?: "faced"|"spray_coated" } | null }
+- route: { idPrefix: string; levelId: string; zone?: string; domain: "duct"|"pipe"|"conduit"|"profile"; size: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc"|"ser"|"seu" }; elevationMm?: number; system: { id: string; kind: unknown; name?: string; planHeadings?: "any" }; points: { x: number; y: number; elevationMm?: number; fitting?: {…} }[]; riseStyle?: "45"|"60"|"vertical"|"22.5"; from?: { kind: "part"; partId: string; connectorId: string } | { kind: "run_end"; elementId: string; port: string } | { kind: "run_branch"; segmentId: string; face?: "top"|"bottom"; t?: number; angleDeg?: number }; turnAtStart?: boolean; fittings?: object; slopeInPerFt?: number; flow?: "with_points"|"against_points"; pumped?: boolean; insulation?: { kind: "wrap"|"liner"; thicknessMm: number; material?: string; rValue?: number; surface?: "faced"|"spray_coated" } | null }
 - to: { partId: string; connectorId: string }
 
 ## route_run
@@ -1720,7 +1740,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - domain: "duct"|"pipe"|"conduit"|"profile"
 - size: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc"|"ser"|"seu" }
 - elevationMm?: number
-- system: { id: string; kind: unknown; name?: string }
+- system: { id: string; kind: unknown; name?: string; planHeadings?: "any" }
 - points: { x: number; y: number; elevationMm?: number; fitting?: { family: string; params?: object } }[]
 - riseStyle?: "45"|"60"|"vertical"|"22.5"
 - from?: { kind: "part"; partId: string; connectorId: string } | { kind: "run_end"; elementId: string; port: string } | { kind: "run_branch"; segmentId: string; face?: "top"|"bottom"; t?: number; angleDeg?: number }
@@ -2138,7 +2158,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - systemId: string
 - name?: string
-- design?: { altitudeM?: number; temperatureC?: number; material?: "galvanized"|"aluminum"|"stainless"|"pvc_coated"|"fiberglass_board"|"lined"|"flexible"; frictionMethod?: "colebrook"|"altshul_tsal"; pipe?: { frictionMethod?: "hazen_williams"|"darcy"; fittingMethod?: "k"|"equivalent_length"; hazenC?: number; waterTempF?: number; supplyPressurePsi?: number; fixedLossesPsi?: number; minFixturePressurePsi?: number; maxVelocityFps?: number; demandMethod?: "table"|"hunter_formula"|"flow_is_gpm"; demandTable?: {…}[]; fixtureTable?: {…}[]; slopes?: {…}[]; fillRatio?: number; manningN?: number; drainFlowTable?: {…}[]; capacityTable?: {…}[]; directionRules?: {…}[]; rainfallInPerHr?: number; gasEquation?: "spitzglass"|"mueller"; specificGravity?: number; heatingValueBtuPerCf?: number; inletPressureInWc?: number; allowableDropInWc?: number; gasSizing?: "longest_run"|"actual_length"|"branch_length"; gasType?: "natural"|"propane"; sizingMode?: "check"|"auto" | null; demandCurve?: "ashrae_a"|"ashrae_b"|"ashrae_c"|"ashrae_d"|"ipc_e_tank"|"ipc_e_valve"|"firm"|"legacy_fit" | null }; insulation?: { kind: "wrap"|"liner"; thicknessMm: number; material?: string; rValue?: number; surface?: "faced"|"spray_coated" } | null; sizing?: { frictionInPer100Ft?: number; maxVelocityFpm?: number; maxAspectRatio?: number } | null }
+- design?: { altitudeM?: number; temperatureC?: number; material?: "galvanized"|"aluminum"|"stainless"|"pvc_coated"|"fiberglass_board"|"lined"|"flexible"; frictionMethod?: "colebrook"|"altshul_tsal"; pipe?: { planHeadings?: "any" | null; frictionMethod?: "hazen_williams"|"darcy"; fittingMethod?: "k"|"equivalent_length"; hazenC?: number; waterTempF?: number; supplyPressurePsi?: number; fixedLossesPsi?: number; minFixturePressurePsi?: number; maxVelocityFps?: number; demandMethod?: "table"|"hunter_formula"|"flow_is_gpm"; demandTable?: {…}[]; fixtureTable?: {…}[]; slopes?: {…}[]; fillRatio?: number; manningN?: number; drainFlowTable?: {…}[]; capacityTable?: {…}[]; directionRules?: {…}[]; rainfallInPerHr?: number; gasEquation?: "spitzglass"|"mueller"; specificGravity?: number; heatingValueBtuPerCf?: number; inletPressureInWc?: number; allowableDropInWc?: number; gasSizing?: "longest_run"|"actual_length"|"branch_length"; gasType?: "natural"|"propane"; sizingMode?: "check"|"auto" | null; demandCurve?: "ashrae_a"|"ashrae_b"|"ashrae_c"|"ashrae_d"|"ipc_e_tank"|"ipc_e_valve"|"firm"|"legacy_fit" | null }; insulation?: { kind: "wrap"|"liner"; thicknessMm: number; material?: string; rValue?: number; surface?: "faced"|"spray_coated" } | null; sizing?: { frictionInPer100Ft?: number; maxVelocityFpm?: number; maxAspectRatio?: number } | null }
 - fittingDefaults?: object
 - coefficientTable?: { id: string; label: string; scope: "firm"|"project"; entries: { family: string; role: "body"|"branch"|"main"; c?: number; variable?: "r_over_w"|"angle_deg"|"area_ratio"|"velocity_ratio"|"aspect_ratio"; points?: {…}[]; when?: object; note?: string }[] } | null
 
@@ -2212,6 +2232,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - titleOffsetMm?: { x: number; y: number }
 - titleRuleMm?: number | null
 - title?: "with_line"|"no_scale"|"no_line"|"number_only"|"none"
+
+## set_wall_cut
+
+- wallId: string
+- cutId: string
+- cut: { kind: "recess"; face: "left"|"right"; fromMm?: number; toMm?: number; bottomMm: number; topMm: number; depthMm: number } | null
 
 ## set_wall_end_attachment
 

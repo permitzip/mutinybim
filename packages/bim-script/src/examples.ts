@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "pipe-plan-headings", title: "Straight pipe in a skewed plan",
+    builds: "Draws 10, 15 and 21.3 degree straight cold-water spokes on one opted-in pipe system, shows resetting and restoring its policy, and reports unchanged discrete elbow turn rules. The matching synthetic saved pipes are on Showcase P-140; no connected network or sizing claim.",
+    topics: ["pipe", "routing", "plan headings", "working angle", "skewed", "spokes", "P-140"] },
   { name: "envelope-compiler-notes", title: "Where the EnergyPlus input uses defaults", fixture: "showcase",
     builds: "Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.",
     topics: ["envelope", "energyplus", "compiler notes", "compilerWarnings", "default construction", "default U-factor", "default SHGC", "door", "window", "M-303"] },
@@ -253,6 +256,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "copy-wall-to-typical-floor", title: "Copy a wall with its door and window to another level",
     builds: "Draws a 24 ft wall on Level 1 with a door and two windows, then copies the wall, the door and the first window to Level 2 in one edit with building.copyToLevels: the copy keeps the wall's plan line, type and height above its level, each opening keeps its station along the wall and its sill, ids and marks follow the level token (w-1c-north-1 to w-2c-north-1, 1C-D1 to 2C-D1), and leftBehind names the second window, left out on purpose.",
     topics: ["copy wall", "copy walls", "copy wall to level", "copy wall with doors", "copy wall with windows", "copy doors and windows", "typical floor walls", "copyToLevels", "copy_to_levels", "left behind", "station", "sill", "paste aligned"] },
+  { name: "copy-joined-walls-to-typical-floor", title: "Copy several joined walls to another level",
+    builds: "Draws three walls on Level 1 meeting at two corners, a door in one and a partition teeing into another, plus a core wall already on Level 2, then copies the three walls and the door to Level 2 in one edit with building.copyToLevels: the corners join again on Level 2 in the same style (each copied end's rewired copies in wallEnds), the partition is named in leftBehind as a joined wall that isn't copied, and the copied north wall's start reports the core wall it now meets.",
+    topics: ["copy joined walls", "copy several walls", "copy room walls", "copy walls to level", "wall joins", "wall corners", "rewire joins", "wall ends", "wallEnds", "typical floor walls", "copyToLevels", "copy_to_levels", "left behind", "joined wall"] },
   {
     name: "level-area-coverage",
     title: "Check area by level",
@@ -988,6 +994,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["installed", "install status", "progress", "4d", "construction stage", "late", "percent complete", "inspected", "site", "live block"],
   },
   {
+    name: "install-status-filter",
+    title: "Installed-status view filter: the classes the editor colours by",
+    builds: "Draws four walls, puts three in a construction stage due done by 2027-01-29, records one installed and inspected and the fourth (in no stage) installed, then reads schedule.installStatusFilter on 2027-01-31: one inspected, one installed, two late. The editor's Colour by installed status colours the same classes. Places the key on a new sheet as a live block.",
+    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "late", "4d", "site", "legend"],
+  },
+  {
     name: "install-sheet",
     title: "Install sheet for one assembly",
     builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
@@ -1022,6 +1034,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Prefab pipe spool sheets with cut lengths",
     builds: "Routes a steel chilled water header with an elbow and a branch off a tee, proposes spools no longer than 32 ft that split at branches, stores them, reads each spool's cut list less fitting take-outs with its fittings and shop and field joints, and draws one live sheet per spool plus a spool schedule.",
     topics: ["spool", "spools", "prefab", "shop drawing", "spool sheet", "cut length", "cut list", "take-out", "pipe fabrication", "field joint", "sheets"],
+  },
+  {
+    name: "contract-milestones",
+    title: "Contract milestone documents",
+    builds: "Lists which advance, delivery, commissioning and acceptance milestones have their documents and an accepted review on record, and flags a document whose digest changed. Creates no invoice and marks nothing complete.",
+    topics: ["contract", "milestone", "delivery", "commissioning", "acceptance", "document register", "cost"],
   },
   {
     name: "procurement-only-ledger",
@@ -1117,6 +1135,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   { name: "catalog-match", title: "Match wall materials to a product catalog", builds: "A sample wall of board and insulation, matched to a small made-up product list before and after a person picks, then against a newer revision of that list, and a live block of the result on a new sheet.", topics: ["product catalog", "map materials to products", "product number", "catalog revision", "missing product", "live block", "A-1152"] },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
+  { name: "room-layout", title: "Try furniture in a room before placing it", builds: "A 5 m by 4 m office with a door and a column. Three pieces that don't fit are tried, moved and placed, and a live block on a new sheet lists them.", topics: ["furniture layout", "furniture preview", "furnishing", "collision", "door swing", "live block", "A-1154"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
   { name: "space-adjacency", title: "Check which rooms connect against a brief", builds: "Three sample rooms in a row with a door in one shared wall and only a window in the other, checked for two required links and one prohibited link. With showcase on, it checks the Level 1 rooms on A-1165 and edits nothing.", topics: ["adjacency", "room relationships", "required adjacency", "prohibited adjacency", "shared wall", "door between rooms", "brief", "A-1165"] },
@@ -2013,6 +2032,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
+  { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",
     title: "Buildable footprint of Parcel B-1 from its setbacks (C-117)",
@@ -2720,6 +2740,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export ifc", "export report", "ifc coverage", "quantity set", "property set", "base quantities", "before exporting", "G-932"],
   },
   {
+    name: "review-vector-mark-transforms",
+    title: "Is this PDF mark a copy of the one I picked?",
+    fixture: "showcase",
+    builds: "Compares five marks on Showcase G-958's linked E-601 PDF page with exemplar mark A: moved, turned, scaled, mirrored and one with its outline changed. Reports match, needs opt in or no match with the reason; tick a box to count that transform. Counts and places nothing.",
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "match", "rotate", "turn", "mirror", "scale", "underlay", "count symbols", "G-958"],
+  },
+  {
     name: "fixture-symbols",
     title: "Plumbing fixtures and lockers on a staff room plan",
     builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",
@@ -2882,6 +2909,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Space above a panel that hangs on its own wires",
     builds: "A 24 x 48 in. ceiling panel on four modeled hanger wires, each marked support: true, with 6 in. to keep clear above it for wiring. The zone starts at the housing: two purlins at the wire tops, 10 ft over it, are no finding, and a 12 x 10 in. duct 2 in. above the housing is one until it moves up. A section draws the zone at the housing.",
     topics: ["hanger wire", "hanger rod", "support", "hung panel", "suspended equipment", "ceiling panel", "radiant panel", "clearance", "clearance-intrusion", "wiring space", "false finding", "PartBuilder.clearance"],
+  },
+  {
+    name: "wall-cuts",
+    title: "Recess a wall for a cabinet",
+    builds: "An 8 in. wall with a door. building.wallRecess cuts a 24 x 30 in. recess 5 1/2 in. deep for a cabinet, and one 2 in. deep that runs to the wall's end. Reports the wall's volume before and after, and the refusals for a recess over the door and one over the cabinet's.",
+    topics: ["recess", "wall recess", "niche", "alcove", "notch in wall", "cut part way into a wall", "pocket in wall", "cabinet in wall", "recessed panel", "recessed cabinet", "hose cabinet", "fire extinguisher cabinet", "thinner wall", "building.wallRecess", "building.wallRecesses", "wall volume", "architecture"],
   },
   {
     name: "wall-stud-space",

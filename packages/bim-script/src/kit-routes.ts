@@ -91,7 +91,7 @@ export interface RouteSpec {
   readonly level: string;
   readonly domain: RouteRun["domain"];
   readonly size: RunSize;
-  /** The run's system; created with this kind and name when the model doesn't have it. */
+  /** The run's system; created with this kind and name when absent. New pipe systems may opt into planHeadings: "any"; fitting turns stay unchanged. */
   readonly system: RouteRun["system"];
   /** Explicit outside wrap or inside liner. Pass null to model bare duct/pipe with no system-default insulation. */
   readonly insulation?: RouteRun["insulation"] | null;
