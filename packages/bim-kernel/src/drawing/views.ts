@@ -2193,7 +2193,8 @@ function drawCeilingOnPlan(p: Painter, frame: ViewFrame, c: Ceiling, pen: Pen, t
   if (form === "flat" || (form === "cloud" && c.grid)) {
     const explicit = ceilingGrid(c);
     const mat = model ? resolveElementMaterial(model, c) : null;
-    const hatch = mat?.surfaceHatch ?? "grid_600x1200";
+    // A finish without a surface pattern is plain. Only an unresolved ceiling needs the default grid.
+    const hatch = mat ? mat.surfaceHatch : "grid_600x1200";
     const resolved = explicit
       ?? (hatch === "grid_600"
         ? { spacingXMm: TILE_2FT_MM, spacingYMm: TILE_2FT_MM, origin: { x: 0, y: 0 }, rotationDeg: 0 }
