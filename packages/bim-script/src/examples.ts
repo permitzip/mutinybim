@@ -1785,6 +1785,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fire alarm", "fire-alarm power", "standby current", "alarm current", "voltage drop", "DC", "battery", "amp-hours", "NAC", "SLC", "fire_alarm.loads", "fire_alarm.voltage_drop", "fire_alarm.battery", "add-on read"],
   },
   {
+    name: "emergency-source-route",
+    title: "Conduit from a generator through a transfer switch to a transformer",
+    builds: "Places a generator, a transfer switch and a transformer, the last two turned a quarter. Conduit runs from the generator's output to the emergency side, and from the load side to the transformer's primary. Each run is recorded as a circuit and every connection is read back.",
+    topics: ["generator", "transfer switch", "ats", "transformer", "secondary", "load side", "emergency power", "fire pump feed", "conduit", "source ports", "E-162"],
+  },
+  {
     name: "standby-sources",
     title: "Standby sources",
     builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches. Try declareInverter on a disposable copy to declare a generic unit with electrical.setStandbyRole and inspect its empty load list.",

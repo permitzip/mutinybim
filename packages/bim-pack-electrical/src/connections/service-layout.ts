@@ -181,7 +181,7 @@ const BASE: Record<Kind, { three: string; one: string }> = {
   disconnect: { three: "builtin:disconnect-fused-100-480@1", one: "builtin:disconnect-fused-100-480@1" },
   switchboard: { three: "builtin:switchboard-800-480@3", one: "builtin:panelboard-125-208-1ph@3" },
   panelboard: { three: "builtin:panelboard-225-mcb@3", one: "builtin:panelboard-125-208-1ph@3" },
-  transformer: { three: "builtin:transformer-75kva@1", one: "builtin:transformer-75kva@1" },
+  transformer: { three: "builtin:transformer-75kva@2", one: "builtin:transformer-75kva@2" },
 };
 
 const KIND_WORD: Record<Kind, string> = { meter: "meter and CT cabinet", disconnect: "fused main disconnect", switchboard: "switchboard", panelboard: "panelboard", transformer: "transformer" };
