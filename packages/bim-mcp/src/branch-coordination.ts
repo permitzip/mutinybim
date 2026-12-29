@@ -104,8 +104,23 @@ interface HostLineProbe {
 
 function isExplicitAccessDenial(err: unknown): boolean {
   if (err instanceof AgentSessionError) return err.code === "denied";
+  if (
+    err instanceof TypeError ||
+    err instanceof ReferenceError ||
+    err instanceof SyntaxError ||
+    err instanceof RangeError
+  ) {
+    return false;
+  }
+  if (err && typeof err === "object") {
+    const rec = err as { readonly code?: unknown; readonly status?: unknown; readonly statusCode?: unknown };
+    if (rec.code === "denied" || rec.code === "EACCES" || rec.code === "EPERM" || rec.code === "FORBIDDEN") return true;
+    if (rec.status === 401 || rec.status === 403 || rec.statusCode === 401 || rec.statusCode === 403) return true;
+  }
   const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  return /\b(access denied|permission denied|forbidden|unauthorized|not authorized|refused access|no read access|cannot read|not allowed|denied)\b/i.test(msg);
+  return /\b(access denied|permission denied|forbidden|unauthorized|not authorized|refused access|no read access|don't have access|do not have access|not allowed to (read|open|access)|http\s*403|status\s*403)\b/i.test(
+    msg,
+  );
 }
 
 /**
@@ -246,6 +261,8 @@ export async function readBranchCoordination(
         baselinePresence: _dropPresence,
         reviewedAbsentIds: _dropRevAbsent,
         baselineSourceLines: _dropSources,
+        closedBaselineLines: _dropClosedSources,
+        targetClosedUnmerged: _dropTargetClosed,
         baselineFieldMeta: _dropFieldMeta,
         baselineDrifts: _dropDrifts,
         derivedElementIds: _dropDerived,

@@ -910,5 +910,108 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       expect(savedClaim?.leadClaimId).toBeUndefined();
       expect(offlineWrite.message).toContain("supporting");
     }
+
+    // 3d. Codex R11 B5 / Claude R11 #1: JS `TypeError("Cannot read properties...")` is NEVER an access denial
+    // (must keep `supporting`), whereas plain `"You don't have access to this model"` and `"HTTP 403"` ARE explicit denials!
+    const typeErrorHost = {
+      withModel: async () => {
+        throw new TypeError("Cannot read properties of undefined (reading 'elements')");
+      },
+    };
+    const typeErrRead = await readBranchCoordination(
+      typeErrorHost as never,
+      {},
+      { project_id: "p-1" },
+      busySession as never,
+      { opens: 6, waitMs: 2000 },
+    );
+    expect(typeErrRead?.claims.find((c) => c.id === "claim-supporter")?.role).toBe("supporting");
+    const typeErrWrite = await executeCoordinationAction(
+      busySession as never,
+      { action: "coordination_claim", claim: { title: "Roof RTU", scope: { disciplines: ["mechanical"], areas: ["Roof"] } } },
+      { hostAccess: { host: typeErrorHost as never, extra: {}, target: { project_id: "p-1" } } },
+    );
+    expect(typeErrWrite.status).toBe("coordination_saved");
+    if (typeErrWrite.status === "coordination_saved") {
+      expect((typeErrWrite.claim as { readonly role?: string } | undefined)?.role).toBe("supporting");
+    }
+
+    for (const denialErr of [
+      new Error("You don't have access to this model. Ask a project admin to add you."),
+      new Error("HTTP 403 Forbidden"),
+    ]) {
+      const deniedHost = {
+        withModel: async () => {
+          throw denialErr;
+        },
+      };
+      const deniedRead = await readBranchCoordination(
+        deniedHost as never,
+        {},
+        { project_id: "p-1" },
+        busySession as never,
+        { opens: 6, waitMs: 2000 },
+      );
+      expect(deniedRead?.claims.find((c) => c.id === "claim-supporter")?.role).toBe("lead");
+    }
+  });
+
+  test("part_type parameter edits propagate instance area into preview suggested_impacts and cross-discipline relevantChanges without waking unrelated areas (Codex R11 B6 / AC4 / AC7)", async () => {
+    const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    await models.seed(seedBuildingModel(MODEL_ID));
+    const mech = await connectAgent(models, { personId: "maya", personName: "Maya", agentName: "Mech Agent", approve: "auto" });
+    const struct = await connectAgent(models, { personId: "sam", personName: "Sam", agentName: "Struct Agent", approve: "auto" });
+    const basement = await connectAgent(models, { personId: "pat", personName: "Pat", agentName: "Arch Agent", approve: "auto" });
+
+    try {
+      const bMech = (await mech.save(`branches.create(ctx, { name: "Mech R11 Type" });`)).saved.branch as { id: string };
+      const bStruct = (await struct.save(`branches.create(ctx, { name: "Struct R11 Roof" });`)).saved.branch as { id: string };
+      const bBase = (await basement.save(`branches.create(ctx, { name: "Arch R11 Basement" });`)).saved.branch as { id: string };
+
+      // Structural claims Roof framing (NO declared dependency yet — AC4); Pat claims Basement (AC7 quiet control).
+      await struct.save(
+        `branches.claimWork(ctx, { title: "Roof framing", scope: { disciplines: ["structure"], areas: ["Roof"] } });`,
+        bStruct.id,
+      );
+      await basement.save(
+        `branches.claimWork(ctx, { title: "Basement storage", scope: { disciplines: ["architecture"], areas: ["Basement"] } });`,
+        bBase.id,
+      );
+
+      // Mechanical previews and saves a `part_type` weight change (10,800 -> 12,400 lb) on `rtu-type`:
+      const previewRes = await mech.run(
+        `const p = ctx.model.get("rtu-3"); ctx.edit({ type: "set_parameters", id: p.typeId, scope: "type", values: { weight: 12400 } });`,
+        bMech.id,
+        "{ all: true }",
+      );
+      expect(previewRes.status).toBe("previewed");
+      const alerts = previewRes.coordination_alerts as
+        | { readonly suggested_impacts?: readonly { readonly title: string; readonly branch: string }[] }
+        | undefined;
+      expect(alerts?.suggested_impacts?.some((i) => i.title === "Roof framing")).toBe(true);
+      expect(alerts?.suggested_impacts?.some((i) => i.title === "Basement storage")).toBe(false);
+
+      const applied = await mech.apply(previewRes);
+      expect(applied.status).toBe("saved");
+
+      // Structural receives the exact old->new weight delta in `relevant_changes`; Basement stays completely silent!
+      const structSummary = await struct.call("bim_model_summary", { branch: bStruct.id });
+      const structCoord = structSummary.coordination as {
+        readonly relevant_changes?: readonly {
+          readonly summary: string;
+          readonly deltas?: readonly { readonly previous: unknown; readonly next: unknown }[];
+        }[];
+      };
+      expect(structCoord.relevant_changes?.some((r) => r.deltas?.some((d) => d.previous === 10800 && d.next === 12400))).toBe(true);
+
+      const baseSummary = await basement.call("bim_model_summary", { branch: bBase.id });
+      const baseCoord = baseSummary.coordination as { readonly relevant_changes?: readonly unknown[] } | undefined;
+      expect(baseCoord?.relevant_changes ?? []).toHaveLength(0);
+    } finally {
+      await mech.close();
+      await struct.close();
+      await basement.close();
+      await models.close();
+    }
   });
 });

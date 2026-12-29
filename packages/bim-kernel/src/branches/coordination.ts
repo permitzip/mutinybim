@@ -2405,10 +2405,11 @@ function areaLabelForElement(model: ModelState, el: BimElement): string | undefi
   if (levelId) {
     const lvl = model.elements[levelId];
     const lvlName = lvl ? readElementString(lvl, "name") : undefined;
-    if (lvlName) return lvlName;
+    if (lvlName && lvlName.trim() !== "*") return lvlName;
   }
   const part = partitionOf(el);
-  return part?.level || part?.zone || undefined;
+  const candidate = part?.level || part?.zone || undefined;
+  return candidate && candidate.trim() !== "*" ? candidate : undefined;
 }
 
 /** Finds instances using any of `typeIds` so type-parameter edits propagate to watched instances even after retyping. */
@@ -2516,12 +2517,36 @@ export function diffElementsForCoordination(input: {
           : rawLabel;
     const firstInstEl = firstInst ? input.after.elements[firstInst.id] : undefined;
     const part = partitionOf(after);
-    const discipline = part?.discipline ?? (firstInstEl ? partitionOf(firstInstEl)?.discipline : undefined);
-    const area = areaLabelForElement(input.after, after) ?? (firstInstEl ? areaLabelForElement(input.after, firstInstEl) : undefined);
-    const system = readElementString(after, "systemId");
+    const discipline =
+      (after.kind === "part_type" && firstInstEl ? partitionOf(firstInstEl)?.discipline : undefined) ??
+      part?.discipline;
+    const directArea = areaLabelForElement(input.after, after);
+    const instAreas: string[] = [];
+    const instAreaSeen = new Set<string>();
+    const addArea = (a: string | undefined) => {
+      if (!a) return;
+      const norm = normalizeScopeToken(a);
+      if (instAreaSeen.has(norm)) return;
+      instAreaSeen.add(norm);
+      instAreas.push(a);
+    };
+    addArea(directArea);
+    for (const inst of insts) {
+      const instEl = input.after.elements[inst.id];
+      if (instEl) addArea(areaLabelForElement(input.after, instEl));
+    }
+    const area = instAreas[0];
+    const system = readElementString(after, "systemId") ?? (firstInstEl ? readElementString(firstInstEl, "systemId") : undefined);
+    const instConnMap = insts.length > 0 ? connectedElementIdsFor(input.after, new Set(insts.map((i) => i.id))) : undefined;
+    const instNeighborIds: string[] = [];
+    if (instConnMap) {
+      for (const nIds of instConnMap.values()) {
+        for (const nid of nIds) instNeighborIds.push(nid);
+      }
+    }
     const connectedIds = [...new Set([...(connectedMap.get(id) ?? []), ...insts.map((i) => i.id)])];
     const affectedDisciplines = new Set<string>();
-    for (const neighborId of connectedIds) {
+    for (const neighborId of [...connectedIds, ...instNeighborIds]) {
       const neighbor = input.after.elements[neighborId];
       const nDisc = neighbor ? partitionOf(neighbor)?.discipline : undefined;
       if (nDisc && nDisc !== discipline) affectedDisciplines.add(nDisc);
@@ -2555,7 +2580,7 @@ export function diffElementsForCoordination(input: {
       deltas,
       ...(connectedIds.length > 0 ? { connectedIds } : {}),
       ...(affectedDisciplines.size > 0 ? { affectedDisciplines: [...affectedDisciplines] } : {}),
-      ...(area ? { affectedAreas: [area] } : {}),
+      ...(instAreas.length > 0 ? { affectedAreas: instAreas } : {}),
       summary,
     });
     if (!isWatched) nonWatchedCount += 1;
@@ -2677,6 +2702,10 @@ export interface DependencyViewItem extends CoordinationDependency {
   readonly evaluatedAtSeq?: number;
   /** External readable line ids that contributed values to `baseline` (for defense-in-depth MCP host redaction). */
   readonly baselineSourceLines?: readonly string[];
+  /** Contributing external line ids that were closed without merging (so UI/agents know when recapture is needed vs open re-verification). */
+  readonly closedBaselineLines?: readonly string[];
+  /** True when an explicit `targetLine` was closed without merging so re-verification can clear the abandoned target. */
+  readonly targetClosedUnmerged?: boolean;
   /** Model-derived label and display unit per baseline elementId -> fieldKey (for accurate UI baseline rendering). */
   readonly baselineFieldMeta?: Readonly<Record<string, Readonly<Record<string, { readonly label?: string; readonly unit?: string }>>>>;
   /** True when target or baseline details were redacted because the source branch is not readable by this viewer. */
@@ -2709,7 +2738,7 @@ function eventAfterDependencyBaseline(ev: CoordinationChangeEvent, dep: Coordina
   return ev.at >= dep.recordedAt;
 }
 
-function lookupBagValue(
+export function lookupBagValue(
   bag: Readonly<Record<string, unknown>>,
   field: string,
   label?: string,
@@ -2728,6 +2757,133 @@ function lookupBagValue(
     }
   }
   return { found: false };
+}
+
+/**
+ * Creates a bidirectional canonical field key resolver for one dependency element set.
+ * - When `watchedFields` is non-empty (narrowed watch): maps prefixed keys (`typeValues.weight`),
+ *   short keys (`weight`), and model parameter display labels (`Operating weight`) onto the exact
+ *   requested watched field key, pruning unwatched fields.
+ * - When `watchedFields` is empty/omitted (widened / all-fields watch): maps short or display-label
+ *   keys (`weight`, `Operating weight`) onto the canonical snapshot key (`typeValues.weight`) present
+ *   in `callerSnap`/`sourceSnap` so widening never creates duplicate conflicting keys.
+ */
+export function createCanonicalFieldResolver(input: {
+  readonly watchedFields?: readonly string[];
+  readonly callerSnap?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly sourceSnap?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly fieldLabelOf?: (elId: string, field: string) => string | undefined;
+}): (elId: string, rawField: string) => string | undefined {
+  const shortOf = (f: string) => (f.includes(".") ? f.slice(f.indexOf(".") + 1) : f);
+  const hasWatched = Boolean(input.watchedFields && input.watchedFields.length > 0);
+  const watchedByEl = new Map<string, ReadonlyMap<string, string>>();
+  const snapByEl = new Map<string, ReadonlyMap<string, string>>();
+
+  const getWatchedMap = (elId: string): ReadonlyMap<string, string> => {
+    const cached = watchedByEl.get(elId);
+    if (cached) return cached;
+    const map = new Map<string, string>();
+    for (const wf of input.watchedFields ?? []) {
+      map.set(normalizeFieldKey(wf), wf);
+      const sn = normalizeFieldKey(shortOf(wf));
+      if (!map.has(sn)) map.set(sn, wf);
+      const lbl = input.fieldLabelOf?.(elId, wf);
+      if (lbl) {
+        const ln = normalizeFieldKey(lbl);
+        if (!map.has(ln)) map.set(ln, wf);
+      }
+    }
+    watchedByEl.set(elId, map);
+    return map;
+  };
+
+  const getSnapMap = (elId: string): ReadonlyMap<string, string> => {
+    const cached = snapByEl.get(elId);
+    if (cached) return cached;
+    const map = new Map<string, string>();
+    const snapKeys = [
+      ...Object.keys(input.callerSnap?.[elId] ?? {}),
+      ...Object.keys(input.sourceSnap?.[elId] ?? {}),
+    ];
+    for (const sk of snapKeys) {
+      if (!map.has(normalizeFieldKey(sk))) map.set(normalizeFieldKey(sk), sk);
+      const sn = normalizeFieldKey(shortOf(sk));
+      if (!map.has(sn)) map.set(sn, sk);
+      const lbl = input.fieldLabelOf?.(elId, sk);
+      if (lbl) {
+        const ln = normalizeFieldKey(lbl);
+        if (!map.has(ln)) map.set(ln, sk);
+      }
+    }
+    snapByEl.set(elId, map);
+    return map;
+  };
+
+  return (elId: string, rawField: string): string | undefined => {
+    const normRaw = normalizeFieldKey(rawField);
+    const normShort = normalizeFieldKey(shortOf(rawField));
+    const rawLbl = input.fieldLabelOf?.(elId, rawField);
+    const normLbl = rawLbl ? normalizeFieldKey(rawLbl) : undefined;
+    if (hasWatched) {
+      const map = getWatchedMap(elId);
+      return map.get(normRaw) ?? map.get(normShort) ?? (normLbl ? map.get(normLbl) : undefined);
+    }
+    const callerBag = input.callerSnap?.[elId];
+    const sourceBag = input.sourceSnap?.[elId];
+    if ((callerBag && rawField in callerBag) || (sourceBag && rawField in sourceBag)) {
+      return rawField;
+    }
+    const map = getSnapMap(elId);
+    return map.get(normRaw) ?? map.get(normShort) ?? (normLbl ? map.get(normLbl) : undefined) ?? rawField;
+  };
+}
+
+/**
+ * Returns the highest `sourceRevision` of any retained event on `sourceLine` that modified
+ * `(elementId, field)` (or removed/created `elementId`), or `0` if none touched it.
+ */
+export function latestFieldRevisionOnLine(
+  events: readonly CoordinationChangeEvent[],
+  sourceLine: string,
+  elementId: string,
+  field: string,
+  label?: string,
+): number {
+  const normField = normalizeFieldKey(field);
+  const normShort = normalizeFieldKey(field.includes(".") ? field.slice(field.indexOf(".") + 1) : field);
+  const normLabel = label ? normalizeFieldKey(label) : undefined;
+  let maxRev = 0;
+  for (const ev of events) {
+    if (ev.sourceLine !== sourceLine) continue;
+    const directHit = ev.elementId === elementId;
+    const typeHit = ev.elementKind === "part_type" && (ev.connectedIds ?? []).includes(elementId);
+    if (!directHit && !typeHit) continue;
+    if (ev.kind === "element_removed") {
+      if (ev.sourceRevision > maxRev) maxRev = ev.sourceRevision;
+      continue;
+    }
+    if (ev.kind !== "element_changed") continue;
+    if (ev.deltas.length === 0) {
+      if (ev.sourceRevision > maxRev) maxRev = ev.sourceRevision;
+      continue;
+    }
+    const hit = ev.deltas.some((d) => {
+      if (d.field === "geometry") return true;
+      const df = normalizeFieldKey(d.field);
+      const ds = normalizeFieldKey(d.field.includes(".") ? d.field.slice(d.field.indexOf(".") + 1) : d.field);
+      const dl = d.label ? normalizeFieldKey(d.label) : undefined;
+      return (
+        df === normField ||
+        df === normShort ||
+        ds === normField ||
+        ds === normShort ||
+        (normLabel !== undefined && (df === normLabel || ds === normLabel || dl === normLabel)) ||
+        (dl !== undefined && (dl === normField || dl === normShort))
+      );
+    });
+    if (hit && ev.sourceRevision > maxRev) maxRev = ev.sourceRevision;
+  }
+  return maxRev;
 }
 
 function baselineValueForField(
@@ -3060,6 +3216,10 @@ export function mergeReviewedBaselineDetailed(input: {
   readonly appearedSeqOnSource?: ReadonlyMap<string, number>;
   readonly replaceAll: boolean;
   readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** External lines closed without merging; when recapturing from `callerLine`, only fields owned by these lines (or `callerLine`) are reset while open-trade values are preserved. */
+  readonly closedUnmergedLines?: ReadonlySet<string>;
+  /** Optional model-derived display label resolver for bidirectional field alias canonicalization. */
+  readonly fieldLabelOf?: (elId: string, field: string) => string | undefined;
 }): MergedBaselineResult {
   const baseline: Record<string, Record<string, unknown>> = {};
   const baselinePresence: Record<string, boolean> = {};
@@ -3069,35 +3229,29 @@ export function mergeReviewedBaselineDetailed(input: {
   const sourceSnap = input.sourceSnap ?? {};
   const defaultExistingLine = input.existingBaselineLine ?? input.callerLine;
   const isPeerReview = input.reviewFromLine !== input.callerLine;
+  const closedUnmerged = input.closedUnmergedLines;
 
-  // Claude R9 B3 / Codex R10 B2: When watched fields are specified, canonicalize aliases like
-  // `typeValues.weight` / `values.weight` to the exact requested field key (`weight`) and prune
-  // obsolete fields so narrowing never leaves duplicate conflicting keys or `oldVal -> null` drift.
-  const canonicalFieldByNorm = new Map<string, string>();
-  if (input.watchedFields && input.watchedFields.length > 0) {
-    for (const wf of input.watchedFields) {
-      canonicalFieldByNorm.set(normalizeFieldKey(wf), wf);
-      const shortWf = wf.includes(".") ? wf.slice(wf.indexOf(".") + 1) : wf;
-      const shortNorm = normalizeFieldKey(shortWf);
-      if (!canonicalFieldByNorm.has(shortNorm)) canonicalFieldByNorm.set(shortNorm, wf);
-    }
-  }
-  const canonicalWatchedField = (rawField: string): string | undefined => {
-    if (canonicalFieldByNorm.size === 0) return rawField;
-    const direct = canonicalFieldByNorm.get(normalizeFieldKey(rawField));
-    if (direct) return direct;
-    const shortKey = rawField.includes(".") ? rawField.slice(rawField.indexOf(".") + 1) : rawField;
-    return canonicalFieldByNorm.get(normalizeFieldKey(shortKey));
-  };
-  const fieldMatchesModSet = (modFields: ReadonlySet<string>, rawField: string, canonField: string): boolean => {
+  // Claude R9 B3 / Codex R10 B2 / Codex R11 B3 / Claude R11 Should-fix #3:
+  // Bidirectional canonical field resolution across narrowing (raw keys & display labels) and widening (all-fields snapshot keys).
+  const canonicalWatchedField = createCanonicalFieldResolver({
+    ...(input.watchedFields ? { watchedFields: input.watchedFields } : {}),
+    callerSnap,
+    sourceSnap,
+    ...(input.fieldLabelOf ? { fieldLabelOf: input.fieldLabelOf } : {}),
+  });
+  const fieldMatchesModSet = (elId: string, modFields: ReadonlySet<string>, rawField: string, canonField: string): boolean => {
     if (modFields.has("*")) return true;
     const shortRaw = rawField.includes(".") ? rawField.slice(rawField.indexOf(".") + 1) : rawField;
     const shortCanon = canonField.includes(".") ? canonField.slice(canonField.indexOf(".") + 1) : canonField;
+    const rawLbl = input.fieldLabelOf?.(elId, rawField);
+    const canonLbl = input.fieldLabelOf?.(elId, canonField);
     return (
       modFields.has(normalizeFieldKey(rawField)) ||
       modFields.has(normalizeFieldKey(shortRaw)) ||
       modFields.has(normalizeFieldKey(canonField)) ||
-      modFields.has(normalizeFieldKey(shortCanon))
+      modFields.has(normalizeFieldKey(shortCanon)) ||
+      (rawLbl !== undefined && modFields.has(normalizeFieldKey(rawLbl))) ||
+      (canonLbl !== undefined && modFields.has(normalizeFieldKey(canonLbl)))
     );
   };
 
@@ -3105,9 +3259,11 @@ export function mergeReviewedBaselineDetailed(input: {
     const map = input.modifiedSeqByEl?.get(elId);
     if (!map) return 0;
     const shortKey = field.includes(".") ? field.slice(field.indexOf(".") + 1) : field;
+    const lbl = input.fieldLabelOf?.(elId, field);
     return Math.max(
       map.get(normalizeFieldKey(field)) ?? 0,
       map.get(normalizeFieldKey(shortKey)) ?? 0,
+      lbl ? (map.get(normalizeFieldKey(lbl)) ?? 0) : 0,
       map.get("*") ?? 0,
     );
   };
@@ -3117,10 +3273,12 @@ export function mergeReviewedBaselineDetailed(input: {
       if (field in perField) return perField[field];
       const norm = normalizeFieldKey(field);
       const shortNorm = normalizeFieldKey(field.includes(".") ? field.slice(field.indexOf(".") + 1) : field);
+      const lbl = input.fieldLabelOf?.(elId, field);
+      const lblNorm = lbl ? normalizeFieldKey(lbl) : undefined;
       for (const [k, s] of Object.entries(perField)) {
         const kn = normalizeFieldKey(k);
         const kShort = normalizeFieldKey(k.includes(".") ? k.slice(k.indexOf(".") + 1) : k);
-        if (kn === norm || kShort === shortNorm) return s;
+        if (kn === norm || kShort === shortNorm || (lblNorm !== undefined && (kn === lblNorm || kShort === lblNorm))) return s;
       }
     }
     return input.existingReviewedLineSeq?.[input.reviewFromLine];
@@ -3132,7 +3290,7 @@ export function mergeReviewedBaselineDetailed(input: {
   const sourceFieldIsOutstanding = (elId: string, field: string, sourceVal: unknown): boolean => {
     const rememberedBag = input.existingReviewedLineValues?.[input.reviewFromLine]?.[elId];
     if (!rememberedBag) return true;
-    const rem = lookupBagValue(rememberedBag, field);
+    const rem = lookupBagValue(rememberedBag, field, input.fieldLabelOf?.(elId, field));
     if (!rem.found) return true;
     const normRem = rem.value === undefined ? null : rem.value;
     const normSrc = sourceVal === undefined ? null : sourceVal;
@@ -3150,6 +3308,79 @@ export function mergeReviewedBaselineDetailed(input: {
     const callerBag = callerSnap[elId];
     const sourceBag = sourceSnap[elId];
 
+    // Claude R11 B2 (closed multi-trade preservation): When recapturing from `callerLine` because one or more
+    // contributors closed without merging, reset ONLY fields/presence owned by closed-unmerged lines (or `callerLine`)
+    // and preserve accepted values owned by still-open external branches!
+    if (
+      !input.replaceAll &&
+      !isPeerReview &&
+      closedUnmerged &&
+      closedUnmerged.size > 0 &&
+      (oldBag !== undefined || oldPresent !== undefined)
+    ) {
+      if (oldPresent === false) {
+        const presOwner = oldLines?.__presence__ ?? defaultExistingLine;
+        const presClosedOrLocal = presOwner === input.callerLine || closedUnmerged.has(presOwner);
+        if (!presClosedOrLocal) {
+          baselinePresence[elId] = false;
+          baselineFieldLines[elId] = { __presence__: presOwner };
+          continue;
+        }
+        // Presence owner closed unmerged: recapture from callerBag.
+        if (callerBag) {
+          baseline[elId] = {};
+          baselineFieldLines[elId] = {};
+          for (const [f, v] of Object.entries(callerBag)) {
+            const cf = canonicalWatchedField(elId, f);
+            if (!cf) continue;
+            baseline[elId][cf] = v;
+            baselineFieldLines[elId][cf] = input.callerLine;
+          }
+          baselinePresence[elId] = true;
+          reviewedAbsent.delete(elId);
+        } else {
+          baselinePresence[elId] = false;
+          baselineFieldLines[elId] = { __presence__: input.callerLine };
+        }
+        continue;
+      }
+      if (oldBag) {
+        const nextBag: Record<string, unknown> = {};
+        const nextLines: Record<string, string> = {};
+        for (const [f, v] of Object.entries(oldBag)) {
+          const cf = canonicalWatchedField(elId, f);
+          if (!cf) continue;
+          const owner = oldLines?.[f] ?? oldLines?.[cf] ?? defaultExistingLine;
+          if (owner !== input.callerLine && !closedUnmerged.has(owner)) {
+            if (!(cf in nextBag) || f === cf) {
+              nextBag[cf] = v;
+              nextLines[cf] = owner;
+            }
+          }
+        }
+        if (callerBag) {
+          for (const [f, v] of Object.entries(callerBag)) {
+            const cf = canonicalWatchedField(elId, f);
+            if (!cf) continue;
+            if (!(cf in nextBag)) {
+              nextBag[cf] = v;
+              nextLines[cf] = input.callerLine;
+            }
+          }
+        }
+        if (Object.keys(nextBag).length > 0) {
+          baseline[elId] = nextBag;
+          baselineFieldLines[elId] = nextLines;
+          baselinePresence[elId] = true;
+          reviewedAbsent.delete(elId);
+        } else {
+          baselinePresence[elId] = false;
+          baselineFieldLines[elId] = { __presence__: input.callerLine };
+        }
+        continue;
+      }
+    }
+
     if (input.replaceAll || !isPeerReview) {
       const targetBag = isPeerReview ? sourceBag : callerBag;
       const sourceLine = isPeerReview ? input.reviewFromLine : input.callerLine;
@@ -3157,7 +3388,7 @@ export function mergeReviewedBaselineDetailed(input: {
         baseline[elId] = {};
         baselineFieldLines[elId] = {};
         for (const [f, v] of Object.entries(targetBag)) {
-          const cf = canonicalWatchedField(f);
+          const cf = canonicalWatchedField(elId, f);
           if (!cf) continue;
           baseline[elId][cf] = v;
           baselineFieldLines[elId][cf] = sourceLine;
@@ -3199,16 +3430,16 @@ export function mergeReviewedBaselineDetailed(input: {
         baseline[elId] = {};
         baselineFieldLines[elId] = {};
         for (const [f, v] of Object.entries(callerBag)) {
-          const cf = canonicalWatchedField(f);
+          const cf = canonicalWatchedField(elId, f);
           if (!cf) continue;
           baseline[elId][cf] = v;
           baselineFieldLines[elId][cf] = input.callerLine;
         }
         if (sourceBag && modFields && modFields.size > 0) {
           for (const [f, val] of Object.entries(sourceBag)) {
-            const cf = canonicalWatchedField(f);
+            const cf = canonicalWatchedField(elId, f);
             if (!cf) continue;
-            if (fieldMatchesModSet(modFields, f, cf) && sourceFieldIsOutstanding(elId, cf, val)) {
+            if (fieldMatchesModSet(elId, modFields, f, cf) && sourceFieldIsOutstanding(elId, cf, val)) {
               baseline[elId][cf] = val;
               baselineFieldLines[elId][cf] = input.reviewFromLine;
             }
@@ -3220,7 +3451,7 @@ export function mergeReviewedBaselineDetailed(input: {
         baseline[elId] = {};
         baselineFieldLines[elId] = {};
         for (const [f, v] of Object.entries(sourceBag)) {
-          const cf = canonicalWatchedField(f);
+          const cf = canonicalWatchedField(elId, f);
           if (!cf) continue;
           baseline[elId][cf] = v;
           baselineFieldLines[elId][cf] = input.reviewFromLine;
@@ -3255,7 +3486,7 @@ export function mergeReviewedBaselineDetailed(input: {
         baseline[elId] = {};
         baselineFieldLines[elId] = {};
         for (const [f, v] of Object.entries(sourceBag)) {
-          const cf = canonicalWatchedField(f);
+          const cf = canonicalWatchedField(elId, f);
           if (!cf) continue;
           baseline[elId][cf] = v;
           baselineFieldLines[elId][cf] = input.reviewFromLine;
@@ -3278,19 +3509,21 @@ export function mergeReviewedBaselineDetailed(input: {
     baseline[elId] = {};
     baselineFieldLines[elId] = {};
     for (const [f, v] of Object.entries(oldBag)) {
-      const cf = canonicalWatchedField(f);
+      const cf = canonicalWatchedField(elId, f);
       if (!cf) continue;
+      const owner = oldLines?.[f] ?? oldLines?.[cf] ?? defaultExistingLine;
+      if (closedUnmerged && closedUnmerged.has(owner)) continue;
       // Prefer exact key over prefixed alias if both existed in legacy state.
       if (!(cf in baseline[elId]) || f === cf) {
         baseline[elId][cf] = v;
-        baselineFieldLines[elId][cf] = oldLines?.[f] ?? oldLines?.[cf] ?? defaultExistingLine;
+        baselineFieldLines[elId][cf] = owner;
       }
     }
     baselinePresence[elId] = true;
-    // Seed any newly watched fields on an existing element from caller's own branch.
+    // Seed any newly watched fields (or fields whose closed-unmerged owner was dropped) from caller's own branch.
     if (callerBag) {
       for (const [f, val] of Object.entries(callerBag)) {
-        const cf = canonicalWatchedField(f);
+        const cf = canonicalWatchedField(elId, f);
         if (!cf) continue;
         if (!(cf in baseline[elId])) {
           baseline[elId][cf] = val;
@@ -3302,16 +3535,16 @@ export function mergeReviewedBaselineDetailed(input: {
       const noHistoryEvents = input.modifiedByEl.size === 0 && input.removedOnSource.size === 0;
       if (modFields && modFields.size > 0) {
         for (const [f, val] of Object.entries(sourceBag)) {
-          const cf = canonicalWatchedField(f);
+          const cf = canonicalWatchedField(elId, f);
           if (!cf) continue;
-          if (fieldMatchesModSet(modFields, f, cf) && sourceFieldIsOutstanding(elId, cf, val)) {
+          if (fieldMatchesModSet(elId, modFields, f, cf) && sourceFieldIsOutstanding(elId, cf, val)) {
             baseline[elId][cf] = val;
             baselineFieldLines[elId][cf] = input.reviewFromLine;
           }
         }
       } else if (noHistoryEvents) {
         for (const [f, val] of Object.entries(sourceBag)) {
-          const cf = canonicalWatchedField(f);
+          const cf = canonicalWatchedField(elId, f);
           if (!cf) continue;
           const ownerLine = baselineFieldLines[elId][cf];
           if ((ownerLine === input.callerLine || ownerLine === input.reviewFromLine) && sourceFieldIsOutstanding(elId, cf, val)) {
@@ -3529,6 +3762,19 @@ function eventMatchesClaim(ev: CoordinationChangeEvent, claim: CoordinationClaim
   const handoffDiscsDisjoint = affectedDiscs.size > 0 && claimDiscs.size > 0 && sharedAffectedDisc.length === 0;
   if (sharedArea.length > 0 && ev.kind === "handoff_note" && !handoffDiscsDisjoint && !areasDisjointStrict) {
     return { kind: "handoff", reason: `Update in ${sharedArea[0]} (${claim.title})` };
+  }
+
+  // Codex R11 B6 (AC4): Undeclared cross-discipline component/type parameter changes in the same named area
+  // surface to active claims in that area (respecting explicit excludes so unrelated scopes stay quiet).
+  if (
+    (ev.kind === "element_changed" || ev.kind === "element_removed") &&
+    (ev.elementKind === "part" || ev.elementKind === "part_type") &&
+    (ev.kind === "element_removed" || ev.deltas.length > 0) &&
+    sharedArea.length > 0 &&
+    !areasDisjointStrict &&
+    !excludesMatch(claimExcludes, { areas: [...evAreas], ...(ev.discipline ? { disciplines: [ev.discipline] } : {}) })
+  ) {
+    return { kind: "claim_scope", reason: `Component change in ${sharedArea[0]} (${claim.title})` };
   }
   return null;
 }
@@ -3764,11 +4010,12 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       dep.targetLine !== "any" &&
       viewer.closedLines?.has(dep.targetLine) === true &&
       !(viewer.mergedLines?.has(dep.targetLine) === true && viewer.line !== MAIN_LINE_ID && viewer.readableLines.has(MAIN_LINE_ID));
-    // Claude R9 Should-fix #4: If any contributing baseline branch was closed WITHOUT merging into Main,
-    // the dependency cannot claim `holds` on an abandoned branch's value.
-    const closedUnmergedContributor = [...contributingExternalLines].some(
+    // Claude R9 Should-fix #4 / Claude R11 B2: Track which contributing baseline lines closed WITHOUT merging
+    // so callers can recapture only abandoned contributors while preserving still-open trade values.
+    const closedBaselineLinesList = [...contributingExternalLines].filter(
       (lineId) => viewer.closedLines?.has(lineId) === true && viewer.mergedLines?.has(lineId) !== true,
     );
+    const closedUnmergedContributor = closedBaselineLinesList.length > 0;
 
     let matching = readableEvents.filter(
       (ev) => ev.sourceLine !== viewer.line && eventAfterDependencyBaseline(ev, dep) && eventMatchesDependency(ev, dep, viewer.mergedLines),
@@ -3840,9 +4087,9 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         const lineFieldSeqs = latestFieldSeqByLineEl.get(lineId);
         const lineRemoveSeqs = latestRemoveSeqByLineEl.get(lineId);
         const lineAppearSeqs = latestAppearSeqByLineEl.get(lineId);
-        // Claude R10 B1 defense-in-depth: if history was trimmed, do not restrict comparison on an active line
-        // to only surviving events' fields — compare all watched fields (relying on per-field reviewedLineValues
-        // to suppress already-reviewed values without false reversals).
+        // Claude R11 B1 / Codex R11 B2: Always restrict untargeted sibling comparison to the exact
+        // `(element, field)` pairs that line actually modified (per-field trimming preserves watched field events
+        // across history trims, and any real history gap reports `unverified` rather than fabricating a false drift).
         const compareScope = explicitTarget
           ? {
               checkRemovals: true as const,
@@ -3853,7 +4100,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
             }
           : lineModFields && lineModFields.size > 0
             ? {
-                ...(historyTrimmed ? {} : { onlyFieldsByEl: lineModFields }),
+                onlyFieldsByEl: lineModFields,
                 checkRemovals: lineRemoved ?? new Set<string>(),
                 checkAppearances: true,
                 latestFieldSeqByEl: lineFieldSeqs,
@@ -3985,6 +4232,8 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       ...(liveSourceRevision !== undefined ? { liveSourceRevision } : {}),
       ...(liveBaseline ? { liveBaseline } : {}),
       ...(baselineSourceLines ? { baselineSourceLines } : {}),
+      ...(closedBaselineLinesList.length > 0 ? { closedBaselineLines: closedBaselineLinesList } : {}),
+      ...(targetClosedWithoutFollow ? { targetClosedUnmerged: true } : {}),
       ...(baselineFieldMeta ? { baselineFieldMeta } : {}),
       evaluatedAtSeq: latestSeq,
       canManage: canManageDep,
@@ -4097,7 +4346,17 @@ export function evaluateCoordinationForEdit(input: {
   readonly changedDependencies: readonly DependencyViewItem[];
   readonly suggestedImpacts: readonly { readonly claim: ClaimViewItem; readonly reason: string }[];
 } {
+  // Codex R11 B6 (AC4): Expand modified `part_type` ids to their live instances so type-level edits
+  // carry instance area, discipline, system, and connection context for overlap and impact detection.
+  const touchedTypeIds = new Set<string>();
+  for (const id of input.touchedIds) {
+    if (input.model.elements[id]?.kind === "part_type") touchedTypeIds.add(id);
+  }
+  const typeInsts = instancesOfTypes(input.model, touchedTypeIds);
   const touchedSet = new Set(input.touchedIds);
+  for (const list of typeInsts.values()) {
+    for (const inst of list) touchedSet.add(inst.id);
+  }
   const connectedMap = connectedElementIdsFor(input.model, touchedSet);
   const allConnected = new Set<string>();
   for (const ids of connectedMap.values()) for (const id of ids) allConnected.add(id);

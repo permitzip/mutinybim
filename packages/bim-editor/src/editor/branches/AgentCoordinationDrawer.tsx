@@ -661,35 +661,50 @@ function freezeReviewSnapshot(
 ): FrozenDependencyReview {
   const latestEv = dep.matchingEvents?.at(-1)
   const rawSourceLine = dep.liveSourceLine ?? dep.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine ?? (dep.targetLine && dep.targetLine !== 'any' ? dep.targetLine : dep.baselineLine)
-  // Claude R10 Should-fix #1: When re-verifying an unverified dependency whose reviewed branch closed without merging,
-  // recapture from the current open branch instead of re-reading the closed branch!
-  const isSourceClosed =
-    rawSourceLine !== undefined &&
-    rawSourceLine !== 'main' &&
-    branches !== undefined &&
-    branches.some((b) => b.branchId === rawSourceLine && b.state !== 'open')
+  // Claude R11 B2 / Codex R11 B1: Only recapture from the current open branch when a contributing source
+  // actually closed WITHOUT merging (`closedBaselineLines` or `state === 'closed'`). When all contributing
+  // branches are still open (e.g. history trimmed), omit `reviewFromLine` so open-branch accepted values
+  // and provenance stay intact while re-verifying against live open heads!
+  const closedUnmerged = new Set<string>(dep.closedBaselineLines ?? [])
+  if (branches) {
+    for (const b of branches) {
+      if (b.state === 'closed') closedUnmerged.add(b.branchId)
+    }
+  }
+  const hasClosedContributor =
+    closedUnmerged.size > 0 &&
+    ((dep.closedBaselineLines !== undefined && dep.closedBaselineLines.length > 0) ||
+      (rawSourceLine !== undefined && rawSourceLine !== 'main' && closedUnmerged.has(rawSourceLine)) ||
+      (dep.baselineSourceLines ?? []).some((id) => id !== 'main' && closedUnmerged.has(id)))
+  const isOpenReverify = dep.status === 'unverified' && !dep.liveSourceLine && !hasClosedContributor
   const reviewFromLine =
-    dep.status === 'unverified' && (!dep.liveSourceLine || isSourceClosed)
+    dep.status === 'unverified' && hasClosedContributor
       ? (currentBranch?.branchId ?? 'main')
-      : rawSourceLine
-  const expectedBaseline = dep.status === 'unverified' && isSourceClosed ? undefined : dep.liveBaseline
+      : isOpenReverify
+        ? undefined
+        : rawSourceLine
+  const targetClosedUnmerged =
+    dep.targetClosedUnmerged === true ||
+    (dep.targetLine !== undefined && dep.targetLine !== 'any' && dep.targetLine !== 'main' && closedUnmerged.has(dep.targetLine))
+  const nextTargetLine = dep.status === 'unverified' && targetClosedUnmerged ? undefined : dep.targetLine
+  const expectedBaseline = dep.status === 'unverified' && hasClosedContributor ? undefined : dep.liveBaseline
   // When `liveBaseline` is present, bind to exact watched values shown so unrelated commits on the peer branch never block review.
   const expectedSourceRevision = expectedBaseline
     ? undefined
-    : dep.status === 'unverified' && isSourceClosed
+    : dep.status === 'unverified' && (hasClosedContributor || isOpenReverify)
       ? undefined
       : dep.liveSourceRevision ??
         (latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
           ? latestEv.sourceRevision
           : undefined)
   // Use the board sequence through which this view was evaluated so already-reverted events never deadlock review (Claude R7 B2).
-  const expectedEventSeq = dep.status === 'unverified' && isSourceClosed ? undefined : (dep.evaluatedAtSeq ?? latestEv?.seq)
+  const expectedEventSeq = dep.status === 'unverified' && hasClosedContributor ? undefined : (dep.evaluatedAtSeq ?? latestEv?.seq)
   return {
     id: dep.id,
     origin: dep.origin,
     ...(dep.claimId ? { claimId: dep.claimId } : {}),
     kind: dep.kind,
-    ...(dep.targetLine ? { targetLine: dep.targetLine } : {}),
+    ...(nextTargetLine ? { targetLine: nextTargetLine } : {}),
     ...(reviewFromLine ? { reviewFromLine } : {}),
     ...(expectedSourceRevision !== undefined ? { expectedSourceRevision } : {}),
     ...(expectedEventSeq !== undefined ? { expectedEventSeq } : {}),
@@ -790,8 +805,19 @@ function DependencyCard({
       {reviewing && canEdit && onMarkReviewed ? (
         <div className="flex flex-col gap-2 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2.5" data-testid="coordination-dep-review-form">
           <Label htmlFor={`coord-review-${dep.id}`} className="text-xs font-medium text-(--mutiny-text)">
-            Update assumption to reflect reviewed values
+            {dep.status === 'unverified'
+              ? dep.closedBaselineLines && dep.closedBaselineLines.length > 0
+                ? 'Source branch closed without merging — confirm recaptured assumption'
+                : 'Re-verify existing baseline against open branches'
+              : 'Update assumption to reflect reviewed values'}
           </Label>
+          {dep.status === 'unverified' && baselineItems.length > 0 ? (
+            <p className="text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]">
+              {dep.closedBaselineLines && dep.closedBaselineLines.length > 0
+                ? `Closed-branch values will recapture from ${currentBranch?.name ?? 'Main'}${dep.targetClosedUnmerged ? ' and clear the closed branch target' : ''}; values from open branches stay intact.`
+                : `Preserving recorded baseline: ${baselineItems.join(' · ')}`}
+            </p>
+          ) : null}
           <Input
             id={`coord-review-${dep.id}`}
             value={reviewedAssumption}

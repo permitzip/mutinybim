@@ -659,4 +659,110 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
       )
     })
   })
+
+  it('preserves open-branch baseline on history-trimmed Re-verify and clears closed explicit targetLine (Claude R11 B2 / Codex R11 B1)', async () => {
+    const firstBranch = BRANCHES[0]
+    const structBranch = BRANCHES[1]
+    if (!firstBranch || !structBranch) throw new Error('Expected seeded branches')
+    const closedBranch: BranchRef = {
+      ...firstBranch,
+      branchId: 'branch-closed-explicit',
+      name: 'Closed Mech Target',
+      state: 'closed',
+    }
+    const view: CoordinationView = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          id: 'dep-open-trimmed',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
+          origin: 'declared',
+          kind: 'element',
+          elementIds: ['lvl-roof'],
+          fields: ['elevationMm'],
+          baseline: { 'lvl-roof': { elevationMm: 4800 } },
+          baselineLine: 'branch-mech',
+          baselineSourceLines: ['branch-mech'],
+          evaluatedAtSeq: 602,
+          assumption: 'Roof elevation 4,800 mm from open Mech branch',
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'unverified',
+          matchingEvents: [],
+        },
+        {
+          id: 'dep-closed-explicit-target',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
+          origin: 'declared',
+          kind: 'element',
+          targetLine: 'branch-closed-explicit',
+          elementIds: ['lvl-roof'],
+          fields: ['elevationMm'],
+          baseline: { 'lvl-roof': { elevationMm: 4800 } },
+          baselineLine: 'branch-closed-explicit',
+          baselineSourceLines: ['branch-closed-explicit'],
+          closedBaselineLines: ['branch-closed-explicit'],
+          targetClosedUnmerged: true,
+          evaluatedAtSeq: 603,
+          assumption: 'Explicitly targeted closed Mech branch',
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'unverified',
+          matchingEvents: [],
+        },
+      ],
+      relevantChanges: [],
+      pendingConfirmations: [],
+      decisions: [],
+    }
+    const board = makeBoard({ state: { status: 'ready', view, policy: { routine: 'autonomous' } } })
+    render(
+      <AgentCoordinationDrawer
+        board={board}
+        connected
+        canEdit
+        currentBranch={structBranch}
+        branches={[...BRANCHES, closedBranch]}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    const reverifyButtons = screen.getAllByTestId('coordination-dep-mark-reviewed')
+    expect(reverifyButtons).toHaveLength(2)
+
+    // 1. Open-branch history-trimmed dep: omits `reviewFromLine` so Mech's 4,800 mm is preserved, and sends `expectedEventSeq: 602`!
+    const firstBtn = reverifyButtons[0]
+    if (!firstBtn) throw new Error('Expected first re-verify button')
+    fireEvent.click(firstBtn)
+    expect(screen.getByText(/Preserving recorded baseline/i)).toBeVisible()
+    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
+    await waitFor(() => {
+      const firstCall = (board.recordDependency as jest.Mock).mock.calls[0]?.[0] as Record<string, unknown> | undefined
+      expect(firstCall).toMatchObject({
+        id: 'dep-open-trimmed',
+        expectedEventSeq: 602,
+      })
+      expect(firstCall?.reviewFromLine).toBeUndefined()
+    })
+
+    // 2. Closed-unmerged explicit target dep: sets `reviewFromLine: 'branch-struct'` AND clears dead `targetLine`!
+    const remainingButtons = screen.getAllByTestId('coordination-dep-mark-reviewed')
+    const secondBtn = remainingButtons[1]
+    if (!secondBtn) throw new Error('Expected second re-verify button')
+    fireEvent.click(secondBtn)
+    expect(screen.getByText(/clear the closed branch target/i)).toBeVisible()
+    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
+    await waitFor(() => {
+      const secondCall = (board.recordDependency as jest.Mock).mock.calls[1]?.[0] as Record<string, unknown> | undefined
+      expect(secondCall).toMatchObject({
+        id: 'dep-closed-explicit-target',
+        reviewFromLine: 'branch-struct',
+      })
+      expect(secondCall?.targetLine).toBeUndefined()
+    })
+  })
 })
