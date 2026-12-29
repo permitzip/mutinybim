@@ -10,14 +10,13 @@ import { resolveSegmentFlowDirection } from "../routing/flow-direction";
 import { pipeBranchStyle, type PipeBranchStyle } from "../routing/pipe/families";
 import { drawnWidth, hostedHalfLength } from "../routing/pipe/geometry";
 import { sizeLabel, sizeWidth } from "../routing/rules";
-import type { BimElement, ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../types";
+import type { ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../types";
 import { elementsOfKind } from "../store";
 import type { Pen } from "./sheet";
 import { drawInsulationPlan } from "./insulation";
 import { styleOfSystemId, systemLineCode } from "../routing/system-graphics";
 import { partClearances } from "../spatial";
 import { clearanceLabel } from "../part-model/clearance";
-import { runViewCategory } from "../categories/element";
 import type { DetailLevel } from "../part-model/schema";
 import { resolveTextStyle } from "../organization/model";
 import {
@@ -2306,9 +2305,4 @@ export function drawPartClearances(model: ModelState, part: PartInstance, line: 
     text,
   }));
   drawPartClearancesBatch(zones, viewScale, takenBoxes);
-}
-
-/** Drawing category of a routed element (views can hide duct and pipe separately). */
-export function runCategory(el: BimElement): "duct" | "duct_fitting" | "pipe" | null {
-  return runViewCategory(el);
 }
