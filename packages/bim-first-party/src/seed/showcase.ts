@@ -106,6 +106,7 @@ import { showcaseRoadJunction } from "./showcase-road-junction";
 import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseZoningEnvelope } from "./showcase-zoning-envelope";
 import { showcaseCadastralParcel } from "./showcase-cadastral-parcel";
+import { showcaseCadastralParcels } from "./showcase-cadastral-parcels";
 import { SHOWCASE_CONTROL_BENCHMARKS, showcaseSurveyControl } from "./showcase-survey-control";
 import { showcaseMassingComparisonSheet, showcaseMassingOptions, showcaseMassingOptionsSheet } from "./showcase-massing-options";
 import { showcaseFeatureLineExchange } from "./showcase-feature-line-exchange";
@@ -9974,6 +9975,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseZoningEnvelope(m, CIVIL_C100_SITE_PLAN_HIDE));
   // C-133: Parcel B-1 read from a made-up survey WKT file through the saved site grid, compared with the drawn parcel; nothing written.
   m = runCmds(m, showcaseCadastralParcel(m, CIVIL_C100_SITE_PLAN_HIDE));
+  // C-140: one made-up survey GeoJSON giving Parcel B-1 as two lots and an easement with a hole; each read on its own, nothing written.
+  m = runCmds(m, showcaseCadastralParcels(m, CIVIL_C100_SITE_PLAN_HIDE));
   // C-134: a received survey control list checked against the site's saved benchmarks; nothing written.
   m = runCmds(m, showcaseSurveyControl(m));
   // C-121: three massing options on a lot of their own, each checked live against its zoning envelope; the tower breaks the height cap.
@@ -10125,7 +10128,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentHeaderHeader(m));
   const ventHeaderAsDrawn = showcaseVentHeaderSizing(m);
   m = runCmds(m, showcaseVentHeaderSize(m));
-  m = runCmds(m, showcaseVentHeaderSheet(m, ventHeaderAsDrawn));
+  m = runCmds(m, showcaseVentHeaderSheet(m, ventHeaderAsDrawn, ["sys-san", ...dwvExampleSystems.filter((id) => id !== VENT_HEADER_DRAIN_SYSTEM)]));
   m = runCmds(m, showcaseAcoustics());
   m = runCmds(m, showcaseReceivingHall(m));
   // M-306: a classroom (ages 5 to 8), an art room that must be exhausted and a gym, each on its IMC Table 403.3.1.1 space use.

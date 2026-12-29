@@ -1756,6 +1756,7 @@ describe("createShowcaseDemoModel", () => {
       "C-135",
       "C-136",
       "C-138",
+      "C-140",
       "C-301",
       "C-302",
       "C-303",
@@ -2895,7 +2896,7 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(50);
       } else if (sh.number === "P-146") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const text of ["ONE RING", "100 psig", "20 SCFM", "35 SCFM", drawingCaps("p146-air")]) expect(printed).toContain(text);
+        for (const text of ["ONE RING", "100 psig", "20 SCFM", "35 SCFM", drawingCaps("idle"), drawingCaps("p146-air")]) expect(printed).toContain(text);
         expect(JSON.stringify(model.elements["note-p146"])).toContain("plumbing.compressedAirLoop on system p146-air");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p146")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
