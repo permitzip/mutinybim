@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 450" width="880" height="450" role="img" aria-labelledby="title desc">
   <title id="title">Synthetic parent and child panel feeder connected-load reconciliation: 1,000 VA local plus 1,500 VA feeder equals 2,500 VA</title>
-  <desc id="desc">One-line schematic showing Child Panel LP-1 with 1,500 VA connected load feeding upward on Feeder F-LP1 into Parent Panel MDP-1, which also carries 1,000 VA local connected load, giving 2,500 VA total connected load at MDP-1 without double-counting LP-1 to 4,000 VA.</desc>
+  <desc id="desc">MDP-1 supplies LP-1 through F-LP1. Count the 1,500 VA from LP-1 once alongside the 1,000 VA on MDP-1 for a total of 2,500 VA.</desc>
   <defs>
-    <marker id="arrow-up" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+    <marker id="arrow-down" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#0369a1"/>
     </marker>
   </defs>
@@ -38,11 +38,11 @@
   <text class="label" x="524" y="120" style="font-size:12px;">MDP-1 Local Branch Loads</text>
   <text class="body" x="524" y="139">1,000 VA connected directly to MDP-1</text>
 
-  <!-- FEEDER LINK (Child LP-1 -> Parent MDP-1) -->
-  <line x1="242" y1="274" x2="242" y2="208" stroke="#0369a1" stroke-width="3" marker-end="url(#arrow-up)"/>
+  <!-- FEEDER LINK (Parent MDP-1 to Child LP-1) -->
+  <line x1="242" y1="202" x2="242" y2="270" stroke="#0369a1" stroke-width="3" marker-end="url(#arrow-down)"/>
   <rect x="262" y="218" width="234" height="44" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1.2" rx="6"/>
-  <text class="blue" x="276" y="237">Feeder F-LP1 → MDP-1</text>
-  <text class="body" x="276" y="253">Carries LP-1's 1,500 VA upward once</text>
+  <text class="blue" x="276" y="237">F-LP1 supplies LP-1</text>
+  <text class="body" x="276" y="253">Count 1,500 VA once at MDP-1</text>
 
   <!-- CHILD PANEL LP-1 -->
   <rect x="64" y="274" width="356" height="86" fill="#f8fafc" stroke="#0369a1" stroke-width="2" rx="8"/>

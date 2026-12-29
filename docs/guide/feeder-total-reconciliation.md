@@ -15,7 +15,9 @@ demand, breaker, or conductor sizing result).
 
 ## Child-to-parent rollup schematic
 
-![Synthetic one-line diagram showing Child Panel LP-1 (1,500 VA) feeding upward via Feeder F-LP1 into Parent Panel MDP-1 (1,000 VA local), giving 2,500 VA total connected load at MDP-1](images/feeder-total-reconciliation.svg)
+Power flows **down** from MDP-1 to LP-1. When adding connected loads, read the schedules **up** from LP-1 to MDP-1.
+
+![MDP-1 feeds LP-1 via F-LP1. The parent counts 1,000 VA locally and 1,500 VA from LP-1 for a total of 2,500 VA.](images/feeder-total-reconciliation.svg)
 
 ```text
   Parent Panel MDP-1
