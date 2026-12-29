@@ -375,6 +375,7 @@ import { showcaseCountertops } from "./showcase-countertop";
 import { showcaseCompartments } from "./showcase-compartments";
 import { showcaseRatedCrossings } from "./showcase-rated-crossings";
 import { showcaseFurnitureList } from "./showcase-furniture-list";
+import { showcaseWetAreas } from "./showcase-wet-areas";
 import { showcaseSunHours } from "./showcase-sun-hours";
 import { showcaseFfeNote, showcaseFfeSchedule } from "./showcase-ffe-schedule";
 import { showcaseRoomProgramSheet } from "./showcase-room-program";
@@ -9741,6 +9742,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFurnitureList());
   // A-1160: direct sun in and around the A-1104 room.
   m = runCmds(m, showcaseSunHours());
+  // A-1183: the membrane in two sample showers, with a tiled wall that has none and a window that cuts one.
+  m = runCmds(m, showcaseWetAreas());
   // A-1159: an FF&E schedule from furniture types in rooms 219A and 219B.
   m = runCmds(m, showcaseFfeSchedule());
   m = runCmds(m, showcaseFfeNote(m));

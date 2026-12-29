@@ -245,8 +245,9 @@ import { makeCompartment, reportCompartments, type CompartmentReportSpec, type C
 import type { CompartmentReport } from "@permitzip/bim-pack-architecture";
 import { readEgressRoutes, type EgressRoutesSpec } from "./kit-egress-routes";
 import type { EgressReport } from "@permitzip/bim-pack-architecture";
+import { readWetAreas, type WetAreasSpec } from "./kit-wet-areas";
 import { readRatedCrossings, type RatedCrossingSpec } from "./kit-rated-crossings";
-import type { RatedCrossingReport } from "@permitzip/bim-pack-architecture";
+import type { RatedCrossingReport, WetAreaReport } from "@permitzip/bim-pack-architecture";
 import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
@@ -2608,6 +2609,10 @@ export const building = {
   /** Walks ways out that you name stop by stop, stairs included, and measures each or says what is in the way. Edits nothing. */
   egressRoutes(ctx: ScriptContext, spec: EgressRoutesSpec): EgressReport {
     return readEgressRoutes(ctx, spec);
+  },
+  /** Where the walls and floor of each wet area you name have a membrane, how much has none, and what to look at yourself. Edits nothing. */
+  wetAreas(ctx: ScriptContext, spec: WetAreasSpec): WetAreaReport {
+    return readWetAreas(ctx, spec);
   },
   /** What goes through each fire-rated wall and floor, and the firestop note typed for it. Edits nothing. */
   ratedCrossings(ctx: ScriptContext, spec: RatedCrossingSpec = {}): RatedCrossingReport {

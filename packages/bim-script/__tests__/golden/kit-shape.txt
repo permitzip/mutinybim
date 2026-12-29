@@ -293,6 +293,7 @@ building.wallRecess :: wallRecess(ctx: ScriptContext, spec: WallRecessSpec): str
 building.wallRecesses :: wallRecesses(ctx: ScriptContext, wall: string): WallRecessesRead
 building.wallSupport :: wallSupport(ctx: ScriptContext, wallId: string): SupportStatus
 building.walls :: walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle
+building.wetAreas :: wetAreas(ctx: ScriptContext, spec: WetAreasSpec): WetAreaReport
 building.window :: window(ctx: ScriptContext, spec: WindowSpec): string
 building.woodTruss :: woodTruss(ctx: ScriptContext, spec: WoodTrussSpec): WoodTrussInfo
 building.woodTrussData :: woodTrussData(ctx: ScriptContext, id: string): WoodTrussRecord

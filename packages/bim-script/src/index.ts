@@ -120,6 +120,8 @@ export type { CountertopCutoutSpec, CountertopReportSpec, CountertopSpec } from 
 export type { CountertopCutout, CountertopReport } from "@permitzip/bim-pack-architecture";
 export type { CompartmentReportSpec, CompartmentSpec } from "./kit-compartments";
 export type { Compartment, CompartmentBeyond, CompartmentIssue, CompartmentOpening, CompartmentProblemKind, CompartmentRating, CompartmentReport, CompartmentSide } from "@permitzip/bim-pack-architecture";
+export type { WetAreaInput, WetAreasSpec } from "./kit-wet-areas";
+export type { WetArea, WetAreaReport, WetAreaStatus, WetFloor, WetReviewItem, WetReviewKind, WetWall, WetWallReason } from "@permitzip/bim-pack-architecture";
 export type { RatedCrossingSpec } from "./kit-rated-crossings";
 export type { RatedCrossing, RatedCrossingHost, RatedCrossingReport, RatedCrossingStatus, RatedCrossingWay } from "@permitzip/bim-pack-architecture";
 export type { RoomProgramComparison, RoomProgramNotCheckedReason, RoomProgramRow, RoomProgramSpaceEvidence, RoomProgramSpec, RoomProgramTarget, RoomProgramUse, SpaceAdjacencyAccess, SpaceAdjacencyPair, SpaceAdjacencyRelation, SpaceAdjacencyReport, SpaceAdjacencyResult } from "./kit-room-program";

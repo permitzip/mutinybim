@@ -19370,7 +19370,90 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface WetAreasSpec { readonly areas: readonly WetAreaInput[] }
+export interface WetAreaReport { readonly areas: readonly WetArea[] }
+/** One wet area for \`building.wetAreas(ctx, spec)\`. */
+export interface WetAreaInput {
+  /** A zone drawn round the wet area on the faces of its walls, or a room. */
+  readonly id: string;
+  /** How high the membrane must reach on the walls, above the area's floor. */
+  readonly height: Measure;
+  /** Where that height comes from. */
+  readonly source: string;
+  /** The assembly or detail it is built to: a document and its edition. Left out, the review list says none was named. */
+  readonly assembly?: string;
+}
+export interface WetArea {
+  readonly id: ElementId;
+  readonly name: string;
+  readonly heightMm: number;
+  readonly source: string;
+  readonly assembly: string | null;
+  /** \`uncovered\` when any surface has a measured gap, else \`not_known\` when any surface or edge couldn't be read. \`covered\` speaks of modeled layers only. */
+  readonly status: WetAreaStatus;
+  readonly walls: readonly WetWall[];
+  readonly floor: WetFloor;
+  readonly review: readonly WetReviewItem[];
+}
+export type ElementId = string & { readonly __brand: "ElementId" };
+/** \`not_known\` means the model doesn't say. It is never folded into the other two. */
+export type WetAreaStatus = "covered" | "uncovered" | "not_known";
+export interface WetWall {
+  readonly wallId: ElementId;
+  readonly from: Vec2;
+  readonly to: Vec2;
+  readonly lengthMm: number;
+  readonly status: WetAreaStatus;
+  readonly reason: WetWallReason;
+  readonly membrane: string | null;
+  readonly neededM2: number;
+  /** Null when the status is \`not_known\`. */
+  readonly uncoveredM2: number | null;
+  readonly openingIds: readonly ElementId[];
+}
+export interface WetFloor {
+  readonly status: WetAreaStatus;
+  /** \`no_floor\`: no floor was found there. */
+  readonly reason: "membrane" | "no_membrane" | "gap" | "no_layers" | "no_floor" | "not_measured";
+  /** The floors with a membrane layer that were counted. */
+  readonly floorIds: readonly ElementId[];
+  readonly neededM2: number;
+  readonly uncoveredM2: number | null;
+}
+/** Something the model can't settle, for a person to look at. */
+export interface WetReviewItem { readonly kind: WetReviewKind; readonly at: Vec2 | null; readonly ids: readonly ElementId[]; readonly lengthMm: number | null; readonly note: string }
+export interface Vec2 {
+  readonly x: number;
+  readonly y: number;
+}
+export type WetWallReason =
+  /** The membrane layer is on this side and no opening or short wall leaves a gap. */
+  | "membrane"
+  /** The wall states its layers and none is a membrane. */
+  | "no_membrane"
+  /** An opening cuts the membrane, or the wall doesn't fill the height. \`uncoveredM2\` is measured. */
+  | "gap"
+  /** Nothing says what the wall is made of. */
+  | "no_layers"
+  /** The layers aren't the same both ways round and nothing says which side is the exterior. */
+  | "side_not_stated"
+  /** The membrane is behind the wall's structure, seen from the area. */
+  | "behind_structure"
+  /** An opening on it can't be placed. */
+  | "opening_not_placed"
+  /** Its height or body can't be read. */
+  | "not_measured";
+export type WetReviewKind =
+  /** Two walls meet, or a wall meets the floor. */
+  | "joint"
+  /** An edge with no wall: the way in, a curb or a screen. */
+  | "open_edge"
+  /** A wall stands close to an edge but not on it, or two do. */
+  | "unclear_edge"
+  /** A pipe, duct, conduit or fixture goes through, or is fixed to, a surface that needs the membrane. */
+  | "penetration"
+  /** No assembly document was named. */
+  | "no_document";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

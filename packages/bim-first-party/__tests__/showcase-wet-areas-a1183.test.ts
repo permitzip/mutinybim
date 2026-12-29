@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+/** @jest-environment node */
+import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
+import { wetAreas } from "@permitzip/bim-pack-architecture";
+import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
+import { WET_AREAS } from "../src/seed/showcase-wet-areas";
+
+it("A-1183 finds the wall with no membrane and the window that cuts one", () => {
+  const model = createShowcaseDemoModel(), { sheetId, zones, heightMm, source } = WET_AREAS;
+  const read = wetAreas(model, zones.map((id) => ({ id, heightMm, source })));
+  if ("refused" in read) throw new Error(read.refused);
+  expect(read.areas.map((a) => [a.status, a.floor.status, ...a.walls.map((w) => [w.wallId, w.status, w.reason])])).toEqual([
+    ["covered", "covered", ["a1183-1-north", "covered", "membrane"], ["a1183-1-west", "covered", "membrane"]],
+    ["uncovered", "covered", ["a1183-2-north", "uncovered", "no_membrane"], ["a1183-2-west", "uncovered", "gap"]],
+  ]);
+  const svg = sceneToSvg(buildSheetSceneFor(model, sheetId, { projectName: "Showcase" }));
+  expect(svg).toContain("Its layers hold no membrane.");
+  for (const units of ["imperial", "metric"] as const) expect(sheetProof(showcaseInUnits(model, units), sheetId).findings).toEqual([]);
+});
