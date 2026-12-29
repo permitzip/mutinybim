@@ -1052,4 +1052,231 @@ describe("cross-branch coordination sync service (#2793)", () => {
     structBob.close();
     mainAlice.close();
   });
+
+  test("R7 service invariants: 3-branch unwatched field edits never cause false reversal or false removal (Claude B1/Codex B2), Main conflict survives Mech review (Codex B1), reverted second field does not deadlock review (Claude B2), new dep with id still flags existing change (Claude B3), refresh by id picks matching-field branch (Claude B4), nested child merge does not follow Main (Codex B3), and post-projection claim message never leaks revoked branch (Codex B4)", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, canManage: true, displayName: "Alice" }, "r7-ma");
+    await settle();
+
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-roof"), name: "Roof", elevationMm: 4500 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-deck-a"), name: "Deck A", elevationMm: 3000 });
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-deck-b"), name: "Deck B", elevationMm: 3000 });
+    await settle();
+
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech R7" });
+    const elecB = await mainAlice.client.request({ type: "branch_create", name: "Elec R7" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct R7" });
+    if (mechB.type !== "branch_saved" || elecB.type !== "branch_saved" || structB.type !== "branch_saved") return;
+
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const elecServed = (await host.open(elecB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r7-mech");
+    const elecAlice = connect(elecServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r7-elec");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r7-struct");
+    await settle();
+
+    // Claude B1 / Codex B2: Elec renames lvl-roof (unwatched field), Mech raises elevationMm to 4800 -> Struct reviews Mech -> MUST be `holds` (no false Elec 4800->4500 reversal)!
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r7-elev", kind: "element", elementIds: ["lvl-roof"], fields: ["elevationMm"], assumption: "Roof 4500" }],
+    });
+    elecAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-roof"), name: "Roof Electrical Ref" });
+    await settle();
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-roof"), elevationMm: 4800 });
+    await settle();
+
+    // Claude B3: Brand-new dependency with explicit `id` declared while Mech is already at 4800 MUST capture Struct's 4500 and report `changed`!
+    const newWithId = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-brand-new-id", kind: "element", elementIds: ["lvl-roof"], fields: ["elevationMm"], assumption: "Brand new id at 4500" }],
+    });
+    expect(newWithId.type).toBe("coordination_state");
+    if (newWithId.type === "coordination_state") {
+      expect(newWithId.view.dependencies.find((d) => d.id === "dep-brand-new-id")?.status).toBe("changed");
+    }
+
+    // Claude B4: Refreshing existing `dep-r7-elev` by `id` without `reviewFromLine` after Elec later renames lvl-roof MUST still pick Mech (4800) and reach `holds`!
+    elecAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-roof"), name: "Roof Electrical Ref 2" });
+    await settle();
+    const refreshById = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r7-elev", kind: "element", elementIds: ["lvl-roof"], fields: ["elevationMm"], assumption: "Refreshed by id to 4800" }],
+    });
+    expect(refreshById.type).toBe("coordination_state");
+    if (refreshById.type === "coordination_state") {
+      expect(refreshById.view.dependencies.find((d) => d.id === "dep-r7-elev")?.status).toBe("holds");
+    }
+
+    // Claude B1 (Main rename): Renaming lvl-roof on Main after Mech review keeps `holds`!
+    mainAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-roof"), name: "Main Roof Renamed" });
+    await settle();
+    const afterMainRename = await structBob.client.request({ type: "coordination_read" });
+    expect(afterMainRename.type).toBe("coordination_state");
+    if (afterMainRename.type === "coordination_state") {
+      expect(afterMainRename.view.dependencies.find((d) => d.id === "dep-r7-elev")?.status).toBe("holds");
+    }
+
+    // Codex B1: Mech goes 5000, Main goes 5300 -> saving Mech 5000 with expectedEventSeq = latest MUST STILL keep status `changed` for Main's 5300 (never `holds`)!
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-roof"), elevationMm: 5000 });
+    await settle();
+    mainAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-roof"), elevationMm: 5300 });
+    await settle();
+    const beforeConflictReview = await structBob.client.request({ type: "coordination_read" });
+    expect(beforeConflictReview.type).toBe("coordination_state");
+    if (beforeConflictReview.type === "coordination_state") {
+      const dep = beforeConflictReview.view.dependencies.find((d) => d.id === "dep-r7-elev");
+      const saveMechConflict = await structBob.client.request({
+        type: "coordination_dependency_set",
+        items: [{
+          id: "dep-r7-elev",
+          kind: "element",
+          reviewFromLine: mechB.branch.branchId,
+          expectedBaseline: { "lvl-roof": { elevationMm: 5000 } },
+          expectedEventSeq: dep?.evaluatedAtSeq,
+          elementIds: ["lvl-roof"],
+          fields: ["elevationMm"],
+          assumption: "Reviewed Mech 5000 while Main at 5300",
+        }],
+      });
+      expect(saveMechConflict.type).toBe("coordination_state");
+      if (saveMechConflict.type === "coordination_state") {
+        expect(saveMechConflict.view.dependencies.find((d) => d.id === "dep-r7-elev")?.status).toBe("changed");
+      }
+    }
+
+    // Claude B1 (two elements, two trades): Elec changes lvl-deck-a (3200), Mech changes lvl-deck-b (3500) -> reviewing both reaches `holds`!
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-two-trades", kind: "element", elementIds: ["lvl-deck-a", "lvl-deck-b"], fields: ["elevationMm"], assumption: "Both decks 3000" }],
+    });
+    elecAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-deck-a"), elevationMm: 3200 });
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-deck-b"), elevationMm: 3500 });
+    await settle();
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-two-trades", kind: "element", reviewFromLine: elecB.branch.branchId, elementIds: ["lvl-deck-a", "lvl-deck-b"], fields: ["elevationMm"], assumption: "Deck A 3200" }],
+    });
+    const bothReviewed = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-two-trades", kind: "element", reviewFromLine: mechB.branch.branchId, elementIds: ["lvl-deck-a", "lvl-deck-b"], fields: ["elevationMm"], assumption: "Deck A 3200, Deck B 3500" }],
+    });
+    expect(bothReviewed.type).toBe("coordination_state");
+    if (bothReviewed.type === "coordination_state") {
+      expect(bothReviewed.view.dependencies.find((d) => d.id === "dep-two-trades")?.status).toBe("holds");
+    }
+
+    // Claude B1 (false removed) + Claude B2 (reverted second field does not deadlock review):
+    structBob.client.submit({ type: "create_level", levelId: asElementId("lvl-steel"), name: "Steel Datum", elevationMm: 4200 });
+    await settle();
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-local-steel", kind: "element", elementIds: ["lvl-deck-a", "lvl-steel"], fields: ["elevationMm", "name"], assumption: "Deck A + local steel" }],
+    });
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-deck-a"), name: "Temp Name" });
+    await settle();
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-deck-a"), name: "Deck A" });
+    await settle();
+    const afterLocalCheck = await structBob.client.request({ type: "coordination_read" });
+    expect(afterLocalCheck.type).toBe("coordination_state");
+    if (afterLocalCheck.type === "coordination_state") {
+      const steelDep = afterLocalCheck.view.dependencies.find((d) => d.id === "dep-local-steel");
+      expect(steelDep?.baselineDrifts?.some((d) => d.label === "lvl-steel" && d.next === "removed")).toBeFalsy();
+    }
+
+    // Claude B2: Watch `elevationMm` + `name` on lvl-deck-b; Mech changes elevationMm to 3600, changes name, then reverts name -> Mark reviewed succeeds!
+    await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-b2-revert", kind: "element", targetLine: mechB.branch.branchId, elementIds: ["lvl-deck-b"], fields: ["elevationMm", "name"], assumption: "Deck B 3500" }],
+    });
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-deck-b"), elevationMm: 3600 });
+    await settle();
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-deck-b"), name: "Deck B Temp" });
+    await settle();
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-deck-b"), name: "Deck B" });
+    await settle();
+    const readB2 = await structBob.client.request({ type: "coordination_read" });
+    expect(readB2.type).toBe("coordination_state");
+    if (readB2.type === "coordination_state") {
+      const depB2 = readB2.view.dependencies.find((d) => d.id === "dep-b2-revert");
+      const revB2 = await structBob.client.request({
+        type: "coordination_dependency_set",
+        items: [{
+          id: "dep-b2-revert",
+          kind: "element",
+          targetLine: mechB.branch.branchId,
+          reviewFromLine: mechB.branch.branchId,
+          expectedBaseline: depB2?.liveBaseline,
+          expectedEventSeq: depB2?.evaluatedAtSeq,
+          elementIds: ["lvl-deck-b"],
+          fields: ["elevationMm", "name"],
+          assumption: "Deck B updated to 3600",
+        }],
+      });
+      expect(revB2.type).toBe("coordination_state");
+    }
+
+    // Codex B3: Nested child branch of Mechanical marked merged does NOT falsely follow onto Main!
+    const mechChild = await mechAlice.client.request({ type: "branch_create", name: "Mech Child" });
+    expect(mechChild.type).toBe("branch_saved");
+    if (mechChild.type === "branch_saved") {
+      await structBob.client.request({
+        type: "coordination_dependency_set",
+        items: [{ id: "dep-nested", kind: "element", targetLine: mechChild.branch.branchId, elementIds: ["lvl-deck-b"], fields: ["elevationMm"], assumption: "Watch nested child" }],
+      });
+      await host.registry.markMerged(mechChild.branch.modelId);
+      const afterNestedMerge = await structBob.client.request({ type: "coordination_read" });
+      expect(afterNestedMerge.type).toBe("coordination_state");
+      if (afterNestedMerge.type === "coordination_state") {
+        const nestedDep = afterNestedMerge.view.dependencies.find((d) => d.id === "dep-nested");
+        expect(nestedDep?.status).toBe("unverified");
+        expect(nestedDep?.baselineDrifts).toBeUndefined();
+      }
+    }
+
+    // Codex B4: Mid-read revocation AFTER initial overlap discovery produces consistent `as lead` message (ZERO leak of hidden overlap)!
+    await mechAlice.client.request({
+      type: "coordination_claim_set",
+      claim: { title: "Private Mech Overlap", scope: { disciplines: ["structure"], areas: ["Roof"] } },
+    });
+    let allowMechForClaim = true;
+    let callsForClaim = 0;
+    const midReadRevoke: PrincipalLineage = {
+      lineageId: structB.branch.branchId,
+      rights: new Map([[structB.branch.branchId, new Set(["read", "edit"])]]),
+      rightsOf: (rows) => {
+        callsForClaim += 1;
+        // Let write check + pre-async readableLineMap see Mech (calls 1..3), then revoke BEFORE postReadableLines!
+        if (callsForClaim >= 4) allowMechForClaim = false;
+        const out = new Map<string, ReadonlySet<"read" | "edit" | "manage">>();
+        for (const r of rows) {
+          if (r.lineage.id === structB.branch.branchId) out.set(r.lineage.id, new Set(["read", "edit"]));
+          else if (r.lineage.id === mechB.branch.branchId && allowMechForClaim) out.set(r.lineage.id, new Set(["read"]));
+          else out.set(r.lineage.id, new Set());
+        }
+        return out;
+      },
+    };
+    const bobMidRevoke = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob", lineage: midReadRevoke }, "r7-rev");
+    await settle();
+    const claimMid = await bobMidRevoke.client.request({
+      type: "coordination_claim_set",
+      claim: { title: "Bob Roof Framing", scope: { disciplines: ["structure"], areas: ["Roof"] } },
+    });
+    expect(claimMid.type).toBe("coordination_state");
+    if (claimMid.type === "coordination_state") {
+      expect(claimMid.claim?.role).toBe("lead");
+      expect(claimMid.overlaps).toBeUndefined();
+      expect(claimMid.message).not.toContain("supporting");
+      expect(claimMid.message).not.toContain("earlier claimant");
+    }
+    bobMidRevoke.close();
+
+    mechAlice.close();
+    elecAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
 });

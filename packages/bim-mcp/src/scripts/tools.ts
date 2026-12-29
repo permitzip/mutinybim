@@ -4934,7 +4934,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                         name: run.agentActor.name,
                       }
                     : undefined;
-                return executeCoordinationAction(session, boundAction, onBehalfOfAgent ? { onBehalfOfAgent } : undefined);
+                return executeCoordinationAction(session, boundAction, {
+                  ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}),
+                  hostAccess: { host: helpers, extra, target: { project_id: normArgs.project_id } },
+                });
               }
               if (branchAction.action === "close") {
                 const closeFn = branchActions.close ?? closeBranchSession;

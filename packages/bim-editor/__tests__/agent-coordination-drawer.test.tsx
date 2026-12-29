@@ -517,5 +517,7 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     fireEvent.click(screen.getByTestId('coordination-tab-changes'))
     expect(screen.queryByText('All clear')).toBeNull()
     expect(screen.getByText('Dependencies need review')).toBeVisible()
+    // Unverified (non-redacted) dependencies expose a direct "Re-verify baseline" action:
+    expect(screen.getByTestId('coordination-dep-mark-reviewed')).toHaveTextContent('Re-verify baseline')
   })
 })

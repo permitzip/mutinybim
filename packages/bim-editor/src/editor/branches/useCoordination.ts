@@ -259,7 +259,11 @@ export function useCoordinationBoard(
     if (state.status !== 'ready') return 0
     const pendingConfirm = state.view.pendingConfirmations.filter((d) => d.canConfirm).length
     const unseenRelevant = state.view.relevantChanges.filter((r) => r.unseen).length
-    return pendingConfirm + unseenRelevant
+    const unseenDepIds = new Set(state.view.relevantChanges.filter((r) => r.unseen && r.dependencyId).map((r) => r.dependencyId))
+    const flaggedDepsWithoutEvent = state.view.dependencies.filter(
+      (d) => (d.status === 'changed' || d.status === 'unverified') && !unseenDepIds.has(d.id),
+    ).length
+    return pendingConfirm + unseenRelevant + flaggedDepsWithoutEvent
   }, [state])
 
   const claimsByBranch = useMemo<ReadonlyMap<string, readonly ClaimViewItem[]>>(() => {

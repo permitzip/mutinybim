@@ -23,12 +23,15 @@ import {
   coordinationPolicyOf,
   decisionInputProblem,
   diffElementsForCoordination,
-  eventMatchesWatchedFields,
+  eventMatchesDependency,
   expandDerivedWatchedElementIds,
+  fieldMetaForElement,
   forkSteps,
   MAIN_LINE_ID,
   markCoordinationHistoryGap,
   mergeIntoPlanHasWrites,
+  mergeReviewedBaseline,
+  modifiedFieldsOnLine,
   parseAgentSubject,
   parseBranchModelId,
   proposeCoordinationDecision,
@@ -39,7 +42,6 @@ import {
   reserveCoordinationDecisionConfirmation,
   sha256HexOf,
   summarizeChangeset,
-  unitForElementField,
   upsertCoordinationClaim,
   upsertCoordinationDependencies,
   type Actor,
@@ -1060,11 +1062,26 @@ export class BranchService {
   }
 
   private async mergedLineSet(): Promise<ReadonlySet<string>> {
-    const branches = await this.opts.registry.list(this.baseModelId);
+    const { registry } = this.opts;
+    const branches = await registry.list(this.baseModelId);
     const merged = new Set<string>();
+    // Codex R7 B3: Use authoritative lineage parent records when available so nested child merges
+    // (e.g. Main -> Mechanical -> MechChild) never falsely follow onto Main.
+    let parentById: Map<string, string | undefined> | undefined;
+    let mainLineageId: string | undefined;
+    if (isLineageStore(registry)) {
+      const rows = await registry.rows(this.baseModelId);
+      mainLineageId = rows.find((r) => r.lineage.parent === null)?.lineage.id;
+      parentById = new Map(rows.map((r) => [r.lineage.id, r.lineage.parent?.lineageId]));
+    }
     for (const b of branches) {
-      // Only branches whose parent is Main follow merged work onto Main (never branch-to-branch merges).
-      if (b.state === "merged" && (!b.parentBranchId || b.parentBranchId === MAIN_LINE_ID)) {
+      if (b.state !== "merged") continue;
+      if (parentById) {
+        const parentId = parentById.get(b.branchId);
+        if (parentId !== undefined && parentId === mainLineageId) {
+          merged.add(b.branchId);
+        }
+      } else if (!b.parentBranchId || b.parentBranchId === MAIN_LINE_ID) {
         merged.add(b.branchId);
       }
     }
@@ -1180,6 +1197,8 @@ export class BranchService {
       readonly overlaps?: readonly { readonly claim: CoordinationClaim; readonly reasons: readonly string[]; readonly strength: "exact" | "partial" }[];
       readonly decisionId?: string;
       readonly message?: string;
+      readonly claimWhere?: string;
+      readonly fallbackClaimTitle?: string;
     } = {},
   ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
     const liveWho = who.current ? who.current() : who;
@@ -1272,10 +1291,10 @@ export class BranchService {
               const head = liveHeads.get(lineId);
               return head ? Number(head.revision) : undefined;
             },
-            readLiveFieldUnit: (lineId, elementId, field) => {
+            readLiveFieldMeta: (lineId, elementId, field) => {
               if (!postReadableLines.has(lineId)) return undefined;
               const head = liveHeads.get(lineId);
-              return head ? unitForElementField(head, elementId, field) : undefined;
+              return head ? fieldMetaForElement(head, elementId, field) : undefined;
             },
           }
         : {}),
@@ -1283,7 +1302,7 @@ export class BranchService {
       ...(extra.includeDone !== undefined ? { includeDone: extra.includeDone } : {}),
     });
 
-    // Always project returned write-result objects strictly through the final access-filtered view (never raw records or stale pre-async readableLines).
+    // Always project returned write-result objects AND response text strictly through the final access-filtered view (Codex R7 B4).
     const safeClaim = extra.claimId ? view.claims.find((c) => c.id === extra.claimId) : undefined;
     const safeDecision = extra.decisionId ? view.decisions.find((d) => d.id === extra.decisionId) : undefined;
     const visibleOverlaps = extra.overlaps
@@ -1298,6 +1317,11 @@ export class BranchService {
           strength: o.strength,
         }];
       });
+    const finalMessage = extra.claimWhere
+      ? visibleOverlaps && visibleOverlaps.length > 0 && safeClaim?.leadClaimId
+        ? `Recorded "${safeClaim.title}" on ${extra.claimWhere} as ${safeClaim.role}; an earlier claimant already leads overlapping work.`
+        : `Recorded "${safeClaim?.title ?? extra.fallbackClaimTitle ?? "claim"}" on ${extra.claimWhere} as ${safeClaim?.role ?? "lead"}.`
+      : extra.message;
     return {
       type: "coordination_state",
       requestId,
@@ -1306,7 +1330,7 @@ export class BranchService {
       ...(safeClaim ? { claim: safeClaim } : {}),
       ...(visibleOverlaps && visibleOverlaps.length > 0 ? { overlaps: visibleOverlaps } : {}),
       ...(safeDecision ? { decision: safeDecision } : {}),
-      ...(extra.message ? { message: extra.message } : {}),
+      ...(finalMessage ? { message: finalMessage } : {}),
     };
   }
 
@@ -1395,15 +1419,12 @@ export class BranchService {
     if (refusal) throw new BranchRefusal(refusal);
     this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
     const where = this.branch ? `branch "${this.branch.name}"` : "Main";
-    const msg =
-      overlaps.length > 0 && savedClaim?.leadClaimId
-        ? `Recorded "${savedClaim.title}" on ${where} as ${savedClaim.role}; an earlier claimant already leads overlapping work.`
-        : `Recorded "${savedClaim?.title ?? claimInput.title}" on ${where} as ${savedClaim?.role ?? "lead"}.`;
     return this.coordinationAnswer(requestId, who, next, {
       ...(savedClaim ? { claimId: savedClaim.id } : {}),
       overlaps,
       includeDone: claimInput.status === "done",
-      message: msg,
+      claimWhere: where,
+      fallbackClaimTitle: claimInput.title,
     });
   }
 
@@ -1436,18 +1457,25 @@ export class BranchService {
     }
     const actor = await this.requireCoordinationWrite(who, { routineWrite: true, ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}) });
     const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
-    const [readableLines, closedLines, currentHead] = await Promise.all([
+    const [readableLines, closedLines, mergedLines, currentHead] = await Promise.all([
       this.readableLineMap(who),
       this.closedLineSet(),
+      this.mergedLineSet(),
       this.opts.head ? this.opts.head() : Promise.resolve(null),
     ]);
     const { read, change } = this.requireCoordinationStore();
     const currentState = items.length > 0 ? await read(this.baseModelId) : null;
     const isLocalOwner = who.actorId === "*" && who.canManage === undefined && actor.kind === "human";
+    const advisories: string[] = [];
 
     // Validate & resolve targetLine / reviewFromLine against readable lines and capture baselines from the reviewed line.
     const enriched = await Promise.all(
       items.map(async (item) => {
+        // Claude R7 B3: Only treat an item with `id` as a refresh when that dependency ALREADY exists on this line.
+        const existingDep =
+          item.id && currentState
+            ? currentState.dependencies.find((d) => d.id === item.id && d.line === currentLine)
+            : undefined;
         let resolvedTargetLine: string | undefined;
         if (item.targetLine !== undefined) {
           const resolved = this.resolveReadableLineRef(item.targetLine, readableLines);
@@ -1457,36 +1485,61 @@ export class BranchService {
           resolvedTargetLine = resolved;
         }
         let baselineSourceLine: string | undefined;
+        let explicitBaselineSource = false;
         if (item.reviewFromLine !== undefined) {
           const resolved = this.resolveReadableLineRef(item.reviewFromLine, readableLines);
           if (!resolved || resolved === "any") {
             throw new BranchRefusal(`Review source branch "${item.reviewFromLine}" was not found or is not readable from your access.`);
           }
           baselineSourceLine = resolved;
+          explicitBaselineSource = true;
         } else if (resolvedTargetLine && resolvedTargetLine !== "any" && resolvedTargetLine !== currentLine) {
           baselineSourceLine = resolvedTargetLine;
-        } else if (item.id && currentState && item.elementIds && item.elementIds.length > 0) {
-          // When refreshing an existing dependency without an explicit targetLine, pull the latest changed readable line's values
-          // so reviewing a cross-branch equipment update actually clears "changed" back to "holds".
-          const idSet = new Set(item.elementIds);
+          explicitBaselineSource = true;
+        } else if (existingDep && currentState && item.elementIds && item.elementIds.length > 0) {
+          // Claude R7 B4: When refreshing an existing dependency without `reviewFromLine`, use the shared kernel
+          // `eventMatchesDependency` predicate so an unrelated field change on another branch never hijacks the refresh.
+          const probeDep = {
+            kind: item.kind,
+            ...(resolvedTargetLine ? { targetLine: resolvedTargetLine } : {}),
+            elementIds: item.elementIds,
+            ...(existingDep.derivedElementIds ? { derivedElementIds: existingDep.derivedElementIds } : {}),
+            ...(item.fields ? { fields: item.fields } : {}),
+            ...(existingDep.baseline ? { baseline: existingDep.baseline } : {}),
+          };
           for (let i = currentState.events.length - 1; i >= 0; i -= 1) {
             const ev = currentState.events[i];
             if (!ev || ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
             if (ev.kind !== "element_changed") continue;
-            if ((ev.elementId && idSet.has(ev.elementId)) || (ev.connectedIds ?? []).some((cid) => idSet.has(cid))) {
+            if (eventMatchesDependency(ev, probeDep, mergedLines)) {
               baselineSourceLine = ev.sourceLine;
               break;
             }
           }
         }
-        const sourceHead =
-          baselineSourceLine && this.opts.readLineHead
-            ? (await this.opts.readLineHead(baselineSourceLine).catch(() => null)) ?? currentHead
-            : currentHead;
+        let sourceHead: ModelState | null = currentHead;
+        if (baselineSourceLine && this.opts.readLineHead) {
+          const loaded = await this.opts.readLineHead(baselineSourceLine).catch(() => null);
+          if (!loaded && explicitBaselineSource) {
+            const lineLabel = readableLines.get(baselineSourceLine) ?? baselineSourceLine;
+            throw new BranchRefusal(`Could not read ${lineLabel} to capture the reviewed baseline. Try again in a moment.`);
+          }
+          sourceHead = loaded ?? currentHead;
+        }
         const currentBaselineSnap =
           sourceHead && item.elementIds && item.elementIds.length > 0
             ? captureElementBaseline(sourceHead, item.elementIds, item.fields)
             : undefined;
+        // Claude R7 AX advisory: warn when a caller names an element id not found on the captured branch.
+        if (sourceHead && item.elementIds && item.elementIds.length > 0) {
+          const missingIds = item.elementIds.filter((id) => {
+            const el = sourceHead.elements[id];
+            return !el || (el as { deleted?: boolean }).deleted;
+          });
+          if (missingIds.length > 0 && advisories.length < 3) {
+            advisories.push(`Note: element${missingIds.length === 1 ? "" : "s"} ${missingIds.slice(0, 3).map((id) => `"${id}"`).join(", ")} not found on the captured branch.`);
+          }
+        }
         // Claude B2 / Codex B5: bind review baseline capture to the watched values shown (allowing unrelated commits on the source branch)
         // or to an explicit revision pin when `expectedSourceRevision` is sent without `expectedBaseline`.
         if (item.expectedBaseline !== undefined) {
@@ -1521,25 +1574,30 @@ export class BranchService {
             : currentHead && item.elementIds && item.elementIds.length > 0
               ? expandDerivedWatchedElementIds(currentHead, item.elementIds)
               : undefined;
-        // Claude B1 + Codex B1: Use the shared kernel watched-field matcher so unrelated field edits on the
-        // same element never deadlock review, while newer watched-field changes on ANY readable peer branch
-        // (when untargeted) refuse cleanly instead of silently clearing another branch's conflicting change.
+        // Claude R7 B2 + Codex R7 B1: Use the shared kernel `eventMatchesDependency` rule for `expectedEventSeq`
+        // (against the reviewed `expectedBaseline` when supplied so reverted changes never deadlock review, while
+        // real newer watched-field changes on ANY readable peer branch refuse cleanly!).
         if (item.expectedEventSeq !== undefined && currentState && item.elementIds && item.elementIds.length > 0) {
           const expectedEventSeq = item.expectedEventSeq;
-          const watchFilter = {
+          const watchDep = {
+            kind: item.kind,
+            ...(resolvedTargetLine ? { targetLine: resolvedTargetLine } : {}),
             elementIds: item.elementIds,
             ...(derivedElementIds ? { derivedElementIds } : {}),
             ...(item.fields ? { fields: item.fields } : {}),
+            ...(item.expectedBaseline ? { baseline: item.expectedBaseline } : {}),
           };
           const restrictToLine = resolvedTargetLine && resolvedTargetLine !== "any" ? resolvedTargetLine : undefined;
-          const newerEv = currentState.events.find(
-            (ev) =>
-              ev.seq > expectedEventSeq &&
-              ev.sourceLine !== currentLine &&
-              readableLines.has(ev.sourceLine) &&
-              (!restrictToLine || ev.sourceLine === restrictToLine) &&
-              eventMatchesWatchedFields(ev, watchFilter),
-          );
+          const newerEv = currentState.events.find((ev) => {
+            if (ev.seq <= expectedEventSeq || ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine)) return false;
+            if (restrictToLine && ev.sourceLine !== restrictToLine) return false;
+            if (!eventMatchesDependency(ev, watchDep, mergedLines)) return false;
+            // If `expectedBaseline` already confirmed the reviewed line's live values match, skip already-reverted events on that line.
+            if (item.expectedBaseline && baselineSourceLine && ev.sourceLine === baselineSourceLine && ev.kind === "element_changed") {
+              return false;
+            }
+            return true;
+          });
           if (newerEv) {
             const where = readableLines.get(newerEv.sourceLine) ?? newerEv.sourceBranchName ?? newerEv.sourceLine;
             throw new BranchRefusal(
@@ -1547,7 +1605,20 @@ export class BranchService {
             );
           }
         }
-        const baseline = item.baseline ?? currentBaselineSnap;
+        // Claude R7 B1 (two elements, two trades + local-only elements): When refreshing an untargeted existing
+        // dependency from a peer branch, merge ONLY elements/fields modified on that peer branch into the existing
+        // baseline so Trade B's review never reverts Trade A's element or drops local-only elements!
+        const mergedBaseline =
+          item.baseline ??
+          (currentBaselineSnap && existingDep?.baseline && baselineSourceLine && (!resolvedTargetLine || resolvedTargetLine === "any") && currentState
+            ? mergeReviewedBaseline(
+                existingDep.baseline,
+                currentBaselineSnap,
+                modifiedFieldsOnLine(currentState.events, baselineSourceLine),
+                false,
+              )
+            : currentBaselineSnap);
+        const baseline = mergedBaseline;
         const baselineRevision = item.baselineRevision ?? (sourceHead ? sourceHead.revision : currentHead ? currentHead.revision : undefined);
         const baselineLine = baselineSourceLine ?? currentLine;
         const usedSourceMetadata =
@@ -1619,6 +1690,7 @@ export class BranchService {
     const parts: string[] = [];
     if (count > 0) parts.push(`Recorded ${count} dependenc${count === 1 ? "y" : "ies"} on ${where}.`);
     if (removedCount > 0) parts.push(`Removed ${removedCount} dependenc${removedCount === 1 ? "y" : "ies"} on ${where}.`);
+    for (const adv of advisories) parts.push(adv);
     return this.coordinationAnswer(requestId, who, next, {
       message: parts.join(" ") || `Updated dependencies on ${where}.`,
     });

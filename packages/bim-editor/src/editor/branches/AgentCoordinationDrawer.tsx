@@ -588,7 +588,7 @@ interface FrozenDependencyReview {
 
 function freezeReviewSnapshot(dep: DependencyViewItem): FrozenDependencyReview {
   const latestEv = dep.matchingEvents?.at(-1)
-  const reviewFromLine = dep.liveSourceLine ?? dep.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine
+  const reviewFromLine = dep.liveSourceLine ?? dep.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine ?? (dep.targetLine && dep.targetLine !== 'any' ? dep.targetLine : dep.baselineLine)
   const expectedBaseline = dep.liveBaseline
   // When `liveBaseline` is present, bind to exact watched values shown so unrelated commits on the peer branch never block review.
   const expectedSourceRevision = expectedBaseline
@@ -597,7 +597,8 @@ function freezeReviewSnapshot(dep: DependencyViewItem): FrozenDependencyReview {
       (latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
         ? latestEv.sourceRevision
         : undefined)
-  const expectedEventSeq = latestEv?.seq
+  // Use the board sequence through which this view was evaluated so already-reverted events never deadlock review (Claude R7 B2).
+  const expectedEventSeq = dep.evaluatedAtSeq ?? latestEv?.seq
   return {
     id: dep.id,
     origin: dep.origin,
@@ -751,7 +752,7 @@ function DependencyCard({
               Select ({dep.elementIds.length})
             </Button>
           ) : null}
-          {canEdit && (dep.canManage ?? true) && dep.status === 'changed' && onMarkReviewed && !reviewing ? (
+          {canEdit && (dep.canManage ?? true) && (dep.status === 'changed' || (dep.status === 'unverified' && !dep.sourceRedacted)) && onMarkReviewed && !reviewing ? (
             <Button
               size="sm"
               variant="outline"
@@ -764,7 +765,7 @@ function DependencyCard({
               }}
             >
               <Check className="size-3.5" aria-hidden />
-              Mark reviewed
+              {dep.status === 'unverified' ? 'Re-verify baseline' : 'Mark reviewed'}
             </Button>
           ) : null}
           {canEdit && (dep.canManage ?? true) && onRemove ? (

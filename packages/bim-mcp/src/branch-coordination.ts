@@ -325,15 +325,33 @@ export function confirmsSourcedDecisionAction(action: ScriptBranchAction): boole
   return action.action === "coordination_decide" && (action.mode === "confirm" || action.mode === "reject");
 }
 
-/** Executes a coordination branch action over the model server session. */
+/** Executes a coordination branch action over the model server session, filtering any peer-branch overlaps or decisions through host readability when provided. */
 export async function executeCoordinationAction(
   session: AgentSession,
   action: CoordinationBranchAction,
-  opts?: { readonly onBehalfOfAgent?: { readonly agentId: string; readonly name: string } },
+  opts?: {
+    readonly onBehalfOfAgent?: { readonly agentId: string; readonly name: string };
+    readonly hostAccess?: { readonly host: Pick<ModelAccess, "withModel">; readonly extra: unknown; readonly target: { readonly project_id: string } };
+  },
 ): Promise<AgentBranchResult> {
   if (!servesCoordination(session)) return { status: "refused", message: COORDINATION_UNAVAILABLE };
   const branch = session.branch();
+  const here = hereId(session);
   const agentTag = opts?.onBehalfOfAgent ? { onBehalfOfAgent: opts.onBehalfOfAgent } : {};
+  const verifyOtherLines = async (lineIds: readonly (string | undefined)[]): Promise<ReadonlySet<string> | null> => {
+    if (!opts?.hostAccess) return null;
+    const others = [...new Set(lineIds.filter((id): id is string => Boolean(id) && id !== "any" && id !== here))];
+    if (others.length === 0) return new Set<string>([here]);
+    const opened = await readableLines(
+      opts.hostAccess.host,
+      opts.hostAccess.extra,
+      opts.hostAccess.target,
+      session.model().modelId,
+      others.slice(0, SUMMARY_COORDINATION_LIMITS.opens),
+      SUMMARY_COORDINATION_LIMITS.waitMs,
+    );
+    return new Set<string>([here, ...opened]);
+  };
   if (action.action === "coordination_claim") {
     const reply = await session.request({
       type: "coordination_claim_set",
@@ -344,13 +362,21 @@ export async function executeCoordinationAction(
     if (reply.type !== "coordination_state") {
       return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
     }
+    const allowed = await verifyOtherLines([
+      reply.claim?.line,
+      ...(reply.overlaps ?? []).map((o) => o.claim.line),
+    ]);
+    const safeOverlaps = allowed
+      ? reply.overlaps?.filter((o) => allowed.has(o.claim.line))
+      : reply.overlaps;
+    const safeClaim = reply.claim && (!allowed || allowed.has(reply.claim.line)) ? reply.claim : undefined;
     return {
       status: "coordination_saved",
       branch,
       action: action.action,
       message: reply.message ?? "Updated coordination claim.",
-      ...(reply.claim ? { claim: reply.claim } : {}),
-      ...(reply.overlaps ? { overlaps: reply.overlaps } : {}),
+      ...(safeClaim ? { claim: safeClaim } : {}),
+      ...(safeOverlaps && safeOverlaps.length > 0 ? { overlaps: safeOverlaps } : {}),
       latest_seq: reply.view.latestSeq,
     };
   }
@@ -449,12 +475,18 @@ export async function executeCoordinationAction(
     if (reply.type !== "coordination_state") {
       return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
     }
+    const allowed = await verifyOtherLines([reply.decision?.line, reply.decision?.questionLine]);
+    const safeDecision =
+      reply.decision &&
+      (!allowed || (allowed.has(reply.decision.line) && (!reply.decision.questionLine || allowed.has(reply.decision.questionLine))))
+        ? reply.decision
+        : undefined;
     return {
       status: "coordination_saved",
       branch,
       action: "coordination_decide",
       message: reply.message ?? "Proposed sourced decision (awaiting confirmation).",
-      ...(reply.decision ? { decision: reply.decision } : {}),
+      ...(safeDecision ? { decision: safeDecision } : {}),
       latest_seq: reply.view.latestSeq,
     };
   }
@@ -469,12 +501,18 @@ export async function executeCoordinationAction(
   if (reply.type !== "coordination_state") {
     return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
   }
+  const allowed = await verifyOtherLines([reply.decision?.line, reply.decision?.questionLine]);
+  const safeDecision =
+    reply.decision &&
+    (!allowed || (allowed.has(reply.decision.line) && (!reply.decision.questionLine || allowed.has(reply.decision.questionLine))))
+      ? reply.decision
+      : undefined;
   return {
     status: "coordination_saved",
     branch,
     action: "coordination_decide",
     message: reply.message ?? `Decision ${action.mode === "confirm" ? "confirmed" : "rejected"}.`,
-    ...(reply.decision ? { decision: reply.decision } : {}),
+    ...(safeDecision ? { decision: safeDecision } : {}),
     latest_seq: reply.view.latestSeq,
   };
 }

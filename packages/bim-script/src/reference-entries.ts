@@ -8438,7 +8438,7 @@ export default defineScript({
     summary: "Read the shared cross-branch coordination board: who claimed what across readable branches (with lead/supporting/alternative roles, scopes and exclusions), this branch's recorded dependencies, relevant cross-branch changes with exact old→new values, sourced decisions (pending confirmation and confirmed), and the coordination policy. Declare `reads: { coordination: true }`. Strictly read-only: creates no claims or notifications. Restricted branches and private sources are omitted or redacted. `null` when the server keeps no coordination board.",
     signature: "coordination(ctx: ScriptContext, filter?: BranchCoordinationFilter): SliceBranchCoordination | null",
     example: layout(`    const board = branches.coordination(ctx);\n    ctx.report("Coordination", board ? { claims: board.claims.length, relevantChanges: board.relevantChanges, pendingConfirmations: board.pendingConfirmations } : "Unavailable");`, "{ coordination: true }"),
-    searchPhrases: ["who is working on what", "who is working on this", "branch assignments", "avoid duplicate work", "agent coordination", "cross branch changes", "what changed on other branches", "catch up after returning", "returning to my branch", "recorded assumptions", "project decisions"],
+    searchPhrases: ["who is working on what", "who is working on this", "who is working on the roof", "branch assignments", "avoid duplicate work", "agent coordination", "cross branch changes", "what changed on other branches", "catch up after returning", "returning to my branch", "recorded assumptions", "project decisions"],
     topics: ["coordination", "claims", "dependencies", "decisions", "agents", "handoff"],
   },
   {
@@ -8451,10 +8451,10 @@ export default defineScript({
   },
   {
     name: "branches.dependOn",
-    summary: "Record, refresh (`reviewFromLine`, with optional `expectedBaseline` / `expectedEventSeq` / `expectedSourceRevision` guards), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event). When a watched element or property changes on another readable branch, this branch receives old/new values, unit, source branch and assumption note. Routine coordination runs without extra prompts when policy is `autonomous`. Run in its own script.",
+    summary: "Record, refresh (`reviewFromLine`, with optional `expectedBaseline` / `expectedEventSeq` / `expectedSourceRevision` guards), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event). When a watched element or property changes on another readable branch, this branch receives old/new values, unit, source branch and assumption note (preview and apply `coordination_alerts` are advisory). Routine coordination runs without extra prompts when policy is `autonomous`. Run in its own script.",
     signature: "dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void",
     example: layout(`    branches.dependOn(ctx, { dependencies: [{ elementIds: ["rtu-3"], fields: ["weight"], assumption: "Support beams sized for 10,800 lb" }] });`, "{}"),
-    searchPhrases: ["record dependency", "track assumption", "watch an element", "watch element across branches", "mark reviewed", "share loads with structural", "share an update with structural", "notify affected discipline", "handoff", "mark changes seen", "acknowledge coordination updates"],
+    searchPhrases: ["record dependency", "track assumption", "watch an element", "watch equipment weight", "watch element across branches", "mark reviewed", "share loads with structural", "share an update with structural", "notify affected discipline", "handoff", "mark changes seen", "acknowledge coordination updates"],
     topics: ["coordination", "dependencies", "assumptions", "handoff", "deltas"],
   },
   {

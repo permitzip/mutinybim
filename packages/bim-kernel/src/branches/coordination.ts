@@ -2137,17 +2137,23 @@ function readBaselineFieldFromElement(
   return undefined;
 }
 
-/** Resolves a display unit (e.g. `lb`, `mm`, `deg`) for one element field from a live model head. */
-export function unitForElementField(model: ModelState, elementId: string, field: string): string | undefined {
+/** Resolves a display label and unit (e.g. `Operating weight allowance (lb)`, `lb`, `mm`, `deg`) for one element field from a live model head. */
+export function fieldMetaForElement(
+  model: ModelState,
+  elementId: string,
+  field: string,
+): { readonly label?: string; readonly unit?: string } | undefined {
   const el = model.elements[elementId];
   if (!el || (el as { deleted?: boolean }).deleted) return undefined;
   const directUnit = unitForScalarKey(field);
-  if (directUnit) return directUnit;
   const norm = normalizeFieldKey(field);
-  for (const k of Object.keys(el)) {
-    if (normalizeFieldKey(k) === norm) {
-      const u = unitForScalarKey(k);
-      if (u) return u;
+  let matchedScalarUnit = directUnit;
+  if (!matchedScalarUnit) {
+    for (const k of Object.keys(el)) {
+      if (normalizeFieldKey(k) === norm) {
+        matchedScalarUnit = unitForScalarKey(k);
+        if (matchedScalarUnit) break;
+      }
     }
   }
   const bag = readValuesRecord(el, model);
@@ -2158,10 +2164,20 @@ export function unitForElementField(model: ModelState, elementId: string, field:
       normalizeFieldKey(k) === norm ||
       (meta?.label !== undefined && normalizeFieldKey(meta.label) === norm)
     ) {
-      if (meta?.unit) return meta.unit;
+      if (meta?.label || meta?.unit) {
+        return {
+          ...(meta.label ? { label: meta.label } : {}),
+          ...(meta.unit ? { unit: meta.unit } : matchedScalarUnit ? { unit: matchedScalarUnit } : {}),
+        };
+      }
     }
   }
-  return undefined;
+  return matchedScalarUnit ? { unit: matchedScalarUnit } : undefined;
+}
+
+/** Resolves a display unit (e.g. `lb`, `mm`, `deg`) for one element field from a live model head. */
+export function unitForElementField(model: ModelState, elementId: string, field: string): string | undefined {
+  return fieldMetaForElement(model, elementId, field)?.unit;
 }
 
 /** Captures a compact snapshot of watched element values for a dependency baseline. */
@@ -2526,7 +2542,9 @@ export interface CoordinationViewer {
   ) => Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
   /** Optional live revision reader for checked readable lines. */
   readonly readLiveRevision?: (lineId: string) => number | undefined;
-  /** Optional display unit resolver for live baseline drift pills. */
+  /** Optional display metadata (label and unit) resolver for live baseline drift pills. */
+  readonly readLiveFieldMeta?: (lineId: string, elementId: string, field: string) => { readonly label?: string; readonly unit?: string } | undefined;
+  /** Optional display unit resolver for live baseline drift pills (legacy alias). */
   readonly readLiveFieldUnit?: (lineId: string, elementId: string, field: string) => string | undefined;
   /** Optional explicit cursor override; absent uses the viewer's stored cursor on `line`. */
   readonly sinceSeq?: number;
@@ -2566,6 +2584,8 @@ export interface DependencyViewItem extends CoordinationDependency {
   readonly liveSourceRevision?: number;
   /** Live baseline snapshot of `liveSourceLine` at view time, so `Mark reviewed` binds to the exact values shown. */
   readonly liveBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** Board sequence number through which this dependency view was evaluated (for race-free `Mark reviewed`). */
+  readonly evaluatedAtSeq?: number;
   /** True when target or baseline details were redacted because the source branch is not readable by this viewer. */
   readonly sourceRedacted?: boolean;
   readonly canManage?: boolean;
@@ -2663,7 +2683,8 @@ export function eventMatchesWatchedFields(
   const connectedHit = ev.elementKind === "part_type" && (ev.connectedIds ?? []).some((id) => depIds.has(id));
   if (!directHit && !connectedHit) return false;
   if (ev.kind === "element_removed") return true;
-  if (dep.fields && dep.fields.length > 0 && ev.deltas.length > 0) {
+  if (ev.deltas.length === 0) return false;
+  if (dep.fields && dep.fields.length > 0) {
     return matchedDeltasForDependency(ev, dep).length > 0;
   }
   return true;
@@ -2729,9 +2750,9 @@ function eventFullyRevertedInLiveSnapshot(
   return true;
 }
 
-function eventMatchesDependency(
+export function eventMatchesDependency(
   ev: CoordinationChangeEvent,
-  dep: CoordinationDependency,
+  dep: Pick<CoordinationDependency, "kind" | "targetLine" | "elementIds" | "derivedElementIds" | "fields" | "questionId" | "decisionId" | "baseline">,
   mergedLines?: ReadonlySet<string>,
 ): boolean {
   if (dep.targetLine && dep.targetLine !== "any") {
@@ -2751,25 +2772,86 @@ function eventMatchesDependency(
     ...(dep.derivedElementIds ?? []),
   ];
   if (allWatchedIds.length > 0) {
-    const depIds = new Set(allWatchedIds);
-    const directHit = ev.elementId !== undefined && depIds.has(ev.elementId);
-    const connectedHit =
-      (ev.kind === "handoff_note" || ev.elementKind === "part_type") &&
-      (ev.connectedIds ?? []).some((id) => depIds.has(id));
-    if (!directHit && !connectedHit) return false;
-    if (dep.fields && dep.fields.length > 0 && ev.kind === "element_changed" && ev.deltas.length > 0) {
-      const matchedDeltas = matchedDeltasForDependency(ev, dep);
-      if (matchedDeltas.length === 0) return false;
-      // Do not re-alert when a previously reviewed value later lands on another branch (e.g. Main after merge).
-      if (eventAlreadyMatchesBaseline(ev, dep, matchedDeltas)) return false;
-      return true;
+    if (ev.kind === "handoff_note") {
+      const depIds = new Set(allWatchedIds);
+      return (ev.elementId !== undefined && depIds.has(ev.elementId)) || (ev.connectedIds ?? []).some((id) => depIds.has(id));
     }
-    if (ev.kind === "element_changed" && ev.deltas.length > 0 && eventAlreadyMatchesBaseline(ev, dep, ev.deltas)) {
-      return false;
+    // Single shared watched-element + watched-field rule used by view builder, review guard, and source picker.
+    if (!eventMatchesWatchedFields(ev, dep)) return false;
+    if (ev.kind === "element_changed" && ev.deltas.length > 0) {
+      const matchedDeltas = matchedDeltasForDependency(ev, dep);
+      if (dep.fields && dep.fields.length > 0 && matchedDeltas.length === 0) return false;
+      // Do not re-alert when a previously reviewed value later lands on another branch (e.g. Main after merge).
+      if (eventAlreadyMatchesBaseline(ev, dep as CoordinationDependency, matchedDeltas.length > 0 ? matchedDeltas : ev.deltas)) {
+        return false;
+      }
     }
     return true;
   }
   return false;
+}
+
+/** Collects normalized field keys actually modified per element on `sourceLine` from retained change events. */
+export function modifiedFieldsOnLine(
+  events: readonly CoordinationChangeEvent[],
+  sourceLine: string,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const byEl = new Map<string, Set<string>>();
+  const addField = (elId: string, key: string) => {
+    let set = byEl.get(elId);
+    if (!set) byEl.set(elId, (set = new Set()));
+    set.add(key);
+  };
+  for (const ev of events) {
+    if (ev.sourceLine !== sourceLine || ev.kind !== "element_changed") continue;
+    const targets: string[] = [];
+    if (ev.elementId) targets.push(ev.elementId);
+    if (ev.elementKind === "part_type") {
+      for (const cid of ev.connectedIds ?? []) targets.push(cid);
+    }
+    for (const id of targets) {
+      if (ev.deltas.length === 0) continue;
+      for (const d of ev.deltas) {
+        addField(id, normalizeFieldKey(d.field));
+        if (d.label) addField(id, normalizeFieldKey(d.label));
+        if (d.field === "geometry") addField(id, "*");
+      }
+    }
+  }
+  return byEl;
+}
+
+/**
+ * Merges a refreshed snapshot from one peer branch into an existing multi-element/multi-trade baseline,
+ * updating ONLY elements and fields that branch actually touched (or every element when `replaceAll` is true)
+ * so reviewing Trade B never reverts Trade A's reviewed element or drops local-only watched elements.
+ */
+export function mergeReviewedBaseline(
+  existingBaseline: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined,
+  freshSnap: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  modifiedByEl: ReadonlyMap<string, ReadonlySet<string>>,
+  replaceAll: boolean,
+): Readonly<Record<string, Readonly<Record<string, unknown>>>> {
+  if (replaceAll || !existingBaseline || Object.keys(existingBaseline).length === 0 || modifiedByEl.size === 0) {
+    return freshSnap;
+  }
+  const merged: Record<string, Record<string, unknown>> = {};
+  for (const [elId, fields] of Object.entries(existingBaseline)) {
+    merged[elId] = { ...fields };
+  }
+  let mergedAny = false;
+  for (const [elId, freshFields] of Object.entries(freshSnap)) {
+    const modFields = modifiedByEl.get(elId);
+    if (!modFields || modFields.size === 0) continue;
+    const target = merged[elId] ?? (merged[elId] = {});
+    for (const [field, val] of Object.entries(freshFields)) {
+      if (modFields.has("*") || modFields.has(normalizeFieldKey(field))) {
+        target[field] = val;
+        mergedAny = true;
+      }
+    }
+  }
+  return mergedAny ? merged : freshSnap;
 }
 
 function compareBaselineWithSnapshot(
@@ -2777,38 +2859,56 @@ function compareBaselineWithSnapshot(
   liveSnap: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
   sourceLine?: string,
   sourceBranchName?: string,
-  readUnit?: (elementId: string, field: string) => string | undefined,
+  readMeta?: (elementId: string, field: string) => { readonly label?: string; readonly unit?: string } | undefined,
+  scope?: {
+    readonly onlyFieldsByEl?: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly checkRemovals: boolean | ReadonlySet<string>;
+  },
 ): PropertyDelta[] {
   if (!dep.baseline) return [];
   const drifts: PropertyDelta[] = [];
   for (const [elId, fields] of Object.entries(dep.baseline)) {
+    const allowedFields = scope?.onlyFieldsByEl ? scope.onlyFieldsByEl.get(elId) : undefined;
+    const shouldCheckRemoval =
+      scope === undefined
+        ? true
+        : scope.checkRemovals === true || (scope.checkRemovals !== false && scope.checkRemovals.has(elId));
     const current = liveSnap[elId];
     if (!current) {
-      // Claude B6 / Codex B2: A missing or deleted watched element must NEVER silently read as `holds`.
-      drifts.push({
-        field: "element",
-        label: elId,
-        previous: "present",
-        next: "removed",
-        ...(sourceLine ? { sourceLine } : {}),
-        ...(sourceBranchName ? { sourceBranchName } : {}),
-      });
+      // Claude B6 / Codex B2 / Claude R7 B1: Report removal when the element was actually removed on this branch
+      // or when comparing against the explicit target/baseline branch; never report false removal for local-only elements.
+      if (shouldCheckRemoval) {
+        drifts.push({
+          field: "element",
+          label: elId,
+          previous: "present",
+          next: "removed",
+          ...(sourceLine ? { sourceLine } : {}),
+          ...(sourceBranchName ? { sourceBranchName } : {}),
+        });
+      }
       continue;
     }
+    if (scope?.onlyFieldsByEl && (!allowedFields || allowedFields.size === 0)) continue;
     for (const [field, expected] of Object.entries(fields)) {
+      const normField = normalizeFieldKey(field);
+      const meta = readMeta?.(elId, field);
+      if (allowedFields && !allowedFields.has("*")) {
+        const labelNorm = meta?.label ? normalizeFieldKey(meta.label) : undefined;
+        if (!allowedFields.has(normField) && (!labelNorm || !allowedFields.has(labelNorm))) continue;
+      }
       const shortKey = field.includes(".") ? field.slice(field.indexOf(".") + 1) : field;
-      const got = lookupBagValue(current, field);
+      const got = lookupBagValue(current, field, meta?.label);
       const actual = got.found ? got.value : null;
       const normExpected = expected === undefined ? null : expected;
       const normActual = actual === undefined ? null : actual;
       if (!sameSimpleValue(normExpected, normActual)) {
-        const unit = readUnit?.(elId, field);
         drifts.push({
           field,
-          label: shortKey.replace(/_/g, " "),
+          label: meta?.label ?? shortKey.replace(/_/g, " "),
           previous: normExpected,
           next: normActual,
-          ...(unit ? { unit } : {}),
+          ...(meta?.unit ? { unit: meta.unit } : {}),
           ...(sourceLine ? { sourceLine } : {}),
           ...(sourceBranchName ? { sourceBranchName } : {}),
         });
@@ -2952,20 +3052,37 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
   const trimmedBeforeSeq = state.trimmedBeforeSeq ?? 0;
   const historyTrimmed = trimmedBeforeSeq > 0 || (state.events.length >= COORDINATION_MAX_EVENTS && oldestRetainedSeq > 1);
 
-  // Track which readable lines actually modified each element (and the latest seq per (element, line))
-  // so idle branches or pre-review Main placements never trigger false "changed" alerts.
-  const latestModifySeqByElLine = new Map<string, Map<string, number>>();
+  // Track which readable lines actually modified which (element, field) pairs or removed elements,
+  // so unwatched field edits never trigger false reversals or false removals while real conflicting
+  // edits on Main or sibling branches are always caught (Claude R7 B1, Codex R7 B1/B2).
+  const modifiedFieldsByLineEl = new Map<string, Map<string, Set<string>>>();
+  const removedByLineEl = new Map<string, Set<string>>();
   for (const ev of readableEvents) {
-    if (ev.kind !== "element_changed" && ev.kind !== "element_removed") continue;
-    const recordEl = (id: string) => {
-      let byLine = latestModifySeqByElLine.get(id);
-      if (!byLine) latestModifySeqByElLine.set(id, (byLine = new Map<string, number>()));
-      const prev = byLine.get(ev.sourceLine) ?? 0;
-      if (ev.seq > prev) byLine.set(ev.sourceLine, ev.seq);
-    };
-    if (ev.elementId) recordEl(ev.elementId);
+    if (ev.kind === "element_removed") {
+      if (ev.elementId) {
+        let removed = removedByLineEl.get(ev.sourceLine);
+        if (!removed) removedByLineEl.set(ev.sourceLine, (removed = new Set()));
+        removed.add(ev.elementId);
+      }
+      continue;
+    }
+    if (ev.kind !== "element_changed") continue;
+    let byEl = modifiedFieldsByLineEl.get(ev.sourceLine);
+    if (!byEl) modifiedFieldsByLineEl.set(ev.sourceLine, (byEl = new Map<string, Set<string>>()));
+    const targets: string[] = [];
+    if (ev.elementId) targets.push(ev.elementId);
     if (ev.elementKind === "part_type") {
-      for (const cid of ev.connectedIds ?? []) recordEl(cid);
+      for (const cid of ev.connectedIds ?? []) targets.push(cid);
+    }
+    for (const id of targets) {
+      if (ev.deltas.length === 0) continue;
+      let fset = byEl.get(id);
+      if (!fset) byEl.set(id, (fset = new Set()));
+      for (const d of ev.deltas) {
+        fset.add(normalizeFieldKey(d.field));
+        if (d.label) fset.add(normalizeFieldKey(d.label));
+        if (d.field === "geometry") fset.add("*");
+      }
     }
   }
 
@@ -3030,42 +3147,45 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     let liveBaseline: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
 
     if (viewer.readLiveBaseline && hasBaseline && hasElementWatch && dep.elementIds) {
+      const explicitTarget = dep.targetLine && dep.targetLine !== "any" ? dep.targetLine : undefined;
       let targetLines: string[];
-      if (dep.targetLine && dep.targetLine !== "any") {
-        if (viewer.closedLines?.has(dep.targetLine)) {
+      if (explicitTarget) {
+        if (viewer.closedLines?.has(explicitTarget)) {
           targetLines =
-            viewer.mergedLines?.has(dep.targetLine) === true && viewer.line !== MAIN_LINE_ID && viewer.readableLines.has(MAIN_LINE_ID)
+            viewer.mergedLines?.has(explicitTarget) === true && viewer.line !== MAIN_LINE_ID && viewer.readableLines.has(MAIN_LINE_ID)
               ? [MAIN_LINE_ID]
               : [];
         } else {
-          targetLines = viewer.readableLines.has(dep.targetLine) && dep.targetLine !== viewer.line ? [dep.targetLine] : [];
+          targetLines = viewer.readableLines.has(explicitTarget) && explicitTarget !== viewer.line ? [explicitTarget] : [];
         }
       } else {
-        // Check ONLY branches known to have authored/modified this element (never idle branches or idle Main,
-        // which prevents Claude B2 false drifts after history trimming) PLUS every other open branch with a
-        // recorded modification (which prevents Codex B1 silent clearing of a second peer branch's change).
+        // Include ONLY open readable lines (including Main!) that ACTUALLY modified a watched element/field
+        // or removed a watched element, plus `dep.baselineLine` when external & open.
         const activeLines = new Set<string>();
         const reviewedExternalLine = dep.baselineLine && dep.baselineLine !== viewer.line ? dep.baselineLine : undefined;
         if (reviewedExternalLine && viewer.readableLines.has(reviewedExternalLine) && !viewer.closedLines?.has(reviewedExternalLine)) {
           activeLines.add(reviewedExternalLine);
         }
-        const baseSeq = dep.baselineSeq ?? 0;
-        const watchIds = [...dep.elementIds, ...(dep.derivedElementIds ?? [])];
-        for (const elId of watchIds) {
-          for (const [lineId, latestSeqOnLine] of latestModifySeqByElLine.get(elId) ?? []) {
-            if (lineId === viewer.line || !viewer.readableLines.has(lineId) || viewer.closedLines?.has(lineId)) continue;
-            if (lineId === MAIN_LINE_ID) {
-              if (latestSeqOnLine > baseSeq) activeLines.add(lineId);
-            } else {
-              activeLines.add(lineId);
-            }
+        for (const ev of readableEvents) {
+          if (ev.sourceLine === viewer.line || viewer.closedLines?.has(ev.sourceLine)) continue;
+          if (eventMatchesWatchedFields(ev, dep)) {
+            activeLines.add(ev.sourceLine);
           }
         }
         targetLines = [...activeLines];
       }
-      if (targetLines.length === 0 && (!dep.targetLine || dep.targetLine === "any") && !depHistoryIncomplete && !verificationIncomplete) {
+      if (targetLines.length === 0 && !explicitTarget && !depHistoryIncomplete && !verificationIncomplete) {
         liveChecked = true;
       }
+      const readMeta = (lineId: string) =>
+        viewer.readLiveFieldMeta
+          ? (elId: string, field: string) => viewer.readLiveFieldMeta?.(lineId, elId, field)
+          : viewer.readLiveFieldUnit
+            ? (elId: string, field: string) => {
+                const u = viewer.readLiveFieldUnit?.(lineId, elId, field);
+                return u ? { unit: u } : undefined;
+              }
+            : undefined;
       for (const lineId of targetLines) {
         const snap = viewer.readLiveBaseline(lineId, dep.elementIds, dep.fields);
         if (!snap) {
@@ -3073,12 +3193,28 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           continue;
         }
         liveChecked = true;
+        const lineModFields = modifiedFieldsByLineEl.get(lineId);
+        const lineRemoved = removedByLineEl.get(lineId);
+        const compareScope = explicitTarget
+          ? { checkRemovals: true as const }
+          : lineModFields && lineModFields.size > 0
+            ? {
+                onlyFieldsByEl: lineModFields,
+                checkRemovals: lineRemoved ?? new Set<string>(),
+              }
+            : lineRemoved && lineRemoved.size > 0
+              ? {
+                  onlyFieldsByEl: new Map<string, ReadonlySet<string>>(),
+                  checkRemovals: lineRemoved,
+                }
+              : { checkRemovals: lineId === dep.baselineLine };
         const drifts = compareBaselineWithSnapshot(
           dep,
           snap,
           lineId,
           viewer.readableLines.get(lineId) ?? (lineId === MAIN_LINE_ID ? "Main" : lineId),
-          viewer.readLiveFieldUnit ? (elId, field) => viewer.readLiveFieldUnit?.(lineId, elId, field) : undefined,
+          readMeta(lineId),
+          compareScope,
         );
         if (drifts.length > 0) {
           baselineDrifts = drifts;
@@ -3147,6 +3283,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       ...(liveSourceLine ? { liveSourceLine } : {}),
       ...(liveSourceRevision !== undefined ? { liveSourceRevision } : {}),
       ...(liveBaseline ? { liveBaseline } : {}),
+      evaluatedAtSeq: latestSeq,
       canManage: canManageDep,
     };
   });
