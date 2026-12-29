@@ -360,6 +360,7 @@ checks.vehicleSteer :: vehicleSteer(input: VehicleSteerInput, replay?: { witness
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
 civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
 civil.amenity :: amenity(ctx: ScriptContext, spec: CivilAmenitySpec): PlacedPart
+civil.areaGround :: areaGround(ctx: ScriptContext, spec: CivilAreaGroundSpec): CivilAreaGroundReview
 civil.bucketCut :: bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
 civil.buildGradingSurface :: buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string
 civil.clearVision :: clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview

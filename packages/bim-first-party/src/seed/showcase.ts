@@ -283,6 +283,7 @@ import { showcaseApplianceVent } from "./showcase-appliance-vent";
 import { showcaseCombustionAir } from "./showcase-combustion-air";
 import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
+import { showcaseAreaGround, showcaseAreaGroundNote } from "./showcase-area-ground";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
@@ -9307,6 +9308,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFinishSchedule());
   // P-134: the building's own hot water return, followed.
   m = runCmds(m, showcaseHotWaterLoop());
+  // C-141: two flat planting beds against a sloping bank (#256).
+  m = runCmds(m, showcaseAreaGround());
+  m = runCmds(m, [showcaseAreaGroundNote(m)]);
   m = runCmds(m, airRing());
   m = runCmds(m, airRingSheet(m));
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.

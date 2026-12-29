@@ -8261,6 +8261,13 @@ export default defineScript({
     topics: ["civil", "landscape", "plant spread", "canopy overlap", "mature spread", "tree spacing", "crown", "property line", "parcel boundary", "overhang", "trees too close", "canopy conflict"],
   },
   {
+    name: "civil.areaGround",
+    summary: "How a flat area, such as civil.groundcover or a paving slab, sits on a grading surface. Gives the area in plan, the ground found under it in plan and on the slope (mm²), the part with no ground under it with its outline, and the lowest and highest the area's top and underside are above the ground in mm (below zero is under it). status: covered, partly_covered or no_ground. Missing ground is reported, never filled in, and the figures cover only the ground found. The area is cut by the surface's own triangles, not sampled. The area stays flat: nothing drapes or moves it. Not a plant count or a take-off of foliage. Changes nothing (civil.area_ground).",
+    signature: "areaGround(ctx: ScriptContext, spec: CivilAreaGroundSpec): CivilAreaGroundReview",
+    example: kitExampleSource("area-ground"),
+    topics: ["civil", "landscape", "ground cover on a slope", "groundcover terrain", "slope area", "surface area on a slope", "missing terrain", "floating slab", "buried slab", "area against grade", "mulch", "paving"],
+  },
+  {
     name: "civil.siteCompliance",
     summary: "Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.",
     signature: "siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown",

@@ -1990,6 +1990,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A corner with a low hedge under the band, a tall wall that crosses the triangle's edge, a palm outside whose stored spread may reach in, and a hedge that is clear of it.",
     topics: ["clear vision", "sight triangle", "vision clearance", "corner", "driveway", "fence", "hedge", "tree", "civil.clearVision"],
   },
+  { name: "area-ground", title: "Check a flat planting bed against sloping ground", builds: "Imports a small sloping surface, lays two flat ground-cover beds on it, and reports the ground under each: its area in plan and on the slope, what is missing, and how far the bed floats or is buried.", topics: ["civil", "landscape", "ground cover", "terrain", "slope area", "missing terrain", "civil.areaGround", "civil.groundcover", "C-141"] },
   {
     name: "plant-spread",
     title: "Find plants whose mature spreads overlap or cross the parcel line",
