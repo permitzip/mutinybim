@@ -1107,8 +1107,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           if (selection !== true && !visible.length) throw new Error(NOT_YOURS);
           return visible.map(p => scriptPullRequestSchema.parse(p));
         },
-        async comment(modelId, { id, version, body, threadId, anchor, purpose }) {
-          const result = await review(modelId, { action: "pullComment", id, version, body, threadId, anchor, purpose }, true);
+        async comment(modelId, { id, version, body, threadId, anchor, purpose, image }) {
+          const result = await review(modelId, { action: "pullComment", id, version, body, threadId, anchor, purpose, ...(image ? { image } : {}) }, true);
           if (!result.pull || result.pull.id !== id || result.pull.version <= version) throw new Error("Unconfirmed comment");
           return { id, version: result.pull.version };
         },

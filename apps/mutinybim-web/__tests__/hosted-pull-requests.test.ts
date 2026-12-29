@@ -93,7 +93,11 @@ test.each(["socket","review"])("the proposal, discussion, required reviewers and
     const anchor = { kind: "element" as const, id: "mezzanine", revision: 1, label: "Untrusted title" };
     await expect(send({ action: "pullComment", ...ref(), body: "Issue", anchor: { ...anchor, kind: "sheet" } }))
       .rejects.toMatchObject({ status: 400 });
-    pull = await mutate({ action: "pullComment", ...ref(), body: "Verify height", anchor }, reviewer);
+    const image = { alt: "Height above level", dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lxoAAAAASUVORK5CYII=" };
+    await expect(send({ action: "pullComment", ...ref(), body: "Remote", image: { ...image, dataUrl: "https://example.org/track" } })).rejects.toThrow();
+    pull = await mutate({ action: "pullComment", ...ref(), body: "Verify height", anchor, image }, reviewer);
+    expect(pull.threads[0]?.comments[0]?.image).toEqual(image);
+    expect(JSON.stringify(pull.events)).not.toContain(image.dataUrl);
     const threadId = pull.threads[0]!.id;
     expect(pull.threads[0]!.anchor?.label).toBe("mezzanine");
     const agent: AgentMergeLogin = { userId: reviewer.userId, actorId: "agent:" + reviewer.userId + ":run", actorName: "Reviewer",
@@ -163,6 +167,7 @@ test.each(["socket","review"])("the proposal, discussion, required reviewers and
     pull = await mutate({ action: "pullTransition", ...ref(), event: "refresh" });
     expect(pull.reviewers.every(r => r.state === "pending")).toBe(true);
     expect(pull.threads[0]?.anchor?.revision).toBe(1);
+    expect(pull.threads[0]?.comments[0]?.image).toEqual(image);
     pull = await mutate({ action: "pullReview", ...ref(), decision: "approved" }, reviewer);
     pull = await mutate({ action: "pullReview", ...ref(), decision: "approved" });
     expect(await apply()).toMatchObject({ type: "merge_refused" });
