@@ -86,6 +86,7 @@ export * from "./schedules/paper";
 export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidth, scheduleViewColumns, type ScheduleViewColumn } from "./schedules/view";
 export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
+export { elementInCrop, elementsDrawnInView } from "./drawing/element-in-crop";
 export * from "./drawing/views";
 export * from "./drawing/graphic-style";
 export * from "./drawing/graphics-profile";

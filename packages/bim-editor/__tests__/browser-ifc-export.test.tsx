@@ -339,6 +339,44 @@ describe('IfcExportDialog on a host that writes in the browser', () => {
     ])
   })
 
+  it('writes a single level or model view when scope is passed to startFromModel (#2382)', async () => {
+    const port = createBrowserIfcExport({ byName: 'Sam', now: () => new Date('2026-12-29T12:00:00Z') })
+    const emptyModel = savedModel()
+    const level = Object.values(emptyModel.elements).find((el) => el.kind === 'level')!
+    const planView = Object.values(emptyModel.elements).find((el) => el.kind === 'view' && el.viewType === 'floor_plan')!
+
+    // Empty level refuses cleanly in words.
+    const emptyOut = ifcExportViewSchema.parse(await (await port.startFromModel!({
+      projectId: 'p', modelId: emptyModel.modelId, model: emptyModel, project: { name: 'Clinic', number: '24-01' },
+      scope: { kind: 'level', levelId: level.id },
+    })).json())
+    expect(emptyOut.status).toBe('failed')
+    expect(emptyOut.error).toMatch(/no exportable elements for IFC/)
+
+    const model = run(emptyModel, {
+      type: 'create_element', kind: 'wall', elementId: 'w-1', levelId: level.id,
+      placement: { kind: 'line', start: { x: 0, y: 0 }, end: { x: 5000, y: 0 } },
+      size: { thicknessMm: 200, heightMm: 3000 },
+    })
+
+    const levelOut = ifcExportViewSchema.parse(await (await port.startFromModel!({
+      projectId: 'p', modelId: model.modelId, model, project: { name: 'Clinic', number: '24-01' },
+      scope: { kind: 'level', levelId: level.id },
+    })).json())
+    expect(levelOut.status).toBe('ready')
+    expect(levelOut.file?.name).toBe('24-01-Clinic-Level-1.ifc')
+    expect(levelOut.counts?.storeys).toBe(1)
+    expect(levelOut.counts?.elements).toBe(1)
+
+    const viewOut = ifcExportViewSchema.parse(await (await port.startFromModel!({
+      projectId: 'p', modelId: model.modelId, model, project: { name: 'Clinic', number: '24-01' },
+      scope: { kind: 'view', viewId: planView.id },
+    })).json())
+    expect(viewOut.status).toBe('ready')
+    expect(viewOut.file?.name).toBe('24-01-Clinic-Level-1-Plan.ifc')
+    expect(viewOut.counts?.elements).toBe(1)
+  })
+
   it('says so, and writes nothing, while the saved model is not loaded', async () => {
     dialog(() => null)
     await screen.findByText('No IFC exports yet')

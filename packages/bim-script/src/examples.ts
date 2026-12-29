@@ -1979,6 +1979,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["campus", "selected IFC", "chosen rooms", "selected ceilings", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "wall", "window", "part", "fitting", "elbow", "documents.exportModel", "G-926"],
   },
   {
+    name: "ifc-level-view-scope",
+    title: "Export one level or one view to IFC 4.3",
+    builds: "Inspects a storey and a floor plan (or 3D) view and, with write_files enabled, exports one IFC 4.3 file for that level (`scope: { level }`) and another for that view (`scope: { view }`), keeping whole-model GlobalIds and view visibility rules.",
+    fixture: "showcase",
+    topics: ["ifc", "ifc level", "ifc view", "export level to ifc", "export view to ifc", "level scope ifc", "view scope ifc", "storey ifc", "floor plan ifc", "partial ifc", "scoped IFC", "documents.exportModel", "scope"],
+  },
+  {
     name: "finish-schedule-join",
     title: "Finish schedule joined to rooms",
     builds: "Three rooms (101, 102, 103), then a four-row finish schedule read from a linked synthetic vector PDF and joined to them by room number with building.matchSchedule: three rows match, row 105 names no room, and the report reconciles the counts both ways.",
