@@ -4,7 +4,7 @@ import { partMountState, isReadonlyArray, elementsOfKind, type ModelState, type 
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
 import { schoolLightingMinimum2020 } from "@permitzip/bim-library/bim-calc";
-import type { DemandProfileItem } from "@permitzip/bim-library";
+import { officeReceptacleMinimum2020, type DemandProfileItem } from "@permitzip/bim-library";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
 import type { PlacedPart } from "./kit-building";
@@ -345,6 +345,20 @@ export interface NodeDemandProfileSpec {
   readonly facts?: Readonly<Record<string, number>> | null;
 }
 
+/** Check one rectangular section. Include non-current-carrying conductors in the inventory. */
+export interface WirewayFillSpec {
+  readonly necEdition?: "2020" | "2023";
+  readonly enclosure: "metal_wireway" | "sheet_metal_auxiliary_gutter";
+  readonly clearHeight: Measure;
+  readonly clearDepth: Measure;
+  readonly conductors: readonly { readonly size: string; readonly insulation: "THHN" | "XHHW-2"; readonly count: number }[];
+  readonly currentCarrying: number;
+  /** Occupied area beyond the conductors at this section. Give zero for no splices or taps. */
+  readonly additionalSpliceArea: Measure;
+  /** Optional tighter conductor fill target in percent, at most 20. */
+  readonly targetPct?: number;
+}
+
 /** What is in one outlet, device or junction box, for `electrical.boxFill`. Give 0 or an empty list for a part that isn't there. */
 export interface BoxFillSpec {
   readonly box?: string;
@@ -363,6 +377,11 @@ export interface BoxFillSpec {
   /** Left out, the project's recorded electrical code decides. */
   readonly necEdition?: "2020" | "2023";
 }
+
+const WIREWAY_OPTIONS = knownOptionKeys<WirewayFillSpec>({
+  necEdition: true, enclosure: true, clearHeight: true, clearDepth: true, conductors: true, currentCarrying: true, additionalSpliceArea: true, targetPct: true,
+});
+const WIREWAY_WIRE_KEYS = knownOptionKeys<WirewayFillSpec["conductors"][number]>({ size: true, count: true, insulation: true });
 
 const BOX_FILL_OPTIONS = knownOptionKeys<BoxFillSpec>({
   box: true, boxVolume: true, volumeSource: true, conductors: true, devices: true,
@@ -455,6 +474,23 @@ export const electrical = {
     return result;
   },
 
+  /** Screen one metal wireway or sheet metal auxiliary gutter section from a declared inventory. */
+  wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult {
+    assertKnownOptions(spec, WIREWAY_OPTIONS, "electrical.wirewayFill");
+    for (const row of spec.conductors ?? []) assertKnownOptions(row, WIREWAY_WIRE_KEYS, "electrical.wirewayFill.conductors");
+    if (spec.clearHeight?.kind !== "length" || spec.clearDepth?.kind !== "length") throw new ScriptRunError("Give clearHeight and clearDepth as lengths inside the enclosure.");
+    if (spec.additionalSpliceArea?.kind !== "area") throw new ScriptRunError('Give additionalSpliceArea as an area, such as units.of("area", 0, "in2") for no splices or taps.');
+    return ctx.calc({
+      calc: "nec.wireway_fill",
+      ...(spec.necEdition !== undefined ? { necEdition: spec.necEdition } : {}),
+      inputs: {
+        enclosure: spec.enclosure, clear_height_in: measureIn(spec.clearHeight, "in"), clear_depth_in: measureIn(spec.clearDepth, "in"),
+        conductors: spec.conductors, current_carrying: spec.currentCarrying,
+        additional_splice_area_in2: measureIn(spec.additionalSpliceArea, "in2"), target_pct: spec.targetPct,
+      },
+    });
+  },
+
   /** Checks one box's volume against what NEC 314.16(B) asks for its contents (`nec.box_fill`). Reads nothing from the model and edits nothing. */
   boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult {
     assertKnownOptions(spec, BOX_FILL_OPTIONS, "electrical.boxFill");
@@ -482,6 +518,7 @@ export const electrical = {
     });
   },
   schoolLightingMinimum2020,
+  officeReceptacleMinimum2020,
   powerScenario,
   reviewEquipmentSupply,
   comparePowerVariants,

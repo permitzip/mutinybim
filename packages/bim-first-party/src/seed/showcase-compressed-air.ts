@@ -4,7 +4,8 @@ import type { Command, ModelState } from "@permitzip/bim-kernel";
 export const AIR_SYSTEM = "p146-air";
 export const AIR_SHEET = "sheet-p146";
 const groupId = "group-p146";
-const at = (x: number, y: number) => ({ x: 740000 + x, y: 280000 + y });
+// Keep the whole loop outside the 61 m equipment search around G-917.
+const at = (x: number, y: number) => ({ x: 740000 + x, y: 220000 + y });
 const pipe = { type: "route_run", levelId: "L1", domain: "pipe", system: { id: AIR_SYSTEM, kind: "compressed_air", name: "Shop air (P-146)" },
   size: { shape: "pipe", nominalMm: 25.4, material: "copper" }, insulation: null } as const;
 
