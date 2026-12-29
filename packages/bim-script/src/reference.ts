@@ -7183,7 +7183,24 @@ export interface AssetDesignBasis {
   readonly zones: readonly { readonly id: string; readonly label: string; readonly x0: string; readonly x1: string; readonly y0: string; readonly y1: string; readonly floor: number; readonly top: number; readonly reference: AssetBasisReference }[];
   readonly members: readonly { readonly id: string; readonly label: string; readonly a: AssetBasisNode; readonly b: AssetBasisNode; readonly section?: { readonly width: number; readonly depth: number }; readonly reference: AssetBasisReference }[];
   readonly sections: readonly { readonly id: string; readonly axis: "x" | "y"; readonly station: string }[];
+  /** Floors and flat or shed covers, each outlined by grid-station corners listed once (not closed). */
+  readonly envelopes?: readonly AssetEnvelope[];
 }
+export interface AssetEnvelopeCorner { readonly x: string; readonly y: string }
+/** A shed cover rises rise per unit run toward the positive or negative end of axis. */
+export interface AssetEnvelopeGrade { readonly axis: "x" | "y"; readonly toward: "positive" | "negative"; readonly rise: number }
+/** Heights from model zero, in the basis unit. A floor gives its top; a cover its underside (a shed cover's along its low edge). */
+export type AssetEnvelope = { readonly id: string; readonly label: string; readonly outline: readonly AssetEnvelopeCorner[]; readonly thickness: number; readonly reference: AssetBasisReference } & (
+  | { readonly surface: "floor"; readonly top: number }
+  | { readonly surface: "flat_cover"; readonly underside: number }
+  | { readonly surface: "shed_cover"; readonly underside: number; readonly grade: AssetEnvelopeGrade });
+export type AssetEnvelopeBody =
+  | { readonly kind: "floor"; readonly topMm: number; readonly thicknessMm: number }
+  | { readonly kind: "cover"; readonly undersideMm: number; readonly thicknessMm: number; readonly grade: (AssetEnvelopeGrade & { readonly lowMm: number }) | null };
+/** One floor or cover as previewed. body is null when it stays reference only; referenceOnly says why. */
+export interface GeneratedAssetEnvelope { readonly id: string; readonly label: string; readonly surface: "floor" | "flat_cover" | "shed_cover"; readonly outlineMm: readonly { readonly x: number; readonly y: number }[]; readonly planAreaMm2: number; readonly reference: AssetBasisReference; readonly body: AssetEnvelopeBody | null; readonly referenceOnly: { readonly reason: "provisional" | "concave_cover"; readonly detail: string; readonly dimensions: AssetEnvelopeBody } | null }
+/** Where a section crosses an envelope: one run per stretch inside its outline, with underside and top heights (mm) at each end. */
+export interface AssetEnvelopeCut { readonly envelopeId: string; readonly referenceOnly: "provisional" | "concave_cover" | null; readonly from: { readonly alongMm: number; readonly height: { readonly bottomMm: number; readonly topMm: number } | null }; readonly to: { readonly alongMm: number; readonly height: { readonly bottomMm: number; readonly topMm: number } | null } }
 export interface GeneratedAssetBasis {
   readonly schema: "reusable-asset-basis/v1"; readonly key: string; readonly revision: string; readonly name: string; readonly basisSha256: string; readonly sha256: string; readonly sourceUnit: AssetDesignBasis["unit"]; readonly modelUnit: "mm";
   readonly frame: { readonly mode: "local"; readonly registered: false; readonly controls: readonly never[] } | { readonly mode: "registered"; readonly registered: true; readonly originMm: AssetBasisPoint; readonly rotationDeg: number; readonly toleranceMm: number; readonly sourceDigest: string; readonly controls: readonly { readonly id: string; readonly actualSharedMm: AssetBasisPoint; readonly expectedSharedMm: AssetBasisPoint; readonly residualMm: number }[] };
@@ -7192,7 +7209,9 @@ export interface GeneratedAssetBasis {
   readonly grids: readonly { readonly id: string; readonly axis: "x" | "y"; readonly label: string; readonly a: AssetBasisPoint; readonly b: AssetBasisPoint }[];
   readonly zones: readonly { readonly id: string; readonly label: string; readonly min: AssetBasisPoint; readonly max: AssetBasisPoint; readonly footprint: readonly AssetBasisPoint[]; readonly reference: AssetBasisReference }[];
   readonly members: readonly { readonly id: string; readonly label: string; readonly a: AssetBasisPoint; readonly b: AssetBasisPoint; readonly runMm: number; readonly riseMm: number; readonly slope: number | null; readonly section: { readonly widthMm: number; readonly depthMm: number } | null; readonly reference: AssetBasisReference; readonly body: "specified" | "reference-line-only"; readonly geometry: { readonly lengthMm: number; readonly verticesMm: readonly AssetBasisPoint[]; readonly triangles: readonly (readonly number[])[] } | null }[];
-  readonly sections: readonly { readonly id: string; readonly axis: "x" | "y"; readonly atMm: number; readonly outlines: readonly { readonly zoneId: string; readonly leftMm: number; readonly rightMm: number; readonly floorMm: number; readonly topMm: number }[]; readonly intersections: readonly { readonly memberId: string; readonly points: readonly { readonly alongMm: number; readonly elevationMm: number }[] }[] }[];
+  readonly sections: readonly { readonly id: string; readonly axis: "x" | "y"; readonly atMm: number; readonly outlines: readonly { readonly zoneId: string; readonly leftMm: number; readonly rightMm: number; readonly floorMm: number; readonly topMm: number }[]; readonly intersections: readonly { readonly memberId: string; readonly points: readonly { readonly alongMm: number; readonly elevationMm: number }[] }[]; readonly envelopeCuts?: readonly AssetEnvelopeCut[] }[];
+  /** Present only when the basis has envelopes. */
+  readonly envelopes?: readonly GeneratedAssetEnvelope[];
   readonly provisional: readonly { readonly id: string; readonly reference: AssetBasisReference }[];
   readonly missingMemberSectionIds: readonly string[];
 }
@@ -12382,8 +12401,10 @@ export interface ConnectCombustionVentSpec {
 export interface ConnectCombustionVentResult { readonly equipmentId: string; readonly exhaust: RouteHandle; readonly intake?: RouteHandle }
 export interface MechanicalSystemDesignSpec {
   readonly name?: string; readonly altitude?: Measure | number; readonly temperatureF?: number; readonly temperatureC?: number;
-  readonly material?: "galvanized" | "aluminum" | "stainless" | "flex" | "fiberglass";
+  readonly material?: "galvanized" | "aluminum" | "stainless" | "pvc_coated" | "fiberglass_board" | "lined" | "flexible";
   readonly frictionMethod?: "colebrook" | "altshul_tsal";
+  /** Per duct slot, a fitting family and its params, or null for the library default. */
+  readonly fittingDefaults?: Partial<Record<"elbow_rect" | "elbow_round" | "elbow_oval" | "transition" | "transition_shape_change" | "branch_rect" | "branch_round" | "cap" | "offset", { readonly family: string; readonly params?: Readonly<Record<string, number | string>> } | null>>;
   /** On the system's ducts already drawn and on new runs (null: none). */
   readonly insulation?: { readonly kind: "wrap" | "liner"; readonly thickness: Measure | number; readonly material?: string; readonly rValue?: number; readonly surface?: "faced" | "spray_coated" } | null;
   /** "keep": the ducts already drawn keep their insulation; only new runs get the insulation. */
@@ -12844,9 +12865,11 @@ export interface SurfaceSample {
   readonly elevationMm: number; readonly surfaceId: string;
   readonly slope?: { readonly dx: number; readonly dy: number; readonly grade: number; readonly aspectDeg: number };
 }
+/** Dry bulb and exactly one of the others. Plain numbers are °C, kg/kg and kJ/kg; enthalpyBtuLb is Btu/lb. */
 export interface PsychrometricAirInput {
-  readonly dryBulb?: Measure | number;
-  readonly relativeHumidity?: number;
+  readonly dryBulb: Measure | number;
+  /** Percent, 0 to 100. */
+  readonly relativeHumidityPct?: number;
   readonly wetBulb?: Measure | number;
   readonly dewPoint?: Measure | number;
   readonly humidityRatio?: Measure | number;
@@ -16107,6 +16130,82 @@ export interface TileLayout {
   readonly boxes: number | null;
 }
 export type LayerSpace = "solid" | "framed" | "cavity";
+export interface ProductRecord {
+  /** The product's own number in that catalog. */
+  readonly id: string;
+  readonly name?: string;
+  /** The components it can be, by id: a layer's material, or a paint recipe's product. */
+  readonly fits: readonly string[];
+}
+
+export interface ProductCatalog {
+  readonly id: string;
+  readonly revision: string;
+  /** Where it came from: a file, a page or a supplier. */
+  readonly source: string;
+  readonly records: readonly ProductRecord[];
+}
+
+export interface CatalogPick {
+  readonly component: string;
+  readonly catalog: string;
+  readonly record: string;
+  /** The catalog revision it was picked from. */
+  readonly revision: string;
+}
+
+/**
+ * chosen: the pick is there, at the revision it was picked from, and says it fits. revision_changed: the catalog has moved on.
+ * doesnt_fit: the record doesn't list this component. not_found: that catalog or record wasn't given.
+ * to_choose: nothing is picked, and candidates fit. missing: nothing is picked and nothing fits.
+ */
+export type CatalogMatchStatus = "chosen" | "revision_changed" | "doesnt_fit" | "not_found" | "to_choose" | "missing";
+
+/** One line of a catalog, in the form a procurement plan cites its sources. */
+export interface CatalogCitation {
+  readonly id: string;
+  readonly revision: string;
+  readonly digest: string;
+  readonly sourceLine: string;
+}
+
+export interface CatalogMatch {
+  readonly component: string;
+  readonly status: CatalogMatchStatus;
+  readonly pick: CatalogPick | null;
+  /** The picked record's name and its catalog's source, where the record was found. */
+  readonly record: { readonly name: string | null; readonly from: string; readonly citation: CatalogCitation } | null;
+  /** Records that say they fit, in catalog order. */
+  readonly candidates: readonly { readonly catalog: string; readonly record: string; readonly name: string | null }[];
+}
+
+/** What cost.catalogMatch looks up, and where. */
+export interface CatalogMatchSpec {
+  readonly catalogs: readonly ProductCatalog[];
+  /** What a person chose, one for each component. */
+  readonly picks?: readonly CatalogPick[];
+  /** Read the materials of only these elements' layers. Left out: every wall, slab and roof. Give [] to read none. */
+  readonly elementIds?: readonly string[];
+  /** Other things to match by id, such as the products of a paint recipe. */
+  readonly components?: readonly string[];
+}
+
+/** areaM2 sums solid layers only. It is null for framing alone or a component without a layer. */
+export interface CatalogComponentMatch extends CatalogMatch {
+  readonly name: string | null;
+  readonly areaM2: number | null;
+}
+
+export interface CatalogComponentReport {
+  readonly matches: readonly CatalogComponentMatch[];
+  /** Picks for components nothing here uses. */
+  readonly unusedPicks: readonly CatalogPick[];
+  /** Elements named whose layers couldn't be read. */
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: string }[];
+  /** Every component is chosen, and every element was read. */
+  readonly complete: boolean;
+}
+
 /** A board, box or roll a layer is bought in. What one covers and the waste are yours. */
 export interface LayerProductSpec {
   readonly materialId: string;
@@ -16433,7 +16532,7 @@ export interface VersionDeltaSpec { readonly from?: string; readonly to?: string
 export interface VersionDelta {
   readonly fromVersion: string; readonly toVersion: string; readonly fromName: string; readonly toName: string;
   readonly fromRevision: number; readonly toRevision: number; readonly changedCount: number;
-  /** changedCount counted as added, modified and removed, in all and per kind. */
+  /** changedCount counted as added, modified and removed, in all and per kind, without the record an IFC import leaves. */
   readonly elements: ScriptVersionElementCounts;
   readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string;
 }
@@ -18069,6 +18168,24 @@ export interface IfcImportCheck { readonly field: "class" | "storey" | "system" 
 export interface IfcImportChecksRead { readonly elementId: string; readonly ifcGlobalId: string; readonly checks: readonly IfcImportCheck[] }
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
+/** One IFC import of the model, as ifc.imports reads it. */
+export interface IfcImportRead {
+  readonly id: string;
+  /** The linked model's name, and its id. */
+  readonly label: string; readonly referenceId: string;
+  /** sha384:<hex> of the file, and its schema ("" when its header names none). */
+  readonly digest: string; readonly schema: string;
+  /** Where the link sat, mm and degrees; null: where the file has it. */
+  readonly placement: { readonly dx: number; readonly dy: number; readonly dz: number; readonly rotationDeg: number } | null;
+  /**
+   * The level each storey of the file went on. state is "here" with the level's name now, "gone" when the level was
+   * deleted since, "not read" when the script doesn't read the levels (reads.levels), and "not known" when the import
+   * couldn't tell which level it was (then levelId is null).
+   */
+  readonly storeys: readonly { readonly ifcGlobalId: string; readonly levelId: string | null; readonly levelName: string | null; readonly state: "here" | "gone" | "not read" | "not known" }[];
+  /** How many of its objects are still in the model; null when the script doesn't read the whole model (reads.all). */
+  readonly objects: number | null;
+}
 /** One classification code as building.classification reads it: as saved, whose it is, and what an IFC export writes (list name and edition, code title only when a loaded list holds it). */
 export interface ClassificationCodeRead { readonly system: string; readonly code: string; readonly from: "instance" | "type"; readonly systemLabel: string; readonly systemVersion: string | null; readonly title: string | null; readonly status: "known" | "unknown_code" | "unknown_system"; readonly warning: string | null }
 /** An element's codes: its own, then its type's for every list it doesn't code itself. typeId null: it has no element type. */

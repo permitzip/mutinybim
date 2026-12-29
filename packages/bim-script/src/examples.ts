@@ -868,6 +868,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["layout suggestion", "assistant layout", "desk layout", "open office", "workstations", "room constraints", "keep clear", "door swing", "clear path", "aisle", "path of travel", "furniture layout", "space planning"],
   },
   {
+    name: "assistant-washroom-layout",
+    title: "Fixtures in a washroom, laid out round the room's constraints",
+    builds: "A 6 m by 3.6 m washroom with an inswing door, a high window and a pipe riser column. Reads the room's constraints (building.roomConstraints), then places three wall-hung water closets and two lavatories along the wet wall, each 15 in. from its centre to a side wall or the next fixture and with its clear floor in front (24 in. and 30 in.), skipping spots that meet the door's swing or the riser. Checks the result for the preview: no fixture in the door's keep-clear zones, nothing standing in any fixture's clear floor, a 36 in. route from in front of every fixture to the door (building.pathOfTravel), and the door's clear floor (checks.doorClearance). A layout check, not a code determination.",
+    topics: ["layout suggestion", "assistant layout", "washroom layout", "restroom layout", "toilet room", "plumbing fixtures", "fixture layout", "water closet", "lavatory", "clear floor space", "fixture spacing", "room constraints", "keep clear", "door swing", "path of travel"],
+  },
+  {
     name: "audience-issue-review",
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
@@ -1091,6 +1097,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reviews a synthetic procurement-only estimate row beside an unmatched row and the exact approved budget. Reports declared estimate subtotals without allocating approved amounts or editing the model.",
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
+  { name: "catalog-match", title: "Match wall materials to a product catalog", builds: "A sample wall of board and insulation, matched to a small made-up product list before and after a person picks, then against a newer revision of that list, and a live block of the result on a new sheet.", topics: ["product catalog", "map materials to products", "product number", "catalog revision", "missing product", "live block", "A-1152"] },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "room-layout", title: "Try furniture in a room before placing it", builds: "A 5 m by 4 m office with a door and a column. Three pieces that don't fit are tried, moved and placed, and a live block on a new sheet lists them.", topics: ["furniture layout", "furniture preview", "furnishing", "collision", "door swing", "live block", "A-1154"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
@@ -3075,6 +3082,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the two planters and the faceted boulder on Showcase G-921, imported from an IFC file whose shapes were triangles: each part's mesh file digest, triangle and corner counts, box, volume and surface measured from the mesh, and that the two planters share one file. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "mesh", "mesh file", "triangulated face set", "faceted brep", "IfcTriangulatedFaceSet", "IfcPolygonalFaceSet", "IfcFacetedBrep", "tessellation", "free-form shape", "furniture", "equipment"],
+  },
+  {
+    name: "ifc-imports",
+    title: "List the IFC files a model was imported from",
+    builds: "Reads the import behind the partition on Showcase G-912: the file's name, digest and schema, where the link sat, the level its storey went on, and how many of its objects are still in the model. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "linked model", "source file", "digest", "schema", "placement", "storey", "round trip"],
   },
   {
     name: "ifc-holes",

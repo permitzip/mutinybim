@@ -193,7 +193,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.previewAssetBasis`](#buildingpreviewassetbasis): Generates an explicitly dimensioned candidate on an asset-neutral grid.
 - [`building.compareAssetBases`](#buildingcompareassetbases): Compares two distinct revisions of one asset.
-- [`building.placeAssetBasis`](#buildingplaceassetbasis): Stages new native model-local gridlines and fully specified rectangular members using an exact reviewed preview digest.
+- [`building.placeAssetBasis`](#buildingplaceassetbasis): Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest.
 - [`building.levelSyncPlan`](#buildinglevelsyncplan): What matching the model's levels to a linked model's storeys would do (add, update, match, unchanged), changing nothing.
 - [`building.syncLevels`](#buildingsynclevels): Makes the model's levels match a linked model's storeys as one edit: levels already at that height are matched and keep their names, new storeys become levels.
 - [`building.loadTemplate`](#buildingloadtemplate): Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live.
@@ -8201,20 +8201,20 @@ export default defineScript({
 
 ## building.previewAssetBasis
 
-Generates an explicitly dimensioned candidate on an asset-neutral grid. Returns registered control evidence, model-space extents, closed rectangular member geometry, section intersections and omissions. Does not edit the model or infer construction details.
+Generates an explicitly dimensioned candidate on an asset-neutral grid. Returns registered control evidence, model-space extents, closed rectangular member geometry, section intersections and omissions. Optional `envelopes` outline a floor, a flat cover or a shed cover by grid-station corners; each section then lists where it crosses them (`envelopeCuts`, with underside and top heights). A notched floor is kept as drawn; a concave cover or a provisional entry stays reference only, with the reason. Does not edit the model or infer construction details.
 
 ```ts
 previewAssetBasis(basis: AssetDesignBasis): GeneratedAssetBasis
 ```
 
-Topics: parametric generation, asset basis, candidate dimensions, grid, survey control, slope, section, geometry
+Topics: parametric generation, asset basis, candidate dimensions, grid, survey control, slope, section, geometry, floor outline, shed roof, flat roof, envelope
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades and member sections are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -8242,6 +8242,14 @@ const greenhouse: Basis = {
     { id: "carrier", label: "Future service carrier", a: { x: "x2", y: "y2", height: 2.8 }, b: { x: "x2", y: "y3", height: 2.8 }, reference: { state: "provisional", why: "Waiting for the equipment interface" } },
   ],
   sections: [{ id: "hall-cut", axis: "x", station: "x1" }],
+  // A floor notched around the service bay, and one shed cover over the hall rising 5 % to the east.
+  envelopes: [
+    { id: "hall-floor", label: "Notched hall floor", surface: "floor", top: 0.1, thickness: 0.15, reference: specified,
+      outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y3" }, { x: "x2", y: "y3" }, { x: "x2", y: "y2" }, { x: "x0", y: "y2" }] },
+    { id: "hall-cover", label: "Hall shed roof", surface: "shed_cover", underside: 3.6, thickness: 0.2, reference: specified,
+      grade: { axis: "x", toward: "positive", rise: 0.05 },
+      outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y2" }, { x: "x0", y: "y2" }] },
+  ],
 };
 
 const distribution: Basis = {
@@ -8260,7 +8268,7 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof"] },
   parameters: {
     initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
     regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
@@ -8275,7 +8283,10 @@ export default defineScript({
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
-      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
+      const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
+      if (cuts.length) ctx.report(`${proof.name}: where the section crosses the floor and roof`, cuts);
+      const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
+      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
     if (!initialOnly) {
       // Regrade the stated member only. The leg and annex are explicitly held.
@@ -8301,7 +8312,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor and shed roof for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -8324,7 +8335,7 @@ Topics: parametric generation, asset basis, regeneration, revision compare, stab
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades and member sections are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -8352,6 +8363,14 @@ const greenhouse: Basis = {
     { id: "carrier", label: "Future service carrier", a: { x: "x2", y: "y2", height: 2.8 }, b: { x: "x2", y: "y3", height: 2.8 }, reference: { state: "provisional", why: "Waiting for the equipment interface" } },
   ],
   sections: [{ id: "hall-cut", axis: "x", station: "x1" }],
+  // A floor notched around the service bay, and one shed cover over the hall rising 5 % to the east.
+  envelopes: [
+    { id: "hall-floor", label: "Notched hall floor", surface: "floor", top: 0.1, thickness: 0.15, reference: specified,
+      outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y3" }, { x: "x2", y: "y3" }, { x: "x2", y: "y2" }, { x: "x0", y: "y2" }] },
+    { id: "hall-cover", label: "Hall shed roof", surface: "shed_cover", underside: 3.6, thickness: 0.2, reference: specified,
+      grade: { axis: "x", toward: "positive", rise: 0.05 },
+      outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y2" }, { x: "x0", y: "y2" }] },
+  ],
 };
 
 const distribution: Basis = {
@@ -8370,7 +8389,7 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof"] },
   parameters: {
     initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
     regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
@@ -8385,7 +8404,10 @@ export default defineScript({
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
-      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
+      const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
+      if (cuts.length) ctx.report(`${proof.name}: where the section crosses the floor and roof`, cuts);
+      const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
+      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
     if (!initialOnly) {
       // Regrade the stated member only. The leg and annex are explicitly held.
@@ -8411,7 +8433,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor and shed roof for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -8421,20 +8443,20 @@ export default defineScript({
 
 ## building.placeAssetBasis
 
-Stages new native model-local gridlines and fully specified rectangular members using an exact reviewed preview digest. Report-only geometry is not placed. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits.
+Stages new native model-local gridlines, fully specified rectangular members and, for each placeable envelope, a native slab or flat or shed roof (heights from model zero, stored as offsets from the level; roofs need the Architecture pack), using an exact reviewed preview digest. Report-only geometry is not placed; reference-only envelopes come back in `envelopeReferenceOnly` with the reason. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits; a changed floor or cover is refused in place.
 
 ```ts
-placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }
+placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; envelopes: readonly string[]; envelopeReferenceOnly: readonly { id: string; reason: "provisional" | "concave_cover"; detail: string }[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }
 ```
 
-Topics: parametric generation, asset basis, member placement, candidate geometry, model-local
+Topics: parametric generation, asset basis, member placement, candidate geometry, model-local, floor from grid, shed roof from grid stations, slab, roof
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
  * One explicit design-basis generator, exercised on two unrelated layouts.
- * Slots, grades and member sections are declared inputs, not guesses. These
+ * Slots, grades, member sections, floor and roof outlines are declared inputs, not guesses. These
  * synthetic models are coordination candidates, not engineering designs.
  * Run: npm run example -- asset-generation
  */
@@ -8462,6 +8484,14 @@ const greenhouse: Basis = {
     { id: "carrier", label: "Future service carrier", a: { x: "x2", y: "y2", height: 2.8 }, b: { x: "x2", y: "y3", height: 2.8 }, reference: { state: "provisional", why: "Waiting for the equipment interface" } },
   ],
   sections: [{ id: "hall-cut", axis: "x", station: "x1" }],
+  // A floor notched around the service bay, and one shed cover over the hall rising 5 % to the east.
+  envelopes: [
+    { id: "hall-floor", label: "Notched hall floor", surface: "floor", top: 0.1, thickness: 0.15, reference: specified,
+      outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y3" }, { x: "x2", y: "y3" }, { x: "x2", y: "y2" }, { x: "x0", y: "y2" }] },
+    { id: "hall-cover", label: "Hall shed roof", surface: "shed_cover", underside: 3.6, thickness: 0.2, reference: specified,
+      grade: { axis: "x", toward: "positive", rise: 0.05 },
+      outline: [{ x: "x0", y: "y0" }, { x: "x3", y: "y0" }, { x: "x3", y: "y2" }, { x: "x0", y: "y2" }] },
+  ],
 };
 
 const distribution: Basis = {
@@ -8480,7 +8510,7 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization", "slab", "architecture.roof"] },
   parameters: {
     initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
     regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
@@ -8495,7 +8525,10 @@ export default defineScript({
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
-      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
+      const cuts = proof.sections.flatMap((cut) => cut.envelopeCuts ?? []);
+      if (cuts.length) ctx.report(`${proof.name}: where the section crosses the floor and roof`, cuts);
+      const covers = placed.envelopes.length ? `, ${placed.envelopes.length} floors and roofs` : "";
+      return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies${covers}, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
     if (!initialOnly) {
       // Regrade the stated member only. The leg and annex are explicitly held.
@@ -8521,7 +8554,7 @@ export default defineScript({
       documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
     }
     ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
-      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+      "Build the declared datum grids, rectangular member candidates, notched floor and shed roof for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
