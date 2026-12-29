@@ -173,6 +173,7 @@ export function authoredFieldValue(el: BimElement, field: string): AuthoredValue
     case "profile":
       return "profile" in el ? el.profile : undefined;
     case "position":
+      if (el.kind === "slab") return el.outline[0];
       return el.kind === "part" ? el.position : asAuthored(authoredShapeField(el, "position"));
     case "start":
       return el.kind === "wall" ? el.start : undefined;
@@ -185,6 +186,7 @@ export function authoredFieldValue(el: BimElement, field: string): AuthoredValue
     case "positionId":
       return el.kind === "part" ? (el.positionId ?? "") : undefined;
     case "offsetMm":
+      if (el.kind === "slab") return el.placement?.kind === "area" ? el.placement.offsetMm : 0;
       return el.kind === "part" ? el.offsetMm : undefined;
     case "rotationDeg":
       return el.kind === "part" ? el.rotationDeg : undefined;

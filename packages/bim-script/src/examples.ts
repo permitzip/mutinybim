@@ -274,6 +274,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "copy-joined-walls-to-typical-floor", title: "Copy several joined walls to another level",
     builds: "Draws three walls on Level 1 meeting at two corners, a door in one and a partition teeing into another, plus a core wall already on Level 2, then copies the three walls and the door to Level 2 in one edit with building.copyToLevels: the corners join again on Level 2 in the same style (each copied end's rewired copies in wallEnds), the partition is named in leftBehind as a joined wall that isn't copied, and the copied north wall's start reports the core wall it now meets.",
     topics: ["copy joined walls", "copy several walls", "copy room walls", "copy walls to level", "wall joins", "wall corners", "rewire joins", "wall ends", "wallEnds", "typical floor walls", "copyToLevels", "copy_to_levels", "left behind", "joined wall"] },
+  { name: "copy-wall-with-mounted-parts", title: "Copy a wall with the parts mounted on it to another level",
+    builds: "Draws a 24 ft wall on Level 1 with a door and three duplex receptacles on its room face at 18 in, then copies the wall, the door and the first two receptacles to Level 2 in one edit with building.copyToLevels: each receptacle's copy is mounted on the wall's copy at the same station, face and height (copies[0].mountedParts), so it follows that wall, ids and marks follow the level token (rec-1k-1 to rec-2k-1, 1K-R1 to 2K-R1), and leftBehind names the third receptacle as a wall-mounted part left on Level 1.",
+    topics: ["copy wall with devices", "copy wall with receptacles", "copy mounted parts", "copy wall-mounted parts", "wall mounted", "wall_face", "mountedParts", "typical floor walls", "copyToLevels", "copy_to_levels", "left behind", "wall_mounted_part"] },
   {
     name: "level-area-coverage",
     title: "Check area by level",
@@ -1029,8 +1032,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "inspection-checklist",
     title: "Inspection checklist from the model",
-    builds: "Places two fire dampers and a volume damper on Level 1 (one outside the corridor) and a damper on Level 2, then reads an above-ceiling checklist for Level 1's dampers (one row per damper per check, with tag, room and sheet, and what the model lacks) and creates a live checklist schedule with a box per check.",
-    topics: ["checklist", "inspection", "quality", "qa/qc", "close-in", "above ceiling", "fire damper", "schedule", "site walk"],
+    builds: "Places two fire dampers and a volume damper on Level 1 (one outside the corridor) and a damper on Level 2, then reads an above-ceiling checklist for Level 1's dampers (one row per damper per check, with tag, room and sheet, and what the model lacks) and creates a live checklist schedule with a box per check. Then draws grid lines 1, 2 and A, puts the two fire dampers in a rough-in stage and reads and schedules the dampers in that stage at grid location 1/A.",
+    topics: ["checklist", "inspection", "quality", "qa/qc", "close-in", "above ceiling", "fire damper", "schedule", "site walk", "construction stage", "grid location"],
   },
   {
     name: "install-progress",
@@ -2587,6 +2590,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fp_minimum_demand", "fire protection", "sprinkler", "K factor", "minimum pressure", "FP-601"],
   },
   {
+    name: "fp-supply-study",
+    title: "Wet sprinkler entry supply",
+    builds: "Prints the required and available pressure for one synthetic sprinkler on FP-605. The comparison stops at the residual flow.",
+    topics: ["plumbing.markWetSupply", "supply curve", "entry pressure", "FP-605", "wet sprinkler"],
+  },
+  {
     name: "fp-tee-study",
     title: "Outgoing wet tee losses",
     builds: "Authors a synthetic wet tee and prints both outgoing losses on FP-603. Compare with the unmarked FP-602 in Showcase.",
@@ -3129,6 +3138,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Raise existing walls to the slab above",
     builds: "Draws four partitions 10 in under Level 2 under an 8 in slab (a 2 in gap), picks them by their top, raises three to 8 in under Level 2 and runs one to the structure above with building.setWallTop, then stands that one on the topping slab below with building.setWallBase; each keeps its ends, door and material.",
     topics: ["wall", "wall top", "wall base", "existing wall", "raise walls", "slab above", "structure above", "underside of slab", "top offset", "top constraint", "attach top", "slab below", "gap above wall", "building.setWallTop", "building.setWallBase", "set_element_placement"],
+  },
+  {
+    name: "move-slab",
+    title: "Move a slab with its hole and equipment",
+    builds: "Draws an equipment pad with a drain hole and a turned-down edge, stands a water heater on it, then moves the pad 6 ft east and 4 in up with building.moveSlab. Reports that its id and net area stay and the heater rides along, and tries a move that would leave a wall without the slab it runs up to, which is refused.",
+    topics: ["slab", "floor", "move slab", "raise slab", "pad", "hole", "equipment on slab", "building.moveSlab", "move_elements"],
   },
   {
     name: "opening-effective-sill",
