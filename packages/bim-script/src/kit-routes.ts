@@ -54,6 +54,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
 import { runReachability, type ReachableFromOptions, type RunReachability } from "./kit-reachability";
+import { reviewRouteProposals, useRouteProposal, type RouteProposalResult, type RouteProposalReview, type RouteReviewSpec } from "./kit-route-proposals";
 import { suggestConduitRoutes, type ConduitRouteSuggestions, type ConduitRouteSuggestionSpec } from "./kit-conduit-routes";
 import { onCompleteWorking, onUneditedInput, onWorking, sliceOf } from "./working";
 import { ScriptReadError } from "./slice";
@@ -900,6 +901,19 @@ export const routes = {
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
     assertKnownOptions(spec, ROUTE_OPTIONS, "routes.along");
     return send(ctx, command(ctx, spec));
+  },
+
+  /**
+   * Several ways to run one service, side by side. Each is drawn on a copy by its own `draw`, read by the model's checks
+   * and by your trade checks, and taken off again. What the service needs answered stays open until a check answers it.
+   */
+  reviewProposals(ctx: ScriptContext, spec: RouteReviewSpec): RouteProposalReview {
+    return reviewRouteProposals(ctx, spec);
+  },
+
+  /** Draws the way a person picked, after reviewing it again. Refused, with nothing drawn, when it no longer reads the same. */
+  useProposal(ctx: ScriptContext, spec: RouteReviewSpec, chosen: { readonly name: string; readonly basis: string }): RouteProposalResult {
+    return useRouteProposal(ctx, spec, chosen);
   },
 
   /** Level, square routes for one conduit between two known ends, built on a copy and measured. Draws nothing: a person picks one for `routes.along`. */

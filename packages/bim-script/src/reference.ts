@@ -19920,7 +19920,68 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export type RouteSubject = "fall" | "vent" | "pressure" | "airflow" | "electrical" | "support" | "access" | "insulation" | "linked_models";
+export type RouteCheckOutcome = "meets" | "fails" | "unknown";
+/** What one proposal drew, for a check to read. */
+export interface DrawnProposal {
+  readonly name: string;
+  /** Straight pieces and fittings it added or changed. */
+  readonly pieces: readonly string[];
+  readonly removed: readonly string[];
+}
+export interface RouteCheckAnswer {
+  readonly outcome: RouteCheckOutcome;
+  /** The figure and what it was held to, in words. */
+  readonly detail: string;
+}
+export interface RouteProposal {
+  readonly name: string;
+  /** Draws this way with the usual calls (\`routes.along\`, \`routes.branch\`, \`structural.useServiceRoute\`). It is run on a copy and taken off again. */
+  readonly draw: () => void;
+}
+export interface RouteReviewSpec {
+  /** 1 to 12 ways, each with its own name. */
+  readonly proposals: readonly RouteProposal[];
+  /** Clear space to keep to other services and to the building. No default: it is the project's to set. */
+  readonly clearance: Measure;
+  /** Your trade checks. Each runs with that proposal drawn, so it can call any kit read or calculation. One it leaves out stays open. */
+  readonly checks?: Readonly<Partial<Record<RouteSubject, (drawn: DrawnProposal) => RouteCheckAnswer>>>;
+}
+export interface RouteSubjectResult {
+  readonly subject: RouteSubject;
+  readonly outcome: RouteCheckOutcome | "not_checked";
+  readonly detail: string;
+}
+export interface RouteProposalFinding {
+  readonly rule: string;
+  readonly severity: "error" | "warning";
+  readonly message: string;
+  /** What it meets that was already in the model. */
+  readonly with: readonly string[];
+}
+/**
+ * refused: it can't be drawn. fails: something is in the way, or a check fails. open: nothing fails, and at least one
+ * subject is unknown or not checked. checked: nothing fails and every subject this service needs was answered.
+ */
+export type RouteProposalStatus = "refused" | "fails" | "open" | "checked";
+export interface RouteProposalResult {
+  readonly name: string;
+  readonly status: RouteProposalStatus;
+  /** 1 is the one with the fewest open subjects, then the fewest warnings, the shortest, then the fewest bends. Null when it is refused or fails. */
+  readonly rank: number | null;
+  /** Straight pipe, duct or conduit it adds, less what it takes away. */
+  readonly length: Measure;
+  readonly bends: number;
+  readonly findings: readonly RouteProposalFinding[];
+  readonly subjects: readonly RouteSubjectResult[];
+  readonly reasons: readonly string[];
+  /** Identifies this result. \`useProposal\` refuses when drawing it again gives another. */
+  readonly basis: string;
+}
+export interface RouteProposalReview {
+  readonly proposals: readonly RouteProposalResult[];
+  readonly notChecked: readonly string[];
+}`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
