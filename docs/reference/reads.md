@@ -67,7 +67,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.control_points` | Control points |
 | `mechanical.control_points_list` | Points list schedule |
 | `mechanical.control_starter_points` | Starter control points |
-| `mechanical.duct_blanks` | Rectangular duct laid flat, with its cut list |
+| `mechanical.duct_blanks` | Rectangular and straight round duct laid flat, with a cut list |
 | `mechanical.duct_size` | The duct size a system's criteria call for |
 | `mechanical.energy_code` | Energy code |
 | `mechanical.library_use_loads` | Heat per person, lights and equipment for room uses matched by name, linked or unresolved |

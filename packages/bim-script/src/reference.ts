@@ -13481,6 +13481,16 @@ export interface DuctCutListSettings {
   };
   /** Finished length of a full joint of straight duct. The last joint takes what is left. */
   readonly jointLength: Measure;
+  /** Opt in for rolled round straights only. Both seam additions must be positive.
+   * Use separate couplings, zero connector allowance and zero corner notch.
+   * The neutral surface is at mid-thickness. jointLength is the longest piece. */
+  readonly round?: {
+    readonly seam: "longitudinal";
+    readonly diameter: "inside" | "neutral" | "outside";
+    readonly ends: "plain";
+    readonly minimumJointLength: Measure;
+    readonly maxBlankWidth: Measure;
+  };
   readonly seam: {
     readonly name: string;
     /** Sheet added along the edge with the pocket half of the seam. */
@@ -13500,7 +13510,9 @@ export interface DuctCutListSettings {
 export interface DuctBlankRow {
   readonly mark: string;
   readonly qty: number;
-  /** "Straight joint", or the sides of a transition this shape is cut for. */
+  /** Diameter of the developed mid-surface, for round joints only. */
+  readonly neutralDiameter?: Measure;
+  /** A straight, round or transition blank. */
   readonly piece: string;
   readonly size: string;
   readonly length: Measure;
