@@ -168,7 +168,7 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
       visibility: { kind: "party_only" as const },
       rates: () => [
         {
-          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          classification: { system: "firm:csi_2018", code: "26 25 00" },
           unitRate: { minor: 28500, currency: "USD" },
           breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
           measure: "qto.length",
@@ -460,9 +460,9 @@ export default defineScript({
   },
   {
     name: "cost.compareBids",
-    summary: "Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the working 3D model without mutating the model. Flags scope a bid left out or priced only in part (`scopeGaps`), labor hours, and the lowest bidder and spread per line among bids for its whole quantity.",
+    summary: "Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the working 3D model without mutating the model. Flags scope a bid left out or priced only in part (`scopeGaps`), labor hours, and the lowest bidder and spread per line among bids for its whole quantity. With `scope: <bid package>` (a package as cost.bidPackages takes it, or one it returned) the bids are leveled within that package alone: it is split again on this revision and phase, only its elements are priced and checked, so other trades' codes are no gap, and the answer's `scope` gives the package id, label, elementIds and unmatchedCodes. A scope needs reads: { all: true }.",
     signature: "compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison",
-    topics: ["cost", "bids", "bid leveling", "contractor", "hot swap", "scope gaps", "5d"],
+    topics: ["cost", "bids", "bid leveling", "contractor", "hot swap", "scope gaps", "bid package", "bids per package", "trade", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
@@ -8209,6 +8209,14 @@ export default defineScript({
     example: kitExampleSource("cadastral-parcel"),
     topics: ["civil", "cadastral", "parcel", "parcel boundary", "property line", "survey file", "geojson", "wkt", "crs", "epsg", "state plane", "grid scale", "shared coordinates", "site frame", "civil.parcel", "C-133"],
     searchPhrases: ["import a parcel from geojson", "bring a parcel boundary from a wkt file", "read a survey parcel file", "compare the survey parcel with the drawn parcel", "cadastral parcel"],
+  },
+  {
+    name: "civil.reviewCadastralParcels",
+    summary: "Reads every parcel in one GeoJSON FeatureCollection (with a crs member), WKT MULTIPOLYGON or WKT file with one POLYGON per line, in the saved site's projected CRS, for lot consolidation. Each parcel is placed through the site frame and reported on its own, in the file's order, with its name from the feature's name, parcel or id: read, with corners, ground area, perimeter, grid and model coordinates, or turned away with the reason (holes, an open, repeated or self-crossing ring, not a Polygon). Adds up the read parcels' areas (overlaps are not taken out). A problem with the whole file refuses the run: another CRS (nothing is reprojected or fetched), a GeoJSON with no crs member or conflicting CRS names, files over 1 MiB, 200 parcels or 10,000 corners. An optional sha384 or sha512 digest refuses a changed file. With keepOnLevel it proposes one civil.parcel zone per parcel, only when every parcel was read, saved only when the person applies the run. A reference, not a survey. Async: await it.",
+    signature: "reviewCadastralParcels(ctx: ScriptContext, spec: CivilCadastralParcelsSpec): Promise<CivilCadastralParcels>",
+    example: kitExampleSource("cadastral-parcels"),
+    topics: ["civil", "cadastral", "parcels", "lots", "lot consolidation", "survey file", "geojson", "featurecollection", "wkt", "multipolygon", "crs", "epsg", "state plane", "grid scale", "site frame", "civil.parcel", "C-140"],
+    searchPhrases: ["import several parcels from geojson", "read all the lots in a survey file", "lot consolidation from a parcel file", "bring parcels from a multipolygon", "which parcels in the file can be read"],
   },
   {
     name: "civil.yieldStudy",

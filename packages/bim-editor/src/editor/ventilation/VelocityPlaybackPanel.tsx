@@ -65,7 +65,11 @@ function Player({ series, model, vectorViewer, onOpenModel3d }: PlaybackProps & 
   const { frames, grid, solver, runId, ranAt } = series
   const { index, frame, last, rate, setRate, playing, setPlaying, seek } = useSampleClock(frames, 1)
   const [layer, setLayer] = useState(series.printLayer)
-  const [probe, setProbe] = useState(0)
+  const stride = grid.nx * grid.ny
+  const firstAvailable = () => Math.max(0, frames[index]?.vectors
+    .slice(layer * stride, (layer + 1) * stride).findIndex(v => v !== null) ?? -1)
+  // Pick a readable starting cell, then keep that location even as masks change.
+  const [probe, setProbe] = useState(firstAvailable)
   const symbols = useMemo(() => velocityGlyphs(series, index, layer), [series, index, layer])
   const [show3d, setShow3d] = useState(false)
   const [sliceOnly, setSliceOnly] = useState(false)
@@ -92,7 +96,14 @@ function Player({ series, model, vectorViewer, onOpenModel3d }: PlaybackProps & 
   const { x0Mm, y0Mm, dxMm, dyMm, nx, ny } = grid
   const width = dxMm * nx, height = dyMm * ny
   const x = x0Mm + (probe % nx) * dxMm, y = y0Mm + Math.floor(probe / nx) * dyMm
-  const v = frame.vectors[layer * nx * ny + probe]
+  const cell = layer * stride + probe
+  const v = frame.vectors[cell]
+  const previous = frames[index - 1]
+  const before = previous?.vectors[cell]
+  const speed = v ? Math.hypot(...v) : null
+  const change = speed !== null && before ? speed - Math.hypot(...before) : null
+  const next = frames[index + 1]
+  const step = next ? next.seconds - frame.seconds : null
   const room = model.elements[series.spaceId]
   return <>
     <p className="break-words">{room?.kind === 'space' ? room.name : series.spaceId} · {solver} · {runId} · {ranAt.slice(0, 10)}</p>
@@ -132,14 +143,26 @@ function Player({ series, model, vectorViewer, onOpenModel3d }: PlaybackProps & 
     </div>
     <div className="tabular-nums">
       Time {frame.seconds} s · Frame {index + 1} / {frames.length}
+      <p>{step === null ? 'Final sample' :
+        `Next step · ${Number(step.toPrecision(6))} s simulated · ${Number((step / rate).toPrecision(3))} s at ${rate}×`}</p>
     </div>
     <Input type="range" min={0} max={last} step={1} value={index} aria-label="Velocity frame" aria-valuetext={`${frame.seconds} seconds`}
       onChange={event => { setPlaying(false); seek(Number(event.target.value)) }} />
+    <p>Arrows stay at fixed points. Read speed at the probe.</p>
     <label>Probe · X {fineLengthText(x, units)}, Y {fineLengthText(y, units)}
       <Input type="range" min={0} max={nx * ny - 1} step={1} value={probe} aria-label="Probe cell"
         onChange={event => setProbe(Number(event.target.value))} />
     </label>
-    <p className="tabular-nums">{v ? `XYZ (${v.map(c => c.toPrecision(3)).join(', ')}) m/s · Speed ${Math.hypot(...v).toPrecision(3)} m/s` : 'Masked cell'}</p>
+    {v && speed !== null ? <div className="tabular-nums">
+      <p>Speed {speed.toPrecision(3)} m/s</p>
+      {previous && <p>{change === null ? 'Previous sample masked' :
+        `Speed change ${change > 0 ? '+' : ''}${change === 0 ? '0' : change.toPrecision(3)} m/s since ${previous.seconds} s`}</p>}
+      <p className="text-muted-foreground">XYZ ({v.map(c => c.toPrecision(3)).join(', ')}) m/s</p>
+    </div> : <>
+      <p>Masked cell</p>
+      {symbols.length > 0 && <Button type="button" size="sm" variant="outline" className="h-auto whitespace-normal"
+        onClick={() => setProbe(firstAvailable())}>Select available probe</Button>}
+    </>}
     <p className="text-muted-foreground">Printed at {frames[series.printFrame]?.seconds} s, Z = {z(series.printLayer)}. Playback leaves the sheet unchanged.</p>
   </>
 }
