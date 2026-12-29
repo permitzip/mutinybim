@@ -110,6 +110,8 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
     if (expectedAssumption !== undefined && expectedAssumption.trim() !== existing.assumption) throw new BranchRefusal(`Someone reworded this dependency since you read it: "${existing.assumption}". Read it again, then review it.`);
     const targetGone = existing.targetLine !== undefined && existing.targetLine !== "any" && lineNow(lines, existing.targetLine) === undefined;
     const watched = watchOf(existing);
+    // A review written by hand may leave out the branch it watches: a review can't change it.
+    if (!targetGone && item.targetLine === undefined && expectedAssumption === undefined) target = existing.targetLine;
     if (existing.kind !== item.kind || existing.decisionId !== item.decisionId || (watched === null) !== (watch === null) || (!targetGone && existing.targetLine !== target)) throw new BranchRefusal(notWhatWasReviewed);
   }
 

@@ -440,6 +440,14 @@ describe("a review someone else overtook", () => {
     expect((await s.view("Structural")).dependencies).toEqual([]);
   });
 
+  test("a review written by hand may leave out the branch it watches, which stays", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof", { targetLine: s.id("Mechanical") }));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.save("Structural", watchRoof("roof", { reviewFromLine: "Mechanical", assumption: "Framing checked at 3,300 mm" }));
+    expect(await s.dep("Structural", "roof")).toMatchObject({ status: "holds", targetLine: s.id("Mechanical"), baseline: { [ROOF]: { elevationMm: 3300 } } });
+  });
+
   test("another agent of the same person can settle it", async () => {
     const s = await Stage.open("Mechanical", "Structural");
     await s.ask("Structural", { type: "coordination_dependency_set", items: [watchRoof("roof")], onBehalfOfAgent: { agentId: "first", name: "First" } });
