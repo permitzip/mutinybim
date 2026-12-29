@@ -1329,6 +1329,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("unit-operating-model"),
   },
   {
+    name: "thermal.importDesignDay",
+    summary: "Save one external EnergyPlus design day on placed equipment. Use reads: { all: true }. Pass an unquoted two-column eplusout.csv extract with Date/Time and one KEY:Variable [unit](TimeStep) column (W, C, m3/s, %, or empty), 96 rows MM/DD HH:MM:00 ending 00:15 through 24:00. controllerId defaults to equipmentId and must own sequenceId (a step). Create a chart once using the returned data with hour and value fields. Reimport the same equipment, controller, step and seriesId to refresh in place. Use separate seriesIds for summer, winter or other variables. Keep the same EnergyPlus object, variable and units on refresh. The external run and its mapping are supplied by you. Only linked inputs and site changes since import are checked.",
+    topics: ["thermal", "energyplus", "design day", "thermal.design_day", "chart", "eplusout.csv", "sequence"],
+    searchPhrases: ["import external energyplus results", "external energyplus results", "quarter hourly fan power", "refresh a design day"],
+    signature: "importDesignDay(ctx: ScriptContext, spec: { equipmentId: string, controllerId?: string, sequenceId: string, seriesId: string, engineVersion: string, runId: string, ranAt: string, csv: string }): ChartDataSpec",
+    example: kitExampleSource("design-day-chart"),
+  },
+  {
     name: "thermal.unitAirStates",
     summary: "Read the saved EnergyPlus result of one packaged unit. Use `reads: { all: true }` to check the saved inputs against the whole model. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.",
     topics: ["thermal", "energyplus", "state points", "air states", "rooftop unit", "packaged unit", "coil", "reheat", "economizer", "fan power", "out of date", "saved result", "simulation result"],
@@ -1367,6 +1375,22 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     searchPhrases: ["chart hours in each mode", "draw how the unit ran over the day"],
     signature: "placeStagedRunChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: StagedRunChartSpec): string",
     example: kitExampleSource("staged-unit-run"),
+  },
+  {
+    name: "thermal.setTracerSlice",
+    summary: "Plot local tracer concentration after a release on a floor plan and its sheets. Supply an external CFD grid of C/Cref ratios, e.g. 0.1 for 10% of the reference concentration. These are local values, not total mass remaining or exposure limits. Give the same reference and basis across plans. S marks the source cell (zero-based column, row). Use reads: { all: true }. Up to 64 by 64 cells, null outside the air domain, first centre at x0Mm, y0Mm. Columns advance in +X, rows in +Y, zMm absolute. Leave 34 mm of paper below the grid, plan at least 170 by 50 mm. Fixed percentage boundaries are 0, 2, 5, 10, 20, 50 and 100. Refresh with the displayed replacesRunId, a new ID and later UTC ranAt on the same grid, source and reference. The space, level, site and explicit watchedIds are tracked for changes after import.",
+    topics: ["thermal", "CFD", "passive tracer", "concentration map", "purge"],
+    searchPhrases: ["tracer heatmap", "tracer concentration", "passive tracer", "gas dispersion map", "purge map", "tracer slice", "CFD tracer", "concentration grid", "plot tracer on sheet"],
+    signature: 'setTracerSlice(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "C/Cref", source: string, sourceColumn: number, sourceRow: number, reference: string, minutesAfterStop: number, x0Mm: number, y0Mm: number, zMm: number, dxMm: number, dyMm: number, rows: (number | null)[][], watchedIds?: string[], replacesRunId?: string }): void',
+    example: kitExampleSource("tracer-slice"),
+  },
+  {
+    name: "thermal.setVelocitySlice",
+    summary: "Draw one external CFD speed grid on a floor plan and its sheets. Use reads: { all: true }. Give a rectangular grid up to 64 by 64, cell centre speeds in m/s, null for masked or outside cells. The first centre is (x0Mm, y0Mm). Columns advance by dxMm in model +X, rows by dyMm in +Y. zMm is absolute elevation. Leave 22 mm of paper clear below the grid in a plan at least 170 by 50 mm. Fixed lower bounds are 0, 0.002, 0.005, 0.01, 0.02, 0.05 and 0.1 m/s. To refresh, give the displayed replacesRunId, a new runId, a later UTC ranAt and the same space and grid. The external simulation and mask are supplied by you. Changes since import to the space, level, site or watchedIds hide the field until refreshed.",
+    topics: ["thermal", "CFD", "speed slice", "velocity heatmap", "external CFD", "airflow map"],
+    searchPhrases: ["velocity heatmap", "external CFD slice", "plot CFD on sheet", "air speed grid", "velocity slice", "airflow heat map", "CFD heatmap", "masked velocity grid"],
+    signature: 'setVelocitySlice(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "m/s", x0Mm: number, y0Mm: number, zMm: number, dxMm: number, dyMm: number, rows: (number | null)[][], watchedIds?: string[], replacesRunId?: string }): void',
+    example: kitExampleSource("velocity-slice"),
   },
   {
     name: "thermal.verifyEquipmentCutSheet",
@@ -5532,6 +5556,17 @@ export interface SlabAnnotationSpec {
 }
 export interface DeckAnnotationSpec {
   readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
+  readonly selfWeightPsf?: number | null; readonly superimposedDeadPsf?: number | null; readonly allowableLoadPsf?: number | null; readonly maxSpan?: Measure | null; readonly capacitySource?: string | null;
+}
+export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg"> {
+  readonly level: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg: number;
+  readonly depth?: Measure; readonly occupancy?: string; readonly baseOffset?: Measure; readonly id?: string; readonly mark?: string;
+}
+export interface MetalDeckCheck {
+  readonly deckId: string; readonly label: string; readonly status: "ok" | "over" | "not_checked"; readonly why: string;
+  readonly spanMm: number | null; readonly overhangMm: number; readonly unsupported: boolean;
+  readonly selfWeightPsf: number | null; readonly superimposedDeadPsf: number | null; readonly liveLoadPsf: number | null; readonly totalPsf: number | null;
+  readonly allowablePsf: number | null; readonly maxSpanMm: number | null; readonly source: string | null;
 }
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
@@ -8173,8 +8208,14 @@ export interface Camera3dSpec {
 }
 export interface View3dSpec extends Camera3dSpec {
   name: string; fitElements?: readonly string[]; fitRegion?: { min: Point3Spec; max: Point3Spec };
-  cropBox?: { center: Point3Spec; halfSize: Point3Spec; rotationDeg?: number };
-  cropView?: boolean; showCropBox?: boolean; id?: string;
+  cropBox?: CropBox3dSpec; cropView?: boolean; showCropBox?: boolean; id?: string;
+}
+/** Model coordinates: opposite corners, or a centre with half sizes. */
+export type CropBox3dSpec = { min: Point3Spec; max: Point3Spec } | { center: Point3Spec; halfSize: Point3Spec; rotationDeg?: number };
+/** One of cropBox (exact), fitElements/fitRegion (grown out to levels and grid lines) or fitModel. */
+export interface Crop3dSpec {
+  cropBox?: CropBox3dSpec; fitElements?: readonly string[]; fitRegion?: { min: Point3Spec; max: Point3Spec };
+  fitModel?: true; cropView?: boolean; showCropBox?: boolean;
 }
 export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
 export type LuminaireEmergencyRole = "luminaire" | "emergency_heads" | "exit_sign";
@@ -8208,6 +8249,18 @@ export interface DemandProfileItem {
   readonly name: string; readonly description?: string; readonly trade: string; readonly edition?: string;
   readonly profile: Readonly<Record<string, unknown>>; readonly facts?: Readonly<Record<string, number>>;
 }
+export interface OfficeReceptacleMinimum {
+  readonly areaFt2: number;
+  readonly vaPerFt2: number;
+  readonly areaVa: number;
+  readonly areaCitation: string;
+  readonly yokes: number;
+  readonly vaPerYoke: number;
+  readonly yokeVa: number;
+  readonly yokeCitation: string;
+  readonly minimumVa: number;
+  readonly verified: boolean;
+}
 export interface SchoolLightingMinimum {
   readonly areaFt2: number;
   readonly vaPerFt2: number;
@@ -8216,6 +8269,35 @@ export interface SchoolLightingMinimum {
   readonly citation: string;
   readonly verified: boolean;
 }
+/** One drawing record. All section and hub dimensions use mm, except the nominal inch trade size. */
+export type RacewayProductSpec = {
+  readonly maker: string;
+  readonly catalog: string;
+  readonly source: string;
+  readonly conduitType: Exclude<ConduitType, "ser" | "seu">;
+  readonly tradeInches: number;
+  readonly outsideDiameterMm: number;
+  readonly internalAreaMm2: number;
+} & ({
+  readonly kind: "LB" | "LL" | "LR" | "T" | "C";
+  readonly widthMm: number;
+  readonly lengthMm: number;
+  readonly depthMm: number;
+  readonly hubs: readonly {
+    readonly face: "top" | "bottom" | "left" | "right" | "back";
+    readonly offsetMm: readonly [number, number];
+    readonly projectionMm: number;
+    readonly diameterMm: number;
+  }[];
+  readonly pullPointSource?: string;
+} | {
+  readonly kind: "sweep";
+  readonly angleDeg: number;
+  readonly radiusMm: number;
+  readonly inletStraightMm: number;
+  readonly outletStraightMm: number;
+});
+
 export interface LuminaireSourceEvidenceSpec {
   /** Exact placed native lighting fixture IDs, at most eight. */
   readonly fixtureIds: readonly string[];
@@ -8256,6 +8338,8 @@ export interface EgressLightingCheckSpec {
   exitDoors?: "designated" | readonly string[];
 }
 export interface PhotometricOverlaySpec {
+  /** Normal lighting only. Color workplane samples by contourLevels (fc), and optionally restrict the calculation to space or room IDs. */
+  showHeatmap?: boolean; spaceIds?: readonly string[];
   mode: PhotometricOverlayMode; showContours?: boolean; showGridValues?: boolean; showFailingHighlights?: boolean;
   gridSpacing?: Measure | number; workplaneHeight?: Measure | number; contourLevels?: readonly number[];
 }
@@ -9842,7 +9926,7 @@ export interface ServiceWay {
 }
 
 export interface ServiceCallSpec {
-  /** The 3D view that holds the game. Default: made from the name, so the same name brings the same game up to date. */
+  /** The 3D view that holds the game. Default: made from the name. Rerun only after reviewing and explicitly cleaning up any previously claimed props; choose another name for a new game. */
   readonly id?: string;
   readonly name: string;
   readonly title?: string;
@@ -10750,7 +10834,7 @@ export interface StructuralSymbolLink {
   readonly stated: string | null; readonly current: string | null;
 }
 export type DraftRectGeometry = { corner: PlanPoint; opposite: PlanPoint } | { at: PlanPoint; width: Measure; height: Measure };
-export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; id?: string }
+export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; graphicsProfile?: string | null; id?: string }
 /** A target for a note leader to follow on a plan, section, elevation or detail; made by drafting.follow. */
 export interface DraftFollow { follows: string; anchor?: string; index?: number }
 /** Where a reference stands in a view: ok carries the point in view mm; the others say why not. */
@@ -10924,7 +11008,10 @@ export interface ScriptRenderRequest {
   readonly highlightIds?: readonly string[];
   readonly linkedModels?: boolean;
   readonly dpi?: number;
+  /** Ceiling on the longest side; never enlarges. */
   readonly maxPx?: number;
+  /** Pixels wanted on the longest side, instead of dpi. */
+  readonly longEdgePx?: number;
 }
 export interface ScriptExportRequest {
   readonly indoorRelativeHumidity?: number;
@@ -10956,6 +11043,8 @@ export interface ScriptExportRequest {
   readonly zones?: readonly ScriptSiteZone[];
   /** The questions a \`bcf\` file writes, by id. Absent: every question. */
   readonly questions?: readonly string[];
+  /** Check findings a \`bcf\` file writes instead of questions, model millimetres. */
+  readonly findings?: readonly { readonly id: string; readonly rule: string; readonly severity: string; readonly message: string; readonly elementIds: readonly string[]; readonly linked?: readonly { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }[]; readonly level?: string; readonly point?: { readonly x: number; readonly y: number; readonly z: number }; readonly fixHint?: string }[];
   /** The metric set a \`metrics-json\` file computes on the saved revision. */
   readonly metrics?: MetricSet;
 }
@@ -11050,6 +11139,8 @@ export interface ExportModelSpec {
   readonly zones?: SafetyZoneSet | SafetyZonePeriod | readonly ScriptSiteZone[];
   /** Format "bcf" only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question; an empty list is refused. */
   readonly questions?: readonly string[];
+  /** Format "bcf" only, instead of questions: check findings to write as BCF 3.0 topics, one each (checks.clashes, 1 to 500). */
+  readonly findings?: readonly BcfFindingLike[];
   /** Format "metrics-json" only, and required there: the metric set the file computes on the saved revision. */
   readonly metrics?: MetricSet;
 }
@@ -11119,6 +11210,41 @@ export interface BcfTopicPlan {
   /** Private notes on the question and its answers that the file leaves out. */
   readonly privateNotesLeftOut: number;
   readonly problems: readonly string[];
+}
+/** A check finding as \`checks.clashes\` gives it: what \`documents.bcfFindingTopics\` and the bcf export read of one. */
+export interface BcfFindingLike {
+  readonly id: string;
+  readonly rule: string;
+  readonly severity: string;
+  readonly message: string;
+  readonly elementIds: readonly string[];
+  readonly linked?: readonly { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }[];
+  readonly at?: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean };
+  readonly fix?: { readonly tool: string; readonly hint: string };
+}
+/** \`documents.bcfFindingTopics\`: what one BCF 3.0 topic of a check finding holds. Camera positions are metres on IFC axes. */
+export interface BcfFindingTopicPlan {
+  readonly findingId: string;
+  readonly rule: string;
+  /** The finding's message (its first line). */
+  readonly title: string;
+  /** "Clash", "Clearance" or "Issue". */
+  readonly topicType: string;
+  readonly topicStatus: "Open";
+  /** The severity in words: "Error", "Warning", "Info". */
+  readonly priority: string;
+  /** The rule id. */
+  readonly labels: readonly string[];
+  readonly description: string;
+  /** Native elements the model still has; the file names them by IFC GlobalId. */
+  readonly elementIds: readonly string[];
+  /** Element ids the model no longer has: listed in the topic, never dropped. */
+  readonly missingElementIds: readonly string[];
+  /** Linked-model elements, by their own file's GlobalId. */
+  readonly linked: readonly { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }[];
+  /** Orthographic from the south-east at a 3 m box around the clash point, or the box around its elements when the check gave no point. */
+  readonly viewpoint: { readonly aimedAt: "clash point" | "elements"; readonly camera: { readonly kind: "orthogonal" | "perspective"; readonly point: readonly [number, number, number]; readonly direction: readonly [number, number, number]; readonly up: readonly [number, number, number]; readonly aspectRatio: number; readonly viewToWorldScale?: number; readonly fieldOfView?: number } } | null;
+  readonly viewpointProblem: string | null;
 }
 /** \`documents.previewBcfImport\`: what a BCF 3.0 file would do to this model, topic by topic. Nothing changes until documents.applyBcfImport is approved. */
 export interface BcfImportPlan {
@@ -11580,6 +11706,16 @@ export interface UnderlayOpeningImpactReport {
     readonly removedExample?: UnderlayLineworkComparison["removed"][number];
   }[];
 }
+export type PdfMarkupStyle = "highlight" | "rect" | "arrow";
+export type PdfMarkupEvidence = DocumentEvidenceAnchor & { readonly locator: { readonly kind: "pdf_page"; readonly page: number; readonly region: EvidenceRegion } };
+export interface PdfMarkupSpec {
+  readonly elementIds: readonly string[]; readonly note: string; readonly style: PdfMarkupStyle; readonly evidence: DocumentEvidenceAnchor;
+}
+export interface PdfMarkup extends PdfMarkupSpec {
+  readonly id: string; readonly version: number; readonly status: "open" | "answered" | "assumed" | "withdrawn" | "declined" | "not_in_scope";
+  readonly evidence: PdfMarkupEvidence;
+}
+export interface PdfMarkupFilter { readonly assetRef?: string; readonly digest?: string; readonly page?: number; readonly elementId?: string }
 export interface SheetMarkupSummary {
   readonly id: string; readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
   readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;
@@ -11609,11 +11745,11 @@ export interface RenderSheetMarkupOptions {
   readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
   readonly regionIn?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
   readonly includeMarkups?: boolean; readonly includeResolvedMarkups?: boolean; readonly monochromeSheet?: boolean;
-  readonly highlightIds?: readonly string[]; readonly dpi?: number; readonly maxPx?: number;
+  readonly highlightIds?: readonly string[]; readonly dpi?: number; readonly maxPx?: number; readonly longEdgePx?: number;
 }
 export interface RenderAllMarkedSheetsOptions {
   readonly status?: MarkupStatus | "all"; readonly mode?: "full" | "crop" | "both"; readonly maxImages?: number;
-  readonly padMm?: number; readonly monochromeSheet?: boolean; readonly dpi?: number; readonly maxPx?: number;
+  readonly padMm?: number; readonly monochromeSheet?: boolean; readonly dpi?: number; readonly maxPx?: number; readonly longEdgePx?: number;
 }
 export interface AddSheetMarkupSpec {
   readonly id?: string; readonly points: readonly PaperPointInput[];
@@ -11970,6 +12106,20 @@ export interface BranchWireResult {
   readonly minimum: string;
   readonly tableGround: string;
   readonly conductors: { readonly sets: number; readonly phaseSize: string; readonly material: "cu" | "al"; readonly neutralSize?: string; readonly groundSize: string };
+}
+
+/** Check one rectangular section. Include non-current-carrying conductors in the inventory. */
+export interface WirewayFillSpec {
+  readonly necEdition?: "2020" | "2023";
+  readonly enclosure: "metal_wireway" | "sheet_metal_auxiliary_gutter";
+  readonly clearHeight: Measure;
+  readonly clearDepth: Measure;
+  readonly conductors: readonly { readonly size: string; readonly insulation: "THHN" | "XHHW-2"; readonly count: number }[];
+  readonly currentCarrying: number;
+  /** Occupied area beyond the conductors at this section. Give zero for no splices or taps. */
+  readonly additionalSpliceArea: Measure;
+  /** Optional tighter conductor fill target in percent, at most 20. */
+  readonly targetPct?: number;
 }
 
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
@@ -12329,6 +12479,26 @@ export interface WetTeeWitness extends WetTeeLoss {
   readonly velocityFps: number;
 }
 
+export interface WetBodyLoss {
+  readonly id: string;
+  readonly kind: "valve" | "transition";
+  readonly k: number;
+  readonly referenceIn: number;
+  readonly psi: number;
+}
+
+export interface WetBodyWitness extends WetBodyLoss {
+  readonly section: number;
+  readonly flowGpm: number;
+  readonly velocityFps: number;
+  readonly family: string;
+  readonly version: number;
+  readonly coefficient: { readonly role: "body"; readonly c: number; readonly by: string; readonly at: string; readonly note?: string };
+  readonly state: "open" | null;
+  readonly hostStationMm: number | null;
+  readonly ports: readonly string[];
+}
+
 export interface WetTreeReport {
   readonly systemId: string;
   readonly modelId: string;
@@ -12336,7 +12506,7 @@ export interface WetTreeReport {
   readonly entryPsi: number;
   readonly totalGpm: number;
   readonly receipt: { readonly snapshotDigest: string; readonly studyDigest: string; readonly resultDigest: string };
-  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number; readonly teeLoss?: WetTeeLoss }[];
+  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number; readonly teeLoss?: WetTeeLoss; readonly fittings?: readonly WetBodyLoss[]; readonly minorPsi?: number }[];
   readonly audit: {
     readonly criticalPaths: readonly { readonly headId: string; readonly sectionIds: readonly number[] }[];
     readonly junctions: readonly {
@@ -12345,6 +12515,11 @@ export interface WetTreeReport {
       readonly loss: "tee losses included" | "tee loss omitted";
     }[];
     readonly teeLosses?: readonly WetTeeWitness[];
+    readonly fittings?: readonly WetBodyWitness[];
+    readonly products: readonly {
+      readonly runId: string; readonly materialId: string; readonly productId: string;
+      readonly listedBoreMm: number; readonly nominalMm: number; readonly resolvedSpec: string;
+    }[];
   };
 }
 
@@ -12495,6 +12670,45 @@ export interface CombustionAirReview {
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
+}
+
+export interface CompressedAirLoopSpec {
+  /** One connected compressed_air ring, including all laterals. */
+  readonly system: string;
+  readonly source: { readonly segment: string; readonly end: "start" | "end"; readonly pressure: Measure; readonly reference: "absolute" | "gauge" };
+  /** Local barometric pressure, absolute. */
+  readonly atmosphericPressure: Measure;
+  /** Constant gas temperature. */
+  readonly temperature: Measure;
+  /** Define standard flow explicitly. Pressure here is absolute. */
+  readonly standardTemperature: Measure;
+  readonly standardPressure: Measure;
+  /** Simultaneous dry standard flows (units.of("flow_air", scfm, "cfm")). */
+  readonly loads: readonly {
+    readonly segment: string; readonly end: "start" | "end"; readonly standardFlow: Measure; readonly minimumGauge?: Measure;
+  }[];
+  /** Actual bore and absolute roughness for every pipe. Enter one combined K per span, ordered from start to end, split at hosted tees. */
+  readonly pipes: readonly { readonly segment: string; readonly bore: Measure; readonly roughness: Measure; readonly localK: readonly number[] }[];
+}
+export interface CompressedAirLoopReport {
+  readonly system: string;
+  readonly sourceAbsolute: Measure;
+  readonly minimumGauge: Measure;
+  readonly maximumDrop: Measure;
+  readonly totalStandardFlow: Measure;
+  readonly massFlow: Measure;
+  readonly outlets: readonly {
+    readonly segment: string; readonly end: "start" | "end"; readonly standardFlow: Measure; readonly minimumGauge?: Measure;
+    readonly absolute: Measure; readonly gauge: Measure; readonly drop: Measure; readonly margin?: Measure;
+  }[];
+  /** Zero-based index along the pipe. Negative standardFlow travels toward its start. */
+  readonly spans: readonly {
+    readonly segment: string; readonly index: number; readonly length: Measure; readonly bore: Measure; readonly localK: number;
+    readonly standardFlow: Measure; readonly startAbsolute: Measure; readonly endAbsolute: Measure; readonly drop: Measure;
+    readonly peakVelocity: Measure; readonly mach: number; readonly reynolds: number; readonly friction: number;
+  }[];
+  readonly warnings: readonly string[];
+  readonly basis: readonly string[];
 }
 
 export interface HotWaterLoopSpec {
@@ -13771,6 +13985,16 @@ export interface DuctCutListSettings {
   };
   /** Finished length of a full joint of straight duct. The last joint takes what is left. */
   readonly jointLength: Measure;
+  /** Opt in for rolled round straights only. Both seam additions must be positive.
+   * Use separate couplings, zero connector allowance and zero corner notch.
+   * The neutral surface is at mid-thickness. jointLength is the longest piece. */
+  readonly round?: {
+    readonly seam: "longitudinal";
+    readonly diameter: "inside" | "neutral" | "outside";
+    readonly ends: "plain";
+    readonly minimumJointLength: Measure;
+    readonly maxBlankWidth: Measure;
+  };
   readonly seam: {
     readonly name: string;
     /** Sheet added along the edge with the pocket half of the seam. */
@@ -13790,7 +14014,9 @@ export interface DuctCutListSettings {
 export interface DuctBlankRow {
   readonly mark: string;
   readonly qty: number;
-  /** "Straight joint", or the sides of a transition this shape is cut for. */
+  /** Diameter of the developed mid-surface, for round joints only. */
+  readonly neutralDiameter?: Measure;
+  /** A straight, round or transition blank. */
   readonly piece: string;
   readonly size: string;
   readonly length: Measure;
@@ -16038,6 +16264,70 @@ export interface AssemblyPattern {
   readonly stockLength: Measure;
   /** Non-negative percent of installed length. Use 10 for 10%, or 0 for no waste. */
   readonly allowancePct: number;
+}
+
+/** One way out, as a person names it. */
+export interface EgressRouteSpec {
+  readonly name: string;
+  /** Room, door and stair ids, room numbers, or door and stair marks, in order. A stair is named between two levels. */
+  readonly stops: readonly string[];
+}
+
+export interface EgressRoutesSpec {
+  /** Each route's name and the places it goes through in order: rooms, doors and stairs by id, number or mark. */
+  readonly routes: readonly EgressRouteSpec[];
+  /** The width kept clear all the way. Yours to give: no code is assumed. */
+  readonly width: Measure;
+  /** The width kept clear in a doorway. Default: width. */
+  readonly doorWidth?: Measure;
+  /** The longest a route may be. */
+  readonly longest?: Measure;
+  /** The longest two routes from one place may run together. */
+  readonly longestShared?: Measure;
+  /** Ids in unreadIds, such as a ground surface, that a person looked at and says are not in the way. */
+  readonly setAside?: readonly string[];
+}
+
+/** continuous: a clear way was found and measured. obstructed: something named is in it. unknown: neither is shown. */
+export type EgressStatus = "continuous" | "obstructed" | "unknown";
+
+export interface EgressLeg {
+  readonly kind: "walk" | "stair";
+  readonly from: string;
+  readonly to: string;
+  readonly levelId: string;
+  readonly status: EgressStatus;
+  /** Why it has that status. */
+  readonly basis: string;
+  readonly lengthMm: number | null;
+  /** The doors it goes through, in order. */
+  readonly through: readonly string[];
+  /** The narrowest place outside a doorway, mm. For a stair, its width. */
+  readonly narrowestMm: number | null;
+  /** In plan, model coordinates. */
+  readonly points: readonly { readonly x: number; readonly y: number }[];
+  /** What is in the way, when it is known. */
+  readonly blockedBy: readonly string[];
+}
+
+export interface EgressRoute {
+  readonly name: string;
+  readonly status: EgressStatus;
+  /** Null until every leg is continuous. */
+  readonly lengthMm: number | null;
+  /** Null when there is no limit or no length to compare. */
+  readonly overLongest: boolean | null;
+  readonly legs: readonly EgressLeg[];
+}
+
+export interface EgressReport {
+  readonly routes: readonly EgressRoute[];
+  /** Routes that leave one place, and how far they run before the last door or stair they share. Two at a time. */
+  readonly shared: readonly { readonly routes: readonly [string, string]; readonly until: string | null; readonly lengthMm: number; readonly over: boolean | null }[];
+  /** Elements on a level walked that couldn't be read. A walk there is unknown while any is listed. */
+  readonly unreadIds: readonly string[];
+  /** The ones a person set aside, so they didn't make a walk unknown. */
+  readonly setAsideIds: readonly string[];
 }
 
 /** A piece to try in a room before you place it: a box turned about its middle. */
