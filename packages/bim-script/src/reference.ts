@@ -8006,6 +8006,7 @@ export type PassageSectionEvidence = { readonly sectionIndex: number; readonly k
   { readonly status: "measured"; readonly modeledWidth: Measure; readonly hostId?: string } | { readonly status: "not_checked"; readonly reason: string });
 export type PassageBottleneckEvidence = { readonly scope: "selected_modeled_widths_only"; readonly level: string; readonly sections: readonly PassageSectionEvidence[] } & (
   { readonly status: "measured"; readonly limitingWidth: Measure; readonly limitingSectionIndexes: readonly number[] } | { readonly status: "not_checked"; readonly reason: string });
+/** equipment.place accepts the primary material alongside the type's instance parameters in values, e.g. { "material.id": "architecture.vitreous_china" }. */
 export interface PlacedPart { readonly id: string; connector(connectorId: string): Extract<RouteEnd, { kind: "part" }> }
 export type SystemLinePattern = "solid" | "dashed" | "dotted" | "dash_dot" | "dash_dot_dot" | "dash_dot_dot_dot" | "long_dash";
 export type SystemLineWeight = "thin" | "medium" | "wide" | "heavy";

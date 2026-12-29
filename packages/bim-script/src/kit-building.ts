@@ -6041,6 +6041,7 @@ export interface PlaceSpec {
   readonly rotationDeg?: number;
   readonly mark?: string;
   readonly mount?: PlacePart["mount"];
+  /** Declared instance parameters and an optional primary material ("material.id", the material's text id). */
   readonly values?: NonNullable<PlacePart["values"]>;
   /**
    * Stands on a slab or roof (its id). On a roof the base is seated on the roof's top, plus any `curb`, where the
