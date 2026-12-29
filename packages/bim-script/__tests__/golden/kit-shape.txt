@@ -91,6 +91,7 @@ branches.rebase :: rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void
 branches.rebaseFromMain :: rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void
 branches.setApprovals :: setApprovals(ctx: ScriptContext, spec: BranchApprovalsSpec): void
 branches.undo :: undo(ctx: ScriptContext, spec?: { readonly revision?: number }): number
+building.addSurveyBenchmark :: addSurveyBenchmark(ctx: ScriptContext, point: SurveyControlPoint): string
 building.alignWall :: alignWall(ctx: ScriptContext, spec: AlignWallSpec): SupportStatus
 building.anchor :: anchor(ctx: ScriptContext, element: string, to: AnchorSpec, opts?: { readonly hold?: boolean }): void
 building.anchorStatus :: anchorStatus(ctx: ScriptContext, element: string): AnchorRead
@@ -208,6 +209,7 @@ building.removeSlabEdge :: removeSlabEdge(ctx: ScriptContext, slabId: string, id
 building.renameFoundationType :: renameFoundationType(ctx: ScriptContext, typeId: string, mark: string): void
 building.resizeOpening :: resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void
 building.reviewHostedFinish :: reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult
+building.reviewSurveyControl :: reviewSurveyControl(ctx: ScriptContext, spec: SurveyControlSpec): SurveyControlReview
 building.roof :: roof(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: "flat" | "shed" | "gable" | "hip"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure; readonly zones?: readonly { readonly points: readonly PlanPoint[]; readonly slopeRise: number; readonly slopeDirectionDeg: number; readonly above?: Measure }[]; readonly shape?: { form: "gambrel"; directionDeg: number; lowerRise: number; upperRise: number; breakIn: Measure } | { form: "mansard"; lowerRise: number; upperRise: number; breakIn: Measure } | { form: "dutch_hip"; directionDeg: number; rise: number; gabletIn: Measure } | { form: "hip"; rises: (number | null)[] } | { form: "arched"; directionDeg: number; height: Measure; segments: number } }): string
 building.roofOpening :: roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string
 building.roofType :: roofType(ctx: ScriptContext, spec: RoofTypeSpec): string
@@ -792,6 +794,7 @@ electrical.deviceLoadVa :: deviceLoadVa(ctx: ScriptContext, partId: string): Mea
 electrical.enablePhotometricOverlay :: enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void
 electrical.exportRadiance :: exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
 electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult
+electrical.loadBasis :: loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport
 electrical.loadScenarios :: loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
 electrical.luminaireSourceEvidence :: luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }
 electrical.placeLoadScenarios :: placeLoadScenarios(ctx: ScriptContext, sheet: string, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[], at: { x: Measure; y: Measure }, opts?: { id?: string; title?: string; textSize?: Measure }): string
@@ -942,6 +945,7 @@ plumbing.gasReport :: gasReport(ctx: ScriptContext, systemRef: string, opts?: Ga
 plumbing.getCodeRules :: getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved
 plumbing.manageStack :: manageStack(ctx: ScriptContext, spec: ManageStackSpec): ManageStackResult
 plumbing.markOpenEnd :: markOpenEnd(ctx: ScriptContext, spec: MarkOpenEndSpec): { segment: string; end: "start" | "end"; marked: boolean }
+plumbing.markWetTee :: markWetTee(ctx: ScriptContext, spec: WetTeeStudy): string
 plumbing.moveStack :: moveStack(ctx: ScriptContext, spec: MoveStackSpec): MovedRiser
 plumbing.outfallReport :: outfallReport(ctx: ScriptContext, outfallOrOpts?: string | OutfallReportOptions, opts?: OutfallReportOptions): OutfallReport
 plumbing.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult

@@ -1599,6 +1599,34 @@ const EAVE_TERMINATION_OPTIONS = new Set([
   ...knownOptionKeys<Extract<EaveDrainSpec["termination"], { kind: "open" }>>({ kind: true, drop: true }),
 ]);
 
+export interface WetTeeStudy {
+  readonly systemId: string;
+  readonly teeId: string;
+  readonly mainK: number;
+  readonly branchK: number;
+  readonly source: string;
+}
+
+const WET_TEE_OPTIONS = knownOptionKeys<WetTeeStudy>({ systemId: true, teeId: true, mainK: true, branchK: true, source: true });
+
+export interface WetTeeLoss {
+  readonly id: string;
+  readonly markerId: string;
+  readonly role: "main" | "branch";
+  readonly source: string;
+  readonly k: number;
+  readonly referenceIn: number;
+  readonly psi: number;
+}
+
+export interface WetTeeWitness extends WetTeeLoss {
+  readonly markerVersion: number | null;
+  readonly section: number;
+  readonly runId: string;
+  readonly flowGpm: number;
+  readonly velocityFps: number;
+}
+
 export interface WetTreeReport {
   readonly systemId: string;
   readonly modelId: string;
@@ -1606,14 +1634,27 @@ export interface WetTreeReport {
   readonly entryPsi: number;
   readonly totalGpm: number;
   readonly receipt: { readonly snapshotDigest: string; readonly studyDigest: string; readonly resultDigest: string };
-  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number }[];
+  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number; readonly teeLoss?: WetTeeLoss }[];
   readonly audit: {
     readonly criticalPaths: readonly { readonly headId: string; readonly sectionIds: readonly number[] }[];
-    readonly junctions: readonly { readonly id: string; readonly loss: string }[];
+    readonly junctions: readonly {
+      readonly id: string; readonly hostId: string | null; readonly stationMm: number | null;
+      readonly parent: number; readonly children: readonly number[];
+      readonly loss: "tee losses included" | "tee loss omitted";
+    }[];
+    readonly teeLosses?: readonly WetTeeWitness[];
   };
 }
 
 export const plumbing = {
+  /** Store both outgoing coefficients together. Re-pin with wetTree after placement. */
+  markWetTee(ctx: ScriptContext, spec: WetTeeStudy): string {
+    assertKnownOptions(spec, WET_TEE_OPTIONS, "plumbing.markWetTee");
+    const prepared = ctx.read<{ command: Command; geometryDigest: string }>("fire_protection.prepare_tee", spec);
+    ctx.edit(prepared.command);
+    return prepared.geometryDigest;
+  },
+
   /** Pin and evaluate this complete working snapshot, including pending script edits. */
   wetTree(ctx: ScriptContext, systemId: string): WetTreeReport {
     const study = ctx.read("fire_protection.hydraulic_pin", {systemId});

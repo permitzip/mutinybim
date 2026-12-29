@@ -1736,6 +1736,7 @@ describe("createShowcaseDemoModel", () => {
       "C-129",
       "C-131",
       "C-133",
+      "C-134",
       "C-135",
       "C-301",
       "C-302",
@@ -1761,6 +1762,7 @@ describe("createShowcaseDemoModel", () => {
       "E-209",
       "FP-601",
       "FP-602",
+      "FP-604",
       "G-011",
       "G-012",
       "G-019",
@@ -2132,6 +2134,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "FP-602") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const label of ["FP602-A", "14.82", "FP602-B", "17.71", "35.418 gpm at 14.356 psi", "Tee losses omitted", "No supply or compliance assessment"])
+          expect(plan).toContain(label);
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-604") {
+        const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["FP604-A", "FP604-B", "35.632 gpm at 14.761 psi", "MAIN", "BRANCH", "K = 0.35", "K = 1.25", "No supply or compliance assessment"])
           expect(plan).toContain(label);
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "G-059") {
@@ -3119,12 +3126,21 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         for (const text of ["FIRE EVIDENCE BY ASSEMBLY", "W-R1", "unverified"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-engineering-handoffs")).toBe(true);
+        // The second table: the electrical load basis, read on the saved model (showcase-load-basis.test.ts in the script kit).
+        for (const text of ["ELECTRICAL LOAD BASIS BY CONSUMER", "R-04", "CONNECTED SUBTOTALS"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-load-basis")).toBe(true);
       } else if (sh.number === "G-947") {
         // One small plan of G-940's rooms, each boxed where Issue 2 changed it and labeled with both counts (risk-report-showcase.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["3 FINDINGS", "2 CHANGED", "NO FINDINGS", "1 CHANGED"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g947-risk-changes")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-134") {
+        // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["MATCHES", "DIFFERS", "NEW POINT", "NOT COMPARABLE", "BM-4"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "c134-review")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
@@ -3315,11 +3331,15 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("Review/Grid.dxf: source-unavailable (link)");
       }
       if (sh.number === "Q-211") {
-        expect(svg.replace(/\u00a0/g, " ")).toContain("TWO PLAN REGIONS");
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("TWO PLAN REGIONS");
+        expect(plainSvg).toContain("Way out BLOCKED: pump skid P-Q211");
         const fit = technicalRoomFitSchedule(model, SHOWCASE_TECHNICAL_ROOM_FIT);
         expect(fit.variants).toMatchObject([
-          { regionId: "region-fit-a", footprint: {status:"inside_plan"}, clearances: [{ id:"service",status:"inside_plan" }, {id:"headroom",status:"unmeasurable"}] },
-          { regionId: "region-fit-b", footprint: {status:"inside_plan"}, clearances: [{ id:"service",status:"crosses_plan" }, {id:"headroom",status:"unmeasurable"}] },
+          { regionId: "region-fit-a", footprint: {status:"inside_plan"}, clearances: [{ id:"service",status:"inside_plan" }, {id:"headroom",status:"unmeasurable"}],
+            removal: { status: "clear", pathInRegion: true, reachesDoor: true, doorWideEnough: true, blockedBy: [], swingSweeps: { clearances: [], parts: [] } } },
+          { regionId: "region-fit-b", footprint: {status:"inside_plan"}, clearances: [{ id:"service",status:"crosses_plan" }, {id:"headroom",status:"unmeasurable"}],
+            removal: { status: "blocked", pathInRegion: true, reachesDoor: true, doorWideEnough: true, blockedBy: ["q211-skid"] } },
         ]);
       }
       if (sh.number === "G-707") {

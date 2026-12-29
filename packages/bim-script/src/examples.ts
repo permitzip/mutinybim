@@ -587,8 +587,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "keynotes", "coordination", "contradictions", "drawing review", "keynote conflict", "cross-sheet"],
   },
   { name: "technical-room-fit", title: "Technical room fit",
-    builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
-    topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
+    builds: "One fixed equipment instance, a pump skid, a back wall with one door and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit, and checks each option's declared way out: the wide one goes round the skid, the tight one is blocked by it.",
+    topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination", "equipment removal", "door swing"] },
   {
     name: "sprinklered-evidence",
     title: "Station 0 sprinkler evidence on code notes",
@@ -1176,6 +1176,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
     fixture: "showcase",
     topics: ["fire evidence handoff for rated assemblies", "fire resistance", "assembly evidence", "missing evidence", "source pin"],
+  },
+  {
+    name: "electrical-load-basis",
+    title: "Electrical load basis for a handoff",
+    builds: "Lists three consumers for an electrical engineer on the Showcase: receptacle R-04 read from its part and connector (180 VA at 120 V), a pump declared on a schedule page that is not linked (its pin is missing, so nothing of it is counted) and a future line left out with its reason. Real power, apparent power, frequency, coincidence and inrush stay separate, and the connected subtotals say how many rows fed them. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["electrical load basis handoff", "load list", "consumer list", "connected load", "apparent power", "real power", "coincidence", "inrush", "missing inputs", "source pin"],
   },
   {
     name: "power-scenario",
@@ -1982,6 +1989,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "survey file", "wkt", "grid scale", "site coordinates", "C-133"],
   },
   {
+    name: "survey-control",
+    title: "Check a received survey control list against the saved benchmarks (C-134)",
+    builds: "Compares a made-up owner's control list (EPSG:2283, NAD83, NAVD88, US survey feet) with the site's saved benchmarks: BM-2 matches, BM-3 is 30 mm off, CP-10 is new and BM-4 came in international feet, so it is not compared. Stages CP-10 as a site benchmark, saved only when the run is applied. On a new model it first saves the same made-up site frame.",
+    topics: ["building.reviewSurveyControl", "building.addSurveyBenchmark", "survey control", "control points", "benchmark", "crs", "datum", "us survey feet", "tolerance", "survey", "C-134"],
+  },
+  {
     name: "cadastral-parcel",
     title: "Bring a parcel boundary from a survey file",
     builds: "Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.",
@@ -2369,6 +2382,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Minimum demand at a wet sprinkler outlet",
     builds: "Declares a synthetic sprinkler using metric K and pressure, connects it to a wet branch and places its live per-outlet schedule on FP-901. See Showcase FP-601 for unrated and suppression cases.",
     topics: ["fp_minimum_demand", "fire protection", "sprinkler", "K factor", "minimum pressure", "FP-601"],
+  },
+  {
+    name: "fp-tee-study",
+    title: "Outgoing wet tee losses",
+    builds: "Authors a synthetic wet tee and prints both outgoing losses on FP-603. Compare with the unmarked FP-602 in Showcase.",
+    topics: ["plumbing.markWetTee", "tee loss", "FP-603", "wet sprinkler"],
   },
   {
     name: "fp-wet-tree",

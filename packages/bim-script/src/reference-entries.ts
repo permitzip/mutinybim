@@ -2757,14 +2757,14 @@ export default defineScript({
   },
   {
     name: "building.footing",
-    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: \"struct.pile_cap\"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). The pad, continuous footing and pile cap schedules list types. For loads on individual supports use the Footing and Pile Cap Schedule (`struct:schedule_template:footing_schedule`). Its loads stay blank until a modeled column bears on the footing. Check bearing before using the reactions. `outline` (instead of width and depth) is a simple polygon footprint, concave allowed (an L, a notch): 3 or more corners relative to `at` in the footing's frame; crossing, repeated or zero-area outlines are refused in words. Area and volume use the exact polygon. Returns its id.",
+    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: \"struct.pile_cap\"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). The pad, continuous footing and pile cap schedules list types. Set `struct.fnd_mark` in `values` to choose a matching schedule design including its bars. A missing, ambiguous or incompatible mark falls back to matching the stated design without adding reinforcement. For loads on individual supports use the Footing and Pile Cap Schedule (`struct:schedule_template:footing_schedule`). Its loads stay blank until a modeled column bears on the footing. Check bearing before using the reactions. `outline` (instead of width and depth) is a simple polygon footprint, concave allowed (an L, a notch): 3 or more corners relative to `at` in the footing's frame; crossing, repeated or zero-area outlines are refused in words. Area and volume use the exact polygon. Returns its id.",
     signature: "footing(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width?: Measure; readonly depth?: Measure; readonly outline?: readonly PlanPoint[]; readonly thickness?: Measure; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
     example: layout(`    building.footing(ctx, { level: "L1", at: { x: units.ft(16), y: units.ft(12) }, width: units.ft(5), depth: units.ft(5), thickness: units.in(18), mark: "F1A" });`),
     topics: ["footing", "foundation", "pad footing", "pile cap", "footing loads", "footing schedule", "concrete", "structure"],
   },
   {
     name: "building.foundationType",
-    summary: "Creates a foundation construction type (`family`: pad, continuous, pile_cap, pedestal, or pier for piers and piles) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`. A schedule row is one type however many footings name it. Leave `mark` out for the compact default (`F5.0` for a square pad, `CF5.0-2.5` for a strip, the next `PC#`, `PD#` or `P#`, the next free alternate such as `F5.0A` when taken); a mark another type already has is refused. `width` is a pad's length, a strip's width, a pedestal's width or a pier's diameter; `thickness` is a footing's depth; `height` and `penetration` are for pedestals and piers. Include element_type in reads.kinds to check marks. Omit undecided values. A footing, pile cap, pedestal, pier or pile drawn with no `typeId` takes the type its size and mark already have, or adds one in the same edit, so every one prints a mark and has a schedule row; reinforcement stays blank until typed. Filter a type schedule by `fnd.groups` to limit it to one building or group.",
+    summary: "Creates a foundation construction type (`family`: pad, continuous, pile_cap, pedestal, or pier for piers and piles) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`. A schedule row is one type however many footings name it. Leave `mark` out for the compact default (`F5.0` for a square pad, `CF5.0-2.5` for a strip, the next `PC#`, `PD#` or `P#`, the next free alternate such as `F5.0A` when taken); a mark another type already has is refused. `width` is a pad's length, a strip's width, a pedestal's width or a pier's diameter; `thickness` is a footing's depth; `height` and `penetration` are for pedestals and piers. Include element_type in reads.kinds to check marks. Omit undecided values. A footing, pile cap, pedestal, pier or pile drawn with no `typeId` reuses a matching type or adds one in the same edit. Size alone never selects reinforcement. Use `values` with `struct.fnd_mark` to opt into a unique schedule mark of matching family and size. An ordinary instance `mark` does not select a design. A different stated bar design gets a separate schedule row that retains those bars. Filter a type schedule by `fnd.groups` to limit it to one building or group.",
     signature: "foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { readonly id: string; readonly mark: string }",
     example: layout(`    const f5 = building.foundationType(ctx, { family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18), topReinf: "(2) #5 T&B EW" });\n    const alt = building.duplicateFoundationType(ctx, f5.id);\n    ctx.report("Types", { first: f5.mark, alternate: alt.mark });`, "{ levels: true, kinds: [\"element_type\", \"component\"] }"),
     topics: ["foundation type", "footing type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "pile cap schedule", "pile cap", "pile", "footing mark", "F5.0", "CF5.0-2.5", "top reinforcement", "bottom reinforcement", "alternate type", "concrete quantity summary", "struct.foundation_type", "structure"],
@@ -3885,10 +3885,10 @@ export default defineScript({
   },
   {
     name: "documents.technicalRoomFit",
-    summary: "Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked.",
+    summary: "Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked. A variant may declare one way out (`removal`: a door, a plan path to its face, the hinge jamb and the side the leaf opens to): the report says whether the path stays in the region and reaches the door, whether the door is as wide as the equipment's narrow side, which parts stand in an aisle that wide, and what the leaf sweeps. Without every part read (`reads.kinds` with `part`), the aisle says `not_checked`. Door height, turning space, floor capacity and lifting points are not checked.",
     signature: "technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitSpec): TechnicalRoomFitReport",
     example: kitExampleSource("technical-room-fit"),
-    topics: ["technical room", "equipment fit", "space", "service clearance", "inlet", "plan variants"],
+    topics: ["technical room", "equipment fit", "space", "service clearance", "inlet", "plan variants", "equipment removal", "door width", "door swing"],
   },
   {
     name: "documents.titleBlockDefinition",
@@ -4689,6 +4689,13 @@ export default defineScript({
     signature: "powerScenario(ctx: ScriptContext, input: PowerScenarioSpec): PowerScenarioReport",
     example: layout(`    const source = { underlayId: "scenario-page", digest: "sha256:" + "1".repeat(64), locator: "Draft single line" };\n    const report = electrical.powerScenario(ctx, { devices: [{ id: "PV", role: "pv_string", ports: [{ id: "dc", side: "dc", direction: "output" }], source }], connections: [] });\n    ctx.report("On-site power assumptions", report);`, '{ ids: ["scenario-page"] }'),
     topics: ["PV", "battery", "generator", "inverter", "DC", "backup", "energy", "scenario"],
+  },
+  {
+    name: "electrical.loadBasis",
+    summary: "An electrical load basis for an engineering handoff, one row per listed consumer: a part and its electrical connector in the model, a source that declares its facts, or both. Keeps real power (W), apparent power (VA), frequency (Hz), coincidence (a ratio) and inrush (A) as separate typed values and never derives one from another. A connector gives its apparent power and voltage; a part's nameplate value counts only when the part has one electrical connector. Declared values count only while their pin matches the digest saved on a drawing underlay (sha256, sha384 or sha512); a disagreement between the source and the model is listed, not resolved. The connected subtotals say how many rows fed them. Phase comes only from a pinned source. Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists it; the result is not a demand, a service size or a utility answer. Include the parts, their part types and the source underlays in reads.",
+    signature: "loadBasis(ctx: ScriptContext, spec: LoadBasisSpec): LoadBasisReport",
+    example: kitExampleSource("electrical-load-basis"),
+    topics: ["load basis", "electrical load list", "consumer list", "connected load", "real power", "apparent power", "VA", "watts", "coincidence", "inrush", "engineering handoff", "source pin", "missing inputs"],
   },
   {
     name: "electrical.schoolLightingMinimum2020",
@@ -5584,6 +5591,20 @@ export default defineScript({
     signature: "siteCrs(ctx: ScriptContext): SiteCrs | null",
     example: layout(`    building.setSiteCrs(ctx, { crsCode: "EPSG:2283", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "ftUS" });\n    ctx.report("Site CRS", building.siteCrs(ctx));`, '{ levels: true, kinds: ["site"] }'),
     topics: ["site", "crs", "datum", "read site", "benchmark", "civil"],
+  },
+  {
+    name: "building.reviewSurveyControl",
+    summary: "Checks a received survey control list (CSV text, header `id,easting,northing,elevation`, optionally `,unit` per row) against the site's saved benchmarks, by id. Each point is `matches` (with received-minus-saved `deltaMm` per axis), `differs` (outside the horizontal plan-distance or vertical tolerance), `new_point` (no saved benchmark has that id) or `not_comparable` (the list's CRS, horizontal datum, vertical datum or unit differs from the site's; the reason names it). Nothing is converted and no transform is fitted: US survey feet are not international feet. Also lists saved benchmarks the list does not mention. Read only; pass a `new_point` row to `building.addSurveyBenchmark`. See the survey-control example.",
+    signature: "reviewSurveyControl(ctx: ScriptContext, spec: SurveyControlSpec): SurveyControlReview",
+    example: layout(`    building.setSiteCrs(ctx, { crsCode: "EPSG:2263", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "ftUS", benchmarks: [{ id: "BM-2", name: "BM-2", easting: units.ftUS(1500), northing: units.ftUS(400), elevation: units.ftUS(98.25) }] });\n    const review = building.reviewSurveyControl(ctx, {\n      source: { id: "owner-control", revision: "02" }, crs: "EPSG:2263", horizontalDatum: "NAD83", verticalDatum: "NAVD88", units: "ftUS",\n      csv: "id,easting,northing,elevation\\nBM-2,1500.000,400.000,98.250\\nCP-9,1620.000,455.000,97.400",\n      tolerance: { horizontal: units.mm(10), vertical: units.mm(5) },\n    });\n    ctx.report("Control review", review.points.map((p) => ({ id: p.id, status: p.status, deltaMm: p.deltaMm, reason: p.reason })));`, '{ levels: true, kinds: ["site"] }'),
+    topics: ["survey control", "control points", "benchmark", "benchmarks", "control list", "survey", "crs", "datum", "nad83", "navd88", "ftus", "us survey feet", "international feet", "tolerance", "set out", "setting out", "owner survey", "civil", "reviewSurveyControl"],
+  },
+  {
+    name: "building.addSurveyBenchmark",
+    summary: "Stages one site benchmark from a `new_point` row of `building.reviewSurveyControl`, through the normal preview and approval. Keeps the site's CRS, datums, unit, grid factor and other benchmarks, and notes the source id, revision and CSV line on the benchmark (not the file). Refuses a row that is not new, is in another unit, or whose id the site already has. Returns the benchmark id.",
+    signature: "addSurveyBenchmark(ctx: ScriptContext, point: SurveyControlPoint): string",
+    example: layout(`    building.setSiteCrs(ctx, { crsCode: "EPSG:2263", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "ftUS" });\n    const review = building.reviewSurveyControl(ctx, { source: { id: "owner-control", revision: "02" }, crs: "EPSG:2263", horizontalDatum: "NAD83", verticalDatum: "NAVD88", units: "ftUS",\n      csv: "id,easting,northing,elevation\\nCP-9,1620.000,455.000,97.400", tolerance: { horizontal: units.mm(10), vertical: units.mm(5) } });\n    const fresh = review.points.find((p) => p.status === "new_point");\n    if (fresh) building.addSurveyBenchmark(ctx, fresh);`, '{ levels: true, kinds: ["site"] }'),
+    topics: ["survey control", "add benchmark", "benchmark", "new control point", "site benchmark", "survey", "civil", "addSurveyBenchmark"],
   },
   {
     name: "building.surfaceElevation",
@@ -6999,8 +7020,15 @@ export default defineScript({
     example: kitExampleSource("indirect-waste-open-end"),
   },
   {
+    name: "plumbing.markWetTee",
+    summary: "With complete reads, use fire_protection.prepare_tee to place one native disconnected study marker on a connected wet tee. Pass systemId, teeId, mainK and branchK from 0 to 100 and a source. Returns the geometry digest. Each K uses the outgoing bore and velocity. Re-run plumbing.wetTree after editing.",
+    signature: "markWetTee(ctx: ScriptContext, spec: WetTeeStudy): string",
+    topics: ["tee loss", "wet tee", "sprinkler", "FP-603"],
+    example: kitExampleSource("fp-tee-study"),
+  },
+  {
     name: "plumbing.wetTree",
-    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Tee losses omitted. No supply or compliance assessment. Rerun after edits or saving.",
+    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. No supply or compliance assessment. Rerun after edits or saving.",
     signature: "wetTree(ctx: ScriptContext, systemId: string): WetTreeReport",
     // Exact read IDs stay in the summary for search. As topic aliases they
     // would shadow the native reads on models with the fire protection add-on.

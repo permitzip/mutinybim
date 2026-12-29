@@ -881,6 +881,34 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report?.[0]).toMatchObject({ label: "Cadastral parcel", value: { vertices: 4, perimeterM: 97.536, proposedZone: "parcel-syn-0001" } });
   }, 120_000);
 
+  // #2342: a received control list checked against the saved benchmarks; the new point is staged as a benchmark.
+  it("survey-control finds one match, one 30 mm off, one new point and one in the wrong unit, and adds only the new point", async () => {
+    const result = await run("survey-control");
+    expect(result.report?.[0]).toMatchObject({ label: "Survey control review", value: {
+      counts: { matches: 1, differs: 1, new_point: 1, not_comparable: 1 },
+      points: [
+        { id: "BM-2", status: "matches", benchmarkId: "BM-2" },
+        { id: "BM-3", status: "differs", deltaMm: { horizontal: expect.closeTo(30, 0) } },
+        { id: "CP-10", status: "new_point" },
+        { id: "BM-4", status: "not_comparable", reason: expect.stringContaining("international feet") },
+      ],
+    } });
+    const site = Object.values(result.model.elements).find((el) => el.kind === "site");
+    const benchmarks = (site as { crs?: { benchmarks?: readonly { id: string; description?: string }[] } } | undefined)?.crs?.benchmarks ?? [];
+    expect(benchmarks.map((b) => b.id)).toEqual(["BM-2", "BM-3", "BM-4", "CP-10"]);
+    expect(benchmarks[3]?.description).toBe("From owner-control rev 02, line 4.");
+  }, 120_000);
+
+  it("survey-control on the Showcase reads C-134's list against the saved benchmarks and stages only CP-10", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["survey-control"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(2); // the benchmark edit and the run's public note
+    expect(result.report?.[0]).toMatchObject({ label: "Survey control review", value: { counts: { matches: 1, differs: 1, new_point: 1, not_comparable: 1 }, notInList: ["bm-1"] } });
+    expect(result.model.elements["sheet-c134"]).toMatchObject({ kind: "sheet", number: "C-134" });
+    const site = result.model.elements["site"] as { crs?: { crsCode?: string; gridScaleFactor?: number; benchmarks?: readonly { id: string }[] } } | undefined;
+    expect(site?.crs).toMatchObject({ crsCode: "EPSG:2283", gridScaleFactor: 0.99995 });
+    expect(site?.crs?.benchmarks?.map((b) => b.id)).toEqual(["bm-1", "BM-2", "BM-3", "BM-4", "CP-10"]);
+  }, 120_000);
+
   it("site-yield-study works Parcel B-1's yield from stated controls without an edit, and stops on a missing input", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-study"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
