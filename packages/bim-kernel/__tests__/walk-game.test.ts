@@ -362,6 +362,20 @@ describe("aimed throws", () => {
     expect(play.status().score).toBe(1);
     expect(play.itemAt("ball")).toEqual(at(0));
   });
+  it("discards an old shot when another runner takes over", () => {
+    const play = playOf(game, { people: ["me"] });
+    play.step(0, feet("me", 0));
+    const before = play.save();
+    expect(play.pickUp("me", "ball")).toBe(true);
+    expect(play.toss("me", "ball", 0, 59)).toBe(true);
+    play.step(0.2, feet("me", 0));
+    // The other runner still has the ball on the floor. Take over again after the old shot would have landed.
+    play.restore(before, 0.2);
+    play.follow(3, feet("me", 0));
+    play.step(0, feet("me", 0));
+    expect(play.status().score).toBe(0);
+    expect(play.pickUp("me", "ball")).toBe(true);
+  });
   it("rejects unknown targets, impossible openings and unbounded speeds", () => {
     for (const bad of [{ target: "missing" }, { radiusMm: 230 }, { speedMmPerSec: Infinity }]) {
       expect(walkGameSchema.safeParse({ ...game, items: [{ part: "ball", name: "Ball", toss: { ...toss, ...bad } }] }).success).toBe(false);

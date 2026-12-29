@@ -1217,6 +1217,9 @@ export class WalkGamePlay {
 
   /** Entries of a play someone else goes on with, that changed. What this game has no name for is left out. */
   apply({ set, gone }: { readonly set: WalkGameState; readonly gone: readonly string[] }, seconds: number): void {
+    // The runner now owns the item poses. A previous local throw must
+    // not score or move a ball again if this page takes over later.
+    this.flights.clear();
     this.followed ??= { ahead: 0 };
     this.followed.ahead = seconds - this.elapsed;
     if (Math.abs(this.followed.ahead) > DRIFT_SECONDS) {
