@@ -16683,6 +16683,8 @@ export interface SunHoursSpec {
   readonly stepMinutes?: number;
   /** Spacing of the points over an area. Default 1 m. */
   readonly grid?: Measure;
+  /** Leave out to count shade from the building alone. */
+  readonly context?: SunContextSpec;
 }
 
 export interface SunHoursPlace {
@@ -16716,6 +16718,8 @@ export interface SunHoursResult {
   readonly places: readonly SunHoursPlace[];
   /** What casts no shade in this count, in words. */
   readonly notCounted: readonly string[];
+  /** What was counted from round the building with its source, and what couldn't be. Only when context was given. */
+  readonly context?: SunContext;
 }
 /** FF&E values for a furniture type (building.ffeValues). Every field optional; give at least one. vendorSize is the vendor's stated size, kept apart from the modelled box. No prices. */
 export interface FfeValuesSpec {
@@ -19370,7 +19374,31 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+/** Shade from round the building. Each part is off unless you ask for it. */
+export interface SunContextSpec {
+  /** A ground surface, by its element id. */
+  readonly ground?: string;
+  /** Site plants with a stored height and mature spread, each taken as solid. */
+  readonly trees?: boolean;
+  /** true: the surrounding buildings kept with the site (rendering.setSiteContext). Or list your own. */
+  readonly neighbors?: boolean | readonly SunNeighborSpec[];
+}
+/** A neighbouring building you know the size of, taken as a solid block. */
+export interface SunNeighborSpec {
+  readonly name: string;
+  /** Where its size comes from, such as a survey and its date. */
+  readonly source: string;
+  readonly footprint: readonly PlanPoint[];
+  /** The elevation it stands on, in the model's own heights. */
+  readonly base: Measure;
+  readonly height: Measure;
+}
+export interface SunContext {
+  readonly counted: readonly SunCounted[];
+  readonly notAssessed: readonly SunNotAssessed[];
+}
+export interface SunCounted { readonly kind: "neighbor" | "tree" | "ground"; readonly id: string; readonly name: string; readonly source: string }
+export interface SunNotAssessed { readonly id: string; readonly why: string }`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

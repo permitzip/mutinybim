@@ -20,6 +20,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.junction_report` | Read a road junction's corners, paving, quantities and what is wrong with it |
 | `civil.massing_fit` | Check one massing option (a group of slabs) against a parcel's zoning envelope: setbacks, height, coverage and FAR |
 | `civil.plant_list` | Count the placed plants by key, species and size, and say what the list lacks |
+| `civil.plant_shade` | Site plants as upright bodies that cast shade, from each plant's stored height and mature spread |
 | `civil.plant_spread` | Where plants' stored mature spreads overlap each other or cross a parcel line, and the plants with no usable spread |
 | `civil.pool_report` | Read a pool's depths, water, finishes, steps, coping and deck |
 | `civil.replay_bucket_cuts` | Rebuild proposed terrain from the original uncut surface and its saved cuts |
