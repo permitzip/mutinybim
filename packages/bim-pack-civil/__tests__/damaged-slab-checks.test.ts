@@ -643,6 +643,8 @@ describe("a damaged record of any kind beside a sound floor", () => {
     ["slab slope that isn't a number", [FLOOR, room("rm", [0, 0], [10_000, 5_000]), slab("raised", [0, 0], [10_000, 5_000], { offsetMm: 4_000 })], "raised", { placement: { kind: "area", levelId: "L1", outline: box([0, 0], [10_000, 5_000]), offsetMm: 4_000, vertical: "top", slope: { directionDeg: 0, rise: "bad" } } }],
     ["space bounds that are text", [space("sp", "L1", box([0, 0], [5_000, 5_000]))], "sp", { bounds: "none" }],
     ["space bounds that are text, beside a floor", [FLOOR, space("sp", "L1", box([0, 0], [5_000, 5_000]))], "sp", { bounds: "none" }],
+    ["a drawn space missing its level", [FLOOR, upper, space("sp", "L2", box([0, 0], [10_000, 5_000]))], "sp", { levelId: undefined }],
+    ["a room with a record instead of corners", [FLOOR, room("rm", [0, 0], [5_000, 5_000])], "rm", { outline: { length: 0 } }],
     ["space on no level", [FLOOR, upper, space("sp", "L2", box([0, 0], [10_000, 5_000]))], "sp", { levelId: null }],
     ["slab whose placement lost its height", [FLOOR], "floor", { placement: { ...AREA, offsetMm: undefined } }],
     ["wall whose offsets are null", [FLOOR, line("w", 2_500)], "w", { placement: { ...LINE, startOffsetMm: null, endOffsetMm: null } }],
@@ -659,6 +661,16 @@ describe("a damaged record of any kind beside a sound floor", () => {
     const damaged = withRecord(smallLot(...commands), id, change);
     expect(areas(damaged)).toMatchObject({ pass: false, unread: [id] });
     expect(areas(damaged).floor).toBeLessThanOrEqual(50);
+    expect(everywhere(damaged).found).toContain("unread");
+  });
+
+  it("does not count a space on a different level from its saved boundary", () => {
+    const outline = box([0, 0], [10_000, 5_000]);
+    const lot = smallLot(FLOOR, upper, space("sp", "L2", outline));
+    const bounded = (levelId: string) => withRecord(lot, "sp", { bounds: { kind: "bounded", levelId, seed: { x: 1000, y: 1000 }, outline, boundary: [] } });
+    expect(areas(bounded("L2")).unread).toEqual([]);
+    const damaged = bounded("L1");
+    expect(areas(damaged)).toMatchObject({ pass: false, unread: ["sp"] });
     expect(everywhere(damaged).found).toContain("unread");
   });
 

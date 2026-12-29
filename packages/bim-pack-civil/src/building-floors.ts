@@ -206,6 +206,13 @@ export function levelMm(elements: Elements, el: Slab | Room | Space | Wall): num
   const stored = field(el.partition, "level");
   const named = [placed, field(el, "levelId"), stored === GLOBAL_LEVEL ? undefined : stored].filter((level) => level !== undefined);
   if (!named.every((level) => typeof level === "string") || (el.partition !== undefined && typeof stored !== "string")) return NaN;
+  // A drawn space needs a level. Retracing one must use the level of its saved boundary.
+  if (el.kind === "space" && (el.bounds?.kind === "outline" || el.bounds?.kind === "bounded")) {
+    const id = el.bounds.kind === "bounded" ? el.bounds.levelId : el.levelId;
+    if (typeof id !== "string" || (el.levelId !== undefined && id !== el.levelId)) return NaN;
+    const floor = elements[id];
+    return floor?.kind === "level" && isNumber(floor.elevationMm) ? floor.elevationMm : NaN;
+  }
   const level = elementLevel(elements, el);
   // A model may have no levels at all. Then a name says nothing.
   const missing = placed ? level?.id !== placed : !level && named.some(Boolean);
@@ -254,7 +261,7 @@ export function isWholeRecord(elements: Elements, el: Slab | Room | Space | Wall
     if (!Number.isFinite(levelMm(elements, el))) return false;
     if (el.kind === "slab") return isWholeOutline(el.outline) && Number.isFinite(raisedOf(el, el.outline));
     // A room may be only listed, with its area.
-    if (el.kind === "room") return (field(el.outline, "length") === 0 || isWholeOutline(el.outline)) && (el.areaSqM === undefined || isNumber(el.areaSqM)) && Number.isFinite(offsetMm(el));
+    if (el.kind === "room") return Array.isArray(el.outline) && (el.outline.length === 0 || isWholeOutline(el.outline)) && (el.areaSqM === undefined || isNumber(el.areaSqM)) && Number.isFinite(offsetMm(el));
     if (el.kind === "wall") return isWholeWall(el);
     if (bounds === "outline" || bounds === "bounded") return isWholeOutline(field(el.bounds, "outline"));
     const ids = field(el.bounds, "roomIds");
