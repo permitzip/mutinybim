@@ -8,15 +8,15 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { frameForViewport, type Viewport, type ViewElement } from "@permitzip/bim-kernel";
-import { defineScript, documents, runScript, searchReference, sliceModel, units, type PrintedSize } from "../src";
+import { frameForViewport, withUpgradePolicy, type Viewport, type ViewElement } from "@permitzip/bim-kernel";
+import { controls, defineScript, documents, runScript, searchReference, sliceModel, units, type PrintedSize } from "../src";
 
 installFirstPartyAddOns();
 const showcase = createShowcaseDemoModel("printed-size");
 
 async function runOn(run: (ctx: Parameters<Parameters<typeof defineScript>[0]["run"]>[0]) => void) {
   const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run });
-  return runScript(script, { slice: sliceModel(showcase, script.manifest.reads, []), values: {}, scriptHash: "printed-size" });
+  return withUpgradePolicy(() => true, () => runScript(script, { slice: sliceModel(showcase, script.manifest.reads, []), values: {}, scriptHash: "printed-size" }));
 }
 
 describe("documents.printedSize", () => {
@@ -46,6 +46,39 @@ describe("documents.printedSize", () => {
     expect(plan48?.scale).toBe(48);
     expect(plan96?.scale).toBe(96);
     expect(plan96!.widthMm).toBeCloseTo(plan48!.widthMm / 2, 0);
+  });
+
+  it("fits a placed live diagram to a panel after adding a fan proof, keeping its anchor and scope", async () => {
+    await runOn(ctx => {
+      const view = "view-m701-controls-schematic";
+      documents.setDiagram(ctx, view, { hints: { compact: false } });
+      controls.addPoints(ctx, { device: "m701-ef-2", points: [{ name: "Fan proof", type: "BI", sectionId: "fan", tag: "EF2-P", terminal: "IN-99" }] });
+      const original = documents.printedSize(ctx, view);
+      const panel = { width: units.mm(original.widthMm + 50), height: units.mm(original.heightMm - 1) };
+      const result = documents.fitDiagram(ctx, view, panel);
+      expect(result.heightMm).toBeLessThan(original.heightMm);
+      expect(result.placed?.box.xMm).toBeCloseTo(original.placed!.box.xMm, 1);
+      expect(result.placed?.box.yMm).toBeCloseTo(original.placed!.box.yMm, 1);
+      expect(documents.fitDiagram(ctx, view, panel)).toEqual(result);
+      expect(documents.setDiagram(ctx, view, {}).hints).toMatchObject({ systemScope: "m701-rp-1", compact: true });
+      ctx.report("fit", result);
+    });
+  });
+
+  it("checks both axes, including the title, and leaves an impossible fit alone", async () => {
+    await runOn(ctx => {
+      const view = "view-m213-unit-a-schematic";
+      const before = documents.printedSize(ctx, view);
+      const fit = (w: number, h: number) => documents.fitDiagram(ctx, view, { width: units.mm(w), height: units.mm(h) });
+      expect(() => fit(20, 900)).toThrow(/compact frame/);
+      expect(() => fit(900, 20)).toThrow(/compact frame/);
+      expect(documents.printedSize(ctx, view)).toEqual(before);
+      const after = fit(before.widthMm - 5, before.heightMm + 50);
+      expect(after.widthMm).toBeLessThan(before.widthMm);
+      expect(after.placed!.printBoxes.length).toBeGreaterThan(1);
+      expect(() => fit(after.widthMm, after.heightMm)).toThrow(/title/);
+      ctx.report("fit", after);
+    });
   });
 
   it("documents.place refuses a drawing scale for a live schematic, naming the size it prints at", async () => {
