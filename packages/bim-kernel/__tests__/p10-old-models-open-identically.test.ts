@@ -93,7 +93,12 @@ describe("p10-old-models-open-identically", () => {
     const now = pipeReadings(fx.head);
     expect(Object.keys(now.elements)).toEqual(Object.keys(fx.expected.elements));
     for (const [id, want] of Object.entries(fx.expected.elements)) expect({ id, ...now.elements[id] }).toEqual({ id, ...want });
-    expect(now.issues).toEqual(fx.expected.issues);
+    // The 28 level 3-inch ABS drains still fail, but IPC Table 704.1
+    // corrected the stated minimum. Keep the historical recordings intact.
+    const old = '3" abs dwv_sch40 drains need at least 1/4" per ft';
+    const expected = fx.expected.issues.map(issue => issue.replace(old, '3" abs dwv_sch40 drains need at least 1/8" per ft'));
+    expect(expected.filter((issue, i) => issue !== fx.expected.issues[i])).toHaveLength(fx.scenario === "pipe-every-product" ? 28 : 0);
+    expect(now.issues).toEqual(expected);
   });
 
   it.each(FIXTURES.filter((f) => f.changesets.length > 1).map((f) => [f.scenario, f] as const))("%s: replaying the stored changesets gives the stored head", (_name, fx) => {
@@ -123,7 +128,7 @@ describe("p10-old-models-open-identically", () => {
   it("every family offers the same joints, and on every product picks the same joint and judges every joint the same", () => {
     // Families added since round 9 (new rows; every round 9 row keeps its place and joints).
     // #1176: the double fittings (two branches from opposite sides at one point).
-    const added = new Set(["dwv.sixth_bend", "pipe.water.elbow_22", "dwv.double_sanitary_tee", "dwv.double_fixture_fitting", "dwv.double_wye", "dwv.double_combo_wye_eighth", "dwv.double_vent_tee", "dwv.transition_coupling", "pipe.water.cross", "pipe.water.pex_bend_45", "pipe.water.pex_bend_90", "pipe.valve.study_ball", "pipe.valve.study_gate"]);
+    const added = new Set(["dwv.sixth_bend", "pipe.water.elbow_22", "dwv.double_sanitary_tee", "dwv.double_fixture_fitting", "dwv.double_wye", "dwv.double_combo_wye_eighth", "dwv.double_vent_tee", "dwv.transition_coupling", "pipe.water.cross", "pipe.water.pex_bend_45", "pipe.water.pex_bend_90", "pipe.valve.study_ball", "pipe.valve.study_gate", "pipe.valve.balancing"]);
     const families = fittingFamilies().filter((f) => f.domain === "pipe" && !added.has(f.id));
     expect(families.map((f) => f.id)).toEqual(Object.keys(R9.familyJoints));
     for (const f of families) {
