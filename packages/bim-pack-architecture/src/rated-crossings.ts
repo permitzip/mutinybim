@@ -4,6 +4,8 @@ import {
   isConvexRing, pointInOutline, signedPolygonArea, slabIsSloped, wallBodyProfile, WALL_JOIN_ROW, type BimElement, type ElementId, type ModelState, type RunSegment, type Slab, type Vec2, type Wall,
 } from "@permitzip/bim-kernel";
 import { ratingOf } from "@permitzip/bim-kernel/rated-routes";
+import { compartmentReport } from "./compartments";
+import { compareWithListing, listingKey, wrongListings, type FirestopComparison, type FirestopListing } from "./firestop-listing";
 import { FIRE_RESISTANCE_RATING } from "./ratings";
 
 /**
@@ -16,6 +18,10 @@ export interface RatedCrossingOptions {
   readonly hostIds?: readonly string[];
   /** The parameter that holds each crossing's firestop note, on the opening it goes through or on the run itself. */
   readonly evidenceKey?: string;
+  /** Limits typed from the listings the notes name. Needs `evidenceKey`. Absent: no note is compared with anything. */
+  readonly listings?: readonly FirestopListing[];
+  /** Only the rated walls round these fire compartments. Each host then says which it bounds. Not with `hostIds`. */
+  readonly compartmentIds?: readonly string[];
 }
 
 /** `documented`: a note is given. `missing`: none is. `not_assessed`: no `evidenceKey` was given, so none was looked for. */
@@ -46,6 +52,8 @@ export interface RatedCrossing {
   readonly evidence: string | null;
   /** The element the note is on. */
   readonly evidenceOn: ElementId | null;
+  /** Set when listings were given and this crossing has a note. */
+  readonly listing?: FirestopComparison;
 }
 
 export interface RatedCrossingHost {
@@ -54,6 +62,8 @@ export interface RatedCrossingHost {
   readonly kind: "wall" | "slab";
   readonly hours: number;
   readonly crossings: readonly RatedCrossing[];
+  /** The compartments asked about that it bounds. */
+  readonly bounds?: readonly { readonly id: ElementId; readonly name: string }[];
 }
 
 export interface RatedCrossingReport {
@@ -227,9 +237,18 @@ function indexRuns(elements: Elements, notRead: { id: ElementId; reason: string 
   return (box) => [...new Set(cellsOf(box, 0).flatMap((c) => cells.get(c) ?? []))];
 }
 
+const NO_LISTING: FirestopComparison = { match: "no_listing", listingId: null, outside: [], notKnown: [] };
+const compared = (listing: FirestopListing | undefined, ...what: [Wall | Slab, number, RunSegment, RatedCrossingWay, number | null]): FirestopComparison => (listing ? compareWithListing(listing, ...what) : NO_LISTING);
+
 export function ratedCrossings(model: ModelState, options: RatedCrossingOptions = {}): RatedCrossingReport | { readonly refused: string } {
   const { elements } = model, key = options.evidenceKey?.trim();
   if (options.evidenceKey !== undefined && !key) return { refused: "evidenceKey is empty. Name the parameter that holds the firestop notes, or leave it out." };
+  if (options.listings && !key) return { refused: "listings are matched to the firestop notes, so give evidenceKey too." };
+  const badListing = options.listings ? wrongListings(options.listings) : null;
+  if (badListing) return { refused: badListing };
+  if (options.compartmentIds && options.hostIds) return { refused: "Give hostIds or compartmentIds, not both." };
+  const listings = options.listings ? new Map(options.listings.map((l) => [listingKey(l.id), l])) : null;
+  const notRead: { id: ElementId; reason: string }[] = [];
   const rated: { el: Wall | Slab; hours: number }[] = [];
   const consider = (el: BimElement): boolean => {
     if ((el.kind !== "wall" && el.kind !== "slab") || !isLiveElement(el)) return false;
@@ -238,7 +257,25 @@ export function ratedCrossings(model: ModelState, options: RatedCrossingOptions 
     rated.push({ el, hours });
     return true;
   };
-  if (options.hostIds) {
+  const bounds = new Map<ElementId, { id: ElementId; name: string }[]>();
+  if (options.compartmentIds) {
+    if (options.compartmentIds.length === 0) return { refused: "compartmentIds is empty. Name at least one compartment, or leave it out." };
+    const read = compartmentReport(model, { ids: options.compartmentIds });
+    if ("refused" in read) return read;
+    for (const c of read.compartments) {
+      for (const p of c.problems) notRead.push({ id: c.id, reason: p.message });
+      for (const side of c.sides) {
+        if (side.elementId === null || side.built !== "wall") { notRead.push({ id: side.elementId ?? c.id, reason: `Part of the edge of ${c.name} has no wall built, so nothing through it was looked for.` }); continue; }
+        const list = bounds.get(side.elementId) ?? [];
+        if (!list.some((b) => b.id === c.id)) list.push({ id: c.id, name: c.name });
+        bounds.set(side.elementId, list);
+      }
+    }
+    for (const [id, of] of bounds) {
+      const el = elements[id];
+      if (!el || !consider(el)) notRead.push({ id, reason: `It bounds ${of.map((b) => b.name).join(" and ")} and has no fire rating, so nothing through it was looked for.` });
+    }
+  } else if (options.hostIds) {
     for (const id of new Set(options.hostIds)) {
       const el = elements[id];
       if (!el || !consider(el)) return { refused: `${id} isn't a wall or floor with a fire rating.` };
@@ -249,7 +286,6 @@ export function ratedCrossings(model: ModelState, options: RatedCrossingOptions 
     const el = id && key ? elements[id] : undefined, v = el && key ? elementValueSource(elements, el, key).value : undefined;
     return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
   };
-  const notRead: { id: ElementId; reason: string }[] = [];
   const near = indexRuns(elements, notRead);
   const hosts = rated.flatMap(({ el, hours }): RatedCrossingHost[] => {
     const body = el.kind === "wall" ? wallBody(elements, el) : slabBody(model, el);
@@ -263,9 +299,10 @@ export function ratedCrossings(model: ModelState, options: RatedCrossingOptions 
         runId: run.seg.id, domain: run.seg.domain, system: system?.kind === "mep_system" ? system.name : null, size: sizeLabel(run.seg.size, unitSystemOf(model)), insulated: run.seg.insulation !== undefined,
         way: !middle ? "edge" : middle.throughBoth ? "through" : "inside", at, opening,
         status: !key ? "not_assessed" : evidence ? "documented" : "missing", evidence, evidenceOn: evidence === null ? null : onOpening && opening ? opening.id : run.seg.id,
+        ...(listings && evidence !== null ? { listing: compared(listings.get(listingKey(evidence)), el, hours, run.seg, !middle ? "edge" : middle.throughBoth ? "through" : "inside", opening?.spaceMm ?? null) } : {}),
       }];
     }).sort((a, b) => a.at.x - b.at.x || a.at.y - b.at.y || a.runId.localeCompare(b.runId));
-    return crossings.length > 0 ? [{ id: el.id, name: nameOf(elements, el), kind: el.kind, hours, crossings }] : [];
+    return crossings.length > 0 ? [{ id: el.id, name: nameOf(elements, el), kind: el.kind, hours, crossings, ...(options.compartmentIds ? { bounds: bounds.get(el.id) ?? [] } : {}) }] : [];
   }).sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name, "en", { numeric: true }));
 
   const byRun = new Map<ElementId, Set<ElementId>>();

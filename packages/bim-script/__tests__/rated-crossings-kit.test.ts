@@ -27,7 +27,14 @@ describe("building.ratedCrossings", () => {
     expect(after?.match(/"status":"missing"/g)).toHaveLength(1);
   });
 
+  it("compares the pipe with the limits typed, before and after its wall is raised to 3 hours", async () => {
+    const report = (await run(example)).report ?? [], value = (title: RegExp) => report.find((r) => title.test(JSON.stringify(r)))?.value;
+    expect(value(/Against the limits/)).toEqual(expect.arrayContaining([{ hours: 2, run: "pipe", match: "within", outside: [] }, { hours: 2, run: "duct", match: "no note", outside: [] }]));
+    expect(value(/3 hours/)).toEqual(expect.arrayContaining([{ hours: 3, run: "pipe", match: "outside", outside: ["hours"] }]));
+  });
+
   it("refuses in plain words", async () => {
+    await expect(run(reading({ evidenceKey: "a.b", listings: [{ id: "X", source: "Y", hours: 1, hosts: ["wall"], runs: ["pipe"], maxSize: 60 as never }] }))).rejects.toThrow(/the largest size of X must be a length/);
     await expect(run(reading({ hostIds: ["nope"] }))).rejects.toThrow(/nope isn't a wall or floor with a fire rating/);
     await expect(run(reading({ wallId: "nope" } as RatedCrossingSpec))).rejects.toThrow(/wallId/);
   });
