@@ -290,7 +290,7 @@ import { airRing, airRingSheet } from "./showcase-compressed-air";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseStructuralStyles } from "./showcase-structural-styles";
 import { showcaseStructuralReinforcement } from "./showcase-structural-reinforcement";
-import { showcaseStructuralGraphics } from "./showcase-structural-graphics";
+import { showcaseStructuralGraphics, showcaseStructuralGraphicsMoves } from "./showcase-structural-graphics";
 import { showcaseLeaderFollows } from "./showcase-leader-follows";
 import { showcaseLeaderRouting } from "./showcase-leader-routing";
 import { showcaseComposition, showcaseCompositionMoves } from "./showcase-composition";
@@ -9791,6 +9791,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-542: reinforced details (bars, ties, dowels, grade, elevation markers, callouts) from the reinforcement example.
   m = runCmds(m, showcaseStructuralReinforcement());
   m = runCmds(m, showcaseStructuralGraphics());
+  m = runCmds(m, showcaseStructuralGraphicsMoves(m));
   // S-536: note leaders that follow a named point of a drawn line: after a split, after a move, and detached on purpose.
   m = runCmds(m, showcaseLeaderFollows());
   // S-537: note leaders routed automatically: straight, around another note, after the target moved, beside a leader

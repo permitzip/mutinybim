@@ -18,7 +18,19 @@ Why the [structural graphics standard](../STRUCTURAL-GRAPHICS.md) is implemented
 | G11 | Built-in styles are add-on rows merged into the organization's styles, like built-in tag styles. Each sets only a line role | Nothing is written into a project. A style with a pen would refuse to print on either a line or a region, and would change unprofiled drawings | `bim-pack-structural/src/graphics-profile.ts`, `bim-kernel/src/organization/model.ts` | Built; not separately approved | A role needs a look as well as a width |
 | G12 | A region styled only by role, with no fill of its own, draws its outline only | Unhatched concrete stays valid, and no material is drawn that the author did not give | `drawing/graphic-style-items.ts` | Built; not separately approved | Authors expect the old grey fill |
 | G13 | The profile also carries dimension and leader end sizes and the placed view's title form. A project text style for view titles, or a dimension's named units, wins | These are paper shapes, like widths, so the existing painters read them; no second renderer | `drawing/graphics-profile.ts`, `annotation/annotations.ts`, `annotation/callouts.ts` | Built; not separately approved | A project needs these sizes apart from the widths |
+| G14 | On a profiled view the `earth`, `concrete` and `sand` fills draw the profile's marks. A typed hatch spacing keeps the plain hatch | The author already named the material. No new pattern ids, so older readers and stored drawings are unaffected | `drawing/material-graphics.ts` | Built; not separately approved | Marks must be chosen per item |
+| G15 | Grout beds are trapezoids, offered as a script helper that writes an ordinary region | Owner direction. The kernel never reshapes a region somebody drew | `bim-script/src/kit-drafting.ts` (`groutBed`) | Directed by the owner | Editor users need the same one-step tool |
+| G16 | A break names what it stops through its detail group. `cuts` merges the listed items' groups and never splits one. The older masking `break_line` is unchanged | Uses what the model already stores, so no format change. The cost: grouped items also select and move together | `drawing/break-cuts.ts` | Built; not separately approved | Authors need one item in two breaks' separate groups |
+| G17 | A profiled view's notes are laid out together: each on its target's side, stacked in target order. Earth is background; structure and drawn lines are never hidden | Owner direction. Moving one note at a time to the nearest clear spot cannot produce side or order. Unprofiled views keep the older composer | `drawing/annotation-composition.ts` | Directed by the owner | A detail whose two-sided arrangement reads badly |
+| G18 | Every profiled leader is a landing and one angled leg. It applies to automatic leaders and to leaders with no elbow placed | Owner direction. A placed elbow is the author's and is kept | `annotation/leader-routing.ts`, `drawing/views.ts` | Directed by the owner | An elbow-placed straight leader is found in use |
 | G10 | Note arrangement stays an explicit, previewed step | Styling must not move a person's notes | `composeNotes` | Approved | |
+
+Elevation datum (added after G18):
+
+| # | Decision | Why | Where | Status | Revisit when |
+| --- | --- | --- | --- | --- | --- |
+| G19 | A profiled elevation is one datum: a line from just off the point to a quartered circle at its far end, description over, value under, no added "EL.". The helper and the native spot elevation both draw it, sized by the profile | Owner direction, after rejecting the symbol-at-the-target arrangement | `annotation/annotations.ts`, `kit-drafting-paths.ts`, profile `elevationMark` | Built; awaiting the owner's visual approval | Original reference sheets are available to measure |
+| G20 | Words may stand in place of a value (`valueText`), for levels another discipline sets | A structural drawing often points to civil or architectural drawings; a made-up number would be worse than a reference | `kit-drafting-paths.ts` | Directed by the owner | Civil grades can be read from a shared civil model |
 
 ## Why each width
 
@@ -38,6 +50,22 @@ Because `wide` and `heavy` both measure 0.50, a view drawn with `heavy` concrete
 - `drafting.elevationMarker` and `drafting.chain` draw ordinary lines: 0.35 unweighted, 0.25 with `thin`, 0.13 only with an annotation-role style.
 - Components' internal lines follow pens, not roles.
 - A detail holding a styled item still can't be saved to the detail library, built-in styles included.
+- Breaks do not cut components, notes or dimensions. A member drawn as a component keeps its lines past a break.
+- Components are sized in model units, so a weld symbol must be sized for the view's scale.
+- Composing keeps notes inside the view's crop. With no room beside the structure it leaves notes where they are and reports them.
+- The side is chosen from the middle of the cut work, or of all linework when nothing is filled. A very wide detail may want notes on both sides of one face; the layout does not do that.
+- Weld and other symbols are obstacles, not laid out: they stay where placed.
+- An elbow placed by hand in the editor or by `elbow` in a script is kept, straight or not.
+- A typed note that has not been composed stays where it is: it bends, but may cross another leader or hide structure.
+- Dense details, several leaders from one note and dimension-heavy sections have not been exercised.
+- The multiline text pitch is 1.67h, not the proposed 1.5h.
+- A spot elevation reads words at "EL.", a feet value, "REF." or "SEE" as the value line; a typed new line sets the split exactly.
+- A stacked pair of datums closer than about 10 mm on paper is not spread apart for the author.
+- A marker's words are separate notes and line work in one group; moving the group moves all of it, but the line does not re-stretch when the words are edited.
+- View-title drag handles are not verified. Grid and section markers belong to the plans slice.
+- A detail that draws its own title with `drafting.detailTitle` and is then placed on a sheet shows two titles.
+- The `earth` band follows only the region drawn: an author who wants no band on a face leaves the earth off it.
+- Steel, masonry and timber patterns were not redesigned. No pattern for other materials was added.
 - **Plans are deferred.** Profiles apply to detail views only, so primary plan members at 0.50 are unbuilt.
 - **Activation covers new detail views with discipline `structure` only.** Changing an existing view's discipline does not add it, and views with no discipline get none.
 - **Print verification is required** before the values are frozen: print at actual size and at half size, and check that 0.13 leaders and 0.09 hatch stay continuous. If not, use 0.18 and 0.13. No print has been made.

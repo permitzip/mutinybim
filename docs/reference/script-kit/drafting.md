@@ -31,7 +31,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.component`](#draftingcomponent): Places a 2D detail component from the kernel or active discipline packs (`mechanical.hooded_louver`, `mechanical.volume_damper`, `structural.bearing_pad`, `structural.weld_symbol`, `structural.embed_plate`, `structural.rebar_hook`, `structural.step_symbol` (a footing step symbol for drawings, with geometry modeled separately by `building.footingStep`), `break_line`, `flow_arrow`, …).
 - [`drafting.repeat`](#draftingrepeat): Repeats a 2D detail component evenly along `from -> to` (studs, decking, hangers, masonry courses).
 - [`drafting.batt`](#draftingbatt): Draws a standard CAD batt insulation zig-zag strip of `thickness` between `from` and `to`.
-- [`drafting.breakLine`](#draftingbreakline): Places an architectural/mechanical zig-zag break line along `from -> to`, with an optional masking strip on the cut-off side.
+- [`drafting.breakLine`](#draftingbreakline): Places a zig-zag break line along `from -> to`.
+- [`drafting.groutBed`](#draftinggroutbed): Draws a grout bed under a base plate or bearing as a trapezoid with a sand fill: placed grout spreads past what bears on it, so it is not drawn as a rectangle. `from` to `to` is the underside of the plate; the bed lies below it going left to right. `projection` is how far each sloped side runs out at the bottom (default: the thickness, 45 degrees).
 - [`drafting.note`](#draftingnote): Places a CAD rich-text note (`create_text_note`) on a view or sheet with word wrap, opaque paper-white background mask (on by default when supported), and auto-elbowed horizontal-shoulder leaders with filled NCS arrowheads. `at` is the note box's top-left: view coordinates in a view; on a sheet, paper mm from the sheet's top-left corner (y down).
 - [`drafting.editNote`](#draftingeditnote): Changes or patches a text note (`edit_text_note`) on a view or sheet: either full `text`/`paragraphs`, OR targeted `replace: [{ old, new, all? }]`, `append`, `insertAt`, `removeParagraphs` (preserving bold/italic/size/list formatting without resending the whole note).
 - [`drafting.calloutStack`](#draftingcalloutstack): Places a vertically aligned left or right margin column of callout notes auto-spaced by wrapped line height with horizontal-shoulder leaders to each target.
@@ -436,7 +437,7 @@ export default defineScript({
 
 ## drafting.elevationMarker
 
-An elevation marker: a `glyph` (`triangle` or `target`) at a point, an optional reference line (`lineLength`) and a note: `label` then `EL.` and the elevation in the project's units. The elevation is the stated `elevation` or a model `level` (id or name): one, never both, never neither; it is never read from where the marker sits. The wording (`label`) and sizes on the sheet (`size`, `textHeight`) are yours. The marker, its line and its note share one detail group. On a view with a graphics profile the `label` sits over the level line and the value under it, and the marker draws at annotation width.
+An elevation marker: a `glyph` (`triangle` or `target`) at a point, an optional reference line (`lineLength`) and a note: `label` then `EL.` and the elevation in the project's units. Give one of `elevation`, a model `level` (id or name) or `valueText` (words for an elevation this drawing doesn't set: "REF. CIVIL", "REF. ARCH", "REF. PLAN"); it is never read from where the marker sits. The marker, its line and its note share one detail group. On a view with a graphics profile give only `label` and the value: the profile draws a level line from just off the point to a quartered circle at its far end, the `label` over the line and the value under it, without `EL.`, at annotation width. `lineLength` sets how far out the circle stands. Without a profile `glyph`, `size` and `textHeight` are required.
 
 ```ts
 elevationMarker(ctx: ScriptContext, spec: DraftElevationMarkerSpec): DraftPlaced
@@ -455,7 +456,8 @@ export default defineScript({
   run(ctx) {
     const detail = drafting.view(ctx, { name: "Footing", scale: 24, discipline: "structure" });
     const p = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });
-    drafting.elevationMarker(ctx, { view: detail, at: p(0, 0), glyph: "triangle", label: "T.O. CONC.", elevation: units.ft(100), side: "right", lineLength: units.in(40), size: units.in(0.1875), textHeight: units.in(0.09375) });
+    drafting.elevationMarker(ctx, { view: detail, at: p(0, 0), label: "T.O. CONC.", elevation: units.ft(100), side: "right", lineLength: units.in(40) });
+    drafting.elevationMarker(ctx, { view: detail, at: p(0, -18), label: "FINISHED GRADE", valueText: "REF. CIVIL", side: "left" });
   },
 });
 ```
@@ -864,10 +866,10 @@ export default defineScript({
 
 ## drafting.breakLine
 
-Places an architectural/mechanical zig-zag break line along `from -> to`, with an optional masking strip on the cut-off side.
+Places a zig-zag break line along `from -> to`. With `cuts` (ids of lines, regions and circles, or what `drafting.path` returned) the linework that crosses it is not drawn past it (left of `from` to `to`, or right with `maskSide: "right"`); nothing is masked and geometry is kept. Without `cuts`, an optional masking strip covers the cut-off side.
 
 ```ts
-breakLine(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; maskSide?: "left" | "right" | "none"; maskDepth?: Measure; id?: string }): { readonly breakLineId: string; readonly maskId?: string }
+breakLine(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; maskSide?: "left" | "right" | "none"; maskDepth?: Measure; cuts?: readonly (string | DraftPlaced)[]; id?: string }): { readonly breakLineId: string; readonly maskId?: string }
 ```
 
 Topics: break line, cut line, masking break, wall break, duct break
@@ -883,6 +885,33 @@ export default defineScript({
   run(ctx) {
     const detail = drafting.view(ctx, { name: "Wall Cut", scale: 16 });
     drafting.breakLine(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(0), y: units.in(24) }, maskSide: "left" });
+  },
+});
+```
+
+</details>
+
+## drafting.groutBed
+
+Draws a grout bed under a base plate or bearing as a trapezoid with a sand fill: placed grout spreads past what bears on it, so it is not drawn as a rectangle. `from` to `to` is the underside of the plate; the bed lies below it going left to right. `projection` is how far each sloped side runs out at the bottom (default: the thickness, 45 degrees). Give the thickness and projection the project specifies; the default is a drawing shape, not a requirement. The result is an ordinary region.
+
+```ts
+groutBed(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; thickness: Measure; projection?: Measure; id?: string }): string
+```
+
+Topics: grout, grout bed, base plate, bearing, non-shrink grout
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Base Plate Grout", scale: 16, discipline: "structure" });
+    drafting.groutBed(ctx, { view: detail, from: { x: units.in(-9), y: units.in(0) }, to: { x: units.in(9), y: units.in(0) }, thickness: units.in(2) });
   },
 });
 ```
@@ -1330,7 +1359,7 @@ export default defineScript({
 
 ## drafting.composeNotes
 
-Read-only: a proposal for where a view's notes should sit so their words and routed leaders stay clear of each other and of the view's other annotation. Changes nothing. Only notes whose leaders all route automatically (`route: "auto"`) may move; a note with a leader placed by hand, a note with no leader, one in `lock` or one left out of `only` stays where it is, and tags, dimensions and symbols never move. Tips and what each leader follows never change. Each note that may move and has a problem tries a fixed set of nearby positions (within `maxMoveMm`, default 30 paper mm, inside the view's window) and moves only if that is better on, in order: words over other text or a leader or dimension through its words; leaders that can't get past; words closer than 1 mm to other text; tight leaders; linework through its words. Ties go to the smaller move, then shorter leaders. A note that is clear in the drawing at the start is never moved and stays clear. Nothing that stays put (a fixed note, tag, dimension or symbol) and had no definite conflict gains one. A note that can't be improved without breaking that stays put, and the result says `unresolved` when something still collides. The proposal is checked by drawing the view with the moves made: `before`/`after` count routes and definite annotation conflicts as drawn, and each note's `outcome` (`kept`, `moved`, `compromise`, `unresolved` with a `reason`, `fixed`, `unsupported`) is read from that drawing. Use `reads: { all: true }` on the full model unless the script creates the drafting detail in this run. Apply it with `drafting.applyComposition`.
+Read-only: a proposal for where a view's notes should sit so their words and routed leaders stay clear of each other and of the view's other annotation. Changes nothing. Only notes whose leaders all route automatically (`route: "auto"`) may move; a note with a leader placed by hand, a note with no leader, one in `lock` or one left out of `only` stays where it is, and tags, dimensions and symbols never move. Tips and what each leader follows never change. Each note that may move and has a problem tries a fixed set of nearby positions (within `maxMoveMm`, default 30 paper mm, inside the view's window) and moves only if that is better on, in order: words over other text or a leader or dimension through its words; leaders that can't get past; words closer than 1 mm to other text; tight leaders; linework through its words. Ties go to the smaller move, then shorter leaders. A note that is clear in the drawing at the start is never moved and stays clear. Nothing that stays put (a fixed note, tag, dimension or symbol) and had no definite conflict gains one. A note that can't be improved without breaking that stays put, and the result says `unresolved` when something still collides. The proposal is checked by drawing the view with the moves made: `before`/`after` count routes and definite annotation conflicts as drawn, and each note's `outcome` (`kept`, `moved`, `compromise`, `unresolved` with a `reason`, `fixed`, `unsupported`) is read from that drawing. Use `reads: { all: true }` on the full model unless the script creates the drafting detail in this run.  On a detail view with the structural graphics profile the rules are stricter and all notes are laid out together: each goes to the side of the structure its tip is on, notes on a side stack in the order of their tips, every leader is a level landing and one angled leg of readable length, and no note hides structure or a drawn line (earth marks may be crossed). `drafting.note` leaders there are automatic without `route`. Notes stay inside the view's crop, so give it room first: `drafting.fitCrop` with a wide margin, compose, apply, then fit it again. Apply it with `drafting.applyComposition`.
 
 ```ts
 composeNotes(ctx: ScriptContext, spec: { view: string; lock?: string[]; only?: string[]; maxMoveMm?: number }): ViewComposition

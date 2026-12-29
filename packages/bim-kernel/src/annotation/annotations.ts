@@ -1,6 +1,6 @@
 import type { StackedRunLayout } from "../drawing/stacked-runs";
 import { viewSpotElevationOffsetMm } from "../layout/view-graphics-point";
-import { graphicsProfileOf, type GraphicsSymbols } from "../drawing/graphics-profile";
+import { graphicsProfileOf, type GraphicsElevationMark, type GraphicsSymbols } from "../drawing/graphics-profile";
 import { elementsOfKind } from "../store";
 import { segmentSpansInOutline } from "../geometry";
 import { modelLevels, viewModelLevel } from "../levels";
@@ -1279,6 +1279,11 @@ function paintDimension(ctx: AnnotationDrawContext, item: DrawingItem): Dimensio
     }
     case "spot_elevation":
     case "spot_coordinate": {
+      const mark = spec.kind === "spot_elevation" && ctx.view ? graphicsProfileOf(ctx.model, ctx.view)?.elevationMark : undefined;
+      if (mark) {
+        parts.push(...paintElevationDatum(ctx, item.id, spec, mark, p0, p1, labels[0] ?? "", spec.style?.textSizeMm ?? mark.textMm));
+        break;
+      }
       // Target symbol at the point, leader to the text at the second point.
       const s = 1.2;
       ctx.prims.push({ kind: "line", a: { x: p0.x - s, y: p0.y - s * 1.6 }, b: p0, pen: "thin" });
@@ -1312,6 +1317,51 @@ function paintDimension(ctx: AnnotationDrawContext, item: DrawingItem): Dimensio
     }
   }
   return parts;
+}
+
+/** Where a stated elevation's words split: a new line the author typed, or else before the elevation itself. */
+function datumWords(label: string): readonly [string, string] {
+  const lines = label.split("\n");
+  if (lines.length > 1) return [lines.slice(0, -1).join(" ").trim(), (lines.at(-1) as string).trim()];
+  const at = /\s+(?=(?:EL|ELEV)\b\.?\s*=?\s*[-+]?\d|[-+]?\d+'\s*-)|\s+(?=(?:REF\b|SEE\b))/i.exec(label);
+  // "EL. 98'-6\"" alone is all value: its prefix is not a description.
+  if (at && !/^\s*(?:EL|ELEV)\b\.?\s*=?$/i.test(label.slice(0, at.index))) return [label.slice(0, at.index), label.slice(at.index + at[0].length)];
+  return /^\s*(?:[-+]?\d|EL\b|ELEV\b|REF\b|SEE\b)/i.test(label) ? ["", label] : [label, ""];
+}
+
+/**
+ * A spot elevation on a profiled view. `point` is what it marks; `toward` picks the side, and how far out the circle
+ * stands (never so close that the words don't fit). The line is level with the point. Placed well above or below it
+ * (over 4 mm), the datum is drawn there with a leg back to the point, so two close levels can still be read.
+ */
+function paintElevationDatum(ctx: AnnotationDrawContext, itemId: string, spec: DimSpec, mark: GraphicsElevationMark, point: Vec2, toward: Vec2, label: string, size: number): DimensionPart[] {
+  const given = datumWords(label);
+  // A computed value prints as the number alone; words the author typed are never changed.
+  const value = spec.textOverride === undefined ? given[1].replace(/^EL\. \+?/, "") : given[1];
+  const description = spec.textOverride === undefined && spec.prefix ? spec.prefix.trim() : given[0];
+  const words = spec.textOverride === undefined && spec.prefix ? value.slice(value.startsWith(spec.prefix) ? spec.prefix.length : 0) : value;
+  const dir = toward.x >= point.x ? 1 : -1;
+  const r = mark.diameterMm / 2;
+  const widest = Math.max(paperTextWidth(description, size), paperTextWidth(words, size));
+  const reach = Math.max(Math.abs(toward.x - point.x), mark.clearanceMm + widest + mark.textGapMm + r + 1);
+  const y = Math.abs(toward.y - point.y) > 4 ? toward.y : point.y;
+  const center = { x: point.x + dir * reach, y };
+  const start = { x: point.x + dir * mark.clearanceMm, y };
+  if (y !== point.y) ctx.prims.push({ kind: "line", a: point, b: start, pen: "thin" });
+  ctx.prims.push({ kind: "line", a: start, b: { x: center.x - dir * r, y }, pen: "thin" });
+  ctx.prims.push({ kind: "circle", at: center, r, pen: "thin" });
+  // Upper right and lower left (paper y runs down), whichever way the datum faces.
+  for (const from of [-90, 90]) {
+    const arc = Array.from({ length: 9 }, (_, i) => ((from + (i * 90) / 8) * Math.PI) / 180).map((a) => ({ x: center.x + r * Math.cos(a), y: center.y + r * Math.sin(a) }));
+    ctx.prims.push({ kind: "fill", points: [center, ...arc], grey: 0 });
+  }
+  const x = center.x - dir * (r + mark.textGapMm);
+  const rows: readonly (readonly [string, number])[] = [[description, y - mark.lineGapMm], [words, y + mark.lineGapMm + size]];
+  return rows.flatMap(([text, baseline]) => {
+    if (!text) return [];
+    const placed = placeDimText(ctx, itemId, spec, 0, text, size, { at: { x, y: baseline }, anchor: dir > 0 ? "end" : "start", line: { x: 1, y: 0 }, side: { x: 0, y: -1 } });
+    return [{ text: placed.text, line: [point, center] as const }];
+  });
 }
 
 // ── Tags ─────────────────────────────────────────────────────────────────────

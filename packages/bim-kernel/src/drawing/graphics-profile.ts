@@ -55,6 +55,38 @@ export interface GraphicsViewTitle {
   readonly circleDiameterMm: number;
 }
 
+/**
+ * An elevation datum, paper mm: a level line from just off the object to a circle with opposite quarters filled, the
+ * description over the line and the value under it, both ending short of the circle.
+ */
+export interface GraphicsElevationMark {
+  readonly diameterMm: number;
+  /** Cap height of the description and the value. */
+  readonly textMm: number;
+  /** Between the words and the circle. */
+  readonly textGapMm: number;
+  /** Between the line and the words over and under it. */
+  readonly lineGapMm: number;
+  /** How far the line starts clear of the point it marks. */
+  readonly clearanceMm: number;
+}
+
+/** An earth band: groups of three strokes along the faces an earth region touches, paper mm. */
+export interface GraphicsEarthBand {
+  readonly groupPitchMm: number;
+  readonly strokeGapMm: number;
+  readonly depthMm: number;
+}
+
+/** A stipple (concrete, or sand and grout), paper mm. */
+export interface GraphicsConcreteStipple {
+  readonly spacingMm: number;
+  readonly dotRadiusMm: number;
+  /** Side of the occasional triangle, and about one mark in how many is one. Absent: dots only. */
+  readonly triangleMm?: number;
+  readonly triangleEvery?: number;
+}
+
 export interface GraphicsProfile {
   /** `<add-on>.<name>`, carrying its major version: a change that moves existing drawings is a new id. */
   readonly id: string;
@@ -73,6 +105,10 @@ export interface GraphicsProfile {
   readonly symbols?: GraphicsSymbols;
   /** Absent: view titles draw as they do without a profile, and the scale keeps its "SCALE:" wording. */
   readonly viewTitle?: GraphicsViewTitle;
+  /** Absent: spot elevations and elevation markers draw as they do without a profile. */
+  readonly elevationMark?: GraphicsElevationMark;
+  /** How the `earth` and `concrete` region fills draw. Absent: as their all-over hatches. */
+  readonly materials?: { readonly earth?: GraphicsEarthBand; readonly concrete?: GraphicsConcreteStipple; readonly sand?: GraphicsConcreteStipple };
 }
 
 export const GRAPHICS_PROFILE_POINT = defineExtensionPoint<GraphicsProfile>({
@@ -104,6 +140,25 @@ export function graphicsProfileRowProblems(rows: readonly GraphicsProfile[]): st
       }
       if (!width(row.viewTitle?.ruleMm)) out.push(`graphics profile ${row.id}: viewTitle.ruleMm must be a width in mm`);
       if (typeof row.viewTitle?.bold !== "boolean") out.push(`graphics profile ${row.id}: viewTitle.bold must be true or false`);
+    }
+    if (row.elevationMark !== undefined) {
+      for (const key of ["diameterMm", "textMm", "textGapMm", "lineGapMm", "clearanceMm"] as const) {
+        if (!size(row.elevationMark?.[key])) out.push(`graphics profile ${row.id}: elevationMark.${key} must be a size in mm`);
+      }
+    }
+    for (const [name, band] of [["earth", row.materials?.earth]] as const) {
+      if (band === undefined) continue;
+      for (const key of ["groupPitchMm", "strokeGapMm", "depthMm"] as const) {
+        if (!size(band?.[key])) out.push(`graphics profile ${row.id}: materials.${name}.${key} must be a size in mm`);
+      }
+    }
+    for (const [name, stipple] of [["concrete", row.materials?.concrete], ["sand", row.materials?.sand]] as const) {
+      if (stipple === undefined) continue;
+      for (const key of ["spacingMm", "dotRadiusMm"] as const) {
+        if (!size(stipple?.[key])) out.push(`graphics profile ${row.id}: materials.${name}.${key} must be a size in mm`);
+      }
+      if (stipple.triangleMm !== undefined && !size(stipple.triangleMm)) out.push(`graphics profile ${row.id}: materials.${name}.triangleMm must be a size in mm`);
+      if (stipple.triangleEvery !== undefined && (!Number.isInteger(stipple.triangleEvery) || stipple.triangleEvery < 1)) out.push(`graphics profile ${row.id}: materials.${name}.triangleEvery must be a positive integer`);
     }
   }
   return out;

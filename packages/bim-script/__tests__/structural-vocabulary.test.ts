@@ -117,11 +117,33 @@ describe("drafting.elevationMarker", () => {
   it("on a profiled view puts the description over the level line and the value under it, as annotation", async () => {
     const m = await build(true, marker);
     const notes = items(m).filter((i) => i.shape === "text");
-    expect(notes.map((n) => n.note?.paragraphs?.[0]?.runs[0]?.text)).toEqual(["F.F.", "EL. 100'-0\""]);
+    expect(notes.map((n) => n.note?.paragraphs?.[0]?.runs[0]?.text)).toEqual(["F.F.", "100'-0\""]);
     expect(notes[0]!.points[0]!.y).toBeGreaterThan(0);
     expect(notes[1]!.points[0]!.y).toBeLessThan(0);
     for (const n of notes) expect(n.note?.mask).not.toBe(true);
-    expect(items(m).filter((i) => i.shape === "line").map((i) => i.styleRef)).toEqual(["struct.annotation", "struct.annotation", "struct.annotation"]);
+    expect(items(m).filter((i) => i.shape === "line").map((i) => i.styleRef)).toEqual(["struct.annotation"]);
+    expect(items(m).find((i) => i.shape === "circle")?.styleRef).toBe("struct.annotation");
+  });
+
+  it("on a profiled view needs no glyph or size: a quartered circle at the far end of a line that starts clear of the point", async () => {
+    const m = await build(true, (ctx, view) => void drafting.elevationMarker(ctx, { view, at: p(0, 0), elevation: units.ft(100), label: "T.O. SLAB", side: "left" }));
+    const lines = items(m).filter((i) => i.shape === "line");
+    expect(lines).toHaveLength(1);
+    const [from, to] = lines[0]!.points;
+    expect(from!.x).toBeLessThan(0);
+    expect(to!.x).toBeLessThan(from!.x);
+    expect(items(m).filter((i) => i.shape === "circle")).toHaveLength(1);
+    expect(items(m).filter((i) => i.shape === "region")).toHaveLength(2);
+  });
+
+  it("prints words in place of a value nobody here sets, and takes only one of the three", async () => {
+    const m = await build(true, (ctx, view) => void drafting.elevationMarker(ctx, { view, at: p(0, 0), label: "FINISHED GRADE", valueText: "REF. CIVIL" }));
+    expect(items(m).filter((i) => i.shape === "text").map((n) => n.note?.paragraphs?.[0]?.runs[0]?.text)).toEqual(["FINISHED GRADE", "REF. CIVIL"]);
+    await expect(build(true, (ctx, view) => void drafting.elevationMarker(ctx, { view, at: p(0, 0), elevation: units.ft(1), valueText: "REF. CIVIL" }))).rejects.toThrow(/one of elevation/);
+  });
+
+  it("still needs glyph and sizes on a view without a profile", async () => {
+    await expect(build(false, (ctx, view) => void drafting.elevationMarker(ctx, { view, at: p(0, 0), elevation: units.ft(1) }))).rejects.toThrow(/give glyph, size and textHeight/);
   });
 
   it("without a profile keeps one line of words and no style", async () => {

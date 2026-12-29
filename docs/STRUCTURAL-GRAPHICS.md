@@ -77,15 +77,19 @@ A rule and a numbered bubble give the hierarchy, so the lettering does not need 
 
 ## 4. Elevation marks
 
+One datum serves every level. The author gives the description, the point and the value; the profile draws the rest.
+
 | Rule | Kind | In the product |
 | --- | --- | --- |
-| Level, target and value are never altered to fit | Mandatory | Yes: styling changes widths and end shapes, never a value |
-| Quartered circle, diameter 2h, on the level line | Default (open triangle allowed) | Shape and size are the author's |
-| Description over the line, value under it, cap h | Default | Yes, by `drafting.elevationMarker` on a profiled view |
-| Line 0.13; gap from the object 0.5h; extends until the words clear geometry | Default | Width, and the line runs under the words. The gap is authored |
-| Symbol on the side away from the object, mirrored as needed | Preference | Authored |
+| Level, target and value are never altered to fit | Mandatory | Yes |
+| A value nobody on this drawing sets is written as words (REF. CIVIL, REF. ARCH, REF. PLAN), never made up | Mandatory | `valueText`, or a spot elevation's stated words |
+| Level line from 1.5 mm off the point to a circle at its far end | Default | `drafting.elevationMarker` and native spot elevations on a profiled view |
+| Circle 4.5 mm, upper right and lower left quarters filled, no crosshairs | Default | Same, both facing directions |
+| Description over the line and value under it, both ending 2.2 mm short of the circle; cap height 2.4 mm | Default | Same |
+| No "EL." or equals sign added. Words the author typed stand as typed | Default | Same |
+| Open triangle, other sizes | Author override | `glyph`, `size`, `textHeight` |
 
-The quartered datum rests on the weakest sample (three sheets).
+The convention follows the reference illustration the owner supplied. Original professional sheets showing elevation datums were not available when it was set, so its proportions are not measured from them.
 
 ## 5. Materials
 
@@ -95,12 +99,18 @@ The quartered datum rests on the weakest sample (three sheets).
 | --- | --- | --- | --- |
 | A material is drawn only if the author supplied it | Mandatory | Scope | Yes |
 | Hatching is never required; an open cut is valid | Mandatory | Judgment | Yes |
-| Earth: groups of three strokes turning 90 degrees, at 45 degrees, grey, along grade and contact faces, 1.35h deep, spacing slightly irregular | Default | Specimen | Not yet |
-| Concrete: stipple with occasional triangles (sparser, open or light tone allowed) | Default | Specimen | Not yet |
+| Earth: groups of three strokes turning 90 degrees, at 45 degrees, grey, along grade and contact faces, 1.35h deep, spacing slightly irregular | Default | Specimen | Yes, for an `earth` fill with no typed spacing |
+| Concrete: stipple with occasional triangles (sparser, open or light tone allowed) | Default | Specimen | Yes, for a `concrete` fill with no typed spacing |
+| Sand and grout: finer, closer stipple with no triangles | Default | Owner's reference sheet | Yes, for a `sand` fill with no typed spacing |
+| A grout bed is a trapezoid: each side starts at the plate edge and slopes out to the concrete | Default | Owner direction and reference sheet | `drafting.groutBed`; a bed drawn by hand stays as drawn |
 | Reinforcement in section: solid dot at true size | Default | Published, measured | As authored |
 | Masonry, timber and steel patterns | Unchanged | Not redesigned | |
 
 A localised earth band reads as ground without filling the sheet with pattern; a heavy all-over hatch competes with the cut outline.
+
+The band follows the edges of the earth region where a drawn line or solid runs along them, and the sides of solids inside it. A region that touches nothing takes its upper edges. It draws no outline round the ground unless the region asks for one.
+
+Placed grout spreads past what bears on it, so a rectangle misdescribes it. The thickness and how far it projects come from the project. With no projection given, `drafting.groutBed` draws 45 degrees, which is a shape and not a requirement.
 
 ## 6. Symbols and dimensions
 
@@ -112,7 +122,9 @@ A localised earth band reads as ground without filling the sheet with pattern; a
 | 45-degree tick of length h | Default | Published | Yes |
 | Extension line gap and overrun 0.5h | Default | Published | Yes |
 | Inches only under one foot (keeping 0' allowed) | Default | Judgment | Yes, unless the dimension names its units |
-| One zig-zag break running 1.25h past the object; object lines stop at it | Default | Published, measured | Not yet |
+| One zig-zag break running 1.25h past the object; object lines stop at it | Default | Published, measured | Lines stop. The overrun is where the author puts the break's ends |
+
+A break stops only what is in its detail group and crosses it: lines, polylines, arcs, circles and filled regions. Notes, dimensions, symbols and ungrouped neighbours are never cut, and no geometry changes. In a script: `drafting.breakLine(ctx, { view, from, to, cuts: [wall, bars] })`. In the editor: place **Break line (stops the lines grouped with it)** and group it with what it breaks.
 
 ## 7. Note layout
 
@@ -121,15 +133,27 @@ A localised earth band reads as ground without filling the sheet with pattern; a
 **Mandatory.** A drawing with any of these needs correction:
 
 1. Leaders cross each other or pass through another note.
-2. Text overlaps text, a symbol, linework or cut material.
-3. A leader runs along a drawn line, or crosses a weld or section symbol it does not point to.
-4. Wording or a target was changed to make room.
+2. Text hides a structural element (its lines or cut material), a drawn line, a symbol or other text. Earth is not structure: a note or leader may cross the earth marks.
+3. A leader is straight. Every leader is a level landing off the words, then one angled leg into the target.
+4. A leader is too short to read.
+5. A leader runs along a drawn line, or crosses a weld or section symbol it does not point to.
+6. Wording or a target was changed to make room.
 
-If no placement satisfies all four, say so. Do not pick one silently.
+If no placement satisfies all six, say so. Do not pick one silently.
 
-**Preferences,** traded against each other: short leaders; inclined leg 25 to 60 degrees; little travel across cut material; notes near their targets; aligned note edges; clear of earth pattern. About 2.5h from geometry is a starting point, not a minimum. A leader crossing a dimension line is worth avoiding but is not a fault: treating it as one produced long leaders across sections. Fixed note columns are not required.
+**Arrangement.**
 
-In the product: a person or agent can ask for notes to be composed, preview it and apply it. Styling never moves a note.
+- A note goes on the side of the detail that its target is on.
+- Notes on one side stack in the order of their targets, so leaders cannot cross.
+- Each note stays as level with its target as those rules allow. Among equals, shorter is better.
+
+In the product, on a profiled view:
+
+- **Leaders bend by themselves.** An automatic leader, or one with no elbow placed, draws with a landing and a bend. An elbow a person placed is kept.
+- **Composing lays out the notes.** `drafting.composeNotes` proposes the arrangement above; `drafting.applyComposition` applies it. Notes written with `drafting.note` can be composed without any extra setting. Styling never moves a note.
+- **Composing needs room.** Notes stay inside the view's crop. Fit the crop with a generous margin, compose, then fit it again.
+
+The numbers are provisional until printed: total leader 8 mm or more, angled leg 5 mm or more, turn 15 degrees or more, stacked notes 1.5 mm or more apart.
 
 ## 8. Sheets
 

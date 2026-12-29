@@ -95,7 +95,7 @@ describe("the structural graphics profile", () => {
     const off = detail();
     const on = run(off, { type: "set_view_properties", viewId: "v", props: { graphicsProfile: ID } });
     // A dimension's ticks and extension lines and a leader's arrowhead take the profile's sizes (bim-script's structural-vocabulary.test.ts).
-    const linework = (m: ModelState): ModelState => ({ ...m, elements: Object.fromEntries(Object.entries(m.elements).filter(([id]) => id !== "dim" && id !== "note")) as ModelState["elements"] });
+    const linework = (m: ModelState): ModelState => ({ ...m, elements: Object.fromEntries(Object.entries(m.elements).filter(([id, e]) => id !== "dim" && id !== "note" && !(e.kind === "drawing_item" && e.fill?.pattern === "earth"))) as ModelState["elements"] });
     expect(shapeOnly(scene(linework(on)))).toBe(shapeOnly(scene(linework(off))));
     const words = (m: ModelState) => scene(m).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
     expect(words(on)).toEqual(words(off));
