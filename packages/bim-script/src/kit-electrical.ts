@@ -597,6 +597,32 @@ const BODY_OPTIONS = knownOptionKeys<Exclude<RacewayProductSpec, { kind: "sweep"
   ...RACEWAY_BASE, widthMm: true, lengthMm: true, depthMm: true, hubs: true, pullPointSource: true,
 });
 
+const RACEWAY_COST_OPTIONS = knownOptionKeys<RacewayCostSpec>({
+  currency: true, rateSource: true, wastePct: true, ambientC: true, terminalC: true,
+  maxDropPct: true, circuits: true, wire: true, emt: true, alternatives: true,
+});
+const COST_CIRCUIT_KEYS = knownOptionKeys<RacewayCostSpec["circuits"][number]>({
+  id: true, loadA: true, breakerA: true, volts: true, powerFactor: true,
+});
+const COST_WIRE_KEYS = knownOptionKeys<RacewayCostSpec["wire"][number]>({ size: true, materialMinorPerM: true, laborMinorPerM: true });
+const COST_EMT_KEYS = knownOptionKeys<RacewayCostSpec["emt"][number]>({ metric: true, materialMinorPerM: true, laborMinorPerM: true });
+type CostAlternative = RacewayCostSpec["alternatives"][number];
+type CostGroup = CostAlternative["groups"][number];
+const COST_ALTERNATIVE_KEYS = knownOptionKeys<CostAlternative>({ id: true, hardwareMinor: true, laborMinor: true, groups: true });
+const COST_GROUP_KEYS = knownOptionKeys<CostGroup>({ segmentIds: true, extraLengthM: true, metric: true, circuits: true });
+const COST_PLACEMENT_KEYS = knownOptionKeys<CostGroup["circuits"][number]>({ id: true, size: true });
+
+// Name the exact row with the typo. The pack's strict schema still checks values and shapes.
+function checkCostRows<T extends object>(rows: readonly T[], keys: ReadonlySet<string>, path: string, nested?: (row: T, label: string) => void): void {
+  if (!isReadonlyArray(rows)) return;
+  for (const [i, row] of rows.entries()) {
+    if (!row || typeof row !== "object") continue;
+    const label = `${path}[${i}]`;
+    assertKnownOptions(row, keys, label);
+    nested?.(row, label);
+  }
+}
+
 const BRANCH_WIRE_OPTIONS = knownOptionKeys<Parameters<typeof electrical.setBranchWire>[1]>({ linkId: true, phaseSize: true, necEdition: true });
 
 export const electrical = {
@@ -616,6 +642,15 @@ export const electrical = {
 
   /** Rank proposed two-wire groups using measured run lengths and declared rates. */
   compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison {
+    assertKnownOptions(spec, RACEWAY_COST_OPTIONS, "electrical.compareRacewayCosts");
+    checkCostRows(spec.circuits, COST_CIRCUIT_KEYS, "electrical.compareRacewayCosts.circuits");
+    checkCostRows(spec.wire, COST_WIRE_KEYS, "electrical.compareRacewayCosts.wire");
+    checkCostRows(spec.emt, COST_EMT_KEYS, "electrical.compareRacewayCosts.emt");
+    checkCostRows(spec.alternatives, COST_ALTERNATIVE_KEYS, "electrical.compareRacewayCosts.alternatives", (alternative, path) => {
+      checkCostRows(alternative.groups, COST_GROUP_KEYS, path + ".groups", (group, groupPath) => {
+        checkCostRows(group.circuits, COST_PLACEMENT_KEYS, groupPath + ".circuits");
+      });
+    });
     return ctx.read<RacewayCostComparison>("electrical.raceway_cost", spec);
   },
 
