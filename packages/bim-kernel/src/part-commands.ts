@@ -15,7 +15,7 @@ import { networkOf } from "./network";
 import { TranslateWorkingCopy } from "./solver";
 import { checkHostedMotion, movedOpeningOffset } from "./joins/hosted-openings";
 import { carryJoinedEndsOfMove } from "./joins/carry";
-import { hasOpeningCut, openingHoleSpan } from "./hosting/rows";
+import { hasOpeningCut, openingHoleSpan, openingsCombine } from "./hosting/rows";
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { draftElements, elementValues, elementsOfKind } from "./store";
 import type { PlannedPlacement } from "./placement/types";
@@ -582,7 +582,7 @@ function refuseOverlappingHoles(working: Readonly<Record<string, BimElement>>, m
     const hole = openingHoleSpan(el, working);
     for (const otherId of hostedIds(working, el.hostId)) {
       const other = working[otherId];
-      if (otherId === id || other?.kind !== "opening" || (!hasOpeningCut(el, working) && !hasOpeningCut(other, working))) continue;
+      if (otherId === id || other?.kind !== "opening" || openingsCombine(el, other) || (!hasOpeningCut(el, working) && !hasOpeningCut(other, working))) continue;
       const o = openingHoleSpan(other, working);
       if (hole.a < o.b && o.a < hole.b && hole.lo < o.hi && o.lo < hole.hi) {
         refuse("invalid_value", `The hole around ${name(el)} would overlap the one around ${name(other)} in this wall; move them less far, or one at a time`, [el.id, other.id]);

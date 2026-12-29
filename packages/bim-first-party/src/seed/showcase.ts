@@ -470,7 +470,7 @@ import { showcaseBoxFillSheet } from "./showcase-box-fill";
 import { showcaseCrossBusLineup, showcaseSwitchgearVoltage, showcaseWirewayFill } from "./showcase-cross-bus";
 import { showcaseDualRatedUnit } from "./showcase-dual-rated";
 import { TYPICAL_FLOOR_GROUP, TYPICAL_FLOOR_SYSTEM, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
-import { showcaseWallOpeningRuns, showcaseWallOpeningSheet, WALL_OPENINGS_SYSTEM_EA, WALL_OPENINGS_SYSTEM_OA } from "./showcase-wall-openings";
+import { showcaseWallOpeningRuns, showcaseWallOpeningSheet, WALL_HEAD_SYSTEM, WALL_OPENINGS_SYSTEM_EA, WALL_OPENINGS_SYSTEM_OA } from "./showcase-wall-openings";
 import { showcaseElectricalRiserFit } from "./showcase-electrical-riser-fit";
 import { AIR_SCHEMATIC_FIT_GROUP, AIR_SCHEMATIC_FIT_STEPS, AIR_SCHEMATIC_FIT_SYSTEM, showcaseAirSchematicFitDamper, showcaseAirSchematicFitPlanTags, showcaseAirSchematicFitRuns, showcaseAirSchematicFitSheet } from "./showcase-air-schematic-fit";
 import { CHANGE_HEIGHT_GROUP, CHANGE_HEIGHT_SYSTEM, showcaseChangeHeight, showcaseChangeHeightRuns, showcaseChangeHeightSheet } from "./showcase-change-height";
@@ -6039,7 +6039,7 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-water",
       name: "Domestic Water & DHWR Riser Diagram",
       viewType: "detail",
-      props: { discipline: reviewPartition(waterReturn).discipline, browserGroup: "Plumbing / Domestic Water", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [...STUDY_WATER_SYSTEMS, SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM, OPEN_ENDS_SYSTEM, RUN_END_MEASURE_SYSTEM, PIPE_PLAN_HEADINGS_SYSTEM, SEE_INSIDE_WATER_SYSTEM, IFC_PIPE_CHOICES_WATER_SYSTEM, HOUSE_IDS.plumbing.water, ...SERVICE_COORDINATION_WATER, ...SERVICE_NETWORKS_WATER] } } },
+      props: { discipline: reviewPartition(waterReturn).discipline, browserGroup: "Plumbing / Domestic Water", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [...STUDY_WATER_SYSTEMS, SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM, OPEN_ENDS_SYSTEM, WALL_HEAD_SYSTEM, RUN_END_MEASURE_SYSTEM, PIPE_PLAN_HEADINGS_SYSTEM, SEE_INSIDE_WATER_SYSTEM, IFC_PIPE_CHOICES_WATER_SYSTEM, HOUSE_IDS.plumbing.water, ...SERVICE_COORDINATION_WATER, ...SERVICE_NETWORKS_WATER] } } },
     },
     { type: "create_view", viewId: "view-sched-plumb", name: "Plumbing Fixture Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: plumbingScheduleDef } },
     { type: "create_view", viewId: "view-sched-wh", name: "Water Heater Schedule", viewType: "schedule", props: { discipline: "plumbing", browserGroup: "Plumbing / Domestic Water", scheduleV2: waterHeaterScheduleDef } },

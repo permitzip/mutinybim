@@ -1521,6 +1521,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "wall")[0]).toMatchObject({ cuts: [{ id: "cabinet" }, { id: "shelves" }] });
   }, 120_000);
 
+  it("wall-head-sleeve sleeves a pipe at a wall's top and joins two holes, only when told to (#286)", async () => {
+    const result = await run("wall-head-sleeve");
+    expect(result.report).toMatchObject([{ label: "Holes at a wall's head and into each other", value: {
+      before: ["clash-hard"], sleeved: { pipe: ["penetration"], cutSqFt: 0.1 },
+      // Half a 6 in. circle, a 16 x 12 in. hole and three quarters of another circle.
+      cutSqFt: 1.58,
+      refused: [expect.stringMatching(/above the top of/), expect.stringMatching(/would overlap opening L-1/), expect.stringMatching(/wholly inside opening L-1/)],
+    } }]);
+  }, 120_000);
+
   it("a script that leaves out a saved wall's doors is told what to read, and a recess can be removed", async () => {
     const source = (reads: string, body: string) => `import { building, defineScript, units } from "@permitzip/bim-script";
       export default defineScript({ kind: "layout", reads: { kinds: ${reads} }, parameters: {}, run(ctx) { const wall = ctx.model.ofKind("wall")[0]!.id; ${body} } });`;

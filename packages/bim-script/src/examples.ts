@@ -3137,6 +3137,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["duct-rated-crossing", "rated wall", "fire damper", "elevation", "level", "checks.clashes", "M-204"],
   },
   {
+    name: "wall-head-sleeve",
+    title: "Sleeve a pipe at the head of a wall, and join two holes",
+    builds: "A pipe on the top line of an 8 ft wall in a 6 in. sleeve centred there (pastTop), and a 6 in. sleeve that breaks into the corner of a louver opening (combine). Reports what each cuts from the wall, the pipe's findings before and after its sleeve, and the refusals for the same holes without those options and for a sleeve wholly inside the louver opening.",
+    topics: ["wall opening", "sleeve", "wall head", "top of wall", "head of wall", "pastTop", "combine", "overlapping openings", "opening above the top", "would overlap", "pipe sleeve", "penetration", "louver", "coordination"],
+  },
+  {
     name: "duct-through-wall-opening",
     title: "Ducts through wall openings",
     builds: "A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.",

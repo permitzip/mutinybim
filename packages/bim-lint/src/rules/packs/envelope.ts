@@ -15,6 +15,8 @@ import {
   lengthText,
   materialIn,
   notClosedWords,
+  openingRunsPastTop,
+  openingsCombine,
   resolveElementMaterial,
   selfIntersects,
   spaceLabel,
@@ -856,6 +858,17 @@ export const envelopeRules: readonly RuleDef[] = [
       }
       if (sill < -OPENING_TOL_MM) {
         boundsProblems.push(`sill (${lengthText(sill, units)}) sits below ${hostLabel} base`);
+      } else if (openingRunsPastTop(el) && midBase + sill < maxTopZ - OPENING_TOL_MM) {
+        // Asked for, so not an error. What sits on that edge, and what the wall is rated for, still needs a look.
+        if (headZ > maxTopZ + OPENING_TOL_MM) ctx.emit({
+          rule: "envelope-opening-geometry",
+          severity: "warning",
+          elementIds: [el.id, host.id],
+          subject: [el.id, host.id, "past-top"].join("/"),
+          at: opAt,
+          message: clip(`${opLabel} runs ${lengthText(headZ - maxTopZ, units)} past the top of ${hostLabel}, so the wall's top edge is cut through there`),
+          fix: { tool: "bim_run_script", hint: "check what sits on the wall there (a plate, a beam, a slab) and the wall's fire rating, or move the opening down so wall is left over it" },
+        });
       } else if (headZ > maxTopZ + OPENING_TOL_MM) {
         boundsProblems.push(`head (${lengthText(headZ, units)}) extends above ${hostLabel} top (${lengthText(maxTopZ, units)})`);
       }
@@ -881,7 +894,7 @@ export const envelopeRules: readonly RuleDef[] = [
       const hi1 = sill + el.height;
 
       for (const other of siblings) {
-        if (other.id === el.id) continue;
+        if (other.id === el.id || openingsCombine(el, other)) continue;
         const a2 = other.offset - other.width / 2;
         const b2 = other.offset + other.width / 2;
         const overlapX = Math.min(spanEnd, b2) - Math.max(spanStart, a2);

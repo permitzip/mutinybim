@@ -11,7 +11,8 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { roundVec } from "../geometry";
 import { ELEMENT_ID_MAX_LENGTH, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
 import type { TrackedReader } from "../model";
-import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingWallFit } from "../hosting/rows";
+import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingArrangementProblem, openingHoleSpan, openingRunsPastTop, openingsCombine, openingWallFit, profileCovers, OPENING_VOID_ROW } from "../hosting/rows";
+import { voidAboveWallTop } from "../hosting/voids";
 import { hostedIds } from "../qto/hosted";
 import { SURFACE_BIND_TARGETS, type GeometricPlacement, type LinePlacement, type PointPlacement, type SurfaceBinding } from "../placement/geometric";
 import { bindingFaceRow } from "../surfaces/faces";
@@ -820,6 +821,13 @@ function createChain(d: Draft, c: CreateElements): string {
   return `Drew ${plural(n, words(c.kind))} on ${level.name}${c.closed ? ", closed" : ""}`;
 }
 
+/** Openings that may overlap still each have to cut some wall of their own. */
+function refuseNeedless(what: string, profile: readonly Vec2[], other: Opening, its: readonly Vec2[]): void {
+  const name = other.mark ? `opening ${other.mark}` : "the opening already there";
+  if (profileCovers(its, profile)) refuse("invalid_value", `The ${what} would lie wholly inside ${name}, so it would cut no wall of its own. Leave it out, or make it reach past ${name}`, [other.id]);
+  if (profileCovers(profile, its)) refuse("invalid_value", `The ${what} would take in the whole of ${name}, which would then cut no wall of its own. Remove ${name} first, or make this one smaller`, [other.id]);
+}
+
 function createHosted(d: Draft, c: CreateHosted): string {
   if (c.kind !== "opening") {
     const row = kindRowOf(c.kind);
@@ -846,6 +854,8 @@ function createHosted(d: Draft, c: CreateHosted): string {
   const height = c.size?.heightMm ?? typeSize?.heightMm ?? (openingType === "window" ? 1219 : 2134);
   // If it inherits a sill, include that type in the command's read set.
   if (type && values[OPENING_SILL_KEY] === undefined) d.reader.find(type.id);
+  const arrangeWhy = openingArrangementProblem(what, openingType, values);
+  if (arrangeWhy) refuse("invalid_value", arrangeWhy, [host.id]);
   const source = { kind: "opening", openingType, ...(type ? { typeId: type.id } : {}), values };
   const { sillMm: newLo, problem } = openingWallFit(
     source,
@@ -860,9 +870,14 @@ function createHosted(d: Draft, c: CreateHosted): string {
   const hole = { a: c.s - width / 2 - cut.start, b: c.s + width / 2 + cut.end, lo: newLo - cut.below, hi: newLo + height + cut.above };
   const holeWhy = openingHoleProblem(what, hole, len, units);
   if (holeWhy) refuse("invalid_value", holeWhy, [host.id]);
+  const combined: Opening[] = [];
   for (const id of hostedIds(d.reader.model.elements, host.id)) {
     const other = d.reader.model.elements[id];
     if (other?.kind !== "opening") continue;
+    if (openingsCombine(source, other)) {
+      combined.push(other);
+      continue;
+    }
     const o = openingHoleSpan(other, d.reader.model.elements);
     const horizOverlap = hole.a < o.b && o.a < hole.b;
     const vertOverlap = hole.lo < o.hi && o.lo < hole.hi;
@@ -885,6 +900,16 @@ function createHosted(d: Draft, c: CreateHosted): string {
     ...(type ? { typeId: type.id } : {}),
     ...(Object.keys(values).length > 0 ? { values } : {}),
   };
+  const profile = OPENING_VOID_ROW.voidOf(opening, host, d.working)?.profile;
+  for (const other of combined) {
+    const its = OPENING_VOID_ROW.voidOf(other, host, d.working)?.profile;
+    if (profile && its) refuseNeedless(what, profile, other, its);
+  }
+  // Its head past the wall's own top there, which may be sloped.
+  if (openingRunsPastTop(opening) && host.kind === "wall") {
+    const cutVoid = OPENING_VOID_ROW.voidOf(opening, host, d.working);
+    if (cutVoid && voidAboveWallTop(host, cutVoid)) d.notes.push(`It runs past the top of ${words(host.kind).toLowerCase()} ${host.id}, so only the wall below is cut. The wall's top edge is cut through there: check what sits on it, and its fire rating if it has one`);
+  }
   const upgraded = upgradeToElementCore(opening);
   d.working[eid] = { ...(upgraded.kind === "opening" ? upgraded : opening), schemaVersion: currentSchemaVersion("opening") };
   d.touched.push(eid);

@@ -51,6 +51,8 @@ import {
   MATERIAL_ID_KEY,
   MATERIAL_LAYER_SET_KEY,
   OPENING_CUT_KEYS,
+  OPENING_COMBINE_KEY,
+  OPENING_PAST_TOP_KEY,
   OPENING_SHAPE_KEY,
   OPENING_SILL_KEY,
   hollowRectangleSection,
@@ -1886,8 +1888,12 @@ const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({ ...OPENING_KEYS, partitioni
 export interface WallOpeningSpec extends OpeningSpec {
   /** Round through-bore. Give this instead of width and height. Sill is the bottom tangent. */
   readonly diameter?: Measure;
+  /** It may run past the top of the wall: only the wall that is there is cut. Its bottom still has to be in the wall. Default false, and one that would is refused. */
+  readonly pastTop?: boolean;
+  /** A name shared with the plain openings in this wall it may run into. Each keeps its own size and mark, and the wall is cut once. */
+  readonly combine?: string;
 }
-const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({ diameter: true, ...OPENING_KEYS });
+const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({ diameter: true, pastTop: true, combine: true, ...OPENING_KEYS });
 interface SetPartHostSpec { readonly parts: string | PlacedPart | readonly (string | PlacedPart)[]; readonly onSlab: string | null; readonly curb?: Measure | null }
 /** The kit accepts a single placement result, an id, or a list mixing the two. */
 function placedPartIds(parts: SetPartHostSpec["parts"]): string[] {
@@ -4915,17 +4921,22 @@ export const building = {
    * A straight run whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a penetration, not a clash,
    * and a part seated in it (a unit's wall plenum) meets no wall; one that clips its rim is still a hard clash that says the opening is too small or off-centre.
    * Cut as a beam pocket, a girder or column through it meets no wall in the structure check (`struct.member_clash`). Give `diameter` or both `width` and `height`, plus `sill`; returns its id.
+   * `pastTop: true` lets one run past the wall's top (a sleeve centred on it), and `combine` lets plain openings with the same name overlap.
    */
   wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string {
     assertKnownOptions(spec, WALL_OPENING_OPTIONS, "wallOpening");
     if (asRoof(ctx.model.get(spec.wall))) throw new Error(`${spec.wall} is a roof. Cut it with building.roofOpening.`);
+    const arranged: Values = {
+      ...(spec.pastTop === undefined ? {} : { [OPENING_PAST_TOP_KEY]: spec.pastTop }),
+      ...(spec.combine === undefined ? {} : { [OPENING_COMBINE_KEY]: spec.combine }),
+    };
     if (spec.diameter !== undefined) {
       if (spec.width !== undefined || spec.height !== undefined || !(mm(spec.diameter, "Diameter") > 0))
         throw new Error("Specify a positive diameter alone or both width and height.");
-      return opening(ctx, "opening", { ...spec, width: spec.diameter, height: spec.diameter }, { [OPENING_SHAPE_KEY]: "round" });
+      return opening(ctx, "opening", { ...spec, width: spec.diameter, height: spec.diameter }, { [OPENING_SHAPE_KEY]: "round", ...arranged });
     }
     if (spec.width === undefined || spec.height === undefined) throw new Error("A wall opening needs a width and a height.");
-    return opening(ctx, "opening", spec);
+    return opening(ctx, "opening", spec, arranged);
   },
   /**
    * A recess: a box cut part way into one face of a wall, for a cabinet or a panel set into it. `face` is left or right looking
