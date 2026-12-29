@@ -2079,10 +2079,11 @@ export function inlineCodeGapsOnSegment(
   const centers = layout?.get(seg.id);
   // A bare element collection has no plan layout. Only then use the unshifted pitch.
   const count = layout ? centers?.length ?? 0 : inlineCount(segLen / scale, gapPaper);
-  const halfT = ((gapPaper / 2 + padPaperMm) * scale) / segLen;
   const gaps: Array<readonly [number, number]> = [];
   for (let i = 0; i < count; i++) {
-    const centerT = centers?.[i] ?? (i + 0.5) / count;
+    const placed = centers?.[i];
+    const centerT = placed?.t ?? (i + 0.5) / count;
+    const halfT = (((placed?.gapMm ?? gapPaper) / 2 + padPaperMm) * scale) / segLen;
     gaps.push([Math.max(0, centerT - halfT), Math.min(1, centerT + halfT)]);
   }
   return gaps;

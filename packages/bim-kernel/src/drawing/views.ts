@@ -48,7 +48,8 @@ import { distanceToOutline } from "../propose/perimeter";
 import { underlayMatchesPlanView, underlayMatchesSectionView, underlayWorldGeometry } from "../spaces/underlay-plane";
 import { anchorOf } from "../model";
 import { noteDrawing, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
-import { inlineGapMm, registerPlanCenters, type InlineCenters } from "../annotation/inline-codes";
+import { textMaskReach } from "./printed-text";
+import { registerPlanCenters, type InlineCenters } from "../annotation/inline-codes";
 import { systemLineCode } from "../routing/service-line-code";
 import { evaluateChart } from "../charts/evaluate";
 import type { ChartReads } from "../charts/contract";
@@ -481,10 +482,12 @@ function textFits(p: Painter, at: Vec2, text: string, size: number, anchor: "sta
 const around = (c: Vec2, hx: number, hy: number): Rect => ({ min: { x: c.x - hx, y: c.y - hy }, max: { x: c.x + hx, y: c.y + hy } });
 
 /** Keep the entire line break, including the air around the lettering, clear of junctions. */
-function inlineCodeBox(p: Painter, at: Vec2, text: string, size: number, modelAngleDeg: number): PartLabelBox | undefined {
-  const halfW = (inlineGapMm(text) * p.scale) / 2;
-  const halfH = (size * p.scale) / 2;
-  const pad = p.scale * 0.8;
+function inlineCodeBox(p: Painter, at: Vec2, size: number, modelAngleDeg: number, gapMm: number, snug: boolean): PartLabelBox | undefined {
+  const halfW = (gapMm * p.scale) / 2;
+  // The centered mask covers capitals and descenders, plus its vertical margins.
+  const { above, below } = textMaskReach(size);
+  const halfH = (snug ? size + above + below : size) * p.scale / 2;
+  const pad = snug ? 0 : p.scale * 0.8;
   const onPage = halfInModel(pageAxes(modelAngleDeg + p.page.turnDeg), halfW, halfH);
   const box = around(p.page.to(at), onPage.x + pad, onPage.y + pad);
   return pageBoxFits(p, box) ? { ...box, words: true } : undefined;
@@ -496,16 +499,16 @@ function planRunLabels(p: Painter, taken: PartLabelIndex, runLines: Pick<PartLab
   const boxes: PartLabelBox[] = [];
   const sizes: ((codes: PartLabelIndex) => void)[] = [];
   return {
-    reserve(seg: LabelRun, at: Vec2, text: string, size: number, angle: number): boolean {
-      const box = inlineCodeBox(p, at, text, size, angle);
+    reserve(seg: LabelRun, at: Vec2, _text: string, size: number, angle: number, gapMm: number, snug: boolean): boolean {
+      const box = inlineCodeBox(p, at, size, angle, gapMm, snug);
       if (!box || codes.overlaps(box) || taken.overlaps(box) || runLines.overlaps(box, seg.id)) return false;
       const offset = layout.offsets.get(seg.id);
       const point = offset ? sub(at, offset) : at;
       const dx = seg.end.x - seg.start.x, dy = seg.end.y - seg.start.y;
       const t = ((point.x - seg.start.x) * dx + (point.y - seg.start.y) * dy) / (dx * dx + dy * dy);
       const prior = centers.get(seg.id);
-      if (prior) prior.push(t);
-      else centers.set(seg.id, [t]);
+      if (prior) prior.push({ t, gapMm });
+      else centers.set(seg.id, [{ t, gapMm }]);
       boxes.push(box);
       codes.add(box);
       return true;
@@ -1723,8 +1726,8 @@ function drawPlan(
         const sys = systemLine(model, el.systemId);
         const frameRot = frame.rotationDeg ?? 0;
         const inlineText = showCodes && sys.lineCode
-          ? (at: Vec2, text: string, size: number, rotationDeg: number): boolean => {
-              if (!labels.reserve(el, at, text, size, rotationDeg)) return false;
+          ? (at: Vec2, text: string, size: number, rotationDeg: number, gapMm: number, snug: boolean): boolean => {
+              if (!labels.reserve(el, at, text, size, rotationDeg, gapMm, snug)) return false;
               let paperDeg = rotationDeg + frameRot;
               while (paperDeg > 90) paperDeg -= 180;
               while (paperDeg <= -90) paperDeg += 180;

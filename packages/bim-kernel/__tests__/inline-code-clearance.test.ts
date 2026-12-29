@@ -83,6 +83,29 @@ it.each([
   expect(Math.abs(modelToPaper(frame, target!).y - label.at.y)).toBeGreaterThan(5);
 });
 
+it("fits a full-size code between crossings and uses its printed gap for leader placement", () => {
+  let m = plan("sanitary", false, 600);
+  // Pass below the trunk so the separate crossover breaks fall on the water lines.
+  for (const y of [-4 * SCALE, 4 * SCALE]) {
+    m = apply(m, {
+      type: "route_run", domain: "pipe", levelId: "level", elevationMm: -650, idPrefix: y < 0 ? "south" : "north",
+      size: { shape: "pipe", nominalMm: 25.4, material: "copper" }, system: { id: "water", kind: "domestic_cold_water" },
+      points: [{ x: -400, y }, { x: 400, y }],
+    });
+  }
+  const { codes, center, lines, gaps, seg, frame } = read(m);
+  expect(codes).toHaveLength(1);
+  expect(codes[0]).toMatchObject({ text: "SAN", size: 1.8, at: center });
+  expect(gaps).toHaveLength(1);
+  const [start, end] = gaps[0]!;
+  const paperY = (t: number) => modelToPaper(frame, { x: 0, y: seg.start.y + t * (seg.end.y - seg.start.y) }).y;
+  expect(lines).toHaveLength(2);
+  expect(paperY(start)).toBeCloseTo(lines[0]!.b.y);
+  expect(paperY(end)).toBeCloseTo(lines[1]!.a.y);
+  expect(Math.abs(paperY(end) - paperY(start))).toBeLessThanOrEqual(7);
+  expect(Math.abs(paperY(end) - paperY(start))).toBeGreaterThan(6);
+});
+
 it("leaves a clear run centered and a cramped junction continuous without a phantom leader gap", () => {
   const clear = read(plan("sanitary", false));
   expect(clear.codes[0]!.at).toEqual(clear.center);

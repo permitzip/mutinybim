@@ -1,4 +1,5 @@
 import { add, dot, perp, scale, sub, unit } from "../geometry";
+import { printedTextWidthMm, textMaskReach } from "./printed-text";
 import { paperTextWidth } from "../annotation/text-layout";
 import { INLINE_CODE_MM, inlineCount, inlineGapMm } from "../annotation/inline-codes";
 import { partToWorld, type ResolvedSymbol } from "../parts";
@@ -55,7 +56,7 @@ export interface TextDrawStyle {
 export type LineFn = (a: Vec2, b: Vec2, pen: Pen, dash?: number[]) => void;
 export type TextFn = (at: Vec2, text: string, size: number, anchor?: "start" | "middle" | "end", style?: TextDrawStyle) => void;
 /** Emits a rotated inline label; returns true when it fit and was placed (so the caller cuts a gap in the line only when placed). */
-export type InlineTextFn = (at: Vec2, text: string, size: number, rotationDeg: number) => boolean;
+export type InlineTextFn = (at: Vec2, text: string, size: number, rotationDeg: number, gapMm: number, snug: boolean) => boolean;
 export type FillFn = (points: readonly Vec2[], grey: number) => void;
 
 type IndexedObstacle = PartLabelBox & { readonly line?: readonly [Vec2, Vec2]; readonly runId?: string };
@@ -737,20 +738,35 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
   }
   // Search each repeat's own span nearest-first, keeping 6 paper mm of
   // unbroken line at either end. Even a rejected repeat leaves the line intact.
-  const travel = (paperLen / count - gapPaper) / 2 - 6;
-  const tryAt = (d: number) => inlineText(add(a, scale(u, d)), lineCode, INLINE_CODE_MM, angle);
+  const search = (preferred: number, gapMm: number, snug: boolean) => {
+    const tryAt = (d: number) => inlineText(add(a, scale(u, d)), lineCode, INLINE_CODE_MM, angle, gapMm, snug);
+    if (tryAt(preferred)) return preferred;
+    const travel = (paperLen / count - gapMm) / 2 - 6;
+    const step = snug ? 0.25 : 1;
+    for (let d = 0; d < travel;) {
+      d = Math.min(d + step, travel);
+      const shift = d * scaleMmPerPaperMm;
+      if (tryAt(preferred - shift)) return preferred - shift;
+      if (tryAt(preferred + shift)) return preferred + shift;
+    }
+    return undefined;
+  };
   let cursor = 0;
   for (let i = iStart; i <= iEnd; i++) {
     const preferred = ((i + 0.5) / count) * len;
-    let centerDist = tryAt(preferred) ? preferred : undefined;
-    for (let step = 1; centerDist === undefined && step <= Math.ceil(travel); step++) {
-      const shift = Math.min(step, travel) * scaleMmPerPaperMm;
-      if (tryAt(preferred - shift)) centerDist = preferred - shift;
-      else if (tryAt(preferred + shift)) centerDist = preferred + shift;
+    let gap = gapPaper;
+    let centerDist = search(preferred, gap, false);
+    if (centerDist === undefined) {
+      // A busy trunk may still have space for the complete printed mask.
+      // Reduce only the spare whitespace, never the text or the junction keepout.
+      const letters = Math.max(printedTextWidthMm(lineCode, INLINE_CODE_MM), lineCode.length * INLINE_CODE_MM * 0.64);
+      gap = letters + 2 * textMaskReach(INLINE_CODE_MM).side;
+      if (gap < gapPaper) centerDist = search(preferred, gap, true);
     }
     if (centerDist === undefined) continue;
-    const gapStart = Math.max(cursor, centerDist - halfGapModel);
-    const gapEnd = Math.min(len, centerDist + halfGapModel);
+    const halfGap = gap * scaleMmPerPaperMm / 2;
+    const gapStart = Math.max(cursor, centerDist - halfGap);
+    const gapEnd = Math.min(len, centerDist + halfGap);
     if (gapStart - cursor > 1e-3) line(add(a, scale(u, cursor)), add(a, scale(u, gapStart)), pen, dash);
     cursor = gapEnd;
   }

@@ -10,8 +10,8 @@ export function inlineCount(paperLen: number, gapMm: number): number {
   return Math.max(1, Math.floor((paperLen - 12) / Math.max(55, gapMm + 24)));
 }
 
-/** The centers actually printed, as fractions of the original, untrimmed run. */
-export type InlineCenters = Map<string, number[]>;
+/** Printed center fractions along the untrimmed run and actual line breaks in paper mm. */
+export type InlineCenters = Map<string, { t: number; gapMm: number }[]>;
 
 // The plan renderer imports annotations. Register its layout here, like drawn-target,
 // so editor grips can query the same placements even before a sheet is drawn.
