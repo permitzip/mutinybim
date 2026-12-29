@@ -160,9 +160,15 @@ describe("@permitzip/bim-script routing teardown helpers and vertical bottom-fac
     expect(validateModel(m)).toEqual([]);
   });
 
-  it("refuses a typo before it can remove a takeoff", () => {
-    const spec = { from: "old-s1", keepTakeof: true };
-    expect(() => routes.removeBranch({} as Parameters<typeof routes.removeBranch>[0], spec)).toThrow(/keepTakeof.*keepTakeoff/);
+  it("refuses a typo before it can remove a takeoff", async () => {
+    const script = defineScript({
+      kind: "route", reads: { kinds: ["run_segment", "run_fitting"] }, parameters: {},
+      run(ctx) {
+        const spec = { from: "old-s1", keepTakeof: true };
+        routes.removeBranch(ctx, spec);
+      },
+    });
+    await expect(runScript(script, { slice: sliceModel(baseModel(), script.manifest.reads), values: {}, scriptHash: "bad-option" })).rejects.toThrow(/keepTakeof.*keepTakeoff/);
   });
 
   it.each(["cap", "cascade", "leave"] as const)("reports only ports left open on surviving trunks (%s)", async (mode) => {
