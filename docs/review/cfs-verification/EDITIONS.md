@@ -134,9 +134,30 @@ The screws aren't asked for. The clause needs No. 10 or larger through both legs
 
 Of the 22,016 cases, 11,008 have two studs, and none of them says `pair`. Before, 5,776 of those had a number for the end. Now 4,632 have none, 12 are lower and 1,132 keep S100 G5's. Nothing went up, no other check moved, and none of the 11,008 with one stud changed.
 
-### Still open: LRFD ends of one stud
+### LRFD ends of one stud
 
-CFS-P2-27. The lower of two rules is picked by their ASD values, also for LRFD. In 8,640 ends in track, 252 read high, by up to 8.2%: all are 68 mil studs with over 200 lb, nearly all beside an opening. In 25,632 slip tracks, 267 read high, by up to 3.7%. ASD is right.
+Two ends are the lower of two rules, in both editions. The program picked by the ASD values for both methods, and the factors aren't in the same proportion. It now picks by the method in use.
+
+| End | The two rules, ASD and LRFD factors | LRFD could read high by, from the factors alone |
+| --- | --- | --- |
+| In track beside an opening, over 200 lb | B3.2.5.1: 1.90, 0.85. S100 G5: 1.75, 0.85 | 8.6% |
+| In track away from one, over 200 lb | B3.2.5.1: 1.70, 0.90. S100 G5: 1.75, 0.85 | 2.9% |
+| In a slip track | B3.2.5.2, the leg: 2.80, 0.55. S100 G5, flanges unfastened: 1.85, 0.80 | 4.1% |
+
+What moves, all LRFD and all down:
+
+| One stud | Was | Now | Most it falls |
+| --- | --- | --- | --- |
+| 68 mil beside an opening, lips to it, in 68 mil track, over 200 lb. 600S162-68, 50 ksi | 1,570 lb | 1,451 lb | 7.5% |
+| 68 mil away from openings in 33 mil track, over 200 lb. 400S162-68, 50 ksi, 65 ksi track | 1,521 lb | 1,513 lb | 0.5% |
+| 43 mil in a slip track. 350S162-43, 33 ksi, 68 mil 50 ksi track, 1 in gap, 12 in spacing | 394 lb | 380 lb | 3.6% |
+| 54 mil in a slip track. 600S162-54, 33 ksi, 54 mil 33 ksi track, 1/4 in gap, 12 in spacing | 557 lb | 553 lb | 0.7% |
+
+In a model that is the king studs of a bearing wall, any upright under a slip track, and a one-stud chord in track of a wall strapped on one face. Of 165,008 cases run before and after, 998 changed. No ASD result, other check or two-stud end moved, and nothing went up.
+
+**An accepted wall isn't invalidated.** Its acceptance is tied to its inputs, and a corrected rule isn't one. The wall reads its new numbers each time, so one that is now over says so and names the check, while its acceptance still reads as current. In one LRFD wall with 600S162-68 kings, an end accepted at 0.96 reads 1.04. Look again at any LRFD wall accepted with 68 mil kings, or with a slip track.
+
+The same choice by ASD is left in S100's tension check, where LRFD reads at most 0.2% high: CFS-P2-28.
 
 ## S400-15 with S1-16 to S400-20
 

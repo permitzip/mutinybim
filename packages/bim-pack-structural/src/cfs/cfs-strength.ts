@@ -9,6 +9,7 @@
  * number.
  */
 
+import { availableStrength, type CfsMethod } from "./cfs-check";
 import { cfsFlats, cfsGross, type CfsGross, type CfsShape } from "./cfs-section";
 
 export const CFS_E = 29500;
@@ -502,16 +503,16 @@ export const CURTAIN_WALL_KIP = 0.2;
  * A stud's web at its track under a transverse reaction. A curtain wall stud
  * uses the tested rule. A stud with more axial load is outside that rule's
  * words, so it takes the lower of it (where its range holds) and Section G5
- * over a 1-1/4 in track leg. Two studs that don't say how they are put together
+ * over a 1-1/4 in track leg: the lower in the method asked for, since the two
+ * rules' ASD and LRFD factors are not in proportion. Two studs that don't say how they are put together
  * take G5 only where it is the lower however they are.
  */
-export function studEndInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at: StudPlace, axialKip: number, hole?: CfsHole, edition: "2015" | "2020" = "2015", method: "ASD" | "LRFD" = "ASD"): CfsStrength {
+export function studEndInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at: StudPlace, axialKip: number, hole?: CfsHole, edition: "2015" | "2020" = "2015", method: CfsMethod = "ASD"): CfsStrength {
   const tested = studInTrack(s, m, track, at, edition);
   if (axialKip <= CURTAIN_WALL_KIP || (track.pair && track.studs !== 2)) return tested;
   const general = webCrippling(s, m, 1.25, "end-one-flange", { hole });
   if (!general.ok) return general;
-  // Two studs are compared in the method asked for. One is still compared by ASD, also for LRFD: CFS-P2-27.
-  const worth = (r: { nominal: number; safety: number; phi: number }) => (method === "LRFD" && track.studs === 2 ? r.nominal * r.phi : r.nominal / r.safety);
+  const worth = (r: Extract<CfsStrength, { ok: true }>) => availableStrength(r, method);
   if (track.studs === 2 && !track.pair) {
     if (track.thicknessIn < s.thicknessIn) return tested;
     // The jamb's limit is taken at the studs' own thickness: thicker track is not weaker. Beside an opening each may also stand alone.
@@ -525,10 +526,10 @@ export function studEndInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at
 /**
  * The top of a stud in a slip track, AISI S240-15 B3.2.5.2: the lower of the
  * stud's web with unfastened flanges, over no more than 1 in of engagement,
- * and the track's leg bending. Curtain wall studs only.
+ * and the track's leg bending, in the method asked for. Curtain wall studs only.
  */
 export function studInSlipTrack(
-  s: CfsShape, m: CfsMaterial, track: { thicknessIn: number; fyKsi: number; legIn: number; gapIn: number; studSpacingIn: number }, axialKip: number,
+  s: CfsShape, m: CfsMaterial, track: { thicknessIn: number; fyKsi: number; legIn: number; gapIn: number; studSpacingIn: number }, axialKip: number, method: CfsMethod,
 ): CfsStrength {
   const clause = "S240-15 B3.2.5.2";
   if (axialKip > 0) return { ok: false, clause, reason: "A slip track carries no axial load." };
@@ -544,8 +545,8 @@ export function studInSlipTrack(
   const web = webCrippling(s, m, engaged, "end-one-flange", { loose: true });
   if (!web.ok) return web;
   const length = Math.min((0.11 * Math.sqrt(track.gapIn)) / t ** 1.5 + 5.5, track.studSpacingIn);
-  const leg = (length * t ** 2 * track.fyKsi) / (4 * track.gapIn);
-  if (leg / 2.8 < web.nominal / web.safety) return { ok: true, nominal: leg, safety: 2.8, phi: 0.55, mode: "the slip track's leg bending", clause, notes: [`effective track length ${length.toFixed(2)} in`] };
+  const leg = { ok: true as const, nominal: (length * t ** 2 * track.fyKsi) / (4 * track.gapIn), safety: 2.8, phi: 0.55, mode: "the slip track's leg bending", clause, notes: [`effective track length ${length.toFixed(2)} in`] };
+  if (availableStrength(leg, method) < availableStrength(web, method)) return leg;
   return { ...web, mode: "stud web crippling in the slip track", clause: `${clause}, S100 G5` };
 }
 

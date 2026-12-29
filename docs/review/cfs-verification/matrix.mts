@@ -163,9 +163,18 @@ un("S400-20 strap wall: strap end, gusset, eccentric moment", "cfs-strap-wall.ts
       add({ ...row, c: `One-face strap wall, chord of two studs ${pair.replaceAll("_", " ")}, S240-${edition.slice(2)}, lb`, f: "cfs-strap-wall.ts", e: clause, i: "2 x 600S162-54, under 200 lb on each, ASD", ls: "chord's end in track", w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL" });
     }
   }
+  // One stud's end by each method: the lower of two rules is not always the same rule.
+  for (const edition of ["2015", "2020"] as const) for (const [name, f, designation, fyKsi, axialLb, end, asd, lrfd, how, ls] of [
+    ["loaded stud beside an opening", "studEndInTrack", "600S162-68", 50, 201, { kind: "track", thicknessIn: 0.0713, fuKsi: 65, place: "opening_lips" }, 972, 1451, "nominal 1847 over 1.90 or x 0.85, G5 1707 over 1.75 or x 0.85", "tested rule by ASD, S100 G5 by LRFD"],
+    ["loaded stud in thinner track", "studEndInTrack", "400S162-68", 50, 1500, { kind: "track", thicknessIn: 0.0346, fuKsi: 65 }, 994, 1513, "tear 1689 over 1.70 or x 0.90, G5 1780 over 1.75 or x 0.85", "tear-through by ASD, S100 G5 by LRFD"],
+    ["slip track, 1 in gap", "studInSlipTrack", "350S162-43", 33, 0, { kind: "slip_track", thicknessIn: 0.0713, fyKsi: 50, legIn: 2, gapIn: 1, studSpacingIn: 12 }, 256, 380, "leg 717 over 2.80 or x 0.55, web 475 over 1.85 or x 0.80", "track leg by ASD, stud web by LRFD"],
+  ] as const) for (const [method, w] of [["ASD", asd], ["LRFD", lrfd]] as const) {
+    const g = checkCfsMember(cfsMemberSchema.parse({ edition, designation, fyKsi, fuKsi: 65, materialSource: s, method, lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: s, axialLb, uniformPlf: 60, combination: s, loadSource: s, end })).checks.find((c: { key: string }) => c.key === "end").capacity;
+    add({ c: `Stud end, ${name}, S240-${edition.slice(2)}, ${method}, lb`, f: `cfs-strength.ts ${f}`, e: `S240-${edition.slice(2)} ${f === "studInSlipTrack" ? "B3.2.5.2" : "B3.2.5.1"}, S100 G5`, i: `${designation}, Fy ${fyKsi}: ${how}`, ls, r: "Hand arithmetic", t: "Same agent", tol: "1 lb", why: "worked to four figures", lim: read, w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL" });
+  }
 }
 un("Two studs in track thinner than they are, or a back-to-back jamb in thicker track or a longer leg", "cfs-strength.ts studInTrack", "S240-15 and -20 B3.2.5.1", "UNSUPPORTED", "Refused in both editions, CFS-P2-26");
-un("LRFD end of one loaded stud: the lower rule is picked by its ASD value", "cfs-strength.ts studEndInTrack, studInSlipTrack", "S240-15 and -20 B3.2.5.1, B3.2.5.2, S100 G5", "OPEN DIFFERENCE", "Up to 8.2% high beside an opening in 68 mil, and 3.7% in a slip track. ASD is right. CFS-P2-27");
+un("LRFD tension where yielding and rupture are nearly equal: picked by the ASD value", "cfs-strength.ts axialTension", "S100 D2, D3", "OPEN DIFFERENCE", "At most 0.2% high, only where net rupture is 1.198 to 1.2 times gross yield. ASD is right. CFS-P2-28");
 un("B2 from a story's gravity load and drift", "cfs-sway.ts", `${S100} C1.2.1.2`, "UNSUPPORTED", "The engineer states it, CFS-P2-13");
 un("Drift of Type II, unblocked, gypsum and fiberboard walls", "cfs-shear-wall.ts", "S400-20 E1.4.2.3, E2.4.2.3, E6.4.1.4", "UNSUPPORTED", "No equation in the standard. A test or analysis is stated");
 un("Openings inside a Type I wall", "cfs-shear-wall.ts", "S400-20 E1.4.1", "UNSUPPORTED", "Force transfer around them isn't worked out");

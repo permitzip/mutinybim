@@ -283,6 +283,59 @@ describe("two jamb studs back to back in track, B3.2.5.1(c) in both editions", (
   });
 });
 
+describe("the lower of two rules at one stud's end, by the method in use", () => {
+  // Each strength in pounds, written out from the clause: C t² Fy (1 - CR √(R/t)) (1 + CN √(N/t)) (1 - Ch √(h/t)).
+  const web = (c: number, r: number, n: number, h: number) => (depth: number, t: number, radius: number, fy: number, bearing: number) =>
+    1000 * c * t * t * fy * (1 - r * Math.sqrt(radius / t)) * (1 + n * Math.sqrt(bearing / t)) * (1 - h * Math.sqrt((depth - 2 * (t + radius)) / t));
+  const g5 = web(4, 0.14, 0.35, 0.02), lips = web(2.78, 0.19, 0.74, 0.019);
+  const leg = (t: number, fy: number, gap: number, spacing: number) => (1000 * Math.min((0.11 * Math.sqrt(gap)) / t ** 1.5 + 5.5, spacing) * t * t * fy) / (4 * gap);
+  const SECTION = { "350S162-43": [3.5, 0.0451, 0.0712], "600S162-54": [6, 0.0566, 0.0849], "600S162-68": [6, 0.0713, 0.1069] } as const;
+  const run = (designation: string, method: string, end: object, o: object = {}) => find(good(checkCfsMember(cfsMemberSchema.parse({ designation, ...steel, method, lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: S, axialLb: 0, uniformPlf: 60, combination: S, loadSource: S, end, ...o }))), "end")!;
+  const both = [["2015"], ["2020"]] as const;
+
+  it.each(both)("%s, in track beside an opening: the tested rule for ASD, and S100 G5 for LRFD", (edition) => {
+    // Nominal 1847 and 1707 lb. Over 1.90 and 1.75: 972 and 976. Times 0.85: 1570 and 1451.
+    const [tested, general] = [lips(6, 0.0713, 0.1069, 50, 1.25), g5(6, 0.0713, 0.1069, 50, 1.25)];
+    expect([tested / 1.9, general / 1.75, tested * 0.85, general * 0.85].map(Math.round)).toEqual([972, 976, 1570, 1451]);
+    const at = (method: string, axialLb: number) => run("600S162-68", method, { kind: "track", thicknessIn: 0.0713, fuKsi: 65, place: "opening_lips" }, { edition, axialLb });
+    expect(at("ASD", 201)).toMatchObject({ capacity: expect.closeTo(972, 0), clause: `S240-${edition.slice(2)} B3.2.5.1` });
+    expect(at("LRFD", 201)).toMatchObject({ capacity: expect.closeTo(1451, 0), clause: expect.stringMatching(/^G5/) });
+    // At 200 lb the stud is a curtain wall's, and only the tested rule is for it.
+    expect(at("LRFD", 200)).toMatchObject({ capacity: expect.closeTo(1570, 0), clause: `S240-${edition.slice(2)} B3.2.5.1` });
+  });
+  it.each(both)("%s, in thinner track: tearing for ASD, and S100 G5 for LRFD", (edition) => {
+    // 0.6 x 0.0346 x (20 x 0.0346 + 0.56) x 65 is 1689 lb, over 1.70 or times 0.90. G5 is 1780, over 1.75 or times 0.85.
+    const [tear, general] = [600 * 0.0346 * (20 * 0.0346 + 0.56) * 65, g5(4, 0.0713, 0.1069, 50, 1.25)];
+    expect([tear / 1.7, general / 1.75, tear * 0.9, general * 0.85].map(Math.round)).toEqual([994, 1017, 1521, 1513]);
+    const at = (method: string) => run("400S162-68", method, { kind: "track", thicknessIn: 0.0346, fuKsi: 65 }, { edition, axialLb: 1500 });
+    expect(at("ASD")).toMatchObject({ capacity: expect.closeTo(994, 0), how: expect.stringMatching(/tear-through/) });
+    expect(at("LRFD")).toMatchObject({ capacity: expect.closeTo(1513, 0), clause: expect.stringMatching(/^G5/) });
+  });
+  it.each([
+    // Stud, its yield, track and its yield, gap: the leg over 2.80 or times 0.55, the web over 1.85 or times 0.80.
+    ["350S162-43", 33, 0.0713, 50, 1, [256, 257, 394, 380], "leg", "web"], ["600S162-54", 33, 0.0566, 33, 0.25, [362, 374, 557, 553], "leg", "web"],
+    ["350S162-43", 33, 0.0451, 33, 1, [72, 259, 111, 383], "leg", "leg"], ["350S162-43", 33, 0.0713, 50, 0.25, [762, 263, 1173, 389], "web", "web"],
+  ] as const)("in a slip track, %s at %d ksi, %d in track at %d ksi, %d in gap: %j", (designation, fyKsi, t, trackFy, gapIn, four, asd, lrfd) => {
+    const [depth, own, radius] = SECTION[designation];
+    const [l, w] = [leg(t, trackFy, gapIn, 12), g5(depth, own, radius, fyKsi, Math.min(1, 2 - t - gapIn))];
+    expect([l / 2.8, w / 1.85, l * 0.55, w * 0.8].map(Math.round)).toEqual(four);
+    for (const [edition] of both) for (const [method, governs, strength] of [["ASD", asd, Math.min(l / 2.8, w / 1.85)], ["LRFD", lrfd, Math.min(l * 0.55, w * 0.8)]] as const) {
+      const c = run(designation, method, { kind: "slip_track", thicknessIn: t, fyKsi: trackFy, legIn: 2, gapIn, studSpacingIn: 12 }, { edition, fyKsi });
+      expect(c.capacity! / strength).toBeCloseTo(1, 2);
+      expect(c.clause).toBe(`S240-${edition.slice(2)} B3.2.5.2${governs === "web" ? ", S100 G5" : ""}`);
+    }
+  });
+  it("takes the lower in each method on both sides of where the two are equal", () => {
+    // The leg grows with the track's yield, and passes the web at 48.2 ksi for LRFD and 50.2 for ASD.
+    const [w, one] = [g5(3.5, 0.0451, 0.0712, 33, 0.9287), leg(0.0713, 1, 1, 12)];
+    const [a, l] = [(w * 2.8) / 1.85 / one, (w * 0.8) / 0.55 / one];
+    expect([Math.round(a * 10) / 10, Math.round(l * 10) / 10]).toEqual([50.2, 48.2]);
+    const clause = (method: string, fyKsi: number) => run("350S162-43", method, { kind: "slip_track", thicknessIn: 0.0713, fyKsi, legIn: 2, gapIn: 1, studSpacingIn: 12 }, { fyKsi: 33 }).clause;
+    expect([l - 0.2, l + 0.2].map((fy) => clause("LRFD", fy))).toEqual(["S240-15 B3.2.5.2", "S240-15 B3.2.5.2, S100 G5"]);
+    expect([l + 0.2, 50].map((fy) => clause("ASD", fy))).toEqual(["S240-15 B3.2.5.2", "S240-15 B3.2.5.2"]);
+  });
+});
+
 describe("where a strap wall's chords have to be checked as a frame", () => {
   const strap = { widthIn: 2, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 2, ry: 1.1, rt: 1.1, source: S };
   const asks = (edition: string, basis: string, aspect: number) => {

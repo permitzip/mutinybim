@@ -160,6 +160,11 @@ describe("Showcase S-631", () => {
     for (const said of ["STRAP WALL BESIDE AN OPENING, S240-20", "S240-20 B3.2.5.1(c)"]) expect(words).toContain(said);
   });
 
+  it("shows a loaded stud's end beside an opening held by S100 G5 under LRFD", () => {
+    const words = JSON.stringify(withModelStatePacks(model, () => buildSheetSceneFor(model, STEEL_FRAMING_SHEET, { projectName: "Showcase" })));
+    for (const said of ["THE SAME BY LRFD, ONE LOADED STUD", "G5, Table G5-2"]) expect(words).toContain(said);
+  });
+
   it("prints with nothing overlapping or cut off", () => {
     const proof = sheetProof(model, STEEL_FRAMING_SHEET, { projectName: "Showcase" });
     expect(proof.findings.map((f) => `${f.kind}: ${f.message}`)).toEqual([]);

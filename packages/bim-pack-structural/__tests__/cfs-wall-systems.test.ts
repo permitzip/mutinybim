@@ -216,6 +216,26 @@ it("checks a strap panel's pair of chords in track by how they are put together"
   expect((await of(track({ pair: "toe_to_toe", place: "opening_web" }))).end?.capacity).toBeCloseTo((1734.05 * 5.55) / 7.4, 0);
 });
 
+it("takes the lower of the two rules for a king stud's end by the wall's own method, and keeps an acceptance", async () => {
+  const later = await run(base.model, (ctx) => ctx.edit({
+    type: "supersede_determination", determinationId: "det-aisi_s240", newDeterminationId: "det-aisi_s240-20", title: "AISI S240", value: "AISI S240-2020",
+    inputs: [{ key: "instrument", value: "AISI S240" }, { key: "edition", value: "2020" }, { key: "source_reference", value: "Synthetic test record" }], reasoning: "Synthetic.", decidedBy: "Test", decidedAt: "2026-12-29T00:00:00Z", edition: "2020", confidence: "high",
+  }));
+  const thick = { stud: "600S162-68", track: "600T125-68" };
+  // Nominal 1847 lb by S240 over 1.90, and 1707 by S100 G5 times 0.85.
+  for (const [year, model] of [["15", base.model], ["20", later]] as const) for (const [method, lb, clause] of [["ASD", 972, new RegExp(`^S240-${year} B3`)], ["LRFD", 1451, /^G5/]] as const) {
+    const { info } = await frame(undefined, { method }, model, thick);
+    expect(row(info, "Kings").checks.find((c) => c.key === "end")).toMatchObject({ capacity: expect.closeTo(lb, 0), clause: expect.stringMatching(clause) });
+  }
+  // 120 psf puts 1507 lb on the end: under 1570, and over 1451. The strength isn't one of the wall's inputs, so an acceptance made at 1570 holds, and the wall says it is over.
+  const { model, set } = await frame(undefined, { method: "LRFD", transversePsf: 120, bracing: { perStudLb: 2000, anchorLb: 9500, stiffnessLbPerIn: 9000, anchored: ["*"], source: S } }, base.model, thick);
+  const accepted = await run(model, (ctx) => structural.acceptSteelWall(ctx, set, { despite: "Synthetic: some items are open" }));
+  const now = await read(accepted, set);
+  expect([now.choice, now.engineering, row(now, "Kings").status]).toEqual(["current", "over", "over"]);
+  expect(row(now, "Kings").checks.filter((c) => c.status === "over").map((c) => c.key)).toEqual(["end"]);
+  expect(now.unresolved.join(" ")).toMatch(/Kings at N1: reaction on the web, each end at 1\.04/);
+});
+
 it("works every system out under S240-20 with no S400 record, and cites no 2015 clause", async () => {
   const at2020 = await run(base.model, (ctx) => ctx.edit({
     type: "supersede_determination", determinationId: "det-aisi_s240", newDeterminationId: "det-aisi_s240-20", title: "AISI S240", value: "AISI S240-2020",
