@@ -3226,7 +3226,7 @@ describe("createShowcaseDemoModel", () => {
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "M-794") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const label of ["0 min after release stopped", "20 min after release stopped", "S = Sample release"]) expect(printed).toContain(label);
+        for (const label of ["0 min after release stopped", "20 min after release stopped", "S = Sample release", "Room air speed (m/s)"]) expect(printed).toContain(label);
       } else if (sh.number === "S-701") {
         // One live calculation block and its note, no views: the seismic base shear table (showcase-seismic-base-shear.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

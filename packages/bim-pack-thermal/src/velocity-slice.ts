@@ -26,14 +26,16 @@ function hasSource(s: { rows: (number | null)[][]; sourceColumn: number; sourceR
   return s.rows[s.sourceRow]?.[s.sourceColumn] != null;
 }
 const sourceIssue = "Choose an unmasked source cell within the grid. Row and column start at zero.";
+const speed = { scale: z.enum(["low", "room"]).optional() };
+const speedInput = input.extend(speed);
 const tracerInput = input.extend(tracer).refine(hasSource, sourceIssue);
 const base = data.extend({ inputDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/) });
-const stored = z.discriminatedUnion("unit", [base, base.extend(tracer).refine(hasSource, sourceIssue)]);
+const stored = z.discriminatedUnion("unit", [base.extend(speed), base.extend(tracer).refine(hasSource, sourceIssue)]);
 export const tracerSliceInputKeys = Object.freeze(Object.keys(tracerInput.shape));
 export type TracerSliceInput = z.input<typeof tracerInput>;
 /** Option names for readers that check input before accessing model data. */
-export const velocitySliceInputKeys = Object.freeze(Object.keys(input.shape));
-export type VelocitySliceInput = z.input<typeof input>;
+export const velocitySliceInputKeys = Object.freeze(Object.keys(speedInput.shape));
+export type VelocitySliceInput = z.input<typeof speedInput>;
 type Slice = z.infer<typeof stored>;
 
 declare module "@permitzip/bim-kernel" {
@@ -55,7 +57,7 @@ function frame(s: Slice) {
 
 /** Only replace the slice on this plan. Viewport, crop, scale and other view properties stay untouched. */
 export function velocitySliceCommand(model: ModelState, viewId: string, spec: VelocitySliceInput) {
-  return sliceCommand(model, viewId, input.safeParse(spec));
+  return sliceCommand(model, viewId, speedInput.safeParse(spec));
 }
 
 export function tracerSliceCommand(model: ModelState, viewId: string, spec: TracerSliceInput) {
@@ -78,6 +80,8 @@ function sliceCommand(model: ModelState, viewId: string, parsed: z.ZodSafeParseR
     throw Error("Choose a space on this plan and an absolute Z between its floor and known ceiling.");
   }
   const prior = view.props?.velocitySlice;
+  // The scale is a display choice. A refresh keeps it unless explicitly changed.
+  if (request.unit === "m/s" && !request.scale && prior?.unit === "m/s" && prior.scale) request.scale = prior.scale;
   const watchedIds = [...new Set([request.spaceId, level.id, ...(request.watchedIds ?? prior?.watchedIds ?? [])])].sort();
   if (watchedIds.some(k => k === viewId || !isLiveElement(model.elements[k]))) throw Error("Watch existing inputs only. Leave out the plan itself.");
   const velocitySlice = { ...request, watchedIds, inputDigest: analysisInputDigest(model, { watchedIds }) };
@@ -89,18 +93,26 @@ function sliceCommand(model: ModelState, viewId: string, parsed: z.ZodSafeParseR
 }
 
 // Fixed display bins for comparing low air speeds. These carry no comfort or compliance meaning.
-const bands = [
-  [0, "#36215f", 0.13], [0.002, "#354887", 0.26], [0.005, "#246b96", 0.39], [0.01, "#14888b", 0.51],
-  [0.02, "#3ea875", 0.64], [0.05, "#95cb56", 0.76], [0.1, "#f2dc45", 0.88],
-] as const;
+function speedBands([a, b, c, d, e, f, g]: [number, number, number, number, number, number, number]) {
+  return [
+    [a, "#36215f", 0.13], [b, "#354887", 0.26], [c, "#246b96", 0.39], [d, "#14888b", 0.51],
+    [e, "#3ea875", 0.64], [f, "#95cb56", 0.76], [g, "#f2dc45", 0.88],
+  ] as const;
+}
+const lowBands = speedBands([0, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1]);
+const roomBands = speedBands([0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5]);
 // Local concentrations are fractions of one stated reference, never fractions of total mass.
 const tracerBands = [
   [0, "#edf8fb", 0.94, "0 to <2%"], [0.02, "#bfd3e6", 0.8, "2 to <5%"], [0.05, "#9ebcda", 0.67, "5 to <10%"],
   [0.1, "#8c96c6", 0.54, "10 to <20%"], [0.2, "#8c6bb1", 0.41, "20 to <50%"],
   [0.5, "#88419d", 0.28, "50 to <100%"], [1, "#4d004b", 0.15, "100%+"],
 ] as const;
+function bandsFor(s: Slice) {
+  if (s.unit === "C/Cref") return tracerBands;
+  return s.scale === "room" ? roomBands : lowBands;
+}
 const box = (x: number, y: number, w: number, h: number) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
-function fill(ctx: ViewGraphicsContext, points: Vec2[], [, color, grey]: typeof bands[number] | typeof tracerBands[number]) {
+function fill(ctx: ViewGraphicsContext, points: Vec2[], [, color, grey]: ReturnType<typeof bandsFor>[number]) {
   if (points.length >= 3) ctx.prims.push({ kind: "fill", points, color, grey });
 }
 
@@ -129,10 +141,11 @@ function cells(ctx: ViewGraphicsContext, raw: unknown) {
   if (typeof s === "string") return;
   const { min, max } = ctx.window;
   const clip = box(min.x, min.y, max.x - min.x, max.y - min.y);
+  const bands = bandsFor(s);
   s.rows.forEach((row, j) => row.forEach((value, i) => {
     if (value === null) return;
     const corners = box(s.x0Mm + (i - 0.5) * s.dxMm, s.y0Mm + (j - 0.5) * s.dyMm, s.dxMm, s.dyMm);
-    const band = (s.unit === "C/Cref" ? tracerBands : bands).findLast(([lower]) => value >= lower);
+    const band = bands.findLast(([lower]) => value >= lower);
     if (band) fill(ctx, clipPolygonToConvex(corners.map(ctx.toPaper), clip), band);
   }));
 }
@@ -160,9 +173,9 @@ function legend(ctx: ViewGraphicsContext, raw: unknown) {
     text(left, bottom - 19, "Darker = more tracer here. These values do not establish safe exposure.");
     text(left, bottom - 15, `Local concentration as a percentage of the reference   /   ${s.reference}`, true);
   } else {
-    text(left, bottom - 15, `EXTERNAL CFD   /   Speed (m/s)   /   Z = ${elevation} absolute   /   Blank = masked`, true);
+    text(left, bottom - 15, `EXTERNAL CFD   /   ${s.scale === "room" ? "Room air speed" : "Speed"} (m/s)   /   Z = ${elevation} absolute   /   Blank = masked`, true);
   }
-  (s.unit === "C/Cref" ? tracerBands : bands).forEach((band, i) => {
+  bandsFor(s).forEach((band, i) => {
     const x = left + i * 23;
     fill(ctx, box(x, bottom - 12, 22, 4), band);
     text(x, bottom - 5, band[3] ?? `>= ${band[0]}`);
