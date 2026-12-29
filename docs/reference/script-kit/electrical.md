@@ -910,7 +910,7 @@ Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared
 import { defineScript, electrical } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "report",
+  kind: "layout",
   reads: { kinds: ["run_segment", "service_link", "service_catalog", "determination"] },
   parameters: {
     segmentId: { type: "text", label: "Conduit segment id", default: "hp1-raceway-s1", maxLength: 200 },
