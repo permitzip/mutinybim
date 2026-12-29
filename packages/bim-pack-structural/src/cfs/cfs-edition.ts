@@ -182,7 +182,8 @@ export function underEdition(checks: readonly CfsCheck[], edition: CfsFramingEdi
   return checks.map((c) => {
     const unknown = [...c.clause.matchAll(/S240-15 ([A-Z][\w.]*(?:\(\w\))?)/g)].map((m) => m[1] ?? "").find((x) => !SAME_IN_2020.has(x));
     if (unknown) return { ...c, status: "unsupported" as const, capacity: null, ratio: null, clause: now(c.clause), how: `S240-20 ${unknown} was not compared with the 2015 rule this uses.` };
-    return { ...c, clause: now(c.clause), how: now(c.how), ...(c.caution ? { caution: now(c.caution) } : {}) };
+    // Only the clause is ours to relabel. Narratives can quote a detail or source verbatim.
+    return { ...c, clause: now(c.clause) };
   });
 }
 

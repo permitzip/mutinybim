@@ -81,7 +81,7 @@ export function backToBack(s: CfsShape) {
 
 export function checkBuiltUpColumn(i: z.output<typeof cfsBuiltUpColumnSchema>): CfsBuiltUpColumn | { refused: string } {
   const r = pairChecks(i);
-  return "refused" in r ? r : { ...r, ...judged(underEdition(r.checks, cfsEditionOf(i))), why: r.why.map((x) => x.replaceAll("S240-15", `S240-${cfsEditionOf(i).slice(2)}`)) };
+  return "refused" in r ? r : { ...r, ...judged(underEdition(r.checks, cfsEditionOf(i))) };
 }
 
 function pairChecks(i: z.output<typeof cfsBuiltUpColumnSchema>): CfsBuiltUpColumn | { refused: string } {
@@ -123,7 +123,7 @@ function pairChecks(i: z.output<typeof cfsBuiltUpColumnSchema>): CfsBuiltUpColum
   if (e.kind === "none") missed.push("the ends are not tied (I1.2(b))");
   else if (e.kind === "fastened" && (e.spacingIn > 4 * e.diameterIn + 1e-9 || e.lengthIn < 1.5 * width - 1e-9)) missed.push(`the end fasteners need to be within ${(4 * e.diameterIn).toFixed(2)} in of each other for ${(1.5 * width).toFixed(1)} in (I1.2(b))`);
   else if (e.kind === "welded" && e.lengthIn < width - 1e-9) missed.push(`the end welds are shorter than ${width.toFixed(2)} in (I1.2(b))`);
-  else if (e.kind === "seated" && e.gapIn > 0.125 + 1e-9) missed.push("the studs aren't seated within 1/8 in (S240-15 B1.3.1, C3.4.3)");
+  else if (e.kind === "seated" && e.gapIn > 0.125 + 1e-9) missed.push(`the studs aren't seated within 1/8 in (S240-${cfsEditionOf(i).slice(2)} B1.3.1, C3.4.3)`);
   if (i.fasteners.availableLb < need) missed.push(`a fastener place carries ${Math.round(i.fasteners.availableLb)} lb and ${Math.round(need)} lb is needed (I1.2(c))`);
 
   const list = new CheckList(i.method);

@@ -372,6 +372,15 @@ describe("rules S240-20 left alone", () => {
       expect(JSON.stringify(r)).not.toMatch(/S240-15/);
     });
   });
+  it("cites the edition being checked and preserves the engineer's stated detail", () => {
+    const detail = "Existing detail H2 to S240-15";
+    const header = good(checkCfsHeader(cfsHeaderSchema.parse({
+      ...stated, edition: "2020", designation: "1000S162-54", assembly: "box", detail, spanFt: 6, uniformPlf: 450, bearingIn: 3,
+    })));
+    const bending = find(header, "bending");
+    expect(bending?.clause).toContain("S240-20 B3.3.2.1");
+    expect(bending?.how).toContain(detail);
+  });
   it("leave open one nobody compared", () => {
     const c: CfsCheck = { key: "x", label: "X", status: "ok", demand: 1, capacity: 2, unit: "lbf", ratio: 0.5, clause: "S240-15 B9.9", how: "" };
     expect(underEdition([c], "2015")).toEqual([c]);

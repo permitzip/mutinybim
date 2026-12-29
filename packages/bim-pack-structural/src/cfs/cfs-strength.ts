@@ -520,7 +520,7 @@ export function studEndInTrack(s: CfsShape, m: CfsMaterial, track: SeatTrack, at
     if (!each.every((r) => r.ok && worth(general) <= worth(r))) return SAY_PAIR;
   } else if (!tested.ok && (at !== "interior" || track.thicknessIn < s.thicknessIn || tested.open || tested.clause.endsWith("(c)"))) return tested;
   const lower = tested.ok && worth(tested) < worth(general) ? tested : general;
-  return { ...lower, notes: [...lower.notes, "an axial load over 200 lb takes the stud outside S240-15 B3.2.5.1's curtain wall rule, so S100 G5 is checked too"] };
+  return { ...lower, notes: [...lower.notes, `an axial load over 200 lb takes the stud outside S240-${edition.slice(2)} B3.2.5.1's curtain wall rule, so S100 G5 is checked too`] };
 }
 
 /**
