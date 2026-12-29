@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CONDUCTOR_SIZES, q, type NecEdition } from "@permitzip/bim-calc";
 import { isLiveElement, measureElement, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
-import { addMoney, measure, measureIn, money, multiplyMoney, UnitError, type MoneyAmount } from "@permitzip/bim-units";
+import { addMoney, decimalRatio, measure, measureIn, money, roundMinorRatio, UnitError, type MoneyAmount } from "@permitzip/bim-units";
 import { modelCodeOutsideNec } from "../connections/recorded-code";
 import { recordedNec } from "./modeled-fill";
 import { conductorAmpacity, effectiveImpedance, installedConduitFill, isStandardRating, protection, voltageDrop } from "./nec";
@@ -45,38 +45,57 @@ type Group = Alternative["groups"][number];
 type Rate = Study["wire"][number] | Study["emt"][number];
 type Model = Pick<ModelState, "elements">;
 
-function takeLength(model: Model, g: Group): number | null {
+// Carry the measured decimals through wire count and material waste. Rounding a
+// binary product such as 3 × 1.005 m can lose a cent and change the winner.
+type Metres = ReturnType<typeof decimalRatio>;
+
+function asNumber({ numerator, denominator }: Metres): number {
+  // All denominators are powers of ten, including quantities with waste.
+  return Number(`${numerator}e-${String(denominator).length - 1}`);
+}
+
+function takeLength(model: Model, g: Group): Metres | null {
   if (new Set(g.segmentIds).size !== g.segmentIds.length) return null;
-  let length = g.extraLengthM ?? 0;
+  const parts = [decimalRatio(String(g.extraLengthM ?? 0))];
   for (const key of g.segmentIds) {
     const segment = model.elements[key];
     if (!isLiveElement(segment) || segment.kind !== "run_segment" || segment.domain !== "conduit") return null;
     const m = measureElement(model.elements, segment)?.values["qto.length"];
     if (m === undefined || !Number.isFinite(m) || m <= 0) return null;
-    length += m;
+    parts.push(decimalRatio(String(m)));
   }
-  return Number.isFinite(length) && length <= 3048 ? length : null;
+  const denominator = parts.reduce((d, part) => part.denominator > d ? part.denominator : d, 1n);
+  const numerator = parts.reduce((n, part) => n + part.numerator * (denominator / part.denominator), 0n);
+  return numerator <= 3048n * denominator ? { numerator, denominator } : null;
 }
 
 function screen(model: Model, nec: NecEdition, spec: Study, option: Alternative) {
   const issues: string[] = [];
   const remaining = new Map(spec.circuits.map(c => [c.id, c]));
   const lines: { item: string; lengthM: number; purchaseM: number; material: MoneyAmount; labor: MoneyAmount }[] = [];
-  function extend(item: string, lengthM: number, rate?: Rate) {
+  const waste = decimalRatio(String(spec.wastePct));
+  const percent = 100n * waste.denominator;
+  function price(rate: number, length: Metres) {
+    const minor = roundMinorRatio(BigInt(rate) * length.numerator, length.denominator, "half-away-from-zero");
+    return money(Number(minor), spec.currency);
+  }
+  function extend(item: string, length: Metres, count: 1 | 3, rate?: Rate) {
     if (rate?.laborMinorPerM === undefined || rate.materialMinorPerM === undefined) {
       issues.push(`Missing material or installation rate for ${item}.`);
       return;
     }
-    const purchaseM = lengthM * (1 + spec.wastePct / 100);
-    const material = multiplyMoney(money(rate.materialMinorPerM, spec.currency), purchaseM);
-    const labor = multiplyMoney(money(rate.laborMinorPerM, spec.currency), lengthM);
-    lines.push({ item, lengthM, purchaseM, material, labor });
+    const installed = { numerator: length.numerator * BigInt(count), denominator: length.denominator };
+    const purchased = { numerator: installed.numerator * (percent + waste.numerator), denominator: installed.denominator * percent };
+    const material = price(rate.materialMinorPerM, purchased);
+    const labor = price(rate.laborMinorPerM, installed);
+    lines.push({ item, lengthM: asNumber(installed), purchaseM: asNumber(purchased), material, labor });
   }
   const groups = option.groups.map((g, index) => {
-    const lengthM = takeLength(model, g);
+    const length = takeLength(model, g);
+    const lengthM = length && asNumber(length);
     const label = `Run ${index + 1}`;
-    if (lengthM === null) issues.push(`${label}: select distinct measurable conduit segments up to 10,000 ft total.`);
-    else extend(`${label} EMT ${g.metric}`, lengthM, spec.emt.find(t => t.metric === g.metric));
+    if (length === null) issues.push(`${label}: select distinct measurable conduit segments up to 10,000 ft total.`);
+    else extend(`${label} EMT ${g.metric}`, length, 1, spec.emt.find(t => t.metric === g.metric));
     const currentCarrying = 2 * g.circuits.length;
     // Each circuit has two current-carrying wires and its own full-size
     // equipment ground. The latter affects fill and price only.
@@ -95,7 +114,7 @@ function screen(model: Model, nec: NecEdition, spec: Study, option: Alternative)
       else if (amp.allowable === null || !protection(nec, size, "copper", amp.allowable, c.breakerA, true).ok) {
         issues.push(`${id}: check adjusted ampacity and breaker protection.`);
       }
-      if (lengthM !== null) extend(`${id} Cu THHN ${size}`, 3 * lengthM, spec.wire.find(t => t.size === size));
+      if (length !== null) extend(`${id} Cu THHN ${size}`, length, 3, spec.wire.find(t => t.size === size));
       const z9 = c && effectiveImpedance(nec, size, "copper", "steel", c.powerFactor);
       const dropPct = c && z9 && lengthM !== null
         ? voltageDrop(z9.ze, q(c.loadA, "A"), q(measureIn(measure("length", lengthM, "m"), "ft"), "ft"), q(c.volts, "V"), 1).pct
@@ -146,6 +165,7 @@ export function compareRacewayCosts(model: Model, request: unknown) {
       basis: "Declared two-wire alternatives only. Check site conditions, path continuity, supports and all other loads separately.",
     };
   } catch (error) {
+    if (error instanceof RangeError) return { refused: "Check the circuit voltage and load range." };
     if (error instanceof UnitError) return { refused: "Check the length and price range." };
     throw error;
   }

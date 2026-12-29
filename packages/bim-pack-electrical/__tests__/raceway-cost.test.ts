@@ -98,3 +98,20 @@ it.each([
 ])("refuses ambiguous, invalid and overflowing input %#", overrides => {
   expect(compareRacewayCosts(fixture(), { ...study, ...overrides })).toHaveProperty("refused");
 });
+
+it("preserves half-cent ties when pricing three wires and ranks the actual cheaper option", () => {
+  // Each #10 circuit costs 3 × 1.005 m × 100 = 301.5 cents, rounded to 302 per line.
+  // Truncating that to 301 reverses the ranking against a 1206 cent fixed quote.
+  const result = run({
+    wastePct: 0,
+    wire: [{ size: "10", materialMinorPerM: 100, laborMinorPerM: 0 }, { size: "12", materialMinorPerM: 0, laborMinorPerM: 0 }],
+    emt: [16, 27].map(metric => ({ metric, materialMinorPerM: 0, laborMinorPerM: 0 })),
+    alternatives: [{ ...upsized, hardwareMinor: 0, laborMinor: 0 }, { ...split, hardwareMinor: 1206, laborMinor: 0 }],
+  }, fixture(1005));
+  expect(result.winner).toBe("split");
+  expect(result.alternatives[0]?.total?.minor).toBe(1208);
+});
+
+it("refuses a voltage that overflows the percentage drop without throwing", () => {
+  expect(compareRacewayCosts(fixture(), { ...study, circuits: study.circuits.map(c => ({ ...c, volts: Number.MIN_VALUE })) })).toHaveProperty("refused");
+});
