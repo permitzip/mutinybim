@@ -1682,11 +1682,13 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
     if (comp.anchors.length < 2) continue;
     const stacks = ventStacks(net, comp);
     if (stacks.length < 2) continue;
-    if (comp.terminals.length !== 1) {
-      // Table 906.1 needs the units and length of one way out. With several, or none, the model doesn't say which pipe carries which stack.
+    const terminal = comp.terminals.length === 1 ? comp.terminals[0] : undefined;
+    // A part at the end of a pipe can be a cap. As for the valve check,
+    // an unverified connection cannot establish a path to the open air.
+    if (!terminal || terminal.outlet === "unverified") {
       const first = net.segs.get((stacks[0] as VentStack).node) ?? comp.segs[0];
       if (!first) continue;
-      const outlets = comp.terminals.length === 0 ? "no modeled outlet to the open air" : `${comp.terminals.length} outlets`;
+      const outlets = terminal ? "one end that is not confirmed as an outlet" : comp.terminals.length === 0 ? "no modeled outlet to the open air" : `${comp.terminals.length} outlets`;
       out.push({
         rule: "vent-header-sizing",
         code: "vent_header_limit_unknown",
@@ -1697,11 +1699,12 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
         at: first.a,
         message: `Review header sizing: ${stacks.length} stacks share this vent piping, which has ${outlets}, so what each pipe carries isn't known (IPC 904.5)`,
         cite: `${net.rules.codeBasis} / IPC 904.5`,
-        fixHint: comp.terminals.length === 0 ? "carry the header up to an outlet in the open air, then check again" : "size each header and outlet by hand for the stacks it serves",
+        fixHint: terminal
+          ? "confirm where this vent reaches the open air, then model the outlet and check again"
+          : comp.terminals.length === 0 ? "carry the header up to an outlet in the open air, then check again" : "size each header and outlet by hand for the stacks it serves",
       });
       continue;
     }
-    const terminal = comp.terminals[0] as VentComponent["terminals"][number];
     const root = terminal.node.includes("#") ? net.neighbours(terminal.node).find((n) => comp.segs.some((s) => s.seg.id === n) || comp.fittings.includes(n)) : terminal.node;
     if (!root) continue;
     const member = new Set<string>([...comp.segs.map((s) => s.seg.id), ...comp.fittings]);
