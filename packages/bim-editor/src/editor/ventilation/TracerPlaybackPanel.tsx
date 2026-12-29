@@ -17,21 +17,26 @@ export function TracerPlaybackPanel({ model }: { model: ModelState }) {
   }), [model.elements])
   const [choice, setChoice] = useState('')
   const [open, setOpen] = useState(false)
-  const view = plans.find(v => v.id === choice) ?? plans[0]
+  const view = choice ? plans.find(v => v.id === choice) : plans[0]
   const series = useMemo(() => open && view ? readTracerPlayback(model, view) : null, [open, view, model])
-  if (!view) return null
-  return <Dialog open={open} onOpenChange={setOpen}>
+  if (!open && !plans.length) return null
+  return <Dialog open={open} onOpenChange={next => {
+    // Pin the default selection too. A model update must never substitute another room's samples.
+    if (next && view) setChoice(view.id)
+    setOpen(next)
+  }}>
     <DialogTrigger asChild><Button type="button" size="sm" variant="outline">Tracer playback</Button></DialogTrigger>
     <DialogContent className="max-h-[92dvh] max-w-3xl gap-3 overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Tracer playback</DialogTitle>
         <DialogDescription>Local concentration relative to a fixed reference. These samples cannot establish safe exposure.</DialogDescription>
       </DialogHeader>
-      <Select value={view.id} onValueChange={setChoice}>
-        <SelectTrigger aria-label="Tracer plan" className="w-full"><SelectValue /></SelectTrigger>
+      {!view && <p role="status">This tracer plan is no longer available.{plans.length > 0 && ' Choose another plan.'}</p>}
+      <Select value={view?.id ?? ''} onValueChange={setChoice} disabled={!plans.length}>
+        <SelectTrigger aria-label="Tracer plan" className="w-full"><SelectValue placeholder="Choose a tracer plan" /></SelectTrigger>
         <SelectContent>{plans.map(v => <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>)}</SelectContent>
       </Select>
-      {typeof series === 'string' ? <p role="status">{series}</p> : series &&
+      {typeof series === 'string' ? <p role="status">{series}</p> : view && series &&
         <Player key={JSON.stringify([model.modelId, model.revision, view.id, series.runId, series.ranAt])} model={model} series={series} />}
     </DialogContent>
   </Dialog>

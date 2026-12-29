@@ -74,3 +74,23 @@ it('does not offer a movie on a static grid or accept a damaged stored series', 
     velocitySlice: { ...single.props.velocitySlice, playback: { stopSeconds: 120, frames: playback!.frames.slice(0, 1) } },
   } } as ViewElement)).toMatch(/Invalid/)
 })
+
+it('stops on removal of the active plan and waits for a choice before showing another run', () => {
+  if (!Element.prototype.hasPointerCapture) Element.prototype.hasPointerCapture = () => false
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {}
+  const alternate = { ...plan, id: asElementId('second'), name: 'Remaining case' }
+  const remaining = { ...saved, elements: { ...model.elements, second: alternate } } as ModelState
+  const { rerender } = render(<TracerPlaybackPanel model={saved} />)
+  fireEvent.click(screen.getByText('Tracer playback'))
+  fireEvent.click(screen.getByText('Play'))
+  rerender(<TracerPlaybackPanel model={remaining} />)
+  expect(screen.queryByLabelText('Tracer frame')).toBeNull()
+  expect(screen.getByRole('status').textContent).toMatch(/no longer available/)
+  fireEvent.click(screen.getByLabelText('Tracer plan'))
+  fireEvent.click(screen.getByRole('option', { name: 'Remaining case' }))
+  expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>('Tracer frame').value).toBe('0')
+  rerender(<TracerPlaybackPanel model={model} />)
+  expect(screen.queryByLabelText('Tracer frame')).toBeNull()
+  expect(screen.getByRole('status').textContent).toMatch(/no longer available/)
+})
