@@ -48,6 +48,7 @@ import {
   preflightEpJson,
   verifyEquipmentCutSheet,
   velocitySliceCommand,
+  velocitySliceInputKeys,
   type VelocitySliceInput,
   type AnnualRunPeriodOptions,
   type BuildingTerrain,
@@ -449,6 +450,7 @@ export interface VentilationChartSpec {
 }
 
 /** What `placeStagedRunChart` draws. */
+const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
 export interface StagedRunChartSpec {
@@ -1045,6 +1047,7 @@ export const thermal = {
    */
   setVelocitySlice(ctx: ScriptContext, viewId: string, spec: VelocitySliceInput): void {
     const what = "thermal.setVelocitySlice";
+    assertKnownOptions(spec, VELOCITY_SLICE_OPTIONS, what);
     const cmd = onCompleteWorking(ctx, what, model => {
       try {
         return velocitySliceCommand(model, viewId, spec);

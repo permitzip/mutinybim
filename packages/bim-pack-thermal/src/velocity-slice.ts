@@ -18,6 +18,8 @@ const data = z.strictObject({
 });
 const input = data.extend({ watchedIds: z.array(id).max(254).optional(), replacesRunId: label.optional() });
 const stored = data.extend({ inputDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/) });
+/** Option names for readers that check input before accessing model data. */
+export const velocitySliceInputKeys = Object.freeze(Object.keys(input.shape));
 export type VelocitySliceInput = z.input<typeof input>;
 type Slice = z.infer<typeof stored>;
 
