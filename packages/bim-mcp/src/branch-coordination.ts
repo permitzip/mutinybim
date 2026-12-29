@@ -11,8 +11,9 @@ import {
   type ModelState,
 } from "@permitzip/bim-kernel";
 import type { ScriptBranchAction, SliceBranchCoordination } from "@permitzip/bim-script";
-import type { AgentSession, BranchServerMessage } from "@permitzip/bim-sync";
-import { baseModelOf, inTime, openLine } from "./branch-reader";
+import { AgentSessionError, type AgentSession, type BranchServerMessage } from "@permitzip/bim-sync";
+import { NO_AREA } from "./area";
+import { baseModelOf, inTime } from "./branch-reader";
 import type { AgentBranchResult } from "./branches";
 import type { ModelAccess } from "./host";
 
@@ -101,9 +102,16 @@ interface HostLineProbe {
   readonly unchecked: ReadonlySet<string>;
 }
 
+function isExplicitAccessDenial(err: unknown): boolean {
+  if (err instanceof AgentSessionError) return err.code === "denied";
+  const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return /\b(access denied|permission denied|forbidden|unauthorized|not authorized|refused access|no read access|cannot read|not allowed|denied)\b/i.test(msg);
+}
+
 /**
  * Probes host readability for `orderedLineIds` in priority order, keeping explicit host
- * denials separate from lines skipped due to the open cap or timeout (Claude R9 B1 / Codex R9 B4).
+ * access denials separate from transient host/network errors and lines skipped due to the
+ * open cap or timeout (Claude R9 B1 / Codex R9 B4 / Codex R10 B5).
  */
 async function probeHostLines(
   host: Pick<ModelAccess, "withModel">,
@@ -129,24 +137,27 @@ async function probeHostLines(
 
   const baseModelId = baseModelOf(modelId);
   const endsAt = Date.now() + Math.max(0, waitMs);
-  const attempted = new Set<string>();
   const waiting = toCheck.values();
   const lane = async (): Promise<void> => {
     for (const id of waiting) {
       if (Date.now() >= endsAt) return;
-      attempted.add(id);
-      const ok = await inTime(
-        openLine(
-          host,
-          extra,
-          target,
-          { id, modelId: id === MAIN_LINE_ID ? baseModelId : branchModelId(baseModelId, id) },
-          () => true,
-        ),
+      const lineModelId = id === MAIN_LINE_ID ? baseModelId : branchModelId(baseModelId, id);
+      const outcome = await inTime<"open" | "denied" | "unavailable">(
+        (async () => {
+          try {
+            return await host.withModel(
+              extra,
+              { project_id: target.project_id, model_id: lineModelId, level: NO_AREA, ...(id === MAIN_LINE_ID ? { branch: "main" } : {}) },
+              async (session) => (session.model().modelId === lineModelId ? "open" : "denied"),
+            );
+          } catch (err) {
+            return isExplicitAccessDenial(err) ? "denied" : "unavailable";
+          }
+        })(),
         endsAt,
       );
-      if (ok === true) open.add(id);
-      else if (ok === null) denied.add(id);
+      if (outcome === "open") open.add(id);
+      else if (outcome === "denied") denied.add(id);
       else unchecked.add(id);
     }
   };
@@ -235,6 +246,7 @@ export async function readBranchCoordination(
         baselinePresence: _dropPresence,
         reviewedAbsentIds: _dropRevAbsent,
         baselineSourceLines: _dropSources,
+        baselineFieldMeta: _dropFieldMeta,
         baselineDrifts: _dropDrifts,
         derivedElementIds: _dropDerived,
         liveSourceLine: _dropLiveLine,

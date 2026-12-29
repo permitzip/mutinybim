@@ -729,6 +729,9 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
               elementIds: ["deck-a", "deck-b"],
               assumption: "Both decks",
               baseline: { "deck-a": { elevationMm: 3200 }, "deck-b": { elevationMm: 3500 } },
+              baselineFieldMeta: {
+                "deck-a": { elevationMm: { label: "SECRET ELEC ALLOWANCE", unit: "mm" } },
+              },
               recordedAt: "2026-12-28T00:00:00.000Z",
               updatedAt: "2026-12-28T00:00:00.000Z",
               status: "holds" as const,
@@ -767,6 +770,8 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     expect(dep?.sourceRedacted).toBe(true);
     expect(dep?.status).toBe("unverified");
     expect(dep?.baseline).toBeUndefined();
+    expect(dep?.baselineFieldMeta).toBeUndefined();
+    expect(JSON.stringify(readView)).not.toContain("SECRET ELEC ALLOWANCE");
     expect(JSON.stringify(readView)).not.toContain("claim-hidden-mech");
     expect(JSON.stringify(readView)).not.toContain("secret-elec");
     expect(JSON.stringify(readView)).not.toContain("3200");
@@ -876,5 +881,34 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     expect(myTimedOutClaim?.role).toBe("supporting");
     expect(myTimedOutClaim?.leadClaimId).toBeUndefined();
     expect(timedOutRead?.notRead).toBeGreaterThan(0);
+
+    // 3c. Codex R10 B5 / Claude Should-fix #3: Transient host error ("temporarily unavailable") is NOT access denial
+    // and NEVER promotes a supporting claimant to `lead` on either board reads or claim writes!
+    const offlineHost = {
+      withModel: async () => {
+        throw new Error("model server temporarily unavailable");
+      },
+    };
+    const offlineRead = await readBranchCoordination(
+      offlineHost as never,
+      {},
+      { project_id: "p-1" },
+      busySession as never,
+      { opens: 6, waitMs: 2000 },
+    );
+    expect(offlineRead?.claims.find((c) => c.id === "claim-supporter")?.role).toBe("supporting");
+    expect(offlineRead?.claims.find((c) => c.id === "claim-supporter")?.leadClaimId).toBeUndefined();
+    const offlineWrite = await executeCoordinationAction(
+      busySession as never,
+      { action: "coordination_claim", claim: { title: "Roof RTU", scope: { disciplines: ["mechanical"], areas: ["Roof"] } } },
+      { hostAccess: { host: offlineHost as never, extra: {}, target: { project_id: "p-1" } } },
+    );
+    expect(offlineWrite.status).toBe("coordination_saved");
+    if (offlineWrite.status === "coordination_saved") {
+      const savedClaim = offlineWrite.claim as { readonly role?: string; readonly leadClaimId?: string } | undefined;
+      expect(savedClaim?.role).toBe("supporting");
+      expect(savedClaim?.leadClaimId).toBeUndefined();
+      expect(offlineWrite.message).toContain("supporting");
+    }
   });
 });

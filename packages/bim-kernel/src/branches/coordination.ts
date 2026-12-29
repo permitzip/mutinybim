@@ -178,6 +178,8 @@ export interface CoordinationChangeEvent {
   readonly elementId?: string;
   readonly elementLabel?: string;
   readonly elementKind?: string;
+  /** True when this `element_changed` event created or recreated the element (vs an ordinary property update). */
+  readonly created?: boolean;
   readonly discipline?: string;
   readonly area?: string;
   readonly system?: string;
@@ -357,6 +359,7 @@ const eventSchema: z.ZodType<CoordinationChangeEvent> = z.looseObject({
   elementId: z.string().optional(),
   elementLabel: z.string().optional(),
   elementKind: z.string().optional(),
+  created: z.boolean().optional(),
   discipline: z.string().optional(),
   area: z.string().optional(),
   system: z.string().optional(),
@@ -1429,17 +1432,27 @@ function trimCoordinationEvents(
   }
   const preservedByKey = new Map<string, CoordinationChangeEvent>();
   if (watchedIds.size > 0) {
-    // Walk oldest-to-newest across the ENTIRE event list so the latest change event AND handoff per watched target are kept.
-    for (const ev of events) {
+    // Walk oldest-to-newest across the ENTIRE event list so the latest change event per watched (line, element, field)
+    // AND handoff per watched target are kept (Claude R10 B1: editing a second field never evicts an earlier field's edit).
+    const reserveForTarget = (ev: CoordinationChangeEvent, targetId: string) => {
       const bucket = ev.kind === "handoff_note" ? "handoff" : "change";
+      if (ev.kind === "element_changed" && ev.deltas.length > 0) {
+        for (const d of ev.deltas) {
+          preservedByKey.set(`${ev.sourceLine}:${bucket}:${targetId}:${normalizeFieldKey(d.field)}`, ev);
+        }
+      } else {
+        preservedByKey.set(`${ev.sourceLine}:${bucket}:${targetId}`, ev);
+      }
+    };
+    for (const ev of events) {
       if (ev.elementId && watchedIds.has(ev.elementId)) {
-        preservedByKey.set(`${ev.sourceLine}:${bucket}:${ev.elementId}`, ev);
+        reserveForTarget(ev, ev.elementId);
       }
       if (ev.questionId && watchedIds.has(ev.questionId)) {
         preservedByKey.set(`${ev.sourceLine}:q:${ev.questionId}`, ev);
       }
       for (const cid of ev.connectedIds ?? []) {
-        if (watchedIds.has(cid)) preservedByKey.set(`${ev.sourceLine}:${bucket}:${cid}`, ev);
+        if (watchedIds.has(cid)) reserveForTarget(ev, cid);
       }
     }
   }
@@ -1449,7 +1462,7 @@ function trimCoordinationEvents(
   }
   const reserved = [...reservedBySeq.values()]
     .sort((a, b) => b.seq - a.seq)
-    .slice(0, 100);
+    .slice(0, 250);
   const reservedSeqs = new Set(reserved.map((e) => e.seq));
   const fillBudget = Math.max(0, COORDINATION_MAX_EVENTS - reserved.length);
   const fill: CoordinationChangeEvent[] = [];
@@ -2534,6 +2547,7 @@ export function diffElementsForCoordination(input: {
       elementId: id,
       elementLabel: label,
       elementKind: after.kind,
+      ...(!before || Boolean((before as { deleted?: boolean }).deleted) ? { created: true } : {}),
       ...(after.kind === "question" ? { questionId: id } : {}),
       ...(discipline ? { discipline } : {}),
       ...(area ? { area } : {}),
@@ -2952,7 +2966,7 @@ export function removedElementsOnLineWithSeq(
   return removed;
 }
 
-/** Collects element ids created/modified on `sourceLine` with their latest appearance sequence (excluding any later removed). */
+/** Collects element ids actually created/recreated on `sourceLine` with their latest creation sequence (never ordinary property edits — Codex R10 B4). */
 export function appearedElementsOnLineWithSeq(
   events: readonly CoordinationChangeEvent[],
   sourceLine: string,
@@ -2960,8 +2974,11 @@ export function appearedElementsOnLineWithSeq(
   const appeared = new Map<string, number>();
   for (const ev of events) {
     if (ev.sourceLine !== sourceLine || !ev.elementId) continue;
-    if (ev.kind === "element_changed") appeared.set(ev.elementId, Math.max(appeared.get(ev.elementId) ?? 0, ev.seq));
-    else if (ev.kind === "element_removed") appeared.delete(ev.elementId);
+    if (ev.kind === "element_changed" && (ev.created === true || ev.deltas.length === 0)) {
+      appeared.set(ev.elementId, Math.max(appeared.get(ev.elementId) ?? 0, ev.seq));
+    } else if (ev.kind === "element_removed") {
+      appeared.delete(ev.elementId);
+    }
   }
   return appeared;
 }
@@ -3053,26 +3070,57 @@ export function mergeReviewedBaselineDetailed(input: {
   const defaultExistingLine = input.existingBaselineLine ?? input.callerLine;
   const isPeerReview = input.reviewFromLine !== input.callerLine;
 
-  // Claude R9 B3 / Codex Additional #1: When watched fields are narrowed, prune obsolete fields
-  // from carried baseline & provenance so un-watched keys never compare against `null`.
-  const watchedFieldNorms =
-    input.watchedFields && input.watchedFields.length > 0
-      ? new Set(input.watchedFields.map((f) => normalizeFieldKey(f)))
-      : null;
-  const isFieldWatched = (field: string): boolean => !watchedFieldNorms || watchedFieldNorms.has(normalizeFieldKey(field));
+  // Claude R9 B3 / Codex R10 B2: When watched fields are specified, canonicalize aliases like
+  // `typeValues.weight` / `values.weight` to the exact requested field key (`weight`) and prune
+  // obsolete fields so narrowing never leaves duplicate conflicting keys or `oldVal -> null` drift.
+  const canonicalFieldByNorm = new Map<string, string>();
+  if (input.watchedFields && input.watchedFields.length > 0) {
+    for (const wf of input.watchedFields) {
+      canonicalFieldByNorm.set(normalizeFieldKey(wf), wf);
+      const shortWf = wf.includes(".") ? wf.slice(wf.indexOf(".") + 1) : wf;
+      const shortNorm = normalizeFieldKey(shortWf);
+      if (!canonicalFieldByNorm.has(shortNorm)) canonicalFieldByNorm.set(shortNorm, wf);
+    }
+  }
+  const canonicalWatchedField = (rawField: string): string | undefined => {
+    if (canonicalFieldByNorm.size === 0) return rawField;
+    const direct = canonicalFieldByNorm.get(normalizeFieldKey(rawField));
+    if (direct) return direct;
+    const shortKey = rawField.includes(".") ? rawField.slice(rawField.indexOf(".") + 1) : rawField;
+    return canonicalFieldByNorm.get(normalizeFieldKey(shortKey));
+  };
+  const fieldMatchesModSet = (modFields: ReadonlySet<string>, rawField: string, canonField: string): boolean => {
+    if (modFields.has("*")) return true;
+    const shortRaw = rawField.includes(".") ? rawField.slice(rawField.indexOf(".") + 1) : rawField;
+    const shortCanon = canonField.includes(".") ? canonField.slice(canonField.indexOf(".") + 1) : canonField;
+    return (
+      modFields.has(normalizeFieldKey(rawField)) ||
+      modFields.has(normalizeFieldKey(shortRaw)) ||
+      modFields.has(normalizeFieldKey(canonField)) ||
+      modFields.has(normalizeFieldKey(shortCanon))
+    );
+  };
 
   const fieldSeqForSource = (elId: string, field: string): number => {
     const map = input.modifiedSeqByEl?.get(elId);
     if (!map) return 0;
-    return Math.max(map.get(normalizeFieldKey(field)) ?? 0, map.get("*") ?? 0);
+    const shortKey = field.includes(".") ? field.slice(field.indexOf(".") + 1) : field;
+    return Math.max(
+      map.get(normalizeFieldKey(field)) ?? 0,
+      map.get(normalizeFieldKey(shortKey)) ?? 0,
+      map.get("*") ?? 0,
+    );
   };
   const reviewedSeqForSourceField = (elId: string, field: string): number | undefined => {
     const perField = input.existingReviewedFieldSeq?.[input.reviewFromLine]?.[elId];
     if (perField) {
       if (field in perField) return perField[field];
       const norm = normalizeFieldKey(field);
+      const shortNorm = normalizeFieldKey(field.includes(".") ? field.slice(field.indexOf(".") + 1) : field);
       for (const [k, s] of Object.entries(perField)) {
-        if (normalizeFieldKey(k) === norm) return s;
+        const kn = normalizeFieldKey(k);
+        const kShort = normalizeFieldKey(k.includes(".") ? k.slice(k.indexOf(".") + 1) : k);
+        if (kn === norm || kShort === shortNorm) return s;
       }
     }
     return input.existingReviewedLineSeq?.[input.reviewFromLine];
@@ -3109,9 +3157,10 @@ export function mergeReviewedBaselineDetailed(input: {
         baseline[elId] = {};
         baselineFieldLines[elId] = {};
         for (const [f, v] of Object.entries(targetBag)) {
-          if (!isFieldWatched(f)) continue;
-          baseline[elId][f] = v;
-          baselineFieldLines[elId][f] = sourceLine;
+          const cf = canonicalWatchedField(f);
+          if (!cf) continue;
+          baseline[elId][cf] = v;
+          baselineFieldLines[elId][cf] = sourceLine;
         }
         baselinePresence[elId] = true;
         reviewedAbsent.delete(elId);
@@ -3150,16 +3199,18 @@ export function mergeReviewedBaselineDetailed(input: {
         baseline[elId] = {};
         baselineFieldLines[elId] = {};
         for (const [f, v] of Object.entries(callerBag)) {
-          if (!isFieldWatched(f)) continue;
-          baseline[elId][f] = v;
-          baselineFieldLines[elId][f] = input.callerLine;
+          const cf = canonicalWatchedField(f);
+          if (!cf) continue;
+          baseline[elId][cf] = v;
+          baselineFieldLines[elId][cf] = input.callerLine;
         }
         if (sourceBag && modFields && modFields.size > 0) {
           for (const [f, val] of Object.entries(sourceBag)) {
-            if (!isFieldWatched(f)) continue;
-            if ((modFields.has("*") || modFields.has(normalizeFieldKey(f))) && sourceFieldIsOutstanding(elId, f, val)) {
-              baseline[elId][f] = val;
-              baselineFieldLines[elId][f] = input.reviewFromLine;
+            const cf = canonicalWatchedField(f);
+            if (!cf) continue;
+            if (fieldMatchesModSet(modFields, f, cf) && sourceFieldIsOutstanding(elId, cf, val)) {
+              baseline[elId][cf] = val;
+              baselineFieldLines[elId][cf] = input.reviewFromLine;
             }
           }
         }
@@ -3169,9 +3220,10 @@ export function mergeReviewedBaselineDetailed(input: {
         baseline[elId] = {};
         baselineFieldLines[elId] = {};
         for (const [f, v] of Object.entries(sourceBag)) {
-          if (!isFieldWatched(f)) continue;
-          baseline[elId][f] = v;
-          baselineFieldLines[elId][f] = input.reviewFromLine;
+          const cf = canonicalWatchedField(f);
+          if (!cf) continue;
+          baseline[elId][cf] = v;
+          baselineFieldLines[elId][cf] = input.reviewFromLine;
         }
         baselinePresence[elId] = true;
         reviewedAbsent.delete(elId);
@@ -3203,9 +3255,10 @@ export function mergeReviewedBaselineDetailed(input: {
         baseline[elId] = {};
         baselineFieldLines[elId] = {};
         for (const [f, v] of Object.entries(sourceBag)) {
-          if (!isFieldWatched(f)) continue;
-          baseline[elId][f] = v;
-          baselineFieldLines[elId][f] = input.reviewFromLine;
+          const cf = canonicalWatchedField(f);
+          if (!cf) continue;
+          baseline[elId][cf] = v;
+          baselineFieldLines[elId][cf] = input.reviewFromLine;
         }
         baselinePresence[elId] = true;
         reviewedAbsent.delete(elId);
@@ -3225,18 +3278,23 @@ export function mergeReviewedBaselineDetailed(input: {
     baseline[elId] = {};
     baselineFieldLines[elId] = {};
     for (const [f, v] of Object.entries(oldBag)) {
-      if (!isFieldWatched(f)) continue;
-      baseline[elId][f] = v;
-      baselineFieldLines[elId][f] = oldLines?.[f] ?? defaultExistingLine;
+      const cf = canonicalWatchedField(f);
+      if (!cf) continue;
+      // Prefer exact key over prefixed alias if both existed in legacy state.
+      if (!(cf in baseline[elId]) || f === cf) {
+        baseline[elId][cf] = v;
+        baselineFieldLines[elId][cf] = oldLines?.[f] ?? oldLines?.[cf] ?? defaultExistingLine;
+      }
     }
     baselinePresence[elId] = true;
     // Seed any newly watched fields on an existing element from caller's own branch.
     if (callerBag) {
       for (const [f, val] of Object.entries(callerBag)) {
-        if (!isFieldWatched(f)) continue;
-        if (!(f in baseline[elId])) {
-          baseline[elId][f] = val;
-          baselineFieldLines[elId][f] = input.callerLine;
+        const cf = canonicalWatchedField(f);
+        if (!cf) continue;
+        if (!(cf in baseline[elId])) {
+          baseline[elId][cf] = val;
+          baselineFieldLines[elId][cf] = input.callerLine;
         }
       }
     }
@@ -3244,19 +3302,21 @@ export function mergeReviewedBaselineDetailed(input: {
       const noHistoryEvents = input.modifiedByEl.size === 0 && input.removedOnSource.size === 0;
       if (modFields && modFields.size > 0) {
         for (const [f, val] of Object.entries(sourceBag)) {
-          if (!isFieldWatched(f)) continue;
-          if ((modFields.has("*") || modFields.has(normalizeFieldKey(f))) && sourceFieldIsOutstanding(elId, f, val)) {
-            baseline[elId][f] = val;
-            baselineFieldLines[elId][f] = input.reviewFromLine;
+          const cf = canonicalWatchedField(f);
+          if (!cf) continue;
+          if (fieldMatchesModSet(modFields, f, cf) && sourceFieldIsOutstanding(elId, cf, val)) {
+            baseline[elId][cf] = val;
+            baselineFieldLines[elId][cf] = input.reviewFromLine;
           }
         }
       } else if (noHistoryEvents) {
         for (const [f, val] of Object.entries(sourceBag)) {
-          if (!isFieldWatched(f)) continue;
-          const ownerLine = baselineFieldLines[elId][f];
-          if ((ownerLine === input.callerLine || ownerLine === input.reviewFromLine) && sourceFieldIsOutstanding(elId, f, val)) {
-            baseline[elId][f] = val;
-            baselineFieldLines[elId][f] = input.reviewFromLine;
+          const cf = canonicalWatchedField(f);
+          if (!cf) continue;
+          const ownerLine = baselineFieldLines[elId][cf];
+          if ((ownerLine === input.callerLine || ownerLine === input.reviewFromLine) && sourceFieldIsOutstanding(elId, cf, val)) {
+            baseline[elId][cf] = val;
+            baselineFieldLines[elId][cf] = input.reviewFromLine;
           }
         }
       }
@@ -3579,11 +3639,14 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     }
     if (ev.kind !== "element_changed") continue;
     if (ev.elementId) {
-      // If recreated after removal, clear removal marker and record appearance sequence.
+      // If recreated after removal, clear removal marker; record creation sequence ONLY for true creations
+      // (never ordinary property edits, which would falsely resurrect an accepted deletion — Codex R10 B4).
       removedByLineEl.get(ev.sourceLine)?.delete(ev.elementId);
-      let appSeqs = latestAppearSeqByLineEl.get(ev.sourceLine);
-      if (!appSeqs) latestAppearSeqByLineEl.set(ev.sourceLine, (appSeqs = new Map<string, number>()));
-      appSeqs.set(ev.elementId, Math.max(appSeqs.get(ev.elementId) ?? 0, ev.seq));
+      if (ev.created === true || ev.deltas.length === 0) {
+        let appSeqs = latestAppearSeqByLineEl.get(ev.sourceLine);
+        if (!appSeqs) latestAppearSeqByLineEl.set(ev.sourceLine, (appSeqs = new Map<string, number>()));
+        appSeqs.set(ev.elementId, Math.max(appSeqs.get(ev.elementId) ?? 0, ev.seq));
+      }
     }
     let byEl = modifiedFieldsByLineEl.get(ev.sourceLine);
     if (!byEl) modifiedFieldsByLineEl.set(ev.sourceLine, (byEl = new Map<string, Set<string>>()));
@@ -3777,6 +3840,9 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         const lineFieldSeqs = latestFieldSeqByLineEl.get(lineId);
         const lineRemoveSeqs = latestRemoveSeqByLineEl.get(lineId);
         const lineAppearSeqs = latestAppearSeqByLineEl.get(lineId);
+        // Claude R10 B1 defense-in-depth: if history was trimmed, do not restrict comparison on an active line
+        // to only surviving events' fields — compare all watched fields (relying on per-field reviewedLineValues
+        // to suppress already-reviewed values without false reversals).
         const compareScope = explicitTarget
           ? {
               checkRemovals: true as const,
@@ -3787,7 +3853,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
             }
           : lineModFields && lineModFields.size > 0
             ? {
-                onlyFieldsByEl: lineModFields,
+                ...(historyTrimmed ? {} : { onlyFieldsByEl: lineModFields }),
                 checkRemovals: lineRemoved ?? new Set<string>(),
                 checkAppearances: true,
                 latestFieldSeqByEl: lineFieldSeqs,

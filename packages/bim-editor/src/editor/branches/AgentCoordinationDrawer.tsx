@@ -110,8 +110,9 @@ function formatDeltaVal(v: unknown, unit?: string): string {
   if (typeof v === 'string') return shownUnit ? `${v} ${shownUnit}` : v
   if (typeof v === 'boolean') return v ? 'yes' : 'no'
   if (typeof v === 'object' && v !== null && 'x' in v && 'y' in v) {
-    const pt = v as { x: number; y: number }
-    return `(${Math.round(pt.x)}, ${Math.round(pt.y)})${shownUnit ? ` ${shownUnit}` : ''}`
+    const pt = v as { x: number; y: number; z?: unknown }
+    const coords = typeof pt.z === 'number' ? `(${Math.round(pt.x)}, ${Math.round(pt.y)}, ${Math.round(pt.z)})` : `(${Math.round(pt.x)}, ${Math.round(pt.y)})`
+    return `${coords}${shownUnit ? ` ${shownUnit}` : ''}`
   }
   return JSON.stringify(v).slice(0, 64)
 }
@@ -653,19 +654,36 @@ interface FrozenDependencyReview {
   readonly decisionId?: string
 }
 
-function freezeReviewSnapshot(dep: DependencyViewItem): FrozenDependencyReview {
+function freezeReviewSnapshot(
+  dep: DependencyViewItem,
+  branches?: readonly BranchRef[],
+  currentBranch?: BranchRef | null,
+): FrozenDependencyReview {
   const latestEv = dep.matchingEvents?.at(-1)
-  const reviewFromLine = dep.liveSourceLine ?? dep.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine ?? (dep.targetLine && dep.targetLine !== 'any' ? dep.targetLine : dep.baselineLine)
-  const expectedBaseline = dep.liveBaseline
+  const rawSourceLine = dep.liveSourceLine ?? dep.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine ?? (dep.targetLine && dep.targetLine !== 'any' ? dep.targetLine : dep.baselineLine)
+  // Claude R10 Should-fix #1: When re-verifying an unverified dependency whose reviewed branch closed without merging,
+  // recapture from the current open branch instead of re-reading the closed branch!
+  const isSourceClosed =
+    rawSourceLine !== undefined &&
+    rawSourceLine !== 'main' &&
+    branches !== undefined &&
+    branches.some((b) => b.branchId === rawSourceLine && b.state !== 'open')
+  const reviewFromLine =
+    dep.status === 'unverified' && (!dep.liveSourceLine || isSourceClosed)
+      ? (currentBranch?.branchId ?? 'main')
+      : rawSourceLine
+  const expectedBaseline = dep.status === 'unverified' && isSourceClosed ? undefined : dep.liveBaseline
   // When `liveBaseline` is present, bind to exact watched values shown so unrelated commits on the peer branch never block review.
   const expectedSourceRevision = expectedBaseline
     ? undefined
-    : dep.liveSourceRevision ??
-      (latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
-        ? latestEv.sourceRevision
-        : undefined)
+    : dep.status === 'unverified' && isSourceClosed
+      ? undefined
+      : dep.liveSourceRevision ??
+        (latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
+          ? latestEv.sourceRevision
+          : undefined)
   // Use the board sequence through which this view was evaluated so already-reverted events never deadlock review (Claude R7 B2).
-  const expectedEventSeq = dep.evaluatedAtSeq ?? latestEv?.seq
+  const expectedEventSeq = dep.status === 'unverified' && isSourceClosed ? undefined : (dep.evaluatedAtSeq ?? latestEv?.seq)
   return {
     id: dep.id,
     origin: dep.origin,
@@ -685,12 +703,16 @@ function freezeReviewSnapshot(dep: DependencyViewItem): FrozenDependencyReview {
 
 function DependencyCard({
   dep,
+  branches,
+  currentBranch,
   canEdit,
   onSelectElements,
   onMarkReviewed,
   onRemove,
 }: {
   readonly dep: DependencyViewItem
+  readonly branches: readonly BranchRef[]
+  readonly currentBranch: BranchRef | null
   readonly canEdit: boolean
   readonly onSelectElements: (ids: readonly string[], label?: string) => void
   readonly onMarkReviewed?: (snapshot: FrozenDependencyReview, updatedAssumption: string) => Promise<void>
@@ -828,7 +850,7 @@ function DependencyCard({
               data-testid="coordination-dep-mark-reviewed"
               onClick={() => {
                 setReviewedAssumption(dep.assumption)
-                setReviewSnapshot(freezeReviewSnapshot(dep))
+                setReviewSnapshot(freezeReviewSnapshot(dep, branches, currentBranch))
               }}
             >
               <Check className="size-3.5" aria-hidden />
@@ -1562,6 +1584,8 @@ export function AgentCoordinationDrawer({
                     <DependencyCard
                       key={dep.id}
                       dep={dep}
+                      branches={branches}
+                      currentBranch={currentBranch}
                       canEdit={canEdit}
                       onSelectElements={onSelectElements}
                       onMarkReviewed={async (snapshot, updatedAssumption) => {

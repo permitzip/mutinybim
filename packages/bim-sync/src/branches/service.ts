@@ -1651,9 +1651,44 @@ export class BranchService {
             if (ev.seq <= expectedEventSeq || ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine)) return false;
             if (restrictToLine && ev.sourceLine !== restrictToLine) return false;
             if (!eventMatchesDependency(ev, watchDep, mergedLines)) return false;
-            // If `expectedBaseline` already confirmed the reviewed line's live values match, skip already-reverted events on that line.
+            // Codex R10 B3: Skip a newer event on `baselineSourceLine` ONLY when every watched element
+            // AND every matched delta field touched by `ev` was explicitly verified in `item.expectedBaseline`!
             if (item.expectedBaseline && baselineSourceLine && ev.sourceLine === baselineSourceLine && ev.kind === "element_changed") {
-              return false;
+              const watchedIds = new Set<string>(item.elementIds ?? []);
+              const touchedWatched: string[] = [];
+              if (ev.elementId && watchedIds.has(ev.elementId)) touchedWatched.push(ev.elementId);
+              for (const cid of ev.connectedIds ?? []) {
+                if (watchedIds.has(cid) && !touchedWatched.includes(cid)) touchedWatched.push(cid);
+              }
+              if (touchedWatched.length === 0 && ev.elementId && (derivedElementIds ?? []).includes(ev.elementId)) {
+                for (const id of watchedIds) touchedWatched.push(id);
+              }
+              const normF = (f: string) => f.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+              const shortF = (f: string) => (f.includes(".") ? f.slice(f.indexOf(".") + 1) : f);
+              const expBaseline = item.expectedBaseline;
+              const allVerified =
+                touchedWatched.length > 0 &&
+                touchedWatched.every((elId) => {
+                  const expBag = expBaseline[elId];
+                  if (!expBag) return false;
+                  const expKeys = new Set(Object.keys(expBag).flatMap((k) => [normF(k), normF(shortF(k))]));
+                  return ev.deltas.every((d) => {
+                    if (item.fields && item.fields.length > 0) {
+                      const wanted = new Set(item.fields.flatMap((f) => [normF(f), normF(shortF(f))]));
+                      const matchesWatched =
+                        wanted.has(normF(d.field)) ||
+                        wanted.has(normF(shortF(d.field))) ||
+                        (d.label !== undefined && wanted.has(normF(d.label)));
+                      if (!matchesWatched) return true;
+                    }
+                    return (
+                      expKeys.has(normF(d.field)) ||
+                      expKeys.has(normF(shortF(d.field))) ||
+                      (d.label !== undefined && expKeys.has(normF(d.label)))
+                    );
+                  });
+                });
+              if (allVerified) return false;
             }
             return true;
           });
@@ -1787,8 +1822,19 @@ export class BranchService {
         if (item.elementIds && item.elementIds.length > 0) {
           const watchedElSet = new Set<string>(item.elementIds);
           const normKey = (f: string) => f.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-          const watchedFieldSet = item.fields && item.fields.length > 0 ? new Set(item.fields.map(normKey)) : null;
-          const keepField = (f: string) => !watchedFieldSet || watchedFieldSet.has(normKey(f));
+          const shortKey = (f: string) => (f.includes(".") ? f.slice(f.indexOf(".") + 1) : f);
+          const canonFieldByNorm = new Map<string, string>();
+          if (item.fields && item.fields.length > 0) {
+            for (const wf of item.fields) {
+              canonFieldByNorm.set(normKey(wf), wf);
+              const sn = normKey(shortKey(wf));
+              if (!canonFieldByNorm.has(sn)) canonFieldByNorm.set(sn, wf);
+            }
+          }
+          const canonField = (f: string): string | undefined => {
+            if (canonFieldByNorm.size === 0) return f;
+            return canonFieldByNorm.get(normKey(f)) ?? canonFieldByNorm.get(normKey(shortKey(f)));
+          };
 
           reviewedLineValues = {};
           for (const [ln, byEl] of Object.entries(existingDep?.reviewedLineValues ?? {})) {
@@ -1796,7 +1842,8 @@ export class BranchService {
               if (!watchedElSet.has(el)) continue;
               const pruned: Record<string, unknown> = {};
               for (const [f, v] of Object.entries(bag)) {
-                if (keepField(f)) pruned[f] = v;
+                const cf = canonField(f);
+                if (cf && (!(cf in pruned) || f === cf)) pruned[cf] = v;
               }
               if (Object.keys(pruned).length > 0) {
                 const lnMap = reviewedLineValues[ln] ?? (reviewedLineValues[ln] = {});
@@ -1818,7 +1865,8 @@ export class BranchService {
               if (!watchedElSet.has(el)) continue;
               const pruned: Record<string, number> = {};
               for (const [f, s] of Object.entries(bag)) {
-                if (keepField(f)) pruned[f] = s;
+                const cf = canonField(f);
+                if (cf) pruned[cf] = Math.max(pruned[cf] ?? 0, s);
               }
               if (Object.keys(pruned).length > 0) {
                 const lnMap = reviewedFieldSeq[ln] ?? (reviewedFieldSeq[ln] = {});
@@ -1955,30 +2003,40 @@ export class BranchService {
                     const mergedBag = baseline?.[elId];
                     const mergedLinesForEl = baselineFieldLines?.[elId];
                     for (const [field, val] of Object.entries(peerBag)) {
-                      if (!keepField(field)) continue;
-                      const matchesMerged = mergedBag && field in mergedBag && normJson(mergedBag[field]) === normJson(val);
-                      const matchesOld = oldBase[elId] && field in oldBase[elId] && normJson(oldBase[elId][field]) === normJson(val);
-                      if (matchesMerged || matchesOld || mergedLinesForEl?.[field] === peerLine) {
-                        recordFieldCheckpoint(peerLine, elId, field, val);
+                      const cf = canonField(field);
+                      if (!cf) continue;
+                      const matchesMerged = mergedBag && cf in mergedBag && normJson(mergedBag[cf]) === normJson(val);
+                      const matchesOld = oldBase[elId] && (cf in oldBase[elId] || field in oldBase[elId]) && normJson(cf in oldBase[elId] ? oldBase[elId][cf] : oldBase[elId][field]) === normJson(val);
+                      if (matchesMerged || matchesOld || mergedLinesForEl?.[cf] === peerLine) {
+                        recordFieldCheckpoint(peerLine, elId, cf, val);
                       }
                     }
                   } else if (oldBase[elId]) {
+                    // Claude R10 Should-fix #2: For a brand-new untargeted dependency created after a local edit,
+                    // if Main has NOT changed since this branch forked/rebased from Main (`peerHead.revision <= branch.baseRevision`),
+                    // Main's value is inherited pre-fork ancestor state rather than a post-fork competing edit.
+                    const mainUnchangedSinceBranchBase =
+                      !existingDep &&
+                      !explicitBaselineSource &&
+                      peerLine === MAIN_LINE_ID &&
+                      this.branch !== null &&
+                      this.branch !== undefined &&
+                      Number(peerHead.revision) <= this.branch.baseRevision;
                     for (const [field, oldVal] of Object.entries(oldBase[elId])) {
-                      if (!keepField(field)) continue;
-                      const peerVal = field in peerBag ? peerBag[field] : null;
-                      if (normJson(peerVal) === normJson(oldVal)) {
-                        // Peer still agrees with the pre-review baseline on this field -> remember it at `reviewSeqNow`.
-                        recordFieldCheckpoint(peerLine, elId, field, peerVal);
+                      const cf = canonField(field);
+                      if (!cf) continue;
+                      const peerVal = field in peerBag ? peerBag[field] : cf in peerBag ? peerBag[cf] : null;
+                      if (normJson(peerVal) === normJson(oldVal) || mainUnchangedSinceBranchBase) {
+                        recordFieldCheckpoint(peerLine, elId, cf, peerVal);
                       } else {
-                        // Peer ALREADY differs from old baseline on this field! Check if it has a newer edit
-                        // since its remembered checkpoint — if so, clear any stale checkpoint so the change is NEVER hidden!
-                        const prevFieldSeq = reviewedFieldSeq[peerLine]?.[elId]?.[field];
+                        const prevFieldSeq = reviewedFieldSeq[peerLine]?.[elId]?.[cf];
                         const latestFieldEv = Math.max(
-                          peerModSeq?.get(elId)?.get(normKey(field)) ?? 0,
+                          peerModSeq?.get(elId)?.get(normKey(cf)) ?? 0,
+                          peerModSeq?.get(elId)?.get(normKey(shortKey(cf))) ?? 0,
                           peerModSeq?.get(elId)?.get("*") ?? 0,
                         );
                         if (prevFieldSeq !== undefined && latestFieldEv > prevFieldSeq) {
-                          clearFieldCheckpoint(peerLine, elId, field);
+                          clearFieldCheckpoint(peerLine, elId, cf);
                         }
                       }
                     }

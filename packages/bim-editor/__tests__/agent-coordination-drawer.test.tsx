@@ -588,4 +588,75 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(baselines[0]).toHaveTextContent('Current baseline: Operating weight: 840 kg · MCA: 28 A · Supply airflow: 2,800 CFM')
     expect(baselines[1]).toHaveTextContent('Current baseline: deck-a · Elevation: 3,200 mm · deck-b · Elevation: 3,500 mm')
   })
+
+  it('re-verifies unverified dependency against current open branch when reviewed branch closed unmerged (Claude R10 #1) and displays 3D Z coordinates (Codex R10)', async () => {
+    const closedBranch: BranchRef = {
+      ...BRANCHES[0]!,
+      branchId: 'branch-closed',
+      name: 'Abandoned Mech Study',
+      state: 'closed',
+    }
+    const view: CoordinationView = {
+      ...SAMPLE_VIEW,
+      dependencies: [
+        {
+          id: 'dep-closed-unverified',
+          line: 'branch-struct',
+          actor: { personId: 'p-devon', personName: 'Devon', kind: 'human', name: 'Devon' },
+          origin: 'declared',
+          kind: 'element',
+          elementIds: ['rtu-1'],
+          baselineLine: 'branch-closed',
+          assumption: 'Sized from abandoned branch',
+          recordedAt: '2026-12-28T05:00:00.000Z',
+          updatedAt: '2026-12-28T05:05:00.000Z',
+          status: 'unverified',
+          matchingEvents: [],
+        },
+      ],
+      relevantChanges: [
+        {
+          ...SAMPLE_VIEW.relevantChanges[0]!,
+          event: {
+            ...SAMPLE_VIEW.relevantChanges[0]!.event,
+            seq: 9,
+            deltas: [
+              { field: 'position', label: 'Position', previous: { x: 1000, y: 2000, z: 3000 }, next: { x: 1000, y: 2000, z: 3500 }, unit: 'mm' },
+            ],
+          },
+        },
+      ],
+      pendingConfirmations: [],
+      decisions: [],
+    }
+    const board = makeBoard({ state: { status: 'ready', view, policy: { routine: 'autonomous' } } })
+    render(
+      <AgentCoordinationDrawer
+        board={board}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={[...BRANCHES, closedBranch]}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+    // 3D point deltas include distinct Z coordinates (3000 -> 3500).
+    expect(screen.getByText('(1000, 2000, 3000) mm')).toBeVisible()
+    expect(screen.getByText('(1000, 2000, 3500) mm')).toBeVisible()
+
+    // Re-verifying a dependency whose reviewed branch closed unmerged recaptures from currentBranch (branch-struct), not branch-closed.
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
+    await waitFor(() => {
+      expect(board.recordDependency).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'dep-closed-unverified',
+          reviewFromLine: 'branch-struct',
+        }),
+      )
+    })
+  })
 })
