@@ -532,6 +532,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "expansion-tank-review", title: "Check an expansion tank against its water heater", builds: "A sample water heater and expansion tank behind a backflow preventer. The first review finds the tank at its factory air charge, which makes it too small. The second gives the charge it was set to on site. The result goes on a new sheet as a live block.", topics: ["expansion tank", "thermal expansion", "precharge", "water heater", "closed system", "backflow preventer", "live block", "P-132"] },
   { name: "appliance-vent-review", title: "Check a tankless heater's vent against its maker's limits", builds: "A sample condensing water heater with its exhaust and combustion air pipes routed out. The first review finds the exhaust drawn level where the maker's rule asks for a rise. The second heater's exhaust rises, and its review is clean. The result goes on a new sheet as a live block.", topics: ["vent length", "equivalent length", "flue", "direct vent", "condensing", "tankless", "combustion air", "slope", "live block", "P-133"] },
   { name: "combustion-air-review", title: "Check the air a gas appliance's room gives it", builds: "A sample heater room with a gas water heater and two louvers. The first review finds the room too small on its own. The second counts the louvers. The result goes on a new sheet as a live block.", topics: ["combustion air", "confined space", "louver free area", "gas appliance", "water heater", "mechanical room", "live block", "P-135"] },
+  { name: "compressed-air-loop", title: "Dry compressed air pressure loss around a ring",
+    builds: "Calculates split flows and outlet pressures for two simultaneous loads on the saved P-146 ring. In a blank model it builds the ring and three tees first. All shop inputs are synthetic.",
+    topics: ["compressed air", "shop air", "pressure loss", "SCFM", "plumbing.compressedAirLoop", "P-146"] },
   { name: "hot-water-loop-review", title: "Check a hot water return and the pipe to each tap", builds: "A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.", topics: ["recirculation", "hot water return", "dead leg", "circulating pump", "check valve", "hot water", "live block", "P-134"] },
   { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
   { name: "rated-openings", title: "Check the openings in a fire-rated wall", builds: "A sample 1-hour wall with a rated door, a window with no rating and an open passage. The review finds the last two, and prints on a new sheet as a live block.", topics: ["fire rating", "fire window", "fire door", "rated wall", "opening protective", "unprotected opening", "live block", "A-1136"] },
@@ -2475,6 +2478,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Outgoing wet tee losses",
     builds: "Authors a synthetic wet tee and prints both outgoing losses on FP-603. Compare with the unmarked FP-602 in Showcase.",
     topics: ["plumbing.markWetTee", "tee loss", "FP-603", "wet sprinkler"],
+  },
+  {
+    name: "fp-fitting-loss",
+    title: "Valve and reducer losses on a wet sprinkler branch",
+    builds: "Places an open study valve and two opposite transitions, sets explicit body coefficients and prints a static FP-608 study. Tee loss omitted.",
+    topics: ["plumbing.wetTree", "fitting loss", "valve", "reducer", "FP-608"],
   },
   {
     name: "fp-wet-tree",

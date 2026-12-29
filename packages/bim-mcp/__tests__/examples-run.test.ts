@@ -50,6 +50,14 @@ const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e &
 const run = (name: string): Promise<ExampleRun> => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name });
 
 describe("examples: every showcase script runs through the core tools", () => {
+  it("balances the two simultaneous compressed air loads around the routed ring", async () => {
+    const { model, report } = await run("compressed-air-loop");
+    expect(ofKind(model, "run_segment")).toHaveLength(7);
+    expect(report?.find(r => r.label === "Total SCFM")?.value).toBeCloseTo(55, 8);
+    expect(report?.find(r => r.label === "Maximum drop in psi")?.value).toBeCloseTo(0.239898, 5);
+    expect(report?.find(r => r.label === "Pipe spans")?.value).toHaveLength(10);
+  });
+
   it("runs The Garage as a read-only report on Showcase A-109 through the core tools", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["the-garage"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
     expect(result.report?.[0]?.value).toMatchObject({
@@ -1903,7 +1911,13 @@ describe("examples: every showcase script runs through the core tools", () => {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
-    expect(result.report).toMatchObject(["RAIL-A", "COLUMN-A", "PALLET-A1"].map((meets) => ({ value: { state: "blocked", meets } })));
+    expect(result.report).toMatchObject([
+      ...["RAIL-A", "COLUMN-A", "PALLET-A1"].map((meets) => ({ value: { state: "blocked", meets } })),
+      { value: {
+        part: "PLAY-1", grade: "outer", reason: "saved-modeled-convex-extrusion-envelope",
+        unresolved: false, contacts: 0,
+      } },
+    ]);
   }, 120_000);
 
   it("yard-race names what stops each machine on G-452 and finishes the race without saving", async () => {
