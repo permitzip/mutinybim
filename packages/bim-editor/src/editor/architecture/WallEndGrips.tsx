@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { editableLinePlacement, hostLineOf, joinedEndFollowers, type BimElement, type Command, type ModelState, type Vec2 } from '@permitzip/bim-kernel'
 import { feetInches } from '../placement'
 import { ToolHintBar } from '../ToolHintBar'
@@ -69,6 +69,67 @@ interface Drag {
   readonly disjoin: boolean
 }
 
+type GripEvent = ReactPointerEvent<SVGCircleElement>
+
+/** Both wall views capture exactly one pointer. Capture and cancellation are
+ * synchronous even when a render of the last move is still pending. */
+export function useWallEndDrag<D extends Drag>(wallId: string | undefined) {
+  const [drag, setDrag] = useState<D | null>(null)
+  const active = useRef<D | null>(null)
+  const cancel = useCallback(() => {
+    active.current = null
+    setDrag(null)
+  }, [])
+  useLayoutEffect(cancel, [cancel, wallId])
+
+  function handlers(
+    end: End,
+    aim: (press: GripPress, end: End, event: GripEvent, disjoin: boolean) => D | null,
+    drop: (d: D) => void,
+    hint?: (d: D | null) => void,
+  ) {
+    const preview = (next: D | null) => {
+      if (!next) return
+      active.current = next
+      setDrag(next)
+      hint?.(next)
+    }
+    const interrupted = (e: GripEvent) => {
+      if (active.current?.press.pointerId !== e.pointerId) return
+      e.stopPropagation()
+      cancel()
+      hint?.(null)
+    }
+    return {
+      onPointerDown(e: GripEvent) {
+        if (e.button !== 0) return
+        e.stopPropagation()
+        if (active.current) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        preview(aim({ pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY }, end, e, e.altKey))
+      },
+      onPointerMove(e: GripEvent) {
+        const d = active.current
+        if (!d || d.press.pointerId !== e.pointerId) return
+        e.stopPropagation()
+        preview(aim(d.press, d.end, e, e.altKey))
+      },
+      onPointerUp(e: GripEvent) {
+        const d = active.current
+        if (!d || d.press.pointerId !== e.pointerId) return
+        e.stopPropagation()
+        cancel()
+        hint?.(null)
+        // Recompute the drop at release, keeping the last drag's Alt setting.
+        drop(aim(d.press, d.end, e, d.disjoin) ?? d)
+      },
+      onPointerCancel: interrupted,
+      onLostPointerCapture: interrupted,
+    }
+  }
+  return { drag, handlers, cancel }
+}
+
 /**
  * A grip at each end of the one selected wall in the live plan (and 3D, on
  * the wall's level). Dragging one moves only that end, snapping as the Wall
@@ -77,12 +138,8 @@ interface Drag {
  * everything back. Esc while dragging cancels.
  */
 export function WallEndGrips({ model, levelId, wall, toScreen, pickPlanPointAt, submit, notify, hintClassName }: Props): ReactNode {
-  const [drag, setDrag] = useState<Drag | null>(null)
+  const { drag, handlers, cancel } = useWallEndDrag<Drag>(wall.id)
   const [hover, setHover] = useState<End | null>(null)
-  const dragRef = useRef<Drag | null>(null)
-  useLayoutEffect(() => {
-    dragRef.current = drag
-  })
   // The camera moves under still grips (wheel zoom, pan): redraw on the next frame.
   const [, setFrame] = useState(0)
   useEffect(() => {
@@ -106,11 +163,11 @@ export function WallEndGrips({ model, levelId, wall, toScreen, pickPlanPointAt, 
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      setDrag(null)
+      cancel()
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [drag])
+  }, [drag, cancel])
 
   const fixedOf = (end: End): Vec2 => (end === 'start' ? wall.end : wall.start)
   const aim = (press: GripPress, end: End, { clientX, clientY }: Pick<GripPress, 'clientX' | 'clientY'>, disjoin: boolean): Drag => {
@@ -132,25 +189,7 @@ export function WallEndGrips({ model, levelId, wall, toScreen, pickPlanPointAt, 
     return { press, end, at: snap.point, snap, disjoin }
   }
 
-  const down = (end: End) => (e: ReactPointerEvent<SVGCircleElement>) => {
-    if (e.button !== 0) return
-    e.stopPropagation()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag(aim({ pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY }, end, e, e.altKey))
-  }
-  const move = (e: ReactPointerEvent<SVGCircleElement>) => {
-    const d = dragRef.current
-    if (!d) return
-    e.stopPropagation()
-    setDrag(aim(d.press, d.end, e, e.altKey))
-  }
-  const up = (e: ReactPointerEvent<SVGCircleElement>) => {
-    const shown = dragRef.current
-    if (!shown) return
-    e.stopPropagation()
-    setDrag(null)
-    // The last move may not be drawn yet.
-    const d = shown.press.pointerId === e.pointerId ? aim(shown.press, shown.end, e, shown.disjoin) : shown
+  const drop = (d: Drag) => {
     if (!d.at) {
       notify("That is off the plan; the wall's end stayed where it was.", 'info')
       return
@@ -192,9 +231,7 @@ export function WallEndGrips({ model, levelId, wall, toScreen, pickPlanPointAt, 
               data-end={end}
               onPointerEnter={() => setHover(end)}
               onPointerLeave={() => setHover(null)}
-              onPointerDown={down(end)}
-              onPointerMove={move}
-              onPointerUp={up}
+              {...handlers(end, aim, drop)}
               onClick={(e) => e.stopPropagation()}
             />
           )

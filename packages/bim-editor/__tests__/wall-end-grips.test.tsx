@@ -105,7 +105,33 @@ describe.each(Object.entries(PLACES))('a wall end grip in %s', (_, place) => {
     fireEvent.pointerMove(grip('start'), { pointerId: 1, clientX: to.x, clientY: to.y })
     fireEvent.pointerDown(grip('end'), { button: 0, pointerId: 2, ...press })
     fireEvent.pointerUp(grip('start'), { pointerId: 1, clientX: to.x, clientY: to.y })
+    fireEvent.pointerUp(grip('end'), { pointerId: 2, ...press })
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ elementId: 'w3', end: 'start' }), expect.any(String))
+  })
+
+  it('ignores a different pointer moving or letting go over a held grip', () => {
+    const { submit, grip, press, to } = setup()
+    fireEvent.pointerDown(grip(), { button: 0, pointerId: 1, ...press })
+    fireEvent.pointerMove(grip(), { pointerId: 2, altKey: true, clientX: to.x, clientY: to.y })
+    fireEvent.pointerUp(grip(), { pointerId: 2, clientX: to.x, clientY: to.y })
     expect(submit).not.toHaveBeenCalled()
+    fireEvent.pointerUp(grip(), { pointerId: 1, clientX: to.x, clientY: to.y })
+    expect(submit.mock.calls).toEqual([[{ type: 'move_line_end', elementId: 'w1', end: 'end', to: { x: 6100, y: 0 } }, expect.any(String)]])
+  })
+
+  it.each(['pointerCancel', 'lostPointerCapture'] as const)('honours %s only for the pointer holding the grip', (stop) => {
+    const { submit, grip, press, to } = setup()
+    const release = { clientX: to.x, clientY: to.y }
+    fireEvent.pointerDown(grip(), { button: 0, pointerId: 1, ...press })
+    fireEvent.pointerMove(grip(), { pointerId: 1, ...release })
+    fireEvent[stop](grip(), { pointerId: 1 })
+    fireEvent.pointerUp(grip(), { pointerId: 1, ...release })
+    expect(submit).not.toHaveBeenCalled()
+    fireEvent.pointerDown(grip(), { button: 0, pointerId: 2, ...press })
+    fireEvent[stop](grip(), { pointerId: 1 })
+    fireEvent.pointerUp(grip(), { pointerId: 2, ...release })
+    expect(submit).toHaveBeenCalledTimes(1)
   })
 
   it('saves what the drag last showed when Alt is let go before the pointer', () => {
