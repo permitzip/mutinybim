@@ -522,7 +522,7 @@ function ownWideFlange(ctx: ScriptContext, fn: string, spec: WideFlangeSpec): { 
     const m = spec[key];
     if (m === undefined || typeof m === "string") throw new ScriptRunError(`building.${fn}: "${spec.name}" is missing its ${key}. Give the published value (${example}).`);
     if (m.kind !== kind) throw new ScriptRunError(`building.${fn}: "${spec.name}"'s ${key} is a ${kind.replace(/_/g, " ")} (${example}); the value given is a ${m.kind}.`);
-    refuseExtraUnit(m, `building.${fn}: "${spec.name}"'s ${key}`);
+    if (kind === "length") refuseExtraUnit(m, `building.${fn}: "${spec.name}"'s ${key}`);
     return qty(kind, measureIn(m, unit), unit);
   };
   const def: WideFlangeDefinition = {

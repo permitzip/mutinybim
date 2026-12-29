@@ -1571,11 +1571,12 @@ export interface SurfaceContactsSpec {
 export type SurfaceContactsResult = ReturnType<typeof referenceSurfaceContacts>;
 
 function contactPointMm(p: Point3Spec) {
-  if (p?.x?.kind !== "length" || p.y?.kind !== "length" || p.z?.kind !== "length") {
+  const [x, y, z] = [p?.x, p?.y, p?.z];
+  if (x?.kind !== "length" || y?.kind !== "length" || z?.kind !== "length") {
     throw new ScriptBuildError("Give x, y and z as lengths in checks.surfaceContacts.");
   }
-  for (const axis of ["x", "y", "z"] as const) refuseExtraUnit(p[axis], `checks.surfaceContacts ${axis}`);
-  return { x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm"), z: measureIn(p.z, "mm") };
+  for (const [axis, length] of Object.entries({ x, y, z })) refuseExtraUnit(length, `checks.surfaceContacts ${axis}`);
+  return { x: measureIn(x, "mm"), y: measureIn(y, "mm"), z: measureIn(z, "mm") };
 }
 
 export type { DriveSegmentSpec, JointPathCheckSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, UseCheckSpec, VehicleCheckSpec, VehiclePieceSpec, TimedVehicleSpec, TimedVehiclePairSpec, TimedVehiclePairCheck } from "./kit-move";

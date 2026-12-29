@@ -92,9 +92,23 @@ it("works a drain's fall from the lengths it checked, when one changes between r
   expect(reads).toBe(1);
 });
 
+it("reads a contact point's and a route's lengths once", async () => {
+  const p = (x: number, y: number, z: number) => ({ x: units.mm(x), y: units.mm(y), z: units.mm(z) });
+  let reads = 0;
+  const min = { ...p(0, 0, 0), get x() { return units.mm(++reads > 1 ? 3 : 0); } };
+  expect(JSON.stringify(checks.surfaceContacts({ min, max: p(10, 10, 10), triangles: [[p(1, 1, 1), p(1, 2, 1), p(1, 1, 2)]] }))).toEqual(JSON.stringify(checks.surfaceContacts({ min: p(0, 0, 0), max: p(10, 10, 10), triangles: [[p(1, 1, 1), p(1, 2, 1), p(1, 1, 2)]] })));
+  let heights = 0;
+  await expect(run((ctx, level) => partial(routes.along, ctx, {
+    level, domain: "pipe", size: routes.pipe(inch(2), "steel"), system: { id: "s", kind: "plumbing.cold_water", name: "CW" }, points: [{ x: zero, y: zero }, { x: ft(9), y: zero }],
+    get height() { return ++heights === 1 ? { kind: "length", value: 9, unit: "ft" } : ft(3); },
+  }), null)).rejects.toThrow("Height has an extra unit field");
+});
+
 it("takes a plain length whose kind is worked out when read", async () => {
-  const worked = { get kind() { return "length"; }, value: 3.048 };
-  expect(JSON.stringify(await run((ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation }), worked))).toContain('"elevationMm":3048');
+  for (const more of [{}, { unit: "m" }]) {
+    const worked = { ...more, get kind() { return "length"; }, value: 3.048 };
+    expect(JSON.stringify(await run((ctx, _, elevation) => building.level(ctx, { name: "Level 2", elevation }), worked))).toContain('"elevationMm":3048');
+  }
 });
 
 it("converts and passes on the lengths of a route review", async () => {

@@ -7,8 +7,10 @@ const MEASURE_KEYS = knownOptionKeys<Measure>({ kind: true, value: true });
 
 const HELPERS = new Map<unknown, string>([["mm", "units.mm(…) for millimeters"], ["in", "units.in(…) for inches"], ["ft", "units.ft(…) for feet"]]);
 
+const ownUnit = (length: object): unknown => Object.getOwnPropertyDescriptor(length, "unit")?.value;
+
 function refuseLabel(length: object, what: string): void {
-  const unit: unknown = Object.getOwnPropertyDescriptor(length, "unit")?.value;
+  const unit = ownUnit(length);
   // A report can label the meters it holds.
   if ("unit" in length && unit !== "m") throw new ScriptRunError(`${what} has an extra unit field. Use ${HELPERS.get(unit) ?? "the helper for its unit, such as units.ft(…) for feet"}.`);
   if ("units" in length) throw new ScriptRunError(`Unknown ${what} option "units". Use kind, value.`);
@@ -18,7 +20,7 @@ function refuseLabel(length: object, what: string): void {
  * the label would be ignored and the value read at the wrong scale. Anything
  * that isn't a length is left for the caller's own checks. */
 export function refuseExtraUnit(value: { readonly kind?: unknown } | number | null | undefined, what: string): void {
-  if (!value || (typeof value !== "object" && typeof value !== "function") || !("kind" in value) || !("unit" in value || "units" in value)) return;
+  if (!value || (typeof value !== "object" && typeof value !== "function") || !("kind" in value) || !("units" in value || ("unit" in value && ownUnit(value) !== "m"))) return;
   // A reader may rebuild a measure from kind and value before converting it.
   // Check the original object without giving a getter a second chance to hide a label.
   const kind = Object.getOwnPropertyDescriptor(value, "kind");
