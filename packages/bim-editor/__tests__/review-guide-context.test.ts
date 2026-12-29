@@ -97,6 +97,8 @@ test('tabs and summary jumps keep the notes with their drawing', () => {
   const panel = container.querySelector<HTMLElement>('.rg-scroll')!
   panel.scrollTo = jest.fn()
   expect(screen.queryByText('Check the landing')).toBeNull()
+  // Partial notes keep these drawings as alternate views of a single change.
+  expect(screen.queryByRole('button', { name: /Next ·/ })).toBeNull()
   fireEvent.click(screen.getByText('Check the turning radius'))
   expect(container.querySelector('details')?.open).toBe(true)
   click('Section')
@@ -111,6 +113,48 @@ test('tabs and summary jumps keep the notes with their drawing', () => {
   expect(screen.getByRole('img').getAttribute('alt')).toBe('Section')
   expect(screen.getByText('Check the slope')).toBeTruthy()
   expect(screen.queryByText('Check the landing')).toBeNull()
+})
+
+test('Next and Previous follow individually scoped drawings across stops and return from the summary', () => {
+  HTMLElement.prototype.scrollTo ??= jest.fn()
+  HTMLElement.prototype.scrollIntoView ??= jest.fn()
+  const entry = guide.stops[0]!
+  const stop = (name: string, count: number) => ({
+    ...entry, name, drawings: Array.from({ length: count }, (_, i) => {
+      const sheet = name + (i + 1)
+      return { ...entry.drawings[0]!, name: sheet, alt: sheet, image: sheet + '.svg', scope: 'Notes for ' + sheet }
+    }),
+  })
+  const review: ReviewGuide = {
+    ...guide, stops: [stop('A', 2), stop('B', 7)],
+    summary: () => 'All drawings',
+  }
+  const { container } = render(createElement(ReviewGuideTab, { guide: review, initiallyOpen: true }))
+  const next = () => container.querySelector<HTMLButtonElement>('.rg-next')!
+  const check = (sheet: string) => {
+    expect(screen.getByRole('img').getAttribute('alt')).toBe(sheet)
+    expect(screen.getByText('Notes for ' + sheet)).toBeTruthy()
+  }
+  const sheets = ['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7']
+  check('A1')
+  for (const sheet of sheets.slice(1)) {
+    expect(next().textContent).toBe('Next · ' + sheet)
+    fireEvent.click(next())
+    check(sheet)
+  }
+  expect(next().textContent).toBe('View scope')
+  fireEvent.click(next())
+  expect(screen.getByText('All drawings')).toBeTruthy()
+  fireEvent.click(next())
+  check('B7')
+  for (const sheet of sheets.slice(0, -1).reverse()) {
+    const back = screen.getByRole('button', { name: 'Previous · ' + sheet })
+    back.focus()
+    fireEvent.click(back)
+    check(sheet)
+  }
+  expect(screen.getByRole('region', { name: guide.name }).contains(document.activeElement)).toBe(true)
+  expect(screen.queryByRole('button', { name: /Previous ·/ })).toBeNull()
 })
 
 test('a long set opens one sheet at a time and only offers live model targets', () => {
