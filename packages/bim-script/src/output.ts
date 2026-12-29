@@ -729,7 +729,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       mode: z.enum(["propose", "confirm", "reject"]),
       id: z.string().trim().min(1).max(100).optional(),
       questionId: z.string().trim().min(1).max(120).optional(),
-      questionLine: z.string().trim().min(1).max(64).optional(),
+      questionLine: z.string().trim().min(1).max(100).optional(),
       title: z.string().trim().min(1).max(COORDINATION_TITLE_MAX).optional(),
       decision: z.string().trim().min(1).max(COORDINATION_DECISION_MAX).optional(),
       source: z

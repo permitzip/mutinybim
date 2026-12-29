@@ -60,7 +60,7 @@ import { agentOnBehalfOf } from "../agent-principal";
 import { Budget } from "../budget";
 import { answerCoverage, COVERAGE_WORDS, CoverageRefusal } from "./coverage";
 import { planDependencySave, readableLine, type DependencyInput, type DependencySaveContext } from "./coordination-dependencies";
-import { boardLines, closedLinesOf, LineReader, mergedIntoOf, unsharedLines, type BoardLine, type LineReads } from "./coordination-lines";
+import { lineNow, questionHomes, boardLines, closedLinesOf, LineReader, mergedIntoOf, unsharedLines, type BoardLine, type LineReads } from "./coordination-lines";
 import { BRANCH_EDIT_REQUIRED, type BranchClientMessage, type BranchServerMessage } from "./protocol";
 import { answerUndoHistory } from "./undo-history";
 import { idsChangedBetween, idsChangedMainVsBranch, type HistoryReader } from "./history";
@@ -968,7 +968,7 @@ export class BranchService {
       ...(extra.includeDone !== undefined ? { includeDone: extra.includeDone } : {}),
     });
 
-    // Always project returned write-result objects AND response text strictly through the final access-filtered view (Codex R7 B4).
+    // Always project returned write-result objects AND response text strictly through the final access-filtered view.
     const safeClaim = extra.claimId ? view.claims.find((c) => c.id === extra.claimId) : undefined;
     const safeDecision = extra.decisionId ? view.decisions.find((d) => d.id === extra.decisionId) : undefined;
     const visibleOverlaps = extra.overlaps
@@ -1246,24 +1246,27 @@ export class BranchService {
     if (problem) throw new BranchRefusal(problem);
     const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
     const readable = await this.readableLineMap(who);
-    if (msg.questionLine && !readable.has(msg.questionLine)) {
-      throw new BranchRefusal("You don't have access to the branch that holds that question.");
-    }
-    let resolvedQuestionLine = msg.questionLine;
+    const lines = await boardLines(this.opts.registry, this.baseModelId);
+    const named = msg.questionLine === undefined ? undefined : readableLine(msg.questionLine, readable);
+    if (named === null) throw new BranchRefusal(`Question branch "${msg.questionLine}" was not found or is not readable from your access.`);
+    let resolvedQuestionLine = named === undefined ? undefined : lineNow(lines, named);
+    if (named !== undefined && resolvedQuestionLine === undefined) throw new BranchRefusal(`"${readable.get(named) ?? msg.questionLine}" closed without merging, so its questions can't be answered.`);
     let questionText: string | undefined;
     if (msg.questionId && this.opts.lineReads) {
-      const reader = this.lineReader(await boardLines(this.opts.registry, this.baseModelId), readable);
-      const candidates = msg.questionLine ? [msg.questionLine] : [currentLine, ...[...readable.keys()].filter((id) => id !== currentLine)];
-      const holds = new Map<string, string | undefined>();
+      const reader = this.lineReader(lines, readable);
+      const candidates = resolvedQuestionLine ? [resolvedQuestionLine] : [...lines.values()].filter((line) => line.state === "open" && readable.has(line.id)).map((line) => line.id);
+      const holds = new Map<string, { readonly text: string; readonly open: boolean; readonly canAnswer: boolean }>();
       await Promise.all(
-        candidates.filter((id) => readable.has(id)).map(async (id) => {
+        candidates.map(async (id) => {
           const el = (await reader.read(id, [msg.questionId ?? ""]))?.live.elements[msg.questionId ?? ""];
-          if (el?.kind === "question") holds.set(id, el.text.trim() || undefined);
+          if (el?.kind === "question") holds.set(id, { text: el.text.trim(), open: el.status !== "answered", canAnswer: await this.canEditLine(who, id) });
         }),
       );
-      resolvedQuestionLine = candidates.find((id) => holds.has(id));
-      if (!resolvedQuestionLine) throw new BranchRefusal(`Question "${msg.questionId}" was not found on any readable branch.`);
-      questionText = holds.get(resolvedQuestionLine);
+      const homes = questionHomes(lines, holds, currentLine);
+      if (homes.length === 0) throw new BranchRefusal(`Question "${msg.questionId}" was not found on ${resolvedQuestionLine ? `"${readable.get(resolvedQuestionLine) ?? resolvedQuestionLine}"` : "any readable branch"}.`);
+      if (homes.length > 1) throw new BranchRefusal(`Question "${msg.questionId}" was asked on several branches: ${homes.map((id) => `"${readable.get(id) ?? id}"`).sort().join(", ")}. Say which one with questionLine.`);
+      resolvedQuestionLine = homes[0];
+      questionText = holds.get(resolvedQuestionLine ?? "")?.text || undefined;
     }
     const now = Date.now();
     let proposed: CoordinationDecision | undefined;
@@ -1339,10 +1342,16 @@ export class BranchService {
     if (msg.shareSource === true && preTarget.source.restricted === true && !isControllingPerson && liveWho.canViewRestrictedSources !== true) {
       throw new BranchRefusal("You cannot share a restricted source you don't have access to.");
     }
+    // The branch that asked may have merged since: its question went with it.
+    const askedOn = preTarget.questionLine ?? preTarget.line;
+    const qLine = lineNow(await boardLines(this.opts.registry, this.baseModelId), askedOn);
     if (msg.outcome === "confirmed" && preTarget.questionId && this.opts.answerQuestionOnLine) {
-      const qLine = preTarget.questionLine ?? preTarget.line;
+      if (qLine === undefined) {
+        throw new BranchRefusal(`"${readable.get(askedOn) ?? askedOn}" closed without merging, so its question can't be answered. Reject this proposal, then propose the decision again without the question.`);
+      }
       if (!(await this.canEditLine(liveWho, qLine))) {
-        throw new BranchRefusal(`You don't have edit access on the branch holding question ${preTarget.questionId}, so confirming this decision cannot resolve it.`);
+        const where = readable.get(qLine) ?? qLine;
+        throw new BranchRefusal(`Confirming this answers question ${preTarget.questionId} on "${where}", and you can't edit "${where}". Ask for edit access, or propose the decision again with questionLine naming a branch you can edit.`);
       }
     }
 
@@ -1350,7 +1359,7 @@ export class BranchService {
     this.consumeCoordinationBudget(actor.personId);
 
     const expectedSeq = msg.expectedSeq;
-    // Codex B1 / Claude Important #3: Atomically reserve this exact proposal version with a per-attempt token
+    // Atomically reserve this exact proposal version with a per-attempt token
     // BEFORE submitting the question answer so ANY competing confirm, reject, or replacement (even by the same person) is refused.
     let lockToken: string | undefined;
     if (msg.outcome === "confirmed" && preTarget.questionId && this.opts.answerQuestionOnLine) {
@@ -1377,7 +1386,6 @@ export class BranchService {
     let questionResolutionNote: string | undefined;
     let questionNote = "";
     if (msg.outcome === "confirmed" && preTarget.questionId && this.opts.answerQuestionOnLine) {
-      const qLine = preTarget.questionLine ?? preTarget.line;
       const sourceLabel =
         preTarget.source.restricted === true && msg.shareSource !== true
           ? "confirmed project decision"
@@ -1386,7 +1394,7 @@ export class BranchService {
       let ans: { readonly ok: boolean; readonly alreadyAnswered?: boolean; readonly existingAnswer?: string; readonly reason?: string };
       try {
         ans = await this.opts.answerQuestionOnLine({
-          lineId: qLine,
+          lineId: qLine ?? askedOn,
           questionId: preTarget.questionId,
           answer: answerText,
           ...(preTarget.questionText ? { expectedQuestionText: preTarget.questionText } : {}),
@@ -1418,7 +1426,7 @@ export class BranchService {
         }
       }
       questionResolution = "resolved";
-      questionNote = ` Resolved question ${preTarget.questionId}.`;
+      questionNote = ` Resolved question ${preTarget.questionId} on "${readable.get(qLine ?? askedOn) ?? askedOn}".`;
     }
 
     // Revalidate current access right before mutating the shared board after async waits (NO second budget token consumed).

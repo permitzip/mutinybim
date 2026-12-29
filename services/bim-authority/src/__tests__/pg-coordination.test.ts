@@ -122,7 +122,7 @@ describe("PgCoordinationStore (#2793)", () => {
     expect(b.claims.length).toBe(2);
   });
 
-  it("refuses to overwrite damaged or unknown-version coordination rows (B10)", async () => {
+  it("refuses to overwrite damaged or unknown-version coordination rows", async () => {
     const { sql, rows } = makeFakeSql(true);
     const store = new PgCoordinationStore(sql);
 

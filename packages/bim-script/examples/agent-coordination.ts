@@ -125,7 +125,7 @@ export default defineScript({
         status: d.status,
         assumption: d.assumption,
         elementIds: d.elementIds,
-        changedBy: d.sources?.map((source) => ({ branch: source.lineName, changes: source.drifts, unreadNotes: source.handoffs })),
+        changedBy: d.sources?.map((source) => ({ branch: source.lineName, changes: source.drifts, unreadNotes: source.notes?.map((note) => [note.summary, note.note].filter(Boolean).join(" ")) })),
       })),
       relevantChanges: board.relevantChanges.map((r) => ({
         seq: r.event.seq,

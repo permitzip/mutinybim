@@ -151,7 +151,7 @@ import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { autoCaptureEditDependencies, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, changedDependencyForMcp, claimedElsewhereForMcp, HOW_TO_CLAIM, HOW_TO_REVIEW, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
+import { autoCaptureEditDependencies, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, changedDependencyForMcp, claimedElsewhereForMcp, CLAIMS_COORDINATION_LIMITS, HOW_TO_CLAIM, HOW_TO_REVIEW, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
@@ -3457,13 +3457,13 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   // Keep default proposal storage local to this host, never at module scope.
   const helpers = { ...routed, branches: routed.branches ?? sessionBranchActions() };
   const landedPreviews = createLandedPreviewLedger();
-  /** The coordination board as a branch sees it now. It only ever advises, so a failed read is no board. */
-  const coordinationNow = (extra: unknown, projectId: string, modelId: string, branch?: string) =>
+  /** The coordination board as a branch sees it now. Null: this server has none. Undefined: it couldn't be read, which never stops the work. */
+  const coordinationNow = (extra: unknown, projectId: string, modelId: string, branch?: string, limits = SUMMARY_COORDINATION_LIMITS) =>
     helpers.withModel(
       extra,
       { project_id: projectId, model_id: modelId, ...(branch ? { branch } : {}), level: NO_AREA },
-      (session) => readBranchCoordination(helpers, extra, { project_id: projectId }, session, SUMMARY_COORDINATION_LIMITS),
-    ).catch(() => null);
+      (session) => readBranchCoordination(helpers, extra, { project_id: projectId }, session, limits),
+    ).catch(() => undefined);
   const applies = helpers.applyResume?.ledger ?? createApplyLedger({
     ...(helpers.applyAnswerMs !== undefined ? { answerMs: helpers.applyAnswerMs } : {}),
     ...(helpers.applyEnded ? { ended: helpers.applyEnded } : {}),
@@ -4410,7 +4410,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const askCoordEachTime = ok && isRoutineCoordinationAction(previewAct) && !routineCoordAuto;
           const confirmsDecision = confirmsSourcedDecisionAction(previewAct);
           const claimed = ok && previewAct.action === "create" && run.coordinationAvailable
-            ? claimedElsewhereForMcp(await coordinationNow(extra, args.project_id, run.head.modelId))
+            ? claimedElsewhereForMcp(await coordinationNow(extra, args.project_id, run.head.modelId, undefined, CLAIMS_COORDINATION_LIMITS))
             : {};
           const ownerWarning = ok && !args.level && !args.zone && got.output.branchAction.action === "rebase_from_main"
             ? await rebaseMarkupWarning(helpers, extra, args.project_id, run)
@@ -4844,7 +4844,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (confirmsDecision && branchAction.action === "coordination_decide" && branchAction.mode !== "propose") {
             const liveDecision = await helpers
               .withModel(extra, sessionArgs, async (session) => {
-                const coord = await readBranchCoordination(helpers, extra, { project_id: normArgs.project_id }, session, SUMMARY_COORDINATION_LIMITS);
+                const coord = await readBranchCoordination(helpers, extra, { project_id: normArgs.project_id }, session, {
+                  ...SCRIPT_COORDINATION_LIMITS,
+                  first: (view) => view.decisions.filter((d) => d.id === branchAction.decisionId).flatMap((d) => [d.line, d.questionLine]),
+                });
                 return coord?.decisions.find((d) => d.id === branchAction.decisionId);
               })
               .catch(() => undefined);
@@ -4877,7 +4880,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             }
             reviewedDecisionSeq = liveDecision.seq;
             const qPart = liveDecision.questionId
-              ? ` | Resolves question ${liveDecision.questionId}${liveDecision.questionText ? ` ("${liveDecision.questionText}")` : ""}`
+              ? ` | Resolves question ${liveDecision.questionId}${liveDecision.questionLineName ? ` on "${liveDecision.questionLineName}"` : ""}${liveDecision.questionText ? ` ("${liveDecision.questionText}")` : ""}`
               : "";
             const srcPart = `${liveDecision.source.title}${liveDecision.source.ref ? ` (${liveDecision.source.ref})` : ""}${liveDecision.source.excerpt ? ` — "${liveDecision.source.excerpt}"` : ""}${liveDecision.source.restricted ? " [restricted source]" : ""}`;
             const sharePart = branchAction.shareSource === true ? " | Will share restricted source with project readers" : "";
@@ -5203,7 +5206,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...("thread" in branchResult ? { thread: branchResult.thread } : {}),
             message: branchResult.message,
             ...(branchResult.status === "started" && run.coordinationAvailable
-              ? { before_drawing: HOW_TO_CLAIM, ...claimedElsewhereForMcp(await coordinationNow(extra, normArgs.project_id, run.head.modelId)) }
+              ? { before_drawing: HOW_TO_CLAIM, ...claimedElsewhereForMcp(await coordinationNow(extra, normArgs.project_id, run.head.modelId, undefined, CLAIMS_COORDINATION_LIMITS)) }
               : {}),
             ...(branchResult.branch && "thread" in branchResult && branchResult.thread === "switched" ? { routing_note: switchedThreadNote(normArgs.model_id, branchResult.branch.branchId, branchResult.branch.name) } : {}),
             ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
@@ -5432,7 +5435,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                       const canAutoCapture = await coordinationRoutineAuto(helpers, extra, normArgs.project_id, runForAttempt.head.modelId);
                       return await helpers.withModel(extra, { ...normArgs, level: NO_AREA }, async (session) => {
                         // Read and surface pending cross-branch assumption changes BEFORE auto-capturing new dependencies
-                        // so applying an edit can never hide a change that was already waiting for this branch (B5).
+                        // so applying an edit can never hide a change that was already waiting for this branch.
                         const coord = await readBranchCoordination(helpers, extra, { project_id: normArgs.project_id }, session, SUMMARY_COORDINATION_LIMITS);
                         if (canAutoCapture) {
                           await autoCaptureEditDependencies(session, "after" in got.change ? got.change.after : session.model(), got.change.changedIds);
@@ -5442,12 +5445,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                         return {
                           ...(changedDeps.length > 0
                             ? {
-                                assumption_changes: changedDeps.slice(0, 6).map((d) => ({
-                                  id: d.id,
-                                  assumption: d.assumption,
-                                  latest_change: d.matchingEvents.at(-1)?.summary,
-                                  deltas: d.matchingEvents.at(-1)?.deltas ?? d.baselineDrifts,
-                                })),
+                                assumption_changes: changedDeps.slice(0, 6).map(changedDependencyForMcp),
+                                ...(changedDeps.length > 6 ? { assumption_changes_total: changedDeps.length } : {}),
+                                to_review: HOW_TO_REVIEW,
                               }
                             : {}),
                           ...(unverifiedDeps.length > 0

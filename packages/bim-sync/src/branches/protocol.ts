@@ -300,7 +300,7 @@ export const branchClientMessageSchemas = [
     requestId,
     id: z.string().trim().min(1).max(100).optional(),
     questionId: z.string().trim().min(1).max(120).optional(),
-    questionLine: z.string().trim().min(1).max(64).optional(),
+    questionLine: z.string().trim().min(1).max(100).optional(),
     title: z.string().trim().min(1).max(COORDINATION_TITLE_MAX),
     decision: z.string().trim().min(1).max(COORDINATION_DECISION_MAX),
     source: decisionSourceInputSchema,

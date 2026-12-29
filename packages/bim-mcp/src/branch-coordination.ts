@@ -33,10 +33,14 @@ const COORDINATION_UNAVAILABLE = "Cross-branch coordination isn't available on t
 export interface CoordinationReadLimits {
   readonly opens: number;
   readonly waitMs: number;
+  /** Branches this read is about, opened before any other. */
+  readonly first?: (view: CoordinationView) => readonly (string | undefined)[];
 }
 
 export const SCRIPT_COORDINATION_LIMITS: CoordinationReadLimits = { opens: 20, waitMs: 10_000 };
 export const SUMMARY_COORDINATION_LIMITS: CoordinationReadLimits = { opens: 6, waitMs: 2_500 };
+/** Before a branch starts, who has claimed what matters more than anything else on the board. */
+export const CLAIMS_COORDINATION_LIMITS: CoordinationReadLimits = { opens: 20, waitMs: 6_000, first: (view) => view.claims.filter((claim) => claim.status !== "done").map((claim) => claim.line) };
 
 const hereId = (session: AgentSession): string => session.branch()?.branchId ?? MAIN_LINE_ID;
 const servesCoordination = (session: AgentSession): boolean =>
@@ -247,7 +251,8 @@ export async function readBranchCoordination(
     ),
   );
   const here = hereId(session);
-  const others = coordinationLines(reply.view, here, focusLine);
+  const first = new Set((limits.first?.(reply.view) ?? []).filter((id) => id !== undefined && id !== here));
+  const others = [...new Set([...first, ...coordinationLines(reply.view, here, focusLine)])].filter((id): id is string => id !== undefined);
   const probe: HostLineProbe =
     others.length > 0
       ? await probeHostLines(host, extra, target, session.model().modelId, others, limits.opens, Math.max(0, endsAt - Date.now()))
@@ -335,7 +340,7 @@ export const HOW_TO_REVIEW = 'After checking your work, run branches.reviewDepen
 /** A changed dependency as an agent reads it: which branch changed what, from what to what. */
 export function changedDependencyForMcp(dep: DependencyViewItem): Record<string, unknown> {
   const sources = dep.sources ?? [];
-  const notes = dep.matchingEvents.filter((ev) => ev.kind === "handoff_note" || ev.kind === "decision_confirmed").map((ev) => ev.summary);
+  const decided = dep.matchingEvents.filter((ev) => ev.kind === "decision_confirmed").map((ev) => ev.summary);
   return {
     id: dep.id,
     assumption: dep.assumption,
@@ -346,13 +351,14 @@ export function changedDependencyForMcp(dep: DependencyViewItem): Record<string,
             branch: source.lineName,
             ...(source.revision !== undefined ? { revision: source.revision } : {}),
             ...(source.drifts.length > 0 ? { changes: source.drifts.slice(0, 12).map(changeForMcp) } : {}),
-            ...(source.handoffs ? { unread_notes: source.handoffs } : {}),
+            ...(source.drifts.length > 12 ? { changes_total: source.drifts.length } : {}),
+            ...(source.notes ? { unread_notes: source.notes.map((note) => ({ from: note.actor.personName ?? note.actor.name, summary: note.summary, ...(note.note ? { note: note.note } : {}) })) } : {}),
             ...(source.unread ? { could_not_read: true } : {}),
           })),
         }
       : {}),
     ...(sources.length > 6 ? { changed_by_total: sources.length } : {}),
-    ...(notes.length > 0 ? { notes } : {}),
+    ...(decided.length > 0 ? { decided } : {}),
   };
 }
 
@@ -370,19 +376,25 @@ function unverifiedReason(dep: DependencyViewItem): string {
 /** Said when a branch starts, and again on an edit to a branch nobody has claimed. */
 export const HOW_TO_CLAIM = "Before drawing, say what this branch is taking on so other agents don't do it too: branches.claimWork(ctx, { title, scope: { elementIds, disciplines, areas } }), in its own script on this branch.";
 
+const CLAIMS_SHOWN = 20;
+
 /** Work other branches have claimed, for an agent about to start a branch. */
-export function claimedElsewhereForMcp(coord: SliceBranchCoordination | null): Record<string, unknown> {
-  const claims = (coord?.claims ?? []).filter((c) => c.status !== "done");
-  if (claims.length === 0) return {};
+export function claimedElsewhereForMcp(coord: SliceBranchCoordination | null | undefined): Record<string, unknown> {
+  if (coord === null) return {};
+  if (!coord) return { claims_not_checked: "The branches' claims couldn't be read, so someone may already be doing this. Check with branches.coordination(ctx) before you draw." };
+  const claims = coord.claims.filter((c) => c.status !== "done");
+  const unread = coord.notRead ? { claims_not_checked: `${coord.notRead} more branch${coord.notRead === 1 ? "" : "es"} couldn't be checked in time. Read them with branches.coordination(ctx) before you draw.` } : {};
+  if (claims.length === 0) return unread;
   return {
-    work_already_claimed: claims.slice(0, 8).map((c) => ({
+    ...unread,
+    work_already_claimed: claims.slice(0, CLAIMS_SHOWN).map((c) => ({
       branch: c.lineName,
       owner: c.actor.personName ?? c.actor.name,
       ...(c.actor.kind === "agent" ? { agent: c.actor.name } : {}),
       title: c.title,
       ...(Object.keys(c.scope).length > 0 ? { scope: c.scope } : {}),
     })),
-    ...(claims.length > 8 ? { work_already_claimed_total: claims.length } : {}),
+    ...(claims.length > CLAIMS_SHOWN ? { work_already_claimed_total: claims.length, see_the_rest: "branches.coordination(ctx).claims lists them all." } : {}),
     if_yours_is_there: "If the same assignment is on this list, stop here and don't change the model. Tell your person who has it, and ask whether they want you to help or to try a second version. Claim with role: \"alternative\" only after your person asks for one.",
   };
 }
@@ -445,6 +457,7 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
             reason: r.reason,
             ...(r.assumption ? { assumption: r.assumption } : {}),
           })),
+          mark_seen: "branches.dependOn(ctx, { ackEventSeq: <seq> }) marks one seen. Reviewing a dependency marks its own.",
         }
       : {}),
     ...(coord.pendingConfirmations.length > 0
@@ -455,10 +468,11 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
             title: d.title,
             ...(d.questionId ? { question_id: d.questionId } : {}),
             ...(d.questionText ? { question_text: d.questionText } : {}),
+            ...(d.questionLineName ? { answers_question_on: d.questionLineName } : {}),
             decision: d.decision,
             source: d.source,
             proposed_by: d.proposedBy.name,
-            can_confirm: d.canConfirm,
+            waits_for: d.proposedBy.personName ?? d.proposedBy.name,
           })),
         }
       : {}),
@@ -626,7 +640,8 @@ export async function executeCoordinationAction(
     if ((action.dependencies && action.dependencies.length > 0) || (action.removeDependencyIds && action.removeDependencyIds.length > 0)) {
       const r = await session.request({
         type: "coordination_dependency_set",
-        items: (action.dependencies ?? []).map((d) => ({ ...d, origin: "declared" as const })),
+        // A review of an automatic dependency leaves it automatic; anything new is declared.
+        items: [...(action.dependencies ?? [])],
         ...(action.removeDependencyIds && action.removeDependencyIds.length > 0 ? { removeIds: [...action.removeDependencyIds] } : {}),
         ...(action.replace ? { replace: true } : {}),
         originScope: "declared",

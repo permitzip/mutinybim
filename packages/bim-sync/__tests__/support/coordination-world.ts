@@ -63,6 +63,8 @@ interface LineFacts {
   open: boolean;
   /** Its work landed on Main. */
   merged?: boolean;
+  /** Main was edited after this merged, so what Main shows now may be Main's own doing. Listing it is allowed, not required. */
+  editedOver?: boolean;
 }
 
 interface WatchFacts {
@@ -314,6 +316,7 @@ export class CoordinationWorld {
         await this.commit(id, { type: "update_level", levelId: asElementId(ROOF), elevationMm: action.value });
         this.failNext = 0;
         this.changed(id, action.value);
+        if (id === MAIN_LINE_ID) for (const line of this.lines.values()) if (line.merged) line.editedOver = true;
         return;
       }
       case "rename": {
@@ -530,7 +533,7 @@ export class CoordinationWorld {
     }
     // A handoff sent after an earlier look was not part of what the person saw.
     if (seen === "now") for (const each of [...watch.handoffs]) if (each === source || (source !== id && this.now(each) === source)) watch.handoffs.delete(each);
-    if (seen === "earlier" && watch.handoffs.has(source) && dep.matchingEvents.some((e) => e.kind === "handoff_note" && e.sourceLine === source)) this.unsureHandoff.add(`${id}:${source}`);
+    if (seen === "earlier" && dep.sources?.some((each) => each.line === source && each.notes)) for (const each of watch.handoffs) if (each === source || this.now(each) === source) this.unsureHandoff.add(`${id}:${each}`);
   }
 
   private readonly unsureHandoff = new Set<string>();
@@ -608,7 +611,8 @@ export class CoordinationWorld {
     if (!watch) return;
     const dep = this.element(view);
     if (!dep) return this.broken("watch-kept", `${id} lost its dependency`);
-    const waiting = [...this.lines.keys()].filter((source) => this.outstanding(id, watch, source));
+    const outstanding = [...this.lines.keys()].filter((source) => this.outstanding(id, watch, source));
+    const waiting = outstanding.filter((source) => !this.facts(source).editedOver);
     const usable = (source: string) => source === id || (this.readable(id, source) && this.facts(this.now(source)).open);
     const sourcesUsable = usable(watch.acceptedFrom) && (watch.target === undefined || usable(watch.target));
     const handoffs = [...watch.handoffs].filter((source) => usable(source) && !this.unsureHandoff.has(`${id}:${source}`));
@@ -620,7 +624,7 @@ export class CoordinationWorld {
     if (missing.length > 0) this.broken("every-change-is-listed", `${say}; not listed: ${missing.join(", ")}`);
     if (handoffs.length > 0 && sourcesUsable && dep.status !== "changed") this.broken("handoff-stays-until-read", `${say}; handoffs ${handoffs.join(", ")}`);
     if (!sourcesUsable && dep.status === "holds") this.broken("lost-source-never-holds", say);
-    const mayAlert = watch.handoffs.size > 0 || [...watch.touched].some((s) => usable(s) && s in watch.reviewed);
+    const mayAlert = outstanding.length > waiting.length || watch.handoffs.size > 0 || [...watch.touched].some((s) => usable(s) && s in watch.reviewed);
     if (waiting.length === 0 && dep.status === "changed" && !mayAlert) this.broken("no-false-alarm", `${say}; ${JSON.stringify(dep.baselineDrifts ?? dep.matchingEvents.map((e) => e.summary))}`);
     if (waiting.length === 0 && dep.status === "unverified" && sourcesUsable) this.broken("settles-when-sources-answer", say);
     for (const drift of dep.sources?.flatMap((each) => each.drifts) ?? dep.baselineDrifts ?? []) {

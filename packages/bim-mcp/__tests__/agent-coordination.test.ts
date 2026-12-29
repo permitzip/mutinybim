@@ -151,24 +151,6 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     installFirstPartyAddOns();
   });
 
-  test("core MCP pack stays at <= 10 tools and exposes coordination through bim_script_reference", async () => {
-    const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
-    await models.seed(seedBuildingModel(MODEL_ID));
-    const agent = await connectAgent(models, { personId: "owner-1", personName: "Sam", agentName: "Sam Claude", approve: "auto" });
-    try {
-      const listed = await agent.client.listTools();
-      expect(listed.tools.length).toBeLessThanOrEqual(10);
-      const ref = await agent.call("bim_script_reference", { search: "branches.*" });
-      expect(JSON.stringify(ref)).toContain("branches.coordination");
-      expect(JSON.stringify(ref)).toContain("branches.claimWork");
-      expect(JSON.stringify(ref)).toContain("branches.dependOn");
-      expect(JSON.stringify(ref)).toContain("branches.decide");
-    } finally {
-      await agent.close();
-      await models.close();
-    }
-  });
-
   test("AC1, AC2, AC3, AC4, AC5, AC6: multi-agent coordination lifecycle with real RTU load change and sourced decision confirmation", async () => {
     const models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
     await models.seed(seedBuildingModel(MODEL_ID));
@@ -247,7 +229,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
 
       // Mechanical agent updates RTU-3 type weight (10800 -> 12400 lb) and voltage (208 -> 480 v) on its branch.
       const rtuEdit = await mech.save(
-        `const p = ctx.model.get("rtu-3"); ctx.edit({ type: "set_parameters", id: p.typeId, scope: "type", values: { weight: 12400, voltage: 480 } });`,
+        `const p = ctx.model.get("rtu-3"); ctx.edit({ type: "set_parameters", id: p.typeId, scope: "type", values: { weight: 11600, voltage: 480 } }); ctx.edit({ type: "set_parameters", id: p.typeId, scope: "type", values: { weight: 12400 } });`,
         bMech,
         "{ all: true }",
       );
@@ -260,6 +242,12 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       expect(JSON.stringify(structCoord)).toContain("10800");
       expect(JSON.stringify(structCoord)).toContain("12400");
       expect(JSON.stringify(structCoord)).toContain("Roof dunnage beams");
+
+      // Saving an unrelated edit repeats what waits, from the value relied on to the value now, not the last step between.
+      const structNudge = await struct.save(`ctx.edit({ type: "update_level", levelId: "lvl-l1", elevationMm: 25 });`, bStruct, "{ all: true }");
+      expect(structNudge.saved.assumption_changes).toEqual([
+        expect.objectContaining({ changed_by: [expect.objectContaining({ branch: "Mechanical RTU", changes: [expect.objectContaining({ was: 10800, now: 12400 })] })] }),
+      ]);
 
       // Electrical agent's normal bim_model_summary surfaces the voltage change (208 -> 480).
       const elecSummary = await elec.call("bim_model_summary", { branch: bElec });

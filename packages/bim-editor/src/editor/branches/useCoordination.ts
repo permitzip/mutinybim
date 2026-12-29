@@ -75,7 +75,7 @@ export function useCoordinationBoard(
   refreshKey?: number | string | null,
 ) {
   const [nonce, setNonce] = useState(0)
-  const focusedLineRef = useRef<string | null>(null)
+  const focusedLineRef = useRef<{ readonly channel: BranchChannel; readonly line: string } | null>(null)
   const [answer, setAnswer] = useState<{
     readonly channel: BranchChannel
     readonly nonce: number
@@ -96,12 +96,16 @@ export function useCoordinationBoard(
       return
     }
     let live = true
-    const focused = focusedLineRef.current
-    ask(
-      channel,
-      { type: 'coordination_read', includeDone: true, ...(focused ? { focusLine: focused } : {}) },
-      'coordination_state',
-    ).then(
+    const focused = focusedLineRef.current?.channel === channel ? focusedLineRef.current.line : null
+    const read = (focusLine: string | null) => ask(channel, { type: 'coordination_read', includeDone: true, ...(focusLine ? { focusLine } : {}) }, 'coordination_state')
+    // A branch asked for earlier may be closed or out of reach by now. The rest of the board still shows.
+    const reading = focused
+      ? read(focused).catch(() => {
+          if (focusedLineRef.current?.line === focused) focusedLineRef.current = null
+          return read(null)
+        })
+      : read(null)
+    reading.then(
       (got) => {
         if (!live) return
         setAnswer({ channel, nonce, state: { status: 'ready', view: got.view, policy: got.policy } })
@@ -257,8 +261,8 @@ export function useCoordinationBoard(
   const loadLine = useCallback(
     async (lineId: string) => {
       if (!channel) throw new Error('Not connected to the model server yet.')
-      focusedLineRef.current = lineId
       const got = await ask(channel, { type: 'coordination_read', includeDone: true, focusLine: lineId }, 'coordination_state')
+      focusedLineRef.current = { channel, line: lineId }
       applyReply(got)
       return got
     },

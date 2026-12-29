@@ -54,7 +54,7 @@ import {
   Textarea,
 } from '@permitzip/bim-ui'
 import { ActorLabel, DeltaPill, formatRelativeTime, needsYou } from './coordination-parts'
-import { DependencyCard, dependencyBadge } from './DependencyCard'
+import { DependencyCard, dependencyBadge, dependencyCardId } from './DependencyCard'
 import type { useCoordinationBoard } from './useCoordination'
 
 type TabId = 'work' | 'changes' | 'decisions'
@@ -174,7 +174,7 @@ function DecisionConfirmationCard({
 
       {decision.questionText ? (
         <p className="text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]">
-          <span className="font-medium text-(--mutiny-text)">Question:</span> {decision.questionText}
+          <span className="font-medium text-(--mutiny-text)">Question{decision.questionLineName ? ` on ${decision.questionLineName}` : ''}:</span> {decision.questionText}
         </p>
       ) : null}
 
@@ -202,16 +202,14 @@ function DecisionConfirmationCard({
               Select ({decision.elementIds.length})
             </Button>
           ) : null}
-          {decision.canConfirm && canEdit ? (
-            <Button
+          <Button
               size="sm"
               variant={expanded ? 'ghost' : 'outline'}
               onClick={() => setExpanded((v) => !v)}
               data-testid="coordination-expand-decision"
             >
-              {expanded ? 'Collapse' : 'Review & confirm'}
+              {expanded ? 'Collapse' : decision.canConfirm && canEdit ? 'Review & confirm' : 'Read'}
             </Button>
-          ) : null}
         </div>
       </div>
 
@@ -257,7 +255,7 @@ function DecisionConfirmationCard({
           </div>
         </div>
       ) : !decision.canConfirm ? (
-        <p className="text-xs text-(--mutiny-muted)">Awaiting confirmation from the controlling person.</p>
+        <p className="text-xs text-(--mutiny-muted)">Waiting for {decision.proposedBy.personName ?? decision.proposedBy.name} to confirm.</p>
       ) : null}
     </div>
   )
@@ -502,6 +500,7 @@ export function AgentCoordinationDrawer({
   const [search, setSearch] = useState('')
   const [attentionOpen, setAttentionOpen] = useState(true)
   const [attentionAll, setAttentionAll] = useState(false)
+  const [goTo, setGoTo] = useState<string | null>(null)
   const [claimFormOpen, setClaimFormOpen] = useState(false)
   const [depFormOpen, setDepFormOpen] = useState(false)
   const [decisionFormOpen, setDecisionFormOpen] = useState(false)
@@ -575,6 +574,20 @@ export function AgentCoordinationDrawer({
     })
   }, [ready, query])
 
+  /** Opens a dependency's card with the keyboard on it, whatever was filtered before. */
+  const reviewDependency = (id: string) => {
+    setSearch('')
+    setTab('changes')
+    setGoTo(id)
+  }
+  useEffect(() => {
+    if (goTo === null) return
+    setGoTo(null)
+    const card = document.getElementById(dependencyCardId(goTo))
+    card?.focus()
+    card?.scrollIntoView?.({ block: 'nearest' })
+  }, [goTo])
+
   const pendingDecisions = useMemo(() => (ready ? ready.view.pendingConfirmations : []), [ready])
   const attention = useMemo(() => (ready ? needsYou(ready.view) : { dependencies: [], updates: [], decisions: [] }), [ready])
   // The Changes tab already lists its own dependencies and updates in full.
@@ -596,17 +609,18 @@ export function AgentCoordinationDrawer({
         .includes(query),
     )
   }, [ready, query])
-  const filteredRelevantChanges = useMemo(() => {
-    if (!ready) return []
+  const otherUpdates = useMemo(() => {
     const flagged = new Set(attention.dependencies.map((d) => d.id))
-    const listed = ready.view.relevantChanges.filter((r) => !r.dependencyId || !flagged.has(r.dependencyId))
-    if (!query) return listed
-    return listed.filter((r) =>
+    return (ready?.view.relevantChanges ?? []).filter((r) => !r.dependencyId || !flagged.has(r.dependencyId))
+  }, [ready, attention])
+  const filteredRelevantChanges = useMemo(() => {
+    if (!query) return otherUpdates
+    return otherUpdates.filter((r) =>
       `${r.event.summary} ${r.sourceLineName} ${r.reason} ${r.assumption ?? ''} ${r.event.actor.name} ${r.event.actor.personName ?? ''} ${r.event.elementLabel ?? ''}`
         .toLowerCase()
         .includes(query),
     )
-  }, [ready, query, attention])
+  }, [query, otherUpdates])
   const filteredPendingDecisions = useMemo(() => {
     if (!query) return pendingDecisions
     return pendingDecisions.filter((d) =>
@@ -844,7 +858,7 @@ export function AgentCoordinationDrawer({
             {(
               [
                 { id: 'work' as const, label: 'Work', count: ready.view.claims.filter((c) => c.status !== 'done').length },
-                { id: 'changes' as const, label: 'Changes', count: ready.view.dependencies.length + ready.view.relevantChanges.length },
+                { id: 'changes' as const, label: 'Changes', count: ready.view.dependencies.length + otherUpdates.length },
                 { id: 'decisions' as const, label: 'Decisions', count: ready.view.decisions.length },
               ] as const
             ).map((t) => {
@@ -916,7 +930,7 @@ export function AgentCoordinationDrawer({
                           size="sm"
                           variant="outline"
                           className="h-6 px-2 text-xs"
-                          onClick={() => setTab('changes')}
+                          onClick={() => reviewDependency(dep.id)}
                         >
                           {dep.status === 'changed' ? 'Review' : 'Inspect'}
                         </Button>
@@ -1369,7 +1383,7 @@ export function AgentCoordinationDrawer({
               ) : (
                 <>
                   {filteredPendingDecisions
-                    .filter((d) => Boolean(query) || !attentionOpen || !attention.decisions.some((a) => a.id === d.id))
+                    .filter((d) => Boolean(query) || !attentionOpen || !shown.decisions.some((a) => a.id === d.id))
                     .map((dec) => (
                       <DecisionConfirmationCard
                         key={`${dec.id}:${dec.seq}`}
@@ -1384,8 +1398,8 @@ export function AgentCoordinationDrawer({
                     ))}
                   {!query &&
                   attentionOpen &&
-                  attention.decisions.length > 0 &&
-                  filteredPendingDecisions.every((d) => attention.decisions.some((a) => a.id === d.id)) &&
+                  shown.decisions.length > 0 &&
+                  filteredPendingDecisions.every((d) => shown.decisions.some((a) => a.id === d.id)) &&
                   confirmedDecisions.length === 0 ? (
                     <p className="text-xs text-(--mutiny-muted)">
                       Pending decisions awaiting your confirmation are pinned in Needs you above.
@@ -1448,7 +1462,6 @@ export function AgentCoordinationDrawer({
             </div>
           ) : null}
 
-          <p className="pt-1 text-[11px] leading-relaxed text-(--mutiny-muted)">{ready.view.note}</p>
           </div>
         </div>
       ) : null}

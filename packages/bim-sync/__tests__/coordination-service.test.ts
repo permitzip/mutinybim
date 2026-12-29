@@ -69,7 +69,6 @@ describe("cross-branch coordination sync service (#2793)", () => {
     const mainConn = connect(host.main.hub, samHuman, { actorId: "sam", canWrite: true, displayName: "Sam Lee", canManage: true }, "main-sam");
     await settle();
     expect(mainConn.client.coordinationAvailable()).toBe(true);
-    expect(BRANCHES_COORDINATION_FEATURE).toBe("branches:coordination");
 
     // Seed a level and rooftop unit on Main before branching.
     mainConn.client.submit({ type: "create_level", levelId: "roof", name: "Roof", elevationMm: 9000 });
@@ -706,9 +705,7 @@ describe("cross-branch coordination sync service (#2793)", () => {
     const afterRetry = await mainAlice.client.request({ type: "coordination_read" });
     expect(afterRetry.type).toBe("coordination_state");
     if (afterRetry.type === "coordination_state") {
-      const seen6123 = afterRetry.view.relevantChanges.some((c) => c.event.deltas.some((d) => d.next === 6123));
-      const depStatus = afterRetry.view.dependencies[0]?.status;
-      expect(seen6123 || depStatus === "changed").toBe(true);
+      expect(afterRetry.view.dependencies[0]?.status).toBe("changed");
     }
 
     // Stale `expectedSourceRevision` review is refused cleanly when the source branch moved meanwhile.

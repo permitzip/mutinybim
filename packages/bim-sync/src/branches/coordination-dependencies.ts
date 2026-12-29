@@ -74,6 +74,10 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   const { line, lines, readable, reader, state } = ctx;
   if (item.kind === "question" && !item.questionId) throw new BranchRefusal('A "question" dependency requires questionId.');
   if (item.kind === "decision" && !item.decisionId) throw new BranchRefusal('A "decision" dependency requires decisionId.');
+  if (item.kind === "element" && !item.elementIds?.length) throw new BranchRefusal('An "element" dependency requires elementIds: what should it watch?');
+  if ((item.kind === "question" || item.kind === "decision") && item.elementIds?.length) {
+    throw new BranchRefusal(`A "${item.kind}" dependency waits for the ${item.kind === "question" ? "answer" : "decision"} only. Leave elementIds out, and record what you use of the elements as its own "element" dependency.`);
+  }
   const nameOf = (id: string) => readable.get(id) ?? (id === MAIN_LINE_ID ? "Main" : "that branch");
   const seqNow = Math.max(0, state.nextSeq - 1);
   const seenSeq = Math.min(item.expectedEventSeq ?? seqNow, seqNow);
@@ -91,7 +95,7 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   const whole = asked.fields?.find((field) => WHOLE_ELEMENT.has(field));
   // A part type prints its values under `definition`, so a name copied from there means the same value.
   const rest = { ...asked, ...(asked.fields ? { fields: whole === undefined ? asked.fields.map((field) => field.replace(/^definition\./, "")) : undefined } : {}) };
-  const input = { ...rest, origin: item.origin ?? "declared", ...(target ? { targetLine: target } : {}) } satisfies UpsertDependencyInput;
+  const input = { ...rest, origin: item.origin ?? (item.id ? state.dependencies.find((dep) => dep.id === item.id)?.origin : undefined) ?? "declared", ...(target ? { targetLine: target } : {}) } satisfies UpsertDependencyInput;
   const existing = findCoordinationDependency(state.dependencies, line, ctx.actor, input, ctx.canManage);
   const based = existing ? { basedOn: existing } : {};
   const watch = watchOf(input);
@@ -115,8 +119,9 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   const from = reviewFromLine === undefined ? undefined : lineFor(reviewFromLine, "Review source");
   if (keepBaseline && !existing) throw new BranchRefusal("keepBaseline: true can only acknowledge an existing dependency by id; omit keepBaseline when recording a new dependency.");
   if (keepBaseline && (from === undefined || from === line)) throw new BranchRefusal("keepBaseline: true requires reviewFromLine naming another readable branch whose change you are acknowledging.");
-  if (keepBaseline && existing && widened(existing, watch, head)) {
-    throw new BranchRefusal("Cannot combine keepBaseline: true with adding newly watched elements or fields; save the expanded scope first, then review the branch.");
+  // Someone may have changed what it watches since this reader looked. Their change stays, and the reader looks again.
+  if (existing && (from !== undefined || expectedBaseline || expectedPresence) && !sameWatch(existing, watch, head)) {
+    throw new BranchRefusal("What this dependency watches isn't what you reviewed: a review can't change it, and someone else may have. Read it again, then review it. To watch something else, save that first without reviewFromLine.");
   }
 
   const closed = new Set([...(existing ? acceptedFromLines(existing) : []), ...(existing?.targetLine ? [existing.targetLine] : [])].filter((id) => id !== "any" && id !== line && lineNow(lines, id) === undefined));
@@ -282,6 +287,13 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
 /** The caller's own words for the values it relies on, over what the branch shows for the rest. */
 function withGiven(own: WatchedValues, given: Readonly<Record<string, Readonly<Record<string, unknown>>>>, watch: Watch): WatchedValues {
   return Object.fromEntries(watch.ids.map((id) => [id, given[id] ? { ...own[id], ...given[id] } : (own[id] ?? null)]));
+}
+
+function sameWatch(existing: CoordinationDependency, watch: Watch, head: WatchedModel): boolean {
+  const before = watchOf(existing);
+  if (!before || widened(existing, watch, head) || before.ids.some((id) => !watch.ids.includes(id))) return false;
+  if (!watch.fields || !before.fields) return watch.fields === before.fields;
+  return before.fields.every((had) => watch.ids.some((id) => watch.fields?.some((field) => sameField(had, field, (name) => fieldMetaForElement(head, id, name)?.label))));
 }
 
 /** Whether `watch` covers anything the dependency didn't, under any of a field's names. */

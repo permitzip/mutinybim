@@ -100,6 +100,20 @@ export function linesAbove(lines: ReadonlyMap<string, BoardLine>, id: string): r
   return out;
 }
 
+/**
+ * Where a question should be answered: the branch that asked it, not the copies
+ * that started from it. A branch the caller can answer on comes before one they
+ * can't, their own line's before others, and open before answered.
+ */
+export function questionHomes(lines: ReadonlyMap<string, BoardLine>, holds: ReadonlyMap<string, { readonly open: boolean; readonly canAnswer: boolean }>, here: string): readonly string[] {
+  const held = [...lines.keys()].filter((id) => holds.has(id));
+  const usable = held.filter((id) => holds.get(id)?.canAnswer);
+  const from = new Set(usable.length > 0 ? usable : held);
+  const roots = [...from].filter((id) => !linesAbove(lines, id).some((above) => from.has(above.line)));
+  const mine = new Set([here, ...linesAbove(lines, here).map((above) => above.line)]);
+  return [(id: string) => mine.has(id), (id: string) => holds.get(id)?.open === true].reduce((left, keep) => (left.some(keep) ? left.filter(keep) : left), roots);
+}
+
 /** The given elements at one revision, with the part types they use. */
 async function readModel(history: HistoryReader, revision: number, ids: readonly string[]): Promise<WatchedModel> {
   const elements = await history.elementsAt(revision, ids);
@@ -146,10 +160,10 @@ export class LineReader {
       const revision = await history.headRevision();
       const live = await readModel(history, revision, ids);
       const origin = this.originOf(id);
-      if (!origin || origin.parent === null) return { revision, start: line.start, live };
+      if (!origin || origin.parent === null) return { revision, start: line.start, ids, live };
       const from = origin.id === id ? history : await this.reads.lineHistory(origin.id);
       if (!from) return null;
-      return { revision, start: line.start, live, started: await readModel(from, origin.start, ids) };
+      return { revision, start: line.start, ids, live, started: await readModel(from, origin.start, ids) };
     } catch (err: unknown) {
       console.error("[bim-sync] reading a branch for coordination failed", { lineId: id, err });
       return null;

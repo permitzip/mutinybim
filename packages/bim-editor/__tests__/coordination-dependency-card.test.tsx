@@ -89,10 +89,10 @@ test('Escape closes the review and nothing else', () => {
 
 test('each branch is settled on its own: a value, a note and one that couldn’t be read', async () => {
   const note = { seq: 11, id: 'ev', sourceLine: 'main', sourceRevision: 3, at: '2026-12-28T05:00:00.000Z', kind: 'handoff_note' as const, deltas: [], summary: 'Curb moves 2 ft east', actor: { personId: 'maya', personName: 'Maya', kind: 'human' as const, name: 'Maya' } }
-  const { onSave, onReadBranch } = show({ ...dependency, matchingEvents: [note], sources: [mechanical, { line: 'main', lineName: 'Main', drifts: [], handoffs: 1 }, { line: 'b-elec', lineName: 'Electrical', drifts: [], unread: true }] })
+  const { onSave, onReadBranch } = show({ ...dependency, sources: [mechanical, { line: 'main', lineName: 'Main', drifts: [], notes: [{ ...note, note: 'Keep 14 in. clear' }] }, { line: 'b-elec', lineName: 'Electrical', drifts: [], unread: true }] })
   const rows = screen.getAllByTestId('coordination-dep-source')
   expect(rows).toHaveLength(3)
-  expect(rows[1]).toHaveTextContent('Curb moves 2 ft east')
+  expect(rows[1]).toHaveTextContent(/Curb moves 2 ft east.*Keep 14 in. clear/)
   fireEvent.click(screen.getByTestId('coordination-dep-read-note'))
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ reviewFromLine: 'main', keepBaseline: true, expectedEventSeq: 12 })))
   await waitFor(() => expect(screen.getByTestId('coordination-dep-read')).toBeEnabled())

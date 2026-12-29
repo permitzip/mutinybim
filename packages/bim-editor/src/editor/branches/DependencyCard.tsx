@@ -17,9 +17,11 @@ export function dependencyBadge(dep: DependencyViewItem): string {
   return (dep.sources ?? []).some((source) => source.unread) ? 'Couldn’t check' : 'Can’t be checked'
 }
 
+export const dependencyCardId = (id: string): string => `coordination-dep-${id}`
+
 /** Changes only when what the person is deciding on changes, never for unrelated edits. */
 const decidedOn = (dep: DependencyViewItem): string =>
-  JSON.stringify([dep.status, dep.baseline, dep.recoveryBaseline, dep.recoveryPresence, (dep.sources ?? []).map((source) => [source.line, source.drifts, source.liveBaseline, source.livePresence, source.handoffs, source.unread])])
+  JSON.stringify([dep.status, dep.baseline, dep.recoveryBaseline, dep.recoveryPresence, (dep.sources ?? []).map((source) => [source.line, source.drifts, source.liveBaseline, source.livePresence, source.notes, source.unread])])
 
 interface OpenReview {
   /** The dependency as it was when the person opened the review. */
@@ -110,7 +112,7 @@ export function DependencyCard({
   }
 
   return (
-    <div ref={card} tabIndex={-1} role="group" aria-label={dep.assumption} className="flex flex-col gap-2 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-3 outline-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring)" data-testid="coordination-dependency-card" data-dep-status={dep.status}>
+    <div ref={card} id={dependencyCardId(dep.id)} tabIndex={-1} role="group" aria-label={dep.assumption} className="flex flex-col gap-2 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-3 outline-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring)" data-testid="coordination-dependency-card" data-dep-status={dep.status}>
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant={dep.status === 'changed' ? 'destructive' : dep.status === 'holds' ? 'secondary' : 'outline'}>{dependencyBadge(dep)}</Badge>
@@ -129,7 +131,6 @@ export function DependencyCard({
       {dep.sourceRedacted ? <p className="text-xs text-(--mutiny-muted)">Its values come from a branch you can’t open. Ask for access to check it.</p> : null}
 
       {sources.map((source) => {
-        const notes = dep.matchingEvents.filter((ev) => ev.kind === 'handoff_note' && ev.sourceLine === source.line)
         const changed = source.drifts.length > 0
         return (
           <div key={source.line} className="flex flex-col gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs" data-testid="coordination-dep-source" data-line={source.line}>
@@ -144,12 +145,12 @@ export function DependencyCard({
                 ))}
               </div>
             ) : null}
-            {notes.map((note) => (
+            {source.notes?.map((note) => (
               <p key={note.seq} className="text-(--mutiny-text) [overflow-wrap:anywhere]">
                 “{note.summary}” <span className="text-(--mutiny-muted)">{note.actor.personName ?? note.actor.name}</span>
+                {note.note ? <span className="block whitespace-pre-line">{note.note}</span> : null}
               </p>
             ))}
-            {source.handoffs && notes.length === 0 ? <p className="text-(--mutiny-text)">{source.handoffs === 1 ? '1 unread note' : `${source.handoffs} unread notes`}</p> : null}
             {source.unread ? (
               <div className="flex items-center justify-between gap-2 text-(--mutiny-muted)">
                 <span>This branch couldn’t be read just now.</span>
@@ -185,7 +186,7 @@ export function DependencyCard({
 
       {closed && !review ? (
         <div className="flex flex-col items-start gap-1.5 rounded-md border border-(--mutiny-border) bg-(--mutiny-subtle) p-2 text-xs text-(--mutiny-text)">
-          <span>The branch this value came from closed without merging, so it may never be built.</span>
+          <span>The branch this value came from closed without merging, so it may never be built.{mayChange && sources.some((source) => !source.unread) ? ' Settle the changes above first.' : ''}</span>
           {mayChange ? (
             <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy !== null || sources.some((source) => !source.unread)} data-testid="coordination-dep-recover" onClick={() => open()}>
               {here.name === 'Main' ? 'Use Main’s value instead' : 'Use this branch’s value instead'}

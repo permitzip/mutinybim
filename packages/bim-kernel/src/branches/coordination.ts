@@ -770,13 +770,17 @@ const DISJOINT_ZONE_PAIRS: readonly (readonly [string, string])[] = [
   ["upper", "lower"],
 ];
 
+/** "Level 2", "L2" or "2nd floor". */
+const LEVEL_NAME = /^(?:(?:l|lvl|level|fl|flr|floor|story|storey)\s*0*(\d+)\b|0*(\d+)(?:st|nd|rd|th)\s+(?:level|floor|story|storey)\b)/i;
+
 function extractLevelNumber(text: string): string | null {
-  const m = text.match(/^(?:l|lvl|level|fl|flr|floor|story|storey)\s*0*(\d+)\b/i);
-  return m?.[1] ? String(Number(m[1])) : null;
+  const m = text.match(LEVEL_NAME);
+  const number = m?.[1] ?? m?.[2];
+  return number ? String(Number(number)) : null;
 }
 
 function areaQualifierWords(text: string): Set<string> {
-  const cleaned = text.replace(/^(?:l|lvl|level|fl|flr|floor|story|storey)\s*0*\d+\b/i, "").trim();
+  const cleaned = text.replace(LEVEL_NAME, "").trim();
   return new Set(cleaned.split(/[^a-z0-9]+/).filter(Boolean));
 }
 
@@ -934,7 +938,7 @@ export interface ClaimOverlap {
  */
 export function claimsOverlap(a: Pick<CoordinationClaim, "title" | "scope">, b: Pick<CoordinationClaim, "title" | "scope">): ClaimOverlap {
   const reasons: string[] = [];
-  // Codex R9 B5: Element IDs are exact model identifiers; never fold hyphens, underscores, or case.
+  // Element IDs are exact model identifiers; never fold hyphens, underscores, or case.
   const aIds = new Set((a.scope.elementIds ?? []).map((s) => s.trim()).filter(Boolean));
   const bIds = new Set((b.scope.elementIds ?? []).map((s) => s.trim()).filter(Boolean));
   const sharedIds = intersect(aIds, bIds);
@@ -1415,12 +1419,15 @@ export function upsertCoordinationDependencies(
     byId.set(dep.id, dep);
     saved.push(dep);
   }
-  // Keep separate per-line budgets for declared and auto-captured dependencies so auto-capture can never evict declared assumptions.
+  // What someone declared is never dropped to make room: a full branch says so. Automatic ones make way for newer.
   const allOnLine = [...byId.values()].filter((d) => d.line === input.line);
   const declaredOnLine = allOnLine
     .filter((d) => d.origin === "declared")
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, COORDINATION_MAX_DEPS_PER_LINE);
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const declaredBefore = state.dependencies.filter((d) => d.line === input.line && d.origin === "declared").length;
+  if (declaredOnLine.length > Math.max(COORDINATION_MAX_DEPS_PER_LINE, declaredBefore)) {
+    return { ok: false, reason: `This branch already keeps ${declaredBefore} dependencies, and ${COORDINATION_MAX_DEPS_PER_LINE} is the most. Remove ones nobody needs, or watch several elements in one dependency.` };
+  }
   const autoOnLine = allOnLine
     .filter((d) => d.origin === "auto")
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -1905,7 +1912,7 @@ interface TypeInstancesSummary {
  * Finds live instances using any of `typeIds`.
  * Caps the returned `instances` list at 32 unwatched items (plus all watched) to keep event payloads compact,
  * while retaining uncapped `allInstanceIds`, `areas`, `disciplines`, and `systems` across ALL live instances
- * so shared equipment types never lose exact-ID or cross-discipline impact coverage (Codex R12 B2 / R13 B1).
+ * so shared equipment types never lose exact-ID or cross-discipline impact coverage.
  */
 function instancesOfTypes(
   model: ModelState,
@@ -2194,6 +2201,8 @@ export interface LineReading {
   readonly revision: number;
   /** The revision it started from. */
   readonly start: number;
+  /** The elements asked for. Anything else is unknown here, not missing. */
+  readonly ids: readonly string[];
   readonly live: WatchedModel;
   /** The same elements when it started. Absent for a branch above this one, whose start each dependency keeps. */
   readonly started?: WatchedModel;
@@ -2254,6 +2263,9 @@ export interface ClaimViewItem extends CoordinationClaim {
 
 export type DependencyStatus = "holds" | "changed" | "untracked" | "unverified";
 
+/** What someone on another branch wrote for the people their work affects. */
+export type HandoffNote = Pick<CoordinationChangeEvent, "seq" | "at" | "actor" | "summary" | "note">;
+
 /** One branch that no longer agrees with a dependency, or couldn't be read. */
 export interface DependencySource {
   readonly line: string;
@@ -2264,8 +2276,8 @@ export interface DependencySource {
   /** Everything watched, as this branch shows it, to send back with a review. */
   readonly liveBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly livePresence?: Readonly<Record<string, boolean>>;
-  /** Unread handoff notes from this branch. */
-  readonly handoffs?: number;
+  /** Every handoff note from this branch its reader hasn't marked read. Reviewing the branch marks these read. */
+  readonly notes?: readonly HandoffNote[];
   /** The branch couldn't be read just now, so nothing is known about it. */
   readonly unread?: true;
 }
@@ -2306,6 +2318,8 @@ export interface DependencyViewItem extends Omit<CoordinationDependency, "baseli
 
 export interface DecisionViewItem extends CoordinationDecision {
   readonly lineName: string;
+  /** The branch whose question confirming this answers. */
+  readonly questionLineName?: string;
   readonly unseen: boolean;
   readonly sourceRedacted?: boolean;
   readonly canConfirm: boolean;
@@ -2317,7 +2331,7 @@ export interface CoordinationView {
   readonly latestSeq: number;
   readonly lastSeenSeq: number;
   readonly ackedSeqs?: readonly number[];
-  /** Set when background events older than `lastSeenSeq` were trimmed from the event log (Claude R12 B2). */
+  /** Set when background events older than `lastSeenSeq` were trimmed from the event log. */
   readonly historyTrimmedBeforeSeq?: number;
   /** Branches with saved edits whose updates are still on their way to this board. Dependencies above already include them. */
   readonly updatesPending?: readonly string[];
@@ -2345,7 +2359,7 @@ function eventMatchesClaim(ev: CoordinationChangeEvent, claim: CoordinationClaim
   const evArea = ev.area ? normalizeScopeToken(ev.area) : undefined;
   if (ev.discipline && excludesMatch(claimExcludes, { disciplines: [normalizeScopeToken(ev.discipline)] })) return null;
 
-  // Codex R12 B2: Apply exclusions per affected area (never dropping a Roof impact just because a shared type
+  // Apply exclusions per affected area (never dropping a Roof impact just because a shared type
   // also has an instance in an excluded Basement area!).
   const rawEvAreas = new Set<string>([
     ...(evArea ? [evArea] : []),
@@ -2381,12 +2395,11 @@ function eventMatchesClaim(ev: CoordinationChangeEvent, claim: CoordinationClaim
     return { kind: "handoff", reason: `Update in ${sharedArea[0]} (${claim.title})` };
   }
 
-  // Claude R12 B1 + Codex R12 B2 + Claude R13 #2 (AC4 / AC8): Undeclared cross-discipline alerts in the same
-  // non-excluded area fire ONLY for shared component-type physical specification changes (`typeValues.*` numeric
-  // deltas with a physical unit — e.g. operating mass, capacity, flow rate). Unconnected instance
+  // Undeclared cross-discipline alerts in the same non-excluded area fire ONLY for a number that changed on a
+  // shared component type (`typeValues.*`, e.g. operating weight, capacity, flow rate, with or without a unit). Unconnected instance
   // parameter edits (`values.*`), notes, position/rotation/mark changes, and unconnected removals stay silent (AC8).
   const hasSharedSpecDelta = ev.deltas.some(
-    (d) => d.field.startsWith("typeValues.") && typeof d.next === "number" && Boolean(d.unit),
+    (d) => d.field.startsWith("typeValues.") && typeof d.next === "number",
   );
   const evDiscSet = ev.discipline ? new Set([normalizeScopeToken(ev.discipline)]) : new Set<string>();
   const isCrossDiscipline =
@@ -2440,9 +2453,12 @@ function viewDependency(
   const allMatching: CoordinationChangeEvent[] = [];
   const ownNow = watch && viewer.own ? captureWatch(viewer.own, watch) : undefined;
   const answersFor = (line: string) => new Set([line, ...[...acceptedFrom].filter((from) => answering(from) === line)]);
-  const add = (line: string, reading: LineReading | null | undefined, notes: readonly CoordinationChangeEvent[], direct: boolean): void => {
+  const add = (line: string, read: LineReading | null | undefined, waiting: readonly CoordinationChangeEvent[], direct: boolean): void => {
+    const notes = waiting.length > 0 ? { notes: waiting.map(({ seq, at, actor, summary, note }): HandoffNote => ({ seq, at, actor, summary, ...(note ? { note } : {}) })) } : {};
+    // A branch read only for another dependency has nothing new for this one, as if it hadn't been read.
+    const reading = read && watch && !watch.ids.every((id) => read.ids.includes(id)) ? undefined : read;
     if (reading === null) {
-      sources.push({ line, lineName: nameOf(line), drifts: [], unread: true, ...(notes.length > 0 ? { handoffs: notes.length } : {}) });
+      sources.push({ line, lineName: nameOf(line), drifts: [], unread: true, ...notes });
     } else if (reading && watch) {
       const live = captureWatch(reading.live, watch);
       const start = dep.startValues?.[line] ?? (reading.started ? captureWatch(reading.started, watch) : undefined);
@@ -2451,7 +2467,7 @@ function viewDependency(
       const fields = changes.flatMap((change) => (change.field === null ? [] : [change.field, fieldMetaForElement(reading.live, change.elementId, change.field)?.label ?? change.field]));
       const about: Watch = { ids: changes.map((change) => change.elementId), ...(fields.length > 0 ? { fields } : {}) };
       if (changes.length > 0) allMatching.push(...readableEvents.filter((ev) => ev.sourceLine !== viewer.line && (ev.sourceLine === line || answering(ev.sourceLine) === line) && eventTouches(ev, about, dep.derivedElementIds ?? [])).slice(-3));
-      if (changes.length > 0 || notes.length > 0) {
+      if (changes.length > 0 || waiting.length > 0) {
         sources.push({
           line,
           lineName: nameOf(line),
@@ -2459,13 +2475,13 @@ function viewDependency(
           drifts: changes.map((change) => changeAsDelta(change, reading.live, line, nameOf(line), units)),
           liveBaseline: shownValues(live, units),
           livePresence: presenceOf(live),
-          ...(notes.length > 0 ? { handoffs: notes.length } : {}),
+          ...notes,
         });
       }
-    } else if (notes.length > 0) {
-      sources.push({ line, lineName: nameOf(line), drifts: [], handoffs: notes.length });
+    } else if (waiting.length > 0) {
+      sources.push({ line, lineName: nameOf(line), drifts: [], ...notes });
     }
-    allMatching.push(...notes);
+    allMatching.push(...waiting);
   };
 
   const targetNow = target ? answering(target) : undefined;
@@ -2482,7 +2498,7 @@ function viewDependency(
     const open = target ? (targetNow ? [targetNow] : []) : [...viewer.readableLines.keys()].filter((line) => line !== viewer.line && !viewer.closedLines?.has(line));
     if (viewer.own && [...acceptedFrom].some((line) => answering(line) === viewer.line)) {
       // A value taken from a branch that has since merged here is checked against this branch.
-      add(viewer.line, { revision: 0, start: 0, live: viewer.own, started: viewer.own }, [], false);
+      add(viewer.line, { revision: 0, start: 0, ids: watch?.ids ?? [], live: viewer.own, started: viewer.own }, [], false);
     }
     // Merging a branch here doesn't review what it changed.
     const mergedHere = watch && ownNow && ownValuesMoved(dep, watch, ownNow) ? [...(viewer.mergedInto ?? [])].filter(([line, now]) => now === viewer.line && viewer.readableLines.has(line)).map(([line]) => line) : [];
@@ -2597,10 +2613,13 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           restricted: true,
         }
       : dec.source;
+    const askedOn = dec.questionLine ?? dec.line;
+    const questionLine = [viewer.mergedInto?.get(askedOn), askedOn].find((line) => line !== undefined && viewer.readableLines.has(line));
     visibleDecisions.push({
       ...dec,
       source: safeSource,
       lineName: viewer.readableLines.get(dec.line) ?? (dec.line === MAIN_LINE_ID ? "Main" : dec.line),
+      ...(dec.questionId && questionLine ? { questionLineName: viewer.readableLines.get(questionLine) ?? questionLine } : {}),
       unseen: isUnseen(dec.seq) && !confirmedByViewer.has(dec.id),
       ...(redactSource ? { sourceRedacted: true } : {}),
       canConfirm: dec.status === "proposed" && (isProposerPerson || viewer.allowLocalOwnerConfirm === true),
@@ -2779,7 +2798,7 @@ export function evaluateCoordinationForEdit(input: {
       const after = input.model.elements[id];
       if (!before || !after || (after.kind !== "part" && after.kind !== "part_type")) continue;
       const deltas = extractElementDeltas(before, after, input.beforeModel, input.model);
-      if (deltas.some((d) => d.field.startsWith("typeValues.") && typeof d.next === "number" && Boolean(d.unit))) {
+      if (deltas.some((d) => d.field.startsWith("typeValues.") && typeof d.next === "number")) {
         if (after.kind === "part_type") qualifyingSpecTypeIds.add(id);
         else qualifyingSpecInstIds.add(id);
       }

@@ -613,7 +613,7 @@ export const branches = {
         mode: "propose",
         ...(spec.id ? { id: validateBranchText(spec.id, "id", 100) } : {}),
         ...(spec.questionId ? { questionId: validateBranchText(spec.questionId, "questionId", 120) } : {}),
-        ...(spec.questionLine ? { questionLine: validateBranchText(spec.questionLine, "questionLine", 64) } : {}),
+        ...(spec.questionLine ? { questionLine: validateBranchText(spec.questionLine, "questionLine", 100) } : {}),
         title: spec.title.trim(),
         decision: spec.decision.trim(),
         source: spec.source,

@@ -391,6 +391,31 @@ try {
     await reader.end();
   }
 
+  // The same reads while someone keeps saving: a value and its revision must come from one moment.
+  const racer = connect(dbUrl, 4);
+  try {
+    let saving = true;
+    const got: { readonly revision: number; readonly values: string }[] = [];
+    const lanes = Array.from({ length: 4 }, async () => {
+      while (saving) {
+        const history = await new PgLineReads(racer, MODEL, () => undefined, async () => MODEL).lineHistory(MAIN_LINE_ID);
+        assert(history);
+        const revision = await history.headRevision();
+        got.push({ revision, values: watchedJson(await history.elementsAt(revision, [ROOF, RTU, RTU_TYPE])) });
+      }
+    });
+    for (let i = 0; i < 120; i += 1) await you.edit(roofAt(4000 + i));
+    saving = false;
+    await Promise.all(lanes);
+    const main = seen.get(MODEL);
+    const known = got.filter(({ revision }) => main?.has(revision));
+    for (const { revision, values } of known) assert.equal(values, main?.get(revision), `Main at ${revision}, read during an edit`);
+    assert(known.length > 100, `Only ${known.length} reads overlapped the edits`);
+    pass(`${known.length} reads of Main during 120 edits each matched their own revision`);
+  } finally {
+    await racer.end();
+  }
+
   await kill();
   await start();
   priya.close();

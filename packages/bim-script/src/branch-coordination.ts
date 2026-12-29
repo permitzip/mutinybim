@@ -124,7 +124,7 @@ const dependencyViewSchema: z.ZodType<DependencyViewItem> = z.looseObject({
         drifts: z.array(deltaSchema),
         liveBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
         livePresence: z.record(z.string(), z.boolean()).optional(),
-        handoffs: z.number().int().optional(),
+        notes: z.array(z.looseObject({ seq: z.number().int(), at: z.string(), actor: actorSchema, summary: z.string(), note: z.string().optional() })).optional(),
         unread: z.literal(true).optional(),
       }),
     )
@@ -148,6 +148,7 @@ const decisionViewSchema: z.ZodType<DecisionViewItem> = z.looseObject({
   lineName: z.string(),
   questionId: z.string().optional(),
   questionLine: z.string().optional(),
+  questionLineName: z.string().optional(),
   questionText: z.string().optional(),
   title: z.string(),
   decision: z.string(),

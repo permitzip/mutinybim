@@ -124,9 +124,9 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
           const model = s.model();
           const questions = questionsList(model, args.questions?.toLowerCase() === "all" ? "all" : undefined);
           let branchBlock: Record<string, unknown> = {};
+          let coordination: Record<string, unknown> | undefined;
           if (typeof s.branchesAvailable === "function" && s.branchesAvailable()) {
             const cur = s.branch();
-            let coordination: Record<string, unknown> | undefined;
             let elsewhere: ReturnType<typeof otherBranchQuestions> | undefined;
             let branches: readonly BranchRef[] | undefined;
             try {
@@ -147,7 +147,6 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
             }
             branchBlock = {
               ...summaryBranches(cur, branches),
-              ...(coordination ? { coordination } : {}),
               ...(elsewhere ? { questions_on_other_branches: elsewhere } : {}),
             };
           }
@@ -188,6 +187,8 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
           }
           const linkedModels = summarizeLinkedModelsForSummary(model, linkedSources);
           return text({
+            // What other branches changed comes before the long parts of the summary, where it could be missed or cut.
+            ...(coordination ? { coordination } : {}),
             ...summarizeModel(model, level === undefined ? "whole-model" : "visible-slice"),
             ...(servedFrom.count > 0 ? { serviceLinks: servedFrom } : {}),
             ...(linkedNote ? { linked_note: linkedNote } : {}),

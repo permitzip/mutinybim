@@ -39,9 +39,9 @@ export interface Watch {
 
 /** What a dependency watches in the model: its elements, or its question's status and answer. Null: nothing in the model. */
 export function watchOf(dep: Pick<CoordinationDependency, "kind" | "elementIds" | "fields" | "questionId">): Watch | null {
-  if (dep.elementIds && dep.elementIds.length > 0) return { ids: dep.elementIds, ...(dep.fields && dep.fields.length > 0 ? { fields: dep.fields } : {}) };
-  if (dep.kind === "question" && dep.questionId) return { ids: [dep.questionId], fields: ["status", "answer"] };
-  return null;
+  if (dep.kind === "question") return dep.questionId ? { ids: [dep.questionId], fields: ["status", "answer"] } : null;
+  if (dep.kind === "decision" || !dep.elementIds || dep.elementIds.length === 0) return null;
+  return { ids: dep.elementIds, ...(dep.fields && dep.fields.length > 0 ? { fields: dep.fields } : {}) };
 }
 
 /** A model holding only `elements`, for `captureWatch` after a targeted read. */
@@ -333,11 +333,19 @@ export function reviewDependency(input: {
     }
   } else if (action?.how === "adopt") {
     const { source } = action;
+    // Taking what a branch just changed leaves alone what was kept from it before. With nothing new, it takes everything.
+    const earlier = existing && changesOn(existing, watch, source).length > 0 ? existing.reviewedLines?.[source.line]?.values : undefined;
+    const keptBefore = (id: string, field: string, next: unknown) => {
+      const bag = earlier?.[id];
+      return bag != null && (field in bag || !watch.fields) && sameSimpleValue(valueIn(bag, field), next);
+    };
     const setBySource = (id: string, field: string | null, next: unknown) => setHere({ line: input.line, ...ownersFrom(cells) }, source, id, field, next);
     for (const id of watch.ids) {
       const cell = cells.get(id);
       const live = source.live[id] ?? null;
       if (!cell) continue;
+      const was = earlier?.[id];
+      if (was !== undefined && (was !== null) === (live !== null) && cell.present !== (live !== null)) continue;
       if (live === null) {
         if ((cell.present && setBySource(id, null, false)) || source.direct) {
           cells.set(id, { present: false, owner: source.line, fields: new Map() });
@@ -354,7 +362,7 @@ export function reviewDependency(input: {
       if (source.direct) cell.owner = source.line;
       for (const field of watch.fields ?? [...new Set([...cell.fields.keys(), ...Object.keys(live)])]) {
         const next = valueIn(live, field);
-        if (!source.direct && sameSimpleValue(cell.fields.get(field)?.value ?? null, next)) continue;
+        if (sameSimpleValue(cell.fields.get(field)?.value ?? null, next) ? !source.direct : keptBefore(id, field, next)) continue;
         if (setBySource(id, field, next)) cell.fields.set(field, { value: next, owner: source.line });
       }
     }

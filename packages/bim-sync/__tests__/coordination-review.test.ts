@@ -245,7 +245,7 @@ describe("reviewing", () => {
     await s.review("Structural", await s.dep("Structural", "roof"), "adopt");
     const reply = await s.save("Structural", watchRoof("roof", { elementIds: [ROOF, DECK] }));
     expect(reply.view.dependencies[0]?.baselineDrifts).toEqual([expect.objectContaining({ elementId: DECK, previous: 1000, next: 1200 })]);
-    expect(await s.refusal("Structural", watchRoof("roof", { elementIds: [ROOF, DECK, RTU], reviewFromLine: "Mechanical", keepBaseline: true }))).toMatch(/save the expanded scope first/);
+    expect(await s.refusal("Structural", watchRoof("roof", { elementIds: [ROOF, DECK, RTU], reviewFromLine: "Mechanical", keepBaseline: true }))).toMatch(/save that first without reviewFromLine/);
   });
 
   test("two people saving the same dependency at once never lose what either accepted", async () => {
@@ -267,7 +267,7 @@ describe("handoffs, questions and decisions", () => {
     await s.handoff("main", "Curb moved 6 in. north");
     await s.review("Structural", await s.dep("Structural", "roof"), "adopt", "Mechanical");
     const dep = await s.dep("Structural", "roof");
-    expect(dep).toMatchObject({ status: "changed", sources: [{ line: MAIN_LINE_ID, handoffs: 1, drifts: [] }], matchingEvents: [{ kind: "handoff_note", summary: "Curb moved 6 in. north" }] });
+    expect(dep).toMatchObject({ status: "changed", sources: [{ line: MAIN_LINE_ID, notes: [{ summary: "Curb moved 6 in. north" }], drifts: [] }], matchingEvents: [{ kind: "handoff_note", summary: "Curb moved 6 in. north" }] });
     await s.review("Structural", dep, "keep", "main");
     expect((await s.dep("Structural", "roof")).status).toBe("holds");
   });
@@ -280,6 +280,29 @@ describe("handoffs, questions and decisions", () => {
     await s.handoff("Mechanical", "Curb needs 14 in. clear");
     await s.review("Structural", seen, "adopt");
     expect(await s.dep("Structural", "roof")).toMatchObject({ status: "changed", baseline: { [ROOF]: { elevationMm: 3300 } }, matchingEvents: [{ summary: "Curb needs 14 in. clear" }] });
+  });
+
+  test("every waiting note is shown with its full text before any is marked read", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    const said = Array.from({ length: 7 }, (_, i) => `Curb note ${i + 1}`);
+    for (const summary of said) await s.ask("Mechanical", { type: "coordination_handoff", summary, note: `Details of ${summary}`, elementIds: [ROOF] });
+    const dep = await s.dep("Structural", "roof");
+    expect(dep.sources?.[0]?.notes?.map(({ summary, note }) => [summary, note])).toEqual(said.map((summary) => [summary, `Details of ${summary}`]));
+  });
+
+  test("a question watch is about its answer, and an element watch names elements", async () => {
+    const s = await Stage.open("Structural");
+    expect(await s.refusal("Structural", { id: "q", kind: "question", questionId: "q-curb", elementIds: [ROOF], assumption: "18 in. curb" })).toMatch(/waits for the answer only/);
+    expect(await s.refusal("Structural", { id: "e", kind: "element", assumption: "Roof is 3 m up" })).toMatch(/requires elementIds/);
+  });
+
+  test("a full branch refuses one more dependency instead of dropping someone's", async () => {
+    const s = await Stage.open("Structural");
+    for (let part = 0; part < 3; part += 1) await s.save("Structural", ...Array.from({ length: 40 }, (_, i) => watchRoof(`d-${part * 40 + i}`)));
+    expect(await s.refusal("Structural", watchRoof("one-more"))).toMatch(/already keeps 120 dependencies/);
+    await s.save("Structural", watchRoof("d-0", { assumption: "Reworded" }));
+    expect((await s.view("Structural")).dependencies).toHaveLength(120);
   });
 
   test("a question asked on another branch holds when recorded and changes when it is answered", async () => {
@@ -314,6 +337,65 @@ describe("handoffs, questions and decisions", () => {
     expect(saved.message).toContain("stays unverified until it is added");
     expect(await s.refusal("Structural", { id: "d", kind: "decision", decisionId: "dec-none", assumption: "Decided" })).toMatch(/was not found/);
     expect(await s.refusal("Structural", { id: "q", kind: "question", assumption: "Which?" })).toMatch(/requires questionId/);
+  });
+});
+
+test("a number changed on shared equipment reaches another trade's claim there, with or without a unit, on a floor named either way", async () => {
+  const s = await Stage.open();
+  await s.edit("main", { type: "update_level", levelId: asElementId(ROOF), name: "Level 2" });
+  const plain = rtuDefinition();
+  await s.edit("main", { type: "save_part_types", types: [{ typeId: RTU_TYPE, definition: { ...plain, typeParams: (plain.typeParams ?? []).map((param) => (param.name === "weight" ? { ...param, unit: "none" } : param)) } }] });
+  await s.branch("Later");
+  await s.ask("Later", { type: "coordination_claim_set", claim: { title: "Roof steel", scope: { disciplines: ["structure"], areas: ["2nd floor"] } } });
+  await s.edit("main", rtuWeighs(12400));
+  expect((await s.view("Later")).relevantChanges).toEqual([expect.objectContaining({ matchKind: "claim_scope", unseen: true })]);
+});
+
+describe("where a decision answers its question", () => {
+  const ask = (s: Stage, line: string, questionId = "q-curb") => s.edit(line, { type: "add_question", questions: [{ questionId: asElementId(questionId), number: "Q-1", text: "What curb height?", askOf: "Architecture", anchor: { elementIds: [asElementId(ROOF)] } }] });
+  const propose = async (s: Stage, line: string, more: { readonly questionLine?: string } = {}) => {
+    const reply = await s.ask(line, { type: "coordination_decision_propose", questionId: "q-curb", title: "Curb height", decision: "18 in. curb", source: { kind: "meeting", title: "OAC 12" }, ...more });
+    if (reply.type !== "coordination_state" || !reply.decision) throw new Error("reason" in reply ? reply.reason : "refused");
+    return reply.decision;
+  };
+  const answerOn = async (s: Stage, line: string) => {
+    const question = (await (await s.served(line)).sequencer.head()).elements["q-curb"];
+    return question?.kind === "question" ? question.answer : undefined;
+  };
+
+  test("a question from Main is answered on Main, not on the copy this branch started with", async () => {
+    const s = await Stage.open();
+    await ask(s, "main");
+    await s.branch("Mechanical");
+    const decision = await propose(s, "Mechanical");
+    expect((await s.view("Mechanical")).pendingConfirmations[0]?.questionLineName).toBe("Main");
+    const confirmed = await s.ask("Mechanical", { type: "coordination_decision_confirm", decisionId: decision.id, outcome: "confirmed", expectedSeq: decision.seq });
+    expect(confirmed).toMatchObject({ type: "coordination_state", message: expect.stringContaining('on "Main"') });
+    expect(await answerOn(s, "main")).toContain("18 in. curb");
+    expect(await answerOn(s, "Mechanical")).toBeUndefined();
+  });
+
+  test("a branch can be named, and one that merged before the decision was confirmed answers where its work went", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await ask(s, "Mechanical");
+    await expect(propose(s, "Structural", { questionLine: "Nowhere" })).rejects.toThrow(/not found or is not readable/);
+    const decision = await propose(s, "Structural", { questionLine: "mechanical" });
+    await ask(s, "main");
+    await s.host.registry.markMerged(s.modelId("Mechanical"));
+    expect((await s.view("Structural")).pendingConfirmations[0]?.questionLineName).toBe("Main");
+    await s.ask("Structural", { type: "coordination_decision_confirm", decisionId: decision.id, outcome: "confirmed", expectedSeq: decision.seq });
+    expect(await answerOn(s, "main")).toContain("18 in. curb");
+  });
+
+  test("the same question asked on two branches needs one named, and a closed branch says so", async () => {
+    const s = await Stage.open("Mechanical", "Electrical", "Structural");
+    await ask(s, "Mechanical");
+    await ask(s, "Electrical");
+    await expect(propose(s, "Structural")).rejects.toThrow(/several branches: "Electrical", "Mechanical".*questionLine/);
+    const decision = await propose(s, "Structural", { questionLine: "Mechanical" });
+    await s.close("Mechanical");
+    const reply = await s.ask("Structural", { type: "coordination_decision_confirm", decisionId: decision.id, outcome: "confirmed", expectedSeq: decision.seq });
+    expect(reply).toMatchObject({ type: "request_refused", reason: expect.stringMatching(/"Mechanical" closed without merging.*Reject this proposal/) });
   });
 });
 

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { asRevision, DEFAULT_SETTINGS, type BranchRef, type CoordinationView, type ModelState } from '@permitzip/bim-kernel'
 import { AgentCoordinationDrawer } from '../src/editor/branches/AgentCoordinationDrawer'
 import { BranchApprovalDialog } from '../src/editor/branches/BranchApprovalDialog'
@@ -484,33 +484,33 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     expect(baselines[1]).toHaveTextContent('Based on deck-a · Elevation: 3,200 mm · deck-b · Elevation: 3,500 mm')
   })
 
-  it('issues a single coordination_read when loadLine focuses a branch without duplicating requests', async () => {
-    const requests: unknown[] = []
-    const channel = {
-      coordinationAvailable: () => true,
-      request: jest.fn(async (req: unknown) => {
-        requests.push(req)
-        return {
-          type: 'coordination_state' as const,
-          requestId: `req-${requests.length}`,
-          view: SAMPLE_VIEW,
-          policy: { routine: 'autonomous' as const },
-        }
-      }),
-    }
-    let boardHandle: ReturnType<typeof useCoordinationBoard> | null = null
+  it('drops a branch it was asked to read once that branch is out of reach, and keeps showing the rest', async () => {
+    let closed = false
+    const request = jest.fn(async (req: { readonly focusLine?: string }) => {
+      if (closed && req.focusLine) return { type: 'request_refused' as const, requestId: 'r', reason: 'Focus branch was not found.' }
+      return { type: 'coordination_state' as const, requestId: 'r', view: SAMPLE_VIEW, policy: { routine: 'autonomous' as const } }
+    })
+    const channel = { coordinationAvailable: () => true, request }
+    let board: ReturnType<typeof useCoordinationBoard> | null = null
     function Harness() {
-      boardHandle = useCoordinationBoard(channel as never, true)
-      return <div data-testid="status">{boardHandle.state.status}</div>
+      board = useCoordinationBoard(channel as never, true)
+      return <div data-testid="status">{board.state.status === 'ready' ? `ready ${board.state.refreshError ?? ''}` : board.state.status}</div>
     }
     render(<Harness />)
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
-    expect(requests).toHaveLength(1)
+    await act(async () => { await board?.loadLine('branch-mech') })
+    closed = true
+    await act(async () => { board?.reload() })
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith(expect.not.objectContaining({ focusLine: expect.anything() })))
+    expect(screen.getByTestId('status')).toHaveTextContent(/^ready$/)
+  })
 
-    await boardHandle!.loadLine('branch-mech')
-    await new Promise((r) => setTimeout(r, 30))
-    // Initial mount read + single focused read = 2 total (no duplicate useEffect re-read).
-    expect(requests).toHaveLength(2)
-    expect(requests[1]).toMatchObject({ type: 'coordination_read', focusLine: 'branch-mech' })
+  it('opens the dependency to review with the keyboard on it, whatever was filtered', () => {
+    render(
+      <AgentCoordinationDrawer board={makeBoard({ state: { status: 'ready', view: SAMPLE_VIEW, policy: { routine: 'autonomous' } } })} connected canEdit currentBranch={BRANCHES[1]!} branches={BRANCHES} selectedIds={[]} onSelectElements={jest.fn()} onClose={jest.fn()} />,
+    )
+    fireEvent.change(screen.getByLabelText('Filter coordination items'), { target: { value: 'nothing like it' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    expect(screen.getByTestId('coordination-dependency-card')).toHaveFocus()
   })
 })

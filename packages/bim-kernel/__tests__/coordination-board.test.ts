@@ -384,7 +384,7 @@ describe("cross-branch coordination model (#2793)", () => {
       actor: sam,
       readableLines: readable,
       own: beforeModel,
-      readings: new Map([["b-mech", { live: afterModel, started: beforeModel, revision: 2, start: 1 }]]),
+      readings: new Map([["b-mech", { ids: Object.keys(afterModel.elements), live: afterModel, started: beforeModel, revision: 2, start: 1 }]]),
       nowMs: NOW + 5 * 86_400_000,
     });
     const elDep = samView.dependencies.find((d) => d.kind === "element");
