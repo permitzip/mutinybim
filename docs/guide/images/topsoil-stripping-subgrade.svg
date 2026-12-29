@@ -94,7 +94,7 @@
 
   <!-- Bottom summary callout box -->
   <rect x="28" y="366" width="824" height="72" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2" rx="6"/>
-  <text class="label" x="44" y="390">Total bank cut = 20 + 50 = 70 bank m³ (matches direct ExistingGround → SubgradeDesign: 100 m² × 0.70 m = 70 bank m³).</text>
-  <text class="label-red" x="44" y="410">Avoid double-counting: adding ExistingGround → StrippedSurface (20 m³) + ExistingGround → SubgradeDesign (70 m³) = 90 m³ counts the 0.20 m strip twice.</text>
-  <text class="sub" x="44" y="428">Verify overlap_area_m2 = 100 m² on every surface comparison; uncovered ground is omitted from the volume, never assumed zero.</text>
+  <text class="label" x="44" y="390">Total cut = 20 + 50 = 70 bank m³. The direct check gives the same result (100 m² × 0.70 m).</text>
+  <text class="label-red" x="44" y="410">The 70 m³ already includes the 20 m³ strip. Adding it again gives an incorrect 90 m³.</text>
+  <text class="sub" x="44" y="428">Check for 100 m² of overlap at each stage. Any uncovered ground is missing from the total.</text>
 </svg>
