@@ -126,9 +126,9 @@ function walkIn(model: ModelState, eye: readonly [number, number, number], lookA
   const walk = new GameWalkController();
   walk.start(camera, null, () => [still, floor]);
   const tick = (seconds: number, held?: "forward") => {
-    if (held) (walk as unknown as { heldKeys: Set<string> }).heldKeys.add(held);
+    if (held) walk.holdDirection(held, true);
     for (let t = 0; t < seconds - 1e-9; t += 0.02) { walk.step(0.02); play.step(0.02, walk, camera); }
-    if (held) (walk as unknown as { heldKeys: Set<string> }).heldKeys.clear();
+    if (held) walk.holdDirection(held, false);
   };
   return { play, walk, camera, still, settled, tick, redrawWith: (next: ModelState) => { model = next; still.clear(); draw(); walk.invalidateColliders(); play.redraw(walk); } };
 }

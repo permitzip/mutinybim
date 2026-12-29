@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { walkKeySource } from '@permitzip/bim-viewer-3d/walk-keys'
 import type { WalkDriving } from '@permitzip/bim-viewer-3d'
 import { TouchWalkKeys } from '../src/editor/walk/TouchWalkKeys'
 
@@ -54,6 +55,54 @@ test('held controls release on pointer endings, blur, machine switch and unmount
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Slew decrease (G)' }))
     unmount()
     expect(keys).toEqual(['keydown KeyR','keyup KeyR','keydown KeyR','keyup KeyR','keydown KeyR','keyup KeyR','keydown KeyR','keyup KeyR','keydown KeyG','keyup KeyG'])
+  } finally {
+    window.removeEventListener('keydown', capture)
+    window.removeEventListener('keyup', capture)
+  }
+})
+
+test('touch controls stay out of typing and release when chat takes focus', () => {
+  render(<><input aria-label="Chat" /><TouchWalkKeys light={false} driving={truck} /></>)
+  const chat = screen.getByRole('textbox')
+  const forward = screen.getByRole('button', { name: 'Forward' })
+  const keys: string[] = []
+  const capture = (e: KeyboardEvent) => keys.push(`${e.type} ${e.code}`)
+  window.addEventListener('keydown', capture)
+  window.addEventListener('keyup', capture)
+  try {
+    chat.focus()
+    fireEvent.pointerDown(forward)
+    expect(keys).toEqual([])
+    chat.blur()
+    fireEvent.pointerDown(forward)
+    chat.focus()
+    expect(keys).toEqual(['keydown KeyW', 'keyup KeyW'])
+    fireEvent.pointerUp(forward)
+    expect(keys).toHaveLength(2)
+  } finally {
+    window.removeEventListener('keydown', capture)
+    window.removeEventListener('keyup', capture)
+  }
+})
+
+test('the last finger releases the original touch source without releasing the keyboard', () => {
+  const { unmount } = render(<TouchWalkKeys light={false} driving={crane} />)
+  const hook = screen.getByRole('button', { name: 'Hook increase (R)' })
+  const keys: string[] = []
+  const capture = (e: KeyboardEvent) => keys.push(`${e.type} ${walkKeySource(e)}`)
+  const fire = (type: string, pointerId: number) => fireEvent(hook,
+    Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId, button: 0 }))
+  window.addEventListener('keydown', capture)
+  window.addEventListener('keyup', capture)
+  try {
+    fire('pointerdown', 5)
+    fire('pointerdown', 9)
+    fire('pointerup', 5)
+    expect(keys).toEqual(['keydown touch:5:KeyR'])
+    fire('pointercancel', 9)
+    fire('pointerdown', 11)
+    unmount()
+    expect(keys).toEqual(['keydown touch:5:KeyR', 'keyup touch:5:KeyR', 'keydown touch:11:KeyR', 'keyup touch:11:KeyR'])
   } finally {
     window.removeEventListener('keydown', capture)
     window.removeEventListener('keyup', capture)

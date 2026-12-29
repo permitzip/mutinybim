@@ -56,7 +56,7 @@ import { DrivenPart } from "./walk-drive";
 import { movingBodies, rollingHeightBand, stationaryContact, straightControl, type HeightBand } from "./walk-contact-depth";
 import type { DriveCheck } from "./walk-guard";
 import { clearOfPeople, turnedBox } from "./walk-people";
-import { isTyping } from "./walk-keys";
+import { isTyping, WalkKeyHolds, walkKeySource } from "./walk-keys";
 import { WalkLoads, type LoadPage } from "./walk-load";
 import { WalkNear, type WalkUsable } from "./walk-near";
 import { WalkPaint } from "./walk-paint";
@@ -133,7 +133,7 @@ interface Ride {
   readonly driven: DrivenPart;
   readonly controls: ReturnType<typeof driveControls>;
   /** Keys down for the controls, by place on the keyboard. */
-  readonly keys: Set<string>;
+  readonly keys: WalkKeyHolds;
   readonly from: THREE.Vector3;
   aboard: number;
   yaw: number;
@@ -1029,14 +1029,18 @@ export class WalkPlay implements SharedDriving {
     if (!shown) this.host.settled();
     // Whatever goes along with it is drawn now, and can run into things too.
     this.fit(driven, rig);
-    const keys = new Set<string>();
-    const press = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) keys.add(e.code); };
-    const release = (e: KeyboardEvent) => { keys.delete(e.code); };
+    const keys = new WalkKeyHolds();
+    const press = (e: KeyboardEvent) => {
+      if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && !isTyping(e.target)) keys.press(e.code, walkKeySource(e));
+    };
+    const release = (e: KeyboardEvent) => keys.release(e.code, walkKeySource(e));
     const drop = () => keys.clear();
+    const focus = (e: FocusEvent) => { if (isTyping(e.target)) drop(); };
     const page = typeof window === "undefined" ? null : window;
     page?.addEventListener("keydown", press);
     page?.addEventListener("keyup", release);
     page?.addEventListener("blur", drop);
+    page?.addEventListener("focusin", focus, { capture: true });
     this.driven.set(id, driven);
     this.loads.boarded();
     if (peer) {
@@ -1051,6 +1055,7 @@ export class WalkPlay implements SharedDriving {
         page?.removeEventListener("keydown", press);
         page?.removeEventListener("keyup", release);
         page?.removeEventListener("blur", drop);
+        page?.removeEventListener("focusin", focus, { capture: true });
       },
     };
     // What it runs into doesn't include itself.

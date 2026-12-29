@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { walkTouchEvent } from "../src/walk-keys";
 import { WalkInside, type InsideLook, type InsideSpot, type InsideView, type WalkInsideHost } from "../src/walk-inside";
 import { CutSource, cutLines, linesOf, windowFace, windowSide, WINDOW_SIDES, type WindowHole } from "../src/window-cut";
 
@@ -142,6 +143,55 @@ it("does nothing with the key up, opens while it is held, and gives everything b
   expect(heard.at(-1)).toBeNull();
   expect(step()).toBe(false);
   inside.dispose();
+});
+
+it.each(["keyboard", "touch"])("keeps the Inside view when %s releases first", (first) => {
+  const { inside, drawn, key, step } = look();
+  const touch = (type: "keydown" | "keyup") => window.dispatchEvent(walkTouchEvent(type, "Digit3", 7));
+  try {
+    key("keydown");
+    touch("keydown");
+    step();
+    step();
+    expect(drawn.visible).toBe(false);
+    (first === "keyboard" ? key : touch)("keyup");
+    step();
+    step();
+    expect(drawn.visible).toBe(false);
+    expect(inside.said()).toBeDefined();
+    (first === "keyboard" ? touch : key)("keyup");
+    step();
+    step();
+    expect(drawn.visible).toBe(true);
+    expect(inside.said()).toBeUndefined();
+  } finally { inside.dispose(); }
+});
+
+it("stops sharing Inside on chat focus and ignores stale repeat until a fresh press", () => {
+  const { inside, drawn, key, step } = look();
+  const field = document.createElement("input");
+  document.body.append(field);
+  try {
+    key("keydown");
+    step();
+    step();
+    expect(drawn.visible).toBe(false);
+    field.focus();
+    step();
+    step();
+    expect(inside.said()).toBeUndefined();
+    expect(drawn.visible).toBe(true);
+    field.blur();
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Digit3", repeat: true }));
+    step();
+    step();
+    expect(inside.said()).toBeUndefined();
+    key("keyup");
+    key("keydown");
+    step();
+    step();
+    expect(inside.said()).toBeDefined();
+  } finally { field.remove(); inside.dispose(); }
 });
 
 it("closes when it looks past everything, when the page loses the keyboard and when the walk ends", () => {

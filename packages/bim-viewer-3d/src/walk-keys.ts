@@ -23,6 +23,40 @@ const WALK_KEYS: ReadonlyMap<string, WalkKey> = new Map(
   Object.entries(primary).map(([direction, code]) => [code, direction as WalkKey] as const),
 );
 
+/** Keep the normal key route for shortcuts while distinguishing each finger from the keyboard. */
+export function walkTouchEvent(type: "keydown" | "keyup", code: string, pointerId: number): KeyboardEvent {
+  return Object.assign(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }), { walkPointerId: pointerId });
+}
+
+export function walkKeySource(event: KeyboardEvent): string {
+  return "walkPointerId" in event && typeof event.walkPointerId === "number"
+    ? `touch:${event.walkPointerId}:${event.code}` : event.code;
+}
+
+/** A control stays held until the last keyboard or touch source releases it. */
+export class WalkKeyHolds<Key extends string = string> {
+  private readonly sources = new Map<Key, Set<string>>();
+
+  get size(): number { return this.sources.size; }
+  has(key: Key): boolean { return this.sources.has(key); }
+
+  press(key: Key, source: string): void {
+    const held = this.sources.get(key);
+    if (held) held.add(source);
+    else this.sources.set(key, new Set([source]));
+  }
+
+  release(key: Key, source: string): void {
+    const held = this.sources.get(key);
+    if (held?.delete(source) && held.size === 0) this.sources.delete(key);
+  }
+
+  clear(key?: Key): void {
+    if (key === undefined) this.sources.clear();
+    else this.sources.delete(key);
+  }
+}
+
 /** The key that starts a walk: the one that then walks forward, so holding it walks at once. */
 export const WALK_START_CODE = primary.forward;
 

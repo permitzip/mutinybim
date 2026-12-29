@@ -436,6 +436,30 @@ describe("driving a part while walking", () => {
     expect(where().min.z).toBeGreaterThan(-8);
   });
 
+  it("keeps lifting while the key is held, then drops every source when typing starts", () => {
+    const { tick, use, where } = yard();
+    use();
+    const press = (type: string, touch = false) => window.dispatchEvent(Object.assign(new Event(type), {
+      code: "KeyR", ...(touch ? { walkPointerId: 4 } : {}),
+    }));
+    press("keydown");
+    press("keydown", true);
+    press("keyup", true);
+    tick(1.1);
+    const lifted = where().max.y;
+    expect(lifted).toBeGreaterThan(1.05);
+    const field = Object.assign(Object.create(Element.prototype), { closest: () => field });
+    const focus = new Event("focusin");
+    Object.defineProperty(focus, "target", { value: field });
+    window.dispatchEvent(focus);
+    window.dispatchEvent(Object.assign(new Event("keydown"), { code: "KeyR", repeat: true }));
+    tick(0.5);
+    expect(where().max.y).toBeCloseTo(lifted);
+    press("keyup");
+    tick(0.5, "R");
+    expect(where().max.y).toBeGreaterThan(lifted);
+  });
+
   it("leaves the forks alone while someone at the wheel types", () => {
     const { tick, use, where } = yard();
     use();

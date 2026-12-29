@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { LOOK_INSIDE_DEPTH_MM, LOOK_INSIDE_RADIUS_MM, lookInside, WALK_INSIDE_KEY, windowFrame, type InsideStep, type InsideWindow, type ModelState } from "@permitzip/bim-kernel";
 import type { WalkInside as InsideAim } from "@permitzip/bim-sync";
 import { kernelToScene, MM, sceneToPoint } from "./coords";
-import { isTyping } from "./walk-keys";
+import { isTyping, WalkKeyHolds, walkKeySource } from "./walk-keys";
 import { CutSource, cutLines, windowFace, windowSide, type WindowHole } from "./window-cut";
 
 /** How far away a surface can be opened (m), and someone else's window drawn. */
@@ -90,7 +90,7 @@ interface Open {
  */
 export class WalkInside {
   readonly group = new THREE.Group();
-  private held = false;
+  private readonly holds = new WalkKeyHolds();
   private on = false;
   private readonly panes = new Map<string, Pane>();
   /** What the others said last. */
@@ -112,15 +112,16 @@ export class WalkInside {
   }
 
   private readonly down = (e: KeyboardEvent) => {
-    if (e.code !== WALK_INSIDE_KEY.code || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    if (e.code !== WALK_INSIDE_KEY.code || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || isTyping(e.target)) return;
     e.preventDefault();
-    this.held = true;
+    if (!e.repeat) this.holds.press(e.code, walkKeySource(e));
   };
   private readonly up = (e: KeyboardEvent) => {
-    if (e.code === WALK_INSIDE_KEY.code) this.held = false;
+    if (e.code === WALK_INSIDE_KEY.code) this.holds.release(e.code, walkKeySource(e));
   };
   /** Its release is never heard once the page has lost the keyboard. */
-  private readonly lost = () => { this.held = false; };
+  private readonly lost = () => this.holds.clear();
+  private readonly focus = (e: FocusEvent) => { if (isTyping(e.target)) this.lost(); };
 
   start(): void {
     if (this.on) return;
@@ -130,11 +131,13 @@ export class WalkInside {
     window.addEventListener("keydown", this.down);
     window.addEventListener("keyup", this.up);
     window.addEventListener("blur", this.lost);
+    window.addEventListener("focusin", this.focus, { capture: true });
   }
 
   stop(): void {
     if (!this.on) return;
-    this.on = this.held = false;
+    this.on = false;
+    this.holds.clear();
     this.others.clear();
     this.awaited.clear();
     for (const key of [...this.panes.keys()]) this.close(key);
@@ -145,6 +148,7 @@ export class WalkInside {
     window.removeEventListener("keydown", this.down);
     window.removeEventListener("keyup", this.up);
     window.removeEventListener("blur", this.lost);
+    window.removeEventListener("focusin", this.focus, { capture: true });
   }
 
   dispose(): void {
@@ -183,7 +187,8 @@ export class WalkInside {
 
   /** One frame. True when something drawn changed. Costs nothing while nobody holds a viewer up. */
   step(eye: THREE.Vector3): boolean {
-    if (!this.held && this.others.size === 0 && this.panes.size === 0) return false;
+    const held = this.holds.has(WALK_INSIDE_KEY.code);
+    if (!held && this.others.size === 0 && this.panes.size === 0) return false;
     const from = performance.now();
     if (this.awaited.size > 0 && this.host.ready([...this.awaited.values()])) {
       for (const material of this.awaited.keys()) this.built.add(material);
@@ -193,7 +198,7 @@ export class WalkInside {
     const near = [...this.others].map(([key, other]) => ({ key, ...other, away: other.spot.at.distanceTo(eye) })).filter(({ away }) => away <= SEEN_FROM_M).sort((a, b) => a.away - b.away).slice(0, MAX_OTHERS);
     for (const key of [...this.panes.keys()]) if (key !== "" && !near.some((other) => other.key === key)) this.close(key);
     for (const { key, spot, name, color } of near) this.show(key, spot, name, color);
-    if (this.held) {
+    if (held) {
       const spot = this.host.aim(INSIDE_REACH_M);
       if (spot) this.show("", spot, null, WHITE);
       else this.close("");
