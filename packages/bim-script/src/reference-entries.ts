@@ -1566,10 +1566,10 @@ export default defineScript({
   },
   {
     name: "routes.changeHeight",
-    summary: "Raises or lowers a connected duct or pipe network together with its fittings, taps and terminal parts in one undo step (#1377): a supply tree dropped under a bulkhead. Name the runs by `ids` or id `prefixes`; the fittings in line at their ends, the taps hosted on them and every part whose connectors all join something that moves (registers, a bullhead tee part) go too. A named plumb piece joined to something that stays (a riser down to an air handler) stays and stretches, as does any plumb piece the set meets; level runs it meets move with it. Refused, naming the piece, when a plumb piece would shrink below its shortest straight piece; refused when it would pull a fixed part or a tap on a level trunk outside the set. One `move_elements` with `dzMm` (the editor's Move with a height). Returns the moved, added and stretched ids.",
+    summary: "Raises or lowers a connected duct or pipe network together with its fittings, taps and terminal parts in one undo step (#1377). Set carrySupports: true to move hangers, saddles and racks declared by routes.setSupport on the named runs that translate. The default leaves them in place. Stretching risers keep their supports. Check rod lengths and ceiling anchors separately. Name the runs by `ids` or id `prefixes`; the fittings in line at their ends, the taps hosted on them and every part whose connectors all join something that moves (registers, a bullhead tee part) go too. A named plumb piece joined to something that stays (a riser down to an air handler) stays and stretches, as does any plumb piece the set meets; level runs it meets move with it. Refused, naming the piece, when a plumb piece would shrink below its shortest straight piece; refused when it would pull a fixed part or a tap on a level trunk outside the set. One `move_elements` with `dzMm` (the editor's Move with a height). Returns the moved, added and stretched ids.",
     signature: "changeHeight(ctx: ScriptContext, spec: ChangeHeightSpec): ChangedHeight",
     example: kitExampleSource("change-height"),
-    topics: ["change height", "raise", "lower", "drop", "lower duct", "raise duct", "lower pipe", "move up", "move down", "height", "elevation", "offset", "dzMm", "bulkhead", "network", "riser stretches", "plumb stretches", "terminals", "registers", "taps", "move_elements"],
+    topics: ["change height", "carrySupports", "carry supports", "move supports", "raise duct with hangers", "move pipe with supports", "lower duct with supports", "move saddle", "move hanger", "move rack", "raise", "lower", "drop", "lower duct", "raise duct", "lower pipe", "move up", "move down", "height", "elevation", "offset", "dzMm", "bulkhead", "network", "riser stretches", "plumb stretches", "terminals", "registers", "taps", "move_elements"],
   },
   {
     name: "routes.removeBranch",
@@ -2764,7 +2764,7 @@ export default defineScript({
   },
   {
     name: "documents.componentFootprints",
-    summary: "Shows or hides the outlines of furniture and casework (`building.furniture`) in one floor plan. A new plan with no discipline, or for architecture, starts with both on. A plan made before this setting, or for another discipline, draws none until you ask; there they print halftone, like the rest of the building. A piece whose base is at or above the plan's cut plane (an upper cabinet) draws dashed. Each piece follows the plan's phase (demolished in it: dashed), view range, hidden elements and the Components category (`arch.component`). A switch left out keeps what the plan has. Bring `view` in `reads.kinds` for a saved plan.",
+    summary: "Shows or hides the outlines of furniture and casework (`building.furniture`) in one floor plan. A new plan with no discipline, or for architecture, starts with both on. A plan made before this setting, or for another discipline, draws none until you ask; there they print halftone, like the rest of the building. A piece whose base is at or above the plan's cut plane (an upper cabinet) draws dashed. Each piece follows the plan's phase (demolished in it: dashed), view range, hidden elements and the Components category (`arch.component`). A switch left out stays as the plan has it: one nobody has set stays unset, not off. Bring `view` in `reads.kinds` for a saved plan.",
     signature: "componentFootprints(ctx: ScriptContext, viewId: string, spec: ComponentFootprintsSpec): void",
     example: layout(`    building.furniture(ctx, { level: "L1", category: "casework", at: { x: units.ft(6), y: units.ft(1) }, width: units.ft(4), depth: units.ft(2), label: "Base cabinet" });\n    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plumbing", discipline: "plumbing" });\n    documents.componentFootprints(ctx, plan, { casework: true });`, '{ levels: true, kinds: ["component", "view"] }'),
     topics: ["furniture", "casework", "cabinet", "footprint", "furniture plan", "upper cabinet", "overhead", "dashed", "floor plan", "view properties", "architecture", "plumbing"],
@@ -4465,9 +4465,9 @@ export default defineScript({
   },
   {
     name: "documents.setPrintCapitals",
-    summary: "Chooses project-wide capital lettering for drawings in the editor, PDF, SVG and CAD. The default preserves existing lettering. Capitals retain symbols such as mA and kPa. The original text stays in the model. Check wrapping and fit before issue.",
+    summary: "Chooses project-wide capital lettering for drawings in the editor, PDF, SVG and CAD. Drawings print in capitals unless this is set to false. Units keep the case they were typed in (mA, kPa, mm, ft, in., cfm), and so do Greek letters. The original text stays in the model.",
     signature: "setPrintCapitals(ctx: ScriptContext, capitals: boolean): void",
-    example: layout(`    documents.setPrintCapitals(ctx, true);`, "{}"),
+    example: layout(`    documents.setPrintCapitals(ctx, false);`, "{}"),
     topics: ["capitals", "uppercase", "lettering", "print"],
   },
   {
@@ -9200,7 +9200,7 @@ const authoredRecipes = defineRecipes([
     task: "pipe routing",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(1), slope: { rise: units.in(0.25), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });`),
     summary: "Sanitary or storm piping that falls along its run, pumped discharge lifted to an overhead gravity main, or many fixtures connected into a main at once.",
-    steps: ["One route script: routes.along with slope { rise, per } (absent: the system's minimum; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once."],
+    steps: ["One route script: routes.along with slope { rise, per } (absent: 1/4 in. per ft up to 3 in., 1/8 above; a 3 in. drain may be given 1/8 under IPC Table 704.1; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once."],
     uses: ["routes.along", "routes.connectInto", "routes.pipe"],
     topics: ["drain", "slope", "sanitary", "storm", "site storm", "site sewer", "pumped", "force main", "sump pump", "connect fixtures to drain"],
   },
