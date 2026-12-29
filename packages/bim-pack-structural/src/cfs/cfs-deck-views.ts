@@ -4,6 +4,7 @@ import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from 
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
 import { evidenceOf, selectedProduct } from "./cfs-catalog";
+import { sheetClauses } from "./cfs-edition";
 import { cfsDeckFasteners } from "./cfs-deck-fasteners";
 import { braceSpacing, cfsDeckDrawing, cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
 import { cfsDeckCutList, type CfsDeckCutRow } from "./cfs-deck-members";
@@ -163,7 +164,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
     lookups: [], steps: [], checks: [],
     citations: t ? [{ section: "Supplier's design", note: "Loads, reactions and geometry are the supplier's, as entered from the shop drawing. No truss member, joint or deflection is worked out." }, { section: "Not covered", note: "Bracing of the trusses, the deck, bearing walls and footings, and fabrication." }] : [
       { section: "Section sizes", note: "Dimensions follow the designation, with the trade's usual lip and bend radius unless a maker's are entered. Webs are taken without holes, except the joist punchouts stated here." },
-      { section: "AISI S100-16 (2020) with S2-20; S240-15 B1.3.2", note: "Effective Width Method. A pair counts as the sum of its two sections." },
+      { section: sheetClauses(read.editions, "deck"), note: "Effective Width Method. A pair counts as the sum of its two sections." },
       { section: "Not covered", note: "Connections other than by their stated strength, twist, the deck, bearing walls and footings, and members with holes in their webs." },
     ],
     sections: [
