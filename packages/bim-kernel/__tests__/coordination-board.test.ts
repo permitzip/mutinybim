@@ -5,6 +5,7 @@ import {
   acknowledgeCoordinationSeq,
   appendCoordinationEvents,
   asElementId,
+  asRevision,
   buildCoordinationView,
   captureElementBaseline,
   claimsOverlap,
@@ -18,7 +19,9 @@ import {
   parseCoordinationStateStrict,
   proposeCoordinationDecision,
   readCoordinationState,
+  releaseCoordinationDecisionReservation,
   removeCoordinationClaim,
+  reserveCoordinationDecisionConfirmation,
   sameCoordinationOwner,
   upsertCoordinationClaim,
   upsertCoordinationDependencies,
@@ -843,5 +846,320 @@ describe("cross-branch coordination model (#2793)", () => {
     if (!manyDep.ok) return;
     expect(manyDep.saved[0]?.elementIds).toHaveLength(25);
     expect(manyDep.saved[0]?.derivedElementIds).toHaveLength(25);
+  });
+
+  it("covers R5 kernel invariants: strict live-clean suppression (Claude B1 / Codex B4), geometry & run deltas (Claude B3), tokenized confirm lock & eviction (Codex B1), watched-event trimming & trimmedBeforeSeq (Codex B7), merged target follow (Claude #1), and question/empty baselines (Codex B2)", () => {
+    const alex = agent("alex", "Alex", "a-1", "Alex Agent");
+    const alexHuman = human("alex", "Alex");
+    const ben = agent("ben", "Ben", "b-1", "Ben Agent");
+
+    const baseModel = (elements: Record<string, unknown>, rev = 1): ModelState => ({
+      modelId: "m-r5",
+      revision: asRevision(rev),
+      elements: elements as unknown as ModelState["elements"],
+      connections: [],
+      settings: { projectName: "R5", units: "imperial" } as unknown as ModelState["settings"],
+    });
+
+    // Claude B1 (cases 1-3) + Codex B4:
+    const ptBefore = {
+      id: asElementId("pt-rtu"),
+      kind: "part_type",
+      version: 1,
+      authoredRev: {},
+      definition: {
+        id: "pt-rtu",
+        name: "RTU-1",
+        category: "mechanical",
+        parameters: [
+          { name: "weight", label: "Operating weight", unit: "lb" },
+          { name: "voltage", label: "Voltage", unit: "V" },
+          { name: "mca", label: "MCA", unit: "A" },
+        ],
+        typeValues: { weight: 10800, voltage: 480 },
+      },
+    };
+    const rtuBefore = {
+      id: asElementId("rtu-1"),
+      kind: "part",
+      version: 1,
+      authoredRev: {},
+      typeId: asElementId("pt-rtu"),
+      levelId: asElementId("lvl-roof"),
+      position: { x: 1000, y: 2000 },
+      offsetMm: 0,
+      rotationDeg: 0,
+      mark: "RTU-1",
+      values: {},
+    };
+    const mBefore = baseModel({ "pt-rtu": ptBefore, "rtu-1": rtuBefore }, 1);
+
+    // Case 1: RTU moved from lvl-roof to lvl-1, dependency without `fields`
+    const mMovedLevel = baseModel({ "pt-rtu": ptBefore, "rtu-1": { ...rtuBefore, levelId: asElementId("lvl-1") } }, 2);
+    const snapNoFieldsBefore = captureElementBaseline(mBefore, ["rtu-1"]);
+    const snapNoFieldsAfter = captureElementBaseline(mMovedLevel, ["rtu-1"]);
+    const moveLevelEvents = diffElementsForCoordination({
+      before: mBefore,
+      after: mMovedLevel,
+      changedIds: ["rtu-1"],
+      removedIds: [],
+      sourceLine: "b-mech",
+      sourceRevision: 2,
+      actor: alex,
+      at: new Date(NOW + 100).toISOString(),
+      newEventId: () => "ev-lvl",
+    });
+    expect(moveLevelEvents).toHaveLength(1);
+    const depNoFields = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["rtu-1"], baseline: snapNoFieldsBefore, assumption: "RTU on Roof" }] },
+      NOW,
+      () => "dep-lvl",
+    );
+    expect(depNoFields.ok).toBe(true);
+    if (!depNoFields.ok) return;
+    const stMovedLevel = appendCoordinationEvents(depNoFields.state, moveLevelEvents).state;
+    const viewMovedLevel = buildCoordinationView(stMovedLevel, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: () => snapNoFieldsAfter,
+    });
+    expect(viewMovedLevel.dependencies[0]?.status).toBe("changed");
+
+    // Case 2: fields: ["voltage", "Operating weight"], weight 10,800 -> 12,400
+    const mHeavy = baseModel({
+      "pt-rtu": { ...ptBefore, definition: { ...ptBefore.definition, typeValues: { weight: 12400, voltage: 480 } } },
+      "rtu-1": rtuBefore,
+    }, 2);
+    const snapLabelBefore = captureElementBaseline(mBefore, ["rtu-1"], ["voltage", "Operating weight"]);
+    expect(snapLabelBefore["rtu-1"]?.["Operating weight"]).toBe(10800);
+    const snapLabelAfter = captureElementBaseline(mHeavy, ["rtu-1"], ["voltage", "Operating weight"]);
+    expect(snapLabelAfter["rtu-1"]?.["Operating weight"]).toBe(12400);
+
+    // Case 3: fields: ["weight", "mca"], `mca` starts unset (null) then set to 62
+    const mMcaSet = baseModel({
+      "pt-rtu": { ...ptBefore, definition: { ...ptBefore.definition, typeValues: { weight: 10800, voltage: 480, mca: 62 } } },
+      "rtu-1": rtuBefore,
+    }, 2);
+    const snapMcaBefore = captureElementBaseline(mBefore, ["rtu-1"], ["weight", "mca"]);
+    expect(snapMcaBefore["rtu-1"]?.mca).toBeNull();
+    const snapMcaAfter = captureElementBaseline(mMcaSet, ["rtu-1"], ["weight", "mca"]);
+    expect(snapMcaAfter["rtu-1"]?.mca).toBe(62);
+
+    // Codex B4: Partial baseline only covering `rtu-1` NEVER suppresses a change to `roof-1`!
+    const depTwoEls = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["rtu-1", "roof-1"], baseline: { "rtu-1": { weight: 10800 } }, assumption: "RTU and roof" }] },
+      NOW,
+      () => "dep-two",
+    );
+    expect(depTwoEls.ok).toBe(true);
+    if (!depTwoEls.ok) return;
+    const stRoofEv = appendCoordinationEvents(depTwoEls.state, [
+      { id: "ev-roof", sourceLine: "b-mech", sourceRevision: 2, actor: alex, at: new Date(NOW + 200).toISOString(), kind: "element_changed", elementId: "roof-1", deltas: [{ field: "elevationMm", previous: 4500, next: 4800 }], summary: "Roof raised" },
+    ]).state;
+    const viewTwoEls = buildCoordinationView(stRoofEv, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
+      readLiveBaseline: () => ({ "rtu-1": { weight: 10800 } }),
+    });
+    expect(viewTwoEls.dependencies[0]?.status).toBe("changed");
+
+    // Claude B3: Pipe moved 1 m, pipe resized 2" -> 6", RTU rotated 90°, wall & beam moved 3 m ALL emit events!
+    const pipeBefore = {
+      id: asElementId("pipe-1"),
+      kind: "run_segment",
+      version: 1,
+      authoredRev: {},
+      domain: "pipe",
+      systemId: asElementId("sys-cw"),
+      levelId: asElementId("lvl-1"),
+      start: { x: 0, y: 0, z: 3000 },
+      end: { x: 5000, y: 0, z: 3000 },
+      size: { shape: "pipe", nominalMm: 50.8, material: "copper" },
+      links: {},
+      branches: [],
+      flow: 40,
+    };
+    const wallBefore = {
+      id: asElementId("wall-1"),
+      kind: "wall",
+      version: 1,
+      authoredRev: {},
+      start: { x: 0, y: 0 },
+      end: { x: 6000, y: 0 },
+      thickness: 200,
+      height: 3200,
+      wallType: "W1",
+    };
+    const beamBefore = {
+      id: asElementId("beam-1"),
+      kind: "beam",
+      version: 1,
+      authoredRev: {},
+      sectionName: "W12x26",
+      start: { x: 0, y: 3000 },
+      end: { x: 6000, y: 3000 },
+    };
+    const geomBefore = baseModel({ "pipe-1": pipeBefore, "rtu-1": rtuBefore, "wall-1": wallBefore, "beam-1": beamBefore }, 1);
+    const geomAfter = baseModel({
+      "pipe-1": { ...pipeBefore, start: { x: 0, y: 1000, z: 3000 }, end: { x: 5000, y: 1000, z: 3000 }, size: { shape: "pipe", nominalMm: 152.4, material: "copper" } },
+      "rtu-1": { ...rtuBefore, rotationDeg: 90 },
+      "wall-1": { ...wallBefore, start: { x: 0, y: 3000 }, end: { x: 6000, y: 3000 } },
+      "beam-1": { ...beamBefore, start: { x: 0, y: 6000 }, end: { x: 6000, y: 6000 } },
+    }, 2);
+    const geomEvents = diffElementsForCoordination({
+      before: geomBefore,
+      after: geomAfter,
+      changedIds: ["pipe-1", "rtu-1", "wall-1", "beam-1"],
+      removedIds: [],
+      sourceLine: "b-mech",
+      sourceRevision: 2,
+      actor: alex,
+      at: new Date(NOW + 300).toISOString(),
+      newEventId: () => `ev-${Math.random().toString(36).slice(2, 8)}`,
+    });
+    expect(geomEvents.map((e) => e.elementId)).toEqual(["pipe-1", "rtu-1", "wall-1", "beam-1"]);
+    const pipeEv = geomEvents.find((e) => e.elementId === "pipe-1");
+    expect(pipeEv?.deltas.some((d) => d.field === "start")).toBe(true);
+    expect(pipeEv?.deltas.some((d) => d.field === "size")).toBe(true);
+    expect(geomEvents.find((e) => e.elementId === "rtu-1")?.deltas.some((d) => d.field === "rotationDeg" && d.next === 90)).toBe(true);
+
+    // Codex B1 + Claude Important #3: Tokenized confirmation lock blocks same-person reject, second confirm, and 205-proposal eviction!
+    const prop = proposeCoordinationDecision(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-mech", title: "Curb spec", decision: "Use 18 in. curb", source: { kind: "meeting", title: "OAC #5" }, actor: alex },
+      NOW,
+      () => "dec-lock",
+    );
+    expect(prop.ok).toBe(true);
+    if (!prop.ok) return;
+    const resLock = reserveCoordinationDecisionConfirmation(
+      prop.state,
+      { decisionId: "dec-lock", expectedSeq: prop.decision.seq, actor: alexHuman, token: "tok-1" },
+      NOW + 100,
+    );
+    expect(resLock.ok).toBe(true);
+    if (!resLock.ok) return;
+    // Same person rejecting while tok-1 is active MUST be refused:
+    const samePersonReject = confirmCoordinationDecision(
+      resLock.state,
+      { decisionId: "dec-lock", outcome: "rejected", actor: alexHuman, expectedSeq: prop.decision.seq },
+      NOW + 200,
+      () => "ev-no",
+    );
+    expect(samePersonReject.ok).toBe(false);
+    // Wrong token cannot release the lock:
+    const wrongRelease = releaseCoordinationDecisionReservation(resLock.state, "dec-lock", "wrong-tok");
+    expect(wrongRelease.decisions[0]?.confirming?.token).toBe("tok-1");
+    // 205 additional proposals MUST NOT evict the actively confirming decision:
+    let floodDec = resLock.state;
+    for (let i = 0; i < 205; i += 1) {
+      const p = proposeCoordinationDecision(
+        floodDec,
+        { line: "b-mech", title: `Flood ${i}`, decision: `Decision ${i}`, source: { kind: "meeting", title: "OAC" }, actor: alex },
+        NOW + 300 + i,
+        () => `dec-flood-${i}`,
+      );
+      expect(p.ok).toBe(true);
+      if (!p.ok) return;
+      floodDec = p.state;
+    }
+    expect(floodDec.decisions.some((d) => d.id === "dec-lock" && d.confirming?.token === "tok-1")).toBe(true);
+    // Completing with the matching token succeeds:
+    const goodConfirm = confirmCoordinationDecision(
+      floodDec,
+      { decisionId: "dec-lock", outcome: "confirmed", actor: alexHuman, expectedSeq: prop.decision.seq, lockToken: "tok-1" },
+      NOW + 1000,
+      () => "ev-ok",
+    );
+    expect(goodConfirm.ok).toBe(true);
+
+    // Codex B7: Trimming > 500 events keeps watched event #2 (not only #1) AND persists `trimmedBeforeSeq`!
+    const trimDep = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", elementIds: ["rtu-1"], baseline: { "rtu-1": { weight: 10800 } }, assumption: "Watch RTU" }] },
+      NOW,
+      () => "dep-trim",
+    );
+    expect(trimDep.ok).toBe(true);
+    if (!trimDep.ok) return;
+    let trimSt = appendCoordinationEvents(trimDep.state, [
+      { id: "ev-w1", sourceLine: "b-mech", sourceRevision: 2, actor: alex, at: new Date(NOW + 10).toISOString(), kind: "element_changed", elementId: "rtu-1", deltas: [{ field: "weight", previous: 10800, next: 11500 }], summary: "Watched #1" },
+      { id: "ev-w2", sourceLine: "b-mech", sourceRevision: 3, actor: alex, at: new Date(NOW + 20).toISOString(), kind: "element_changed", elementId: "rtu-1", deltas: [{ field: "weight", previous: 11500, next: 12400 }], summary: "Watched #2" },
+    ]).state;
+    const bulkEvents = Array.from({ length: 520 }, (_, i) => ({
+      id: `ev-bg-${i}`,
+      sourceLine: "b-other",
+      sourceRevision: i + 2,
+      actor: alex,
+      at: new Date(NOW + 100 + i).toISOString(),
+      kind: "element_changed" as const,
+      elementId: `wall-${i}`,
+      deltas: [{ field: "height", previous: 3000, next: 3100 }],
+      summary: `Bg ${i}`,
+    }));
+    trimSt = appendCoordinationEvents(trimSt, bulkEvents).state;
+    expect(trimSt.events.some((e) => e.id === "ev-w2")).toBe(true);
+    expect((trimSt.trimmedBeforeSeq ?? 0)).toBeGreaterThan(0);
+
+    // Claude Important #1: Merged targetLine follows changes on Main; closed unmerged reports `unverified` (never `holds`)!
+    const targetDep = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      { line: "b-struct", actor: ben, items: [{ origin: "declared", kind: "element", targetLine: "b-mech", elementIds: ["rtu-1"], baseline: { "rtu-1": { weight: 10800 } }, assumption: "Follow Mech" }] },
+      NOW,
+      () => "dep-merged",
+    );
+    expect(targetDep.ok).toBe(true);
+    if (!targetDep.ok) return;
+    const mergedView = buildCoordinationView(targetDep.state, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"], [MAIN_LINE_ID, "Main"]]),
+      closedLines: new Set(["b-mech"]),
+      mergedLines: new Set(["b-mech"]),
+      readLiveBaseline: (lineId) => (lineId === MAIN_LINE_ID ? { "rtu-1": { weight: 15000 } } : undefined),
+    });
+    expect(mergedView.dependencies[0]?.status).toBe("changed");
+    const closedUnmergedView = buildCoordinationView(targetDep.state, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"], [MAIN_LINE_ID, "Main"]]),
+      closedLines: new Set(["b-mech"]),
+      mergedLines: new Set(),
+      readLiveBaseline: () => ({ "rtu-1": { weight: 10800 } }),
+    });
+    expect(closedUnmergedView.dependencies[0]?.status).toBe("unverified");
+
+    // Codex B2 & Extra: Empty baseline on watched element reports `unverified`; targeted question dep reports `holds`.
+    const emptyBaseDep = upsertCoordinationDependencies(
+      EMPTY_COORDINATION_STATE,
+      {
+        line: "b-struct",
+        actor: ben,
+        items: [
+          { origin: "declared", kind: "element", elementIds: ["rtu-1"], assumption: "No captured baseline" },
+          { origin: "declared", kind: "question", targetLine: "b-mech", questionId: "q-1", assumption: "Waiting on q-1" },
+        ],
+      },
+      NOW,
+      (() => { let n = 0; return () => `dep-b2-${++n}`; })(),
+    );
+    expect(emptyBaseDep.ok).toBe(true);
+    if (!emptyBaseDep.ok) return;
+    const b2View = buildCoordinationView(emptyBaseDep.state, {
+      line: "b-struct",
+      lineName: "Structural",
+      actor: ben,
+      readableLines: new Map([["b-struct", "Structural"], ["b-mech", "Mech"]]),
+    });
+    expect(b2View.dependencies[0]?.status).toBe("unverified");
+    expect(b2View.dependencies[1]?.status).toBe("holds");
   });
 });

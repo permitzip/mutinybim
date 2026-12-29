@@ -99,39 +99,47 @@ async function person(name: string) {
       }).toString(),
     })
   ).json()) as { access_token: string };
-  const client = new Client({ name: `${name}-assistant`, version: "1.0.0" }, { capabilities: { elicitation: {} } });
-  let asked = 0;
-  client.setRequestHandler(ElicitRequestSchema, async () => {
-    asked += 1;
-    return { action: "accept", content: { approve: true } };
-  });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL("/mcp", base), {
-      requestInit: { headers: { authorization: `Bearer ${token.access_token}` } },
-    }),
-  );
-  const call = async (tool: string, args: Body): Promise<Body> => {
-    const result = (await client.callTool({ name: tool, arguments: { project_id: HOSTED_PROJECT_ID, ...args } })) as {
-      content?: { text?: string }[];
-    };
-    const text = (result.content ?? []).map((c) => c.text ?? "").join("\n");
-    return text.trimStart().startsWith("{") ? (JSON.parse(text) as Body) : { message: text };
-  };
-  const run = (model_id: string, body: string, reads = "{}") =>
-    call("bim_run_script", {
-      model_id,
-      script: {
-        source: `import { branches, defineScript } from "@permitzip/bim-script";\nexport default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ${body} } });`,
-      },
+  const connectMcp = async () => {
+    const c = new Client({ name: `${name}-assistant`, version: "1.0.0" }, { capabilities: { elicitation: {} } });
+    c.setRequestHandler(ElicitRequestSchema, async () => {
+      asked += 1;
+      return { action: "accept", content: { approve: true } };
     });
-  const save = async (model_id: string, body: string, reads?: string): Promise<Body> => {
-    const preview = await run(model_id, body, reads);
-    if (preview.status !== "previewed") throw new Error(JSON.stringify(preview).slice(0, 1500));
-    const saved = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
-    expect(saved).toMatchObject({ status: "saved" });
-    return saved;
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL("/mcp", base), {
+        requestInit: { headers: { authorization: `Bearer ${token.access_token}` } },
+      }),
+    );
+    return c;
   };
-  return { email, cookie, client, call, run, save, asked: () => asked };
+  let asked = 0;
+  const client = await connectMcp();
+  const makeHelpers = (c: Client) => {
+    const call = async (tool: string, args: Body): Promise<Body> => {
+      const result = (await c.callTool({ name: tool, arguments: { project_id: HOSTED_PROJECT_ID, ...args } })) as {
+        content?: { text?: string }[];
+      };
+      const text = (result.content ?? []).map((item) => item.text ?? "").join("\n");
+      return text.trimStart().startsWith("{") ? (JSON.parse(text) as Body) : { message: text };
+    };
+    const run = (model_id: string, body: string, reads = "{}") =>
+      call("bim_run_script", {
+        model_id,
+        script: {
+          source: `import { branches, defineScript } from "@permitzip/bim-script";\nexport default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ${body} } });`,
+        },
+      });
+    const save = async (model_id: string, body: string, reads?: string): Promise<Body> => {
+      const preview = await run(model_id, body, reads);
+      if (preview.status !== "previewed") throw new Error(JSON.stringify(preview).slice(0, 1500));
+      const saved = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
+      expect(saved).toMatchObject({ status: "saved" });
+      return saved;
+    };
+    return { client: c, call, run, save };
+  };
+  const primary = makeHelpers(client);
+  return { email, cookie, ...primary, reconnect: async () => makeHelpers(await connectMcp()), asked: () => asked };
 }
 
 async function privateCopy(who: { readonly email: string; readonly cookie: string }, modelId: string, name: string): Promise<string> {
@@ -250,6 +258,30 @@ test("hosted authenticated assistants coordinate across branches, confirm source
     expect(serialized).not.toContain("Confidential Option Z");
     expect(serialized).not.toContain("dec-secret-z");
     expect(serialized).not.toContain("EYES ONLY SECRET");
+
+    // AC6 / Codex Extra: Returning agent opens a brand-new MCP session using the same OAuth grant
+    // and can still refresh its own dependency and finish its own claim without ownership refusal!
+    const benReturned = await ben.reconnect();
+    try {
+      const benBeforeBoard = reported(await benReturned.run(bStruct, 'ctx.report("board", branches.coordination(ctx));', "{ coordination: true }")) as {
+        claims: readonly { id: string; onCurrentLine: boolean }[];
+        dependencies: readonly { id: string }[];
+      };
+      const myClaimId = benBeforeBoard.claims.find((c) => c.onCurrentLine)?.id;
+      const myDepId = benBeforeBoard.dependencies[0]?.id;
+      expect(myClaimId).toBeTruthy();
+      expect(myDepId).toBeTruthy();
+      await benReturned.save(
+        bStruct,
+        `branches.dependOn(ctx, { dependencies: [{ id: ${JSON.stringify(myDepId)}, reviewFromLine: "Mechanical", elementIds: ["lvl-roof"], fields: ["elevationMm"], assumption: "Updated for 4800 mm after reconnect" }] });`,
+      );
+      await benReturned.save(
+        bStruct,
+        `branches.claimWork(ctx, { id: ${JSON.stringify(myClaimId)}, title: "Roof framing", status: "done" });`,
+      );
+    } finally {
+      await benReturned.client.close();
+    }
   } finally {
     await Promise.all([ana.client.close(), ben.client.close()]);
   }

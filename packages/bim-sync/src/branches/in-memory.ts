@@ -186,7 +186,7 @@ export class InMemoryBranchHost {
       const opened = await h.open(`${modelId}~${lineId}`);
       return opened ? opened.sequencer.head() : null;
     };
-    const answerQuestionOnLine = async (input: { readonly lineId: string; readonly questionId: string; readonly answer: string; readonly actor: import("@permitzip/bim-kernel").Actor }): Promise<{ readonly ok: boolean; readonly alreadyAnswered?: boolean; readonly existingAnswer?: string; readonly reason?: string }> => {
+    const answerQuestionOnLine = async (input: { readonly lineId: string; readonly questionId: string; readonly answer: string; readonly expectedQuestionText?: string; readonly actor: import("@permitzip/bim-kernel").Actor }): Promise<{ readonly ok: boolean; readonly alreadyAnswered?: boolean; readonly existingAnswer?: string; readonly reason?: string }> => {
       const h = served.host;
       if (!h) return { ok: false, reason: "Host is not ready." };
       const target = input.lineId === "main" ? h.main : await h.open(`${modelId}~${input.lineId}`);
@@ -194,6 +194,12 @@ export class InMemoryBranchHost {
       const head = await target.sequencer.head();
       const q = head.elements[input.questionId];
       if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
+      if (input.expectedQuestionText !== undefined && typeof q.text === "string" && q.text.trim() !== input.expectedQuestionText.trim()) {
+        return {
+          ok: false,
+          reason: `Question "${input.questionId}" text changed since this decision was proposed. Propose an updated decision against the current question.`,
+        };
+      }
       if (q.status === "answered") {
         const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
         return {
@@ -626,6 +632,12 @@ export class InMemoryBranchHost {
         const head = await target.sequencer.head();
         const q = head.elements[input.questionId];
         if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
+        if (input.expectedQuestionText !== undefined && typeof q.text === "string" && q.text.trim() !== input.expectedQuestionText.trim()) {
+          return {
+            ok: false,
+            reason: `Question "${input.questionId}" text changed since this decision was proposed. Propose an updated decision against the current question.`,
+          };
+        }
         if (q.status === "answered") {
           const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
           return {

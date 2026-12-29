@@ -8,6 +8,7 @@ import {
   isRegisteredDiscipline,
   nearDisciplineIds,
 } from "../disciplines/registry";
+import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { networkOf } from "../network";
 import { partitionOf } from "../partition";
 import { MAIN_LINE_ID } from "../questions/across-lines";
@@ -212,8 +213,8 @@ export interface CoordinationDecision {
   readonly questionResolutionNote?: string;
   /** Whether the confirming person chose to share the source reference/excerpt beyond restricted readers. */
   readonly shareSource?: boolean;
-  /** Short-lived reservation while a human confirmation is committing its linked question answer (prevents concurrent replacement). */
-  readonly confirming?: { readonly byPersonId: string; readonly at: string; readonly expectedSeq: number };
+  /** Short-lived reservation while a human confirmation is committing its linked question answer (prevents concurrent replacement or rejection). */
+  readonly confirming?: { readonly token?: string; readonly byPersonId: string; readonly at: string; readonly expectedSeq: number };
   readonly seq: number;
 }
 
@@ -232,6 +233,8 @@ export interface CoordinationCursor {
 export interface CoordinationState {
   readonly version: 1;
   readonly nextSeq: number;
+  /** Highest event sequence number dropped by trimming or a durable publish gap (persisted so history gaps never read as `holds`). */
+  readonly trimmedBeforeSeq?: number;
   readonly claims: readonly CoordinationClaim[];
   readonly dependencies: readonly CoordinationDependency[];
   readonly events: readonly CoordinationChangeEvent[];
@@ -370,7 +373,7 @@ const decisionSchema: z.ZodType<CoordinationDecision> = z.looseObject({
   questionResolution: z.enum(["resolved", "already_answered", "failed", "not_applicable"]).optional(),
   questionResolutionNote: z.string().optional(),
   shareSource: z.boolean().optional(),
-  confirming: z.looseObject({ byPersonId: z.string(), at: z.string(), expectedSeq: z.number().int().min(1) }).optional(),
+  confirming: z.looseObject({ token: z.string().optional(), byPersonId: z.string(), at: z.string(), expectedSeq: z.number().int().min(1) }).optional(),
   seq: z.number().int().min(1),
 });
 
@@ -387,6 +390,7 @@ const cursorSchema: z.ZodType<CoordinationCursor> = z.looseObject({
 export const coordinationStateSchema: z.ZodType<CoordinationState> = z.looseObject({
   version: z.literal(1),
   nextSeq: z.number().int().min(1),
+  trimmedBeforeSeq: z.number().int().min(0).optional(),
   claims: z.array(claimSchema),
   dependencies: z.array(dependencySchema),
   events: z.array(eventSchema),
@@ -451,8 +455,12 @@ export function readCoordinationState(raw: unknown): { readonly state: Coordinat
   const maxSeq = Math.max(0, ...events.map((e) => e.seq), ...decisions.map((d) => d.seq));
   const rawNext = typeof obj.nextSeq === "number" && Number.isInteger(obj.nextSeq) && obj.nextSeq >= 1 ? obj.nextSeq : 1;
   const nextSeq = Math.max(rawNext, maxSeq + 1);
+  const trimmedBeforeSeq =
+    typeof obj.trimmedBeforeSeq === "number" && Number.isInteger(obj.trimmedBeforeSeq) && obj.trimmedBeforeSeq >= 0
+      ? obj.trimmedBeforeSeq
+      : undefined;
   return {
-    state: { version: 1, nextSeq, claims, dependencies, events, decisions, cursors },
+    state: { version: 1, nextSeq, ...(trimmedBeforeSeq !== undefined ? { trimmedBeforeSeq } : {}), claims, dependencies, events, decisions, cursors },
     dropped,
   };
 }
@@ -1322,44 +1330,77 @@ export function removeCoordinationDependencies(
   return { ok: true, state: { ...state, dependencies: nextDeps }, removed: state.dependencies.length - nextDeps.length };
 }
 
-/** Retains the newest events plus the latest unique event per watched element so busy commits cannot evict watched alerts. */
+/**
+ * Retains the latest unique event per watched element across the entire event list
+ * plus the newest remaining events up to `COORDINATION_MAX_EVENTS`, and tracks the
+ * highest evicted sequence in `trimmedBeforeSeq` so history gaps stay durable.
+ */
 function trimCoordinationEvents(
   events: readonly CoordinationChangeEvent[],
   dependencies: readonly CoordinationDependency[],
-): CoordinationChangeEvent[] {
-  if (events.length <= COORDINATION_MAX_EVENTS) return [...events];
+  prevTrimmedBeforeSeq?: number,
+): { readonly events: CoordinationChangeEvent[]; readonly trimmedBeforeSeq?: number } {
+  if (events.length <= COORDINATION_MAX_EVENTS) {
+    return {
+      events: [...events],
+      ...(prevTrimmedBeforeSeq !== undefined ? { trimmedBeforeSeq: prevTrimmedBeforeSeq } : {}),
+    };
+  }
   const watchedIds = new Set<string>();
   for (const dep of dependencies) {
     for (const id of dep.elementIds ?? []) watchedIds.add(id);
     for (const id of dep.derivedElementIds ?? []) watchedIds.add(id);
     if (dep.questionId) watchedIds.add(dep.questionId);
   }
-  const recentStart = Math.max(0, events.length - COORDINATION_MAX_EVENTS);
-  if (watchedIds.size === 0) return events.slice(recentStart);
-  const recent = events.slice(recentStart);
-  const recentSeqs = new Set(recent.map((e) => e.seq));
-  const preservedByEl = new Map<string, CoordinationChangeEvent>();
-  for (let i = 0; i < recentStart; i += 1) {
-    const ev = events[i];
-    if (!ev) continue;
-    if (ev.elementId && watchedIds.has(ev.elementId)) {
-      preservedByEl.set(`${ev.sourceLine}:${ev.elementId}`, ev);
-    }
-    for (const cid of ev.connectedIds ?? []) {
-      if (watchedIds.has(cid)) preservedByEl.set(`${ev.sourceLine}:${cid}`, ev);
+  const preservedByKey = new Map<string, CoordinationChangeEvent>();
+  if (watchedIds.size > 0) {
+    // Walk oldest-to-newest across the ENTIRE event list so the latest change event AND handoff per watched target are kept.
+    for (const ev of events) {
+      const bucket = ev.kind === "handoff_note" ? "handoff" : "change";
+      if (ev.elementId && watchedIds.has(ev.elementId)) {
+        preservedByKey.set(`${ev.sourceLine}:${bucket}:${ev.elementId}`, ev);
+      }
+      if (ev.questionId && watchedIds.has(ev.questionId)) {
+        preservedByKey.set(`${ev.sourceLine}:q:${ev.questionId}`, ev);
+      }
+      for (const cid of ev.connectedIds ?? []) {
+        if (watchedIds.has(cid)) preservedByKey.set(`${ev.sourceLine}:${bucket}:${cid}`, ev);
+      }
     }
   }
-  // Deduplicate by `seq` so multi-element watched events are never retained twice.
   const reservedBySeq = new Map<number, CoordinationChangeEvent>();
-  for (const ev of preservedByEl.values()) {
-    if (!recentSeqs.has(ev.seq)) reservedBySeq.set(ev.seq, ev);
+  for (const ev of preservedByKey.values()) {
+    reservedBySeq.set(ev.seq, ev);
   }
   const reserved = [...reservedBySeq.values()]
     .sort((a, b) => b.seq - a.seq)
     .slice(0, 100);
-  if (reserved.length === 0) return recent;
-  const keepRecent = recent.slice(-(COORDINATION_MAX_EVENTS - reserved.length));
-  return [...reserved, ...keepRecent].sort((a, b) => a.seq - b.seq);
+  const reservedSeqs = new Set(reserved.map((e) => e.seq));
+  const fillBudget = Math.max(0, COORDINATION_MAX_EVENTS - reserved.length);
+  const fill: CoordinationChangeEvent[] = [];
+  for (let i = events.length - 1; i >= 0 && fill.length < fillBudget; i -= 1) {
+    const ev = events[i];
+    if (ev && !reservedSeqs.has(ev.seq)) fill.push(ev);
+  }
+  const kept = [...reserved, ...fill].sort((a, b) => a.seq - b.seq);
+  const keptSeqs = new Set(kept.map((e) => e.seq));
+  let maxEvictedSeq = prevTrimmedBeforeSeq ?? 0;
+  for (const ev of events) {
+    if (!keptSeqs.has(ev.seq) && ev.seq > maxEvictedSeq) {
+      maxEvictedSeq = ev.seq;
+    }
+  }
+  return {
+    events: kept,
+    ...(maxEvictedSeq > 0 ? { trimmedBeforeSeq: maxEvictedSeq } : {}),
+  };
+}
+
+/** Durably marks a history gap (e.g. after a commit event exhausted publish retries) so older dependencies never report false `holds`. */
+export function markCoordinationHistoryGap(state: CoordinationState): CoordinationState {
+  const gapSeq = Math.max(1, state.nextSeq - 1);
+  const nextTrimmed = Math.max(state.trimmedBeforeSeq ?? 0, gapSeq);
+  return nextTrimmed === state.trimmedBeforeSeq ? state : { ...state, trimmedBeforeSeq: nextTrimmed };
 }
 
 export function appendCoordinationEvents(
@@ -1384,8 +1425,16 @@ export function appendCoordinationEvents(
   if (fresh.length === 0) return { state, added: [] };
   let seq = state.nextSeq;
   const added: CoordinationChangeEvent[] = fresh.map((e) => ({ ...e, seq: seq++ }));
-  const nextEvents = trimCoordinationEvents([...state.events, ...added], state.dependencies);
-  return { state: { ...state, nextSeq: seq, events: nextEvents }, added };
+  const trimmed = trimCoordinationEvents([...state.events, ...added], state.dependencies, state.trimmedBeforeSeq);
+  return {
+    state: {
+      ...state,
+      nextSeq: seq,
+      events: trimmed.events,
+      ...(trimmed.trimmedBeforeSeq !== undefined ? { trimmedBeforeSeq: trimmed.trimmedBeforeSeq } : {}),
+    },
+    added,
+  };
 }
 
 export interface ProposeDecisionInput {
@@ -1405,16 +1454,18 @@ export interface ProposeDecisionInput {
 
 const DECISION_CONFIRM_LOCK_MS = 30_000;
 
-function hasActiveConfirmLock(decision: CoordinationDecision, nowMs: number, ignorePersonId?: string): boolean {
+function hasActiveConfirmLock(decision: CoordinationDecision, nowMs: number, allowedToken?: string): boolean {
   if (!decision.confirming) return false;
-  if (ignorePersonId && decision.confirming.byPersonId === ignorePersonId) return false;
+  if (allowedToken !== undefined && decision.confirming.token !== undefined && decision.confirming.token === allowedToken) {
+    return false;
+  }
   const lockedAt = Date.parse(decision.confirming.at);
   return Number.isFinite(lockedAt) && nowMs - lockedAt < DECISION_CONFIRM_LOCK_MS;
 }
 
 export function reserveCoordinationDecisionConfirmation(
   state: CoordinationState,
-  input: { readonly decisionId: string; readonly expectedSeq: number; readonly actor: CoordinationActor },
+  input: { readonly decisionId: string; readonly expectedSeq: number; readonly actor: CoordinationActor; readonly token: string },
   nowMs: number,
 ): { readonly ok: true; readonly state: CoordinationState; readonly decision: CoordinationDecision } | { readonly ok: false; readonly reason: string } {
   const existing = state.decisions.find((d) => d.id === input.decisionId);
@@ -1425,12 +1476,12 @@ export function reserveCoordinationDecisionConfirmation(
   if (existing.seq !== input.expectedSeq) {
     return { ok: false, reason: `Decision "${existing.title}" changed since you reviewed it (expected #${input.expectedSeq}, current #${existing.seq}). Review the latest proposal and confirm again.` };
   }
-  if (hasActiveConfirmLock(existing, nowMs, input.actor.personId)) {
+  if (hasActiveConfirmLock(existing, nowMs)) {
     return { ok: false, reason: `Decision "${existing.title}" is already being confirmed. Try again in a moment.` };
   }
   const reserved: CoordinationDecision = {
     ...existing,
-    confirming: { byPersonId: input.actor.personId, at: new Date(nowMs).toISOString(), expectedSeq: input.expectedSeq },
+    confirming: { token: input.token, byPersonId: input.actor.personId, at: new Date(nowMs).toISOString(), expectedSeq: input.expectedSeq },
   };
   return {
     ok: true,
@@ -1442,11 +1493,11 @@ export function reserveCoordinationDecisionConfirmation(
 export function releaseCoordinationDecisionReservation(
   state: CoordinationState,
   decisionId: string,
-  personId: string,
+  token: string,
 ): CoordinationState {
   let changed = false;
   const decisions = state.decisions.map((d) => {
-    if (d.id === decisionId && d.confirming?.byPersonId === personId) {
+    if (d.id === decisionId && d.confirming?.token === token) {
       changed = true;
       const { confirming: _drop, ...rest } = d;
       return rest;
@@ -1454,6 +1505,28 @@ export function releaseCoordinationDecisionReservation(
     return d;
   });
   return changed ? { ...state, decisions } : state;
+}
+
+function trimCoordinationDecisions(decisions: readonly CoordinationDecision[], nowMs: number): CoordinationDecision[] {
+  if (decisions.length <= COORDINATION_MAX_DECISIONS) return [...decisions];
+  // Never evict an actively confirming decision; preserve pending proposals ahead of settled decisions.
+  const locked: CoordinationDecision[] = [];
+  const proposed: CoordinationDecision[] = [];
+  const settled: CoordinationDecision[] = [];
+  for (const d of decisions) {
+    if (hasActiveConfirmLock(d, nowMs)) locked.push(d);
+    else if (d.status === "proposed") proposed.push(d);
+    else settled.push(d);
+  }
+  const kept: CoordinationDecision[] = [...locked];
+  const remainingAfterLocked = Math.max(0, COORDINATION_MAX_DECISIONS - kept.length);
+  const keptProposed = proposed.slice(-remainingAfterLocked);
+  kept.push(...keptProposed);
+  const remainingAfterProposed = Math.max(0, COORDINATION_MAX_DECISIONS - kept.length);
+  if (remainingAfterProposed > 0) {
+    kept.push(...settled.slice(-remainingAfterProposed));
+  }
+  return kept.sort((a, b) => a.seq - b.seq);
 }
 
 export function proposeCoordinationDecision(
@@ -1505,7 +1578,7 @@ export function proposeCoordinationDecision(
     proposedAt: nowIso,
     seq,
   };
-  const nextDecisions = [...state.decisions.filter((d) => d.id !== record.id), record].slice(-COORDINATION_MAX_DECISIONS);
+  const nextDecisions = trimCoordinationDecisions([...state.decisions.filter((d) => d.id !== record.id), record], nowMs);
   return { ok: true, state: { ...state, nextSeq: seq + 1, decisions: nextDecisions }, decision: record };
 }
 
@@ -1515,6 +1588,8 @@ export interface ConfirmDecisionInput {
   readonly actor: CoordinationActor;
   /** Proposal sequence number reviewed by the confirming human; mismatches are refused. */
   readonly expectedSeq?: number;
+  /** Reservation token held by the confirmation flow currently committing the linked question answer. */
+  readonly lockToken?: string;
   readonly note?: string;
   readonly shareSource?: boolean;
   readonly sourceBranchName?: string;
@@ -1536,8 +1611,11 @@ export function confirmCoordinationDecision(
   if (input.expectedSeq !== undefined && existing.seq !== input.expectedSeq) {
     return { ok: false, reason: `Decision "${existing.title}" changed since you reviewed it (expected #${input.expectedSeq}, current #${existing.seq}). Review the latest proposal and confirm again.` };
   }
-  if (input.outcome === "rejected" && hasActiveConfirmLock(existing, nowMs, input.actor.personId)) {
-    return { ok: false, reason: `Decision "${existing.title}" is currently being confirmed and cannot be rejected right now.` };
+  if (hasActiveConfirmLock(existing, nowMs, input.lockToken)) {
+    return {
+      ok: false,
+      reason: `Decision "${existing.title}" is currently being confirmed and cannot be ${input.outcome === "rejected" ? "rejected" : "confirmed again"} right now.`,
+    };
   }
   const nowIso = new Date(nowMs).toISOString();
   let seq = state.nextSeq;
@@ -1555,6 +1633,7 @@ export function confirmCoordinationDecision(
   };
   const nextDecisions = state.decisions.map((d) => (d.id === updated.id ? updated : d));
   let nextEvents = state.events;
+  let nextTrimmedBeforeSeq = state.trimmedBeforeSeq;
   if (input.outcome === "confirmed") {
     const ev: CoordinationChangeEvent = {
       seq: seq++,
@@ -1574,11 +1653,19 @@ export function confirmCoordinationDecision(
       ...(existing.questionId ? { questionId: existing.questionId } : {}),
       summary: `Confirmed decision: ${updated.title} — ${updated.decision.slice(0, 180)}`,
     };
-    nextEvents = trimCoordinationEvents([...state.events, ev], state.dependencies);
+    const trimmed = trimCoordinationEvents([...state.events, ev], state.dependencies, state.trimmedBeforeSeq);
+    nextEvents = trimmed.events;
+    nextTrimmedBeforeSeq = trimmed.trimmedBeforeSeq;
   }
   return {
     ok: true,
-    state: { ...state, nextSeq: seq, decisions: nextDecisions, events: nextEvents },
+    state: {
+      ...state,
+      nextSeq: seq,
+      decisions: nextDecisions,
+      events: nextEvents,
+      ...(nextTrimmedBeforeSeq !== undefined ? { trimmedBeforeSeq: nextTrimmedBeforeSeq } : {}),
+    },
     decision: updated,
   };
 }
@@ -1821,19 +1908,92 @@ function formatDeltaValue(v: unknown, unit?: string): string {
   return JSON.stringify(v).slice(0, 80);
 }
 
-function positionOf(el: BimElement): { readonly x: number; readonly y: number; readonly z: number } | null {
-  for (const key of ["position", "origin", "center"] as const) {
-    const p: unknown = Reflect.get(el, key);
-    if (p && typeof p === "object") {
-      const x: unknown = Reflect.get(p, "x");
-      const y: unknown = Reflect.get(p, "y");
-      const z: unknown = Reflect.get(p, "z");
-      if (typeof x === "number" && typeof y === "number") {
-        return { x, y, z: typeof z === "number" ? z : 0 };
-      }
+function pointAtKey(el: BimElement, key: string): { readonly x: number; readonly y: number; readonly z: number } | null {
+  const p: unknown = Reflect.get(el, key);
+  if (p && typeof p === "object") {
+    const x: unknown = Reflect.get(p, "x");
+    const y: unknown = Reflect.get(p, "y");
+    const z: unknown = Reflect.get(p, "z");
+    if (typeof x === "number" && typeof y === "number") {
+      return { x: Math.round(x), y: Math.round(y), z: typeof z === "number" ? Math.round(z) : 0 };
     }
   }
   return null;
+}
+
+function positionOf(el: BimElement): { readonly x: number; readonly y: number; readonly z: number } | null {
+  for (const key of ["position", "origin", "center"] as const) {
+    const pt = pointAtKey(el, key);
+    if (pt) return pt;
+  }
+  return null;
+}
+
+function normalizeFieldKey(raw: string): string {
+  const lower = raw.trim().toLowerCase();
+  const stripped = lower.startsWith("values.") ? lower.slice(7) : lower.startsWith("typevalues.") ? lower.slice(11) : lower;
+  return stripped.replace(/[\s-]+/g, "_");
+}
+
+function formatSizeOrProfile(raw: unknown, units: UnitSystem): string | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const singleSizeMm =
+    typeof obj.nominalMm === "number"
+      ? obj.nominalMm
+      : typeof obj.tradeSizeMm === "number"
+        ? obj.tradeSizeMm
+        : undefined;
+  if (singleSizeMm !== undefined) {
+    const qualifiers: string[] = [];
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === "shape" || typeof v !== "string" || !v.trim()) continue;
+      qualifiers.push(v.trim());
+    }
+    return `${lengthText(singleSizeMm, units)}${qualifiers.length > 0 ? ` ${qualifiers.join(" ")}` : ""}`;
+  }
+  if (typeof obj.diameter === "number") {
+    return `Ø${lengthText(obj.diameter, units)}`;
+  }
+  if (typeof obj.width === "number" && typeof obj.height === "number") {
+    return `${lengthText(obj.width, units)} × ${lengthText(obj.height, units)}`;
+  }
+  if (typeof obj.x === "number" && typeof obj.y === "number") {
+    return `${lengthText(obj.x, units)} × ${lengthText(obj.y, units)}`;
+  }
+  return JSON.stringify(raw).slice(0, 80);
+}
+
+function outlineFingerprint(el: BimElement): string | null {
+  const outline: unknown = Reflect.get(el, "outline");
+  if (!Array.isArray(outline) || outline.length === 0) return null;
+  const pts: string[] = [];
+  for (const pt of outline) {
+    if (pt && typeof pt === "object") {
+      const x: unknown = Reflect.get(pt, "x");
+      const y: unknown = Reflect.get(pt, "y");
+      if (typeof x === "number" && typeof y === "number") {
+        pts.push(`${Math.round(x)},${Math.round(y)}`);
+      }
+    }
+  }
+  return pts.length > 0 ? pts.join(";") : null;
+}
+
+function canonicalElementContent(el: BimElement): string {
+  const clean: Record<string, unknown> = {};
+  for (const k of Object.keys(el).sort()) {
+    if (k === "version" || k === "authoredRev") continue;
+    clean[k] = Reflect.get(el, k);
+  }
+  return JSON.stringify(clean);
+}
+
+function unitForScalarKey(key: string): string | undefined {
+  if (key.endsWith("Mm") || key === "width" || key === "height" || key === "thickness" || key === "offset") return "mm";
+  if (key === "rotationDeg" || key === "angleDeg") return "deg";
+  if (key === "areaSqM") return "m²";
+  return undefined;
 }
 
 function extractElementDeltas(
@@ -1846,13 +2006,18 @@ function extractElementDeltas(
   const deltas: PropertyDelta[] = [];
   if (!before) return deltas;
 
-  const scalarKeys = ["mark", "name", "typeId", "levelId", "systemId", "hostId", "widthMm", "heightMm", "depthMm", "diameterMm", "thicknessMm", "elevationMm", "load", "weight", "status", "answer"] as const;
+  const scalarKeys = [
+    "mark", "name", "typeId", "levelId", "systemId", "hostId", "sectionName", "wallType", "material",
+    "width", "height", "thickness", "offset", "offsetMm", "rotationDeg", "angleDeg",
+    "widthMm", "heightMm", "depthMm", "diameterMm", "thicknessMm", "elevationMm",
+    "flow", "areaSqM", "load", "weight", "status", "answer",
+  ] as const;
   for (const key of scalarKeys) {
     const prev: unknown = Reflect.get(before, key);
     const next: unknown = Reflect.get(after, key);
     if (prev === undefined && next === undefined) continue;
     if (!sameSimpleValue(prev, next)) {
-      const unit = key.endsWith("Mm") ? "mm" : undefined;
+      const unit = unitForScalarKey(key);
       deltas.push({ field: key, previous: prev ?? null, next: next ?? null, ...(unit ? { unit } : {}) });
     }
   }
@@ -1865,17 +2030,52 @@ function extractElementDeltas(
       deltas.push({ field: "position", previous: prevPos, next: nextPos, unit: "mm" });
     }
   }
+  for (const endKey of ["start", "end"] as const) {
+    const prevPt = pointAtKey(before, endKey);
+    const nextPt = pointAtKey(after, endKey);
+    if (prevPt && nextPt) {
+      const dist = Math.hypot(nextPt.x - prevPt.x, nextPt.y - prevPt.y, nextPt.z - prevPt.z);
+      if (dist > 1) {
+        deltas.push({ field: endKey, label: endKey, previous: prevPt, next: nextPt, unit: "mm" });
+      }
+    }
+  }
+  const displayUnits = unitSystemOf(modelAfter);
+  for (const shapeKey of ["size", "profile"] as const) {
+    const prevRaw: unknown = Reflect.get(before, shapeKey);
+    const nextRaw: unknown = Reflect.get(after, shapeKey);
+    if (prevRaw === undefined && nextRaw === undefined) continue;
+    if (!sameSimpleValue(prevRaw, nextRaw)) {
+      deltas.push({
+        field: shapeKey,
+        label: shapeKey,
+        previous: formatSizeOrProfile(prevRaw, displayUnits) ?? prevRaw ?? null,
+        next: formatSizeOrProfile(nextRaw, displayUnits) ?? nextRaw ?? null,
+      });
+    }
+  }
+  const prevIns: unknown = Reflect.get(before, "insulation");
+  const nextIns: unknown = Reflect.get(after, "insulation");
+  if ((prevIns !== undefined || nextIns !== undefined) && !sameSimpleValue(prevIns, nextIns)) {
+    deltas.push({ field: "insulation", label: "insulation", previous: prevIns ?? null, next: nextIns ?? null });
+  }
+  const prevOutline = outlineFingerprint(before);
+  const nextOutline = outlineFingerprint(after);
+  if ((prevOutline !== null || nextOutline !== null) && prevOutline !== nextOutline) {
+    deltas.push({ field: "outline", label: "outline", previous: prevOutline, next: nextOutline });
+  }
 
   // Resolve effective values against each state's own model so replacing a part's
   // type (`set_part_type`) emits the real parameter deltas (weight, load, etc.).
   const prevVals = readValuesRecord(before, modelBefore);
   const nextVals = readValuesRecord(after, modelAfter);
+  const normalizedWatched = watchedFields ? new Set([...watchedFields].map((f) => normalizeFieldKey(f))) : undefined;
   const keys = [...new Set([...Object.keys(prevVals), ...Object.keys(nextVals)])].sort((a, b) => {
-    if (watchedFields && watchedFields.size > 0) {
-      const shortA = (a.includes(".") ? a.slice(a.indexOf(".") + 1) : a).toLowerCase();
-      const shortB = (b.includes(".") ? b.slice(b.indexOf(".") + 1) : b).toLowerCase();
-      const hitA = watchedFields.has(a.toLowerCase()) || watchedFields.has(shortA);
-      const hitB = watchedFields.has(b.toLowerCase()) || watchedFields.has(shortB);
+    if (normalizedWatched && normalizedWatched.size > 0) {
+      const metaA = paramMetaForValueField(modelAfter, after, a) ?? paramMetaForValueField(modelBefore, before, a);
+      const metaB = paramMetaForValueField(modelAfter, after, b) ?? paramMetaForValueField(modelBefore, before, b);
+      const hitA = normalizedWatched.has(normalizeFieldKey(a)) || (metaA?.label !== undefined && normalizedWatched.has(normalizeFieldKey(metaA.label)));
+      const hitB = normalizedWatched.has(normalizeFieldKey(b)) || (metaB?.label !== undefined && normalizedWatched.has(normalizeFieldKey(metaB.label)));
       if (hitA !== hitB) return hitA ? -1 : 1;
     }
     return a.localeCompare(b);
@@ -1890,7 +2090,40 @@ function extractElementDeltas(
     }
     if (deltas.length >= 16) break;
   }
+
+  // Safety net: if a real model change mutated fields not listed above (e.g. placement/cuts/custom geometry),
+  // still emit a delta so watched dependencies never silently report `holds`.
+  if (deltas.length === 0 && canonicalElementContent(before) !== canonicalElementContent(after)) {
+    deltas.push({ field: "geometry", label: "element definition", previous: "previous", next: "updated" });
+  }
   return deltas;
+}
+
+function readBaselineFieldFromElement(
+  el: BimElement,
+  bag: Readonly<Record<string, unknown>>,
+  normalizedBag: ReadonlyMap<string, unknown>,
+  labelBag: ReadonlyMap<string, unknown>,
+  field: string,
+  units: UnitSystem,
+): unknown {
+  const shortKey = field.includes(".") ? field.slice(field.indexOf(".") + 1) : field;
+  if (field in bag) return bag[field];
+  if (`values.${shortKey}` in bag) return bag[`values.${shortKey}`];
+  if (`typeValues.${shortKey}` in bag) return bag[`typeValues.${shortKey}`];
+  const norm = normalizeFieldKey(field);
+  if (normalizedBag.has(norm)) return normalizedBag.get(norm);
+  if (labelBag.has(norm)) return labelBag.get(norm);
+  if (norm === "position") return positionOf(el);
+  if (norm === "start" || norm === "end") return pointAtKey(el, norm);
+  if (norm === "size" || norm === "profile") {
+    const raw: unknown = Reflect.get(el, norm);
+    return raw !== undefined ? (formatSizeOrProfile(raw, units) ?? raw) : undefined;
+  }
+  if (norm === "outline") return outlineFingerprint(el);
+  const direct: unknown = Reflect.get(el, field);
+  if (direct !== undefined) return direct;
+  return undefined;
 }
 
 /** Captures a compact snapshot of watched element values for a dependency baseline. */
@@ -1900,28 +2133,46 @@ export function captureElementBaseline(
   fields?: readonly string[],
 ): Readonly<Record<string, Readonly<Record<string, unknown>>>> {
   const out: Record<string, Record<string, unknown>> = {};
+  const units = unitSystemOf(model);
   for (const id of elementIds) {
     const el = model.elements[id];
     if (!el || (el as { deleted?: boolean }).deleted) continue;
     const bag = readValuesRecord(el, model);
     const snap: Record<string, unknown> = {};
     if (fields && fields.length > 0) {
+      const normalizedBag = new Map<string, unknown>();
+      const labelBag = new Map<string, unknown>();
+      for (const [k, v] of Object.entries(bag)) {
+        normalizedBag.set(normalizeFieldKey(k), v);
+        const meta = paramMetaForValueField(model, el, k);
+        if (meta?.label) labelBag.set(normalizeFieldKey(meta.label), v);
+      }
       for (const f of fields) {
-        const shortKey = f.includes(".") ? f.slice(f.indexOf(".") + 1) : f;
-        if (f in bag) snap[f] = bag[f];
-        else if (`values.${shortKey}` in bag) snap[f] = bag[`values.${shortKey}`];
-        else if (`typeValues.${shortKey}` in bag) snap[f] = bag[`typeValues.${shortKey}`];
-        else if (f === "position") snap[f] = positionOf(el);
-        else {
-          const direct: unknown = Reflect.get(el, f);
-          if (direct !== undefined) snap[f] = direct;
-        }
+        const val = readBaselineFieldFromElement(el, bag, normalizedBag, labelBag, f, units);
+        // Record `null` for explicitly watched fields that are not yet set so later assignment (e.g. `mca: null -> 62`) triggers drift.
+        snap[f] = val === undefined ? null : val;
       }
     } else {
-      const mark = readElementString(el, "mark");
-      if (mark) snap.mark = mark;
+      for (const key of [
+        "mark", "name", "typeId", "levelId", "systemId", "hostId", "sectionName", "wallType", "material",
+        "width", "height", "thickness", "offset", "offsetMm", "rotationDeg", "angleDeg",
+        "widthMm", "heightMm", "depthMm", "diameterMm", "thicknessMm", "elevationMm", "flow", "areaSqM", "status",
+      ] as const) {
+        const val: unknown = Reflect.get(el, key);
+        if (val !== undefined) snap[key] = val;
+      }
       const pos = positionOf(el);
       if (pos) snap.position = pos;
+      const startPt = pointAtKey(el, "start");
+      if (startPt) snap.start = startPt;
+      const endPt = pointAtKey(el, "end");
+      if (endPt) snap.end = endPt;
+      for (const shapeKey of ["size", "profile"] as const) {
+        const raw: unknown = Reflect.get(el, shapeKey);
+        if (raw !== undefined) snap[shapeKey] = formatSizeOrProfile(raw, units) ?? raw;
+      }
+      const outFp = outlineFingerprint(el);
+      if (outFp) snap.outline = outFp;
       for (const [k, v] of Object.entries(bag).slice(0, 24)) snap[k] = v;
     }
     if (Object.keys(snap).length > 0) out[id] = snap;
@@ -2219,6 +2470,8 @@ export interface CoordinationViewer {
   readonly readableLines: ReadonlyMap<string, string>;
   /** Lines whose branches are closed/merged; their claims do not act as active leads. */
   readonly closedLines?: ReadonlySet<string>;
+  /** Subset of `closedLines` that merged into Main, so targeted dependencies can follow merged work onto Main. */
+  readonly mergedLines?: ReadonlySet<string>;
   /** True only for unauthenticated local devserver sessions where the local human owns all local proposals. */
   readonly allowLocalOwnerConfirm?: boolean;
   /** True when the viewer is a human manager (or local demo owner) who can manage claims and dependencies on this branch. */
@@ -2233,6 +2486,8 @@ export interface CoordinationViewer {
     elementIds: readonly string[],
     fields?: readonly string[],
   ) => Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
+  /** Optional live revision reader for checked readable lines. */
+  readonly readLiveRevision?: (lineId: string) => number | undefined;
   /** Optional explicit cursor override; absent uses the viewer's stored cursor on `line`. */
   readonly sinceSeq?: number;
   readonly includeDone?: boolean;
@@ -2265,6 +2520,12 @@ export interface DependencyViewItem extends CoordinationDependency {
   readonly matchingEvents: readonly CoordinationChangeEvent[];
   /** Live value differences detected directly against stored baselines on readable lines. */
   readonly baselineDrifts?: readonly PropertyDelta[];
+  /** Authoritative live source line inspected when `status === "changed"`, for freezing review snapshots in the UI. */
+  readonly liveSourceLine?: string;
+  /** Live head revision of `liveSourceLine` at view time. */
+  readonly liveSourceRevision?: number;
+  /** Live baseline snapshot of `liveSourceLine` at view time, so `Mark reviewed` binds to the exact values shown. */
+  readonly liveBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   /** True when target or baseline details were redacted because the source branch is not readable by this viewer. */
   readonly sourceRedacted?: boolean;
   readonly canManage?: boolean;
@@ -2295,19 +2556,54 @@ function eventAfterDependencyBaseline(ev: CoordinationChangeEvent, dep: Coordina
   return ev.at >= dep.recordedAt;
 }
 
-function baselineValueForField(
-  dep: CoordinationDependency,
-  elId: string,
+function lookupBagValue(
+  bag: Readonly<Record<string, unknown>>,
   field: string,
+  label?: string,
 ): { readonly found: true; readonly value: unknown } | { readonly found: false } {
-  const bag = dep.baseline?.[elId];
-  if (!bag) return { found: false };
   const shortKey = field.includes(".") ? field.slice(field.indexOf(".") + 1) : field;
   if (field in bag) return { found: true, value: bag[field] };
   if (shortKey in bag) return { found: true, value: bag[shortKey] };
   if (`values.${shortKey}` in bag) return { found: true, value: bag[`values.${shortKey}`] };
   if (`typeValues.${shortKey}` in bag) return { found: true, value: bag[`typeValues.${shortKey}`] };
+  const targetNorm = normalizeFieldKey(field);
+  const labelNorm = label ? normalizeFieldKey(label) : undefined;
+  for (const [k, v] of Object.entries(bag)) {
+    const kn = normalizeFieldKey(k);
+    if (kn === targetNorm || (labelNorm !== undefined && kn === labelNorm)) {
+      return { found: true, value: v };
+    }
+  }
   return { found: false };
+}
+
+function baselineValueForField(
+  dep: CoordinationDependency,
+  elId: string,
+  field: string,
+  label?: string,
+): { readonly found: true; readonly value: unknown } | { readonly found: false } {
+  const bag = dep.baseline?.[elId];
+  if (!bag) return { found: false };
+  return lookupBagValue(bag, field, label);
+}
+
+function matchedDeltasForDependency(ev: CoordinationChangeEvent, dep: CoordinationDependency): readonly PropertyDelta[] {
+  if (ev.deltas.length === 0) return [];
+  if (!dep.fields || dep.fields.length === 0) return ev.deltas;
+  const wanted = new Set<string>();
+  for (const f of dep.fields) {
+    wanted.add(f.toLowerCase());
+    wanted.add(normalizeFieldKey(f));
+  }
+  return ev.deltas.filter((d) => {
+    const fl = d.field.toLowerCase();
+    return (
+      wanted.has(fl) ||
+      wanted.has(normalizeFieldKey(d.field)) ||
+      (d.label !== undefined && (wanted.has(d.label.toLowerCase()) || wanted.has(normalizeFieldKey(d.label))))
+    );
+  });
 }
 
 function eventAlreadyMatchesBaseline(ev: CoordinationChangeEvent, dep: CoordinationDependency, matchedDeltas: readonly PropertyDelta[]): boolean {
@@ -2321,7 +2617,7 @@ function eventAlreadyMatchesBaseline(ev: CoordinationChangeEvent, dep: Coordinat
   // Require ALL affected watched elements present in the baseline to match (never suppress a change affecting a second unit).
   for (const elId of candidateElIds) {
     for (const d of matchedDeltas) {
-      const expected = baselineValueForField(dep, elId, d.field);
+      const expected = baselineValueForField(dep, elId, d.field, d.label);
       if (!expected.found || !sameSimpleValue(expected.value, d.next)) {
         return false;
       }
@@ -2330,8 +2626,55 @@ function eventAlreadyMatchesBaseline(ev: CoordinationChangeEvent, dep: Coordinat
   return true;
 }
 
-function eventMatchesDependency(ev: CoordinationChangeEvent, dep: CoordinationDependency): boolean {
-  if (dep.targetLine && dep.targetLine !== "any" && dep.targetLine !== ev.sourceLine) return false;
+/**
+ * Strictly verifies whether an `element_changed` event has been completely reverted
+ * in a branch's current live snapshot. Returns true ONLY when every watched element
+ * touched by `ev` AND every matched delta field is explicitly present in BOTH `dep.baseline`
+ * and `liveSnap`, with equal live and baseline values.
+ */
+function eventFullyRevertedInLiveSnapshot(
+  ev: CoordinationChangeEvent,
+  dep: CoordinationDependency,
+  liveSnap: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+): boolean {
+  if (ev.kind !== "element_changed" || !dep.baseline || ev.deltas.length === 0) return false;
+  const declaredIds = new Set(dep.elementIds ?? []);
+  const touchedWatched = new Set<string>();
+  if (ev.elementId && declaredIds.has(ev.elementId)) touchedWatched.add(ev.elementId);
+  for (const cid of ev.connectedIds ?? []) {
+    if (declaredIds.has(cid)) touchedWatched.add(cid);
+  }
+  if (touchedWatched.size === 0 && ev.elementId && (dep.derivedElementIds ?? []).includes(ev.elementId)) {
+    for (const id of declaredIds) touchedWatched.add(id);
+  }
+  if (touchedWatched.size === 0) return false;
+  const relevantDeltas = matchedDeltasForDependency(ev, dep);
+  if (relevantDeltas.length === 0) return false;
+  for (const elId of touchedWatched) {
+    const baseBag = dep.baseline[elId];
+    const liveBag = liveSnap[elId];
+    if (!baseBag || !liveBag) return false;
+    for (const d of relevantDeltas) {
+      const baseVal = lookupBagValue(baseBag, d.field, d.label);
+      const liveVal = lookupBagValue(liveBag, d.field, d.label);
+      if (!baseVal.found || !liveVal.found) return false;
+      const normBase = baseVal.value === undefined ? null : baseVal.value;
+      const normLive = liveVal.value === undefined ? null : liveVal.value;
+      if (!sameSimpleValue(normBase, normLive)) return false;
+    }
+  }
+  return true;
+}
+
+function eventMatchesDependency(
+  ev: CoordinationChangeEvent,
+  dep: CoordinationDependency,
+  mergedLines?: ReadonlySet<string>,
+): boolean {
+  if (dep.targetLine && dep.targetLine !== "any") {
+    const followsMergedToMain = mergedLines?.has(dep.targetLine) === true && ev.sourceLine === MAIN_LINE_ID;
+    if (dep.targetLine !== ev.sourceLine && !followsMergedToMain) return false;
+  }
   if (ev.kind === "decision_confirmed") {
     if (dep.decisionId !== undefined && dep.decisionId === ev.decisionId) return true;
     if (dep.kind === "question" && dep.questionId !== undefined && ev.questionId === dep.questionId) return true;
@@ -2352,18 +2695,7 @@ function eventMatchesDependency(ev: CoordinationChangeEvent, dep: CoordinationDe
       (ev.connectedIds ?? []).some((id) => depIds.has(id));
     if (!directHit && !connectedHit) return false;
     if (dep.fields && dep.fields.length > 0 && ev.kind === "element_changed" && ev.deltas.length > 0) {
-      const wanted = new Set<string>();
-      for (const f of dep.fields) {
-        const lower = f.toLowerCase();
-        wanted.add(lower);
-        const dot = lower.indexOf(".");
-        if (dot > 0) wanted.add(lower.slice(dot + 1));
-      }
-      const matchedDeltas = ev.deltas.filter((d) => {
-        const fl = d.field.toLowerCase();
-        const shortFl = fl.includes(".") ? fl.slice(fl.indexOf(".") + 1) : fl;
-        return wanted.has(fl) || wanted.has(shortFl) || (d.label !== undefined && wanted.has(d.label.toLowerCase()));
-      });
+      const matchedDeltas = matchedDeltasForDependency(ev, dep);
       if (matchedDeltas.length === 0) return false;
       // Do not re-alert when a previously reviewed value later lands on another branch (e.g. Main after merge).
       if (eventAlreadyMatchesBaseline(ev, dep, matchedDeltas)) return false;
@@ -2390,20 +2722,16 @@ function compareBaselineWithSnapshot(
     if (!current) continue;
     for (const [field, expected] of Object.entries(fields)) {
       const shortKey = field.includes(".") ? field.slice(field.indexOf(".") + 1) : field;
-      const actual =
-        field in current
-          ? current[field]
-          : `values.${shortKey}` in current
-            ? current[`values.${shortKey}`]
-            : `typeValues.${shortKey}` in current
-              ? current[`typeValues.${shortKey}`]
-              : undefined;
-      if (!sameSimpleValue(expected, actual)) {
+      const got = lookupBagValue(current, field);
+      const actual = got.found ? got.value : null;
+      const normExpected = expected === undefined ? null : expected;
+      const normActual = actual === undefined ? null : actual;
+      if (!sameSimpleValue(normExpected, normActual)) {
         drifts.push({
           field,
           label: shortKey.replace(/_/g, " "),
-          previous: expected,
-          next: actual ?? null,
+          previous: normExpected,
+          next: normActual,
           ...(sourceLine ? { sourceLine } : {}),
           ...(sourceBranchName ? { sourceBranchName } : {}),
         });
@@ -2544,7 +2872,8 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       (ev.kind !== "decision_confirmed" || (ev.decisionId !== undefined && visibleDecisionIds.has(ev.decisionId))),
   );
   const oldestRetainedSeq = state.events[0]?.seq ?? 1;
-  const historyTrimmed = state.events.length >= COORDINATION_MAX_EVENTS && oldestRetainedSeq > 1;
+  const trimmedBeforeSeq = state.trimmedBeforeSeq ?? 0;
+  const historyTrimmed = trimmedBeforeSeq > 0 || (state.events.length >= COORDINATION_MAX_EVENTS && oldestRetainedSeq > 1);
 
   // Track which readable lines actually modified each element (and the latest seq per (element, line))
   // so idle branches or pre-review Main placements never trigger false "changed" alerts.
@@ -2567,6 +2896,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
   const myDepsRaw = state.dependencies.filter((d) => d.line === viewer.line);
   const otherReadableLineIds = [...viewer.readableLines.keys()].filter((id) => id !== viewer.line && !viewer.closedLines?.has(id));
 
+  const revertedEventSeqsByDep = new Map<string, Set<number>>();
   const dependencies: DependencyViewItem[] = myDepsRaw.map((dep) => {
     const canManageDep = viewer.actor ? canManageRecordOwner(dep.actor, viewer.actor, viewer.canManageRecords) : false;
     // Codex #1 & #3: Never disclose restricted/unreadable target or baseline branch identifiers, derived type IDs, or baseline values.
@@ -2600,17 +2930,43 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     if (isUntracked) {
       return { ...dep, status: "untracked", matchingEvents: [], canManage: canManageDep };
     }
+    const depHistoryIncomplete =
+      (trimmedBeforeSeq > 0 && (dep.baselineSeq ?? 0) <= trimmedBeforeSeq) ||
+      (historyTrimmed && (dep.baselineSeq ?? 0) < oldestRetainedSeq);
+    const hasElementWatch = Boolean(dep.elementIds && dep.elementIds.length > 0);
+    const hasBaseline = Boolean(dep.baseline && Object.keys(dep.baseline).length > 0);
+    const targetClosedWithoutFollow =
+      dep.targetLine !== undefined &&
+      dep.targetLine !== "any" &&
+      viewer.closedLines?.has(dep.targetLine) === true &&
+      !(viewer.mergedLines?.has(dep.targetLine) === true && viewer.line !== MAIN_LINE_ID && viewer.readableLines.has(MAIN_LINE_ID));
+
     let matching = readableEvents.filter(
-      (ev) => ev.sourceLine !== viewer.line && eventAfterDependencyBaseline(ev, dep) && eventMatchesDependency(ev, dep),
+      (ev) => ev.sourceLine !== viewer.line && eventAfterDependencyBaseline(ev, dep) && eventMatchesDependency(ev, dep, viewer.mergedLines),
     );
     let baselineDrifts: PropertyDelta[] = [];
     let liveChecked = false;
-    let verificationIncomplete = viewer.allOpenReadableBranchesChecked === false;
-    const liveCleanLines = new Set<string>();
-    if (viewer.readLiveBaseline && dep.baseline && dep.elementIds && dep.elementIds.length > 0) {
+    let verificationIncomplete = viewer.allOpenReadableBranchesChecked === false || targetClosedWithoutFollow;
+    const liveCleanSnaps = new Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>();
+    let liveSourceLine: string | undefined;
+    let liveSourceRevision: number | undefined;
+    let liveBaseline: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
+
+    if (viewer.readLiveBaseline && hasBaseline && hasElementWatch && dep.elementIds) {
       let targetLines: string[];
       if (dep.targetLine && dep.targetLine !== "any") {
-        targetLines = viewer.readableLines.has(dep.targetLine) && dep.targetLine !== viewer.line && !viewer.closedLines?.has(dep.targetLine) ? [dep.targetLine] : [];
+        if (viewer.closedLines?.has(dep.targetLine)) {
+          targetLines =
+            viewer.mergedLines?.has(dep.targetLine) === true && viewer.line !== MAIN_LINE_ID && viewer.readableLines.has(MAIN_LINE_ID)
+              ? [MAIN_LINE_ID]
+              : [];
+        } else {
+          targetLines = viewer.readableLines.has(dep.targetLine) && dep.targetLine !== viewer.line ? [dep.targetLine] : [];
+        }
+      } else if (depHistoryIncomplete) {
+        // History was trimmed or had a publish gap since this dependency's baseline: compare against ALL open readable lines
+        // rather than trusting only retained events.
+        targetLines = otherReadableLineIds;
       } else {
         const activeLines = new Set<string>();
         const reviewedExternalLine = dep.baselineLine && dep.baselineLine !== viewer.line ? dep.baselineLine : undefined;
@@ -2631,7 +2987,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         }
         targetLines = [...activeLines];
       }
-      if (targetLines.length === 0 && (!dep.targetLine || dep.targetLine === "any") && !historyTrimmed && !verificationIncomplete) {
+      if (targetLines.length === 0 && (!dep.targetLine || dep.targetLine === "any") && !depHistoryIncomplete && !verificationIncomplete) {
         liveChecked = true;
       }
       for (const lineId of targetLines) {
@@ -2649,25 +3005,56 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
         );
         if (drifts.length > 0) {
           baselineDrifts = drifts;
+          liveSourceLine = lineId;
+          liveSourceRevision = viewer.readLiveRevision?.(lineId);
+          liveBaseline = snap;
           break;
         } else {
-          liveCleanLines.add(lineId);
+          liveCleanSnaps.set(lineId, snap);
         }
       }
     }
-    // Claude N2: When a watched branch's live values currently match `dep.baseline` again (e.g. 10,800 -> 12,400 -> 10,800 reverted),
-    // do not treat superseded `element_changed` events from that branch as still invalidating the dependency.
-    if (liveCleanLines.size > 0 && matching.length > 0 && dep.baseline) {
-      matching = matching.filter((ev) => !(ev.kind === "element_changed" && liveCleanLines.has(ev.sourceLine)));
+    // Claude B1 + Codex B4: Suppress an `element_changed` event ONLY when EVERY watched element touched by the event
+    // AND EVERY matched delta field is explicitly present in `dep.baseline` and equals the branch's current live snapshot.
+    if (liveCleanSnaps.size > 0 && matching.length > 0 && dep.baseline) {
+      matching = matching.filter((ev) => {
+        const snap = liveCleanSnaps.get(ev.sourceLine);
+        if (!snap) return true;
+        const reverted = eventFullyRevertedInLiveSnapshot(ev, dep, snap);
+        if (reverted) {
+          let set = revertedEventSeqsByDep.get(dep.id);
+          if (!set) revertedEventSeqsByDep.set(dep.id, (set = new Set()));
+          set.add(ev.seq);
+        }
+        return !reverted;
+      });
+    }
+    // When status is `changed` via events without `baselineDrifts` yet, capture the live snapshot for the latest event's line
+    // so the UI can freeze the exact reviewed values shown to the person.
+    if (matching.length > 0 && !liveSourceLine && viewer.readLiveBaseline && hasElementWatch && dep.elementIds) {
+      const latestEv = matching[matching.length - 1];
+      if (latestEv && viewer.readableLines.has(latestEv.sourceLine)) {
+        const snap = viewer.readLiveBaseline(latestEv.sourceLine, dep.elementIds, dep.fields);
+        if (snap) {
+          liveSourceLine = latestEv.sourceLine;
+          liveSourceRevision = viewer.readLiveRevision?.(latestEv.sourceLine);
+          liveBaseline = snap;
+        }
+      }
     }
     let status: DependencyStatus;
     if (matching.length > 0 || baselineDrifts.length > 0) {
       status = "changed";
     } else if (
       verificationIncomplete ||
+      (hasElementWatch && !hasBaseline) ||
       (!liveChecked &&
-        ((dep.targetLine && dep.targetLine !== "any" && viewer.readableLines.has(dep.targetLine) && otherReadableLineIds.includes(dep.targetLine)) ||
-          (historyTrimmed && (dep.baselineSeq ?? 0) < oldestRetainedSeq)))
+        ((hasElementWatch &&
+          dep.targetLine !== undefined &&
+          dep.targetLine !== "any" &&
+          viewer.readableLines.has(dep.targetLine) &&
+          otherReadableLineIds.includes(dep.targetLine)) ||
+          depHistoryIncomplete))
     ) {
       status = "unverified";
     } else {
@@ -2678,6 +3065,9 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       status,
       matchingEvents: matching.slice(-5),
       ...(baselineDrifts.length > 0 ? { baselineDrifts } : {}),
+      ...(liveSourceLine ? { liveSourceLine } : {}),
+      ...(liveSourceRevision !== undefined ? { liveSourceRevision } : {}),
+      ...(liveBaseline ? { liveBaseline } : {}),
       canManage: canManageDep,
     };
   });
@@ -2689,7 +3079,9 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     const sourceLineName = viewer.readableLines.get(ev.sourceLine) ?? ev.sourceBranchName ?? ev.sourceLine;
     const unseen = isUnseen(ev.seq);
 
-    const depHit = myDepsRaw.find((d) => eventAfterDependencyBaseline(ev, d) && eventMatchesDependency(ev, d));
+    const depHit = myDepsRaw.find(
+      (d) => !revertedEventSeqsByDep.get(d.id)?.has(ev.seq) && eventAfterDependencyBaseline(ev, d) && eventMatchesDependency(ev, d, viewer.mergedLines),
+    );
     if (depHit) {
       relevantMap.set(ev.seq, {
         event: ev,

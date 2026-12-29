@@ -2063,8 +2063,10 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
       const firstAssump = action.dependencies[0]?.assumption;
       const sample = firstAssump ? ` (${JSON.stringify(firstAssump.slice(0, 100))}${action.dependencies.length > 1 ? ` + ${action.dependencies.length - 1} more` : ""})` : "";
       parts.push(
-        `${action.replace ? "replace existing declared dependencies with" : "record"} ${action.dependencies.length} dependenc${action.dependencies.length === 1 ? "y" : "ies"}${sample}`,
+        `${action.replace ? "replace all existing declared dependencies with" : "record"} ${action.dependencies.length} dependenc${action.dependencies.length === 1 ? "y" : "ies"}${sample}`,
       );
+    } else if (action.replace) {
+      parts.push("replace all existing declared dependencies");
     }
     if (action.removeDependencyIds?.length) {
       parts.push(`remove ${action.removeDependencyIds.length} dependenc${action.removeDependencyIds.length === 1 ? "y" : "ies"} (${action.removeDependencyIds.slice(0, 3).join(", ")})`);

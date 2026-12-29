@@ -364,4 +364,119 @@ describe('AgentCoordinationDrawer & BranchApprovalDialog (#2793)', () => {
     fireEvent.click(screen.getByTestId('coordination-policy-save'))
     expect(submitCoordination).toHaveBeenCalledWith('ask_each_time')
   })
+
+  it('freezes reviewed baseline snapshot when Mark reviewed opens and supports cancel/reopen cleanly (Claude B2 / Codex B5)', async () => {
+    const depInitial = {
+      id: 'dep-rtu-review',
+      line: 'b-struct',
+      actor: { personId: 'p-devon', personName: 'Devon', kind: 'agent' as const, agentId: 'codex-struct', name: 'Codex Structural' },
+      origin: 'declared' as const,
+      kind: 'element' as const,
+      elementIds: ['rtu-1'],
+      fields: ['weight'],
+      assumption: 'Beams sized for 10,800 lb',
+      baseline: { 'rtu-1': { weight: 10800 } },
+      liveSourceLine: 'b-mech',
+      liveSourceRevision: 5,
+      liveBaseline: { 'rtu-1': { weight: 12400 } },
+      recordedAt: '2026-12-28T05:00:00.000Z',
+      updatedAt: '2026-12-28T05:05:00.000Z',
+      status: 'changed' as const,
+      matchingEvents: [
+        {
+          seq: 12,
+          id: 'ev-12',
+          sourceLine: 'b-mech',
+          sourceBranchName: 'Mechanical',
+          sourceRevision: 5,
+          actor: { personId: 'p-maya', personName: 'Maya', kind: 'agent' as const, agentId: 'claude-mech', name: 'Claude Mechanical' },
+          at: '2026-12-28T05:10:00.000Z',
+          kind: 'element_changed' as const,
+          elementId: 'rtu-1',
+          elementLabel: 'RTU-1',
+          deltas: [{ field: 'weight', label: 'Operating weight', previous: 10800, next: 12400, unit: 'lb' }],
+          summary: 'RTU-1 updated',
+        },
+      ],
+      canManage: true,
+    }
+    const baseView = {
+      ...SAMPLE_VIEW,
+      dependencies: [depInitial],
+      relevantChanges: [],
+      pendingConfirmations: [],
+      decisions: [],
+    }
+    const recordDependency = jest.fn(async (_dep: unknown) => ({
+      type: 'coordination_state' as const,
+      requestId: 'req-1',
+      view: baseView,
+      policy: { routine: 'autonomous' as const },
+    }))
+    const board = makeBoard({
+      state: { status: 'ready', view: baseView, policy: { routine: 'autonomous' } },
+      recordDependency,
+    })
+    const { rerender } = render(
+      <AgentCoordinationDrawer
+        board={board}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByTestId('coordination-tab-changes'))
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    expect(screen.getByTestId('coordination-dep-review-form')).toBeVisible()
+
+    // Cancel and reopen resets draft cleanly:
+    fireEvent.change(screen.getByTestId('coordination-dep-review-input'), { target: { value: 'Draft to discard' } })
+    fireEvent.click(screen.getByText('Cancel'))
+    expect(screen.queryByTestId('coordination-dep-review-form')).toBeNull()
+    fireEvent.click(screen.getByTestId('coordination-dep-mark-reviewed'))
+    expect(screen.getByTestId('coordination-dep-review-input')).toHaveValue('Beams sized for 10,800 lb')
+
+    // While the form is open showing 12,400 lb, a live prop update arrives with 15,000 lb!
+    const depLater = {
+      ...depInitial,
+      liveSourceRevision: 6,
+      liveBaseline: { 'rtu-1': { weight: 15000 } },
+      matchingEvents: [{ ...depInitial.matchingEvents[0]!, seq: 13, sourceRevision: 6 }],
+    }
+    rerender(
+      <AgentCoordinationDrawer
+        board={makeBoard({
+          state: { status: 'ready', view: { ...baseView, dependencies: [depLater] }, policy: { routine: 'autonomous' } },
+          recordDependency,
+        })}
+        connected
+        canEdit
+        currentBranch={BRANCHES[1]!}
+        branches={BRANCHES}
+        selectedIds={[]}
+        onSelectElements={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    )
+
+    fireEvent.change(screen.getByTestId('coordination-dep-review-input'), { target: { value: 'Beams resized for 12,400 lb' } })
+    fireEvent.click(screen.getByTestId('coordination-dep-save-review'))
+    await waitFor(() => expect(recordDependency).toHaveBeenCalledTimes(1))
+    // Must submit the FROZEN snapshot (12,400 lb / seq 12, NOT the unseen 15,000 lb / seq 13) and omit expectedSourceRevision when liveBaseline is bound!
+    expect(recordDependency).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'dep-rtu-review',
+        reviewFromLine: 'b-mech',
+        expectedBaseline: { 'rtu-1': { weight: 12400 } },
+        expectedEventSeq: 12,
+        assumption: 'Beams resized for 12,400 lb',
+      }),
+    )
+    expect(recordDependency.mock.calls[0]?.[0]).not.toHaveProperty('expectedSourceRevision')
+  })
 })

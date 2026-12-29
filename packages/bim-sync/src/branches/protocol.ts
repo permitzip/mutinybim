@@ -127,6 +127,8 @@ const coordinationDependencyInputSchema = z
     expectedSourceRevision: z.number().int().min(0).optional(),
     /** Optional latest matching event sequence displayed to the reviewer; refuses if a newer alert arrived. */
     expectedEventSeq: z.number().int().min(0).optional(),
+    /** Optional watched values displayed to the reviewer; refuses if any watched value changed while allowing unrelated commits on the source branch. */
+    expectedBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
     elementIds: scopeTokens,
     fields: scopeTokens,
     questionId: z.string().trim().min(1).max(120).optional(),

@@ -8446,7 +8446,7 @@ export default defineScript({
     summary: "Claim, update, pause, complete, or release responsibility for work on the current branch before drawing. Kept outside branch revisions (nothing to merge). First claimant on overlapping scope leads; others can narrow scope, divide areas with `excludes` (e.g. interior vs exterior), contribute supporting work, or declare `role: \"alternative\"`. Pass `{ release: true }` to release your claim. Routine coordination runs without extra approval prompts when the model's coordination policy is `autonomous` (default). Run in its own script.",
     signature: "claimWork(ctx: ScriptContext, spec: BranchClaimWorkSpec): void",
     example: layout(`    branches.claimWork(ctx, { title: "Rooftop mechanical equipment", scope: { disciplines: ["mechanical"], areas: ["Roof"], excludes: ["roof framing"] } });`, "{}"),
-    searchPhrases: ["claim work", "claim responsibility", "branch assignments", "say what I am working on", "avoid duplicate work", "divide scope", "release claim", "pause work"],
+    searchPhrases: ["claim work", "claim responsibility", "overlapping assignments", "branch assignments", "say what I am working on", "avoid duplicate work", "divide scope", "release claim", "pause work"],
     topics: ["coordination", "claim", "ownership", "scope", "agents"],
   },
   {
@@ -8454,7 +8454,7 @@ export default defineScript({
     summary: "Record, refresh (`reviewFromLine`), or remove (`removeDependencyIds`) element/assumption dependencies for this branch, share an explicit cross-discipline handoff/impact note (`handoff`), and/or mark updates seen (`ackSeq` cumulative or `ackEventSeq` single event). When a watched element or property changes on another readable branch, this branch receives old/new values, unit, source branch and assumption note. Routine coordination runs without extra prompts when policy is `autonomous`. Run in its own script.",
     signature: "dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void",
     example: layout(`    branches.dependOn(ctx, { dependencies: [{ elementIds: ["rtu-3"], fields: ["weight"], assumption: "Support beams sized for 10,800 lb" }] });`, "{}"),
-    searchPhrases: ["record dependency", "track assumption", "watch element across branches", "share loads with structural", "notify affected discipline", "handoff", "mark changes seen", "acknowledge coordination updates"],
+    searchPhrases: ["record dependency", "track assumption", "watch an element", "watch element across branches", "share loads with structural", "notify affected discipline", "handoff", "mark changes seen", "acknowledge coordination updates"],
     topics: ["coordination", "dependencies", "assumptions", "handoff", "deltas"],
   },
   {
@@ -8462,7 +8462,7 @@ export default defineScript({
     summary: "Propose resolving a question from internal project documentation, correspondence or meeting minutes (`action: \"propose\"`, citing `source`), or confirm/reject a proposed decision (`action: \"confirm\" | \"reject\"`). Confirming a sourced decision ALWAYS requires explicit confirmation by the controlling person, even when branch edits or routine coordination are autonomous. Restricted sources remain private to authorized readers. Run in its own script.",
     signature: "decide(ctx: ScriptContext, spec: BranchDecideSpec): void",
     example: layout(`    branches.decide(ctx, { action: "propose", questionId: "q-curb", title: "RTU-3 curb height", decision: "Use 18 in. insulated curb", source: { kind: "meeting", title: "OAC Minutes #4", excerpt: "18 in. curb approved" }, affectsDisciplines: ["structure"] });`, "{}"),
-    searchPhrases: ["propose sourced decision", "resolve question from document", "confirm decision", "confirm project decision", "meeting minutes decision", "sourced answer"],
+    searchPhrases: ["propose sourced decision", "resolve question from document", "confirm an answer", "confirm decision", "confirm project decision", "meeting minutes decision", "sourced answer"],
     topics: ["coordination", "decision", "question", "source", "confirmation"],
   },
   {

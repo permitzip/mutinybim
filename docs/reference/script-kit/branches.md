@@ -432,7 +432,7 @@ claimWork(ctx: ScriptContext, spec: BranchClaimWorkSpec): void
 
 Topics: coordination, claim, ownership, scope, agents
 
-Search phrases: claim work, claim responsibility, branch assignments, say what I am working on, avoid duplicate work, divide scope, release claim, pause work
+Search phrases: claim work, claim responsibility, overlapping assignments, branch assignments, say what I am working on, avoid duplicate work, divide scope, release claim, pause work
 
 <details><summary>Example script</summary>
 
@@ -460,7 +460,7 @@ dependOn(ctx: ScriptContext, spec: BranchDependOnSpec): void
 
 Topics: coordination, dependencies, assumptions, handoff, deltas
 
-Search phrases: record dependency, track assumption, watch element across branches, share loads with structural, notify affected discipline, handoff, mark changes seen, acknowledge coordination updates
+Search phrases: record dependency, track assumption, watch an element, watch element across branches, share loads with structural, notify affected discipline, handoff, mark changes seen, acknowledge coordination updates
 
 <details><summary>Example script</summary>
 
@@ -488,7 +488,7 @@ decide(ctx: ScriptContext, spec: BranchDecideSpec): void
 
 Topics: coordination, decision, question, source, confirmation
 
-Search phrases: propose sourced decision, resolve question from document, confirm decision, confirm project decision, meeting minutes decision, sourced answer
+Search phrases: propose sourced decision, resolve question from document, confirm an answer, confirm decision, confirm project decision, meeting minutes decision, sourced answer
 
 <details><summary>Example script</summary>
 

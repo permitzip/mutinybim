@@ -570,6 +570,51 @@ function summarizeBaseline(baseline: DependencyViewItem['baseline']): string[] {
   return items
 }
 
+interface FrozenDependencyReview {
+  readonly id: string
+  readonly origin: DependencyViewItem['origin']
+  readonly claimId?: string
+  readonly kind: DependencyViewItem['kind']
+  readonly targetLine?: string
+  readonly reviewFromLine?: string
+  readonly expectedSourceRevision?: number
+  readonly expectedEventSeq?: number
+  readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  readonly elementIds?: readonly string[]
+  readonly fields?: readonly string[]
+  readonly questionId?: string
+  readonly decisionId?: string
+}
+
+function freezeReviewSnapshot(dep: DependencyViewItem): FrozenDependencyReview {
+  const latestEv = dep.matchingEvents?.at(-1)
+  const reviewFromLine = dep.liveSourceLine ?? dep.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine
+  const expectedBaseline = dep.liveBaseline
+  // When `liveBaseline` is present, bind to exact watched values shown so unrelated commits on the peer branch never block review.
+  const expectedSourceRevision = expectedBaseline
+    ? undefined
+    : dep.liveSourceRevision ??
+      (latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
+        ? latestEv.sourceRevision
+        : undefined)
+  const expectedEventSeq = latestEv?.seq
+  return {
+    id: dep.id,
+    origin: dep.origin,
+    ...(dep.claimId ? { claimId: dep.claimId } : {}),
+    kind: dep.kind,
+    ...(dep.targetLine ? { targetLine: dep.targetLine } : {}),
+    ...(reviewFromLine ? { reviewFromLine } : {}),
+    ...(expectedSourceRevision !== undefined ? { expectedSourceRevision } : {}),
+    ...(expectedEventSeq !== undefined ? { expectedEventSeq } : {}),
+    ...(expectedBaseline ? { expectedBaseline } : {}),
+    ...(dep.elementIds ? { elementIds: [...dep.elementIds] } : {}),
+    ...(dep.fields ? { fields: [...dep.fields] } : {}),
+    ...(dep.questionId ? { questionId: dep.questionId } : {}),
+    ...(dep.decisionId ? { decisionId: dep.decisionId } : {}),
+  }
+}
+
 function DependencyCard({
   dep,
   canEdit,
@@ -580,12 +625,13 @@ function DependencyCard({
   readonly dep: DependencyViewItem
   readonly canEdit: boolean
   readonly onSelectElements: (ids: readonly string[], label?: string) => void
-  readonly onMarkReviewed?: (dep: DependencyViewItem, updatedAssumption: string) => Promise<void>
+  readonly onMarkReviewed?: (snapshot: FrozenDependencyReview, updatedAssumption: string) => Promise<void>
   readonly onRemove?: (dep: DependencyViewItem) => Promise<void>
 }) {
   const [busy, setBusy] = useState<'review' | 'remove' | null>(null)
-  const [reviewing, setReviewing] = useState(false)
+  const [reviewSnapshot, setReviewSnapshot] = useState<FrozenDependencyReview | null>(null)
   const [reviewedAssumption, setReviewedAssumption] = useState(dep.assumption)
+  const reviewing = reviewSnapshot !== null
   const latest = dep.matchingEvents?.at(-1)
   const liveDrifts = dep.baselineDrifts ?? []
   const baselineItems = summarizeBaseline(dep.baseline)
@@ -670,9 +716,10 @@ function DependencyCard({
               disabled={busy !== null || !reviewedAssumption.trim()}
               data-testid="coordination-dep-save-review"
               onClick={() => {
+                if (!reviewSnapshot) return
                 setBusy('review')
-                void onMarkReviewed(dep, reviewedAssumption.trim())
-                  .then(() => setReviewing(false))
+                void onMarkReviewed(reviewSnapshot, reviewedAssumption.trim())
+                  .then(() => setReviewSnapshot(null))
                   .catch((err: unknown) => toast.error(err instanceof Error ? err.message : 'Could not save reviewed baseline.'))
                   .finally(() => setBusy(null))
               }}
@@ -687,7 +734,7 @@ function DependencyCard({
               disabled={busy !== null}
               onClick={() => {
                 setReviewedAssumption(dep.assumption)
-                setReviewing(false)
+                setReviewSnapshot(null)
               }}
             >
               Cancel
@@ -713,7 +760,7 @@ function DependencyCard({
               data-testid="coordination-dep-mark-reviewed"
               onClick={() => {
                 setReviewedAssumption(dep.assumption)
-                setReviewing(true)
+                setReviewSnapshot(freezeReviewSnapshot(dep))
               }}
             >
               <Check className="size-3.5" aria-hidden />
@@ -1415,27 +1462,9 @@ export function AgentCoordinationDrawer({
                       dep={dep}
                       canEdit={canEdit}
                       onSelectElements={onSelectElements}
-                      onMarkReviewed={async (d, updatedAssumption) => {
-                        const latestEv = d.matchingEvents?.at(-1)
-                        const reviewFromLine = d.baselineDrifts?.[0]?.sourceLine ?? latestEv?.sourceLine
-                        const expectedSourceRevision =
-                          latestEv && (!reviewFromLine || latestEv.sourceLine === reviewFromLine) && latestEv.sourceRevision > 0
-                            ? latestEv.sourceRevision
-                            : undefined
-                        const expectedEventSeq = latestEv?.seq
+                      onMarkReviewed={async (snapshot, updatedAssumption) => {
                         await board.recordDependency({
-                          id: d.id,
-                          origin: d.origin,
-                          ...(d.claimId ? { claimId: d.claimId } : {}),
-                          kind: d.kind,
-                          ...(d.targetLine ? { targetLine: d.targetLine } : {}),
-                          ...(reviewFromLine ? { reviewFromLine } : {}),
-                          ...(expectedSourceRevision !== undefined ? { expectedSourceRevision } : {}),
-                          ...(expectedEventSeq !== undefined ? { expectedEventSeq } : {}),
-                          ...(d.elementIds ? { elementIds: d.elementIds } : {}),
-                          ...(d.fields ? { fields: d.fields } : {}),
-                          ...(d.questionId ? { questionId: d.questionId } : {}),
-                          ...(d.decisionId ? { decisionId: d.decisionId } : {}),
+                          ...snapshot,
                           assumption: updatedAssumption,
                         })
                         toast.success('Updated dependency baseline after review.')

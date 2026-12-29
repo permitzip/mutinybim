@@ -331,6 +331,7 @@ export type ScriptBranchAction =
         readonly reviewFromLine?: string;
         readonly expectedSourceRevision?: number;
         readonly expectedEventSeq?: number;
+        readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
         readonly elementIds?: readonly string[];
         readonly fields?: readonly string[];
         readonly questionId?: string;
@@ -686,6 +687,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
               reviewFromLine: z.string().trim().min(1).max(100).optional(),
               expectedSourceRevision: z.number().int().min(0).optional(),
               expectedEventSeq: z.number().int().min(0).optional(),
+              expectedBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
               elementIds: z.array(z.string().trim().min(1).max(160)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
               fields: z.array(z.string().trim().min(1).max(120)).max(COORDINATION_MAX_SCOPE_ITEMS).optional(),
               questionId: z.string().trim().min(1).max(120).optional(),
@@ -711,7 +713,11 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       ackSeq: z.number().int().min(0).optional(),
       ackEventSeq: z.number().int().min(1).optional(),
     })
-    .strict(),
+    .strict()
+    .refine((v) => !(v.replace === true && (!v.dependencies || v.dependencies.length === 0)), {
+      message: "replace: true requires at least one replacement dependency; use removeDependencyIds to remove specific dependencies.",
+      path: ["replace"],
+    }),
   z
     .object({
       action: z.literal("coordination_decide"),

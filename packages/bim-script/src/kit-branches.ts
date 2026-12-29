@@ -115,6 +115,8 @@ export interface BranchDependencyInput {
   readonly expectedSourceRevision?: number;
   /** Optional latest matching event sequence displayed to the reviewer; server refuses if a newer alert arrived. */
   readonly expectedEventSeq?: number;
+  /** Optional watched baseline values displayed to the reviewer; server refuses if watched values changed while allowing unrelated source commits. */
+  readonly expectedBaseline?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly elementIds?: readonly string[];
   readonly fields?: readonly string[];
   readonly questionId?: string;
@@ -505,6 +507,11 @@ export const branches = {
     const rawReplace = !singleDep && "replace" in spec ? spec.replace : undefined;
     const hasHandoff = rawHandoff !== undefined;
     const hasAck = rawAckSeq !== undefined || rawAckEventSeq !== undefined;
+    if (rawReplace === true && !hasDeps) {
+      throw new ScriptBuildError(
+        "branches.dependOn: replace: true requires at least one replacement dependency; use removeDependencyIds to remove specific dependencies.",
+      );
+    }
     if (!hasDeps && !hasRemove && !hasHandoff && !hasAck) {
       throw new ScriptBuildError("branches.dependOn: provide at least one of dependencies, removeDependencyIds, handoff, ackSeq, or ackEventSeq.");
     }
@@ -517,6 +524,7 @@ export const branches = {
           ...(d.reviewFromLine ? { reviewFromLine: validateBranchText(d.reviewFromLine, `dependencies[${i}].reviewFromLine`, 100) } : {}),
           ...(d.expectedSourceRevision !== undefined ? { expectedSourceRevision: Math.max(0, Math.floor(d.expectedSourceRevision)) } : {}),
           ...(d.expectedEventSeq !== undefined ? { expectedEventSeq: Math.max(0, Math.floor(d.expectedEventSeq)) } : {}),
+          ...(d.expectedBaseline !== undefined ? { expectedBaseline: d.expectedBaseline } : {}),
           ...(d.elementIds ? { elementIds: d.elementIds } : {}),
           ...(d.fields ? { fields: d.fields } : {}),
           ...(d.questionId ? { questionId: validateBranchText(d.questionId, `dependencies[${i}].questionId`, 120) } : {}),

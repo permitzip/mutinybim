@@ -567,6 +567,14 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
         bMech,
       );
       expect(expConfirm.saved.status).toBe("saved");
+
+      // Codex B8 / Claude Important #2: `replace: true` with only `removeDependencyIds` (no replacement `dependencies`) is refused!
+      const badReplaceRun = await agent.run(
+        `branches.dependOn(ctx, { replace: true, removeDependencyIds: ["dep-any"] });`,
+        bStruct,
+      );
+      expect(badReplaceRun.status).not.toBe("previewed");
+      expect(JSON.stringify(badReplaceRun)).toContain("replace: true requires");
     } finally {
       await agent.close();
       await models.close();

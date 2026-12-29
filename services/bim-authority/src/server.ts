@@ -545,6 +545,12 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
         const targetHead = await opened.runtime.sequencer.head();
         const q = targetHead.elements[input.questionId];
         if (!q || q.kind !== "question") return { ok: false, reason: `Question "${input.questionId}" was not found.` };
+        if (input.expectedQuestionText !== undefined && typeof q.text === "string" && q.text.trim() !== input.expectedQuestionText.trim()) {
+          return {
+            ok: false,
+            reason: `Question "${input.questionId}" text changed since this decision was proposed. Propose an updated decision against the current question.`,
+          };
+        }
         if (q.status === "answered") {
           const existingAnswer = typeof q.answer === "string" ? q.answer : undefined;
           return {

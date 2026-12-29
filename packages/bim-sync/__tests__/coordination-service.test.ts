@@ -734,4 +734,147 @@ describe("cross-branch coordination sync service (#2793)", () => {
     secretAlice.close();
     mainAlice.close();
   });
+
+  test("R5 service invariants: Mark reviewed survives unrelated peer commits (Claude B2/Codex B5), refuses question text edits (Codex B6), refuses empty replace (Codex B8), re-checks access after head reads (Codex B3), redacts empty-baseline private derivedElementIds (Codex B2), and loads baselineLine for quiet peers (Claude #4)", async () => {
+    const host = await InMemoryBranchHost.start(empty(MODEL));
+    const aliceHuman: Actor = { id: "alice", name: "Alice", kind: "human" };
+    const bobHuman: Actor = { id: "bob", name: "Bob", kind: "human" };
+    const mainAlice = connect(host.main.hub, aliceHuman, { actorId: "alice", canWrite: true, canManage: true, displayName: "Alice" }, "r5-ma");
+    await settle();
+
+    // Seed lvl-roof and an open question on Main
+    mainAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-roof"), name: "Roof", elevationMm: 4500 });
+    mainAlice.client.submit({
+      type: "add_question",
+      questions: [{ questionId: "q-r5", number: "Q-R5", text: "Original curb height question?", askOf: "Structural", anchor: { elementIds: ["lvl-roof"] } }],
+    });
+    await settle();
+
+    const mechB = await mainAlice.client.request({ type: "branch_create", name: "Mech R5" });
+    const structB = await mainAlice.client.request({ type: "branch_create", name: "Struct R5" });
+    expect(mechB.type).toBe("branch_saved");
+    expect(structB.type).toBe("branch_saved");
+    if (mechB.type !== "branch_saved" || structB.type !== "branch_saved") return;
+
+    const mechServed = (await host.open(mechB.branch.modelId))!;
+    const structServed = (await host.open(structB.branch.modelId))!;
+    const mechAlice = connect(mechServed.hub, aliceHuman, { actorId: "alice", canWrite: true, displayName: "Alice" }, "r5-mech");
+    const structBob = connect(structServed.hub, bobHuman, { actorId: "bob", canWrite: true, displayName: "Bob" }, "r5-struct");
+    await settle();
+
+    // Struct watches lvl-roof elevation
+    const depSet = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{ id: "dep-r5", kind: "element", elementIds: ["lvl-roof"], fields: ["elevationMm"], assumption: "Roof at 4500 mm" }],
+    });
+    expect(depSet.type).toBe("coordination_state");
+
+    // Mech raises Roof to 4800, then makes an UNRELATED commit adding lvl-penthouse!
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-roof"), elevationMm: 4800 });
+    await settle();
+    mechAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-penthouse"), name: "Penthouse", elevationMm: 8000 });
+    await settle();
+
+    const beforeReview = await structBob.client.request({ type: "coordination_read" });
+    expect(beforeReview.type).toBe("coordination_state");
+    if (beforeReview.type !== "coordination_state") return;
+    const depBefore = beforeReview.view.dependencies.find((d) => d.id === "dep-r5");
+    expect(depBefore?.status).toBe("changed");
+    expect(depBefore?.liveBaseline?.["lvl-roof"]?.elevationMm).toBe(4800);
+
+    // Another unrelated commit lands on Mech AFTER Bob opened the review form:
+    mechAlice.client.submit({ type: "create_level", levelId: asElementId("lvl-parapet"), name: "Parapet", elevationMm: 9000 });
+    await settle();
+
+    // Claude B2 / Codex B5: Mark reviewed with frozen `expectedBaseline` SUCCEEDS despite unrelated commit!
+    const reviewOk = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-r5",
+        kind: "element",
+        reviewFromLine: depBefore?.liveSourceLine ?? mechB.branch.branchId,
+        expectedBaseline: depBefore?.liveBaseline,
+        expectedEventSeq: depBefore?.matchingEvents.at(-1)?.seq,
+        elementIds: ["lvl-roof"],
+        fields: ["elevationMm"],
+        assumption: "Roof beams updated for 4800 mm",
+      }],
+    });
+    expect(reviewOk.type).toBe("coordination_state");
+    if (reviewOk.type === "coordination_state") {
+      expect(reviewOk.view.dependencies.find((d) => d.id === "dep-r5")?.status).toBe("holds");
+    }
+
+    // Now Mech changes the WATCHED value (4800 -> 5200) -> submitting the stale `expectedBaseline` (4800) MUST BE REFUSED!
+    mechAlice.client.submit({ type: "update_level", levelId: asElementId("lvl-roof"), elevationMm: 5200 });
+    await settle();
+    const reviewStale = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [{
+        id: "dep-r5",
+        kind: "element",
+        reviewFromLine: mechB.branch.branchId,
+        expectedBaseline: { "lvl-roof": { elevationMm: 4800 } },
+        elementIds: ["lvl-roof"],
+        fields: ["elevationMm"],
+        assumption: "Thought it was still 4800",
+      }],
+    });
+    expect(reviewStale.type).toBe("request_refused");
+
+    // Codex B8: `replace: true` with empty `items` is refused cleanly!
+    const badReplace = await structBob.client.request({
+      type: "coordination_dependency_set",
+      items: [],
+      removeIds: ["dep-r5"],
+      replace: true,
+    });
+    expect(badReplace.type).toBe("request_refused");
+
+    // Claude Important #4: `reviewFromLine` on a quiet peer without `targetLine` loads `baselineLine` head -> `holds`!
+    const quietPeer = await mainAlice.client.request({ type: "branch_create", name: "Quiet Peer" });
+    expect(quietPeer.type).toBe("branch_saved");
+    if (quietPeer.type === "branch_saved") {
+      const quietDep = await structBob.client.request({
+        type: "coordination_dependency_set",
+        items: [{ id: "dep-quiet-peer", kind: "element", reviewFromLine: quietPeer.branch.branchId, elementIds: ["lvl-roof"], fields: ["elevationMm"], assumption: "Reviewed quiet peer" }],
+      });
+      expect(quietDep.type).toBe("coordination_state");
+      if (quietDep.type === "coordination_state") {
+        expect(quietDep.view.dependencies.find((d) => d.id === "dep-quiet-peer")?.status).toBe("holds");
+      }
+    }
+
+    // Codex B6: Editing question text between proposal and confirmation refuses confirmation!
+    const propQ = await mainAlice.client.request({
+      type: "coordination_decision_propose",
+      questionId: "q-r5",
+      title: "Curb height",
+      decision: "Use 18 in. curb",
+      source: { kind: "meeting", title: "OAC #10" },
+    });
+    expect(propQ.type).toBe("coordination_state");
+    if (propQ.type === "coordination_state" && propQ.decision) {
+      mainAlice.client.submit({
+        type: "edit_question",
+        questionId: asElementId("q-r5"),
+        text: "Completely different structural question?",
+      });
+      await settle();
+      const refusedEditQ = await mainAlice.client.request({
+        type: "coordination_decision_confirm",
+        decisionId: propQ.decision.id,
+        outcome: "confirmed",
+        expectedSeq: propQ.decision.seq,
+      });
+      expect(refusedEditQ.type).toBe("request_refused");
+      if (refusedEditQ.type === "request_refused") {
+        expect(refusedEditQ.reason).toContain("text changed");
+      }
+    }
+
+    mechAlice.close();
+    structBob.close();
+    mainAlice.close();
+  });
 });

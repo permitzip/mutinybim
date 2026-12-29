@@ -26,6 +26,7 @@ import {
   expandDerivedWatchedElementIds,
   forkSteps,
   MAIN_LINE_ID,
+  markCoordinationHistoryGap,
   mergeIntoPlanHasWrites,
   parseAgentSubject,
   parseBranchModelId,
@@ -122,6 +123,7 @@ export interface BranchServiceOptions {
     readonly lineId: string;
     readonly questionId: string;
     readonly answer: string;
+    readonly expectedQuestionText?: string;
     readonly actor: Actor;
   }) => Promise<{ readonly ok: boolean; readonly alreadyAnswered?: boolean; readonly existingAnswer?: string; readonly reason?: string }>;
   /** #2793: invoked after the shared coordination board mutates so connected hubs can broadcast a lightweight invalidation cue. */
@@ -202,11 +204,12 @@ export async function recordCommittedCoordinationChanges(input: {
   readonly before: ModelState;
   readonly after: ModelState;
   readonly changeset: Changeset;
+  readonly markHistoryGap?: boolean;
 }): Promise<{ readonly addedCount: number; readonly latestSeq: number }> {
   if (!input.registry.changeCoordination || !input.registry.coordination) return { addedCount: 0, latestSeq: 0 };
   const changedIds = input.changeset.elements.map((e) => String(e.id));
   const removedIds = (input.changeset.removedIds ?? []).map(String);
-  if (changedIds.length === 0 && removedIds.length === 0) return { addedCount: 0, latestSeq: 0 };
+  if (changedIds.length === 0 && removedIds.length === 0 && !input.markHistoryGap) return { addedCount: 0, latestSeq: 0 };
   const rawActor = input.changeset.actor;
   const parsed = rawActor.kind === "agent" ? parseAgentSubject(rawActor.id) : null;
   const personId = parsed?.personSubject ?? agentOnBehalfOf(rawActor.id) ?? rawActor.id;
@@ -254,10 +257,12 @@ export async function recordCommittedCoordinationChanges(input: {
     ...(watchedElementIds && watchedElementIds.size > 0 ? { watchedElementIds } : {}),
     ...(watchedFields && watchedFields.size > 0 ? { watchedFields } : {}),
   });
-  if (events.length === 0) return { addedCount: 0, latestSeq: 0 };
+  if (events.length === 0 && !input.markHistoryGap) return { addedCount: 0, latestSeq: 0 };
   let addedCount = 0;
   const next = await input.registry.changeCoordination(input.baseModelId, (state) => {
-    const res = appendCoordinationEvents(state, events);
+    const baseState = input.markHistoryGap ? markCoordinationHistoryGap(state) : state;
+    if (events.length === 0) return baseState;
+    const res = appendCoordinationEvents(baseState, events);
     addedCount = res.added.length;
     return res.state;
   });
@@ -268,7 +273,9 @@ export async function recordCommittedCoordinationChanges(input: {
  * Captures immutable revision-specific before/after snapshots synchronously at
  * commit time (no async `readHead()` race during commit bursts) and publishes
  * coordination events strictly after durability (`onDurable`), retaining failed
- * deliveries for retry rather than dropping them.
+ * deliveries for retry rather than dropping them. If retries are exhausted, a
+ * durable `trimmedBeforeSeq` gap marker is persisted on the board as soon as
+ * storage recovers so history gaps survive model unload/restart.
  */
 export function createDurableCoordinationPublisher(opts: {
   readonly registry: BranchRegistry;
@@ -287,6 +294,7 @@ export function createDurableCoordinationPublisher(opts: {
   let chain: Promise<void> = Promise.resolve();
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let unrecoverableFailure = false;
+  let needsGapMarker = false;
 
   const clearRetryTimer = (): void => {
     if (retryTimer !== null) {
@@ -296,7 +304,7 @@ export function createDurableCoordinationPublisher(opts: {
   };
 
   const scheduleRetry = (attempt: number): void => {
-    if (retryTimer !== null || pending.size === 0) return;
+    if (retryTimer !== null || (pending.size === 0 && !needsGapMarker)) return;
     const delayMs = Math.min(4000, 150 * 2 ** Math.max(0, attempt - 1));
     retryTimer = setTimeout(() => {
       retryTimer = null;
@@ -305,6 +313,12 @@ export function createDurableCoordinationPublisher(opts: {
     if (typeof retryTimer === "object" && "unref" in retryTimer && typeof retryTimer.unref === "function") {
       retryTimer.unref();
     }
+  };
+
+  const persistGapMarkerIfNeeded = async (): Promise<void> => {
+    if (!needsGapMarker || !opts.registry.changeCoordination) return;
+    await opts.registry.changeCoordination(opts.baseModelId, (state) => markCoordinationHistoryGap(state));
+    needsGapMarker = false;
   };
 
   const flush = (): void => {
@@ -328,8 +342,10 @@ export function createDurableCoordinationPublisher(opts: {
             before: entry.before,
             after: entry.after,
             changeset: entry.changeset,
+            markHistoryGap: needsGapMarker,
           });
           pending.delete(rev);
+          needsGapMarker = false;
           if (pending.size === 0) {
             clearRetryTimer();
           }
@@ -339,6 +355,7 @@ export function createDurableCoordinationPublisher(opts: {
           if (entry.attempts >= 6) {
             pending.delete(rev);
             unrecoverableFailure = true;
+            needsGapMarker = true;
           } else {
             maxFailedAttempt = Math.max(maxFailedAttempt, entry.attempts);
           }
@@ -351,13 +368,20 @@ export function createDurableCoordinationPublisher(opts: {
           });
         }
       }
-      if (maxFailedAttempt > 0 && pending.size > 0) scheduleRetry(maxFailedAttempt);
+      if (needsGapMarker && pending.size === 0) {
+        try {
+          await persistGapMarkerIfNeeded();
+        } catch {
+          maxFailedAttempt = Math.max(maxFailedAttempt, 3);
+        }
+      }
+      if (maxFailedAttempt > 0 && (pending.size > 0 || needsGapMarker)) scheduleRetry(maxFailedAttempt);
     });
   };
 
   return {
     hasPending(): boolean {
-      return pending.size > 0 || unrecoverableFailure;
+      return pending.size > 0 || unrecoverableFailure || needsGapMarker;
     },
     resetHead(next: ModelState): void {
       prevHead = next;
@@ -365,6 +389,7 @@ export function createDurableCoordinationPublisher(opts: {
       pending.clear();
       clearRetryTimer();
       unrecoverableFailure = false;
+      needsGapMarker = false;
     },
     onCommit(changeset: Changeset): void {
       const rev = Number(changeset.revision);
@@ -388,6 +413,8 @@ export function createDurableCoordinationPublisher(opts: {
           prevHead = after;
           pending.set(rev, { before: snapBefore, after, changeset, attempts: 0 });
         } catch (err: unknown) {
+          unrecoverableFailure = true;
+          needsGapMarker = true;
           console.error(`${opts.logPrefix} reading head after commit failed`, {
             baseModelId: opts.baseModelId,
             sourceLine: opts.sourceLine,
@@ -1026,6 +1053,15 @@ export class BranchService {
     return closed;
   }
 
+  private async mergedLineSet(): Promise<ReadonlySet<string>> {
+    const branches = await this.opts.registry.list(this.baseModelId);
+    const merged = new Set<string>();
+    for (const b of branches) {
+      if (b.state === "merged") merged.add(b.branchId);
+    }
+    return merged;
+  }
+
   private async canEditLine(who: BranchCaller, lineId: string): Promise<boolean> {
     const { registry } = this.opts;
     if (lineId !== MAIN_LINE_ID) {
@@ -1139,14 +1175,14 @@ export class BranchService {
   ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
     const liveWho = who.current ? who.current() : who;
     if (!liveWho) throw new BranchRefusal("Your session ended before the coordination board could be read.");
-    const [readableLines, closedLines, policy] = await Promise.all([
+    const [readableLines, closedLines, mergedLines, policy] = await Promise.all([
       this.readableLineMap(liveWho),
       this.closedLineSet(),
+      this.mergedLineSet(),
       this.coordinationPolicyRule(true),
     ]);
     const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
     const lineName = this.branch?.name ?? "Main";
-    const actor = coordinationActorOf(liveWho);
 
     // Load live heads for readable open lines relevant to baseline-tracked dependencies (bounded to 12 lines).
     const liveHeads = new Map<string, ModelState>();
@@ -1155,16 +1191,28 @@ export class BranchService {
     if (myBaselineDeps.length > 0 && this.opts.readLineHead) {
       const candidateLines = new Set<string>();
       const watchedSet = new Set<string>();
+      const trimmedBeforeSeq = state.trimmedBeforeSeq ?? 0;
+      let anyHistoryGap = false;
       for (const dep of myBaselineDeps) {
+        if (dep.baselineLine && dep.baselineLine !== currentLine && readableLines.has(dep.baselineLine) && !closedLines.has(dep.baselineLine)) {
+          candidateLines.add(dep.baselineLine);
+        }
         if (dep.targetLine && dep.targetLine !== "any") {
-          if (readableLines.has(dep.targetLine) && dep.targetLine !== currentLine && !closedLines.has(dep.targetLine)) {
+          if (mergedLines.has(dep.targetLine)) {
+            if (currentLine !== MAIN_LINE_ID && readableLines.has(MAIN_LINE_ID)) candidateLines.add(MAIN_LINE_ID);
+          } else if (readableLines.has(dep.targetLine) && dep.targetLine !== currentLine && !closedLines.has(dep.targetLine)) {
             candidateLines.add(dep.targetLine);
           }
         } else {
+          if (trimmedBeforeSeq > 0 && (dep.baselineSeq ?? 0) <= trimmedBeforeSeq) anyHistoryGap = true;
           for (const id of dep.elementIds ?? []) watchedSet.add(id);
         }
       }
-      if (watchedSet.size > 0) {
+      if (anyHistoryGap) {
+        for (const lineId of readableLines.keys()) {
+          if (lineId !== currentLine && !closedLines.has(lineId)) candidateLines.add(lineId);
+        }
+      } else if (watchedSet.size > 0) {
         for (const ev of state.events) {
           if (ev.sourceLine === currentLine || !readableLines.has(ev.sourceLine) || closedLines.has(ev.sourceLine)) continue;
           if (ev.kind !== "element_changed" && ev.kind !== "element_removed") continue;
@@ -1191,22 +1239,35 @@ export class BranchService {
       );
     }
 
-    const isLocalOwner = liveWho.actorId === "*" && liveWho.canManage === undefined && actor?.kind === "human";
+    // Codex B3: Re-check live caller session and branch readability AFTER async head reads so access
+    // revoked while heads were loading can never leak into the returned view.
+    const postWho = who.current ? who.current() : who;
+    if (!postWho) throw new BranchRefusal("Your session ended before the coordination board could be read.");
+    const postReadableLines = await this.readableLineMap(postWho);
+    const postActor = coordinationActorOf(postWho);
+    const isLocalOwner = postWho.actorId === "*" && postWho.canManage === undefined && postActor?.kind === "human";
     const view = buildCoordinationView(state, {
       line: currentLine,
       lineName,
-      actor,
-      readableLines,
+      actor: postActor,
+      readableLines: postReadableLines,
       closedLines,
+      mergedLines,
       allowLocalOwnerConfirm: isLocalOwner,
-      canManageRecords: liveWho.canManage === true || isLocalOwner,
-      canViewRestrictedSources: liveWho.canViewRestrictedSources === true,
+      canManageRecords: postWho.canManage === true || isLocalOwner,
+      canViewRestrictedSources: postWho.canViewRestrictedSources === true,
       allOpenReadableBranchesChecked,
       ...(liveHeads.size > 0
         ? {
             readLiveBaseline: (lineId, elementIds, fields) => {
+              if (!postReadableLines.has(lineId)) return undefined;
               const head = liveHeads.get(lineId);
               return head ? captureElementBaseline(head, elementIds, fields) : undefined;
+            },
+            readLiveRevision: (lineId) => {
+              if (!postReadableLines.has(lineId)) return undefined;
+              const head = liveHeads.get(lineId);
+              return head ? Number(head.revision) : undefined;
             },
           }
         : {}),
@@ -1359,6 +1420,11 @@ export class BranchService {
     removeIds?: readonly string[],
     onBehalfOfAgent?: { readonly agentId: string; readonly name: string },
   ): Promise<Extract<BranchServerMessage, { type: "coordination_state" }>> {
+    if (replace === true && items.length === 0) {
+      throw new BranchRefusal(
+        "replace: true requires at least one replacement dependency; use removeIds / removeDependencyIds to remove specific dependencies.",
+      );
+    }
     const actor = await this.requireCoordinationWrite(who, { routineWrite: true, ...(onBehalfOfAgent ? { onBehalfOfAgent } : {}) });
     const currentLine = this.branch?.branchId ?? MAIN_LINE_ID;
     const [readableLines, closedLines, currentHead] = await Promise.all([
@@ -1408,8 +1474,33 @@ export class BranchService {
           baselineSourceLine && this.opts.readLineHead
             ? (await this.opts.readLineHead(baselineSourceLine).catch(() => null)) ?? currentHead
             : currentHead;
-        // Codex #5 / Claude review race: bind review baseline capture to the revision/event actually shown.
-        if (item.expectedSourceRevision !== undefined && sourceHead && Number(sourceHead.revision) !== item.expectedSourceRevision) {
+        const currentBaselineSnap =
+          sourceHead && item.elementIds && item.elementIds.length > 0
+            ? captureElementBaseline(sourceHead, item.elementIds, item.fields)
+            : undefined;
+        // Claude B2 / Codex B5: bind review baseline capture to the watched values shown (allowing unrelated commits on the source branch)
+        // or to an explicit revision pin when `expectedSourceRevision` is sent without `expectedBaseline`.
+        if (item.expectedBaseline !== undefined) {
+          const lineLabel = baselineSourceLine ? (readableLines.get(baselineSourceLine) ?? baselineSourceLine) : (this.branch?.name ?? "Main");
+          const currentSnap = currentBaselineSnap ?? {};
+          const normalizeJson = (v: unknown) => JSON.stringify(v === undefined ? null : v);
+          for (const [elId, expectedFields] of Object.entries(item.expectedBaseline)) {
+            const actualFields = currentSnap[elId];
+            if (!actualFields) {
+              throw new BranchRefusal(
+                `${lineLabel} no longer matches the reviewed values for ${elId}. Refresh to inspect the latest values before marking reviewed.`,
+              );
+            }
+            for (const [field, expectedVal] of Object.entries(expectedFields)) {
+              const actualVal = field in actualFields ? actualFields[field] : null;
+              if (normalizeJson(expectedVal) !== normalizeJson(actualVal)) {
+                throw new BranchRefusal(
+                  `Watched value "${field}" on ${lineLabel} changed while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
+                );
+              }
+            }
+          }
+        } else if (item.expectedSourceRevision !== undefined && sourceHead && Number(sourceHead.revision) !== item.expectedSourceRevision) {
           const lineLabel = baselineSourceLine ? (readableLines.get(baselineSourceLine) ?? baselineSourceLine) : (this.branch?.name ?? "Main");
           throw new BranchRefusal(
             `${lineLabel} changed from Rev ${item.expectedSourceRevision} to Rev ${sourceHead.revision} while you were reviewing. Refresh to inspect the latest values before marking reviewed.`,
@@ -1439,20 +1530,27 @@ export class BranchService {
             : currentHead && item.elementIds && item.elementIds.length > 0
               ? expandDerivedWatchedElementIds(currentHead, item.elementIds)
               : undefined;
-        const baseline =
-          item.baseline ??
-          (sourceHead && item.elementIds && item.elementIds.length > 0
-            ? captureElementBaseline(sourceHead, item.elementIds, item.fields)
-            : undefined);
+        const baseline = item.baseline ?? currentBaselineSnap;
         const baselineRevision = item.baselineRevision ?? (sourceHead ? sourceHead.revision : currentHead ? currentHead.revision : undefined);
         const baselineLine = baselineSourceLine ?? currentLine;
-        const { reviewFromLine: _dropReview, expectedSourceRevision: _dropExpRev, expectedEventSeq: _dropExpSeq, ...rest } = item;
+        const usedSourceMetadata =
+          Boolean(baseline && Object.keys(baseline).length > 0) ||
+          Boolean(derivedElementIds && derivedElementIds.length > 0) ||
+          (baselineSourceLine !== undefined && baselineRevision !== undefined);
+        const {
+          reviewFromLine: _dropReview,
+          expectedSourceRevision: _dropExpRev,
+          expectedEventSeq: _dropExpSeq,
+          expectedBaseline: _dropExpBase,
+          ...rest
+        } = item;
         return {
           ...rest,
           ...(resolvedTargetLine !== undefined ? { targetLine: resolvedTargetLine } : {}),
           ...(derivedElementIds && derivedElementIds.length > 0 ? { derivedElementIds } : {}),
           origin: item.origin ?? ("declared" as const),
-          ...(baseline && Object.keys(baseline).length > 0 ? { baseline, baselineLine } : {}),
+          ...(baseline && Object.keys(baseline).length > 0 ? { baseline } : {}),
+          ...(usedSourceMetadata ? { baselineLine } : {}),
           ...(baselineRevision !== undefined ? { baselineRevision } : {}),
         };
       }),
@@ -1664,15 +1762,16 @@ export class BranchService {
     this.consumeCoordinationBudget(actor.personId);
 
     const expectedSeq = msg.expectedSeq;
-    // Codex #2: Atomically reserve this exact proposal version on the board BEFORE submitting the question answer
-    // so concurrent proposal replacement or rejection cannot interleave and leave an orphaned committed answer.
-    let reservedOnBoard = false;
+    // Codex B1 / Claude Important #3: Atomically reserve this exact proposal version with a per-attempt token
+    // BEFORE submitting the question answer so ANY competing confirm, reject, or replacement (even by the same person) is refused.
+    let lockToken: string | undefined;
     if (msg.outcome === "confirmed" && preTarget.questionId && this.opts.answerQuestionOnLine) {
+      const candidateToken = randomUUID();
       let reserveRefusal: string | null = null;
       await change(this.baseModelId, (state) => {
         const res = reserveCoordinationDecisionConfirmation(
           state,
-          { decisionId: msg.decisionId, expectedSeq, actor },
+          { decisionId: msg.decisionId, expectedSeq, actor, token: candidateToken },
           Date.now(),
         );
         if (!res.ok) {
@@ -1682,7 +1781,7 @@ export class BranchService {
         return res.state;
       });
       if (reserveRefusal) throw new BranchRefusal(reserveRefusal);
-      reservedOnBoard = true;
+      lockToken = candidateToken;
     }
 
     // AC5: validate and answer the linked question idempotently while the proposal reservation is held.
@@ -1702,11 +1801,13 @@ export class BranchService {
           lineId: qLine,
           questionId: preTarget.questionId,
           answer: answerText,
+          ...(preTarget.questionText ? { expectedQuestionText: preTarget.questionText } : {}),
           actor: liveWho.actor ?? { id: actor.personId, name: actor.personName ?? actor.name, kind: "human" },
         });
       } catch (err) {
-        if (reservedOnBoard) {
-          await change(this.baseModelId, (state) => releaseCoordinationDecisionReservation(state, msg.decisionId, actor.personId)).catch(() => {});
+        if (lockToken) {
+          const releaseToken = lockToken;
+          await change(this.baseModelId, (state) => releaseCoordinationDecisionReservation(state, msg.decisionId, releaseToken)).catch(() => {});
         }
         throw err;
       }
@@ -1716,8 +1817,9 @@ export class BranchService {
           typeof ans.existingAnswer === "string" &&
           ans.existingAnswer.trim() === answerText.trim();
         if (!sameAnswerAlreadyLanded) {
-          if (reservedOnBoard) {
-            await change(this.baseModelId, (state) => releaseCoordinationDecisionReservation(state, msg.decisionId, actor.personId)).catch(() => {});
+          if (lockToken) {
+            const releaseToken = lockToken;
+            await change(this.baseModelId, (state) => releaseCoordinationDecisionReservation(state, msg.decisionId, releaseToken)).catch(() => {});
           }
           if (ans.alreadyAnswered) {
             throw new BranchRefusal(
@@ -1760,6 +1862,7 @@ export class BranchService {
           outcome: msg.outcome,
           actor,
           expectedSeq: msg.expectedSeq,
+          ...(lockToken ? { lockToken } : {}),
           ...(msg.note !== undefined ? { note: msg.note } : {}),
           ...(msg.shareSource !== undefined ? { shareSource: msg.shareSource } : {}),
           ...(msg.outcome === "confirmed" && target.questionId ? { questionResolution, ...(questionResolutionNote ? { questionResolutionNote } : {}) } : {}),
