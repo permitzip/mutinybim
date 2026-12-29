@@ -202,7 +202,7 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
       expect(again.preview.work_already_claimed).toEqual(taken);
       expect(again.saved).toMatchObject({ work_already_claimed: taken, before_drawing: expect.stringContaining("branches.claimWork") });
       const nudge = `ctx.edit({ type: "update_level", levelId: "lvl-l1", elevationMm: 25 });`;
-      const unclaimed = async (who: AgentHandle, branch: string) => ((await who.run(nudge, branch)).coordination_alerts as Body | undefined)?.unclaimed;
+      const unclaimed = async (who: AgentHandle, branch: string) => ((await who.run(nudge, branch, "{ all: true }")).coordination_alerts as Body | undefined)?.unclaimed;
       expect(await unclaimed(elec, (again.saved.branch as { id: string }).id)).toContain("branches.claimWork");
       expect(await unclaimed(mech, bMech)).toBeUndefined();
 
