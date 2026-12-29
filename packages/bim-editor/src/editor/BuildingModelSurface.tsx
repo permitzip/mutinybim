@@ -1196,7 +1196,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return () => viewer.setXrayOverlay(null)
   }, [viewer, live3dOpen, witness])
   const pendingInspection = useRef<SampledCameraPose | null>(null)
-  const publicationPreview = publishedReview?.publicationPreview ? publishedReview : null
   const [previewCanvas, setPreviewCanvas] = useState<{ review: PublishedModelReview; viewer: ModelViewer3D } | null>(null)
   // Read before the canvas resizes under the drawing and the viewer re-fits the plan beneath it.
   useLayoutEffect(() => {
@@ -1221,10 +1220,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         await openWholeModel(viewer, cameraKey === 'model:plan' ? 'plan' : '3d', levelFilter, { frame: !returning, planCamera })
         // The model's own 3D reopens where this person left it.
         if (cameraKey !== 'model:3d' || placement.cancelled) return
-        // Let the publication overlay frame its own bounds after the mode switch.
+        // Let the comparison frame its own bounds after the mode switch.
         // Restoring a saved camera or fitting the site can hide a proposed addition.
-        if (publicationPreview) {
-          setPreviewCanvas({ review: publicationPreview, viewer })
+        if (publishedReview) {
+          setPreviewCanvas({ review: publishedReview, viewer })
           return
         }
         // A check opened from plan owns the first shot after the mode switch.
@@ -1289,10 +1288,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       toast.error("The view couldn't be shown in the canvas. Its printed drawing is still available.")
     }).finally(placement.finish)
     return placement.cancel
-  }, [cameraKey, showDrawing, viewer, currentModel, cameraMemory.loaded, publicationPreview])
+  }, [cameraKey, showDrawing, viewer, currentModel, cameraMemory.loaded, publishedReview])
 
   // Remember where this person is in a 3D view each time the camera rests (saved per person, per view, in the database).
-  const cameraRememberKey = redlineReview || publicationPreview ? null : cameraMemoryKey(open, openView, showDrawing)
+  const cameraRememberKey = redlineReview || publishedReview ? null : cameraMemoryKey(open, openView, showDrawing)
   const rememberCamera = cameraMemory.remember
   useEffect(() => {
     if (!viewer || !cameraRememberKey || !cameraMemory.loaded) return
@@ -4659,7 +4658,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
       <Workspace className="relative flex min-h-0 flex-1" data-guide-return="">
         <NewVersionNotice port={host.data.pageBuild} connected={socketLive || status === 'read_only'} sendPaused={() => sessionRef.current?.flushNudge()} waitReason={reloadWait} />
-        {studio && <ModelToolDock store={modelStore} libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} />}
+        {studio && <ModelToolDock store={modelStore} chromeHidden={!!partEditor || !!shapeEditor} libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} />}
         {libraryOpen && (
           <PartLibrary
             section={librarySection}
@@ -5711,8 +5710,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     branchId={pageBranch}
                     onClose={() => onClosePublishedReview?.()} onDetails={onPublishedReviewDetails} detailsLabel={publishedReviewDetailsLabel}
                     docked overlayHost={sheetDiffHost} rightInsetPx={besidePropertiesRight(propertiesOpen, propertiesWidth)}
-                    viewer={live3dOpen && (!publicationPreview ||
-                      (previewCanvas?.review === publicationPreview && previewCanvas.viewer === viewer)) ? viewer : null}
+                    viewer={live3dOpen && previewCanvas?.review === publishedReview && previewCanvas.viewer === viewer ? viewer : null}
                     selectedIds={selectedIds}
                     onShowInModel={() => {
                       // Free-view display only: show the proposed phase and

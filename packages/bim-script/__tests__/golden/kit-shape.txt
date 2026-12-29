@@ -215,6 +215,7 @@ building.readCampusDisciplineHandoff :: readCampusDisciplineHandoff(ctx: ScriptC
 building.readCampusFootprints :: readCampusFootprints(ctx: ScriptContext, input: CampusFootprintReview): CampusFootprintReviewResult
 building.rebarMat :: rebarMat(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly xLength: Measure; readonly yLength: Measure; readonly xCount: number; readonly yCount: number; readonly spacing: Measure; readonly diameter: Measure; readonly lower: 'x' | 'y'; readonly bottomCenter: Measure; readonly clearGap: Measure; readonly mark: string }): string[]
 building.redrawSpaceRegion :: redrawSpaceRegion(ctx: ScriptContext, input: SpaceRegionRedraw): SpaceRegionReview
+building.referencePlane :: referencePlane(ctx: ScriptContext, spec: ReferencePlaneSpec): string
 building.removeOpening :: removeOpening(ctx: ScriptContext, spec: RemoveOpeningSpec): string
 building.removeSlabEdge :: removeSlabEdge(ctx: ScriptContext, slabId: string, id: string): void
 building.removeWallRecess :: removeWallRecess(ctx: ScriptContext, wall: string, id: string): void
@@ -371,6 +372,7 @@ civil.amenity :: amenity(ctx: ScriptContext, spec: CivilAmenitySpec): PlacedPart
 civil.bucketCut :: bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
 civil.buildGradingSurface :: buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string
 civil.clearVision :: clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview
+civil.compareMassing :: compareMassing(ctx: ScriptContext, parcelId: string, spec: CompareMassingSpec): MassingComparison
 civil.designStorm :: designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult
 civil.detentionRouting :: detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult
 civil.earthwork :: earthwork(ctx: ScriptContext, spec: CivilEarthworkSpec): RunResult
@@ -395,6 +397,7 @@ civil.markSafetyZone :: markSafetyZone(ctx: ScriptContext, spec: { ids: readonly
 civil.massingFit :: massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit
 civil.placeFeatureLineExchange :: placeFeatureLineExchange(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, options?: { featureLineIds?: readonly string[]; id?: string; title?: string; textSize?: Measure }): string
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
+civil.placeMassingComparison :: placeMassingComparison(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: Omit<CompareMassingSpec, "proForma">, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeMassingFit :: placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeStreetReference :: placeStreetReference(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, referenceId: string, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
@@ -818,6 +821,7 @@ effects.simulate :: simulate(ctx: ScriptContext, steps: readonly EffectStep[]): 
 electrical.applyLibraryDemandProfile :: applyLibraryDemandProfile(ctx: ScriptContext, item: DemandProfileItem, spec?: { edition?: string; description?: string }): string
 electrical.boxFill :: boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult
 electrical.comparePowerVariants :: comparePowerVariants(ctx: ScriptContext, input: PowerVariantComparisonSpec): PowerVariantComparison
+electrical.compareRacewayCosts :: compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison
 electrical.conduitReview :: conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
 electrical.deviceLoadVa :: deviceLoadVa(ctx: ScriptContext, partId: string): Measure | null
 electrical.enablePhotometricOverlay :: enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void
@@ -1003,12 +1007,12 @@ plumbing.setSystemDesign :: setSystemDesign(ctx: ScriptContext, systemRef: strin
 plumbing.sizeSystem :: sizeSystem(ctx: ScriptContext, spec: PlumbingSizeSystemSpec): PlumbingSizeSystemResult
 plumbing.waterReport :: waterReport(ctx: ScriptContext, systemRef: string, opts?: WaterReportOptions): WaterSystemReport
 plumbing.wetTree :: wetTree(ctx: ScriptContext, systemId: string): WetTreeReport
-pullRequests.comment :: comment(ctx: ScriptContext, spec: { body: string; anchor?: ScriptPullAnchor }): void
+pullRequests.comment :: comment(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; body: string; anchor?: ScriptPullAnchor }): void
 pullRequests.conflicts :: conflicts(ctx: ScriptContext): readonly ScriptPullConflict[] | null
-pullRequests.finding :: finding(ctx: ScriptContext, spec: { anchor: ScriptPullAnchor; body: string }): void
+pullRequests.finding :: finding(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; anchor: ScriptPullAnchor; body: string }): void
 pullRequests.get :: get(ctx: ScriptContext): ScriptPullRequest | null
 pullRequests.list :: list(ctx: ScriptContext): readonly ScriptPullRequest[] | null
-pullRequests.reply :: reply(ctx: ScriptContext, spec: { threadId: string; body: string }): void
+pullRequests.reply :: reply(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; threadId: string; body: string }): void
 pullRequests.requestReview :: requestReview(ctx: ScriptContext, spec: { body: string }): void
 reinforcement.label :: label(ctx: ScriptContext, spec: RebarLabelSpec): string
 rendering.addSurfaceDecal :: addSurfaceDecal(ctx: ScriptContext, spec: SurfaceDecalInput): SurfaceDecal
@@ -1467,7 +1471,6 @@ elbow_to_tee (kernel)
 ensure_starter_level (kernel)
 forward_question (kernel)
 freeze_stage (kernel)
-insert_library_view (kernel)
 join_parts (kernel)
 link_records (kernel)
 lock_category (kernel)

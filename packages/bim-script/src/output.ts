@@ -30,6 +30,7 @@ import {
   mergeIntoResolutionsInputSchema,
   mergeResolutionsInputSchema,
   MAX_ELEMENT_IDS_PER_EDIT,
+  INSERT_LIBRARY_VIEW_NOT_BUILT,
   SHEET_SETS_NOT_BUILT,
   type BranchBase,
   type Changeset,
@@ -843,11 +844,17 @@ const NESTED = new Set(["batch_edits", "batch_documents", "batch_service_links"]
 
 /** Why a step can't be in a script's output, or null. */
 export function stepRefusal(step: { readonly type: string }): string | null {
-  if (isServerOnlyCommand(step)) return `"${step.type}" is a command only the model server makes (a merge or an import); a script can't produce it.`;
+  if (isServerOnlyCommand(step)) return `"${step.type}" is a command only the model server makes (a merge, an import or publishing a private note); a script can't produce it.`;
   if (NESTED.has(step.type)) return `"${step.type}" is a batch; a script's steps are single edits, and the kit makes the batches.`;
   // The kernel refuses every sheet set command until sets are model data, so the kit doesn't offer them.
   if (isSheetSetCommand(step)) return `${SHEET_SETS_NOT_BUILT}, so a script can't make one. Number the sheets in print order; a person picks the sheets when printing or issuing.`;
   return null;
+}
+
+/** Why the kit doesn't offer a command, or null: a script can't hold it, or it is planned and the kernel refuses it until it is built. */
+export function notOffered(step: { readonly type: string }): string | null {
+  if (step.type === "insert_library_view") return `${INSERT_LIBRARY_VIEW_NOT_BUILT}, so a script can't make one. Make a view with documents.detailView and draw the detail on it with documents.placeDetailAssembly.`;
+  return stepRefusal(step);
 }
 
 /** The kernel's bare `undo` a script's one-step undo batch lands as, or null for any other batch (#1335). */

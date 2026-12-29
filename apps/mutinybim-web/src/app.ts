@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
-import { meshFileNamed, parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
+import { REVIEW_PICTURE_LIMIT, meshFileNamed, parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
 import { CHILD_SHARES, childMemory, createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
@@ -43,7 +43,7 @@ import { hostedEditorInputs } from "./editor-inputs";
 import { BODY_LIMIT } from "./body-limit";
 import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
 import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalPage, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
-import { ApprovalBook, approvalTitle, needsReviewAccess } from "./assistant-approvals";
+import { ApprovalBook, approvalPicture, approvalTitle, hasPullPicture, needsReviewAccess } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import { localScriptHost, meetingRelayAnswer, type OAuthProviderConfig, type WebConfig } from "./config";
@@ -303,8 +303,9 @@ function send(res: ServerResponse, status: number, type: string, body: string | 
 function html(res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}, uploadOrigin?: string): void {
   // Allow an explicitly configured local development bucket on upload pages only.
   const local = uploadOrigin && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/.test(uploadOrigin) ? " " + uploadOrigin : "";
+  // connect-src has blob: because the 3D view fetches the pictures inside a GLB from blob addresses. Without it they turn plain white.
   send(res, status, "text/html; charset=utf-8", body, {
-    "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss: https:" + local + "; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https:",
+    "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: ws: wss: https:" + local + "; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https:",
     "x-content-type-options": "nosniff",
     "referrer-policy": "same-origin",
     ...headers,
@@ -339,13 +340,13 @@ function cookies(req: IncomingMessage): Map<string, string> {
   return out;
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     size += buf.length;
-    if (size > BODY_LIMIT) throw new Refusal(413, "That form was too large.");
+    if (size > limit) throw new Refusal(413, "That form was too large.");
     chunks.push(buf);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -1863,10 +1864,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           req.headers["content-type"]?.split(";")[0] !== "application/json") {
         return json(res, 403, { error: "Reload the editor before reviewing merges." });
       }
-      const body = await readBody(req);
+      // Give only a validated comment picture extra room. Other merge actions
+      // and the rest of the comment retain the ordinary form budget.
+      const body = await readBody(req, BODY_LIMIT + REVIEW_PICTURE_LIMIT);
       let input;
       try { input = mergeRequest.parse(JSON.parse(body)); }
       catch { return json(res, 400, { error: "Invalid merge request." }); }
+      const pictureChars = input.request.action === "pullComment" ? input.request.image?.dataUrl.length ?? 0 : 0;
+      if (Buffer.byteLength(body) > BODY_LIMIT + pictureChars) throw new Refusal(413, "That form was too large.");
       const access = await db.accessTo(user.id, input.projectId);
       if (!access || access.access === "view") return json(res, 404, { error: "This merge isn't available to you." });
       try {
@@ -2618,6 +2623,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         // The editor's notice answers in the background and reads the result as JSON; a page form gets the page.
         const decision = form.get("decision");
         if (decision !== "approve" && decision !== "decline" && decision !== "return") throw new Refusal(400, "Choose Approve, Decline or Return for changes. Nothing changed.");
+        if (decision === "approve" && hasPullPicture(pending) && (form.get("pictureReview") !== pending.id || !approvalPicture(pending))) {
+          throw new Refusal(409, "Review the attached picture on the approval page before approving.");
+        }
         if (decision !== "decline" && outdated) {
           return wantsJson ? json(res, 409, { error: outdated }) : html(res, 409, approvalPage(config, user, pending, mode, standing), headers);
         }

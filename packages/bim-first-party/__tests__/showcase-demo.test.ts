@@ -1755,6 +1755,7 @@ describe("createShowcaseDemoModel", () => {
       "C-134",
       "C-135",
       "C-136",
+      "C-138",
       "C-301",
       "C-302",
       "C-303",
@@ -1843,6 +1844,7 @@ describe("createShowcaseDemoModel", () => {
       "G-477",
       "G-478",
       "G-479",
+      "G-499",
       "G-700",
       "G-704",
       "G-705",
@@ -2463,6 +2465,10 @@ describe("createShowcaseDemoModel", () => {
         const proofEnd = VEHICLE_STEER_SHOWCASE.cases[1].clearRange[1];
         expect(printedEnd).toBeLessThanOrEqual(proofEnd);
         expect(printedEnd).toBeGreaterThan(proofEnd - 0.001);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-499") {
+        const printed = joined(sceneToSvg(scene)).replace(/\u00a0/g, " ");
+        for (const text of ["SERVICE BAY", "1,200 mm", "900 mm", "No lifting capacity is implied"]) expect(printed).toContain(drawingCaps(text));
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-461") {
         // What each wall gives whoever looks into it. bim-script's look-inside test asks the same walls.
