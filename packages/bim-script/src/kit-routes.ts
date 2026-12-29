@@ -23,6 +23,7 @@ import {
   supportAnchorPoints,
   unitSystemOf,
   reviewRouteSelection,
+  runEndIsOpen,
   reviewPipeBody,
   measureRunEnds,
   routeFittingSlotsFor,
@@ -102,6 +103,7 @@ export interface RouteSpec {
   readonly points: readonly RoutePoint[];
   readonly from?: Endpoint;
   readonly to?: Endpoint;
+  /** With "vertices", give every point its exact height and match height to the first point. Use open ends and an any-angle family. */
   readonly riseStyle?: RouteRun["riseStyle"];
   /**
    * At a vertical pipe or round duct end, omit height or match its height for a turn right on the end.
@@ -125,7 +127,7 @@ export interface RouteSpec {
   readonly fittings?: RouteFittingsSpec;
   /**
    * Gravity drains and vents: the fall of level legs (`{ rise: units.in(0.25), per: units.ft(1) }` is 1/4 in per foot).
-   * Absent: a drain takes the system's minimum for the size (the kernel's slope rule); a vent stays level, and so does
+   * Absent: a drain takes the usual slope for the size (1/4 in. per ft up to 3 in., 1/8 above, or the adopted minimum when steeper); a vent stays level, and so does
    * a site drain (`civil.storm`, `civil.sanitary`) or another add-on's own gravity pipe.
    * Given one, they fall as a drain does: into the trunk for a branch, else as `flow` says (a vent: IPC 905.2).
    * Refused on water, gas, duct and conduit, which run as drawn, and on a pumped run.
@@ -423,6 +425,8 @@ export interface TrimExtendRunsOptions {
   readonly by?: Measure;
   /** `axis`: trim back to this takeoff (tee, wye, tap) hosted on the run. */
   readonly toFitting?: string;
+  /** Named terminal cap beyond an inline part. Requires axis mode, an explicit end and by. */
+  readonly carryToCap?: string;
   /** `axis` with `toFitting`: `elbow` (the takeoff becomes an elbow, with a reducer on a smaller branch), `cap` (keep it, plug the run just past it), or `auto` (default: an elbow where one fits; for a smaller branch only on drainage and vent systems; else the cap). */
   readonly closeWith?: "auto" | "elbow" | "cap";
   /** `axis` with `toHeight` or `by`: cap the moved end when it is open (a cap already there moves with it). `by: 0` caps it where it is. */
@@ -473,7 +477,7 @@ export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZo
 const PLACE_ANCHOR_OPTIONS = knownOptionKeys<PlaceAnchorPointsSpec>({ edgeZone: true, beamZone: true, support: true, sheet: true, at: true, view: true, title: true, textSize: true, id: true });
 
 const TRIM_EXTEND_OPTIONS = knownOptionKeys<TrimExtendRunsOptions>({
-  mode: true, primaryId: true, targetIds: true, keepSide: true, end: true, toHeight: true, by: true, toFitting: true, closeWith: true, cap: true, id: true,
+  mode: true, primaryId: true, targetIds: true, keepSide: true, end: true, toHeight: true, by: true, toFitting: true, carryToCap: true, closeWith: true, cap: true, id: true,
 });
 
 export interface CapEndOptions {
@@ -577,6 +581,8 @@ export interface MovedRiser extends RiserCollection {
 const MOVE_RISER_OPTIONS = knownOptionKeys<MoveRiserSpec>({ riser: true, to: true, by: true });
 
 export interface ChangeHeightSpec {
+  /** Include supports declared by routes.setSupport on named runs that move. Defaults to false. A stretching riser's supports stay in place. */
+  readonly carrySupports?: boolean;
   /**
    * The runs to raise or lower (run segment ids; fittings and parts may be named too). Their fittings and taps go
    * with them, and so do the parts whose every connector joins something that moves.
@@ -593,7 +599,7 @@ export interface ChangedHeight extends HeightChangeSet {
   readonly by: number;
 }
 
-const CHANGE_HEIGHT_OPTIONS = knownOptionKeys<ChangeHeightSpec>({ ids: true, prefixes: true, by: true });
+const CHANGE_HEIGHT_OPTIONS = knownOptionKeys<ChangeHeightSpec>({ ids: true, prefixes: true, by: true, carrySupports: true });
 const HEIGHT_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitting", "part"]);
 /** `move_elements` takes at most this many ids in one edit. */
 const MAX_HEIGHT_CHANGE_IDS = 500;
@@ -1006,7 +1012,7 @@ export const routes = {
    * - `mode: "corner"` joins two segments at their exact 2D centerline intersection with a single elbow (or tee if one hits the interior of the other).
    * - `mode: "single" | "multiple"` trims/extends target segment open ends to meet `primaryId` (a run segment, wall, or grid line).
    * - `mode: "axis"` trims or extends `primaryId` along its own axis: the only trim a vertical run (riser, stack) takes.
-   *   Give one of `toHeight`, `by` or `toFitting`. The moved end is open or capped (a cap moves with it).
+   *   Give one of `toHeight`, `by` or `toFitting`. A direct cap moves with the end. Pass carryToCap to carry an inline part and its capped pieces with it.
    *   `toFitting` trims back to a takeoff hosted on the run, e.g. a capped dead leg below a vent's header tee:
    *   the leg and its cap go and the tee becomes an elbow. A smaller branch gets an elbow at the run's size
    *   and a reducer on the branch just past it (or one reducing elbow from the library), in the same undo step:
@@ -1027,6 +1033,7 @@ export const routes = {
         ...(opts.end !== undefined ? { end: opts.end } : {}),
         ...(opts.toHeight !== undefined ? { toHeightMm: mm(opts.toHeight, "toHeight") } : {}),
         ...(opts.by !== undefined ? { byMm: mm(opts.by, "by") } : {}),
+        ...(opts.carryToCap !== undefined ? { carryToCapId: opts.carryToCap } : {}),
         ...(opts.toFitting !== undefined ? { toFittingId: opts.toFitting } : {}),
         ...(opts.closeWith !== undefined ? { closeWith: opts.closeWith } : {}),
         ...(opts.cap !== undefined ? { cap: opts.cap } : {}),
@@ -1034,7 +1041,7 @@ export const routes = {
       });
       return;
     }
-    for (const key of ["end", "toHeight", "by", "toFitting", "closeWith", "cap"] as const) {
+    for (const key of ["end", "toHeight", "by", "toFitting", "carryToCap", "closeWith", "cap"] as const) {
       if (opts[key] !== undefined) throw new ScriptRunError(`routes.trimExtend: \`${key}\` applies only to mode "axis".`);
     }
     if (!opts.targetIds || opts.targetIds.length === 0) throw new ScriptRunError(`routes.trimExtend mode "${opts.mode}" needs targetIds.`);
@@ -1181,7 +1188,11 @@ export const routes = {
         ? `routes.changeHeight found nothing starting with ${prefixes.map((p) => `"${p}"`).join(", ")}. Read the kinds to move (reads.kinds: ["run_segment", "run_fitting", "part"]) or give ids.`
         : "routes.changeHeight needs ids or prefixes: the runs to raise or lower.");
     }
-    const set = onWorking(ctx, "routes.changeHeight", (m) => collectHeightChange(m.elements, ids));
+    const slice = sliceOf(ctx);
+    if (spec.carrySupports === true && !slice?.complete && !slice?.reads.kinds?.includes("part")) {
+      throw new ScriptReadError("routes.changeHeight with carrySupports needs part in reads.kinds to find the supports.");
+    }
+    const set = onWorking(ctx, "routes.changeHeight", (m) => collectHeightChange(m.elements, ids, spec));
     if (set.unmovableIds.length > 0) {
       throw new ScriptRunError(`routes.changeHeight moves run segments, run fittings and parts; ${set.unmovableIds.map((id) => `"${id}"`).join(", ")} ${set.unmovableIds.length === 1 ? "isn't one (or isn't in reads.kinds)" : "aren't (or aren't in reads.kinds)"}.`);
     }
@@ -1199,7 +1210,9 @@ export const routes = {
   /**
    * Removes a branch cleanly — its segments, elbows/transitions/caps, and its
    * hosted trunk takeoff (`tap`, `tee`, or `wye`) — while keeping the trunk
-   * whole and freeing any connected part connectors.
+   * whole and freeing any connected part connectors. With `keepTakeoff`, the
+   * takeoff stays on the trunk with its branch port open, and `openPorts`
+   * names that port to route the next branch from (`from: routes.atRunEnd(...)`).
    */
   removeBranch(
     ctx: ScriptContext,
@@ -1212,8 +1225,12 @@ export const routes = {
       readonly policy?: "disconnect" | "cascade";
       /** An end the removal leaves open (a run end, or a part port the run fed): `"refuse"` stops the script and names each one (a part port marked with `parts.setConnectorDisposition` doesn't count), `"cap"` caps run ends, `"leave"` leaves them open on purpose. Absent: cascade caps, disconnect leaves open. List what stays open with `checks.openEnds`. */
       readonly openEnds?: "refuse" | "cap" | "leave";
+      /** Keep the tee, wye or tap on the trunk for a new branch (default `false`: it goes and the trunk is plain there). Its port is an open end: `openEnds` caps, leaves or refuses it. */
+      readonly keepTakeoff?: boolean;
     },
-  ): BranchCollection & { readonly removedIds: readonly ElementId[] } {
+  ): BranchCollection & { readonly removedIds: readonly ElementId[]; readonly openPorts: readonly { readonly elementId: ElementId; readonly port: string }[] } {
+    assertKnownOptions(spec, knownOptionKeys<typeof spec>({ from: true, includeSubBranches: true, policy: true, openEnds: true, keepTakeoff: true }), "routes.removeBranch");
+    if (spec.keepTakeoff !== undefined && typeof spec.keepTakeoff !== "boolean") throw new ScriptRunError("routes.removeBranch: keepTakeoff must be true or false.");
     const seed =
       typeof spec.from === "string"
         ? asElementId(spec.from)
@@ -1221,15 +1238,26 @@ export const routes = {
           ? asElementId(spec.from.segment(1))
           : { partId: asElementId(typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id), connectorId: spec.from.connector };
     const collected = onWorking(ctx, "routes.removeBranch", (m) =>
-      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true }),
+      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true, keepTakeoffs: spec.keepTakeoff ?? false }),
     );
     if (collected.elementIds.length === 0) {
       throw new ScriptRunError(
         `routes.removeBranch found no run segments or fittings at ${typeof spec.from === "string" ? spec.from : "segment" in spec.from ? spec.from.prefix : `${typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id}.${spec.from.connector}`}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
       );
     }
-    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
-    return { ...collected, removedIds: collected.elementIds };
+    const kept = new Set<ElementId>(spec.keepTakeoff ? collected.takeoffIds : []);
+    const removedIds = collected.elementIds.filter((id) => !kept.has(id));
+    const going = new Set<string>(removedIds);
+    const cutPorts = kept.size === 0 ? [] : onWorking(ctx, "routes.removeBranch", (m) =>
+      [...kept].flatMap((elementId) => {
+        const el = m.elements[elementId];
+        return el?.kind === "run_fitting" ? el.ports.filter((p) => p.link && going.has(p.link.elementId)).map((p) => ({ elementId, port: p.id })) : [];
+      }),
+    );
+    if (removedIds.length === 0) throw new ScriptRunError("routes.removeBranch found only the takeoff there, and `keepTakeoff` keeps it, so there is nothing to remove.");
+    ctx.edit({ type: "delete_elements", ids: [...removedIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}), ...(spec.keepTakeoff ? { takeoffs: "keep" as const } : {}) });
+    const openPorts = cutPorts.length === 0 ? [] : onWorking(ctx, "routes.removeBranch", (m) => cutPorts.filter((port) => runEndIsOpen(m.elements, port)));
+    return { ...collected, elementIds: removedIds, fittingIds: collected.fittingIds.filter((id) => !kept.has(id)), removedIds, openPorts };
   },
 
   /**

@@ -31,6 +31,7 @@ disciplinesRegistry = disciplines:registry
 documentsAlignmentGuides = documents:alignment_guides
 documentsPrintBlackOnly = documents:print_black_only
 documentsPrintCapitals = documents:print_capitals
+documentsPrintCapitalsOptOut = documents:print_capitals_opt_out
 documentsSheetInlineImages = documents:sheet_inline_images
 documentsSheetMarkups = documents:sheet_markups
 documentsSheetPdf = documents:sheet_pdf
@@ -134,6 +135,7 @@ questionsThreads = questions:threads
 recordSchemaVersion = schema:record_version
 routingConnectInto = routing:connect_into
 routingConnectIntoPoints = routing:connect_into_points
+routingDragGrade = routing:drag_grade
 routingFittingFinish = routing:fitting_finish
 routingInsertPart = routing:insert_part
 routingPipePlanHeadings = routing:pipe_plan_headings
@@ -198,6 +200,7 @@ viewsFlythrough = views:flythrough
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
+viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
@@ -206,6 +209,7 @@ viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
 viewsTemplates = views:templates
 viewsTypLabels = views:typ_labels
+viewsTypeMarkFallback = views:type_mark_fallback
 viewsWalkBehind = views:walk-behind
 viewsWalkCourse = views:walk-course
 viewsWalkGame = views:walk-game_2
@@ -252,6 +256,7 @@ disciplines:registry
 documents:alignment_guides
 documents:print_black_only
 documents:print_capitals
+documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
@@ -350,6 +355,7 @@ questions:forward_person
 questions:threads
 routing:connect_into
 routing:connect_into_points
+routing:drag_grade
 routing:fitting_finish
 routing:insert_part
 routing:pipe_plan_headings
@@ -398,6 +404,7 @@ views:flythrough
 views:grid_heads
 views:halftone_elements
 views:hash_marks
+views:hatched_elements
 views:hidden_elements
 views:linked_hidden_elements
 views:marker_level
@@ -409,6 +416,7 @@ views:site_imagery
 views:surface_colors
 views:templates
 views:typ_labels
+views:type_mark_fallback
 views:walk-behind
 views:walk-course
 views:walk-game_2
@@ -451,6 +459,7 @@ disciplines:registry
 documents:alignment_guides
 documents:print_black_only
 documents:print_capitals
+documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
@@ -553,6 +562,7 @@ questions:forward_person
 questions:threads
 routing:connect_into
 routing:connect_into_points
+routing:drag_grade
 routing:fitting_finish
 routing:insert_part
 routing:pipe_plan_headings
@@ -600,6 +610,7 @@ views:flythrough
 views:grid_heads
 views:halftone_elements
 views:hash_marks
+views:hatched_elements
 views:hidden_elements
 views:linked_hidden_elements
 views:marker_level
@@ -611,6 +622,7 @@ views:site_imagery
 views:surface_colors
 views:templates
 views:typ_labels
+views:type_mark_fallback
 views:walk-behind
 views:walk-course
 views:walk-game_2

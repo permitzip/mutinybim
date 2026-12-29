@@ -117,7 +117,69 @@ un("S400-20 strap wall: strap end, gusset, eccentric moment", "cfs-strap-wall.ts
     for (const [what, w, g] of [["strap end", strapLb, got.designTensionLb], ["wall's force", wallLb, got.expected.wallShearLb]] as const) add({ ...row, c: `S400-20 strap wall, ${name}: ${what}, lb`, e: what === "strap end" ? "S400-20 E3.4.2, CFS-P2-05" : "S400-20 B3, E3.3.3", w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL" });
   }
 }
-un("Strap wall chord moments grown for the wall's lean (B2)", "cfs-strap-wall.ts", `${S100} C1.2.1.1`, "UNSUPPORTED", "Reported as not checked in both editions, CFS-P2-12");
+{
+  const { cfsStrapWallSchema, checkCfsStrapWall } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-strap-wall.ts"));
+  const s = "case";
+  const got = checkCfsStrapWall(cfsStrapWallSchema.parse({ basis: "other", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 3000, combination: s, loadSource: s, strap: { widthIn: 4, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, source: s }, sway: { kind: "factor", b2: 1.15, method: "LRFD", source: s },
+    chord: { designation: "600S250-97", count: 2, fyKsi: 50, fuKsi: 65, materialSource: s, gravityLb: 1500, leastGravityLb: 800, lyIn: 54, ltIn: 54, bracingSource: s, end: { kind: "connector", source: s } } }));
+  const row = { f: "cfs-sway.ts", i: "3000 lb x 1.15, 9 x 8 ft, chord gravity 1500 and 800 lb", r: "Hand arithmetic", t: "Same agent", tol: "0.5", why: "worked to four figures", ls: "lateral load", lim: "Shows the rule is built as read, not that it is read right. The B2 is stated, not worked out", e: `${S100} C1.2.1.1, CFS-P2-13` };
+  for (const [what, w, g] of [["chord axial, lb", 5381.25, got.chordCompressionLb], ["uplift, lb", 3081.25, got.upliftLb], ["chord moment, lb-ft", 970.3, got.checks.find((c: { key: string }) => c.key === "chord_bending").demand]] as const) add({ ...row, c: `Strap wall with a stated B2: ${what}`, w, g, d: Math.abs(g - w) < 0.5 ? "PASS" : "FAIL" });
+}
+// S400-20 E1.3.3 and E2.3.3 on sheathed walls, and S240-20 B3.2.5.1, by hand from the clauses. The table strength is synthetic.
+{
+  const { cfsShearWallSchema, checkCfsShearWall } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-shear-wall.ts"));
+  const { cfsMemberSchema, checkCfsMember } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-member.ts"));
+  const s = "case", none = { kind: "none", source: s }, plf = (meanPlf: number) => ({ kind: "stated", meanPlf, source: s });
+  const wall = (o: object, b: object) => checkCfsShearWall(cfsShearWallSchema.parse({ edition: "2020", finish: plf(220), sway: { kind: "included", source: s }, basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 2500, combination: s, loadSource: s, framing: { stud: "600S162-54", track: "600T125-54", fyKsi: 50, spacingIn: 16 },
+    sheathing: { material: "wood", nominalPlf: 900, table: { document: s, table: s, row: s, maxAspect: 4, minMils: 33 }, blocked: true, edgeScrewIn: 6, detail: s, ...b }, chord: { designation: "600S162-68", count: 2, fyKsi: 50, fuKsi: 65, materialSource: s, gravityLb: 1500, leastGravityLb: 800, lyIn: 48, ltIn: 48, bracingSource: s, end: { kind: "connector", source: s } }, ...o }));
+  const plain = "S400-20 E1.3.3, B3", chosen = `${plain}, CFS-P2-17`, steelSheet = "S400-20 E2.3.3, B3, CFS-P2-18", read = "Shows the rule is built as read, not that it is read right";
+  const walls: [string, object, object, number, string, string][] = [
+    ["bare", { finish: none }, {}, 8640, plain, read], ["finish 220 plf", {}, {}, 9680, plain, read], ["exactly 2 to 1", { lengthFt: 4.5 }, {}, 5445, plain, read], ["finish 900 plf, at the 1.8 limit", { finish: plf(900) }, {}, 12960, plain, read],
+    ["2.25 to 1", { lengthFt: 4 }, {}, 4400, chosen, `${read}. The clause doesn't say which strength divides the finish; the least is used`], ["both faces", {}, { faces: 2 }, 19360, chosen, `${read}. The finish is divided by one face's strength`],
+    ["steel sheet", {}, { material: "steel" }, 9680, steelSheet, `${read}. The clause names the wood panels' table`], ["steel sheet, unblocked, bare", { finish: none }, { material: "steel", blocked: false }, 6264, `${steelSheet}, P2-17`, `${read}. The finish is divided by the reduced strength`],
+    ["gypsum", { finish: undefined, lengthFt: 10 }, { material: "gypsum" }, 13500, "S400-20 E6.3.3, B3", read],
+  ];
+  for (const [name, o, b, w, e, lim] of walls) add({ c: `S400-20 sheathed wall, ${name}: expected strength, lb`, f: "cfs-shear-wall.ts", i: "900 lb/ft synthetic, 9 ft tall, 8 ft long unless said; cfs-2020.test.ts", r: "Hand arithmetic", t: "Same agent", tol: "1 lb", why: "worked to the pound", ls: "expected strength", e, lim, w, g: wall(o, b).expectedLb, d: Math.abs(wall(o, b).expectedLb - w) < 1 ? "PASS" : "FAIL" });
+  for (const [edition, flangeIn, w] of [["2015", 2, 969], ["2020", 1.25, 969], ["2020", 2, 1168], ["2020", 2.375, 1254]] as const) {
+    const g = checkCfsMember(cfsMemberSchema.parse({ edition, designation: "600S162-54", fyKsi: 50, fuKsi: 65, materialSource: s, method: "ASD", lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: s, axialLb: 0, uniformPlf: 60, combination: s, loadSource: s, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, flangeIn } })).checks.find((c: { key: string }) => c.key === "end").capacity;
+    add({ c: `Stud end in track, S240-${edition.slice(2)}, ${flangeIn} in leg, lb`, f: "cfs-strength.ts studInTrack", e: `S240-${edition.slice(2)} B3.2.5.1`, i: "600S162-54, Fy 50, ASD", r: "Hand arithmetic", t: "Same agent", w, g, tol: "1 lb", why: "worked to four figures", ls: "web crippling", d: Math.abs(g - w) < 1 ? "PASS" : "FAIL", lim: read });
+  }
+  // Two studs in 1-1/4 in of track by how they are put together, and the chords of a wall strapped on one face, in both editions.
+  const { cfsStrapWallSchema, checkCfsStrapWall } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-strap-wall.ts"));
+  for (const edition of ["2015", "2020"] as const) {
+    const row = { r: "Hand arithmetic", t: "Same agent", tol: "1 lb", why: "worked to four figures", lim: read }, clause = `S240-${edition.slice(2)} B3.2.5.1`;
+    const end = (pair: string, fuKsi: number, thicknessIn = 0.0566) => ({ kind: "track", thicknessIn, fuKsi, flangeIn: 1.25, pair });
+    // Nominal: two webs 3295 lb (54 mil) and 4916 (68 mil); the track 3165 at 65 ksi and 2191 at 45.
+    for (const [name, pair, designation, t, fuKsi, asd, lrfd, factors, ls] of [
+      ["two studs away from openings", "back_to_back", "600S162-54", 0.0566, 65, 1734, 2800, "1.90 and 0.85", "web crippling"], ["two jamb studs back to back", "back_to_back_jamb", "600S162-54", 0.0566, 65, 1507, 2374, "2.10 and 0.75", "punching through the track"],
+      ["the same in 45 ksi track", "back_to_back_jamb", "600S162-54", 0.0566, 45, 1043, 1643, "2.10 and 0.75", "punching through the track"], ["two 68 mil jamb studs back to back", "back_to_back_jamb", "600S162-68", 0.0713, 65, 2341, 3687, "2.10 and 0.75", "web crippling"],
+    ] as const) for (const [method, w] of [["ASD", asd], ["LRFD", lrfd]] as const) {
+      const g = checkCfsMember(cfsMemberSchema.parse({ edition, count: 2, designation, fyKsi: 50, fuKsi: 65, materialSource: s, method, lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: s, axialLb: 0, uniformPlf: 60, combination: s, loadSource: s, end: end(pair, fuKsi, t) })).checks.find((c: { key: string }) => c.key === "end").capacity;
+      add({ ...row, c: `Track end, ${name}, S240-${edition.slice(2)}, ${method}, lb`, f: "cfs-strength.ts studInTrack", e: `${clause}${pair === "back_to_back_jamb" ? "(c)" : "(a)"}`, i: `2 x ${designation}, Fy 50, track Fu ${fuKsi}, factors ${factors}`, ls, w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL" });
+    }
+    for (const [pair, w] of [["back_to_back", 1734], ["back_to_back_jamb", 1507]] as const) {
+      const wall = checkCfsStrapWall(cfsStrapWallSchema.parse({ edition, sway: { kind: "included", source: s }, basis: "other", method: "ASD", heightFt: 9, lengthFt: 8, shearLb: 20, combination: s, loadSource: s, strap: { widthIn: 2, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, source: s }, chord: { designation: "600S162-54", count: 2, fyKsi: 50, fuKsi: 65, materialSource: s, gravityLb: 100, leastGravityLb: 0, lyIn: 48, ltIn: 48, bracingSource: s, end: { ...end(pair, 65), seat: { gapIn: 0.0625, source: s } } } }));
+      const g = wall.checks.find((c: { key: string }) => c.key === "chord_end").capacity;
+      add({ ...row, c: `One-face strap wall, chord of two studs ${pair.replaceAll("_", " ")}, S240-${edition.slice(2)}, lb`, f: "cfs-strap-wall.ts", e: clause, i: "2 x 600S162-54, under 200 lb on each, ASD", ls: "chord's end in track", w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL" });
+    }
+  }
+  // One stud's end by each method: the lower of two rules is not always the same rule.
+  for (const edition of ["2015", "2020"] as const) for (const [name, f, designation, fyKsi, axialLb, end, asd, lrfd, how, ls] of [
+    ["loaded stud beside an opening", "studEndInTrack", "600S162-68", 50, 201, { kind: "track", thicknessIn: 0.0713, fuKsi: 65, place: "opening_lips" }, 972, 1451, "nominal 1847 over 1.90 or x 0.85, G5 1707 over 1.75 or x 0.85", "tested rule by ASD, S100 G5 by LRFD"],
+    ["loaded stud in thinner track", "studEndInTrack", "400S162-68", 50, 1500, { kind: "track", thicknessIn: 0.0346, fuKsi: 65 }, 994, 1513, "tear 1689 over 1.70 or x 0.90, G5 1780 over 1.75 or x 0.85", "tear-through by ASD, S100 G5 by LRFD"],
+    ["slip track, 1 in gap", "studInSlipTrack", "350S162-43", 33, 0, { kind: "slip_track", thicknessIn: 0.0713, fyKsi: 50, legIn: 2, gapIn: 1, studSpacingIn: 12 }, 256, 380, "leg 717 over 2.80 or x 0.55, web 475 over 1.85 or x 0.80", "track leg by ASD, stud web by LRFD"],
+  ] as const) for (const [method, w] of [["ASD", asd], ["LRFD", lrfd]] as const) {
+    const g = checkCfsMember(cfsMemberSchema.parse({ edition, designation, fyKsi, fuKsi: 65, materialSource: s, method, lengthFt: 9, lyIn: 54, ltIn: 54, bracingSource: s, axialLb, uniformPlf: 60, combination: s, loadSource: s, end })).checks.find((c: { key: string }) => c.key === "end").capacity;
+    add({ c: `Stud end, ${name}, S240-${edition.slice(2)}, ${method}, lb`, f: `cfs-strength.ts ${f}`, e: `S240-${edition.slice(2)} ${f === "studInSlipTrack" ? "B3.2.5.2" : "B3.2.5.1"}, S100 G5`, i: `${designation}, Fy ${fyKsi}: ${how}`, ls, r: "Hand arithmetic", t: "Same agent", tol: "1 lb", why: "worked to four figures", lim: read, w, g, d: Math.abs(g - w) < 1 ? "PASS" : "FAIL" });
+  }
+}
+un("Two studs in track thinner than they are, or a back-to-back jamb in thicker track or a longer leg", "cfs-strength.ts studInTrack", "S240-15 and -20 B3.2.5.1", "UNSUPPORTED", "Refused in both editions, CFS-P2-26");
+un("LRFD tension where yielding and rupture are nearly equal: picked by the ASD value", "cfs-strength.ts axialTension", "S100 D2, D3", "OPEN DIFFERENCE", "At most 0.2% high, only where net rupture is 1.198 to 1.2 times gross yield. ASD is right. CFS-P2-28");
+un("B2 from a story's gravity load and drift", "cfs-sway.ts", `${S100} C1.2.1.2`, "UNSUPPORTED", "The engineer states it, CFS-P2-13");
+un("Drift of Type II, unblocked, gypsum and fiberboard walls", "cfs-shear-wall.ts", "S400-20 E1.4.2.3, E2.4.2.3, E6.4.1.4", "UNSUPPORTED", "No equation in the standard. A test or analysis is stated");
+un("Openings inside a Type I wall", "cfs-shear-wall.ts", "S400-20 E1.4.1", "UNSUPPORTED", "Force transfer around them isn't worked out");
+un("Webs with h/t from 200 to 260", "cfs-strength.ts webCrippling", "S240-20 B1.6", "UNSUPPORTED", "Refused in both editions, CFS-P2-22");
+un("15% more bending in floor joists", "cfs-deck-design.ts", "S240-20 B2.2.1", "UNSUPPORTED", "Optional and left out, CFS-P2-22");
 const q = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
 writeFileSync(join(import.meta.dirname, "matrix.csv"), [cols, ...rows].map((r) => r.map(q).join(",")).join("\n") + "\n");
 const by: Record<string, number> = {}; rows.forEach((r) => (by[r[14]!] = (by[r[14]!] ?? 0) + 1)); console.log(rows.length, by);

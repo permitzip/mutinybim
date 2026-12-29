@@ -1,4 +1,4 @@
-import { accumulateBelow, connectionSizeIn, elementsOfKind, levelElevationOf, inPerFtLabel, isVerticalLeg, loadAnchorOf, loadPointQuantities, loadTemplateNames, mergePipeDesign, minSlopeFor, nominalInOf, outfallOf, PIPE_DESIGN_DEFAULTS, serviceOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, typicalEdgeFactor, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
+import { accumulateBelow, connectionSizeIn, elementsOfKind, levelElevationOf, inPerFtLabel, isVerticalLeg, loadAnchorOf, loadPointQuantities, loadTemplateNames, leastSlopeFor, mergePipeDesign, nominalInOf, outfallOf, PIPE_DESIGN_DEFAULTS, serviceOf, slopeColumn, slopeInPerFt, slopeMeets, specOfSize, typicalEdgeFactor, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
 import { resolvePlumbingCodeRulesFromEntry, sizingInputs } from "../../routing/pipe/plumbing-settings";
 import {
   branchCappedFlow,
@@ -16,6 +16,7 @@ import {
   pipeLoadWalk,
   pipeNodeId,
   pipeSegmentHeatLossBtuh,
+  requiredAccessoryLossPsi,
   resolveDhwrDesign,
   resolveWaterFlowTest,
   WATER_STATIC_PSI_PER_FT,
@@ -89,6 +90,7 @@ export type PipeSizingFindingCode =
   | "no_rainfall_rate"
   | "no_vent_terminal"
   | "storm_slope"
+  | "missing_fitting_loss"
   | "pump_undersized"
   | "walk";
 
@@ -381,7 +383,7 @@ function sizeWater(model: ModelState, system: MepSystem, ipc: IpcEdition, settin
     cites.push(ftCite);
     steps.push({
       label: "Flow-test supply",
-      detail: `${flowTestResult.staticPsi} psi static, ${flowTestResult.residualPsi} psi @ ${flowTestResult.testGpm} gpm → ${flowTestResult.availableAtDesignPsi} psi at ${designPoint?.gpm ?? 0} gpm${flowTestResult.elevationAdjustPsi !== 0 ? ` (includes ${flowTestResult.elevationAdjustPsi > 0 ? "+" : ""}${flowTestResult.elevationAdjustPsi} psi elevation adjustment)` : ""}`,
+      detail: `${flowTestResult.staticPsi} psi static, ${flowTestResult.residualPsi} psi @ ${flowTestResult.testGpm} gpm → ${round(flowTestResult.availableAtDesignPsi, 3)} psi at ${designPoint?.gpm ?? 0} gpm${flowTestResult.elevationAdjustPsi !== 0 ? ` (includes ${flowTestResult.elevationAdjustPsi > 0 ? "+" : ""}${flowTestResult.elevationAdjustPsi} psi elevation adjustment)` : ""}`,
       cite: [ftCite],
     });
     if (flowTestResult.extrapolated) {
@@ -394,7 +396,7 @@ function sizeWater(model: ModelState, system: MepSystem, ipc: IpcEdition, settin
     available = round(supply - fixedTotalPsi - staticPsi - (fixturePsi ?? 0), 2);
     const lossCite = [methodCite("Pressure available for friction", "supply − fixed & device losses − static head (0.433 psi/ft) − critical fixture pressure"), ipcCite(ipc, "fixture_flow_pressure")];
     cites.push(...lossCite);
-    steps.push({ label: "Available for friction", detail: `${supply} psi − ${fixedTotalPsi} fixed${inlineDeviceLossPsi > 0 ? ` (includes ${round(inlineDeviceLossPsi, 2)} psi inline devices)` : ""} − ${staticPsi} static (${round(rise / MM_PER_FT, 1)} ft) − ${fixturePsi} at the critical fixture = ${available} psi`, cite: lossCite });
+    steps.push({ label: "Available for friction", detail: `${flowTestResult ? round(supply, 3) : supply} psi − ${fixedTotalPsi} fixed${inlineDeviceLossPsi > 0 ? ` (includes ${round(inlineDeviceLossPsi, 2)} psi inline devices)` : ""} − ${staticPsi} static (${round(rise / MM_PER_FT, 1)} ft) − ${fixturePsi} at the critical fixture = ${available} psi`, cite: lossCite });
     if (available <= 0) findings.push({ code: "no_pressure_left", severity: "error", elementId: system.id, message: `Nothing is left for pipe friction on ${system.name} (${available} psi): raise the supply (a booster) or cut a loss. Sized on velocity alone meanwhile.` });
     else if (equivalent > 0) {
       allowable = round((available / equivalent) * 100, 3);
@@ -595,6 +597,8 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
 
   const proposals: PipeSizeProposal[] = [];
   let proposedPipeFrictionPsi = 0;
+  let deviceLossPsi = 0;
+  let missingFittingLoss = false;
   for (const seg of segList) {
     const spec = seg.size.shape === "pipe" ? specOfSize(seg.size) : null;
     const label = labelOf(model, seg);
@@ -618,6 +622,15 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
     }
     const at = fits(chosen);
     proposedPipeFrictionPsi += (at.psi * lengthFt(seg)) / 100;
+    for (const id of seg.branches) {
+      const fit = model.elements[id];
+      if (fit?.kind !== "run_fitting" || fit.fittingType !== "accessory" || fit.host?.segmentId !== seg.id || seg.size.shape !== "pipe") continue;
+      const loss = requiredAccessoryLossPsi(system, fit, { ...seg.size, nominalMm: chosen.nominalIn * MM_PER_IN }, designFlowGpm, design, tempF);
+      if (loss === null) {
+        missingFittingLoss = true;
+        findings.push({ code: "missing_fitting_loss", severity: "warning", elementId: fit.id, message: "Inline valve loss is omitted. Supply a verified coefficient for the selected setting before relying on pump duty." });
+      } else deviceLossPsi += loss;
+    }
     const byVelocity = sizes.find((s) => designFlowGpm / 448.831 / ((Math.PI * (s.idMm / MM_PER_IN / 12) ** 2) / 4) <= vmax + 1e-9);
     const governs =
       chosen.nominalIn <= USUAL_FIXTURE_MIN_IN + 1e-9 && at.fps < vmax * 0.5
@@ -629,7 +642,6 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
     proposals.push(proposalOf(seg, label, "dhwr_return", chosen.nominalIn, carries, governs, { frictionPsiPer100Ft: round(at.psi, 3), velocityFps: round(at.fps, 2), demandBasis: "dhwr_loop", demandNote }));
   }
 
-  let deviceLossPsi = 0;
   for (const part of connectedParts) {
     if (pumpPart && part.id === pumpPart.id) continue;
     const drop = evaluateDevicePressureDrop(model.elements, part, designFlowGpm);
@@ -638,7 +650,7 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
   const loopFrictionPsi = proposedPipeFrictionPsi * (1 + fitAllowPct / 100);
   const totalHeadPsi = loopFrictionPsi + deviceLossPsi;
   const totalHeadFt = totalHeadPsi / WATER_STATIC_PSI_PER_FT;
-  const pump = buildDhwrPumpMetadata(model.elements, pumpPart, designFlowGpm, totalHeadFt, dhwrDesign);
+  const pump = buildDhwrPumpMetadata(model.elements, pumpPart, designFlowGpm, totalHeadFt, dhwrDesign, missingFittingLoss);
   if (pump && pump.meetsDuty === false) {
     findings.push({
       code: "pump_undersized",
@@ -819,16 +831,7 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
   let total = 0;
   let intervalsNoted = false;
   let stricterNoted = false;
-  const design = mergePipeDesign(undefined, system.design?.pipe);
-  const codeRules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(model.elements));
-  const configuredSlopeFor = (nominalIn: number): number => {
-    const bands = [...codeRules.drainage.minSlopes].sort((a, b) => a.maxNominalIn - b.maxNominalIn);
-    return bands.find((b) => nominalIn <= b.maxNominalIn + 1e-9)?.inPerFt ?? minSlope(nominalIn);
-  };
-  const effectiveSystemMinSlope = (nominalIn: number): number => {
-    const fromSys = minSlopeFor(nominalIn, design);
-    return system.design?.pipe?.slopes ? fromSys : Math.max(fromSys, configuredSlopeFor(nominalIn));
-  };
+  const effectiveSystemMinSlope = (nominalIn: number): number => leastSlopeFor(model.elements, system, nominalIn);
   const pieces = walks(model, system, findings);
   // Where the walk warned (a fixture with no drainage fixture units): what drains from there is unknown, not zero.
   const unknownLoadAt = new Set(findings.filter((f) => f.elementId !== null && isUnknownDrainLoad(model, f)).map((f) => f.elementId as string));
@@ -903,7 +906,7 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
       const byCodeAlone = drainSize(role, dfu, drawnSlope, closet, undefined, intervalDfu);
       if (sizeIn !== null && byCodeAlone !== null && sizeIn > byCodeAlone + 1e-9 && !stricterNoted) {
         stricterNoted = true;
-        findings.push({ code: "system_slope_rule", severity: "warning", elementId: system.id, message: `${system.name}'s minimum slopes are steeper than Table 704.1 (the model's built-in ${inPerFtLabel(effectiveSystemMinSlope(byCodeAlone))} for ${nominalLabel(byCodeAlone)}" against the code's ${inPerFtLabel(minSlope(byCodeAlone))}), so some drains are sized a size up to keep their drawn fall. Set the system's slopes from Table 704.1 to size them at the code's minimum.` });
+        findings.push({ code: "system_slope_rule", severity: "warning", elementId: system.id, message: `${system.name}'s minimum slopes are steeper than Table 704.1 (this project's ${inPerFtLabel(effectiveSystemMinSlope(byCodeAlone))} for ${nominalLabel(byCodeAlone)}" against the code's ${inPerFtLabel(minSlope(byCodeAlone))}), so some drains are sized a size up to keep their drawn fall. Set the system's or the project's minimum slopes from Table 704.1 to size them at the code's minimum.` });
       }
       const carries = `${round(dfu, 2)} DFU${slope !== null ? ` at ${round(slope, 3)} in/ft` : ""}`;
       if (unknownBelow.has(n)) {

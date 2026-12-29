@@ -22,7 +22,7 @@ const frame = { topInertiaIn4: 0.5, topAreaIn2: 0.6, holdDownHeightIn: 12, sourc
 type In = Partial<CfsStrapWallInput>;
 const input = (o: In = {}): CfsStrapWallInput => ({
   edition: "2020", finish: none, basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 6092, combination: S, loadSource: S, strap: G50, chord,
-  strapEnd: { kind: "welded", availableLb: 40_000, source: S }, holdDown: { availableLb: 40_000, stretchIn: 0.1, source: S }, shearAnchorage: { availableLb: 40_000, source: S }, drift: { amplify: 3.5, limitIn: 2.7, source: S }, ...o,
+  strapEnd: { kind: "welded", availableLb: 40_000, source: S }, holdDown: { availableLb: 40_000, stretchIn: 0.1, source: S }, shearAnchorage: { availableLb: 40_000, source: S }, drift: { amplify: 3.5, limitIn: 2.7, source: S }, sway: { kind: "included", source: S }, ...o,
 });
 const raw = (o: In = {}) => checkCfsStrapWall(cfsStrapWallSchema.parse(input(o)));
 const wall = (o: In = {}) => { const r = raw(o); if ("refused" in r) throw new Error(r.refused); return r; };
@@ -149,13 +149,12 @@ describe("a strap wall under S400-20", () => {
 
   it("refuses what it can't work out, by name", () => {
     expect(why({ finish: undefined })).toMatch(/State the finish's mean shear strength/);
-    expect(why({ basis: "other", finish: undefined })).toMatch(/S240-20 B5\.3 is not worked out here yet/);
+    expect(why({ basis: "other" })).toMatch(/doesn't count the finish in a wall that isn't seismic/);
+    expect(why({ basis: "other", finish: undefined })).toBe("not refused");
     expect(why({ method: "ASD" })).toMatch(/LRFD/);
     expect(why({ strap: { ...G50, ry: undefined } })).toMatch(/S400-20 Table A3\.2-1/);
     expect(why({ strap: { ...G50, ry: STRAP_RY_MOST } })).toBe("not refused");
     expect(why({ strap: { ...G50, ry: 1.61 } })).toMatch(/stops at 1\.5/);
-    expect(why({ chord: { ...chord, end: undefined } })).toMatch(/S240-20 B3\.2\.5/);
-    expect(why({ chord: { ...chord, end: { kind: "track", thicknessIn: 0.0713, fuKsi: 65 } } })).toMatch(/S240-20 B3\.2\.5/);
     for (const meanPlf of [0, -10]) expect(() => wall({ finish: { kind: "stated", meanPlf, source: S } })).toThrow();
   });
 
@@ -173,41 +172,23 @@ describe("a strap wall under S400-20", () => {
   });
 });
 
-describe("the wall's lean and its chords' moments", () => {
-  const sway = (r: Result) => r.checks.find((c) => c.key === "chord_sway");
-  const strong = { ...chord, designation: "600S250-97" };
-  it("leaves a wall open in both editions where its chords bend, and only there", () => {
-    for (const run of [wall, was]) {
-      for (const o of [{ chord: strong }, { chord: strong, lengthFt: 4, shearLb: 1500, frame }, { chord: strong, lengthFt: 4, shearLb: 1500, frame, strap: { ...G50, widthIn: 2, faces: 2 as const } }]) {
-        const r = run(o);
-        expect(sway(r)).toMatchObject({ status: "not_checked", clause: "C1.2.1.1", ratio: null });
-        expect(r).toMatchObject({ complete: false, passes: false });
-        // Nothing else is open but the end its connector carries: it is this that keeps the wall from passing.
-        expect(r.checks.filter((c) => c.status === "not_checked" && !c.key.startsWith("chord_end")).map((c) => c.key)).toEqual(["chord_sway"]);
-      }
-      const balanced = run({ chord: strong, strap: { ...G50, faces: 2 } });
-      expect(sway(balanced)).toBeUndefined();
-      expect(balanced).toMatchObject({ complete: true, passes: true });
-    }
-    const wind = wall({ edition: "2015", finish: undefined, basis: "other", shearLb: 3000 });
-    expect(wind.complete).toBe(false);
-    expect(sway(wind)).toBeDefined();
-  });
-});
-
 describe("the strap wall as a block on a sheet", () => {
   // The block reads its options and nothing of the model.
   const NO_MODEL = {} as ModelState;
   const flat = (v: unknown, at = ""): [string, unknown][] => (typeof v === "object" && v !== null ? Object.entries(v).flatMap(([k, x]) => flat(x, at ? `${at}.${k}` : k)) : v === undefined ? [] : [[at, v]]);
   const sheet = (o: In = {}) => cfsStrapWallSheet(NO_MODEL, { template: "struct.cfs_strap_wall", options: Object.fromEntries(flat(input(o))) } as Parameters<typeof cfsStrapWallSheet>[1]);
   it("reads the calculation's own inputs from dotted options and prints both forces", () => {
-    const s = sheet({ finish: plf(350), chord: { ...chord, designation: "600S250-97" } });
+    const s = sheet({ finish: plf(350), chord: { ...chord, designation: "600S250-97" }, sway: undefined });
     if ("refused" in s) throw new Error(s.refused);
     expect(s.title).toMatch(/S400-20: NOT FULLY CHECKED/);
     expect(s.sections!.find((x) => x.title === "Which force each part holds")!.rows.map((r) => r[1])).toEqual(["12452 lb along the strap", "350 lb per ft", "11073 lb across the wall", "3114 lb-ft"]);
     const results = s.sections!.find((x) => x.title === "Checks")!.rows.map((r) => r[2]);
     expect([results.filter((x) => x === "NOT CHECKED").length, results.filter((x) => x === "BY ITS CONNECTOR").length]).toEqual([1, 2]);
     expect(s.sections!.find((x) => x.title === "Open items")!.rows[0]![0]).toMatch(/lean/);
+    // With a B2, the block prints the shear before it and the one it was checked for.
+    const grown = sheet({ finish: plf(350), chord: { ...chord, designation: "600S250-97" }, shearLb: 5640, sway: { kind: "factor", b2: 1.08, method: "LRFD", source: S } });
+    if ("refused" in grown) throw new Error(grown.refused);
+    expect([grown.title, JSON.stringify(grown.sections![0]!.rows), grown.result.label]).toEqual([expect.stringMatching(/every check passes/), expect.stringMatching(/B2 of 1\.08: checked for 6091 lb/), expect.stringMatching(/before B2/)]);
     const old = sheet({ edition: "2015", finish: undefined });
     if ("refused" in old) throw new Error(old.refused);
     expect(old.sections!.map((x) => x.title)).not.toContain("Which force each part holds");
