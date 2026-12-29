@@ -460,6 +460,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
     ended: settleApply,
   });
+  const pendingRenders = createApplyLedger({
+    tool: "bim_run_script",
+    ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
+  });
   const pendingProposals = createApplyLedger({
     tool: "bim_run_script",
     ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
@@ -1018,7 +1022,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       applyEnded: settleApply,
       callerLeft: () => connectionClosed.getStore(),
       ...(!cli ? { applyResume: {
-        ledger: pendingApplies, scopeId: grant.grantId,
+        ledger: pendingApplies, scopeId: grant.grantId, renders: pendingRenders,
         proposals: {
           ledger: pendingProposals,
           async current(modelId, plan) {
