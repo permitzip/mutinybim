@@ -852,7 +852,9 @@ electrical.setDemandProfile :: setDemandProfile(ctx: ScriptContext, node: string
 electrical.setDisconnectRequirement :: setDisconnectRequirement(ctx: ScriptContext, equipmentRef: PlacedPart | string, required: boolean, reason?: string): { equipmentId: string; disconnectRequired: boolean }
 electrical.setLuminaireIes :: setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void
 electrical.setStandbyRole :: setStandbyRole(ctx: ScriptContext, equipment: string | PlacedPart, role: "auto" | "none" | "ups" | "inverter"): void
+electrical.setSupplyStandard :: setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
 electrical.supplyFromHost :: supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]
+electrical.supplyStandard :: supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
 electrical.wirewayFill :: wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult
 equipment.castIn :: castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void
 equipment.changeLevel :: changeLevel(ctx: ScriptContext, spec: { parts: string | PlacedPart | readonly (string | PlacedPart)[]; level: string; keep?: "offset" | "elevation"; onSlab?: string | null }): { levelId: string; keep: "offset" | "elevation"; parts: readonly { id: string; fromLevelId: string; offsetMm: number; elevationMm: number }[] }

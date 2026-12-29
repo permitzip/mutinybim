@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "network-400-230v", title: "400/230 V three-phase network and loads",
+    builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
+    topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
   { name: "pipe-plan-headings", title: "Straight pipe in a skewed plan",
     builds: "Draws 10, 15 and 21.3 degree straight cold-water spokes on one opted-in pipe system, shows resetting and restoring its policy, and reports unchanged discrete elbow turn rules. The matching synthetic saved pipes are on Showcase P-140; no connected network or sizing claim.",
     topics: ["pipe", "routing", "plan headings", "working angle", "skewed", "spokes", "P-140"] },

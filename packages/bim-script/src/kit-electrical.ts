@@ -1,5 +1,5 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { catalogEntryOf, partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -17,6 +17,8 @@ import { powerScenario } from "./kit-power-scenario";
 import { comparePowerVariants } from "./kit-power-variants";
 import { loadBasis } from "./kit-load-basis";
 import { documents } from "./kit-documents";
+
+export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
@@ -1233,5 +1235,37 @@ export const electrical = {
       },
     });
     return { equipmentId: partId, disconnectRequired: required };
+  },
+
+  /**
+   * Returns the project's electrical supply voltage standard (`"north_american"` default,
+   * or `"iec_400_230"` for 400Y/230 V three-phase four-wire networks).
+   */
+  supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard {
+    return onWorking(ctx, "electrical.supplyStandard", (m) => {
+      const entry = catalogEntryOf(m.elements, "electrical_supply_standard", "Electrical supply standard") as { readonly standard?: unknown } | undefined;
+      return entry?.standard === "iec_400_230" ? "iec_400_230" : "north_american";
+    });
+  },
+
+  /**
+   * Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`).
+   * Under `"iec_400_230"`, 400/230 V (including 380/220 and 415/240 V nameplates) are the standard
+   * supply voltages: 230 V single-pole loads sit on one phase and neutral, 400 V three-pole loads
+   * sit on three phases, and service layout / planned panels offer `400Y/230`.
+   */
+  setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard {
+    if (standard !== "north_american" && standard !== "iec_400_230") {
+      throw new ScriptRunError(`electrical.setSupplyStandard: unknown supply standard "${String(standard)}". Pass "north_american" or "iec_400_230".`);
+    }
+    ctx.edit({
+      type: "save_catalog_entry",
+      entry: {
+        type: "electrical_supply_standard",
+        name: "Electrical supply standard",
+        standard,
+      },
+    } as Command);
+    return standard;
   },
 };

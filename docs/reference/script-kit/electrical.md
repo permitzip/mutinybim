@@ -41,6 +41,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.insertDisconnect`](#electricalinsertdisconnect): Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch.
 - [`electrical.removeDisconnect`](#electricalremovedisconnect): Removes a dedicated inline disconnect and restores the equipment connector to the existing panel circuit.
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
+- [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
+- [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
 
 ## electrical.placeConduitBox
 
@@ -1415,6 +1417,59 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const ef = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(12), y: units.ft(8) }, mark: "EF-1" });
     electrical.setDisconnectRequirement(ctx, ef, false, "Factory integral disconnect");
+  },
+});
+```
+
+</details>
+
+## electrical.supplyStandard
+
+Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V). Include `"service_catalog"` in `reads.kinds`.
+
+```ts
+supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
+```
+
+Topics: supply standard, voltage standard, 400/230 V, 400Y/230, IEC, European, electrical_supply_standard, three-phase 400V
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const standard = electrical.supplyStandard(ctx);
+    ctx.report("Supply standard", { standard });
+  },
+});
+```
+
+</details>
+
+## electrical.setSupplyStandard
+
+Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record. Under `"iec_400_230"`, 400 V line-to-line and 230 V line-to-neutral (including 380/220 and 415/240 V nameplates) are the standard voltages: 230 V single-pole loads go on one phase and neutral, 400 V three-pole loads go on three phases, service layout and planned panels offer `400Y/230`, and `builtin:panelboard-250-400-mcb@1` provides a starter 400Y/230 V panelboard. See the network-400-230v example.
+
+```ts
+setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
+```
+
+Topics: supply standard, set supply standard, voltage standard, 400/230 V, 400Y/230, 230V single-pole, 400V three-phase, IEC, European, network-400-230v
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    electrical.setSupplyStandard(ctx, "iec_400_230");
   },
 });
 ```

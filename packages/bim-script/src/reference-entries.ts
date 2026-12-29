@@ -5185,6 +5185,20 @@ export default defineScript({
     topics: ["disconnect", "disconnect not required", "exempt", "integral disconnect", "lockable breaker", "nec 440.14", "nec 430.102"],
   },
   {
+    name: "electrical.supplyStandard",
+    summary: "Reads the project's saved electrical supply voltage standard: `\"north_american\"` (default: 120/208, 277/480, 120/240 V) or `\"iec_400_230\"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V). Include `\"service_catalog\"` in `reads.kinds`.",
+    signature: "supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard",
+    example: layout(`    const standard = electrical.supplyStandard(ctx);\n    ctx.report("Supply standard", { standard });`, `{ kinds: ["service_catalog"] }`),
+    topics: ["supply standard", "voltage standard", "400/230 V", "400Y/230", "IEC", "European", "electrical_supply_standard", "three-phase 400V"],
+  },
+  {
+    name: "electrical.setSupplyStandard",
+    summary: "Sets the project's electrical supply voltage standard (`\"north_american\"` or `\"iec_400_230\"`) by saving the `electrical_supply_standard` catalog record. Under `\"iec_400_230\"`, 400 V line-to-line and 230 V line-to-neutral (including 380/220 and 415/240 V nameplates) are the standard voltages: 230 V single-pole loads go on one phase and neutral, 400 V three-pole loads go on three phases, service layout and planned panels offer `400Y/230`, and `builtin:panelboard-250-400-mcb@1` provides a starter 400Y/230 V panelboard. See the network-400-230v example.",
+    signature: "setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard",
+    example: layout(`    electrical.setSupplyStandard(ctx, "iec_400_230");`, `{ kinds: ["service_catalog"] }`),
+    topics: ["supply standard", "set supply standard", "voltage standard", "400/230 V", "400Y/230", "230V single-pole", "400V three-phase", "IEC", "European", "network-400-230v"],
+  },
+  {
     name: "documents.keynote",
     summary: "Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key (\"P1\", \"M1\"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views. A section or elevation counts what it draws: an element wholly behind others is left off the list, unless a keynote tag on that view points to it.",
     signature: "keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void",
