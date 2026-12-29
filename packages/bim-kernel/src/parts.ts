@@ -2,6 +2,7 @@ import { parameterUnit, fromSI, isLegacyParamUnit, isUnitCode, kindsOfUnit, unit
 import { PART_HOSTING_MODES, type PartHostingMode } from "./part-hosting-modes";
 export { PART_HOSTING_MODES, PARTS_HUNG_HOSTING_FEATURE, isHungHosting, knownHostingMode, type PartHostingMode } from "./part-hosting-modes";
 import { rotatePlanVector } from "./geometry";
+import { isLiveElement } from "./store";
 import { z } from "zod";
 import type { ClassId, ParameterDef } from "./registry/types";
 import type { BimElement, Discipline, ParamValue, PartInstance, PartTypeElement, Vec2 } from "./types";
@@ -501,6 +502,12 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
     boundingBoxGeometry: z.boolean(),
   }),
 ]);
+
+/** The type stored for a part, if still active. Missing types and soft deletions supply no defaults or connectors. */
+export function livePartType(elements: Readonly<Record<string, BimElement | undefined>>, part: Pick<PartInstance, "typeId">): PartTypeElement | undefined {
+  const type = elements[part.typeId];
+  return type?.kind === "part_type" && isLiveElement(type) ? type : undefined;
+}
 
 /**
  * A part type that stands for a slab: a slab the import brought in as its exact shape, because no slab or roof record
@@ -1027,6 +1034,12 @@ function interactionIssues(def: PartTypeDefinition, poses: TypePoses | null): Pa
     if (!i.states && !i.level && i.bounceMm === undefined && i.signal === undefined && !i.moves && i.trigger !== "climb" && i.trigger !== CARRY_TRIGGER) issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a level to turn, a bounce, a signal or something it moves` });
     if (i.states && i.level) issues.push({ field: `${at}.level`, message: `${i.name} has both states and a level; give it one of them` });
     if (i.level && modelShapeParams(def).has(i.level.param)) issues.push({ field: `${at}.level`, message: `${i.name}: ${i.level.param} changes a body's drawn shape rather than only moving its joints; a level sets a joint parameter, or a name of its own` });
+    if (i.waterJet) {
+      const { param } = i.waterJet;
+      const numeric = i.level?.param === param || i.states?.some(state => typeof state.values[param] === "number");
+      if (!numeric) issues.push({ field: `${at}.waterJet.param`, message: `${i.name} needs a numeric control for its water stream. Set ${param} in its states or use it as the level parameter.` });
+      if (!model || i.mover !== undefined) issues.push({ field: `${at}.waterJet`, message: `${i.name} needs a part with its own bodies and joints to show running water.` });
+    }
     if (i.how !== undefined && i.mover === undefined) issues.push({ field: `${at}.how`, message: `${i.name} says how to move but not what moves it; name a mover` });
     if (i.bounceMm !== undefined && i.trigger !== "stand") issues.push({ field: `${at}.bounceMm`, message: `${i.name} throws a person standing on it, so its trigger is stand` });
     if (i.returnAfterSeconds !== undefined && !i.states) issues.push({ field: `${at}.returnAfterSeconds`, message: `${i.name} has no states to go back to` });
