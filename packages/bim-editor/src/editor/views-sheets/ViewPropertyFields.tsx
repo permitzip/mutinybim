@@ -124,6 +124,7 @@ export type QuickProps = Partial<
     | 'showClearanceLabels'
     | 'hideDeviceMarks'
     | 'partMarkFilter'
+    | 'typeMarkFallback'
     | 'embeddedBeyond'
     | 'hiddenDraftingCategories'
     | 'showHiddenLines'
@@ -818,6 +819,23 @@ export function AnnotationsFields({
               Mark only {partMarkFilterText(props)}
             </FieldLabel>
             <FieldDescription className="text-xs">Other parts still draw, without their automatic marks. Placed tags stay.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
+      {showDeviceMarks && (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-blank-marks`}
+            checked={props.typeMarkFallback === false}
+            disabled={!canEdit}
+            data-testid={`${idPrefix}-blank-marks`}
+            onCheckedChange={(v) => setQuick({ typeMarkFallback: v !== true }, v === true ? 'leave blank marks blank' : 'print type marks for blank marks')}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-blank-marks`} className="font-normal">
+              Leave blank marks blank
+            </FieldLabel>
+            <FieldDescription className="text-xs">A part with no mark of its own prints none, instead of its type mark.</FieldDescription>
           </FieldContent>
         </Field>
       )}
