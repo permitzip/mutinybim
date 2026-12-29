@@ -53,4 +53,3 @@ export const castInHostRule: RuleDef = {
   settles: (_, part, host) => castInHost(part) === host.id,
   run: check,
 };
-
