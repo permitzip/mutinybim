@@ -66,15 +66,15 @@ describe("Showcase G-468: room coverage on a slab with openings", () => {
   it("prints the read's own figures", () => {
     const read = showcaseFloorCoverageRead(model);
     if (read.status !== "checked") throw new Error(read.reason);
-    const svg = print(model);
+    const svg = print(model).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     for (const words of [
       "SHOWCASE: ROOM COVERAGE ON A SLAB WITH OPENINGS",
-      `Net floor: ${areaText(read.floorArea.value)}`,
-      `Claimed by sp-201, sp-202, sp-203: ${areaText(read.coveredArea.value)}`,
-      "Outside this slab: sp-204",
+      `NET FLOOR: ${areaText(read.floorArea.value)}`,
+      `CLAIMED BY SP-201, SP-202, SP-203: ${areaText(read.coveredArea.value)}`,
+      "OUTSIDE THIS SLAB: SP-204",
       "80.42 m²",
     ]) expect(svg).toContain(words);
-    expect(svg).not.toContain("Not checked");
+    expect(svg).not.toContain("NOT CHECKED");
     expect(sheetProof(model, FLOOR_COVERAGE_SHEET as never).findings).toEqual([]);
   });
 });

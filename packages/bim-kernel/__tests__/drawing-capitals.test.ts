@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /** Every word a drawing prints is in capitals. The model, and the scene checks read, keep the words as they were typed. */
-import { withDrawingCapitals, DOCUMENTS_PRINT_CAPITALS_FEATURE, organizationOf, buildSheetDiffScenes, buildSheetSceneFor, drawingCaps, estimateTextWidthMm, fitTextToWidth, layoutNote, markupToPrimitives, layoutMarkupLabels, noteContentFingerprint, pieceWords, printSceneHash, sceneToSvg, sheetProof, textWidth, wrapTextToWidth, type DrawingItem, type Primitive, type SheetScene } from "../src";
-import { element, twoLevels } from "./a13a-fixtures";
+import { withDrawingCapitals, DOCUMENTS_PRINT_CAPITALS_FEATURE, DOCUMENTS_PRINT_CAPITALS_OPT_OUT_FEATURE, ORGANIZATION_SETTINGS_ID, organizationOf, buildSheetDiffScenes, buildSheetSceneFor, drawingCaps, estimateTextWidthMm, fitTextToWidth, layoutNote, markupToPrimitives, layoutMarkupLabels, noteContentFingerprint, pieceWords, printSceneHash, sceneToSvg, sheetProof, textWidth, wrapTextToWidth, type DrawingItem, type Primitive, type SheetScene } from "../src";
+import { element, Log, twoLevels } from "./a13a-fixtures";
 
 /** The words of each text in an SVG. */
 const words = (svg: string) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => (m[1] ?? "").replace(/\u00a0/g, " ").trim()).filter(Boolean);
@@ -34,6 +34,18 @@ describe("capitals on drawings", () => {
     expect(organizationOf(m.head).printCapitals).toBe(false);
     m.ok({ type: "set_print_capitals", capitals: true });
     expect(read()).toContain("SEAL ALL SUPPLY JOINTS");
+  });
+
+  it("keeps an older model's explicit capitals on a black-only edit", () => {
+    const m = twoLevels();
+    const older = (feature: string) => feature !== DOCUMENTS_PRINT_CAPITALS_OPT_OUT_FEATURE;
+    m.ok({ type: "set_print_black_only", blackOnly: true }, older);
+    const settings = element(m.head, ORGANIZATION_SETTINGS_ID);
+    if (settings.kind !== "organization" || settings.entry.type !== "settings") throw new Error("no settings");
+    const legacy = { ...settings, entry: { ...settings.entry, printCapitals: true } };
+    const opened = new Log({ ...m.head, elements: { ...m.head.elements, [legacy.id]: legacy } });
+    opened.ok({ type: "set_print_black_only", blackOnly: false }, older);
+    expect(element(opened.head, legacy.id)).toMatchObject({ entry: { printCapitals: true } });
   });
 
   it("isolates measured scenes and refuses unsupported peers", () => {
@@ -118,6 +130,42 @@ describe("capitals on drawings", () => {
       expect(drawingCaps(typed)).toBe(shown);
       expect(drawingCaps(shown)).toBe(shown);
     }
+  });
+
+  it.each([
+    ["m/s", "m/s"],
+    ["Velocity (m/s)", "VELOCITY (m/s)"],
+    ["5 m/s", "5 m/s"],
+    ["4 in scope", "4 IN SCOPE"],
+    ["4 in pipe", "4 in PIPE"],
+    ["elevation 80 ftUS", "ELEVATION 80 ftUS"],
+    ["flow 300 acfm", "FLOW 300 acfm"],
+    ["pressure 25 mmH₂O", "PRESSURE 25 mmH₂O"],
+    ["m-101", "M-101"],
+  ] as const)("measures and exports %s with the same lettering", (typed, printed) => {
+    const width = (text: string) => textWidth("regular", text, 3);
+    expect(width(typed)).toBe(withDrawingCapitals(false, () => width(printed)));
+    const layout = layoutNote([{ runs: [{ text: typed }] }], { width: 80, height: null });
+    expect(layout.lines.flatMap(line => line.pieces.map(pieceWords)).join("")).toBe(printed);
+    expect(words(sceneToSvg(sceneOf(typed)))).toEqual([printed]);
+  });
+
+  it("measures and prints pressure units with or without a separator before the fluid", () => {
+    const typed = "Pressure 760 mmHg or 29.92 inHg";
+    const printed = "PRESSURE 760 mmHg OR 29.92 inHg";
+    expect(drawingCaps(typed)).toBe(printed);
+    expect(words(sceneToSvg(sceneOf(typed)))).toEqual([printed]);
+    // Compare against measuring the literal printed string with transformation off.
+    const width = (text: string) => textWidth("regular", text, 3);
+    expect(withDrawingCapitals(true, () => width(typed))).toEqual(withDrawingCapitals(false, () => width(printed)));
+    // The table estimator reserves extra space for lowercase m in capitals mode.
+    expect(estimateTextWidthMm(typed, 3)).toBe(estimateTextWidthMm(printed, 3));
+    expect(estimateTextWidthMm(typed, 3)).toBeLessThan(estimateTextWidthMm(typed.toUpperCase(), 3));
+    const split = layoutNote([{ runs: [{ text: "Pressure 760 mm", bold: true }, { text: "Hg or 29.92 inHg" }] }], { width: 100, height: null });
+    expect(split.lines.flatMap(l => l.pieces.map(pieceWords)).join("")).toBe(printed);
+    expect(drawingCaps("Gauge 760 mm Hg, 29.92 in.Hg, 2 ft w.c., 12 inH2O, 1 ftH2O, 2 inwc")).toBe("GAUGE 760 mm Hg, 29.92 in.Hg, 2 ft w.c., 12 inH2O, 1 ftH2O, 2 inwc");
+    expect(drawingCaps("Joint 3 kNm, 2 N·m/rad, 1 Ω/kft, 5 ftUS, 1 cmil, 2 lpm")).toBe("JOINT 3 kNm, 2 N·m/rad, 1 Ω/kft, 5 ftUS, 1 cmil, 2 lpm");
+    expect(drawingCaps("in which, mmHgauge, beginHg")).toBe("IN WHICH, MMHGAUGE, BEGINHG");
   });
 
   it.each(["Trip", "Straße"])("keeps the case of a split unit after %s on revision overlays", (label) => {

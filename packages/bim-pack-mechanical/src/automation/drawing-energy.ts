@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { drawingCaps,
+import {
+  drawingCaps,
   analysisResultOf, analysisResultStatus, analysisResultWords, orderedPartSections, partLabelOf,
   type AnalysisResultElement, type AnalysisValue, type BimElement, type ElementId, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";

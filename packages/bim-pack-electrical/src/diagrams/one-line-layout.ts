@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { drawingCaps,
+import {
+  drawingCaps,
   appendDiagramTitleAndNotes,
   resolveField, type BimElement, type PartInstance,
   detailComponent,

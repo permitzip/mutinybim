@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { drawingCaps,
+import {
+  drawingCaps,
   asElementId, oneLineItemsExtent, type DiagramGraphDef, type DiagramLayoutRow,
 } from "@permitzip/bim-kernel";
 import { exhaustPathOf, traceAirflow } from "./airflow";

@@ -123,6 +123,8 @@ export interface OrganizationSettingsEntry {
 
 /** Peers that can save and lay out capital lettering. */
 export const DOCUMENTS_PRINT_CAPITALS_FEATURE = "documents:print_capitals";
+/** Older peers know the capitals command but omit false whenever they rewrite settings. */
+export const DOCUMENTS_PRINT_CAPITALS_OPT_OUT_FEATURE = "documents:print_capitals_opt_out";
 /** Peers that store the project's black-only printing choice (`set_print_black_only`). */
 export const DOCUMENTS_PRINT_BLACK_ONLY_FEATURE = "documents:print_black_only";
 /** Peers that store per-element and per-category locks (`set_element_locks`, `lock_category`). */

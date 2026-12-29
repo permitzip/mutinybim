@@ -1,4 +1,4 @@
-import { drawingCaps } from "./drawing-caps";
+import { drawingCaps, withDrawingCapitals } from "./drawing-caps";
 import type { StackedRunLayout } from "../drawing/stacked-runs";
 import { viewSpotElevationOffsetMm } from "../layout/view-graphics-point";
 import { elementsOfKind } from "../store";
@@ -1995,9 +1995,12 @@ function tagHeadLayout(model: Pick<ModelState, "elements">, spec: TagSpec) {
   const rawColumns = tagColumns(model, spec);
   const columns = rawColumns ? words(rawColumns) : null;
   const lines = columns ? [] : words(tagLines(model, spec) ?? ["?"]);
-  const colLayout = columns ? tagColumnLayout(columns, size) : null;
-  const { w, h } = colLayout ?? tagHeadSize(lines, size);
-  return { tagStyle, isSpaceTag, textLook, size, columns, lines, colLayout, w, h };
+  // Grip snapping and placement also measure tags outside a sheet draw.
+  return withDrawingCapitals(organizationOf({ elements: model.elements, connections: [] }).printCapitals, () => {
+    const colLayout = columns ? tagColumnLayout(columns, size) : null;
+    const { w, h } = colLayout ?? tagHeadSize(lines, size);
+    return { tagStyle, isSpaceTag, textLook, size, columns, lines, colLayout, w, h };
+  });
 }
 
 /** A tag's paper box as drawn in a view: its words, style, shape and turn. Null without a head. */

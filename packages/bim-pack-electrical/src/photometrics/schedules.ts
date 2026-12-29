@@ -1,4 +1,5 @@
-import { drawingCaps,
+import {
+  drawingCaps,
   formScheduleSupport,
   unitSystemOf,
   type EvaluatedForm,
