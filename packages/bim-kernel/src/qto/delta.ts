@@ -61,7 +61,8 @@ export interface QuantityDeltaEvidence extends QuantityDelta {
   readonly classId?: string | null;
   /**
    * The row's change split by what a rate can be limited to, for pricing
-   * only: the row, its label and its digest are the same without it. Absent
+   * only. With every measure requested, offsetting parts can have a net
+   * change of zero while their rates differ. Absent
    * when nothing in the row has a type, stage, system or size.
    */
   readonly parts?: readonly QuantityDeltaPart[];
@@ -302,9 +303,14 @@ export function quantityDeltasBetween(before: Readonly<Record<string, BimElement
   const out: QuantityDeltaEvidence[] = [];
   for (const row of acc.values()) {
     const { def, group, delta, work, byElement, measuredBy, pricingClass } = row;
-    if (Math.abs(delta) < 1e-9) continue;
+    const offset = Math.abs(delta) < 1e-9;
+    // Keep offsetting scopes for pricing a replacement at different rates.
+    // The primary rows an order signs still carry quantity changes alone.
+    if (offset && (!options.all || !row.parts || row.parts.size < 2)) continue;
+    const parts = partsOf(row, display);
+    if (offset && (!parts || parts.length < 2)) continue;
     const contributors = byElement && [...byElement]
-      .filter(([, values]) => values.before !== values.after)
+      .filter(([, values]) => offset || values.before !== values.after)
       .sort(([x], [y]) => x.localeCompare(y))
       .map(([elementId, values]) => ({
         elementId,
@@ -317,16 +323,15 @@ export function quantityDeltasBetween(before: Readonly<Record<string, BimElement
     const classes = pricingClass === undefined
       ? new Set(contributors?.map(({ elementId }) => (after[elementId] ? classIn(after, elementId) : classIn(before, elementId))))
       : new Set([pricingClass]);
-    const parts = partsOf(row, display);
     const classification = group.kind === "classification" && group.classification ? { system: group.classification.system, code: group.classification.code } : undefined;
     out.push({
       measure: def.key,
       group: group.key,
       ...(classification ? { classification } : {}),
       ...(work === "new" ? {} : { work }),
-      delta,
+      delta: offset ? 0 : delta,
       unit: def.unit,
-      label: quantityDeltaLabel(def, group, delta, display, work),
+      label: offset && parts ? parts.map((p) => p.label).join(", ") : quantityDeltaLabel(def, group, delta, display, work),
       ...(contributors ? { contributors } : {}),
       ...(alsoMeasured ? { alsoMeasured } : {}),
       ...(parts ? { parts } : {}),

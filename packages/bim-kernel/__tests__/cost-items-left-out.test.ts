@@ -47,6 +47,14 @@ describe("an element with no quantity", () => {
     expect(p.unpriced).toMatchObject([{ system: "class", code: "mep.run_fitting", elementIds: ["f"] }]);
   });
 
+  it("matches a native rate to the unmeasured type it actually targets", () => {
+    const m = modelOf([typeRecord("ta", "Type A"), typeRecord("tb", "Type B"), fitting("a", { typeId: "ta" }), fitting("b", { typeId: "tb" })]);
+    const forA = { ...base, measure: "qto.count", per: "ea", typeId: "ta" };
+    for (const rate of [forA, { ...forA, classId: "mep.run_fitting" }, { ...forA, groupKey: "type:ta" }]) {
+      expect(price(m, [rate]).unpriced.map((line) => line.elementIds)).toEqual([["a"]]);
+    }
+  });
+
   it("counts as a gap when two bids are compared", () => {
     const m = modelOf([wall("w", coded("W1")), fitting("f", coded("F1"))]);
     const c = compareCostSources(m, ["a", "b"], READER, { sources: [book([byLength("W1")], "a"), book([byLength("W1"), FITTINGS], "b")] });
@@ -121,6 +129,41 @@ describe("a change priced with a rate limited to one type, stage or system", () 
     const priced = change([], [typed("a", "ta", 0), typed("b", "tb", 5000)], [byLength("W1"), B]);
     expect(priced.total).toEqual(usd(400_000));
     expect(priced.coverage.status).toBe("complete");
+  });
+
+  it("prices the two sides of an equal-length type change without changing the signed quantities", () => {
+    const before = [typed("w", "ta", 0)];
+    const after = [typed("w", "tb", 0)];
+    const priced = change(before, after, [A, B]);
+    expect(priced.lines.map((line) => [line.quantity, line.amount.minor])).toEqual([[-10, -100_000], [10, 300_000]]);
+    expect(priced.coverage.status).toBe("complete");
+    const partial = change(before, after, [A]);
+    expect(partial.coverage.status).toBe("partial");
+    expect(partial.noRate.some((line) => line.label.includes("Type B"))).toBe(true);
+    expect(change(before, after, [byLength("W1")]).lines).toEqual([]);
+    const { a, b, deltas } = rows(before, after);
+    expect(quantityDeltasBetween(a.elements, b.elements, ["w"])).toEqual([]);
+    expect(deltaDigest(deltas)).toBe(deltaDigest([]));
+  });
+
+  it("keeps the first equally specific rate, including a general rate beside a limited one", () => {
+    const first = byLength("W1");
+    const second = byLength("W1", { unitRate: usd(20_000) });
+    const both = [typed("a", "ta", 0), typed("b", "tb", 5000)];
+    expect(change([], both, [first, second, B]).total).toEqual(usd(400_000));
+    expect(change([], both, [B, { ...B, unitRate: usd(50_000) }, first]).total).toEqual(usd(400_000));
+  });
+
+  it("uses the class rate for the type without its own rate", () => {
+    const { classification: _code, ...bare } = B;
+    const general = { ...base, classId: "arch.wall", measure: "qto.length", per: "m" };
+    const both = [wall("a", { typeId: "ta" }), wall("b", { typeId: "tb" }, 5000)];
+    expect(change([], both, [general, bare]).total).toEqual(usd(400_000));
+  });
+
+  it("checks a general code rate's group and class together", () => {
+    const mismatch = byLength("W1", { groupKey: "type:other" });
+    expect(change([], [typed("a", "ta", 0)], [mismatch, B]).coverage.status).toBe("unpriced");
   });
 
   it("prices a wall that changed type beside a new one", () => {

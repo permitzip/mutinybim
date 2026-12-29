@@ -70,15 +70,12 @@ function asUnit(code: string): UnitCode | null {
 }
 
 interface RatesFor {
-  readonly general: Map<string, CostRate>;
-  /** Code rates for any class, and code rates for one class, for rows that say which class they are. */
-  readonly anyClass: Map<string, CostRate>;
-  readonly oneClass: Map<string, CostRate>;
+  readonly general: Map<string, CostRate[]>;
   /** Rates limited to a type, stage, system or size. */
   readonly limited: CostRate[];
 }
 
-const newRates = (): RatesFor => ({ general: new Map(), anyClass: new Map(), oneClass: new Map(), limited: [] });
+const newRates = (): RatesFor => ({ general: new Map(), limited: [] });
 
 type Row = QuantityDelta | QuantityDeltaEvidence;
 
@@ -100,22 +97,17 @@ export function priceQuantityDeltas(deltas: readonly Row[], set: PackSet, source
       throw new Error(`Price list ${source.id} is in ${source.currency} but a rate for ${rateLabel(r)} is in ${r.unitRate.currency}. Fix the rate in the list.`);
     }
     if (r.classification) ratedSystems.add(r.classification.system);
-    const { general, anyClass, oneClass, limited } = ratesByWork[r.work ?? "new"];
+    const { general, limited } = ratesByWork[r.work ?? "new"];
     if (r.stageId !== undefined || r.typeId !== undefined || r.sizeGroup !== undefined || r.systemId !== undefined || r.systemKind !== undefined) {
       limited.push(r);
       continue;
     }
-    if (r.classification || r.groupKey?.startsWith("code:")) {
-      const target = r.classification ? `code:${r.classification.system}:${r.classification.code}` : r.groupKey;
-      const key = `${target}\u0000${r.measure}`;
-      general.set(key, r);
-      if (r.classId === undefined) anyClass.set(key, r);
-      else oneClass.set(`${key}\u0000${r.classId}`, r);
-    } else if (r.groupKey) {
-      general.set(`${r.groupKey}\u0000${r.measure}`, r);
-    } else if (r.classId) {
-      general.set(`class:${r.classId}\u0000${r.measure}`, r);
-    }
+    const target = r.classification ? `code:${r.classification.system}:${r.classification.code}` : r.groupKey ?? (r.classId ? `class:${r.classId}` : undefined);
+    if (target === undefined) continue;
+    const key = `${target}\u0000${r.measure}`;
+    const group = general.get(key);
+    if (group) group.push(r);
+    else general.set(key, [r]);
   }
   const lines: PricedDeltaLine[] = [];
   const noRate: { work?: "demolition"; group: string; label: string }[] = [];
@@ -139,14 +131,28 @@ export function priceQuantityDeltas(deltas: readonly Row[], set: PackSet, source
   /** Price a whole row, or one part of it. */
   const priceRow = (d: Row, part?: QuantityDeltaPart): void => {
     const work = d.work === "demolition" ? { work: d.work } : {};
-    const { general, anyClass, oneClass } = ratesByWork[d.work === "demolition" ? "demolition" : "new"];
+    const { general } = ratesByWork[d.work === "demolition" ? "demolition" : "new"];
     const label = part?.label ?? d.label;
     // A legacy key such as PL|2210 could be a literal code. Never guess a size by splitting it.
-    const group = d.classification ? `code:${d.classification.system}:${d.classification.code}` : d.group;
+    const scope = part ?? partsOf(d)[0];
+    const group = d.classification ? `code:${d.classification.system}:${d.classification.code}` : scope ? targetOf(d, scope, d.measure).group.key : d.group;
     const generalRateFor = (measure: string): CostRate | undefined => {
-      const key = `${group}\u0000${measure}`;
-      if (!("classId" in d) || !group.startsWith("code:")) return general.get(key);
-      return oneClass.get(`${key}\u0000${d.classId ?? ""}`) ?? anyClass.get(key);
+      const classId = scope?.classId ?? ("classId" in d ? d.classId : undefined);
+      const byGroup = general.get(`${group}\u0000${measure}`) ?? [];
+      const classified = d.classification && ratedSystems.has(d.classification.system);
+      const candidates = !classified && classId && group !== `class:${classId}`
+        ? [...byGroup, ...(general.get(`class:${classId}\u0000${measure}`) ?? [])]
+        : byGroup;
+      // A native class rate is a fallback for a type. As in the takeoff,
+      // respect all filters and keep the first rate on a specificity tie.
+      let best: CostRate | undefined;
+      for (const r of candidates) {
+        if (classified && !r.classification) continue;
+        if (r.groupKey !== undefined && r.groupKey !== group) continue;
+        if (r.classId !== undefined && classId !== undefined && r.classId !== classId && group !== `class:${r.classId}`) continue;
+        if (!best || specificity(r) > specificity(best)) best = r;
+      }
+      return best;
     };
     const rateFor = (measure: string): CostRate | undefined => {
       const whole = generalRateFor(measure);
@@ -189,7 +195,10 @@ export function priceQuantityDeltas(deltas: readonly Row[], set: PackSet, source
     const parts = partsOf(d);
     const measures = [d.measure, ...("alsoMeasured" in d ? (d.alsoMeasured ?? []) : [])];
     // Split a row only when a limited rate reaches some of it. Otherwise it reads as one line.
-    if (parts.some((p) => measures.some((m) => limitedRateFor(d, p, m) !== undefined))) for (const p of parts) priceRow(d, p);
+    if (d.delta === 0 && parts.length > 0) {
+      // Only a rate on this measure can make offsetting parts cost money.
+      if (parts.some((p) => limitedRateFor(d, p, d.measure))) for (const p of parts) priceRow(d, p);
+    } else if (parts.some((p) => measures.some((m) => limitedRateFor(d, p, m) !== undefined))) for (const p of parts) priceRow(d, p);
     else priceRow(d);
   }
   return {

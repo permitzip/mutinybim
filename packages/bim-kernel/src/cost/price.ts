@@ -489,23 +489,40 @@ function findUnmeasured(elements: Readonly<Record<string, BimElement>>): readonl
 /**
  * The unmeasured elements a price must name. Most records are never measured
  * (levels, systems, notes), so one counts when it has a cost code, when the
- * list has a rate for its class, or when a rule meant to measure it failed.
+ * list targets its class, type or group, or when a rule meant to measure it failed.
  */
 function unmeasuredLines(
   elements: Readonly<Record<string, BimElement>>,
   unmeasured: readonly UnmeasuredElement[],
   systems: ReadonlySet<string>,
-  ratedClasses: ReadonlySet<string>,
+  selectors: readonly CostRate[],
   only: ReadonlySet<string> | undefined,
 ): readonly UnpricedLine[] {
+  // A system or stage alone doesn't identify a billable item. Index explicit
+  // targets so a long list is not scanned for every unmeasured record.
+  const targets = new Map<string, CostRate[]>();
+  for (const r of selectors) {
+    const key = r.groupKey ?? (r.typeId ? `type:${r.typeId}` : r.classId ? `class:${r.classId}` : undefined);
+    if (key === undefined) continue;
+    const list = targets.get(key);
+    if (list) list.push(r);
+    else targets.set(key, [r]);
+  }
   const found = new Map<string, { readonly line: Omit<UnpricedLine, "reason">; readonly why: UnmeasuredElement["why"]; readonly ids: string[] }>();
   for (const { el, classId, why } of unmeasured) {
     if (only && !only.has(el.id)) continue;
     const codes = resolveClassification(elements, el);
-    if (codes.length === 0 && why !== "failed" && !(classId !== null && ratedClasses.has(classId))) continue;
+    const needsRate = codes.length === 0 && why !== "failed";
+    if (needsRate && targets.size === 0) continue;
     const code = codes.find((c) => systems.has(c.system)) ?? codes[0];
     const group = qtoGroupOf(elements, el, code?.system);
-    const { stageId, typeId, systemId, systemKind } = priceScopeOf(elements, el);
+    const scope = priceScopeOf(elements, el);
+    const { stageId, typeId, systemId, systemKind } = scope;
+    if (needsRate) {
+      const keys = [group.key, ...(classId ? [`class:${classId}`] : []), ...(typeId ? [`type:${typeId}`] : [])];
+      const matches = (r: CostRate) => selectorRateMatches(r, { ...scope, classId, group, sizeGroup: null, measure: { key: r.measure } });
+      if (!keys.some((k) => targets.get(k)?.some(matches))) continue;
+    }
     const key = ["unmeasured", why, group.key, classId ?? "", stageId ?? "", typeId ?? "", systemId ?? ""].join("\u0000");
     const seen = found.get(key);
     if (seen) {
@@ -995,8 +1012,7 @@ function priceWork(model: ModelState, source: CostSourceDef, rates: readonly Cos
   };
   const across = resolveAcrossSystems(model.elements, systemTotalsCache, (line) => classifiedRatesFor(line).length > 0, linesFor, only, demolition.work);
   unpriced.push(...across.conflicts.map((c) => ({ ...demolition, ...c, takeoffKey: keyOf(c.takeoffKey) })));
-  const ratedClasses = new Set(selectorRates.flatMap((r) => (r.classId === undefined ? [] : [r.classId])));
-  unpriced.push(...unmeasuredLines(model.elements, unmeasured, systems, ratedClasses, only).map((l) => ({ ...demolition, ...l, takeoffKey: keyOf(l.takeoffKey) })));
+  unpriced.push(...unmeasuredLines(model.elements, unmeasured, systems, selectorRates, only).map((l) => ({ ...demolition, ...l, takeoffKey: keyOf(l.takeoffKey) })));
 
   for (const [system, all] of systemTotalsCache) {
     const ratedGroups = new Map<string, { readonly system: string; readonly code: string; readonly group: LineGroup }>();
