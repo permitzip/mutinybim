@@ -120,6 +120,21 @@ test("a guest gets the same bodies without generated meshes or files they can't 
   expect(full.size).toBeGreaterThan(500);
 });
 
+test("a guest sees a recessed door at its measured offset without exposing arbitrary values", () => {
+  const door = model.elements["a208-door-3"];
+  if (door?.kind !== "opening") throw new Error("Missing recessed door on A-208");
+  const key = "opening.fill_offset_mm";
+  const copied = (value: string | number) => {
+    const changed = { ...door, values: { ...door.values, [key]: value } };
+    const guest = playCopy({ ...model, elements: { ...model.elements, [door.id]: changed } }).model.elements[door.id];
+    if (guest?.kind !== "opening") throw new Error("Missing guest door");
+    return guest.values?.[key];
+  };
+  expect(copied(-25.4)).toBe(-25.4);
+  expect(copied(0)).toBe(0);
+  expect(copied("private remark")).toBeUndefined();
+});
+
 test("a guest gets framing geometry only for the set, wall and openings it belongs to", () => {
   const frame = model.elements["s607-f-north"];
   const wall = model.elements["s607-w-north"];
