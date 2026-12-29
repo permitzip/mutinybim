@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { necEdition, parseConductorSize, sizeIndex } from "@permitzip/bim-calc";
 import { determinationSlot, elementsOfKind, isDeterminationRecord, linkAdapterId, recordSlots, serviceLinkName, type BimElement, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { meetsVoltageDropTarget } from "../calc/nec";
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { distributionOf } from "../connections/systems";
 import type { MinimumConductors } from "../connections/rules";
@@ -98,6 +99,16 @@ export function projectBranchMinimum(elements: Elements, link: ServiceLink, rati
   return { ...minimum, phaseSize, groundSize: larger(minimum.groundSize ?? phaseSize, phaseSize) };
 }
 
+/** Keep the printed estimate on the same side of the target as the calculation. */
+export function branchVoltageDropText(pct: number, target: number): string {
+  const meets = meetsVoltageDropTarget(pct, target);
+  for (const decimals of [2, 4, 6]) {
+    const text = pct.toFixed(decimals);
+    if ((pct === 0 || Number(text) > 0) && meetsVoltageDropTarget(Number(text), target) === meets) return text + "%";
+  }
+  return pct + "%";
+}
+
 interface WireReview {
   readonly linkId: string;
   readonly name: string;
@@ -150,7 +161,7 @@ export function reviewBranchWire(model: ModelState, link: ServiceLink): WireRevi
     if (size && volts && load && !load.incomplete && load.inventory.va > 0) {
       const area = necEdition("2020").tables.CIRCULAR_MILS[size];
       dropPct = 100 * (poles === 3 ? 1 : 2) * 12.9 * length * load.inventory.va / (area * volts * volts);
-      if (dropPct > settings.dropPct) issues.push("Estimated voltage drop exceeds project target. Verify actual routing and load distribution.");
+      if (!meetsVoltageDropTarget(dropPct, settings.dropPct)) issues.push("Estimated voltage drop exceeds project target. Verify actual routing and load distribution.");
     } else issues.push("Check load, voltage and wire size before estimating voltage drop.");
   }
   return { linkId: link.id, name: serviceLinkName(elements, link), ratingA, baseline, actual, dropPct, issues };

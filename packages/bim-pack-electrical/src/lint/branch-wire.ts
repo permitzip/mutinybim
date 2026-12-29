@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { clip, type RuleDef } from "@permitzip/bim-lint";
-import { reviewBranchWire, readBranchWireSettings } from "../circuiting/wire-settings";
+import { meetsVoltageDropTarget } from "../calc/nec";
+import { branchVoltageDropText, reviewBranchWire, readBranchWireSettings } from "../circuiting/wire-settings";
 import { atOf } from "./electrical";
 
 /** Keep missing inputs in the review dialog. Surface actionable departures as warnings. */
@@ -16,10 +17,10 @@ export const branchWireRule: RuleDef = {
     const row = reviewBranchWire(ctx.model, el);
     if (!row) return;
     const limit = readBranchWireSettings(ctx.model.elements).dropPct;
-    const high = row.dropPct !== null && row.dropPct > limit;
+    const high = row.dropPct !== null && !meetsVoltageDropTarget(row.dropPct, limit);
     if (row.actual === row.baseline && !high) return;
     const reason = high ? "Verify route and load distribution." : row.issues[0];
-    const drop = row.dropPct === null ? "Drop unknown." : `Far-end estimate ${row.dropPct.toFixed(2)}% (target ${limit}%).`;
+    const drop = row.dropPct === null ? "Drop unknown." : `Far-end estimate ${branchVoltageDropText(row.dropPct, limit)} (target ${limit}%).`;
     ctx.emit({
       rule: "branch-wire-review", severity: "warning", elementIds: [el.id],
       at: atOf(ctx, el.source.elementId),

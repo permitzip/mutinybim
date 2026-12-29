@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from 'react'
 import { parseConductorSize, sizeLabel } from '@permitzip/bim-calc'
 import type { ModelState } from '@permitzip/bim-kernel'
-import { branchCopperChoices, branchWireSettingsCommand, DEFAULT_BRANCH_WIRE_SETTINGS, readBranchWireSettings, reviewBranchWires, type BranchWireSettings } from '@permitzip/bim-pack-electrical'
+import { branchCopperChoices, branchVoltageDropText, branchWireSettingsCommand, DEFAULT_BRANCH_WIRE_SETTINGS, readBranchWireSettings, reviewBranchWires, type BranchWireSettings } from '@permitzip/bim-pack-electrical'
 import { Alert, AlertDescription, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldHint, Input, Label, NativeSelect } from '@permitzip/bim-ui'
 import { usePortalContainer } from '../../ui/overlay-boundary'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
@@ -61,7 +61,7 @@ function CircuitReview({ model, target, onEdit }: { model: ModelState; target: n
                     <TableCell className="whitespace-nowrap">{row.ratingA} A</TableCell>
                     <TableCell>{wireLabel(row.baseline)}</TableCell>
                     <TableCell>{wireLabel(row.actual)}</TableCell>
-                    <TableCell>{row.dropPct === null ? 'Unknown' : `${row.dropPct.toFixed(2)}%`}</TableCell>
+                    <TableCell>{row.dropPct === null ? 'Unknown' : branchVoltageDropText(row.dropPct, target)}</TableCell>
                     <TableCell>{row.issues.length ? row.issues.join(' ') : 'None'}</TableCell>
                   </TableRow>
                 ))}
