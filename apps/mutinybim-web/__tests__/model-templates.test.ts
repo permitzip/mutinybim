@@ -234,6 +234,28 @@ test("a form that already made a model refuses another start and repeats its own
   }
 });
 
+test("a template handed over before marking is never opened or marked for the former owner", async () => {
+  const form = { creation_key: randomUUID(), name: "Handed over" };
+  if (!app.db.markTemplate) throw new Error("Missing template storage");
+  const mark = app.db.markTemplate.bind(app.db);
+  const handover = jest.spyOn(app.db, "markTemplate").mockImplementationOnce(async (modelId: string, owner: string) => {
+    const offer = randomUUID();
+    await app.db.share({ modelId, userId: "ben", role: "edit", invitedBy: owner });
+    expect(await app.db.transfers.offer(offer, modelId, owner, "ben", "none")).toMatchObject({ state: "open" });
+    expect(await app.db.transfers.respond(offer, "ben", "accept", 4)).toMatchObject({ state: "accepted" });
+    return mark(modelId, owner);
+  });
+  const response = await send("/models/templates", form);
+  handover.mockRestore();
+  expect(response.status).toBe(400);
+  expect(response.headers.has("location")).toBe(false);
+  expect(await response.text()).toContain("no longer yours to save as a template");
+  const retry = await send("/models/templates", form);
+  expect(retry.status).toBe(400);
+  expect(await app.db.modelsOf("ana")).toEqual([]);
+  expect(await app.db.modelsOf("ben")).toEqual([expect.objectContaining({ name: form.name, is_template: false })]);
+});
+
 test("a template saved but not marked is marked when the form is sent again", async () => {
   const form = { creation_key: randomUUID(), name: "Office standard", from: await seedProject(), keeps: "setup" };
   const mark = jest.spyOn(app.db, "markTemplate").mockRejectedValueOnce(new Error("stopped"));

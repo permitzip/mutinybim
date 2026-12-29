@@ -2015,6 +2015,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       // Asked again after the read, as a fork does: a handover can finish while the model loads.
       if (from) await ownModel(user, from);
       const result = await templates.save(user.id, key, name, source, keeps, config.modelLimit);
+      if (result === "not-owned") return refuse("The model is no longer yours to save as a template. Check My models.");
       return madeModel(res, user, result, source?.modelId);
     }
     if (user && method === "POST" && pathname === "/models/creations/cancel") {
