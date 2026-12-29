@@ -1,4 +1,4 @@
-import { runPiece, type RunPieceRef } from "./run-piece";
+import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { moistAirInputKJPerKg } from "./moist-air-input";
 import { DAMPER_LABELS, roundDamperType, type DamperKind } from "@permitzip/bim-library";
 import {
@@ -12,8 +12,6 @@ import {
   kindValue,
   insertPartOnRun,
   insulationLabel,
-  len3,
-  lengthText,
   loadPointsOfPart,
   MARK_MAX_LENGTH,
   parameterUnitForKind,
@@ -32,7 +30,6 @@ import {
   siteBarometricPressurePa,
   siteOf,
   storedField,
-  sub3,
   unitSystemOf,
   upstreamPath,
   upstreamRunSegments,
@@ -50,7 +47,6 @@ import {
   type RunSize,
   type SheetTableGraphics,
   type SystemKind,
-  type UnitSystem,
 } from "@permitzip/bim-kernel";
 import type { ProvisionSet, ProvisionSetInput, RunResult } from "@permitzip/bim-calc";
 import {
@@ -131,29 +127,6 @@ function resolveDuctSystem(model: ModelState, ref: string): MepSystem {
   );
   if (byName) return byName;
   throw new ScriptRunError(`No duct system "${ref}" found in the working model. Route a duct on that system first or pass its system id.`);
-}
-
-function resolveStationMm(
-  seg: RunSegment,
-  spec: { readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number },
-  what: string,
-  units: UnitSystem,
-): number {
-  const totalMm = len3(sub3(seg.end, seg.start));
-  if (spec.at !== undefined) return lengthMm(spec.at, `${what} station (at)`);
-  if (spec.fromEnd !== undefined) {
-    const dist = lengthMm(spec.fromEnd, `${what} offset from end (fromEnd)`);
-    const station = Math.round((totalMm - dist) * 1000) / 1000;
-    if (!(station > 0 && station < totalMm)) {
-      throw new ScriptRunError(`${what} fromEnd (${lengthText(dist, units)}) falls outside segment ${seg.id} (length ${lengthText(totalMm, units)}).`);
-    }
-    return station;
-  }
-  const frac = spec.fraction ?? 0.5;
-  if (!(Number.isFinite(frac) && frac > 0 && frac < 1)) {
-    throw new ScriptRunError(`${what} fraction must be strictly between 0 and 1 (got ${frac}).`);
-  }
-  return Math.round(totalMm * frac * 1000) / 1000;
 }
 
 function sameRunSize(a: RunSize, b: RunSize): boolean {
@@ -2074,7 +2047,7 @@ export const mechanical = {
    */
   placeAccessory(ctx: ScriptContext, spec: PlaceMechanicalAccessorySpec): PlaceMechanicalAccessoryResult {
     const resolved = onWorking(ctx, "mechanical.placeAccessory", (m) => {
-      const seg = runPiece(m, spec.segment, "mechanical.placeAccessory");
+      const seg = runPiece(ctx, m, spec.segment, "mechanical.placeAccessory");
       const atMm = resolveStationMm(seg, spec, "mechanical.placeAccessory", unitSystemOf(m));
 
       if (spec.family && !spec.typeId) {

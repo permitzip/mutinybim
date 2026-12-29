@@ -73,3 +73,43 @@ describe("a refusal", () => {
     expect(canonicalJson(base)).toBe(before);
   });
 });
+
+describe("identifying the exact accessory host", () => {
+  const other = (ctx: ScriptContext, id: string) => routes.along(ctx, {
+    id, level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"),
+    system: { id: "cw", kind: "domestic_cold_water" }, height: units.ft(9), points: [at(0, 5), at(20, 5)],
+  });
+
+  it("does not send a run handle to another run's segment with the same id", async () => {
+    const m = await edits(base, (ctx) => {
+      main(ctx);
+      const second = other(ctx, "main-s1");
+      mechanical.placeAccessory(ctx, { segment: second, family: "pipe.valve.ball", fromEnd: units.ft(5) });
+    });
+    expect(valve(m).host).toMatchObject({ segmentId: "main-s1-s1", s: 15 * FT });
+    expect((m.elements["main-s1"] as RunSegment).branches).toEqual([]);
+    expect(validateModel(m)).toEqual([]);
+  });
+
+  it("does not infer a host from an unrelated, longer route id", async () => {
+    await expect(preview(base, (ctx) => {
+      other(ctx, "main-s1-other");
+      plumbing.placeAccessory(ctx, { segment: "main", kind: "ball_valve", at: units.ft(3) });
+    })).rejects.toThrow(/no straight pipe segment "main"/);
+  });
+
+  it("does not guess a saved run has just one piece from a partial read", async () => {
+    const saved = await edits(base, (ctx) => { main(ctx, [at(0), at(20), at(20, 10)]); });
+    const s = defineScript({
+      kind: "route", reads: { levels: true, ids: ["main-s1"] }, parameters: {},
+      run(ctx) { plumbing.placeAccessory(ctx, { segment: "main", kind: "ball_valve", fraction: 0.25 }); },
+    });
+    await expect(runScript(s, { slice: { ...sliceModel(saved, s.manifest.reads), features: Object.values(PROTOCOL_FEATURES) }, values: {}, scriptHash: "partial" })).rejects.toThrow(/exact segment id/);
+  });
+
+  it("rejects an extra unit label on a station in each kit", async () => {
+    const at = { ...units.ft(5), unit: "mm" };
+    await expect(preview(base, (ctx) => { plumbing.placeAccessory(ctx, { segment: main(ctx), kind: "ball_valve", at }); })).rejects.toThrow(/extra unit/);
+    await expect(preview(base, (ctx) => { mechanical.placeAccessory(ctx, { segment: main(ctx), family: "pipe.valve.ball", at }); })).rejects.toThrow(/extra unit/);
+  });
+});

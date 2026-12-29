@@ -1,4 +1,4 @@
-import { runPiece, type RunPieceRef } from "./run-piece";
+import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
@@ -41,10 +41,8 @@ import {
   type PipeSizingMode,
   type RunDomain,
   type RunInsulation,
-  type RunSegment,
   type RunSize,
   type SystemKind,
-  type UnitSystem,
 } from "@permitzip/bim-kernel";
 import { planEaveDrain, type EaveDrainResult, type EaveDrainSpec } from "@permitzip/bim-pack-architecture";
 export type { EaveDrainResult, EaveDrainSpec } from "@permitzip/bim-pack-architecture";
@@ -150,29 +148,6 @@ function resolvePart(model: ModelState, ref: string | PlacedPart): PartInstance 
   const byMark = elementsOfKind(model.elements, "part").find((p) => p.mark.trim().toLowerCase() === low);
   if (byMark) return byMark;
   throw new ScriptRunError(`No placed part "${id}" found in the working model.`);
-}
-
-function resolveStationMm(
-  seg: RunSegment,
-  spec: { readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number },
-  what: string,
-  units: UnitSystem,
-): number {
-  const totalMm = len3(sub3(seg.end, seg.start));
-  if (spec.at !== undefined) return lengthMm(spec.at, `${what} station (at)`);
-  if (spec.fromEnd !== undefined) {
-    const dist = lengthMm(spec.fromEnd, `${what} offset from end (fromEnd)`);
-    const station = Math.round((totalMm - dist) * 1000) / 1000;
-    if (!(station > 0 && station < totalMm)) {
-      throw new ScriptRunError(`${what} fromEnd (${lengthText(dist, units)}) falls outside segment ${seg.id} (length ${lengthText(totalMm, units)}).`);
-    }
-    return station;
-  }
-  const frac = spec.fraction ?? 0.5;
-  if (!(Number.isFinite(frac) && frac > 0 && frac < 1)) {
-    throw new ScriptRunError(`${what} fraction must be strictly between 0 and 1 (got ${frac}).`);
-  }
-  return Math.round(totalMm * frac * 1000) / 1000;
 }
 
 /**
@@ -2220,7 +2195,7 @@ export const plumbing = {
    */
   placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult {
     const resolved = onWorking(ctx, "plumbing.placeAccessory", (m) => {
-      const seg = runPiece(m, spec.segment, "plumbing.placeAccessory", "pipe");
+      const seg = runPiece(ctx, m, spec.segment, "plumbing.placeAccessory", "pipe");
       const atMm = resolveStationMm(seg, spec, "plumbing.placeAccessory", unitSystemOf(m));
 
       // Inline part mode: explicit partTypeId OR inline device kind (RPZ/DCVA/PVB/water_meter)
