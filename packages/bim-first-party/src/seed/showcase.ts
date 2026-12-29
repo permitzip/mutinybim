@@ -5820,7 +5820,7 @@ function buildShowcase(modelId: string): ModelState {
         categoryOverrides: ELEC_LTG_HIDE,
         hiddenElementIds: ["clg-l1-reception", "clg-l1-studio", "clg-l1-restroom"],
         circuitGraphics: { style: "off" },
-        photometrics: { photometricsMode: "normal", showContours: true, showGridValues: true, gridSpacingFt: 2 },
+        photometrics: { photometricsMode: "normal", showHeatmap: true, showContours: true, showGridValues: true, gridSpacingFt: 2 },
       },
     },
     {

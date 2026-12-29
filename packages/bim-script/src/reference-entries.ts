@@ -4874,10 +4874,10 @@ export default defineScript({
   },
   {
     name: "electrical.enablePhotometricOverlay",
-    summary: "Toggles the 2D photometric footcandle grid, marching-squares iso-contour lines, and sub-threshold fail highlights on a floor or ceiling plan view (mode: \"off\" | \"normal\" | \"egress\").",
+    summary: "Show footcandle readings, contours and failures on floor or ceiling plans (normal, egress, site or off). For normal lighting, showHeatmap fills workplane cells with a color key at contourLevels (default 10, 20, 30, 50 fc). Optional spaceIds limit the detailed calculation to those rooms or spaces on the view level.",
     signature: "enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void",
-    example: layout(`${WALLS}\n${PLAN}\n    electrical.enablePhotometricOverlay(ctx, plan, { mode: "egress", showContours: true, showGridValues: true });`),
-    topics: ["photometric overlay", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
+    example: layout(`${WALLS}\n${PLAN}\n    electrical.enablePhotometricOverlay(ctx, plan, { mode: "normal", showHeatmap: true, contourLevels: [5, 10, 20, 30] });`),
+    topics: ["photometric overlay", "lighting heatmap", "footcandle heat map", "illuminance color bands", "lighting color scale", "photometric heatmap", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
   },
   {
     name: "electrical.setBranchWire",

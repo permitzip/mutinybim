@@ -8213,6 +8213,8 @@ export interface EgressLightingCheckSpec {
   exitDoors?: "designated" | readonly string[];
 }
 export interface PhotometricOverlaySpec {
+  /** Normal lighting only. Color workplane samples by contourLevels (fc), and optionally restrict the calculation to space or room IDs. */
+  showHeatmap?: boolean; spaceIds?: readonly string[];
   mode: PhotometricOverlayMode; showContours?: boolean; showGridValues?: boolean; showFailingHighlights?: boolean;
   gridSpacing?: Measure | number; workplaneHeight?: Measure | number; contourLevels?: readonly number[];
 }
