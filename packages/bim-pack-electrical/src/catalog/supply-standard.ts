@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { catalogEntryOf, type BimElement, type CatalogEntryTypeRow } from "@permitzip/bim-kernel";
+import { catalogElementId, catalogEntryOf, catalogEntryRow, type BimElement, type CatalogEntryTypeRow } from "@permitzip/bim-kernel";
 
 /**
  * Project electrical supply voltage standard (#2727):
@@ -43,6 +43,13 @@ export const SUPPLY_STANDARD_ROW: CatalogEntryTypeRow = {
   },
   trade: () => "electrical",
 };
+
+/** The project record to carry in partial reads and track even when it is absent. */
+export function supplyStandardRecordId() {
+  return catalogEntryRow("electrical_supply_standard")
+    ? catalogElementId("electrical_supply_standard", SUPPLY_STANDARD_NAME)
+    : null;
+}
 
 /** The supply voltage standard in force for this model's elements; defaults to `"north_american"`. */
 export function supplyStandardOf(elements: Readonly<Record<string, BimElement>>): SupplyStandard {

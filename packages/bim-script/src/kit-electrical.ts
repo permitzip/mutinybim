@@ -1,5 +1,6 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { catalogEntryOf, partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { SUPPLY_STANDARD_NAME, supplyStandardOf, type SupplyStandard } from "@permitzip/bim-pack-electrical";
+import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -18,7 +19,7 @@ import { comparePowerVariants } from "./kit-power-variants";
 import { loadBasis } from "./kit-load-basis";
 import { documents } from "./kit-documents";
 
-export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
+export type ElectricalSupplyStandard = SupplyStandard;
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
@@ -27,9 +28,9 @@ export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisRe
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
  *
- * Keeps `@permitzip/bim-script` strictly free of direct pack imports by issuing
+ * Uses the working model for reads and issues
  * ordinary kernel edits (`save_catalog_entry`, `set_element_values`,
- * `set_view_properties`) and invoking the Electrical pack's registered
+ * `set_view_properties`) and invokes the Electrical pack's registered
  * `CALC_POINT` calculations (`electrical.photometrics_normal`,
  * `electrical.photometrics_egress`) on the script's live working model.
  */
@@ -1242,10 +1243,7 @@ export const electrical = {
    * or `"iec_400_230"` for 400Y/230 V three-phase four-wire networks).
    */
   supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard {
-    return onWorking(ctx, "electrical.supplyStandard", (m) => {
-      const entry = catalogEntryOf(m.elements, "electrical_supply_standard", "Electrical supply standard") as { readonly standard?: unknown } | undefined;
-      return entry?.standard === "iec_400_230" ? "iec_400_230" : "north_american";
-    });
+    return onWorking(ctx, "electrical.supplyStandard", (m) => supplyStandardOf(m.elements));
   },
 
   /**
@@ -1262,10 +1260,10 @@ export const electrical = {
       type: "save_catalog_entry",
       entry: {
         type: "electrical_supply_standard",
-        name: "Electrical supply standard",
+        name: SUPPLY_STANDARD_NAME,
         standard,
       },
-    } as Command);
+    });
     return standard;
   },
 };

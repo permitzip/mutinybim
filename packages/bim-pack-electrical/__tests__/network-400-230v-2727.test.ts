@@ -11,7 +11,10 @@ import {
   type PartTypeDefinition,
   type Revision,
 } from "@permitzip/bim-kernel";
+import { secondaryBond } from "../src/diagrams/transformer";
 import {
+  CONNECTED_LOAD_ONLY,
+  ElectricalLoadEngine,
   SUPPLY_STANDARD_NAME,
   disconnectStarter,
   distributionOf,
@@ -72,6 +75,49 @@ describe("400/230 V three-phase networks (#2727)", () => {
     expect(loadRefusal("Motor", { connector: "power", voltage: 400, poles: 3 }, "DB-1", expected, "iec_400_230")).toBeNull();
     expect(loadRefusal("US Outlet", { connector: "power", voltage: 120, poles: 1 }, "DB-1", expected, "iec_400_230")).toMatch(/not a standard system voltage/i);
     expect(loadRefusal("US Motor", { connector: "power", voltage: 480, poles: 3 }, "DB-1", expected, "iec_400_230")).toMatch(/not a standard system voltage/i);
+  });
+
+  it("never infers an IEC neutral from incompatible voltage or conductor counts", () => {
+    expect(parseVoltageSystem("400Y/120V 3PH 4W", "iec_400_230")).toBeNull();
+    expect(parseVoltageSystem("400V 3PH 2W", "iec_400_230")).toBeNull();
+    const delta = parseVoltageSystem("400V 3PH 3W", "iec_400_230");
+    if (!delta) throw new Error("Missing three-wire system");
+    expect(loadRefusal("Socket", { connector: "power", voltage: 230, poles: 1 }, "DB", delta)).toMatch(/no neutral/);
+  });
+
+  it.each([undefined, "400Y/230"] as const)("uses the IEC system for transformer secondary %s and flags the wye for verification", (system) => {
+    let model = must(emptyModel(), { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    model = must(model, {
+      type: "save_catalog_entry",
+      entry: { type: "electrical_supply_standard", name: SUPPLY_STANDARD_NAME, standard: "iec_400_230" },
+    });
+    const plan = planServiceLayout(model, {
+      levelId: "L1", origin: { x: 0, y: 0 }, system: "400Y/230", serviceA: 400,
+      meter: true, mainDisconnect: true, distribution: { name: "MDB" },
+      equipment: [
+        { kind: "transformer", name: "T", fedFrom: "MDB", kva: 75, breakerA: 125, system },
+        { kind: "panel", name: "P", fedFrom: "T", busA: 80 },
+      ],
+    });
+    if (!plan.ok) throw new Error(plan.reason);
+    model = must(model, plan.command);
+    const item = plan.items.find((i) => i.name === "T");
+    const transformer = item && model.elements[item.partId];
+    if (transformer?.kind !== "part") throw new Error("Missing transformer");
+    const type = model.elements[transformer.typeId];
+    if (type?.kind !== "part_type") throw new Error("Missing transformer type");
+    const info = distributionOf(model.elements, transformer);
+    expect(info).toMatchObject({
+      supply: { lineToLine: 400 },
+      system: { lineToLine: 400, lineToNeutral: 230, phases: 3, wires: 4 },
+    });
+    const prompt = { ground: false, label: "VERIFY BOND LOCATION" };
+    expect(secondaryBond(transformer, type, info)).toEqual(prompt);
+    const namedBond = (secondary_system: string) => secondaryBond({ ...transformer, values: { secondary_system } }, null, info);
+    expect(namedBond("380Y/220V")).toEqual(prompt);
+    expect(namedBond("415Y/240V")).toEqual(prompt);
+    expect(namedBond("400Y/120V")).toBeNull();
+    expect(namedBond("400V 3PH 3W")).toBeNull();
   });
 
   it("recognizes starter 400Y/230 V panelboard, circuits 230 V 1P & 400 V 3P loads, selects 400 V disconnect, and plans 400Y/230 service layout", () => {
@@ -178,6 +224,17 @@ describe("400/230 V three-phase networks (#2727)", () => {
     // Disconnect starter picks a 400 V switch for DB-1
     const disc = disconnectStarter(model.elements, "db-1", 30, false);
     expect(disc).toEqual({ typeId: "builtin:disconnect-nf-30-400@1" });
+
+    // The circuit report must not survive a supply-only edit that invalidates this panel.
+    const engine = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
+    expect(engine.report(model, "db-1")?.connectedVa).toBe(7800);
+    const changed = must(model, {
+      type: "save_catalog_entry",
+      entry: { type: "electrical_supply_standard", name: SUPPLY_STANDARD_NAME, standard: "north_american" },
+    });
+    expect(distributionOf(changed.elements, changed.elements["db-1"] as Extract<ModelState["elements"][string], { kind: "part" }>)).toBeNull();
+    expect(engine.report(changed, "db-1")).toBeNull();
+    expect(engine.report(model, "db-1")?.connectedVa).toBe(7800);
 
     // Plan and apply a 400Y/230 V service layout
     const plan = planServiceLayout(model, {

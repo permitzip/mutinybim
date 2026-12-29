@@ -28,7 +28,7 @@ const SYSTEM_OF: Record<ServiceSystem, VoltageSystem> = {
 };
 
 /** Service systems offered for the project's supply standard. */
-export function serviceSystemsFor(standard: SupplyStandard): readonly ServiceSystem[] {
+export function serviceSystemsFor(standard: SupplyStandard): readonly [ServiceSystem, ...ServiceSystem[]] {
   return standard === "iec_400_230" ? ["400Y/230"] : ["208Y/120", "480Y/277", "120/240"];
 }
 
@@ -310,7 +310,7 @@ export function findServiceRoom(model: Pick<ModelState, "elements">, key: string
   return rooms.find((r) => r.id === key) ?? rooms.find((r) => r.number.trim().toLowerCase() === k || r.name.trim().toLowerCase() === k || roomLabel(r).toLowerCase() === k) ?? null;
 }
 
-function pieces(req: Request): Piece[] | string {
+function pieces(req: Request, defaultSecondary: ServiceSystem): Piece[] | string {
   const service = SYSTEM_OF[req.system];
   const out: Piece[] = [];
   let feeding: string | null = null;
@@ -340,7 +340,7 @@ function pieces(req: Request): Piece[] | string {
   for (const [i, row] of req.equipment.entries()) {
     if (row.kind === "transformer") {
       if (row.kva === undefined) return `${row.name}: give the transformer's kVA.`;
-      const secondary = SYSTEM_OF[row.system ?? "208Y/120"];
+      const secondary = SYSTEM_OF[row.system ?? defaultSecondary];
       if (secondary.phases !== 3) return `${row.name}: transformers here are 3-phase; give a 3-phase secondary.`;
       out.push({ key: `row-${i}`, name: row.name, kind: "transformer", system: secondary, primary: null, busA: null, mains: null, circuits: null, kva: row.kva, fedFrom: row.fedFrom, breakerA: row.breakerA ?? null });
     } else {
@@ -386,7 +386,7 @@ export function planServiceLayout(model: Pick<ModelState, "elements"> & Partial<
   const roomEl = req.roomId !== undefined && req.origin === undefined ? model.elements[req.roomId] : undefined;
   if (req.roomId !== undefined && req.origin === undefined && (roomEl?.kind !== "room" || roomEl.outline.length < 3)) return { ok: false, reason: `There is no room ${req.roomId} with an outline in this model; pick another room or a point in the plan.` };
   const room = roomEl?.kind === "room" && !req.planOnly ? roomEl : null;
-  const list = pieces(req);
+  const list = pieces(req, allowedSystems[0]);
   if (typeof list === "string") return { ok: false, reason: list };
 
   const existing = new Set<string>();

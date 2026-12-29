@@ -55,11 +55,12 @@ export function voltageSystemFrom(voltage: number, phases: 1 | 3, wires?: number
   if (ll === null) return null;
   if (standard === "iec_400_230") {
     if (phases === 3) {
-      if (ll !== 400) return null;
+      if (ll !== 400 || (wires !== undefined && wires !== 3 && wires !== 4)) return null;
       return wires === 3
         ? { lineToLine: 400, lineToNeutral: null, phases: 3, wires: 3 }
         : { lineToLine: 400, lineToNeutral: 230, phases: 3, wires: 4 };
     }
+    if (wires !== undefined && wires !== 2) return null;
     if (ll === 230) return { lineToLine: 230, lineToNeutral: 230, phases: 1, wires: 2 };
     if (ll === 400) return { lineToLine: 400, lineToNeutral: null, phases: 1, wires: 2 };
     return null;
@@ -167,11 +168,15 @@ export function parseVoltageSystem(text: string, standard: SupplyStandard = DEFA
   // Reject grouped voltages and kV labels before reading whole volt tokens.
   if (/\d[.,\s]\d{3}|KV\b/.test(t)) return null;
   let ll = 0;
+  let lowest = Infinity;
   for (const [token] of t.matchAll(/\d{3,}/g)) {
     if (token.length > 3) return null;
     ll = Math.max(ll, Number(token));
+    lowest = Math.min(lowest, Number(token));
   }
   if (!ll) return null;
+  // Never silently turn an incompatible explicit neutral (400Y/120) into a 230 V supply.
+  if (standard === "iec_400_230" && lowest !== ll && nominalVoltage(lowest, standard) !== 230) return null;
   const phases = /(^|[^0-9])1\s*(PH|Ø|PHASE)/.test(t) ? 1 : /(^|[^0-9])3\s*(PH|Ø|PHASE)|Y/.test(t) ? 3 : null;
   const wires = /([234])\s*W/.exec(t)?.[1];
   if (phases === null) return null;
@@ -624,7 +629,7 @@ function refusalAt(who: string, v: number, volts: string, poles: number, offered
   return null;
 }
 
-function standardForSystem(system: VoltageSystem, standard?: SupplyStandard): SupplyStandard {
+export function standardForSystem(system: VoltageSystem, standard?: SupplyStandard): SupplyStandard {
   return standard ?? (system.lineToLine === 400 || system.lineToNeutral === 230 ? "iec_400_230" : DEFAULT_SUPPLY_STANDARD);
 }
 
