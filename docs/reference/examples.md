@@ -12593,20 +12593,22 @@ export default defineScript({
     const pipe = (segment: string, localK: number[]) => ({ segment, bore: mm(25), roughness: mm(0.002), localK });
     const psi = (n: number) => of("pressure", n, "psi");
     const load = (segment: string, scfm: number) => ({ segment, end: "end" as const, standardFlow: of("flow_air", scfm, "cfm"), minimumGauge: psi(95) });
-    const report = plumbing.compressedAirLoop(ctx, {
+    const solve = (eastScfm: number) => plumbing.compressedAirLoop(ctx, {
       system, source: { segment: feed.segment(1), end: "end", pressure: psi(100), reference: "gauge" },
       temperature: of("temperature", 25, "degC"), atmosphericPressure: of("pressure", 101325, "Pa"),
       standardTemperature: of("temperature", 20, "degC"), standardPressure: of("pressure", 101325, "Pa"),
-      loads: [load(west.segment(1), 20), load(east.segment(1), 35)],
+      loads: [load(west.segment(1), 20), load(east.segment(1), eastScfm)],
       pipes: [pipe(ring.segment(1), [0.4, 0.4]), pipe(ring.segment(2), [1.2]), pipe(ring.segment(3), [0.4, 0.2, 0.4]),
         pipe(ring.segment(4), [1.2]), pipe(feed.segment(1), [1]), pipe(west.segment(1), [1]), pipe(east.segment(1), [1])],
     });
+    const report = solve(35);
     ctx.report("Total SCFM", units.in_(report.totalStandardFlow, "cfm"));
     ctx.report("Maximum drop in psi", units.in_(report.maximumDrop, "psi"));
     ctx.report("Outlet pressures", report.outlets);
     ctx.report("Pipe spans", report.spans);
     ctx.report("Basis", report.basis);
     ctx.report("Warnings", report.warnings);
+    ctx.report("Outlet pressures with east idle", solve(0).outlets);
   },
 });
 ```
@@ -12673,6 +12675,64 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "HOT WATER LOOP" });
     documents.placeCalcBlock(ctx, sheet, "plumbing.hot_water_loop", { x: mm(20), y: mm(20) }, { subjectId: heater.id, title: "WH-L1: HOT WATER LOOP", options: { source: LIMIT.source, maxLengthFt: 25 } });
     ctx.label("Hot water return checked, with the pipe to each lavatory");
+  },
+});
+```
+
+## Measure trap arms
+
+Compare four sample sinks. One trap arm passes, one is too long, one has no drain and one falls too far in just 5 ft.
+
+Run it: `npm run example -- trap-arm-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/trap-arm-review.ts`](../../packages/bim-script/examples/trap-arm-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- trap-arm-review
+ * Compare four sinks. One arm passes, one is too long, one has no drain and one falls too far
+ * even though the vent is close enough.
+ */
+import { building, defineScript, equipment, parts, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(600 + x), y: ft(660 + y) });
+const TYPE = "example.trap-arm-sink";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Draw four sample sinks and measure the pipe from each trap to its vent." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const sink = parts.part("Sample sink", { category: "plumbing_fixture", type: "1½ in. trap" });
+    sink.box({ length: inch(24), width: inch(18), height: inch(8) });
+    sink.connector("bottom", { id: "waste", label: "Waste", domain: "pipe", systemKind: "sanitary", shape: "round", diameter: inch(1.5), flow: 2, flowDirection: "out" });
+    ctx.edit({ type: "save_part_types", label: "Sample sink", types: [{ typeId: TYPE, definition: sink.build() }] });
+
+    const sanitary = { id: "trap-arm-example-san", kind: "sanitary", name: "Sanitary (trap arms)" } as const;
+    const vent = { id: "trap-arm-example-vent", kind: "vent", name: "Vent (trap arms)" } as const;
+    const size = routes.pipe(inch(1.5), "pvc");
+    for (const [mark, y, ventAt, slope] of [["S-A", 0, 4, 0.25], ["S-B", 6, 9, 0.25], ["S-D", 18, 5, 0.5]] as const) {
+      const placed = equipment.place(ctx, { level, type: TYPE, at: at(0, y), height: ft(3), mark });
+      // The tailpiece drops 18 in. to the trap; S-D then falls 2½ in. in 5 ft, more than its 1½ in. trap diameter.
+      const drain = routes.along(ctx, { level, domain: "pipe", size, system: sanitary, from: placed.connector("waste"), height: ft(1.5), slope: { rise: inch(slope), per: ft(1) }, points: [at(0, y), at(12, y)] });
+      routes.branch(ctx, { trunk: drain.segment(2), face: "top", level, domain: "pipe", size, system: vent, points: [at(ventAt, y), { ...at(ventAt, y), height: ft(8) }] });
+    }
+    equipment.place(ctx, { level, type: TYPE, at: at(0, 12), height: ft(3), mark: "S-C" });
+
+    const feet = (m: Parameters<typeof units.in_>[0] | null) => (m === null ? null : Math.round(units.in_(m, "ft") * 100) / 100);
+    const review = plumbing.reviewTrapArms(ctx);
+    ctx.report("trap-arms", {
+      limitSource: review.limitSource,
+      fixtures: review.fixtures.filter((f) => f.mark.startsWith("S-")).map((f) => ({
+        mark: f.mark, status: f.status, lengthFt: feet(f.length), limitFt: feet(f.limit), fallFt: feet(f.fall), measuredFrom: f.measuredFrom, pipes: f.pipeIds.length, why: f.why,
+        problems: f.problems.map((p) => p.rule),
+      })),
+    });
+    ctx.label("Trap arms measured on four sample sinks");
   },
 });
 ```
@@ -13113,6 +13173,83 @@ export default defineScript({
     equipment.place(ctx, { level, type: "example.lift-gate", mark: "PLAY-4", at: at(6000, 2000), values: { link: "yard gate" } });
     equipment.place(ctx, { level, type: "example.climbing-pole", mark: "PLAY-6", at: at(8200, 2000) });
     ctx.label("Place six parts to use while walking: press W in 3D, then E");
+  },
+});
+```
+
+## Aim and throw through a ring
+
+Dribble, pass to a teammate, catch the return and shoot. Set the release, rebounds and hand motion.
+
+Run it: `npm run example -- walk-throw`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-throw.ts`](../../packages/bim-script/examples/walk-throw.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- walk-throw
+import { building, defineScript, equipment, games, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout", reads: { all: true }, parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const level = building.level(ctx, { name: "Throw practice", elevation: mm(0) });
+    building.floor(ctx, { level, points: [at(-3500, -3500), at(3500, -3500), at(3500, 6500), at(-3500, 6500)], thickness: mm(120) });
+    const ball = parts.part("Practice ball", { type: "230 mm", category: "generic" });
+    const hoop = parts.part("Rebound board", { type: "458 mm opening", category: "generic" });
+    const leather = ball.material({ id: "leather", name: "Orange leather", color: "#bc531d", roughness: 0.8 });
+    const red = hoop.material({ id: "rim", name: "Coated steel", color: "#de4523", roughness: 0.35 });
+    const axis = [[mm(0), mm(0)], [mm(0), mm(1)]] as const;
+    ball.revolve(parts.polygon(Array.from({ length: 25 }, (_, i) => {
+      const a = Math.PI * i / 24;
+      return [mm(i === 24 ? 0 : 115 * Math.sin(a)), mm(115 * (1 - Math.cos(a)))] as const;
+    })), { axis, on: "front", material: leather });
+    const seams = ball.material({ id: "seams", name: "Rubber channels", color: "#302620", roughness: 0.86 });
+    for (const on of ["plan", "side", "front"] as const) {
+      const h = on === "plan" ? 115 : 0;
+      ball.extrude(parts.circle(mm(232)).hole(parts.circle(mm(226))).at(mm(0), mm(115 - h)),
+        { on, from: mm(h - 2.5), to: mm(h + 2.5), material: seams });
+    }
+    hoop.revolve(parts.polygon(Array.from({ length: 16 }, (_, i) => {
+      const a = Math.PI * i / 8;
+      return [mm(239 + 10 * Math.cos(a)), mm(2440 + 10 * Math.sin(a))] as const;
+    })), { axis, on: "front", material: red });
+    hoop.box({ length: mm(1800), width: mm(35), height: mm(1050) }, { y: mm(397.5), base: mm(2290) });
+    hoop.box({ length: mm(110), width: mm(158), height: mm(38) }, { y: mm(310), base: mm(2410), material: red });
+    hoop.box({ length: mm(100), width: mm(100), height: mm(3200) }, { y: mm(465) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.practice-ball", definition: ball.build() },
+      { typeId: "example.rebound-board", definition: hoop.build() },
+    ] });
+    const shot = equipment.place(ctx, { level, type: "example.practice-ball", mark: "Ball", at: at(0, 750) });
+    const ring = equipment.place(ctx, { level, type: "example.rebound-board", mark: "Target", at: at(0, 4000) });
+    const game = games.save(ctx, {
+      level, name: "Three in a minute", timeLimitSeconds: 60,
+      intro: "E picks up. Aim down to dribble, level at your teammate on the right to pass, up to shoot. Try 11° at the line. Make three baskets. Misses cost time.",
+      parts: { ball: shot, ring }, places: { wing: { ...at(2600, 1700), turnDeg: 215 }, line: { ...at(0, 0), turnDeg: 90 }, goal: { ...at(0, 0), part: "ring" } },
+      roles: [{ id: "player", name: "Player", start: "line" }, { id: "wing", name: "Teammate", start: "wing", npc: true }],
+      items: [{ part: "ball", name: "Ball", toss: { target: "goal", radius: mm(115), release: mm(1700), loftDeg: 48, speedPerSecond: mm(7100),
+        height: mm(2440), opening: mm(229), edge: mm(10), bounce: 0.7, returnSeconds: 3,
+        handling: { passSpeedPerSecond: mm(8500), reach: mm(680), pushPerSecond: mm(5000), replySeconds: 0.55,
+          follow: [
+            { seconds: 0, ahead: mm(330), below: mm(250), side: mm(140) },
+            { seconds: 0.16, ahead: mm(540), below: mm(-110), side: mm(110) },
+            { seconds: 0.38, ahead: mm(430), below: mm(20), side: mm(90) },
+          ] },
+        board: { directionDeg: 90, distance: mm(380), width: mm(1800), bottom: mm(2290), top: mm(3340) } } }],
+      counters: [{ id: "made", label: "Baskets" }, { id: "missed", label: "Misses" }],
+      rules: [
+        { id: "give", when: { kind: "catch", role: "wing", part: "ball" }, do: [{ kind: "say", text: "Here it comes. Stay in the lane!" }] },
+        { id: "receive", when: { kind: "catch", role: "player", part: "ball" }, do: [{ kind: "count", counter: "score", by: 1 }, { kind: "say", text: "Give and go +1" }] },
+        { id: "lost", when: { kind: "turnover", part: "ball" }, do: [{ kind: "count", counter: "score", by: -1 }, { kind: "say", text: "Turnover. Ball back at the line." }] },
+        { id: "hit", when: { kind: "through", part: "ball" }, do: [{ kind: "count", counter: "made", by: 1 }, { kind: "count", counter: "score", by: 2 }, { kind: "sound", sound: "cheer" }] },
+        { id: "miss", when: { kind: "miss", part: "ball" }, do: [{ kind: "count", counter: "missed", by: 1 }, { kind: "say", text: "Miss. Adjust your angle or step closer." }] },
+      ],
+      objectives: [{ id: "three", label: "Make three baskets", kind: "event", role: "player", when: { kind: "counter", counter: "made", atLeast: 3 } }],
+    });
+    ctx.report("Practice", game);
+    ctx.note({ publicNote: "Set up an aimed throwing exercise on a level practice floor." });
+    ctx.label("Set up three in a minute");
   },
 });
 ```
@@ -15252,6 +15389,7 @@ Run it: `npm run example -- check-showcase-moves --showcase`, or paste it to an 
  * angle covers the whole path up to that limit. If something could get
  * in the way sooner, the first contact stays unknown.
  *
+ * For the stand beside DOOR-A, run check-turn-supports.
  * It reads the Showcase and changes nothing. Move RAIL-A, COLUMN-A or
  * PALLET-A1, then run it again. The Showcase also holds things a check can't
  * read yet, so a move with no confirmed contact reads "not-proven".
@@ -15327,6 +15465,53 @@ export default defineScript({
       unresolved: forklift.unresolved.includes(parked.id),
       contacts: forklift.contacts.filter((contact) => contact.obstacleId === parked.id).length,
     });
+  },
+});
+```
+
+## Turn a stand on supports at two heights
+
+On G-451, check which supports STAND-A can turn on at 40 and 60 degrees and when it meets POST-A. Reports contacts without changing the model.
+
+Run it: `npm run example -- check-turn-supports --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-turn-supports.ts`](../../packages/bim-script/examples/check-turn-supports.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * On G-451, the feet of STAND-A run on supports at 100 and 135 mm.
+ * The short turn misses POST-A. The long turn reaches it. Unread parts
+ * elsewhere in the Showcase can still keep the short turn unproven.
+ *
+ * Run with `npm run example -- check-turn-supports --showcase`.
+ */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+const angle = (deg: number) => units.of("angle", deg, "deg");
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked the two-height turning stand on G-451." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    const [stand, low, high] = ["STAND-A", "LOW-A", "HIGH-A"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!stand || !low || !high) {
+      ctx.report("Open Showcase", "Use STAND-A and its two supports beside DOOR-A on G-451.");
+      return;
+    }
+    const named = (id: string | undefined) => parts.find((part) => part.id === id)?.mark ?? id ?? "Nothing found in the way.";
+    const restsOn = [low.id, high.id];
+    for (const degrees of [40, 60]) {
+      const answer = await checks.move(ctx, {
+        kind: "turn", partId: stand.id, localAxis: [0, 0, 1], from: angle(0), to: angle(degrees), restsOn,
+      });
+      ctx.report(`STAND-A turns ${degrees} degrees on two supports`, {
+        state: answer.state, meets: named(answer.contacts[0]?.obstacleId),
+        supportsExcused: restsOn.filter(id => answer.coverage.some(row => row.id === id && row.reason.endsWith("; stood-on-and-excused"))).map(named),
+        touchingByDeg: answer.contacts[0]?.hiDeg ?? null, unresolvedCount: answer.unresolved.length,
+      });
+    }
   },
 });
 ```
@@ -24313,17 +24498,25 @@ const evidence: ReviewAssignmentEvidence = {
       decidedOn: "2026-03-03", choice: "accepted" },
   ],
 };
+// A deputy answers revision 2 under a named delegation. Only a host holding approval records can confirm it,
+// so a script lists it as "delegate-not-checked" and the reviewer's answer is still awaited.
+const withDeputy: ReviewAssignmentEvidence = { ...evidence, responses: [...evidence.responses!,
+  { id: "deputy-rev2", assignmentId: assignment.id, arrivalId: "arrived-rev2", decidedOn: "2026-03-11", choice: "accepted",
+    responder: { kind: "person", provider: "example", subject: "deputy-1" }, delegationRef: "sample-delegation-1" }] };
 
 export default defineScript({
   kind: "layout",
   reads: { kinds: ["sheet"] },
   parameters: {},
   run(ctx) {
-    const report = (file: DeliverableArtifact) => documents.reviewAssignments(ctx, { template, assignments: [assignment], evidence,
+    const report = (file: DeliverableArtifact, given: ReviewAssignmentEvidence) => documents.reviewAssignments(ctx, { template,
+      assignments: [assignment], evidence: given,
       deliveries: { receipts: [{ ...scope, artifact: file, receiptRef: `sample-issue-${file.revision}` }] } });
-    const before = report(rev1).rows[0]!;
-    const after = report(rev2).rows[0]!;
-    ctx.report("Review of the plan before and after revision 2", { before, after });
+    const before = report(rev1, evidence).rows[0]!;
+    const revised = report(rev2, withDeputy);
+    const after = revised.rows[0]!;
+    // delegationsChecked is false here: no host looked up approval records, so the deputy's answer is not counted.
+    ctx.report("Review of the plan before and after revision 2", { before, after, delegationsChecked: revised.delegationsChecked });
 
     // Optional demo display. Omit these edits to get only the report.
     const sheet = documents.sheet(ctx, { number: "G-966", name: "Synthetic review assignments" });
@@ -24336,6 +24529,7 @@ export default defineScript({
         ...after.history.map((entry) => ({ runs: [{ text: entry.kind === "response"
           ? `History: revision ${entry.artifact.revision} ${entry.response.choice} on ${entry.response.decidedOn} — ${entry.reason}`
           : `History: revision ${entry.arrival.artifact.revision} arrived on ${entry.arrival.arrivedOn} — ${entry.reason}` }] })),
+        { runs: [{ text: "A delegate's answer counts only when the host's approval records confirm it." }] },
         { runs: [{ text: "A recorded answer is not a signature or approval to issue." }] },
       ] });
     ctx.note({ publicNote: "Place a synthetic review assignment showing a stale answer after a new revision." });
@@ -26393,9 +26587,14 @@ const deltas = [
   { group: "code:firm:csi_2018:23 64 26", measure: "qto.count", unit: "ea", delta: 2, label: "+2 ea of 23 64 26 (300 kW CRAH units)" },
   { group: "code:firm:csi_2018:23 21 13", measure: "qto.length", unit: "ft", delta: 140, label: "+140 ft of 23 21 13 (CHW header piping)" },
   { group: "code:firm:csi_2018:26 24 00", work: "demolition" as const, measure: "qto.count", unit: "ea", delta: 1, label: "+1 ea of 26 24 00 to demolish (old switchboard)" },
+  // `parts` says how much of the line is in each system, so a rate for one system can price it. `cost.quantityChange` lines carry it.
+  { group: "class:mep.pipe", measure: "qto.length", unit: "ft", delta: 60, label: "+60 ft of pipe", parts: [
+    { classId: "mep.pipe", systemId: "sys-dcw", systemKind: "domestic_cold_water", typeId: null, stageId: null, sizeGroup: null, delta: 40, label: "+40 ft of pipe (Domestic Cold Water)" },
+    { classId: "mep.pipe", systemId: "sys-san", systemKind: "sanitary", typeId: null, stageId: null, sizeGroup: null, delta: 20, label: "+20 ft of pipe (Sanitary)" },
+  ] },
 ];
 
-function book(id: string, party: { kind: "owner" | "gc"; id: string; label: string }, rates: Array<[code: string, measure: string, per: string, minor: number, work?: "demolition"]>): CostSourceDef {
+function book(id: string, party: { kind: "owner" | "gc"; id: string; label: string }, rates: Array<[code: string, measure: string, per: string, minor: number, work?: "demolition"]>, coldWaterPipePerFt?: number): CostSourceDef {
   return {
     id,
     party,
@@ -26403,18 +26602,28 @@ function book(id: string, party: { kind: "owner" | "gc"; id: string; label: stri
     currency: "USD",
     effectiveDate: "2026-12-01",
     visibility: { kind: "party_only" },
-    rates: () => rates.map(([code, measure, per, minor, work]) => ({
-      ...(work ? { work } : {}),
-      classification: { system: "firm:csi_2018", code },
-      unitRate: { minor, currency: "USD" },
-      measure,
-      per,
-      provenance: { ownedBy: { party: party.id }, source: id, date: "2026-12-01" },
-    })),
+    rates: () => [
+      ...rates.map(([code, measure, per, minor, work]) => ({
+        ...(work ? { work } : {}),
+        classification: { system: "firm:csi_2018", code },
+        unitRate: { minor, currency: "USD" },
+        measure,
+        per,
+        provenance: { ownedBy: { party: party.id }, source: id, date: "2026-12-01" },
+      })),
+      ...(coldWaterPipePerFt === undefined ? [] : [{
+        classId: "mep.pipe",
+        systemKind: "domestic_cold_water",
+        unitRate: { minor: coldWaterPipePerFt, currency: "USD" },
+        measure: "qto.length",
+        per: "ft",
+        provenance: { ownedBy: { party: party.id }, source: id, date: "2026-12-01" },
+      }]),
+    ],
   };
 }
 
-// Synthetic rates. The owner's estimate has no rate for 23 21 13, and only a new-work rate for 26 24 00; the GC's bid has both.
+// Synthetic rates. The owner's estimate has no rate for 23 21 13, and only a new-work rate for 26 24 00; the GC's bid has both, and rates cold-water pipe but not sanitary.
 const ownerEstimate = book("owner-estimate", { kind: "owner", id: "owner-1", label: "Campus Owner" }, [
   ["26 25 00", "qto.length", "ft", 42_000],
   ["23 64 26", "qto.count", "ea", 6_800_000],
@@ -26425,7 +26634,7 @@ const gcBid = book("gc-bid", { kind: "gc", id: "gc-1", label: "Apex GC" }, [
   ["23 64 26", "qto.count", "ea", 6_650_000],
   ["23 21 13", "qto.length", "ft", 19_200],
   ["26 24 00", "qto.count", "ea", 450_000, "demolition"],
-]);
+], 3_400);
 
 export default defineScript({
   kind: "layout",
@@ -32400,9 +32609,8 @@ export default defineScript({
     building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
     // Two windows on the south wall: U 2.0 W/(m²·K) (0.35 Btu/(h·ft²·°F)) and SHGC 0.22.
     const glazing = { "architecture.thermal_transmittance": 2.0, "architecture.shgc": 0.22 };
-    for (const along of [2000, 6000]) {
-      building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), values: glazing });
-    }
+    const windows = [2000, 6000].map((along) =>
+      building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), values: glazing }));
     // The unit's thermal space, traced from the walls around it.
     const unit = building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "1A-101", name: "Unit 101" });
 
@@ -32425,6 +32633,8 @@ export default defineScript({
     const basis = schedule.simulationBasis as { readonly climateZone: string; readonly climateZoneSource: string };
     ctx.report("IECC 2021 CZ 1A Group R envelope check", {
       basis: limits.label,
+      // A tall wall can continue above the room. Check the face elevations separately.
+      openingFits: building.envelopeAudit(ctx).openingGeometryIssues.filter((issue) => windows.includes(issue.elementId)),
       climate: `${basis.climateZone} (${basis.climateZoneSource})`,
       limits: { massWall: limits.wallMaxUIp.mass, woodFramedWall: limits.wallMaxUIp.wood_framed_and_other, roofAboveDeck: limits.roofMaxUIp.insulation_above_deck, windowU: limits.windowMaxUIp, windowShgc: limits.windowMaxShgc, maxWwrPct: limits.maxWwrPct },
       wallLayers: { layerSet: wall.materialLayerSetId ?? null, complete: wall.layerSetThermal?.complete ?? false, rSi: wall.layerSetThermal?.rSiM2KPerW ?? null, effective: wall.effective?.source ?? null, incomplete: wall.incompleteFields },
@@ -44874,7 +45084,7 @@ export default defineScript({
 
 ## Seismic base shear (ASCE 7-22 equivalent lateral force)
 
-Runs struct.asce7_seismic_base_shear with ctx.calc on a synthetic 100 ft frame: the period, Cs and the limit that sets it, and V = Cs·W. Every site or table value goes in with its source; without S1 its floor reads not checked. Then places the same calc as a live block on a new sheet (Showcase S-701).
+Runs struct.asce7_seismic_base_shear with ctx.calc on a synthetic 100 ft frame: Ta (Eq. 12.8-8) and the period used, Cs by Method 2 of §12.8.1.1 and the limit that sets it (Eq. 12.8-3 to 12.8-7), and V = Cs·W. Every site or table value goes in with its source; without S1 its floor reads not checked. Then places the same calc as a live block on a new sheet (Showcase S-701).
 
 Run it: `npm run example -- seismic-base-shear`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/seismic-base-shear.ts`](../../packages/bim-script/examples/seismic-base-shear.ts).
 
@@ -44889,7 +45099,7 @@ Run it: `npm run example -- seismic-base-shear`, or paste it to an assistant con
  * one. These values are synthetic: put in the project's own, and compare the
  * result with a hand calculation from the same inputs. The calc carries three
  * hand-worked reference cases (`ctx.calcs()` counts them). Without S1 the S1
- * floor (Eq. 12.8-6) reads "not checked", never zero.
+ * floor (Eq. 12.8-7) reads "not checked", never zero.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- seismic-base-shear`.
@@ -44926,11 +45136,13 @@ export default defineScript({
     };
     const checked = ctx.calcs().find((c) => c.id === "struct.asce7_seismic_base_shear")?.references.count ?? 0;
     ctx.report("Seismic base shear (ASCE 7-22 §12.8)", {
+      ta: shown("ta"),
       t: shown("t"),
       cs: shown("cs"),
       cs_governs: shown("cs_governs"),
       base_shear: shown("base_shear"),
       s1_floor: shown("cs_min_s1"),
+      method: res.run.issues.find((i) => i.message.startsWith("Method 2"))?.message ?? "missing",
       reference_cases: checked,
       warnings: res.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
     });
