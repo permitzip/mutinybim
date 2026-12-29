@@ -201,6 +201,7 @@ viewsHashMarks = views:hash_marks
 viewsHiddenElements = views:hidden_elements
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
+viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -401,6 +402,7 @@ views:hash_marks
 views:hidden_elements
 views:linked_hidden_elements
 views:marker_level
+views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
@@ -603,6 +605,7 @@ views:hash_marks
 views:hidden_elements
 views:linked_hidden_elements
 views:marker_level
+views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
