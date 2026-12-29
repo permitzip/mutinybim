@@ -213,6 +213,49 @@ describe("egressRoutes", () => {
       expect(last(read(model(), { linked: [source([body("curb", 11_000, 11_100, G, G + 51)])] }))?.status).toBe("unknown");
     });
 
+    it("keeps an incomplete link unknown even after every visible body is set aside", () => {
+      const m = model(), wall = body("wall", 11_000, 11_100, G, G + 2800);
+      for (const linked of [[source([], {})], [source([wall], { partlyRead: true })]]) {
+        const report = read(m, { linked, setAside: linked[0]?.elements.length ? ["linked:link-a:wall"] : [] });
+        expect(report).toMatchObject({ linkedUnread: ["Architect"], linkedNearIds: [], routes: [{ status: "unknown", lengthMm: null }] });
+      }
+      expect(read(m, { linked: [source([], { verifiedEmpty: true })] }).routes[0]?.status).toBe("continuous");
+    });
+
+    it("doesn't dismiss two occurrences with a single id, including a native id collision", () => {
+      const wall = body("wall", 11_000, 11_100, G, G + 2800), key = "linked:link-a:wall";
+      const check = (m: ModelState, linked: LinkedSurfaceSource[]) =>
+        egressRoutes(m, { routes: [OFFICE], ...WIDTHS, linked, setAside: [key] });
+      expect(check(model(), [source([wall, wall])])).toEqual({ refused: expect.stringContaining(key) });
+      expect(check(model(cabinet(key, "G", 200, 500, 200, 500)), [source([wall])])).toEqual({ refused: expect.stringContaining(key) });
+      const linked = [source([wall]), source([wall], { linkId: "link-b" })];
+      expect(check(model(), linked)).toMatchObject({ linkedNearIds: ["linked:link-b:wall"], setAsideIds: [key], routes: [{ status: "unknown" }] });
+    });
+
+    it("accounts for a reference on the level even outside BIMScript, including a live sheet", () => {
+      const m = model(), level = m.elements.G;
+      if (level?.kind !== "level") throw new Error("Missing ground level");
+      const named: ModelState = { ...m, elements: { ...m.elements, G: { ...level, linkedStoreys: { "link-a": "Ground" } } } };
+      expect(read(named)).toMatchObject({ linkedUnread: ["link-a"], routes: [{ status: "unknown" }] });
+      expect(read(named, { linked: [source([], { verifiedEmpty: true })] }).routes[0]?.status).toBe("continuous");
+      const sheet = egressRouteSheetSpec(named, { options: { routes: "Office: 201 > D1 > ST-1 > D9", ...WIDTHS } });
+      if ("refused" in sheet) throw new Error(sheet.refused);
+      expect(sheet.sections?.[0]?.rows[0]?.slice(0, 2)).toEqual(["Office", "Not known"]);
+    });
+
+    it("reuses an unchanged source and checks the next placement of the same wall against the route width", () => {
+      const m = model(), off = body("wall", 10_000, 10_009, G, G + 2800);
+      const box = jest.fn(() => off.box);
+      const linked = [source([{ ...off, get box() { return box(); } }])];
+      expect(read(m, { linked }).linkedNearIds).toEqual([]);
+      box.mockClear();
+      expect(read(m, { linked }).linkedNearIds).toEqual([]);
+      expect(box).not.toHaveBeenCalled();
+      // The walk starts at x = 10,467.5 mm. Moving the east face 2 mm leaves less than half its width.
+      const moved = source([body("wall", 10_000, 10_011, G, G + 2800)]);
+      expect(read(m, { linked: [moved] }).linkedNearIds).toEqual(["linked:link-a:wall"]);
+    });
+
     it("says a way isn't known where a linked model wasn't read", () => {
       const r = read(model(), { linkedUnread: ["Structure", "Structure"] });
       expect(r).toMatchObject({ linkedUnread: ["Structure"], routes: [{ status: "unknown", lengthMm: null }] });
@@ -243,7 +286,8 @@ describe("egressRoutes", () => {
 
     it("reads a double-acting and a sliding door, and changes no status for either", () => {
       const both = model(hall, operation("DOUBLE_SWING_LEFT")), slides = model(hall, operation("SLIDING_TO_LEFT"));
-      expect(opens(both, ["201", "202"])).toMatchObject({ opens: "both" });
+      expect(opens(both, ["201", "202"])).toMatchObject({ leaves: 1, opens: "both" });
+      expect(opens(model(hall, operation("DOUBLE_DOOR_DOUBLE_SWING")), ["201", "202"])).toMatchObject({ leaves: 2, opens: "both" });
       expect(opens(slides, ["201", "202"])).toMatchObject({ leaves: 0, opens: "no_swing" });
       for (const m of [both, slides]) expect(read(m).routes[0]?.status).toBe("continuous");
     });

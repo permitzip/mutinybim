@@ -34,18 +34,12 @@ export function readEgressRoutes(ctx: ScriptContext, spec: EgressRoutesSpec): Eg
   const widthMm = mm(spec.width, "width");
   if (widthMm === undefined) throw new ScriptRunError("building.egressRoutes: give width, the clear width each route must have.");
   const doorWidthMm = mm(spec.doorWidth, "doorWidth"), longestMm = mm(spec.longest, "longest"), longestSharedMm = mm(spec.longestShared, "longestShared");
-  const slice = sliceOf(ctx), linked = slice?.linkedSources ?? [];
-  const loaded = new Set(linked.filter((s) => s.elements.length > 0 || s.verifiedEmpty).flatMap((s) => [s.modelId, s.linkId ?? s.modelId]));
-  const linkedUnread = [
-    ...(slice?.linkedUnread ?? []), ...linked.filter((s) => s.partlyRead).map((s) => s.label),
-    ...ctx.model.linkedModels().filter((l) => !loaded.has(l.id)).map((l) => l.name),
-    ...(slice?.linkedIncomplete && !slice.linkedUnread?.length && !linked.some((s) => s.partlyRead) ? ["some not named"] : []),
-  ];
+  const slice = sliceOf(ctx);
   return onCompleteWorking(ctx, "building.egressRoutes", (model) => {
     const read = egressRoutes(model, {
       routes: spec.routes, widthMm, ...(doorWidthMm === undefined ? {} : { doorWidthMm }), ...(longestMm === undefined ? {} : { longestMm }),
       ...(longestSharedMm === undefined ? {} : { longestSharedMm }), ...(spec.setAside ? { setAside: spec.setAside } : {}),
-      linked, linkedUnread,
+      linked: slice?.linkedSources ?? [], linkedUnread: slice?.linkedUnread ?? [], linkedIncomplete: !!slice?.linkedIncomplete,
     });
     if ("refused" in read) throw new ScriptRunError(`building.egressRoutes: ${read.refused}`);
     return read;
