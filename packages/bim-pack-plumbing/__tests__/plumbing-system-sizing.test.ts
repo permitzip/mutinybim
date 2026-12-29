@@ -321,7 +321,18 @@ describe("fixture flow ceiling edge cases (typical groups and root flow cap)", (
     expect(rep!.peakGpm).toBeLessThan(3);
     expect(rep!.flowTest).toBeDefined();
     const expectedSupply = flowTestSupplyPsi(flowTest, cappedGpm, 2).availableAtDesignPsi;
-    expect(rep!.supplyPsi).toBeCloseTo(expectedSupply, 2);
+    expect(rep!.supplyPsi).toBeCloseTo(expectedSupply, 9);
+    expect(size(m, "sys-cw").flowTest?.availableAtDesignPsi).toBeCloseTo(expectedSupply, 9);
+
+    // At 1.47 gpm the 1/2 in Type L candidate needs 1.880336... psi/100 ft.
+    // The two pressure budgets round to the same 0.49 psi, but only one is enough.
+    const friction = 4.52 * (cappedGpm / 140) ** 1.852 / 0.545 ** 4.8704 * 100;
+    const limit = expectedSupply - friction * 20 * 1.3 / 100;
+    for (const delta of [-0.00002, 0.00002]) {
+      const model = commit(m, { type: "set_system_design", systemId: "sys-cw", design: { pipe: { demandCurve: "ashrae_a", minFixturePressurePsi: limit + delta } } });
+      const result = size(model, "sys-cw");
+      expect(proposed(result, "cw-s1")).toBe(delta > 0 ? "3/4" : "1/2");
+    }
   });
 
   /** A 2" main outside a 24-instance typical unit whose 3/4" branch serves one lavatory. `teeInUnit` puts the branch's tee on the main inside the unit too. */
