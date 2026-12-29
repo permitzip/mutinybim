@@ -8,7 +8,7 @@ import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-me
 import { canRoll, selectedProduct, twiceSelected, type CfsRolling } from "./cfs-catalog";
 import { designationKey } from "./cfs-section";
 import { cautionFinding } from "./cfs-check";
-import { cfsCodes, cfsRecordIds, editionMarks, type CfsEditions } from "./cfs-edition";
+import { cfsCodes, editionMarks, type CfsEditions } from "./cfs-edition";
 import { designCfsWall, type CfsCoverage, type CfsDesignRow, type CfsOpenItem, type CfsWallDesignRead } from "./cfs-wall-design";
 import type { CfsPanel } from "./cfs-wall-systems";
 import { frameCfsWall, type CfsBox, type CfsServicePassage, type CfsWallMember } from "./cfs-wall-members";
@@ -75,11 +75,11 @@ export function cfsWallTrial(elements: Elements, el: BimElement, settings: CfsWa
 const designs = new WeakMap<BimElement, { readonly digest: string; readonly codeReason: string | null; readonly seismicReason: string | null; readonly designed: ReturnType<typeof designCfsWall> }>();
 function compute(elements: Elements, el: BimElement, units: UnitSystem | undefined, trial?: ReturnType<typeof readCfsWallSettings>): CfsWallRead {
   const { settings, problems } = trial ?? readCfsWallSettings(el);
-  const { code, seismicReason, editions, unavailable } = cfsCodes(elements, !!settings.systems?.panels.some((p) => p.basis === "seismic"));
+  const { code, seismicReason, editions, records, unavailable } = cfsCodes(elements, !!settings.systems?.panels.some((p) => p.basis === "seismic"));
   const findings: FramingFinding[] = problems.map((p, i) => ({ code: "bad-setting", severity: "error", subject: String(i), message: `A stored steel framing setting can't be read: ${p}.` }));
   const base = {
     id: el.id, wallId: settings.wallId, settings, code, editions, members: [], design: [], items: [], panels: [], coverage: [], unresolved: ["the wall is not framed"], engineering: "none" as const, choice: "none" as const, despite: null, digest: "", rolling: [], passages: [], bracedMm: 0, studMm: 0, baseMm: 0,
-    toPlan: (u: number, v: number): Vec2 => ({ x: u, y: v }), dependsOn: [...(settings.wallId ? [settings.wallId] : []), ...cfsRecordIds(elements, "aisi_s100", "aisi_s240", "aisi_s400")],
+    toPlan: (u: number, v: number): Vec2 => ({ x: u, y: v }), dependsOn: [...(settings.wallId ? [settings.wallId] : []), ...records],
   };
   const fail = (why: string, message: string, more: readonly string[] = []): CfsWallRead => {
     const all: FramingFinding[] = [...findings, { code: why, severity: "error", message }];

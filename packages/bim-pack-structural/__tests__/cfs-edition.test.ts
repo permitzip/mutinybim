@@ -73,6 +73,8 @@ beforeAll(async () => { quake = await wall("seismic"); wind = await wall("other"
 
 describe("the editions a steel wall is worked out under", () => {
   it("are read with it, and S400's only where a panel is seismic", () => {
+    expect(quake.read(quake.model).dependsOn).toContain(det("s400"));
+    expect(wind.read(wind.model).dependsOn).not.toContain(det("s400"));
     expect(quake.read(quake.model)).toMatchObject({ choice: "current", editions: { s100: "2016", s240: "2015", s400: "2015" } });
     expect(wind.read(wind.model)).toMatchObject({ choice: "current", editions: { s100: "2016", s240: "2015", s400: null } });
   });

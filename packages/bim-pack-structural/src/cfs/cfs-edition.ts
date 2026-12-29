@@ -41,6 +41,8 @@ export interface CfsCodes {
   /** Why seismic panels can't be checked. Null where there is nothing in the way, or there are none. */
   readonly seismicReason: string | null;
   readonly editions: CfsEditions;
+  /** Includes drafts whose confirmation can change this result, only for the standards it uses. */
+  readonly records: readonly string[];
   /** An acceptance can explicitly leave checks open. Its digest must distinguish why. */
   readonly unavailable: readonly (readonly string[])[];
 }
@@ -57,25 +59,29 @@ export function cfsCodes(elements: Elements, seismic: boolean): CfsCodes {
   const b = s400 && readable("aisi_s400", s400);
   const mixed = a && b && a !== b ? `The project records ${cfsStandard("S240", a)} with ${cfsStandard("S400", b)}. Each is written against the other's same edition, so they can't be used together.` : null;
   const first = s100.ok && !s240.ok ? s240 : s100;
-  const unavailable = ([["aisi_s100", s100], ["aisi_s240", s240], ["aisi_s400", s400]] as const).flatMap(([family, read]) => {
-    if (!read || read.ok) return [];
-    const editions = read.state === "missing" ? [] : codeRecordIds(elements, family).flatMap((id) => {
+  const records: string[] = [];
+  const unavailable: string[][] = [];
+  for (const [family, read] of [["aisi_s100", s100], ["aisi_s240", s240], ["aisi_s400", s400]] as const) {
+    if (!read) continue;
+    const ids = codeRecordIds(elements, family);
+    for (const id of ids) records.push(id);
+    if (read.ok) continue;
+    const status = read.state === "unconfirmed" ? "draft" : "recorded";
+    const editions = ids.flatMap((id) => {
       const el = elements[id];
-      if (!el || !isDeterminationRecord(el) || el.determination.status !== (read.state === "unconfirmed" ? "draft" : "recorded")) return [];
+      if (!el || !isDeterminationRecord(el) || el.determination.status !== status) return [];
       const record = codeOfRecordOf(el);
       return record ? [record.edition] : [];
     }).sort();
-    return [[family, read.state, ...editions]];
-  });
+    unavailable.push([family, read.state, ...editions]);
+  }
   return {
-    unavailable,
+    records, unavailable,
     code: mixed && !first.ok && first === s240 ? { ...first, reason: `${first.reason} ${mixed}` } : first,
     seismicReason: mixed && s400 ? [...(s400.ok ? [] : [s400.reason]), mixed].join(" ") : s400 && !s400.ok ? s400.reason : null,
     editions: { s100: edition(s100), s240: edition(s240), s400: edition(s400) },
   };
 }
-
-export const cfsRecordIds = (elements: Elements, ...families: readonly ("aisi_s100" | "aisi_s240" | "aisi_s400")[]): string[] => families.flatMap((f) => codeRecordIds(elements, f));
 
 /** What S240 and S400 add to a fingerprint: nothing under 2015, or where the record is tracked separately as unavailable. */
 export const editionMarks = (e: CfsEditions): readonly string[] =>
