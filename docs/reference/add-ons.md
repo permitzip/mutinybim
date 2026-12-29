@@ -39,12 +39,12 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
-| Lint rules | 20 |
+| Lint rules | 21 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 26 |
+| Pack reads | 27 |
 | Parameter sets | 7 |
 | Position policies | 1 |
 | Preview calculations | 1 |
@@ -201,7 +201,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
-| Calculation sheets | 13 |
+| Calculation sheets | 14 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 20 |
@@ -216,7 +216,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Materials | 43 |
 | Measure rules | 2 |
 | Pack reads | 1 |
-| Parameter sets | 2 |
+| Parameter sets | 3 |
 | Plan graphics by class | 4 |
 | Starter element types | 7 |
 | Surface faces | 1 |
@@ -283,19 +283,19 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Add-on library rows | 11 |
 | Block dependencies | 1 |
 | Built-in part types | 17 |
-| Calculation sheets | 9 |
+| Calculation sheets | 10 |
 | Calculations | 17 |
-| Commands | 13 |
+| Commands | 14 |
 | Element classes | 56 |
-| Element kinds | 8 |
+| Element kinds | 10 |
 | Existing conditions | 2 |
 | Field providers | 1 |
 | Form schedules | 5 |
-| Lint rules | 30 |
+| Lint rules | 31 |
 | Materials | 38 |
-| Measure rules | 6 |
+| Measure rules | 7 |
 | Network adapters | 1 |
-| Pack reads | 25 |
+| Pack reads | 28 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 3 |
