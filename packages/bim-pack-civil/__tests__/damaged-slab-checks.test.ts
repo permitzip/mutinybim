@@ -415,8 +415,8 @@ function smallLot(...commands: Command[]): ModelState {
 it.each([
   ["a second floor has a hole in its outline", () => store(smallLot(slab("sound", [12_000, 0], [22_000, 5_000]), FLOOR), "floor", (el) => ({ outline: holed(), placement: { ...el.placement, outline: holed() } }))],
   ["a space has an empty outline beside a sound room", () => withBounds(smallLot(room("rm", [0, 0], [10_000, 5_000]), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([12_000, 0], [15_000, 3_000]) }] } as Command), "sp", [])],
-])("keeps the five errors when %s", (name, make) => {
-  expect(outcome(make(), false).found).toBe(`FAR, impervious, open space, parking, loading${name.includes("hole") ? ", unread" : ""}`);
+])("shows what the sound part breaks alone when %s", (name, make) => {
+  expect(outcome(make(), false).found).toBe(name.includes("hole") ? "FAR, impervious, open space, parking, loading, unread" : "loading, totals, unread");
 });
 
 it.each(["one corner lost", "two corners", "an empty list"] as const)("does not count a roof as evidence of a zoning failure after %s on the floor below", (how) => {
@@ -629,6 +629,8 @@ describe("a damaged record of any kind beside a sound floor", () => {
     expect(outcome(withBounds(wide, "sp", [])).found).toContain(what);
   });
 
+  const AREA = { kind: "area", levelId: "L1", outline: box([0, 0], [10_000, 5_000]), offsetMm: 0 };
+  const LINE = { kind: "line", levelId: "L1", start: { x: 1_000, y: 2_500 }, end: { x: 9_000, y: 2_500 }, startOffsetMm: 0, endOffsetMm: 0 };
   /** The same model through the calculation with its warnings and the printed form. */
   const everywhere = (model: ModelState) => {
     const done = runPackCalc(SET, { calc: "civil.site_statistics", inputs: {}, model });
@@ -642,7 +644,17 @@ describe("a damaged record of any kind beside a sound floor", () => {
     ["space bounds that are text", [space("sp", "L1", box([0, 0], [5_000, 5_000]))], "sp", { bounds: "none" }],
     ["space bounds that are text, beside a floor", [FLOOR, space("sp", "L1", box([0, 0], [5_000, 5_000]))], "sp", { bounds: "none" }],
     ["space on no level", [FLOOR, upper, space("sp", "L2", box([0, 0], [10_000, 5_000]))], "sp", { levelId: null }],
-    ["slab whose two stored levels disagree", [FLOOR], "floor", { partition: { level: "Level 2" } }],
+    ["slab whose placement lost its height", [FLOOR], "floor", { placement: { ...AREA, offsetMm: undefined } }],
+    ["wall whose offsets are null", [FLOOR, line("w", 2_500)], "w", { placement: { ...LINE, startOffsetMm: null, endOffsetMm: null } }],
+    ["drawn space with no corners", [FLOOR, upper, space("sp", "L2", box([0, 0], [10_000, 5_000]))], "sp", { bounds: { kind: "outline", outline: [] } }],
+    ["slab whose partition names no level", [FLOOR], "floor", { partition: {} }],
+    ["slab whose placement has no kind", [FLOOR], "floor", { placement: { ...AREA, kind: null } }],
+    ["slab whose placement names a level that isn't there", [FLOOR], "floor", { placement: { ...AREA, levelId: "L9" } }],
+    ["wall whose offsets are numbers stored as text", [FLOOR, line("w", 2_500)], "w", { placement: { ...LINE, startOffsetMm: "4000", endOffsetMm: "4000" } }],
+    ["wall with no thickness", [FLOOR, line("w", 2_500)], "w", { thickness: {} }],
+    ["space whose bounds have no kind", [space("sp", "L1", box([0, 0], [5_000, 5_000]))], "sp", { bounds: { kind: null, outline: box([0, 0], [5_000, 5_000]) } }],
+    ["space that follows a room with no id", [room("rm", [0, 0], [5_000, 5_000]), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S" }] } as Command], "sp", { bounds: { kind: "rooms", roomIds: [null] } }],
+    ["space on a level that isn't there", [upper, space("sp", "L1", box([0, 0], [5_000, 5_000]))], "sp", { levelId: "L9" }],
   ])("reads, names and never passes a %s", (_what, commands, id, change) => {
     const damaged = withRecord(smallLot(...commands), id, change);
     expect(areas(damaged)).toMatchObject({ pass: false, unread: [id] });
@@ -650,10 +662,86 @@ describe("a damaged record of any kind beside a sound floor", () => {
     expect(everywhere(damaged).found).toContain("unread");
   });
 
-  it("counts a slab that stores its level only in its placement", () => {
-    const { elements, ...rest } = smallLot(FLOOR);
-    const { partition: _none, ...bare } = elements["floor"] as Slab;
-    expect(areas({ ...rest, elements: Object.assign({ ...elements }, { floor: bare }) })).toMatchObject({ floor: 50, unread: [] });
+  it("names a room that lost its outline but kept its area", () => {
+    const damaged = withRecord(smallLot(room("rm", [0, 0], [5_000, 5_000])), "rm", { outline: undefined });
+    expect(areas(damaged)).toMatchObject({ pass: false, unread: ["rm"] });
+  });
+
+  it("reads the level of a slab that stores it only in its placement", () => {
+    const { elements, ...rest } = smallLot(FLOOR, upper);
+    const { partition: _none, ...bare } = elements["upper"] as Slab;
+    // The upper floor is no part of the footprint.
+    expect(areas({ ...rest, elements: Object.assign({ ...elements }, { upper: bare }) })).toMatchObject({ floor: 100, footprint: 50, unread: [] });
+  });
+
+  const placed = (elementId: string, placement: object) => ({ type: "set_element_placement", elementId, placement }) as Command;
+  it("reads a slab where it was moved to, and a wall that follows a path", () => {
+    const moved = smallLot(FLOOR, slab("up", [0, 0], [10_000, 5_000]), placed("up", { ...AREA, levelId: "L2", vertical: "top" }));
+    // The move leaves the first level's name on the slab.
+    expect(moved.elements["up"]).toMatchObject({ partition: { level: "Level 1" }, placement: { levelId: "L2" } });
+    expect(areas(moved)).toMatchObject({ floor: 100, footprint: 50, unread: [] });
+    // Without its placement, only the old level is left, which says nothing of where it went.
+    for (const placement of [null, {}, []]) {
+      const lost = { ...moved, elements: Object.assign({ ...moved.elements }, { up: { ...moved.elements["up"], placement } }) };
+      expect(areas(lost).unread).toEqual(["up"]);
+      expect(areas(lost).floor).toBe(50);
+    }
+    const bent = { kind: "path", levelId: "L1", start: { x: 1_000, y: 2_500 }, segments: [{ kind: "line", to: { x: 9_000, y: 2_500 } }, { kind: "line", to: { x: 9_000, y: 3_500 } }], offsetMm: 0, lateral: "center" };
+    expect(areas(smallLot(FLOOR, line("w", 2_500), placed("w", bent)))).toMatchObject({ floor: 50, unread: [] });
+  });
+
+  it("proves nothing by a wall whose height is stored as text", () => {
+    const lot = between(smallLot(FLOOR, upper, line("w", 2_500)), { ...none, [P.maxFar]: 0.15 });
+    expect(outcome(lot, false).found).toBe("");
+    expect(outcome(withRecord(lot, "w", { placement: { ...LINE, startOffsetMm: "4000", endOffsetMm: "4000" } }), false).found).toBe("totals, unread");
+  });
+
+  it("counts a room once beside a space whose level is gone, and names a damaged room in a suite", () => {
+    const suite = space("suite", "L1", box([0, 0], [10_000, 5_000]));
+    const linked = (id: string, more: object) => ({ kind: "space", id, version: 1, authoredRev: {}, number: id, name: id, levelId: "L1", bounds: { kind: "rooms", roomIds: ["rm"] }, ...more });
+    const lot = withRecord(between(smallLot(room("rm", [0, 0], [10_000, 5_000]), suite), { ...none, [P.maxFar]: 0.15 }), "of", linked("of", {}));
+    expect(areas(lot)).toMatchObject({ floor: 50, unread: [] });
+    const lost = withRecord(lot, "of", { levelId: "L9" });
+    expect(areas(lost)).toMatchObject({ pass: false, unread: ["of"] });
+    expect(outcome(lost, false).found).toBe("totals, unread");
+    const nested = withRecord(withRecord(lot, "of", { parentId: "suite" }), "rm", { outline: null });
+    expect(areas(nested)).toMatchObject({ floor: 50, pass: false, unread: ["rm"] });
+  });
+
+  it("proves no conflict by two corners with no side between them", () => {
+    const line2 = [zone("line", SITE_LAYOUT_CLASS.setback, [-200, -200], [8_000, 5_500]), zone("ease", SITE_LAYOUT_CLASS.easement, [9_000, -100], [11_000, 100])];
+    const lot = bothStoredAs(smallLot(FLOOR, ...line2), "floor", [{}, { x: 10_000, y: 0 }, {}, { x: 0, y: 5_000 }]);
+    expect(outcome(lot, false).found).not.toMatch(/setback|easement/);
+  });
+
+  it.each<[string, object]>([["name", { name: null }], ["height", { elevationMm: {} }]])("names a level whose %s can't be read, and passes nothing", (_what, change) => {
+    for (const id of ["L1", "L2"]) {
+      const damaged = withRecord(smallLot(FLOOR, upper), id, change);
+      expect(areas(damaged).pass).toBe(false);
+      expect(areas(damaged).unread).toContain(id);
+      expect(outcome(damaged, false).found).toContain("unread");
+    }
+  });
+
+  it("keeps what a sound floor breaks beside a slab whose outline is whole but whose height is lost", () => {
+    const lot = smallLot(FLOOR, slab("far", [15_000, 0], [18_000, 3_000]), zone("line", SITE_LAYOUT_CLASS.easement, [9_000, -1_000], [11_000, 6_000]));
+    const damaged = withRecord(lot, "far", { placement: { ...AREA, outline: box([15_000, 0], [18_000, 3_000]), offsetMm: "lost" } });
+    expect(outcome(damaged).found).toContain("easement");
+    expect(outcome(damaged).found).toContain("FAR");
+  });
+
+  it("finds no conflict across the notch of a slab that lost a corner there, and keeps one with a side that is left", () => {
+    const notched = [[0, 0], [4_000, 0], [4_000, 3_000], [6_000, 3_000], [6_000, 0], [10_000, 0], [10_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lost = notched.map((p, i) => (i === 2 ? null : p));
+    const beside = (max: Pt) => bothStoredAs(smallLot(FLOOR, zone("line", SITE_LAYOUT_CLASS.easement, [4_500, -1_000], max)), "floor", lost);
+    expect(outcome(beside([5_500, 2_500]), false).found).not.toContain("easement");
+    expect(outcome(beside([6_500, 2_500]), false).found).toContain("easement");
+  });
+
+  it("still finds a floor inside its own walls when a wall elsewhere lost an end", () => {
+    const lot = smallLot(FLOOR, slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), ...box([0, 0], [10_000, 5_000]).map((from, i, ring) => wall(`up${i}`, from, ring[(i + 1) % 4] as Vec2, 3_000, 4_000)), line("w", 2_500));
+    expect(areas(lot)).toMatchObject({ floor: 100 });
+    expect(areas(withRecord(lot, "w", { start: null }))).toMatchObject({ floor: 100, pass: false, unread: ["w"] });
   });
 
   it("keeps every failure beside a space that is listed but not drawn", () => {
