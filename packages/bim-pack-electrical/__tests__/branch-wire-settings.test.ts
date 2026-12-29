@@ -88,7 +88,7 @@ test("native checks warn on changed project rules and long runs without creating
   const b = sample();
   expect(findings(b)).toHaveLength(0);
   save(b, "tight", "12", 0.4);
-  expect(findings(b)).toMatchObject([{ elementIds: ["branch"], message: expect.stringContaining("0.49%") }]);
+  expect(findings(b)).toMatchObject([{ rule: "branch-wire-review", severity: "warning", elementIds: ["branch"], message: expect.stringContaining("0.49%") }]);
   b.ok({ type: "edit_service_link", linkId: "branch", electrical: { conductors: {
     material: "cu", sets: 1, phaseSize: "8", groundSize: "8", neutralSize: "8",
   } } });
