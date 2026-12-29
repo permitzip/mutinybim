@@ -1976,6 +1976,7 @@ describe("createShowcaseDemoModel", () => {
       "M-710",
       "M-720",
       "M-730",
+      "M-794",
       "P-001",
       "P-101",
       "P-102",
@@ -3204,6 +3205,9 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["3 FINDINGS", "2 CHANGED", "NO FINDINGS", "1 CHANGED"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g947-risk-changes")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "M-794") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["0 min after release stopped", "20 min after release stopped", "S = Sample release"]) expect(printed).toContain(label);
       } else if (sh.number === "S-701") {
         // One live calculation block and its note, no views: the seismic base shear table (showcase-seismic-base-shear.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

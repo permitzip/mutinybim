@@ -53,6 +53,9 @@ import {
   synthesizeClimateZoneEpw,
   preflightEpJson,
   verifyEquipmentCutSheet,
+  tracerSliceCommand,
+  tracerSliceInputKeys,
+  type TracerSliceInput,
   velocitySliceCommand,
   velocitySliceInputKeys,
   type VelocitySliceInput,
@@ -105,6 +108,7 @@ import { compareMeasured, type CompareMeasuredSpec } from "./kit-measured-energy
 import type { MeasuredEnergyComparison } from "@permitzip/bim-pack-thermal";
 
 export type {
+  TracerSliceInput,
   VelocitySliceInput,
   CompiledRoomCapacitance,
   CompiledStagedRoom,
@@ -455,6 +459,7 @@ export interface VentilationChartSpec {
   readonly title?: string;
 }
 
+const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
@@ -1081,6 +1086,20 @@ export const thermal = {
     const cmd = onCompleteWorking(ctx, what, model => {
       try {
         return velocitySliceCommand(model, viewId, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the grid and space."}`);
+      }
+    });
+    ctx.edit(cmd);
+  },
+
+  /** Plot externally calculated local concentration divided by a fixed reference after release stops. */
+  setTracerSlice(ctx: ScriptContext, viewId: string, spec: TracerSliceInput): void {
+    const what = "thermal.setTracerSlice";
+    assertKnownOptions(spec, TRACER_SLICE_OPTIONS, what);
+    const cmd = onCompleteWorking(ctx, what, model => {
+      try {
+        return tracerSliceCommand(model, viewId, spec);
       } catch (error) {
         throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the grid and space."}`);
       }

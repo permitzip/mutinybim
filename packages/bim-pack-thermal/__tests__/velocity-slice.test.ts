@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { asElementId, fineLengthText, unitSystemOf, type ModelState, type Primitive, type ViewElement, type ViewGraphicsContext } from "@permitzip/bim-kernel";
-import { VELOCITY_SLICE_GRAPHICS, velocitySliceCommand } from "../src";
+import { VELOCITY_SLICE_GRAPHICS, tracerSliceCommand, velocitySliceCommand } from "../src";
 
 const view = { id: "plan", kind: "view", viewType: "floor_plan", props: { level: "Upper", scale: 50 } } as unknown as ViewElement;
 const model = { modelId: "demo", settings: {}, elements: {
@@ -67,4 +67,30 @@ it("keeps all 1180 in-domain samples of a 40 by 32 upper-storey grid and clips a
   expect(cells.flatMap(c => c.points).every(p => p.x >= 0 && p.y >= 0)).toBe(true);
   expect(draw({ ...cmd.props.velocitySlice, x0Mm: 1e6 }).text).toMatch(/outside/);
   expect(draw({ ...cmd.props.velocitySlice, rows: [[null]] }).cells).toHaveLength(0);
+});
+
+const trial = { ...spec, unit: "C/Cref" as const, source: "Bench", minutesAfterStop: 12, reference: "Mixed room at steady release",
+  sourceColumn: 0, sourceRow: 1, rows: [[0, null], [0.1, 1.2]] };
+it("compares local tracer with a fixed reference and marks the source on the plan", () => {
+  const cmd = tracerSliceCommand(model, "plan", trial);
+  const { cells, text } = draw(cmd.props.velocitySlice);
+  expect(cells).toHaveLength(3);
+  expect(cells[0]?.grey).toBeGreaterThan(cells[1]!.grey!);
+  expect(cells[1]?.grey).toBeGreaterThan(cells[2]!.grey!);
+  expect(text).toContain("12 min after release stopped");
+  expect(text).toContain("S = Bench");
+  expect(text).toContain("Mixed room at steady release");
+  expect(text).toContain("10%");
+  expect(text).toContain("100%+");
+  expect(text).not.toContain("m/s");
+  const refreshed = draw({ ...cmd.props.velocitySlice, rows: [[0, null], [0.1, 2.4]] });
+  expect(refreshed.cells[1]?.grey).toBe(cells[1]?.grey);
+  const m = { ...model, elements: { ...model.elements, plan: { ...view, props: { ...view.props, ...cmd.props } } } } as unknown as ModelState;
+  expect(() => velocitySliceCommand(m, "plan", { ...spec, runId: "B", replacesRunId: "A", ranAt: "2026-09-01T00:00:00Z" })).toThrow(/different slice/);
+  expect(() => tracerSliceCommand(m, "plan", { ...trial, runId: "B", replacesRunId: "A", ranAt: "2026-09-01T00:00:00Z", reference: "different" })).toThrow(/different slice/);
+});
+
+it.each([{ sourceColumn: 2 }, { sourceRow: 0, sourceColumn: 1 }, { source: "" }, { minutesAfterStop: -1 },
+  { rows: [[0], [-1]] }, { reference: "" }])("refuses invalid tracer input %#", bad => {
+  expect(() => tracerSliceCommand(model, "plan", { ...trial, ...bad })).toThrow(/Check|grid/);
 });
