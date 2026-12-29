@@ -10,6 +10,7 @@ import { submittalCoverage, submittalLineReview, type SubmittalCoverage, type Su
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
+  isLiveElement,
   componentCatalogDigest,
   reviewComponentRatings,
   type ComponentRatingQuery,
@@ -378,6 +379,7 @@ import {
 import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextSpec } from "./kit-drafting";
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
+import { refuseExtraUnit } from "./length-option";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
@@ -450,6 +452,25 @@ export type {
   TitleBlockRow,
   TitleBlockSlot,
 };
+
+/** One reference measurement as stored on its linked PDF page (`documents.referenceMeasurement`). */
+export interface ReferenceMeasurementReading {
+  readonly id: string;
+  readonly label: string;
+  readonly kind: "count" | "length" | "area";
+  /** The count, the length, or the area: for an area with deductions, the outlines' area less them. */
+  readonly quantity: Measure;
+  /** Area with deductions only: the outlines' area before the deductions. */
+  readonly gross: Measure | null;
+  /** Area with deductions only: the area the deductions take out. */
+  readonly deducted: Measure | null;
+  /** How many outlines an area has (1 for a plain area, 0 for a count or length). */
+  readonly outlines: number;
+  /** How many holes were cut out of an area. */
+  readonly deductions: number;
+  readonly review: "pending" | "accepted" | "omitted";
+  readonly reviewNote: string | null;
+}
 
 /** A schedule of one v1 category (the older list format). */
 export interface ScheduleSpec {
@@ -993,6 +1014,7 @@ export interface TagStyleSummary {
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
+  refuseExtraUnit(m, what);
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 }
 
@@ -3828,6 +3850,22 @@ export const documents = {
     ctx.edit({ ...input, type: "record_reference_measurement", measurementId });
     return measurementId;
   },
+  /** Reads one reference measurement back from its linked page, with an area's gross and deducted parts. Null when the page has none by that id. */
+  referenceMeasurement(ctx: ScriptContext, underlayId: string, measurementId: string): ReferenceMeasurementReading | null {
+    return onWorking(ctx, "documents.referenceMeasurement", (model) => {
+      const page = model.elements[underlayId];
+      if (!isLiveElement(page) || page.kind !== "drawing_underlay") throw new ScriptRunError(`documents.referenceMeasurement: "${underlayId}" is no linked drawing this script read. Add its id to reads.ids.`);
+      const row = page.referenceMeasurements?.find((r) => r.id === measurementId);
+      if (!row) return null;
+      return {
+        id: row.id, label: row.label, kind: row.kind, quantity: { ...row.quantity },
+        gross: row.gross ? { ...row.gross } : null, deducted: row.deducted ? { ...row.deducted } : null,
+        outlines: row.kind === "area" ? 1 + (row.otherOutlines?.length ?? 0) : 0,
+        deductions: row.deductions?.length ?? 0,
+        review: row.review, reviewNote: row.reviewNote ?? null,
+      };
+    });
+  },
   /** Reviews a measurement. Accept only with the current source digest verified by the host. */
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
@@ -5825,7 +5863,10 @@ export const documents = {
           readonly anchor?: { readonly x: number | Measure; readonly y: number | Measure } | null;
         },
   ): void {
-    const toMm = (v: number | Measure): number => (typeof v === "number" ? v : measureIn(v, "mm"));
+    const toMm = (v: number | Measure): number => {
+      refuseExtraUnit(v, "Diagram label position");
+      return typeof v === "number" ? v : measureIn(v, "mm");
+    };
     const { viewId, nextDiagram } = onWorking(ctx, "documents.setDiagramLabel", (m) => {
       const views = Object.values(m.elements).filter((el): el is Extract<typeof el, { kind: "view" }> => el.kind === "view" && !el.deleted);
       const low = viewRef.trim().toLowerCase();
@@ -7488,7 +7529,8 @@ export const documents = {
    * Queues a 3D mesh, BIM, CAD or sheet export (`glb`, `obj`, `stl`, `ifc`, `dwg`,
    * `dxf`, `pdf`, or an add-on export target) to be written by the host and returned
    * with a download URL or file path in `bim_run_script`'s answer.
-   * IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements }`.
+   * IFC writes the whole model, or only chosen slabs, walls (with the doors, windows and openings cut in them), parts,
+   * run segments and fittings with `scope: { elements }`.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
     assertKnownOptions(spec, EXPORT_MODEL_OPTIONS, "documents.exportModel");
