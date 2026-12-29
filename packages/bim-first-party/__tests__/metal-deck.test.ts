@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { buildViewScene, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type ViewElement } from "@permitzip/bim-kernel";
+import { buildViewScene, DEFAULT_SETTINGS, executeCommand, playCopy, withUpgradePolicy, type Command, type ModelState, type Revision, type ViewElement } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { buildCategoryRegistry, elementCategoryChain } from "@permitzip/bim-kernel/categories";
 import { metalDeckChecks, structuralLoadPath } from "@permitzip/bim-pack-structural";
@@ -132,4 +132,17 @@ it("distinguishes missing superimposed dead load from a stated zero", () => {
   const problems = (m: ModelState) => withModelStatePacks(m, () => structuralLoadPath(m).problems.join(" "));
   expect(problems(missing)).toContain("superimposed dead");
   expect(problems(zero)).not.toContain("superimposed dead");
+});
+
+it("shares only the canonical flute and gauge a guest needs to draw the deck", () => {
+  const copy = (profile: string, gauge: string) => {
+    const model = state(canopy(), { ...stated, "struct.deck_profile": profile, "struct.deck_gauge": gauge });
+    const guest = withModelStatePacks(model, () => playCopy(model).model);
+    const deck = guest.elements.deck;
+    if (deck?.kind !== "slab") throw new Error("Missing guest deck");
+    return deck.values;
+  };
+  expect(copy("1.5 b", " 18 ")).toEqual({ "struct.deck_profile": "1.5B", "struct.deck_gauge": "18" });
+  expect(copy("1.5B", "project note")).toEqual({ "struct.deck_profile": "1.5B", "struct.deck_gauge": "22" });
+  expect(copy("custom profile", "project note")).toEqual({});
 });

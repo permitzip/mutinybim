@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementTypeValue, type ClassSolidsRow } from "@permitzip/bim-pack/runtime";
-import { clipConvexHalfPlane, isConvexRing, signedPolygonArea, slabTop, type Vec2 } from "@permitzip/bim-kernel";
+import { elementTypeValue, type ClassSolidsRow, type PlayValuesRow } from "@permitzip/bim-pack/runtime";
+import { clipConvexHalfPlane, isConvexRing, signedPolygonArea, slabTop, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { METAL_DECK_CLASS } from "./catalog";
 
 /**
@@ -67,15 +67,37 @@ export function fluteMesh(outline: readonly Vec2[], spanDirectionDeg: number, to
   return indices.length ? { positionsMm, indices } : null;
 }
 
+/** Only a supported flute is drawn. An unrecognised gauge uses the standard 22 gauge drawing. */
+function fluteGauge(el: BimElement, elements: ModelState["elements"]): string | null {
+  const profile = elementTypeValue(elements, el, "struct.deck_profile");
+  if (typeof profile !== "string" || !/^1\.5\s*B$/i.test(profile.trim())) return null;
+  const gauge = String(elementTypeValue(elements, el, "struct.deck_gauge") ?? "").trim();
+  return Object.hasOwn(SHEET_MM, gauge) ? gauge : "22";
+}
+
+/** Regenerate the same profile in a walk without sending free text, loads or the capacity source. */
+export const METAL_DECK_PLAY_VALUES: PlayValuesRow = {
+  id: "structural.metal_deck",
+  keys: [],
+  forClass: {
+    classId: METAL_DECK_CLASS,
+    keys: ["struct.deck_profile", "struct.deck_gauge"],
+    read(el, elements): Record<string, string> {
+      if (el.kind !== "slab" || el.placement?.kind !== "area" || el.placement.holes?.length || el.placement.spanDirectionDeg === undefined) return {};
+      const gauge = fluteGauge(el, elements);
+      return gauge ? { "struct.deck_profile": "1.5B", "struct.deck_gauge": gauge } : {};
+    },
+  },
+};
+
 export const METAL_DECK_BODY: ClassSolidsRow = {
   classId: METAL_DECK_CLASS,
   label: "Metal deck profile",
   solids(el, ctx) {
     if (el.kind !== "slab" || el.placement?.kind !== "area" || el.placement.holes?.length) return null;
     const { spanDirectionDeg } = el.placement;
-    const profile = elementTypeValue(ctx.elements, el, "struct.deck_profile");
-    if (spanDirectionDeg === undefined || typeof profile !== "string" || !/^1\.5\s*B$/i.test(profile.trim())) return null;
-    const gauge = String(elementTypeValue(ctx.elements, el, "struct.deck_gauge") ?? "").trim();
+    const gauge = fluteGauge(el, ctx.elements);
+    if (spanDirectionDeg === undefined || !gauge) return null;
     const top = slabTop(el);
     const { tilt } = top;
     const z = (q: Vec2): number => ctx.floorMm + top.topMm + (tilt ? tilt.rise.x * (q.x - tilt.at.x) + tilt.rise.y * (q.y - tilt.at.y) : 0);
