@@ -144,7 +144,7 @@ import { BRANCH_CLOSE_APPROVAL_REASON, BRANCH_MERGE_INTO_APPROVAL_REASON, BRANCH
 import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, notePreview, previewLinesOf, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
-import { savedEarlier } from "./saved-earlier";
+import { confirmSave, savedEarlier } from "./saved-earlier";
 import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 import { LINKED_READS_BUSY } from "../linked-ifc/busy";
@@ -3472,8 +3472,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     if (before) return before;
     const result = await work();
     if (isSavedToolResult(result) || wasDeclined(result)) return result;
-    // The save can also land while this try runs.
-    return await savedByEarlierTry(args, extra) ?? result;
+    // The save can also land while this try runs, or just after the server ran out of time to confirm it.
+    return confirmSave(result, () => savedByEarlierTry(args, extra));
   });
   const pendingWritebacks = new Map<string, Promise<void>>();
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
