@@ -16,6 +16,7 @@ import { kindRowOf } from "../kinds/rows";
 import { elementLevel } from "../surfaces/faces";
 import { GLOBAL_PARTITION } from "../partition";
 import type { BimElement, ElementId, IfcKeptSet, IfcKeptSetEntry, ImportDecision, Level, ModelState, ParamValue, Vec2 } from "../types";
+import { storeImportedClassification } from "./classification-codes";
 import { IFC_SET_KIND, ifcSetRecord, keptSetKey, withKeptSets } from "./kept-sets";
 import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext, type ImportRuleDef, type ImportWrittenValue } from "./rule-point";
 import { reverseClassMap } from "./reverse-map";
@@ -27,6 +28,7 @@ import { meetAtFittings, settleRank, stageFitting } from "./fitting-meets";
 import { settleBoxRuns } from "./box-run-line";
 import { runSweep } from "./shape";
 import { type FileJoins, SQUARE_DEG, squareNearRuns } from "./square-runs";
+import { settleDrainSlopes } from "./drain-slopes";
 import { closeLinks } from "./links";
 import { floorOffsetNote, LEVEL_OFFSET_NOTE_MM, type FloorsBefore } from "./floor-offset";
 import { hostFinder } from "./host-from-shape";
@@ -76,6 +78,8 @@ export interface PlanImportOptions {
   readonly chosenPipeMaterialGroups?: readonly string[];
   /** Part disciplines that the destination peers cannot store, with the reason to report. */
   readonly blockedPartDisciplines?: ReadonlyMap<string, string>;
+  /** The destination can't store classification codes yet, in words: the file's codes are all left out with this reason (#2145). */
+  readonly classificationBlocked?: string;
   /**
    * The caller can keep mesh files (`part-model/mesh-file.ts`): a product whose shape is a free-form mesh may then
    * convert, its file handed back in `IfcImportPlan.meshFiles` to store before the records land. Absent: such a
@@ -911,6 +915,8 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
   // Runs drawn a hair off plumb or off a 45° heading, set square once joined (`square-runs.ts`).
   const fileJoins = runEndsJoinedInFile(source.products, converted, acceptedPoints);
   const square = squareNearRuns(records, replace, opts.model.settings.connectorToleranceMm, fileJoins);
+  // Drains at exactly their least slope, once their ends are final (`drain-slopes.ts`).
+  settleDrainSlopes(records, opts.model, replace, note);
   if (square.count > 0) note(`${square.count === 1 ? "1 run the file draws" : `${square.count} runs the file draws`} within ${SQUARE_DEG}° of straight up and down, or of a 45° heading in plan, ${square.count === 1 ? "was" : "were"} set square, no end moved more than the model's connector tolerance`);
 
   // A wall's end cut at an angle isn't kept on the wall: the model draws it again where the wall meets its neighbour.
@@ -1055,6 +1061,8 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
       },
     } : {}),
   };
+  // Store codes before stamping the records, so a coded wall's kept quantities are current on arrival.
+  const codes = storeImportedClassification({ records, products: source.products, converted, sharedIds, ...(opts.classificationBlocked ? { blocked: opts.classificationBlocked } : {}) });
   // Each converted element keeps every set its own product came with, stamped as it is once the plan has joined it.
   // A set two or more of them carry alike (its type's, or one the file relates to many) is stored once, on an
   // `ifc_set` record, and named from each.
@@ -1096,11 +1104,12 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
       records.splice(firstElement === -1 ? records.length : firstElement, 0, ...shared.values());
     }
   }
+  const finalReport: IfcImportReport = codes ? { ...report, notes: [...report.notes, ...codes.notes], classification: codes.report } : report;
   const objectEvidence = source.unreadableObjects && convertedRows && linkedRows
     ? { total: source.products.length + source.unreadable.reduce((total, entry) => total + entry.count, 0), rows: [...convertedRows, ...linkedRows, ...source.unreadableObjects] }
     : undefined;
   const storeyLevels = new Map([...storeyLevel].map(([storey, level]) => [storey, level.id]));
-  return { records, converted, storeyLevels, ...(counted ? { convertedByClass: ordered.map(([key]) => counted.get(key) ?? []) } : {}), ...(linked ? { linked } : {}), ...(meshFiles.size > 0 ? { meshFiles } : {}), report, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
+  return { records, converted, storeyLevels, ...(counted ? { convertedByClass: ordered.map(([key]) => counted.get(key) ?? []) } : {}), ...(linked ? { linked } : {}), ...(meshFiles.size > 0 ? { meshFiles } : {}), report: finalReport, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
 }
 
 /**

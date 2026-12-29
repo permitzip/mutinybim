@@ -1,8 +1,10 @@
+import { organizationOf, phasesCoexist } from "./organization/model";
 import { z } from "zod";
 import { withInstallRecord } from "./construction/install-status";
 import { PARTS_SAVED_SLIDER_FEATURE, savedSliderStatus, sliderPlacementAt, straightSliderAttachmentSchema } from "./straight-slider";
 import { discardBranchChanges, type BranchBase } from "./discard-branch-changes";
 import { packParameterByKey } from "./fields/pack-parameters";
+import { MATERIAL_ID_KEY, validateKernelMaterialValue } from "./materials/contract";
 import { canonicalJson } from "./canonical";
 import { IFC_IMPORT_KIND, importIdPrefix } from "./import/import-record";
 import { IFC_SET_KIND, sharedKeptSetIds } from "./import/kept-sets";
@@ -15,7 +17,7 @@ import { networkOf } from "./network";
 import { TranslateWorkingCopy } from "./solver";
 import { checkHostedMotion, movedOpeningOffset } from "./joins/hosted-openings";
 import { carryJoinedEndsOfMove } from "./joins/carry";
-import { hasOpeningCut, openingHoleSpan } from "./hosting/rows";
+import { hasOpeningCut, openingHolesOverlap, openingHoleSpan } from "./hosting/rows";
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { draftElements, elementValues, elementsOfKind } from "./store";
 import type { PlannedPlacement } from "./placement/types";
@@ -25,6 +27,7 @@ import {
   connectorDispositionSchema,
   disciplineOfCategory,
   instanceValueIssues,
+  PARTS_PACK_VALUES_FEATURE,
   paramValueSchema,
   partTypeDefinitionSchema,
   partTypeIssues,
@@ -126,7 +129,9 @@ export const partCommandSchemas = [
     offsetMm: z.number().finite().min(-100_000).max(100_000).optional(),
     rotationDeg: z.number().finite().min(-3600).max(3600).optional(),
     mark: z.string().max(MARK_MAX_LENGTH).optional(),
-    values: z.record(z.string().regex(PARAM_NAME), paramValueSchema).optional(),
+    // The primary material is shared by all physical elements. Other dotted
+    // keys still need the class and pack checks in set_element_values.
+    values: z.record(z.union([z.string().regex(PARAM_NAME), z.literal(MATERIAL_ID_KEY)]), paramValueSchema).optional(),
     /** The slab or roof it stands on (spatial.ts); its height is still offsetMm. */
     host: partHostSchema.optional(),
     /** Curb or rail height between the host and its base, mm. */
@@ -185,6 +190,13 @@ export const partCommandSchemas = [
      * on purpose.
      */
     openEnds: z.enum(["refuse", "cap", "leave"]).optional(),
+    /**
+     * The tee, wye or tap a deleted branch left from, on a run that stays.
+     * Absent or "remove": it goes with its branch and the run is plain there.
+     * keep: it stays on the run with that port open (or capped, by
+     * `openEnds`), to route a new branch from. One named in `ids` always goes.
+     */
+    takeoffs: z.enum(["remove", "keep"]).optional(),
     /** Refuse collateral tag removal when replacing a target without a unique successor. */
     preserveTags: z.boolean().optional(),
   }),
@@ -514,6 +526,13 @@ function placePart(model: ModelState, command: Extract<PartCommand, { type: "pla
   const type = partTypeFor(reader, working, (id) => touched.push(id), command, "place");
   const level = requireKind(reader.get(asElementId(command.levelId)), "level");
   const values = command.values ?? {};
+  if (Object.hasOwn(values, MATERIAL_ID_KEY)) {
+    const why = validateKernelMaterialValue(MATERIAL_ID_KEY, values[MATERIAL_ID_KEY]);
+    if (why) refuse("invalid_value", why, [partId]);
+    if (!peerReads(PARTS_PACK_VALUES_FEATURE)) {
+      refuse("invalid_value", "This older model server can't store a material on a placed part. Update the server and try again.", [partId]);
+    }
+  }
   const bad = instanceValueIssues(type.definition, values)[0];
   if (bad) refuse("invalid_value", `${type.definition.typeName}: ${bad.message}`, [partId]);
   let position = roundVec(command.position);
@@ -574,7 +593,7 @@ function placePart(model: ModelState, command: Extract<PartCommand, { type: "pla
  * toward a wall's end, or one into its neighbour, could stack them. Pairs where neither hole reaches past its opening
  * are left as before.
  */
-function refuseOverlappingHoles(working: Readonly<Record<string, BimElement>>, moved: readonly ElementId[]): void {
+function refuseOverlappingHoles(model: ModelState, working: Readonly<Record<string, BimElement>>, moved: readonly ElementId[]): void {
   const name = (o: Opening) => `${o.openingType.replace(/_/g, " ")}${o.mark ? ` ${o.mark}` : ""}`;
   for (const id of moved) {
     const el = working[id];
@@ -584,7 +603,7 @@ function refuseOverlappingHoles(working: Readonly<Record<string, BimElement>>, m
       const other = working[otherId];
       if (otherId === id || other?.kind !== "opening" || (!hasOpeningCut(el, working) && !hasOpeningCut(other, working))) continue;
       const o = openingHoleSpan(other, working);
-      if (hole.a < o.b && o.a < hole.b && hole.lo < o.hi && o.lo < hole.hi) {
+      if (openingHolesOverlap(hole, o) && phasesCoexist(organizationOf(model), el, other)) {
         refuse("invalid_value", `The hole around ${name(el)} would overlap the one around ${name(other)} in this wall; move them less far, or one at a time`, [el.id, other.id]);
       }
     }
@@ -748,7 +767,7 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
   }
   // Walls (any joined line) carry the ends joined to them, so corners and tees stay closed.
   if ((d.x !== 0 || d.y !== 0) && command.disjoin !== true) carryJoinedEndsOfMove(model, reader, p.working, p.touched, authored, new Map(ids.map((id) => [id as string, d] as const)), movedOpenings);
-  refuseOverlappingHoles(p.working, [...movedOpenings.keys()]);
+  refuseOverlappingHoles(model, p.working, [...movedOpenings.keys()]);
   checkHostedMotion(reader, p.working, p.touched);
   // A plumb piece outside the selection that a move up or down shortened must stay at least its shortest straight piece.
   if (dz !== 0 && runIds.length > 0) refuseShrunkPieces(model, p.working, p.touched, new Set<string>(ids));
@@ -1173,7 +1192,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     const zoneIds = command.policy === "refuse" ? [...zoneRefs, ...plannedRefs, ...recordRefs].map((el) => el.id) : [];
     refuse("has_dependents", `Nothing deleted: this would leave ${what.join(" and ")} pointing at nothing. ${options}.`, [...plan.blocking, ...zoneIds, ...ids]);
   }
-  const prunedFittings = expandOrphanedFittings(reader, plan.removed, runPlan.cuts);
+  const prunedFittings = expandOrphanedFittings(reader, plan.removed, runPlan.cuts, command.takeoffs === "keep");
   if (prunedFittings.length > 0) {
     const docs = documentIndex(model);
     for (const id of prunedFittings) {
@@ -1245,7 +1264,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     viewsUnhidden.push(view.id);
   }
   // Runs: cut links to what stays; cascade caps the run ends it leaves open. Trunks stay whole when a branch goes.
-  const runs = applyRunDelete(working, runPlan, command.openEnds === undefined ? command.policy === "cascade" : command.openEnds === "cap");
+  const runs = applyRunDelete(working, runPlan, command.openEnds === undefined ? command.policy === "cascade" : command.openEnds === "cap", command.takeoffs === "keep");
   // Read the ends the delete opens on the result, the way checks.openEnds reads them.
   if (command.openEnds === "refuse") refuseOpenEnds(model, working, runPlan.cuts);
   const served = applyServiceDelete(reader, working, plan.removed, servicePlan);

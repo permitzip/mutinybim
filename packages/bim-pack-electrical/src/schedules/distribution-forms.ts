@@ -1,7 +1,7 @@
 import { elementValues, type BimElement, type ModelState, type PartInstance, linksFedFrom, type ServiceLink, fieldText, resolveField, roomOf, roomText, type FieldOptions, type FormScheduleDef, formScheduleKindLabel, type FormColumn, type ScheduleSource, type FormNote, type FormScheduleDefinition, type EvaluatedForm, type FormAlign, type FormGrid, formScheduleSupport } from "@permitzip/bim-kernel";
 import type { LinkLoad, NodeLoads } from "../connections/engine";
 import { parseLoadClass } from "../catalog/load-classes";
-import { isCircuitableLoad, memberName, panelSchedule } from "../connections/panel";
+import { isCircuitableLoad, isSpareBranch, memberName, panelSchedule } from "../connections/panel";
 import { distributionOf, hotConductors, PHASE_NAMES, type DistributionInfo } from "../connections/systems";
 import { feederTypeField } from "../fields/electrical-resolver";
 import { feederTypeRows } from "../fields/feeder-types";
@@ -12,7 +12,7 @@ import { electricalEngineForNode, electricalNodeDisplayReport } from "../fields/
 import { CONNECTION_TYPES_TEMPLATE, EQUIPMENT_CONNECTIONS_TEMPLATE, FEEDER_TEMPLATE, LIGHTING_CONTROLS_TEMPLATE, PANEL_TEMPLATE, SWITCHBOARD_TEMPLATE } from "./distribution-templates";
 import { PHOTOMETRIC_FORM_ROWS } from "../photometrics/schedules";
 import { isLightingController } from "../controls/switch-groups";
-import { readControlEmergencyMode, readControlProtocol, readSwitchLeg } from "../controls/values";
+import { preferZoneProtocol, readControlEmergencyMode, readControlProtocol, readSwitchLeg } from "../controls/values";
 
 const { COLLATOR, cell, empty, headerOf, listForm, options, partOf, titleOf, typeOf } = formScheduleSupport;
 
@@ -184,7 +184,7 @@ function distributionBody(model: Pick<ModelState, "elements">, def: FormSchedule
   const opts = options(def);
   const byLink = new Map<string, LinkLoad>((loads?.links ?? []).map((l) => [l.linkId, l]));
   const links = linksFedFrom(elements, id);
-  const spareCount = links.filter((l) => l.role === "branch" && l.members.length === 0).length;
+  const spareCount = links.filter(isSpareBranch).length;
   const linkValue = (link: ServiceLink, path: string): string => {
     if (path === "notes") return noteMarks(model, link, def.template.notes, opts);
     if ((path === "load" || path === "load_va" || path === "load_kva") && byLink.get(link.id)?.incomplete) return "?";
@@ -397,10 +397,7 @@ function evaluateLightingControls(model: Pick<ModelState, "elements">, def: Form
       if (/daylight/i.test(fam)) hasDaylight = true;
       if (/dimmer/i.test(fam)) hasDimmer = true;
       if (/three-way|four-way/i.test(fam)) hasThreeWay = true;
-      const norm = readControlProtocol(p, t);
-      if (norm) {
-        if (!protocol || (protocol === "line_voltage" && norm !== "line_voltage")) protocol = norm;
-      }
+      protocol = preferZoneProtocol(protocol, readControlProtocol(p, t));
       const emMode = readControlEmergencyMode(p, t);
       if (emMode === "switched") hasSwitched = true;
       else if (emMode === "unswitched") hasUnswitched = true;
