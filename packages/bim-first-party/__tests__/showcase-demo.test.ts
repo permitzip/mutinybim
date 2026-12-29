@@ -1936,6 +1936,7 @@ describe("createShowcaseDemoModel", () => {
       "M-405",
       "M-406",
       "M-407",
+      "M-407R",
       "M-408",
       "M-409",
       "M-501",
@@ -2835,6 +2836,9 @@ describe("createShowcaseDemoModel", () => {
         // One live drawing: each blank with its cut and bend lines, and the list.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SA7-T1-A");
+      } else if (sh.number === "M-407R") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const words of ["RS-R1", "RS-R2", "Neutral diameter", "Separate sleeve"]) expect(printed).toContain(words);
       } else if (sh.number === "M-318") {
         // Two panels in a section and a plan, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");

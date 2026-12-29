@@ -194,14 +194,14 @@ export function ductBlanks(model: DuctModel, spec: DuctCutListSpec): DuctBlanks 
       areaM2, weightKg: areaM2 * (thicknessMm / 1000) * densityKgM3,
       elementIds: [...ids],
       // The mark alone tells a shop which line of the list it is. The quantity lives on the list, where it can change.
-      pattern: { ...shape, mark, notes: [`${piece.size}  ${gauge}`, ...(piece.neutralDiameterMm ? [`Roll Dn ${cleanMm(piece.neutralDiameterMm)} mm`] : [])] },
+      pattern: { ...shape, mark, notes: [`${piece.size}  ${gauge}`, ...(piece.neutralDiameterMm ? [`Roll Dn ${stockSizeText(piece.neutralDiameterMm, units)}`] : [])] },
     };
   });
   const sum = (of: (b: DuctBlank) => number): number => blanks.reduce((n, b) => n + b.qty * of(b), 0);
   const basis = spec.round ? [
     "Outside view. Exclude liner and insulation. Rectangular pieces use no bend deduction.",
     `Round: modeled ${spec.round.diameter} diameter. Roll at mid-thickness. Width = pi x neutral diameter + pocket + flange.`,
-    `Round limits: ${spec.round.minimumJointLengthMm} to ${spec.jointLengthMm} mm long, ${spec.round.maxBlankWidthMm} mm maximum blank width.`,
+    `Round limits: ${stockSizeText(spec.round.minimumJointLengthMm, units)} to ${stockSizeText(spec.jointLengthMm, units)} long, ${stockSizeText(spec.round.maxBlankWidthMm, units)} maximum blank width.`,
     "One longitudinal seam. Plain ends with separate couplings. Confirm shop allowances before cutting.",
   ] : DUCT_BLANK_BASIS;
   return { spec, blanks, totals: { blanks: sum(() => 1), areaM2: sum((b) => b.areaM2), weightKg: sum((b) => b.weightKg) }, notLaidOut, basis };

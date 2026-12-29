@@ -8,6 +8,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const { mm } = units;
+    ctx.note({ publicNote: "Lay out a synthetic round supply duct. Confirm the diameter convention and seam allowances with the shop before cutting." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Shop", elevation: mm(0) });
     const run = routes.along(ctx, {
       id: "round-stock", level, domain: "duct", system: { id: "roll-sa", kind: "supply_air" },

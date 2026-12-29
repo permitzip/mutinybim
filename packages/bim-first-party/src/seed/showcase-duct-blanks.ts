@@ -39,7 +39,8 @@ export function showcaseDuctBlankSheet(model: ModelState): readonly Command[] {
     seam: { name: "Pittsburgh", pocketMm: IN, flangeMm: 0.25 * IN },
     connector: { name: "shop-formed flange", allowanceMm: 1.375 * IN, cornerNotchMm: 0.5 * IN },
   };
-  const rolled = "Rolled supply";
+  // Saving a list updates it by name. Keep the round-duct-flat-patterns example independent of M-407R.
+  const rolled = "M-407R Rolled supply";
   const roundList: DuctCutListSpec = {
     marks: "RS", elements: ["m407-round-s1"], sheet: { gauge: "0.7 mm steel", thicknessMm: 0.7, densityKgM3: 7850 },
     jointLengthMm: 1500, seam: { name: "Longitudinal lock", pocketMm: 20, flangeMm: 6 },

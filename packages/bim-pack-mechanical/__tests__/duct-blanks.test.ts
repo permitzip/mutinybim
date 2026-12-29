@@ -223,7 +223,7 @@ describe("rolled round straight joints", () => {
 
   it.each([["inside", 300.7], ["neutral", 300], ["outside", 299.3]] as const)("develops the mid-thickness wrap from %s diameter", (diameter, neutral) => {
     // Two 1500 mm joints. The final 48 mm is shorter than the shop limit.
-    const made = list(model, { ...settings, round: { ...round, diameter } });
+    const made = list({ ...model, settings: { ...model.settings, unitSystem: "metric" } }, { ...settings, round: { ...round, diameter } });
     expect(made.notLaidOut).toMatchObject([{ what: expect.stringContaining("joint 3 of 3"), reason: expect.stringContaining("joint limits") }]);
     expect(made.blanks).toHaveLength(1);
     const [b] = made.blanks;
