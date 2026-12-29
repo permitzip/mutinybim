@@ -7147,10 +7147,10 @@ export default defineScript({
   },
   {
     name: "drafting.region",
-    summary: "Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns and `tone: \"ink\" | \"halftone\" | \"screened\"`. A solid fill (`hatch: \"solid\"`) takes `grey`, 0 black to 1 white (default 0.8, light grey): `grey: 0` is a solid black fill (a cover sheet band, a poché), `0.5` a mid grey; `boundary: false` drops the outline.",
-    signature: "region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; grey?: number; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string",
-    example: layout(`    const detail = drafting.view(ctx, { name: "Roof Deck", scale: 16 });\n    drafting.region(ctx, { view: detail, rect: { at: { x: units.in(0), y: units.in(0) }, width: units.in(48), height: units.in(6) }, hatch: "metal_deck", tone: "halftone" });`),
-    topics: ["filled region", "hatch", "masking region", "halftone", "screened", "concrete", "insulation", "metal deck", "solid fill", "black fill", "solid black", "grey fill", "shade", "poche"],
+    summary: "Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns, independent outline (`colour`, `#rrggbb`) and hatch/fill (`fillColour`, `#rrggbb`) colours, and `tone: \"ink\" | \"halftone\" | \"screened\"`. Halftone/screened tones still print grey and Black-only prints monochrome. A solid fill (`hatch: \"solid\"`) takes `grey`, 0 black to 1 white (default 0.8, light grey): `grey: 0` is a solid black fill (a cover sheet band, a poché), `0.5` a mid grey; `boundary: false` drops the outline. See region-colours.",
+    signature: "region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; fillColour?: string; grey?: number; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Roof Deck", scale: 16 });\n    drafting.region(ctx, { view: detail, rect: { at: { x: units.in(0), y: units.in(0) }, width: units.in(48), height: units.in(6) }, hatch: "diagonal", colour: "#1d4ed8", fillColour: "#dc2626" });`),
+    topics: ["filled region", "hatch", "masking region", "halftone", "screened", "concrete", "insulation", "metal deck", "solid fill", "black fill", "solid black", "grey fill", "shade", "poche", "region colour", "region color", "hatch colour", "hatch color", "fill colour", "fill color", "outline colour", "setback hatch"],
   },
   {
     name: "drafting.structuralSymbol",

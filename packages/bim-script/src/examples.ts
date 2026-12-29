@@ -1000,6 +1000,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
   },
   {
+    name: "region-colours",
+    title: "Independent outline and hatch/fill colours on 2D regions",
+    builds: "A plan placed on a sheet with a red-hatched setback region under an independent blue dashed outline and a green solid-filled zone under an orange outline, keeping Black-only print monochrome.",
+    topics: ["region colour", "region color", "hatch colour", "hatch color", "fill colour", "fill color", "outline colour", "setback hatch", "filled region", "drafting.region", "colour", "fillColour", "monochrome"],
+  },
+  {
     name: "duct-dogleg",
     title: "VAV duct connection on a drawn path",
     builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",

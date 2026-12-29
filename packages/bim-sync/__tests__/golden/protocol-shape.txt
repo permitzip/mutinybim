@@ -44,6 +44,7 @@ draftingDetailSource = drafting:detail_source
 draftingGraphicStyles = drafting:graphic_styles
 draftingGraphicsProfile = drafting:graphics_profile
 draftingLineColour = drafting:line_colour
+draftingRegionColour = drafting:region_colour
 elementTypes = elements:types
 elementsCeilings = elements:ceilings
 elementsCore = elements:core
@@ -272,6 +273,7 @@ drafting:detail_source
 drafting:graphic_styles
 drafting:graphics_profile
 drafting:line_colour
+drafting:region_colour
 elements:ceilings
 elements:core
 elements:create
@@ -477,6 +479,7 @@ drafting:detail_source
 drafting:graphic_styles
 drafting:graphics_profile
 drafting:line_colour
+drafting:region_colour
 elements:ceilings
 elements:core
 elements:create

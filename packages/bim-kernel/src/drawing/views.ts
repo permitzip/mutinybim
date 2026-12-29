@@ -4416,7 +4416,7 @@ function keepUnclipped(p: Painter, before: Primitive, after: Primitive): Primiti
 function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null): void {
   const drawnDetail: Primitive[] = [];
   if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail, ...(profile ? { patternMm: profile.patternMm } : {}) }, item)) {
-    inkDrawingLines(drawnDetail, 0, item.lineStyle);
+    if (item.shape !== "region") inkDrawingLines(drawnDetail, 0, item.lineStyle);
     for (const prim of drawnDetail) {
       if (prim.kind === "line") {
         const clipped = clipSegment(prim.a, prim.b, window.min, window.max);
@@ -5915,7 +5915,7 @@ function drawSheetItems(
     if (!a) continue;
     const from = prims.length;
     if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: (q) => q, scale: 1, prims }, item)) {
-      inkDrawingLines(prims, from, item.lineStyle);
+      if (item.shape !== "region") inkDrawingLines(prims, from, item.lineStyle);
       continue;
     }
     const pen = item.lineStyle?.weight ?? "medium";
