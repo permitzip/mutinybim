@@ -3267,7 +3267,7 @@ describe("createShowcaseDemoModel", () => {
         // One live calculation block and its note, no views: the seismic base shear table (showcase-seismic-base-shear.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS CS", "403.696"]) expect(printed).toContain(text);
+        for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS CS", "403.696", "METHOD 2, EQ. 12.8-4 SETS IT: CS =", "0.0672827"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s701-seismic-base-shear")).toBe(true);
       } else if (sh.number === "C-134") {
         // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
