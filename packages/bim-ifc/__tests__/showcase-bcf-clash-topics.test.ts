@@ -8,7 +8,7 @@
  * to them); clearing a clash changes the print, and undo restores it.
  */
 import "@permitzip/bim-ifc";
-import { bcfFindingTopicGuidIn, buildSheetSceneFor, elementsOfKind, preferredIfcGlobalId, projectNamespace, planCommit, sceneToSvg, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { drawingCaps, bcfFindingTopicGuidIn, buildSheetSceneFor, elementsOfKind, preferredIfcGlobalId, projectNamespace, planCommit, sceneToSvg, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { evaluateGroupedLint } from "@permitzip/bim-lint";
 import { BCF_CLASH_TOPICS_SHEET_ID, bcfClashTopicsSheetSpec } from "@permitzip/bim-pack-architecture";
@@ -71,7 +71,7 @@ describe("Showcase G-984: hard clashes as BCF 3.0 topics", () => {
     const text = textOf(print(model));
     // A narrow column wraps a GUID over two lines.
     const joined = text.replace(/\s+/g, "");
-    expect(joined).toContain(bcfFindingTopicGuidIn(ns, p.findings[0]!.id).toUpperCase());
+    expect(joined).toContain(drawingCaps(bcfFindingTopicGuidIn(ns, p.findings[0]!.id)));
     for (const finding of p.findings) {
       for (const id of finding.elements) expect(joined).toContain(preferredIfcGlobalId(model.elements[id]!, ns));
     }
