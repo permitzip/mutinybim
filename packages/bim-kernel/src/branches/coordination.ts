@@ -2576,6 +2576,10 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
   // 1. Filter decisions first so decision_confirmed events inherit exact decision visibility (including questionLine).
   const visibleDecisions: DecisionViewItem[] = [];
   const visibleDecisionIds = new Set<string>();
+  // Confirming a decision is seeing it. The same person's agent still hears about it.
+  const confirmedByViewer = new Set(
+    state.decisions.filter((dec) => viewerActor?.kind === "human" && dec.confirmedBy?.kind === "human" && dec.confirmedBy.personId === viewerActor.personId).map((dec) => dec.id),
+  );
   for (const dec of state.decisions) {
     if (!viewer.readableLines.has(dec.line)) continue;
     if (dec.questionLine && !viewer.readableLines.has(dec.questionLine)) continue;
@@ -2597,7 +2601,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       ...dec,
       source: safeSource,
       lineName: viewer.readableLines.get(dec.line) ?? (dec.line === MAIN_LINE_ID ? "Main" : dec.line),
-      unseen: isUnseen(dec.seq),
+      unseen: isUnseen(dec.seq) && !confirmedByViewer.has(dec.id),
       ...(redactSource ? { sourceRedacted: true } : {}),
       canConfirm: dec.status === "proposed" && (isProposerPerson || viewer.allowLocalOwnerConfirm === true),
     });
@@ -2652,7 +2656,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
   for (const ev of readableEvents) {
     if (ev.sourceLine === viewer.line) continue;
     const sourceLineName = viewer.readableLines.get(ev.sourceLine) ?? ev.sourceBranchName ?? ev.sourceLine;
-    const unseen = isUnseen(ev.seq);
+    const unseen = isUnseen(ev.seq) && !(ev.decisionId !== undefined && confirmedByViewer.has(ev.decisionId));
 
     const depHit = dependencyEvents.get(ev.seq);
     if (depHit) {

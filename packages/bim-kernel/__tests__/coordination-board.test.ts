@@ -464,6 +464,15 @@ describe("cross-branch coordination model (#2793)", () => {
     expect(confirmed.ok).toBe(true);
     if (!confirmed.ok) return;
 
+    // Confirming it is seeing it. The same person's agent and everyone else still hear about it.
+    const claimed = upsertCoordinationClaim(confirmed.state, { line: "b-struct", actor: samHuman, title: "Roof framing", scope: { disciplines: ["structure"] } }, NOW + 5500, id);
+    if (!claimed.ok) throw new Error(claimed.reason);
+    const hears = (actor: CoordinationActor) =>
+      buildCoordinationView(claimed.state, { line: "b-struct", lineName: "Structural", actor, readableLines: allReadable }).relevantChanges.map((r) => r.unseen);
+    expect(hears(alexHuman)).toEqual([false]);
+    expect(hears(alexAgent)).toEqual([true]);
+    expect(hears(samHuman)).toEqual([true]);
+
     // Confirmed decisions are immutable: re-proposing with the same ID MUST fail.
     const overwriteAttempt = proposeCoordinationDecision(
       confirmed.state,
