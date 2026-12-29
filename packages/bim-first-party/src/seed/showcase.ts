@@ -4984,7 +4984,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_element", elementId: "g058-face", kind: "reference_plane", levelId: "L1", label: "PS-1 finish face",
       placement: { kind: "line", start: pt(528000, -519925), end: pt(530000, -519925) },
     },
-    { type: "assign_elements_to_group", groupId: WALL_DEVICE_TRIAL_GROUP, ids: ["g058-wall", "g058-station"] },
+    { type: "assign_elements_to_group", groupId: WALL_DEVICE_TRIAL_GROUP, ids: ["g058-wall", "g058-station", "g058-face"] },
     {
       type: "create_view", viewId: "view-g058-trial", name: "G-058 Retained wall device", viewType: "floor_plan",
       crop: { min: pt(527500, -520500), max: pt(530500, -519500) },

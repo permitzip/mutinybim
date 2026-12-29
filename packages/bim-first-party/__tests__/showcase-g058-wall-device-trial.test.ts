@@ -22,7 +22,7 @@ it("G-058 shows only the retained wall device with a live mark and clear notes",
   });
   expect(model.elements["g058-wall"]).toMatchObject({ kind: "wall", groupId: "group-g058-trial" });
   expect(model.elements["g058-face"]).toMatchObject({
-    kind: "reference_plane", levelId: "L1", name: "PS-1 finish face",
+    kind: "reference_plane", levelId: "L1", name: "PS-1 finish face", groupId: "group-g058-trial",
     start: { x: 528000, y: -519925 }, end: { x: 530000, y: -519925 },
   });
   expect(scene.primitives.filter(p => p.kind === "text" && p.text === "PS-1")).toHaveLength(1);
