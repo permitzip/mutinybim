@@ -24,6 +24,7 @@ export interface SiteSummaryZoningRead {
     readonly parkingWithinParcel: boolean;
     readonly floorsWithinParcel: boolean;
     readonly incompleteFloorArea?: true;
+    readonly conflictsAreOnParcel?: true;
     readonly coverageWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
@@ -35,6 +36,8 @@ export interface SiteSummaryZoningRead {
     readonly setbacksChecked: boolean;
     readonly easementsChecked: boolean;
   };
+  /** Which comparisons the civil read could make. Beside damaged geometry, only a failure it proves is compared. */
+  readonly scope?: { readonly far: boolean; readonly impervious: boolean; readonly openSpace: boolean; readonly parking: boolean };
   readonly parcelId: string | null;
   readonly parcelName: string;
   readonly zoningDistrict: string;
@@ -179,19 +182,22 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const hasFloors = read.totalGfaSqFt > 0;
   const inParcel = basis.parkingWithinParcel;
   const outside = hasFloors && !basis.floorsWithinParcel;
-  const parkingKnown = inParcel && (!outside || basis.parkingRatioPer1000Sf === 0) && basis.parkingRatioPer1000Sf !== null && (hasFloors || basis.parkingRatioPer1000Sf === 0);
+  const damaged = basis.incompleteFloorArea === true;
+  /** Beside damaged geometry the totals can only be short, so a limit the civil read still compares is broken whatever is missing. */
+  const proven = (key: "far" | "impervious" | "openSpace" | "parking", pass: boolean): boolean => damaged && !pass && read.scope?.[key] === true;
+  const parkingKnown = inParcel && (!outside || proven("parking", pk.passParking) || basis.parkingRatioPer1000Sf === 0) && basis.parkingRatioPer1000Sf !== null && (hasFloors || basis.parkingRatioPer1000Sf === 0);
   // A missing zoning ratio does not change the number of stalls drawn.
   const adaKnown = inParcel && pk.providedTotal > 0;
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
   const crossing = sb.encroachments.length;
-  // Beside damaged geometry the floors are out of scope, but a crossing found on the sound footprints is still one.
-  const crosses = basis.incompleteFloorArea === true && !sb.passSetbacks;
-  const overlaps = basis.incompleteFloorArea === true && !read.passEasements;
+  // A crossing found on the parcel's sound footprints is still one, too.
+  const crosses = damaged && basis.conflictsAreOnParcel === true && !sb.passSetbacks;
+  const overlaps = damaged && basis.conflictsAreOnParcel === true && !read.passEasements;
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
-      hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),
-    control("impervious", "Impervious coverage", basis.maxImperviousPct === null ? null : `max ${pct(basis.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources, outside || !inParcel || !basis.coverageWithinParcel || basis.imperviousExceedsParcel),
-    control("openSpace", "Open space", basis.minOpenSpacePct === null ? null : `min ${pct(basis.minOpenSpacePct)}`, pct(os.openSpacePct), os.passOpenSpace, sources, basis.openSpaceAreaConflict),
+      hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside && !proven("far", read.passFar)),
+    control("impervious", "Impervious coverage", basis.maxImperviousPct === null ? null : `max ${pct(basis.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources, (outside || !inParcel || !basis.coverageWithinParcel || basis.imperviousExceedsParcel) && !proven("impervious", imp.passImpervious)),
+    control("openSpace", "Open space", basis.minOpenSpacePct === null ? null : `min ${pct(basis.minOpenSpacePct)}`, pct(os.openSpacePct), os.passOpenSpace, sources, basis.openSpaceAreaConflict && !proven("openSpace", os.passOpenSpace)),
     control("parking", "Parking stalls", parkingKnown ? `${num(pk.requiredTotal)} required` : null,
       inParcel ? `${num(pk.providedTotal)} provided` : "Not verified for this parcel", pk.passParking, sources),
     control("ada", "Accessible stalls", adaKnown ? `${num(pk.requiredAda)} (${num(pk.requiredAdaVan)} van) required` : null,

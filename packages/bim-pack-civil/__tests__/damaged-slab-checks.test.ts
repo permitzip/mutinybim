@@ -628,4 +628,37 @@ describe("a damaged record of any kind beside a sound floor", () => {
     const wide = smallLot(slab("wide", [0, 0], [15_000, 5_000]), space("sp", "L1", box([1_000, 1_000], [3_000, 3_000])), at);
     expect(outcome(withBounds(wide, "sp", [])).found).toContain(what);
   });
+
+  /** The same model through the calculation with its warnings and the printed form. */
+  const everywhere = (model: ModelState) => {
+    const done = runPackCalc(SET, { calc: "civil.site_statistics", inputs: {}, model });
+    if (!done.ok) throw new Error(done.reason);
+    return outcome(model);
+  };
+
+  it.each<[string, Command[], string, object]>([
+    ["slab placement that is text", [FLOOR], "floor", { placement: "bad" }],
+    ["slab slope that isn't a number", [FLOOR, room("rm", [0, 0], [10_000, 5_000]), slab("raised", [0, 0], [10_000, 5_000], { offsetMm: 4_000 })], "raised", { placement: { kind: "area", levelId: "L1", outline: box([0, 0], [10_000, 5_000]), offsetMm: 4_000, vertical: "top", slope: { directionDeg: 0, rise: "bad" } } }],
+    ["space bounds that are text", [space("sp", "L1", box([0, 0], [5_000, 5_000]))], "sp", { bounds: "none" }],
+    ["space bounds that are text, beside a floor", [FLOOR, space("sp", "L1", box([0, 0], [5_000, 5_000]))], "sp", { bounds: "none" }],
+    ["space on no level", [FLOOR, upper, space("sp", "L2", box([0, 0], [10_000, 5_000]))], "sp", { levelId: null }],
+    ["slab whose two stored levels disagree", [FLOOR], "floor", { partition: { level: "Level 2" } }],
+  ])("reads, names and never passes a %s", (_what, commands, id, change) => {
+    const damaged = withRecord(smallLot(...commands), id, change);
+    expect(areas(damaged)).toMatchObject({ pass: false, unread: [id] });
+    expect(areas(damaged).floor).toBeLessThanOrEqual(50);
+    expect(everywhere(damaged).found).toContain("unread");
+  });
+
+  it("keeps every failure beside a space that is listed but not drawn", () => {
+    const lot = smallLot(FLOOR, slab("lost", [12_000, 0], [17_000, 5_000]), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S" }] } as Command);
+    expect(outcome(damagedAs(lot, "lost", "an empty list"), false).found).toBe("FAR, impervious, open space, parking, loading, unread");
+  });
+
+  const setback = zone("line", SITE_LAYOUT_CLASS.setback, [-1_000, -1_000], [10_500, 6_000]);
+  it("finds no conflict for a door pad that lost the corner by the door", () => {
+    const pad = [[10_100, 2_500], [11_500, 1_500], [13_000, 2_500], [11_500, 3_500]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = bothStoredAs(smallLot(FLOOR, room("rm", [0, 0], [10_000, 5_000]), slab("pad", [10_100, 1_500], [13_000, 3_500]), setback), "pad", pad);
+    for (const model of [lot, bothStoredAs(lot, "pad", [null, ...pad.slice(1)])]) expect(outcome(model, false).found).not.toContain("setback");
+  });
 });

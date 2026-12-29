@@ -19,7 +19,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { buildingSlabs, hasCoordinates, isSiteSlab, isWholeOutline, isWholeRecord } from "./building-floors";
+import { buildingSlabs, hasCoordinates, isSiteSlab, isWholeOutline, isWholeRecord, levelMm } from "./building-floors";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
@@ -329,7 +329,7 @@ export function floorAreaIsPartial(stats: Pick<SiteStatisticsResult, "unmeasured
 function outlineIsDamaged(elements: ModelState["elements"], { id, kind }: UnmeasuredOutline): boolean {
   const el = elements[id as ElementId];
   if (kind === "wall") return false;
-  return !((el?.kind === "slab" || el?.kind === "room") && isWholeOutline(el.outline)) && !(el?.kind === "space" && el.bounds && "outline" in el.bounds && isWholeOutline(el.bounds.outline));
+  return !((el?.kind === "slab" || el?.kind === "room") && isWholeOutline(el.outline)) && !(el?.kind === "space" && el.bounds?.kind !== "none" && el.bounds?.kind !== "rooms" && isWholeOutline(el.bounds?.outline));
 }
 
 /**
@@ -393,7 +393,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const isOnGround = (el: Slab | Room): boolean => {
     const stored: unknown = el.partition?.level;
     // A damaged record can hold something other than text for its level.
-    const slabLevel = typeof stored === "string" || !stored ? stored : el.placement && "levelId" in el.placement ? el.placement.levelId : undefined;
+    const slabLevel = typeof stored === "string" || !stored ? stored : typeof el.placement === "object" && el.placement && "levelId" in el.placement ? el.placement.levelId : undefined;
     return !groundLevel || typeof slabLevel !== "string" || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
   };
 
@@ -408,12 +408,16 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   let missingFloor = false;
   let missingFootprint = false;
 
+  /** True when what can be read of a slab already lies off the parcel. */
+  const reachesOffParcel = (slab: Slab): boolean => !!parcel && slab.outline.some((corner) => hasCoordinates(corner) && !containsOutline(parcel, [corner, corner, corner]));
+
   for (const slab of floors) {
     if (inMassingStudy(model.elements, slab)) continue;
     const isGroundSlab = isOnGround(slab);
-    const footprint = { elementId: slab.id, name: slab.id, levelId: slab.partition?.level ?? groundLevelId ?? "", outline: slab.outline, ...(mayNotBeFloors.has(slab) ? { uncertain: true as const } : {}) };
+    const footprint = { elementId: slab.id, name: slab.id, levelId: slab.partition?.level ?? groundLevelId ?? "", outline: slab.outline, ...(mayNotBeFloors.has(slab) || !Number.isFinite(levelMm(model.elements, slab)) ? { uncertain: true as const } : {}) };
     // What a damaged record leaves in doubt adds no area, so the totals can only be short. It is still in the way.
     if (inDoubt.has(slab)) {
+      if (reachesOffParcel(slab)) floorsWithinParcel = false;
       if (isGroundSlab) groundFootprints.push(isWholeOutline(slab.outline) ? { ...footprint, areaSqFt: outlineAreaMm2(slab.outline) / SQMM_PER_SQFT } : unmeasuredFootprint(footprint));
       continue;
     }
@@ -436,7 +440,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   for (const pad of pads) {
     if (inMassingStudy(model.elements, pad)) continue;
     if (!isOnGround(pad)) continue;
-    if (inDoubt.has(pad)) continue;
+    if (inDoubt.has(pad)) {
+      if (reachesOffParcel(pad)) footprintWithinParcel = false;
+      continue;
+    }
     const areaSqFt = measuredAreaSqFt(pad.outline) ?? 0;
     padSqFt += areaSqFt;
     // Pads are in the impervious cover, which reads whether the footprint is all on the parcel.
@@ -452,6 +459,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     missingFloor = true;
     if (isOnGround(slab) || !isWholeRecord(model.elements, slab)) missingFootprint = true;
   }
+  // Rooms stand in for a slab that isn't drawn. For one that is damaged, what they cross is no proof.
+  const standIn = missingFootprint ? { uncertain: true as const } : {};
   const rooms = noGroundSlab ? elementsOfKind(model.elements, "room") : [];
   const spaces = noGroundSlab ? elementsOfKind(model.elements, "space") : [];
   let roomGroundSqFt = 0;
@@ -473,8 +482,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     if (!allSlabSqFt) missingFloor = true;
     if (!onGround) return;
     missingFootprint = true;
-    const outline = el.kind === "room" ? el.outline : el.bounds && "outline" in el.bounds ? el.bounds.outline : [];
-    if (el.kind === "room" || el.bounds?.kind === "outline") groundFootprints.push(unmeasuredFootprint({ elementId: el.id, name: el.name || el.id, levelId, outline }));
+    const outline = el.kind === "room" ? el.outline : el.bounds?.kind === "outline" ? el.bounds.outline : [];
+    if (el.kind === "room" || el.bounds?.kind === "outline") groundFootprints.push(unmeasuredFootprint({ elementId: el.id, name: el.name || el.id, levelId, outline, ...standIn, ...(Number.isFinite(levelMm(model.elements, el)) ? {} : { uncertain: true as const }) }));
   };
   for (const sp of spaces) {
     if (!isWholeRecord(model.elements, sp)) {
@@ -503,6 +512,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
             levelId: sp.levelId ?? "",
             outline: sp.bounds.outline,
             areaSqFt: sf,
+            ...standIn,
           });
         }
       }
@@ -514,7 +524,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       // A room in a counted suite adds no area of its own, so nothing is missing. A room that only lies
       // inside a drawn space is named: without all its corners, nothing shows that it lies wholly inside.
       if (!nestedRooms.has(rm.id)) leaveOut(rm, isGround, groundLevelId ?? "");
-      else if (isGround) groundFootprints.push(unmeasuredFootprint({ elementId: rm.id, name: rm.name || rm.id, levelId: groundLevelId ?? "", outline: rm.outline }));
+      else if (isGround) groundFootprints.push(unmeasuredFootprint({ elementId: rm.id, name: rm.name || rm.id, levelId: groundLevelId ?? "", outline: rm.outline, ...standIn }));
       continue;
     }
     const sf =
@@ -546,6 +556,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
             levelId: groundLevelId ?? "",
             outline: rm.outline,
             areaSqFt: sf,
+            ...standIn,
           });
         }
       }
@@ -690,6 +701,8 @@ export interface SiteStatisticsResult {
     readonly floorsWithinParcel: boolean;
     /** Missing floor geometry precludes a positive zoning determination on its quantities. */
     readonly incompleteFloorArea?: true;
+    /** Beside missing floor geometry: every floor that was measured is on the parcel, so a crossing found is this parcel's. */
+    readonly conflictsAreOnParcel?: true;
     readonly coverageWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
@@ -1103,7 +1116,7 @@ export function evaluateSiteStatistics(
       parcelCount: parcelZones.length,
       hasParcelArea: parcelAreaSqFt > 0,
       floorsWithinParcel: building.floorsWithinParcel,
-      ...(floorAreaIsPartial({ unmeasured: [...unmeasured.values()] }) ? { incompleteFloorArea: true } : {}),
+      ...(floorAreaIsPartial({ unmeasured: [...unmeasured.values()] }) ? { incompleteFloorArea: true, ...(building.measuredWithinParcel && hasFootprints ? { conflictsAreOnParcel: true } : {}) } : {}),
       coverageWithinParcel,
       parkingWithinParcel,
       // Check the sums before rounding or clamping. Where open space is inferred

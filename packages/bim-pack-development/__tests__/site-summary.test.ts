@@ -61,7 +61,7 @@ describe("site summary blocks", () => {
   it("keeps setback and easement conflicts found beside incomplete floor geometry", () => {
     const read = zoning({ setbacks: { frontFt: 20, sideFt: 5, rearFt: null, encroachments: [{}], passSetbacks: false }, passEasements: false });
     for (const checked of [true, false]) {
-      const controlBasis = { ...read.controlBasis, floorsWithinParcel: false, setbacksChecked: checked, easementsChecked: checked };
+      const controlBasis = { ...read.controlBasis, floorsWithinParcel: false, setbacksChecked: checked, easementsChecked: checked, conflictsAreOnParcel: true as const };
       const rowsWith = (incompleteFloorArea: boolean) => block(siteSummary({ basis: BASIS, zoning: { ...read, controlBasis: { ...controlBasis, ...(incompleteFloorArea ? { incompleteFloorArea } : {}) } } }).blocks, "zoning").rows;
       expect(rowsWith(true).find((r) => r.key === "setbacks")).toMatchObject({ result: "does_not_meet", value: "1 footprint cross" });
       expect(rowsWith(true).find((r) => r.key === "easements")).toMatchObject({ result: "does_not_meet", value: "a footprint overlaps" });
