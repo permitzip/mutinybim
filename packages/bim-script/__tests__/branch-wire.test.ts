@@ -124,8 +124,12 @@ test("wire settings refuse incomplete slices, typos and an undersized default", 
   await expect(run(ctx => electrical.branchWireSettings(ctx))).rejects.toThrow(/determination/);
   await expect(run(ctx => electrical.reviewBranchWires(ctx))).rejects.toThrow(/all: true/);
   const decision = { decidedBy: "Example team", decidedAt: "2026-01-01T00:00:00Z", reasoning: "Check branch sizes." };
-  const typo = { copper: { 15: "14", 20: "12", 30: "10" }, dropPct: 3, droPct: 5 };
-  await expect(run(ctx => electrical.setBranchWireSettings(ctx, typo, decision), true)).rejects.toThrow(/droPct/);
+  // Report typos before attempting to read the missing determinations.
+  const settings = { copper: { 15: "14", 20: "12", 30: "10" }, dropPct: 3 };
+  const typo = { ...settings, droPct: 5 };
+  const decisionTypo = { ...decision, decidedAtT: decision.decidedAt };
+  await expect(run(ctx => electrical.setBranchWireSettings(ctx, typo, decision))).rejects.toThrow(/"droPct".*"dropPct"/);
+  await expect(run(ctx => electrical.setBranchWireSettings(ctx, settings, decisionTypo))).rejects.toThrow(/"decidedAtT".*"decidedAt"/);
   await expect(run(ctx => electrical.setBranchWireSettings(ctx, {
     copper: { 15: "14", 20: "14", 30: "10" }, dropPct: 3,
   }, decision), true)).rejects.toThrow(/20/);
