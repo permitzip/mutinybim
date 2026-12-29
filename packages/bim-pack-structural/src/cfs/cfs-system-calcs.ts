@@ -103,7 +103,7 @@ const SHEAR_EXAMPLE: CfsShearWallInput = {
   holdDown: { availableLb: 4000, stretchIn: 0.1, source: "SAMPLE, from no maker" }, shearAnchorage: { availableLb: 2500, source: "SAMPLE" }, collector: { share: 0.5, availableLb: 1500, source: "SAMPLE" }, drift: { amplify: 1, limitIn: 0.54, source: "SAMPLE: height over 200" },
 };
 export const CFS_SHEAR_WALL_CALC = defineCalc({
-  id: "struct.cfs_shear_wall", version: "1.2.0", domain: "struct", title: "Sheathed steel shear wall (AISI S400-15 or S400-20 E1, E2, E6; S240-15 or S240-20 B5.2)",
+  id: "struct.cfs_shear_wall", version: "1.3.0", domain: "struct", title: "Sheathed steel shear wall (AISI S400-15 or S400-20 E1, E2, E6; S240-15 or S240-20 B5.2)",
   summary: "One story of a Type I or Type II wall sheathed with wood panels, steel sheet, gypsum or fiberboard. The engineer types the nominal strength in with its document, table, row and limits. Checks the row's framing, shape and spacing limits, wall shear, chords, hold-downs, track anchorage, collector and, for blocked Type I walls of wood or steel, drift. Seismic walls hold the wall's expected strength. Under S400-20 (edition 2020) that comes from the stated finish, for wood and steel sheet, and is 1.5 times nominal for gypsum and fiberboard. Under 2020 every wall also has to say whether its shear has the building's lean (P-Delta) in it, or give the B2 that multiplies it. Type II is limited to wood and steel, with its opening factor worked out.",
   codeFamily: null, needsModel: false, input: cfsShearWallSchema, example: SHEAR_EXAMPLE,
   run: (input: z.output<typeof cfsShearWallSchema>) => report<CfsShearWallResult>(checkCfsShearWall(input), AID, (r): CalcValue[] => [

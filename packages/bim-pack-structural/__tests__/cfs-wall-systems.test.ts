@@ -181,15 +181,39 @@ it("checks a seismic panel only under a recorded AISI S400-15", async () => {
   expect(row((await frame(full)).info, "Sheathed panel").status).toBe("ok");
 });
 
-it("gives a strap panel's pair of chords in track the factor for two studs", async () => {
-  // A wall strapped on one face bends its chords, so they push on the track. 2 x 1647 lb over 1.90 is 1734 lb; one stud's 1.70 would give 1938.
-  const strapped = { kind: "strap", name: "A", fromMm: 67.6 * IN, toMm: 142.4 * IN, shearLb: 20, sway: { kind: "included", source: S }, combination: S, loadSource: S, basis: "other", strap: { widthIn: 2, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, source: S }, strapEnd: { kind: "welded", availableLb: 2500, source: S }, chord: { ...chord, count: 2, gravityLb: 100, leastGravityLb: 0, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, seat: { gapIn: 0.0625, source: S } } }, ...holds } as Panel;
+it("checks a strap panel's pair of chords in track by how they are put together", async () => {
+  // A wall strapped on one face bends its chords, so they push on the track.
+  const track = (more: object = {}) => ({ kind: "track", thicknessIn: 0.0566, fuKsi: 65, seat: { gapIn: 0.0625, source: S }, ...more });
+  const strapped = (end: object, shearLb = 20) => ({ kind: "strap", name: "A", fromMm: 67.6 * IN, toMm: 142.4 * IN, shearLb, sway: { kind: "included", source: S }, combination: S, loadSource: S, basis: "other", strap: { widthIn: 2, thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65, faces: 1, source: S }, strapEnd: { kind: "welded", availableLb: 2500, source: S }, chord: { ...chord, count: 2, gravityLb: 100, leastGravityLb: 0, end }, ...holds }) as Panel;
   // Between two windows, each with two king studs beside it.
   const two = await run(base.model, (ctx) => { building.wallOpening(ctx, { wall: base.wall, along: inch(42), sill: inch(36), width: inch(48), height: inch(44), mark: "N2" }); });
-  const { info } = await frame({ ...full, panels: [strapped] }, {}, two, { kings: 2 });
-  const end = row(info, "Strapped panel").checks.find((c) => c.key === "chord_end");
-  expect(row(info, "Strapped panel").status).toBe("ok");
-  expect(end?.capacity).toBeCloseTo(1734, -0.5);
+  const later = await run(two, (ctx) => ctx.edit({
+    type: "supersede_determination", determinationId: "det-aisi_s240", newDeterminationId: "det-aisi_s240-20", title: "AISI S240", value: "AISI S240-2020",
+    inputs: [{ key: "instrument", value: "AISI S240" }, { key: "edition", value: "2020" }, { key: "source_reference", value: "Synthetic test record" }], reasoning: "Synthetic.", decidedBy: "Test", decidedAt: "2026-12-29T00:00:00Z", edition: "2020", confidence: "high",
+  }));
+  const of = async (end: object, model = two, design: object = {}) => {
+    const { info } = await frame({ ...full, panels: [strapped(end)] }, design, model, { kings: 2 });
+    const r = row(info, "Strapped panel");
+    return { status: r.status, why: r.why, end: r.checks.find((c) => c.key === "chord_end") };
+  };
+  // 15.2 x 0.0566^2 x 65 is 3165 lb: over 2.10, and times 0.75. The track's leg is the wall's own, 1-1/4 in.
+  for (const [year, model] of [["15", two], ["20", later]] as const) {
+    expect(await of(track({ pair: "back_to_back_jamb" }), model)).toMatchObject({ status: "ok", end: { capacity: expect.closeTo(1507, 0), clause: `S240-${year} B3.2.5.1(c)` } });
+    expect((await of(track({ pair: "back_to_back_jamb" }), model, { method: "LRFD" })).end?.capacity).toBeCloseTo(2374, -0.5);
+    expect(await of(track(), model)).toMatchObject({ status: "not_checked", end: { capacity: null } });
+  }
+  // Accepted without saying it: that stays accepted and unchecked. Saying it is a new input, so it has to be accepted again.
+  const { model: saved, set } = await frame({ ...full, panels: [strapped(track())] }, {}, two, { kings: 2 });
+  const accepted = await run(saved, (ctx) => structural.acceptSteelWall(ctx, set, { despite: "Synthetic: some items are open" }));
+  const before = await read(accepted, set);
+  expect([before.choice, before.engineering]).toEqual(["current", "open"]);
+  const said = await run(accepted, (ctx) => { structural.steelWall(ctx, { ...spec(base.wall, { ...full, panels: [strapped(track({ pair: "back_to_back_jamb" }))] }, {}, { kings: 2 }), id: set }); });
+  expect((await read(said, set)).choice).toBe("stale");
+  // The model knows these are an opening's kings, so a pair said to be away from one is not taken.
+  expect(await of(track({ pair: "back_to_back" }))).toMatchObject({ status: "not_checked", end: undefined, why: expect.stringMatching(/king studs.*back_to_back_jamb/) });
+  expect((await of(track({ pair: "toe_to_toe" }))).why).toMatch(/opening_web/);
+  // 5.55 over 1.90.
+  expect((await of(track({ pair: "toe_to_toe", place: "opening_web" }))).end?.capacity).toBeCloseTo((1734.05 * 5.55) / 7.4, 0);
 });
 
 it("works every system out under S240-20 with no S400 record, and cites no 2015 clause", async () => {

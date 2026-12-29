@@ -5,7 +5,7 @@ import { cfsEditionOf, cfsFramingEditionSchema, underEdition } from "./cfs-editi
 import { coldWorkYield } from "./cfs-cold-work";
 import { parseCfsDesignation, cfsGross, type CfsShape } from "./cfs-section";
 import {
-  axialCompression, axialTension, CFS_E, endBearing, screwShear, screwTension, serviceInertia, shortColumnCaution, strongAxisBending, studEndInTrack, studInSlipTrack, webCrippling, webShear,
+  axialCompression, axialTension, CFS_E, endBearing, screwShear, screwTension, serviceInertia, shortColumnCaution, strongAxisBending, STUD_PAIRS, studEndInTrack, studInSlipTrack, webCrippling, webShear,
   type CfsHole, type CfsMaterial, type CfsStrength,
 } from "./cfs-strength";
 
@@ -32,6 +32,8 @@ export const cfsEndSchema = z.discriminatedUnion("kind", [
     kind: z.literal("track"), thicknessIn: inches, fuKsi: inches, place: z.enum(["interior", "opening_lips", "opening_web"]).default("interior"),
     /** The track's leg. S240-20 counts all of it under a single stud away from openings. Left out, 1-1/4 in counts. */
     flangeIn: inches.optional(),
+    /** Two studs only: how they are put together. Back to back beside an opening they can punch through the track. */
+    pair: z.enum(STUD_PAIRS).optional(),
     /** Under an axial load: the largest gap allowed between the stud's cut end and the track's web, and where that is specified. */
     seat: z.strictObject({ gapIn: z.number().finite().nonnegative().max(0.5), source: words }).optional(),
   }),
@@ -163,7 +165,7 @@ function memberChecks(input: CfsMemberParsed): CfsMemberResult | { refused: stri
     key: string, label: string, unit: CfsCheck["unit"], demand: number, s: CfsStrength, scale = 1000,
   ): number | null => {
     if (!s.ok) {
-      checks.push({ key, label, status: "unsupported", demand: demand * scale * count, capacity: null, unit, ratio: null, clause: s.clause, how: s.reason });
+      checks.push({ key, label, status: s.open ? "not_checked" : "unsupported", demand: demand * scale * count, capacity: null, unit, ratio: null, clause: s.clause, how: s.reason });
       return null;
     }
     const capacity = availableStrength(s, method);

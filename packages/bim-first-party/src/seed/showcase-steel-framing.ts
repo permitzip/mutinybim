@@ -64,6 +64,14 @@ const STRAP_2020 = {
   "chord.designation": "600S250-97", "chord.count": 2, "chord.fyKsi": 50, "chord.fuKsi": 65, "chord.materialSource": SYN, "chord.gravityLb": 1500, "chord.leastGravityLb": 800, "chord.lyIn": 54, "chord.ltIn": 54, "chord.bracingSource": SYN, "chord.end.kind": "connector", "chord.end.source": SYN,
   "holdDown.availableLb": 14_000, "holdDown.stretchIn": 0.1, "holdDown.source": SYN, "shearAnchorage.availableLb": 12_000, "shearAnchorage.source": SYN, "drift.amplify": 3.5, "drift.limitIn": 2.7, "drift.source": SYN,
 };
+/** Beside an opening, its chords two studs back to back in track: they can punch through it, S240-20 B3.2.5.1(c). */
+const JAMB_2020 = {
+  edition: "2020", basis: "other", method: "ASD", heightFt: 9, lengthFt: 8, shearLb: 600, combination: "0.6D + 0.6W", loadSource: SYN, "sway.kind": "included", "sway.source": SYN,
+  "strap.widthIn": 2, "strap.thicknessIn": 0.0451, "strap.fyKsi": 33, "strap.fuKsi": 45, "strap.faces": 1, "strap.source": SYN, "strapEnd.kind": "welded", "strapEnd.availableLb": 2500, "strapEnd.source": SYN,
+  "chord.designation": "600S162-54", "chord.count": 2, "chord.fyKsi": 50, "chord.fuKsi": 65, "chord.materialSource": SYN, "chord.gravityLb": 500, "chord.leastGravityLb": 300, "chord.lyIn": 48, "chord.ltIn": 48, "chord.bracingSource": SYN,
+  "chord.end.kind": "track", "chord.end.thicknessIn": 0.0566, "chord.end.fuKsi": 45, "chord.end.flangeIn": 1.25, "chord.end.pair": "back_to_back_jamb", "chord.end.seat.gapIn": 0.125, "chord.end.seat.source": SYN,
+  "holdDown.availableLb": 3500, "holdDown.stretchIn": 0.1, "holdDown.source": SYN, "shearAnchorage.availableLb": 1500, "shearAnchorage.source": SYN, "drift.amplify": 1, "drift.limitIn": 0.54, "drift.source": SYN,
+};
 /** A sheathed wall by itself, under the same edition: finish on its other face, and a B2 of its own. */
 const SHEATHED_2020 = {
   edition: "2020", basis: "seismic", method: "LRFD", heightFt: 9, lengthFt: 8, shearLb: 2800, combination: "1.2D + 1.0E", loadSource: SYN, "sway.kind": "factor", "sway.b2": 1.08, "sway.method": "LRFD", "sway.source": SYN, "finish.kind": "stated", "finish.meanPlf": 220, "finish.source": SYN,
@@ -152,6 +160,10 @@ export function showcaseSteelFramingSheet(): readonly Command[] {
     {
       type: "add_field_block", itemId: "calc-s631-strap-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 560, y: 160 }, textSize: 1.4,
       block: { template: "Strap-braced steel wall (AISI S400, S240)", title: "STRAP WALL UNDER S400-20 (SYNTHETIC, NOT IN THIS ROOM)", calc: { template: CFS_STRAP_WALL_SHEET_ID, options: { ...STRAP_2020 } } },
+    } as Command,
+    {
+      type: "add_field_block", itemId: "calc-s631-jamb-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 310, y: 424 }, textSize: 1.4,
+      block: { template: "Strap-braced steel wall (AISI S400, S240)", title: "STRAP WALL BESIDE AN OPENING, S240-20 (SYNTHETIC, NOT IN THIS ROOM)", calc: { template: CFS_STRAP_WALL_SHEET_ID, options: { ...JAMB_2020 } } },
     } as Command,
     {
       type: "add_field_block", itemId: "calc-s631-sheathed-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 560, y: 380 }, textSize: 1.4,

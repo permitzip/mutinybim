@@ -63,7 +63,7 @@ and the tolerances that settle whether a stud fits its track (Table A5-1, now A5
 
 | Clause (2020) | Change | What the program does |
 | --- | --- | --- |
-| B3.2.5.1 | Bearing length is the track's leg, up to 2-3/8 in, for one stud away from openings. It was 1-1/4 in for all | **Built.** The leg comes from the track in a model, and from `flangeIn` alone. 1-1/4 in where it isn't stated. A leg outside 1-1/4 to 2-3/8 in is refused. The factors are the same in both editions, and two studs had the wrong one under 2015: [corrected](#the-2015-correction-for-two-studs-in-track). CFS-P2-21 |
+| B3.2.5.1 | Bearing length is the track's leg, up to 2-3/8 in, for one stud away from openings. It was 1-1/4 in for all | **Built.** The leg comes from the track in a model, and from `flangeIn` alone. 1-1/4 in where it isn't stated. A leg outside 1-1/4 to 2-3/8 in is refused. The factors are the same in both editions, and two studs had the wrong one under 2015: [corrected](#the-2015-correction-for-two-studs-in-track). [Jambs back to back](#two-studs-back-to-back-at-a-jamb) were left out under both. CFS-P2-21, -26 |
 | B5.3.1 | A strap wall from 2 to 1 up needs a frame analysis. It was past 2 to 1 | **Built.** Exactly 2 to 1 asks for `frame` under 2020 and not under 2015. Seismic walls ask past 1.9 in both. CFS-P2-23 |
 | B5.2, B5.3 commentary | The building's lean grows chord, hold-down and anchor forces | **Built.** Every wall says how. [SWAY.md](SWAY.md) |
 | B1.6 | Web crippling for webs with h/t from 200 to 260 | Not used. Those webs are refused in both editions: S100's own limit for bending is 200. CFS-P2-22 |
@@ -101,7 +101,42 @@ That is where each stud has 200 lb of axial load or less. With more, S100 G5 is 
 
 **What doesn't:** one stud, studs beside an opening, headers (they sit on a bearing), sheathed walls' chords, floors, roofs and everything under 2020. Of 22,016 cases run before and after, 659 changed, all of them these. Every one went down, none changed any other check, and none of the 16,512 with one stud or under 2020 moved.
 
-Still not checked for two studs: CFS-P2-26.
+### Two studs back to back at a jamb
+
+Item (c) of the same clause, alike in both editions, gives a curtain wall's jamb of two studs back to back a second limit: the track can punch through, 15.2 t² Fu for the pair. The lesser of that and the webs is over 2.10, or times 0.75, whichever of the two it is. A track end now says how its two studs are put together:
+
+| `pair` | Checked by |
+| --- | --- |
+| `back_to_back_jamb`, or `back_to_back` with `place` beside an opening | (c). Only in track as thick as the studs, with a 1-1/4 in leg, stated. Anything else is refused |
+| `back_to_back`, away from openings | (a), 1.90 or 0.85 |
+| `toe_to_toe` | (a), 1.90 or 0.85, with the lower coefficient beside an opening |
+| not said | Not checked, unless S100 G5 is lower however they are put together |
+
+| Two studs, 50 ksi, in track as thick | Away from an opening, ASD / LRFD | Jamb, ASD / LRFD | Change |
+| --- | --- | --- | --- |
+| 600S162-54, 65 ksi track | 1,734 / 2,800 lb | 1,507 / 2,374 lb | -13% / -15% |
+| 600S162-54, 45 ksi track | 1,734 / 2,800 lb | 1,043 / 1,643 lb | -40% / -41% |
+| 600S162-68, 65 ksi track | 2,587 / 4,179 lb | 2,341 / 3,687 lb | -9% / -12% |
+
+By hand, for the first: 15.2 x 0.0566² x 65 is 3,165 lb, under the webs' 3,295. In 68 mil the webs' 4,916 is under the track's 5,023.
+
+**What moves, in both editions:** two studs with an end in track, as a member or as the chord of a wall strapped on one face, alone or in a model.
+
+- Those that don't say `pair` go from a number to not checked, or keep S100 G5's number.
+- Two studs in thinner track are refused under S240-15 too. No item covers them.
+- Past 200 lb on a stud, the item is taken as well as S100 G5, and the lower governs. The clause itself stops at 200 lb.
+- In a model, a panel whose chords are an opening's king studs is refused if it says they stand away from one.
+- A wall accepted before this stays accepted, and its results say what isn't checked. Saying `pair` changes its inputs, so it has to be accepted again.
+
+**What doesn't:** one stud, headers, sheathed walls' chords, floors and roofs. The model's own king and jack studs are checked one at a time, each as a single stud. Two kings on a side are not taken as back to back.
+
+The screws aren't asked for. The clause needs No. 10 or larger through both legs, and the result says it takes them as there.
+
+Of the 22,016 cases, 11,008 have two studs, and none of them says `pair`. Before, 5,776 of those had a number for the end. Now 4,632 have none, 12 are lower and 1,132 keep S100 G5's. Nothing went up, no other check moved, and none of the 11,008 with one stud changed.
+
+### Still open: LRFD ends of one stud
+
+CFS-P2-27. The lower of two rules is picked by their ASD values, also for LRFD. In 8,640 ends in track, 252 read high, by up to 8.2%: all are 68 mil studs with over 200 lb, nearly all beside an opening. In 25,632 slip tracks, 267 read high, by up to 3.7%. ASD is right.
 
 ## S400-15 with S1-16 to S400-20
 
