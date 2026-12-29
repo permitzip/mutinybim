@@ -2656,11 +2656,11 @@ export default defineScript({
     expect(result.report?.find((r) => r.label === "L unit on its side")?.value).toEqual({ "OS-1 in the open corner": 0, "OS-2 through the foot": 1 });
   }, 120_000);
 
-  it("campus-ifc reads the two Showcase samples and writes nothing until asked", async () => {
+  it("campus-ifc reads the three Showcase samples and writes nothing until asked", async () => {
     for (const start of ["starter", "showcase"] as const) {
       const result = await runExample(KIT_EXAMPLE_SOURCES["campus-ifc"] ?? "", start === "showcase" ? { repoRoot: REPO_ROOT, start: freshShowcase() } : { repoRoot: REPO_ROOT, start });
       expect(result.steps).toBe(0);
-      expect(result.report).toEqual(["studio", "data-hall"].map((label) => ({ label, value: expect.objectContaining({ ready: start === "showcase" }) })));
+      expect(result.report).toEqual(["studio", "data-hall", "studio-fit-out"].map((label) => ({ label, value: expect.objectContaining({ ready: start === "showcase" }) })));
     }
   }, 120_000);
 
@@ -4811,6 +4811,27 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(value.assumed).toHaveLength(5);
   }, 120_000);
 
+  it("round-duct-flat-patterns: exports the developed mid-surface with plain ends and separate marks", async () => {
+    const r = await run("round-duct-flat-patterns");
+    const zip = readZip(await readFile(r.exported?.[0]?.filePath ?? ""));
+    expect([...zip.keys()].sort()).toEqual(["RS-R1.dxf", "RS-R2.dxf", "cut-list.csv", "settings.txt"]);
+    const settings = new TextDecoder().decode(zip.get("settings.txt"));
+    expect(settings).toContain("modeled inside diameter");
+    expect(settings).toContain("1 200 mm maximum blank width");
+    expect(settings).toContain("Plain ends");
+    const rows = new TextDecoder().decode(zip.get("cut-list.csv"));
+    expect(rows).toContain('"RS-R1","2","Round joint"');
+    expect(rows).toContain('"RS-R2","1","Round joint"');
+    for (const [mark, length] of [["RS-R1", 1500], ["RS-R2", 400]] as const) {
+      const { cadUnit, vectors } = parseCadFile(zip.get(mark + ".dxf") ?? new Uint8Array(), { format: "dxf" });
+      expect(cadUnit).toBe("mm");
+      expect(vectors.texts?.map(t => t.text)).toContain("Roll Dn 300.7 mm");
+      expect(vectors.bounds.maxX - vectors.bounds.minX).toBeCloseTo(Math.PI * 300.7 + 26, 3);
+      expect(vectors.bounds.maxY - vectors.bounds.minY).toBeCloseTo(length, 3);
+      expect(vectors.texts?.[0]?.text).toBe(mark);
+    }
+  }, 120_000);
+
   it("duct-flat-patterns: a true-size DXF for each mark, the cut list beside them, and the joint with the tap named", async () => {
     const r = await run("duct-flat-patterns");
     const value = <T>(label: string) => r.report?.find((x) => x.label === label)?.value as T;
@@ -4984,6 +5005,25 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const vis = text(files.get(rfiPath.replace("markup.bcf", "viewpoint.bcfv")));
     expect(vis).toContain("<OrthogonalCamera>");
     expect(vis).toMatch(/<Component IfcGuid="[0-9A-Za-z_$]{22}">.*<AuthoringToolId>d-104<\/AuthoringToolId>/s);
+  }, 300_000);
+
+  it("clash-findings-bcf writes the hard clashes on Showcase Level 2 as BCF 3.0 topics: G-984's GUIDs, GlobalIds of the IFC export, a camera on each clash", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["clash-findings-bcf"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["bcf", "application/x-bcf", "level-2-clashes.bcf"]);
+    const listed = report?.find((r) => r.label === "BCF topics")?.value as { topic: string; type: string; priority: string; elements: string[]; viewpoint: string }[];
+    expect(listed).toHaveLength(5);
+    for (const t of listed) expect(t).toMatchObject({ type: "Clash", viewpoint: "looks at the clash point" });
+    expect(file?.metadata).toMatchObject({ counts: { topics: 5, viewpoints: 5 } });
+    const files = readStoredZip(new Uint8Array(await readFile(file!.filePath!)));
+    const text = (b: Uint8Array | undefined) => new TextDecoder().decode(b);
+    const markups = [...files].filter(([n]) => n.endsWith("/markup.bcf"));
+    expect(markups.map(([, b]) => /<Title>([^<]*)<\/Title>/.exec(text(b))?.[1])).toEqual(listed.map((t) => t.topic.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;")));
+    // Each viewpoint selects the finding's elements by GlobalId, on an orthographic camera.
+    const [firstPath] = markups[0]!;
+    const vis = text(files.get(firstPath.replace("markup.bcf", "viewpoint.bcfv")));
+    expect(vis).toContain("<OrthogonalCamera>");
+    for (const id of listed[0]!.elements) expect(vis).toContain(`<AuthoringToolId>${id}</AuthoringToolId>`);
   }, 300_000);
 
   it("questions-bcf on a model with no questions says so and writes no file", async () => {

@@ -463,6 +463,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
     ended: settleApply,
   });
+  const pendingRenders = createApplyLedger({
+    tool: "bim_run_script",
+    ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
+  });
   const pendingProposals = createApplyLedger({
     tool: "bim_run_script",
     ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
@@ -1021,7 +1025,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       applyEnded: settleApply,
       callerLeft: () => connectionClosed.getStore(),
       ...(!cli ? { applyResume: {
-        ledger: pendingApplies, scopeId: grant.grantId,
+        ledger: pendingApplies, scopeId: grant.grantId, renders: pendingRenders,
         proposals: {
           ledger: pendingProposals,
           async current(modelId, plan) {
@@ -1145,7 +1149,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
               const verifySource = plans?.verify;
               const access = async () => !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId);
               const allowed = verifySource ?? access;
-              return exportScriptRequests(model, requests, {
+              const previewStill = context?.approvedWrite === false && requests.some(r => r.render?.kind === "still");
+              const files = await exportScriptRequests(model, requests, {
+                previewStill,
                 // In a process of its own, as pictures are: a long sheet set must never hold up everyone else on this server.
                 pdfPrinter: printPdfsApart,
                 ...(context?.signal ? { signal: context.signal } : {}),
@@ -1179,6 +1185,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                   return { downloadUrl: saved.downloadUrl, ...(acceptsBearer ? { downloadAuth: DOWNLOAD_AUTH } : {}) };
                 },
               });
+              // The image, unlike a download link, is immediately readable.
+              if (previewStill) await authorizeDownload();
+              return files;
             },
           }
         : {}),
