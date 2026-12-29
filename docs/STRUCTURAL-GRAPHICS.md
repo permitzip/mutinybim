@@ -152,7 +152,8 @@ If no placement satisfies all six, say so. Do not pick one silently.
 In the product, on a profiled view:
 
 - **Leaders bend by themselves.** An automatic leader, or one with no elbow placed, draws with a landing and a bend. An elbow a person placed is kept.
-- **Placing notes by hand is the dependable way today.** Put them in a column beside the detail and give each leader an `elbow`; a profiled landing starts at the words. **For small details, one call can lay them out.** `drafting.arrangeNotes` makes room round the drawing, composes, applies and fits the crop again. `drafting.composeNotes` and `drafting.applyComposition` do the same in two steps, inside the crop as it is. Notes written with `drafting.note` can be composed without any extra setting; `arrangeNotes` also takes in a callout stack made earlier in the same script. Styling never moves a note.
+- **Placing notes by hand is the dependable way today.** Put them in a column beside the detail and give each leader an `elbow`; a profiled landing starts at the words.
+- **Composing can lay out a small detail.** `drafting.composeNotes` proposes the arrangement above and `drafting.applyComposition` applies it, inside the view's crop, so fit the crop with a generous margin first. Notes written with `drafting.note` and no `elbow` can be composed. A callout stack's elbows count as placed by hand, so composing keeps them. Styling never moves a note.
 - **What composing can't place, it reports.** A note with no clear place stays where it was written and the result says `unresolved`. This still happens on dense details: check the drawing.
 
 The numbers are provisional until printed: total leader 8 mm or more, angled leg 5 mm or more, turn 15 degrees or more, stacked notes 1.5 mm or more apart.

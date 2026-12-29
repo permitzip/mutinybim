@@ -2,10 +2,10 @@
  * @jest-environment node
  *
  * The structural graphics profile's lettering and note layout: a whole number stays with its fraction, vertical
- * dimension text runs along its line, a callout stack leaves leaders for composing, and an elevation datum's ink is not
+ * dimension text runs along its line, and an elevation datum's ink is not
  * read as structure. A view without the profile is unchanged.
  */
-import { asElementId, buildViewScene, DEFAULT_SETTINGS, executeCommand, layoutNote, leadersOf, withUpgradePolicy, type Command, type DrawingItem, type ModelState, type Primitive, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, buildViewScene, DEFAULT_SETTINGS, executeCommand, layoutNote, withUpgradePolicy, type Command, type DrawingItem, type ModelState, type Primitive, type Revision } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { defineScript, drafting, runScript, sliceModel, units, type ScriptContext } from "../src";
@@ -69,20 +69,6 @@ describe("vertical dimension lettering", () => {
 });
 
 describe("notes on a profiled view", () => {
-  const stack = (ctx: ScriptContext, view: string) =>
-    drafting.calloutStack(ctx, { view, side: "right", x: units.in(30), topY: units.in(20), notes: [{ text: "CAP", to: p(10, 0) }] });
-  const arranged = (ctx: ScriptContext, view: string) => {
-    drafting.region(ctx, { view, rect: { at: p(-10, -20), width: units.in(20), height: units.in(20) }, hatch: "concrete" });
-    stack(ctx, view);
-    drafting.arrangeNotes(ctx, { view });
-  };
-  const route = (m: ModelState) => leadersOf(notes(m)[0]!.note!)[0]!.route;
-  it("leaves a callout stack as drawn until asked to arrange it, and only with the profile", async () => {
-    expect(route(await drawn(true, stack))).toBeUndefined();
-    expect(route(await drawn(true, arranged))).toBe("auto");
-    expect(route(await drawn(false, arranged))).toBeUndefined();
-  });
-
   it("starts a placed landing at the words, not at the far edge of a wide box", async () => {
     const landing = async (profiled: boolean) => {
       const m = await drawn(profiled, (ctx, view) => {
@@ -100,7 +86,8 @@ describe("notes on a profiled view", () => {
       drafting.region(ctx, { view, rect: { at: p(-12, -24), width: units.in(24), height: units.in(24) }, hatch: "concrete" });
       drafting.elevationMarker(ctx, { view, at: p(80, 0), label: "T.O. PIER", elevation: units.ft(100), side: "right", lineLength: units.in(8) });
       drafting.note(ctx, { view, id: "n", at: p(-40, 4), text: "RIGHT FACE", leaders: [{ to: p(11, -12) }] });
-      drafting.arrangeNotes(ctx, { view });
+      drafting.fitCrop(ctx, view, { margin: units.mm(55) });
+      drafting.applyComposition(ctx, drafting.composeNotes(ctx, { view }));
     });
     expect(notes(m).find((n) => n.id === "n")!.points[0]!.x).toBeGreaterThan(12 * MM);
   });
