@@ -12,7 +12,7 @@ import {
   type Revision,
 } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { runScript, searchReference, sliceModel } from "../src";
+import { evaluateClashReport, runScript, searchReference, sliceAsModel, sliceModel } from "../src";
 import noteAboutExample from "../examples/note-about-elements";
 
 const FEATURES = Object.values(PROTOCOL_FEATURES);
@@ -53,6 +53,22 @@ describe("drafting.note & drafting.editNote about (#2732)", () => {
 
     const note = state.elements[data.noteId] as DrawingItem;
     expect(note.aboutElementIds).toEqual([data.receptacles[0], data.receptacles[2]]);
+
+    const onlyRules = ["note-about-missing-element"];
+    const docs = sliceModel(state, { kinds: ["view", "drawing_item"] });
+    const target = data.receptacles[0]!;
+    expect(docs.elements[data.noteId]).toBeDefined();
+    expect(docs.elements[target]).toBeUndefined();
+    const partial = evaluateClashReport(sliceAsModel(docs), { onlyRules }, [], docs);
+    expect(partial.total).toBe(0);
+    expect(partial.warning).toMatch(/omitted elements/);
+
+    // Only the receptacle changed. Its note and owner are untouched.
+    const deleted = withUpgradePolicy(() => true, () => executeCommand(state, { type: "delete_elements", ids: [target], policy: "refuse" }));
+    if (!deleted.ok) throw new Error(deleted.error.message);
+    const touched = evaluateClashReport(deleted.model, { onlyRules, scope: "touched" }, [target], state);
+    expect(touched.total).toBe(1);
+    expect(touched.findings).toMatchObject([{ elementIds: expect.arrayContaining([data.noteId]) }]);
 
     // Discovery check: searching natural queries finds drafting.note / note-about-elements.
     const hits = searchReference("note about elements");
