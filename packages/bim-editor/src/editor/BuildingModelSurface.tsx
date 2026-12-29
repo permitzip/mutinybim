@@ -5242,6 +5242,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   return (
                     <>
                       <ViewProperties
+                        model={shownModel}
                         units={unitSystem}
                         view={view}
                         canEdit={canEdit}
@@ -5283,6 +5284,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   const inspectedLevelId = viewModelLevel(shownModel, inspectedView.props?.level, inspectedView.props?.levelElevationMm)?.id ?? viewLevelId
                   return (
                     <ViewProperties
+                      model={shownModel}
                       units={unitSystem}
                       view={inspectedView}
                       canEdit={canEdit}
@@ -5875,6 +5877,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 if (!inspectedView) return null
                 return (
                   <ViewProperties
+                    model={model}
                     units={unitSystem}
                     view={inspectedView}
                     canEdit={canEdit}

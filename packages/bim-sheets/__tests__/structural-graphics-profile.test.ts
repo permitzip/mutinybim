@@ -5,7 +5,8 @@
  * and that the screen, SVG and PDF agree.
  */
 import { inflateSync } from "node:zlib";
-import { asElementId, asRevision, buildSheetSceneFor, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, sceneToSvg, withUpgradePolicy, type ModelState, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, buildSheetSceneFor, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, GRAPHICS_PROFILE_POINT, sceneToSvg, withUpgradePolicy, type ModelState, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withPackSet } from "@permitzip/bim-kernel/packs";
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { STRUCTURAL_GRAPHICS_PROFILE, STRUCTURAL_GRAPHICS_PROFILE_ID as ID } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -143,6 +144,31 @@ describe("the structural graphics profile", () => {
     const gone: ModelState = { ...m, elements: { ...m.elements, [view.id]: { ...view, props: { ...view.props, graphicsProfile: "gone.profile" } } } };
     expect(buildSheetSceneFor(gone, "s", { projectName: "p" }).graphicsProfileProblems?.[0]).toContain("gone.profile");
     expect(buildSheetSceneFor(m, "s", { projectName: "p" }).graphicsProfileProblems).toBeUndefined();
+  });
+
+  it("checks print availability against the sheet's add-ons, not another open model's", async () => {
+    const profile = { ...STRUCTURAL_GRAPHICS_PROFILE, id: "proof.ink", annotationMm: 0.47 };
+    const packs = PackSet.create([definePack(
+      { id: "proof", name: "Ink", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` },
+      [contribute(GRAPHICS_PROFILE_POINT, [profile])],
+    )]);
+    let m = run(detail(ID), { type: "create_sheet", sheetId: "s", number: "S-1", name: "S" });
+    m = run(m, { type: "place_viewport", viewportId: "vp", sheetId: "s", viewId: "v", center: { x: 300, y: 250 } });
+    const view = m.elements[asElementId("v")];
+    if (view?.kind !== "view") throw new Error("no view");
+    const saved = { ...m, elements: { ...m.elements, [view.id]: { ...view, props: { ...view.props, graphicsProfile: profile.id } } } };
+    const draw = () => buildSheetSceneFor(saved, "s", { projectName: "p" });
+    const restore = setModelStateBinder(() => packs);
+    try {
+      const supported = draw();
+      expect(supported.graphicsProfileProblems).toBeUndefined();
+      expect(supported.primitives.some((p) => p.kind === "line" && p.widthMm === 0.47)).toBe(true);
+    } finally {
+      restore();
+    }
+    const unavailable = withPackSet(packs, draw);
+    expect(unavailable.graphicsProfileProblems?.[0]).toContain(profile.id);
+    await expect(renderSheetPdf(unavailable, { title: "gp", snapshotSha256: "0".repeat(64), modelRevision: 1, renderer: "gp" })).rejects.toThrow(profile.id);
   });
 
   it("is one set of values", () => {

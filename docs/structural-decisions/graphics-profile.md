@@ -34,7 +34,6 @@ Because `wide` and `heavy` both measure 0.50, a view drawn with `heavy` concrete
 - The model records no origin for a `weight`, so a helper's stamp looks like an author's choice. `drafting.detailTitle` stamps `wide` on its underline (0.50).
 - `drafting.elevationMarker` and `drafting.chain` draw ordinary lines: 0.35 unweighted, 0.25 with `thin`, 0.13 only with an annotation-role style.
 - Components' internal lines follow pens, not roles.
-- No editor control sets or clears the profile.
 - **Plans are deferred.** Profiles apply to detail views only, so primary plan members at 0.50 are unbuilt.
 - **Activation covers new detail views with discipline `structure` only.** Changing an existing view's discipline does not add it, and views with no discipline get none.
 - **Print verification is required** before the values are frozen: print at actual size and at half size, and check that 0.13 leaders and 0.09 hatch stay continuous. If not, use 0.18 and 0.13. No print has been made.

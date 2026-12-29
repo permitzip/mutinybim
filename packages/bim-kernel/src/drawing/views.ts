@@ -4130,7 +4130,12 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
     drawItemInModel(p, drawn, a, b, ctx, window, model, profile);
     drawing(p);
     // The stored item decides the width, not the plan a style drew it through.
-    if (profile) for (const [i, prim] of p.prims.entries()) if (i >= from) p.prims[i] = keepUnclipped(p, prim, profiledPrimitive(model, profile, item, prim));
+    if (profile) {
+      for (let i = from; i < p.prims.length; i++) {
+        const prim = p.prims[i];
+        if (prim) p.prims[i] = keepUnclipped(p, prim, profiledPrimitive(model, profile, item, prim));
+      }
+    }
     let makeHalftone = look.halftone === true || halftoneById(view.props, item.id);
     // Preserve host-category / discipline halftone when a room/space or underlay element is tagged (so moving a halftoned room label stays halftoned).
     if (!makeHalftone && item.shape === "tag" && item.tag) {
@@ -5392,12 +5397,15 @@ export function buildSheetBaseScene(
 ): SheetScene {
   // Resolve model-specific fields before choosing the sheet cache key.
   const capitals = organizationOf(model).printCapitals;
-  const scene = withDrawingCapitals(capitals, () => withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts, capitals)));
+  // Check the same add-ons that supplied the actual strokes, even when the caller is viewing another model.
+  const { scene, graphicsProfileProblems } = withModelStatePacks(model, () => ({
+    scene: withDrawingCapitals(capitals, () => buildSheetBaseSceneInScope(model, sheetId, opts, capitals)),
+    graphicsProfileProblems: sheetGraphicsProfileProblems(model, sheetId),
+  }));
   // Only when something on the sheet names a style, so every other scene (and its hash) is untouched.
   const graphicStyleUse = sheetGraphicStyleUse(model, sheetId, (view) => sectionStyleGaps(model, view));
   const annotationRefProblems = sheetAnnotationReferenceProblems(model, sheetId);
   const withStyle = graphicStyleUse ? { ...scene, graphicStyleUse } : scene;
-  const graphicsProfileProblems = sheetGraphicsProfileProblems(model, sheetId);
   const checked = annotationRefProblems ? { ...withStyle, annotationRefProblems } : withStyle;
   return graphicsProfileProblems ? { ...checked, graphicsProfileProblems } : checked;
 }

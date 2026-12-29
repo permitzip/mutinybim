@@ -772,7 +772,8 @@ drafting.editNote :: editNote(ctx: ScriptContext, spec: DraftEditNoteSpec): void
 drafting.elevationMarker :: elevationMarker(ctx: ScriptContext, spec: DraftElevationMarkerSpec): DraftPlaced
 drafting.fitCrop :: fitCrop(ctx: ScriptContext, view: string, opts?: { margin?: Measure; modelMargin?: Measure }): { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number }; readonly itemCount: number }
 drafting.follow :: follow(ctx: ScriptContext, target: string, anchor?: string, index?: number): DraftFollow
-drafting.graphicStyle :: graphicStyle(ctx: ScriptContext, spec: { name: string; fill?: "opaque" | "transparent" | "hatch" | "solid"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; id?: string }): string
+drafting.graphicStyle :: graphicStyle(ctx: ScriptContext, spec: { name: string; fill?: "opaque" | "transparent" | "hatch" | "solid"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; lineRole?: string; id?: string }): string
+drafting.graphicsProfile :: graphicsProfile(ctx: ScriptContext, spec: { view: string; profile: string | null }): void
 drafting.group :: group(ctx: ScriptContext, spec: { view: string; items: readonly string[]; group: string }): void
 drafting.groups :: groups(ctx: ScriptContext, view: string): readonly DraftGroupInfo[]
 drafting.leaderRoutes :: leaderRoutes(ctx: ScriptContext, view: string): LeaderRouteInView[]

@@ -146,7 +146,7 @@ A new detail view with discipline **structure** takes `struct.usgs-1` when it is
 - `drafting.graphicsProfile(ctx, { view, profile })` sets or clears it on an existing view.
 - A `drafting.graphicStyle` with a `lineRole` says what its items are, so they take that role's width.
 
-The editor has no control to set or clear it yet. Plans, sections cut from the model, and elevations take no profile.
+In the editor, open the detail’s **General & scale** settings. Choose a **Graphics profile** or select **No profile** to use standard pens. If a template controls the profile, edit its **Detail & scale** settings or detach the template. Plans, sections cut from the model, and elevations take no profile.
 
 The decisions behind the implementation are in [Decisions: structural graphics profile](structural-decisions/graphics-profile.md).
 
