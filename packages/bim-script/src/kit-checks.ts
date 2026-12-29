@@ -327,7 +327,7 @@ export interface ClashCheckSpec {
   readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, RuleParamValue>>>>;
 }
 
-/** `checks.doorClearance`: which doors' clear floor to check, and how deep the landing is. */
+/** `checks.doorClearance`: which doors to check, and the depth of each landing or rolling door approach. */
 export interface DoorClearanceSpec {
   /** Where the landing depth comes from: "IRC R311.3" (36 in., exterior doors) or "IBC 1010.1.5" (44 in. under the 2021 code); "IBC 1010.1.5 Exception" (36 in.) for Groups R-3 and U and within individual R-2 units. "IBC 1010.1.6" (44 in.) is the earlier section number. Default: the stored rule setting, else the building code and whole-building occupancy the model records, else IBC 1010.1.5, which each finding calls assumed. */
   readonly codeBasis?: DoorLandingBasis;

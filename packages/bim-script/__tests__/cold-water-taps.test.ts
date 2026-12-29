@@ -12,7 +12,7 @@ installFirstPartyAddOns();
 
 // Two connected cold supplies, 1,000 mm apart. Both enter a straight main.
 // For the header control that same piece already branches from one upstream tee.
-function pair(kind: "separate rooms" | "header" | "valve" | "same room" | "no room" = "same room") {
+function pair(kind: "separate rooms" | "header" | "valved header" | "valve" | "same room" | "no room" = "same room") {
   const m = twoLevels("tap-review");
   const room = (id: string, l: number, r: number) => ({
     spaceId: id, levelId: "L1", number: id, name: "Washroom",
@@ -23,15 +23,19 @@ function pair(kind: "separate rooms" | "header" | "valve" | "same room" | "no ro
     levelId: "L1", system: { id: "water", name: "Cold", kind: "domestic_cold_water" },
     domain: "pipe", size: { shape: "pipe", nominalMm: 25.4, material: "copper" }, elevationMm: 2500,
   };
-  if (kind === "header") m.ok({ type: "route_run", ...pipe, idPrefix: "main", points: [{ x: 0, y: 0 }, { x: 0, y: 5000 }] });
+  const header = kind === "header" || kind === "valved header";
+  if (header) m.ok({ type: "route_run", ...pipe, idPrefix: "main", points: [{ x: 0, y: 0 }, { x: 0, y: 5000 }] });
   m.ok({ type: "route_run", ...pipe, idPrefix: "feed",
-    ...(kind === "header" ? { from: { kind: "run_branch", segmentId: "main-s1" } } : {}),
-    points: [{ x: 0, y: 3000 }, { x: 5000, y: 3000 }] });
+    ...(header ? { from: { kind: "run_branch", segmentId: "main-s1" } } : {}),
+    points: kind === "valved header"
+      ? [{ x: 0, y: 1000 }, { x: 1000, y: 1000 }, { x: 1000, y: 3000 }, { x: 5000, y: 3000 }]
+      : [{ x: 0, y: 3000 }, { x: 5000, y: 3000 }] });
+  if (kind === "valved header") m.ok({ type: "place_run_accessory", accessoryId: "stop", segmentId: "feed-s1", atMm: 500, family: "pipe.valve.ball" });
   const typeId = "builtin:lavatory-wall@1";
   for (const [partId, x] of [["left", 2000], ["right", 3000]] as const) {
     m.ok({ type: "place_part", levelId: "L1", partId, typeId, partType: builtinPartType(typeId)?.definition, mark: partId, position: { x, y: 1200 } });
     m.ok({ type: "route_run", ...pipe, idPrefix: partId, size: { ...pipe.size, nominalMm: 12.7 },
-      from: { kind: "run_branch", segmentId: "feed-s1" },
+      from: { kind: "run_branch", segmentId: kind === "valved header" ? "feed-s3" : "feed-s1" },
       points: [{ x: x + 100, y: 3000 }, { x: x + 100, y: 1600 }, { x: x + 100, y: 1600, elevationMm: 34 * 25.4 - 150 }],
       to: { kind: "part", partId, connectorId: "cw" } });
   }
@@ -58,7 +62,7 @@ it("names the two independent takeoffs, main and fixtures without editing", asyn
     main: "feed-s1", space: "A", fixtures: ["left", "right"], taps: ["left-f3", "right-f3"], spacingMm: 1000,
   })]);
 });
-it.each(["header", "separate rooms", "valve", "no room"] as const)("leaves the %s control alone", async kind => {
+it.each(["header", "valved header", "separate rooms", "valve", "no room"] as const)("leaves the %s control alone", async kind => {
   expect(await hits(pair(kind))).toEqual([]);
 });
 it("lets the operator preserve a dedicated supply by fixture or type", async () => {

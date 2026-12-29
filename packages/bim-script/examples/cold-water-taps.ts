@@ -23,9 +23,9 @@ export default defineScript({
     const assets = schedule.assetRegister(ctx, { categories: ["plumbing_fixture"] });
     const rooms = new Map(assets.rows.map(row => [row.elementId, row.space.value?.id]));
 
-    // Follow only reciprocal, single-purpose paths. A hosted accessory
-    // (including a valve), further takeoff or inline device ends the search.
-    const walk = (system: string, from: Ref, to?: Ref) => {
+    // Follow only reciprocal, single-purpose paths. A valve on the fixture
+    // branch excludes it. A valve on a shared feed leaves its parent tee upstream.
+    const walk = (system: string, from: Ref, to: Ref | undefined, target: "fixture" | "parent") => {
       for (let n = 0; to && n < 32; n++) {
         const el = ctx.model.find(to.elementId);
         const port = to.port;
@@ -35,7 +35,12 @@ export default defineScript({
           return;
         }
         if (el?.kind === "run_segment" && el.systemId === system && el.domain === "pipe") {
-          if (el.branches.length || (port !== "start" && port !== "end") || !returns(el.links[port])) return;
+          if ((port !== "start" && port !== "end") || !returns(el.links[port])) return;
+          for (const id of el.branches) {
+            const fit = ctx.model.find(id);
+            if (target === "fixture" || fit?.kind !== "run_fitting" || fit.host?.segmentId !== el.id ||
+                fit.fittingType !== "accessory" || fit.ports.length !== 0) return;
+          }
           const far = port === "start" ? "end" : "start";
           from = { elementId: el.id, port: far };
           to = el.links[far];
@@ -58,13 +63,13 @@ export default defineScript({
       if (!cold.has(main.systemId) || main.domain !== "pipe" || main.branches.length < 2 || Math.abs(main.start.z - main.end.z) > 0.01) continue;
       // A downstream header with just one connection to the parent is
       // already sharing a feed. Do not flag the outlets on that header.
-      if (["start", "end"].some(port => walk(main.systemId, { elementId: main.id, port }, port === "start" ? main.links.start : main.links.end)?.kind === "run_fitting")) continue;
+      if (["start", "end"].some(port => walk(main.systemId, { elementId: main.id, port }, port === "start" ? main.links.start : main.links.end, "parent")?.kind === "run_fitting")) continue;
       const taps = routes.hostedOn(ctx, main.id).map(tap => {
         const tee = ctx.model.find(tap.id);
         const [opening] = tap.openings;
         if (tee?.kind !== "run_fitting" || tee.fittingType !== "tee" || tee.host?.segmentId !== main.id || tee.systemId !== main.systemId ||
             tap.openings.length !== 1 || !opening?.joinedTo) return;
-        const part = walk(main.systemId, { elementId: tee.id, port: opening.port }, opening.joinedTo);
+        const part = walk(main.systemId, { elementId: tee.id, port: opening.port }, opening.joinedTo, "fixture");
         if (part?.kind !== "part" || part.levelId !== main.levelId || !rooms.has(part.id) || keep.has(part.id) || keep.has(part.typeId)) return;
         const space = rooms.get(part.id);
         if (!space) { noRoom++; return; }
