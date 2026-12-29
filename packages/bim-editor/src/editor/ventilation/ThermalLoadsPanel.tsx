@@ -73,6 +73,7 @@ import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { ConfirmAction } from '../../ui/confirm-action'
+import { TracerPlaybackPanel } from './TracerPlaybackPanel'
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../../ui/empty'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
@@ -1582,6 +1583,7 @@ export function ThermalLoadsPanel({
         </TabsList>
 
         <TabsContent value="loads" className="flex flex-col gap-3">
+          <TracerPlaybackPanel model={model} />
       {/* Section 1: Site & Design Day Switcher */}
       <Card size="sm" data-testid="thermal-site-section">
         <CardHeader className="pb-1">

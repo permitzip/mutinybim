@@ -3715,7 +3715,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sequence of operation", "sequence of operations", "SOO", "controls", "BAS", "rooftop unit", "electric heat", "hot gas reheat", "economizer", "barometric relief", "demand control ventilation", "exhaust interlock", "air balance", "alarms", "commissioning", "BA-102", "BA-103"],
   },
   { name: "tracer-slice", title: "Compare local tracer concentrations on a floor plan",
-    builds: "Plot a synthetic masked grid as percentages of one reference concentration. Identify the source and time after release. Refresh the plan on M-793.",
+    builds: "Play synthetic masked tracer snapshots as percentages of one reference concentration. Identify the source and time after release. Refresh the plan on M-793.",
     topics: ["tracer", "concentration map", "CFD", "thermal.setTracerSlice", "passive tracer", "purge"] },
   { name: "velocity-slice", title: "A velocity heatmap from an external CFD slice",
     builds: "Draw a synthetic 40 by 32 speed grid with null masks and a fixed m/s scale. Replace the run on the same M-792 floor plan.",
