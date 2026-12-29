@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Check, Crosshair, GitBranch, RefreshCw, X } from 'lucide-react'
 import { dependencyReviewRequest, type DependencyReviewItem, type DependencySource, type DependencyViewItem } from '@permitzip/bim-kernel'
-import { Badge, Button, Input, Label, Spinner } from '@permitzip/bim-ui'
+import { Badge, Button, Label, Spinner, Textarea } from '@permitzip/bim-ui'
 import { ActorLabel, DeltaPill, formatFieldLabel, formatRelativeTime, summarizeBaseline } from './coordination-parts'
 
 /** What a dependency's state is called, on its card and in the attention list. */
@@ -46,6 +46,8 @@ export function DependencyCard({
   readonly onRemove: (dep: DependencyViewItem) => Promise<void>
 }) {
   const [busy, setBusy] = useState<string | null>(null)
+  /** Its buttons come and go as it is reviewed, so the card holds the keyboard's place. */
+  const card = useRef<HTMLDivElement>(null)
   const [review, setReview] = useState<OpenReview | null>(null)
   /** What the person has typed. It outlasts "Show the latest", and Cancel drops it. */
   const [typed, setTyped] = useState<string | null>(null)
@@ -76,6 +78,7 @@ export function DependencyCard({
         const asked = dependencyReviewRequest(dep, here.id, accept, from)
         if (!asked.ok) throw new Error(asked.reason)
         await onSave(asked.item)
+        card.current?.focus()
         toast.success(said)
       },
       'Could not save the review.',
@@ -91,6 +94,7 @@ export function DependencyCard({
   const cancel = () => {
     setReview(null)
     setTyped(null)
+    card.current?.focus()
   }
   const saveReview = () => {
     if (!review || newer || !assumption.trim()) return
@@ -106,7 +110,7 @@ export function DependencyCard({
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-3" data-testid="coordination-dependency-card" data-dep-status={dep.status}>
+    <div ref={card} tabIndex={-1} role="group" aria-label={dep.assumption} className="flex flex-col gap-2 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-3 outline-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring)" data-testid="coordination-dependency-card" data-dep-status={dep.status}>
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant={dep.status === 'changed' ? 'destructive' : dep.status === 'holds' ? 'secondary' : 'outline'}>{dependencyBadge(dep)}</Badge>
@@ -159,7 +163,7 @@ export function DependencyCard({
                 {changed ? (
                   <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy !== null} data-testid="coordination-dep-adopt" onClick={() => open(source.line)}>
                     <Check className="size-3.5" aria-hidden />
-                    Use {source.lineName}’s
+                    {source.drifts.length === 1 ? 'Use this value' : 'Use these values'}
                   </Button>
                 ) : null}
                 <Button
@@ -184,7 +188,7 @@ export function DependencyCard({
           <span>The branch this value came from closed without merging, so it may never be built.</span>
           {mayChange ? (
             <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy !== null || sources.some((source) => !source.unread)} data-testid="coordination-dep-recover" onClick={() => open()}>
-              Use {here.name}’s value instead
+              {here.name === 'Main' ? 'Use Main’s value instead' : 'Use this branch’s value instead'}
             </Button>
           ) : null}
         </div>
@@ -209,6 +213,10 @@ export function DependencyCard({
             saveReview()
           }}
           onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && event.target instanceof HTMLTextAreaElement && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              saveReview()
+            }
             if (event.key !== 'Escape') return
             event.stopPropagation()
             cancel()
@@ -228,7 +236,7 @@ export function DependencyCard({
               {[...summarizeBaseline(review.shown.recoveryBaseline, review.shown.baselineFieldMeta, Number.POSITIVE_INFINITY), ...Object.entries(review.shown.recoveryPresence ?? {}).flatMap(([id, present]) => (present ? [] : [`${id} isn’t on ${here.name}`]))].join(' · ')}
             </p>
           )}
-          <Input id={`coord-review-${dep.id}`} value={assumption} autoFocus onChange={(event) => setTyped(event.currentTarget.value)} data-testid="coordination-dep-review-input" />
+          <Textarea id={`coord-review-${dep.id}`} rows={2} value={assumption} autoFocus onChange={(event) => setTyped(event.currentTarget.value)} data-testid="coordination-dep-review-input" />
           {newer ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-(--mutiny-text)" role="status" data-testid="coordination-dep-review-stale">
               <span>This changed again while you were reviewing it.</span>

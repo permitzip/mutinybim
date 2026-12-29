@@ -116,6 +116,21 @@ describe("what counts as a change", () => {
 });
 
 describe("reviewing", () => {
+  test("a reviewed change isn't news again to a claim on the same element", async () => {
+    for (const how of ["adopt", "keep"] as const) {
+      const s = await Stage.open("Mechanical", "Structural");
+      await s.ask("Structural", { type: "coordination_claim_set", claim: { title: "Roof beams under RTU-1", scope: { elementIds: [RTU, RTU_TYPE] } } });
+      await s.save("Structural", watchWeight("load"));
+      await s.edit("Mechanical", rtuWeighs(12400));
+      const news = async () => (await s.view("Structural")).relevantChanges.filter((item) => item.unseen && item.sourceLineName === "Mechanical").length;
+      expect(await news()).toBe(1);
+      await s.review("Structural", await s.dep("Structural", "load"), how, "Mechanical");
+      expect(await news()).toBe(0);
+      await s.edit("Mechanical", { type: "set_parameters", id: asElementId(RTU), scope: "instance", values: { room: "Lobby" } });
+      expect(await news()).toBe(1);
+    }
+  });
+
   test("adopting takes the shown value; keeping leaves yours; either is quiet until the next change", async () => {
     for (const how of ["adopt", "keep"] as const) {
       const s = await Stage.open("Mechanical", "Structural");

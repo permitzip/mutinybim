@@ -18,6 +18,7 @@ import {
   captureWatch,
   changeAsDelta,
   changesOn,
+  eventReviewed,
   eventTouches,
   handoffWaits,
   mergedChanges,
@@ -2675,7 +2676,8 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
           sourceLineName,
           matchKind: hit.kind,
           reason: hit.reason,
-          unseen,
+          // Reviewing it on a dependency is seeing it.
+          unseen: unseen && !myDepsRaw.some((dep) => eventReviewed(ev, dep)),
         });
         break;
       }

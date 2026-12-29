@@ -53,7 +53,7 @@ import {
   Switch,
   Textarea,
 } from '@permitzip/bim-ui'
-import { ActorLabel, DeltaPill, formatRelativeTime } from './coordination-parts'
+import { ActorLabel, DeltaPill, formatRelativeTime, needsYou } from './coordination-parts'
 import { DependencyCard, dependencyBadge } from './DependencyCard'
 import type { useCoordinationBoard } from './useCoordination'
 
@@ -565,16 +565,11 @@ export function AgentCoordinationDrawer({
     })
   }, [ready, query])
 
-  const unseenChanges = useMemo(() => (ready ? ready.view.relevantChanges.filter((r) => r.unseen) : []), [ready])
   const pendingDecisions = useMemo(() => (ready ? ready.view.pendingConfirmations : []), [ready])
-  const actionablePendingDecisions = useMemo(() => pendingDecisions.filter((d) => d.canConfirm), [pendingDecisions])
-  const flaggedDepsWithoutEvent = useMemo(() => {
-    if (!ready) return []
-    const unseenDepIds = new Set(unseenChanges.map((r) => r.dependencyId).filter(Boolean))
-    return ready.view.dependencies.filter(
-      (d) => (d.status === 'changed' || d.status === 'unverified') && !unseenDepIds.has(d.id),
-    )
-  }, [ready, unseenChanges])
+  const attention = useMemo(() => (ready ? needsYou(ready.view) : { dependencies: [], updates: [], decisions: [] }), [ready])
+  // The Changes tab already lists its own dependencies and updates in full.
+  const pinned = tab === 'changes' ? { ...attention, dependencies: [], updates: [] } : attention
+  const unseenCount = attention.updates.length
   const filteredDependencies = useMemo(() => {
     if (!ready) return []
     if (!query) return ready.view.dependencies
@@ -586,13 +581,15 @@ export function AgentCoordinationDrawer({
   }, [ready, query])
   const filteredRelevantChanges = useMemo(() => {
     if (!ready) return []
-    if (!query) return ready.view.relevantChanges
-    return ready.view.relevantChanges.filter((r) =>
+    const flagged = new Set(attention.dependencies.map((d) => d.id))
+    const listed = ready.view.relevantChanges.filter((r) => !r.dependencyId || !flagged.has(r.dependencyId))
+    if (!query) return listed
+    return listed.filter((r) =>
       `${r.event.summary} ${r.sourceLineName} ${r.reason} ${r.assumption ?? ''} ${r.event.actor.name} ${r.event.actor.personName ?? ''} ${r.event.elementLabel ?? ''}`
         .toLowerCase()
         .includes(query),
     )
-  }, [ready, query])
+  }, [ready, query, attention])
   const filteredPendingDecisions = useMemo(() => {
     if (!query) return pendingDecisions
     return pendingDecisions.filter((d) =>
@@ -703,6 +700,23 @@ export function AgentCoordinationDrawer({
       setSaving(false)
     }
   }
+
+  const markAllSeen =
+    unseenCount > 0 ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-6 whitespace-nowrap px-1.5 text-[11px]"
+        onClick={() => {
+          void board.acknowledge(ready?.view.latestSeq ?? 0).catch((err: unknown) => {
+            toast.error(err instanceof Error ? err.message : 'Could not mark updates seen.')
+          })
+        }}
+        data-testid="coordination-mark-all-seen"
+      >
+        {unseenCount === 1 ? 'Mark seen' : `Mark ${unseenCount} seen`}
+      </Button>
+    ) : null
 
   return (
     <div
@@ -846,32 +860,18 @@ export function AgentCoordinationDrawer({
 
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden pr-0.5">
           {/* Pinned Needs Attention block — strictly scoped to items needing THIS person, collapsible & height-bounded so tab content stays above the fold */}
-          {actionablePendingDecisions.length > 0 || unseenChanges.length > 0 || flaggedDepsWithoutEvent.length > 0 ? (
+          {pinned.decisions.length > 0 || pinned.updates.length > 0 || pinned.dependencies.length > 0 ? (
             <section className="flex flex-col gap-2" aria-label="Needs your attention" data-testid="coordination-attention">
               <div className="flex items-center justify-between gap-1.5">
                 <h3 className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-(--mutiny-text)">
                   <Sparkles className="size-3.5 shrink-0 text-(--mutiny-text)" aria-hidden />
                   Needs you
                   <Badge variant="default" className="tabular-nums">
-                    {actionablePendingDecisions.length + unseenChanges.length + flaggedDepsWithoutEvent.length}
+                    {pinned.decisions.length + pinned.updates.length + pinned.dependencies.length}
                   </Badge>
                 </h3>
                 <div className="flex shrink-0 items-center gap-0.5">
-                  {unseenChanges.length > 0 ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 whitespace-nowrap px-1.5 text-[11px]"
-                      onClick={() => {
-                        void board.acknowledge(ready.view.latestSeq).catch((err: unknown) => {
-                          toast.error(err instanceof Error ? err.message : 'Could not mark updates seen.')
-                        })
-                      }}
-                      data-testid="coordination-mark-all-seen"
-                    >
-                      {unseenChanges.length === 1 ? 'Mark seen' : `Mark ${unseenChanges.length} seen`}
-                    </Button>
-                  ) : null}
+                  {pinned.updates.length > 0 ? markAllSeen : null}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -887,20 +887,7 @@ export function AgentCoordinationDrawer({
 
               {attentionOpen ? (
                 <div className="flex max-h-60 flex-col gap-2 overflow-y-auto pr-0.5">
-                  {unseenChanges.map((item) => (
-                    <RelevantChangeCard
-                      key={`${item.event.seq}:${item.matchKind}`}
-                      item={item}
-                      branches={branches}
-                      onSelectElements={onSelectElements}
-                      onOpenBranch={onOpenBranch}
-                      onAck={async (seq) => {
-                        await board.acknowledgeEvent(seq)
-                      }}
-                    />
-                  ))}
-
-                  {flaggedDepsWithoutEvent.map((dep) => (
+                  {pinned.dependencies.map((dep) => (
                     <div
                       key={`attn-dep-${dep.id}`}
                       className="flex flex-col gap-1.5 rounded-lg border border-(--mutiny-border) bg-(--mutiny-panel) p-2.5"
@@ -918,10 +905,31 @@ export function AgentCoordinationDrawer({
                         </Button>
                       </div>
                       <p className="text-xs text-(--mutiny-text) [overflow-wrap:anywhere]">{dep.assumption}</p>
+                      {(dep.sources ?? []).map((source) => (
+                        <div key={source.line} className="flex flex-col items-start gap-1 text-xs text-(--mutiny-muted) [overflow-wrap:anywhere]">
+                          {source.lineName}
+                          {source.drifts.map((drift) => (
+                            <DeltaPill key={`${drift.elementId ?? ''}:${drift.field}`} delta={drift} showElement={(dep.elementIds?.length ?? 0) > 1} />
+                          ))}
+                        </div>
+                      ))}
                     </div>
                   ))}
 
-                  {actionablePendingDecisions.map((dec) => (
+                  {pinned.updates.map((item) => (
+                    <RelevantChangeCard
+                      key={`${item.event.seq}:${item.matchKind}`}
+                      item={item}
+                      branches={branches}
+                      onSelectElements={onSelectElements}
+                      onOpenBranch={onOpenBranch}
+                      onAck={async (seq) => {
+                        await board.acknowledgeEvent(seq)
+                      }}
+                    />
+                  ))}
+
+                  {pinned.decisions.map((dec) => (
                     <DecisionConfirmationCard
                       key={`${dec.id}:${dec.seq}`}
                       decision={dec}
@@ -1209,7 +1217,10 @@ export function AgentCoordinationDrawer({
               <Separator />
 
               <section className="flex flex-col gap-2">
-                <h4 className="text-xs font-semibold text-(--mutiny-muted)">Relevant cross-branch updates</h4>
+                <div className="flex items-center justify-between gap-1.5">
+                  <h4 className="text-xs font-semibold text-(--mutiny-muted)">Other updates that affect this branch</h4>
+                  {markAllSeen}
+                </div>
                 {ready.view.updatesPending && ready.view.updatesPending.length > 0 ? (
                   <p className="text-xs text-(--mutiny-muted)" data-testid="coordination-updates-pending">
                     Notes about the latest edits on {ready.view.updatesPending.join(', ')} are still arriving. Your dependencies above already include those edits.
@@ -1327,7 +1338,7 @@ export function AgentCoordinationDrawer({
               ) : (
                 <>
                   {filteredPendingDecisions
-                    .filter((d) => Boolean(query) || !attentionOpen || !actionablePendingDecisions.some((a) => a.id === d.id))
+                    .filter((d) => Boolean(query) || !attentionOpen || !attention.decisions.some((a) => a.id === d.id))
                     .map((dec) => (
                       <DecisionConfirmationCard
                         key={`${dec.id}:${dec.seq}`}
@@ -1342,8 +1353,8 @@ export function AgentCoordinationDrawer({
                     ))}
                   {!query &&
                   attentionOpen &&
-                  actionablePendingDecisions.length > 0 &&
-                  filteredPendingDecisions.every((d) => actionablePendingDecisions.some((a) => a.id === d.id)) &&
+                  attention.decisions.length > 0 &&
+                  filteredPendingDecisions.every((d) => attention.decisions.some((a) => a.id === d.id)) &&
                   confirmedDecisions.length === 0 ? (
                     <p className="text-xs text-(--mutiny-muted)">
                       Pending decisions awaiting your confirmation are pinned in Needs you above.

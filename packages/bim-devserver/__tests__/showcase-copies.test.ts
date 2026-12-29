@@ -183,7 +183,7 @@ describe("Showcase working copies", () => {
     await seedShowcaseCopies(host, () => "2026-12-05T00:00:00.000Z");
     const first = await host.registry.coordination!(base);
     expect(first.claims.map((c) => c.id)).toEqual(expect.arrayContaining(["claim-showcase-gc-busway", "claim-showcase-mep-crah"]));
-    expect(first.dependencies.some((d) => d.elementIds?.includes("dc-crah-1"))).toBe(true);
+    expect(first.dependencies.find((d) => d.elementIds?.includes("dc-crah-1"))?.baseline).toEqual({ "dc-crah-1": { serves: "Data Hall 01" } });
     expect(first.decisions.some((d) => d.id === "dec-showcase-crah-clearance" && d.status === "proposed")).toBe(true);
     await seedShowcaseCopies(host, () => "2026-12-05T00:00:00.000Z");
     const second = await host.registry.coordination!(base);

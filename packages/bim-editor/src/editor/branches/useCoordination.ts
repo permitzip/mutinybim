@@ -12,6 +12,7 @@ import type {
   DependencyKind,
 } from '@permitzip/bim-kernel'
 import { ask, type BranchChannel } from './useBranches'
+import { needsYou } from './coordination-parts'
 
 export type CoordinationBoardState =
   | { readonly status: 'loading' }
@@ -276,13 +277,8 @@ export function useCoordinationBoard(
 
   const needsAttentionCount = useMemo(() => {
     if (state.status !== 'ready') return 0
-    const pendingConfirm = state.view.pendingConfirmations.filter((d) => d.canConfirm).length
-    const unseenRelevant = state.view.relevantChanges.filter((r) => r.unseen).length
-    const unseenDepIds = new Set(state.view.relevantChanges.filter((r) => r.unseen && r.dependencyId).map((r) => r.dependencyId))
-    const flaggedDepsWithoutEvent = state.view.dependencies.filter(
-      (d) => (d.status === 'changed' || d.status === 'unverified') && !unseenDepIds.has(d.id),
-    ).length
-    return pendingConfirm + unseenRelevant + flaggedDepsWithoutEvent
+    const { dependencies, updates, decisions } = needsYou(state.view)
+    return dependencies.length + updates.length + decisions.length
   }, [state])
 
   const claimsByBranch = useMemo<ReadonlyMap<string, readonly ClaimViewItem[]>>(() => {

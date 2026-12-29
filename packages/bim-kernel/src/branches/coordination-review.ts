@@ -2,7 +2,7 @@
 import type { UnitSystem } from "../display-units";
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "../types";
 import type { CoordinationChangeEvent, CoordinationDependency, DependencySource, DependencyViewItem, PropertyDelta } from "./coordination";
-import { captureElementBaseline, fieldMetaForElement, formatSizeOrProfile, lookupBagValue, normalizeFieldKey, sameSimpleValue } from "./coordination-values";
+import { captureElementBaseline, fieldMetaForElement, formatSizeOrProfile, lookupBagValue, normalizeFieldKey, sameField, sameSimpleValue } from "./coordination-values";
 
 /**
  * The one rule for whether a dependency still holds (#2793).
@@ -485,6 +485,15 @@ export function handoffConcerns(ev: CoordinationChangeEvent, dep: Pick<Coordinat
 /** Handoffs are acknowledged one source branch at a time, up to the last one the reader saw. */
 export function handoffWaits(ev: CoordinationChangeEvent, dep: CoordinationDependency): boolean {
   return ev.sourceLine !== dep.line && handoffConcerns(ev, dep) && ev.seq > (dep.reviewedEventSeqs?.[ev.sourceLine] ?? dep.createdSeq ?? dep.baselineSeq ?? 0);
+}
+
+/** Whether a review of this dependency already covered everything `ev` reports. */
+export function eventReviewed(ev: CoordinationChangeEvent, dep: CoordinationDependency): boolean {
+  if (ev.kind === "handoff_note") return handoffConcerns(ev, dep) && ev.seq <= (dep.reviewedEventSeqs?.[ev.sourceLine] ?? 0);
+  const watch = watchOf(dep);
+  if (!watch || (ev.sourceRevision ?? Number.POSITIVE_INFINITY) > (dep.reviewedLines?.[ev.sourceLine]?.revision ?? -1)) return false;
+  const about = (fields?: readonly string[]) => eventTouches(ev, { ids: watch.ids, ...(fields ? { fields } : {}) }, dep.derivedElementIds ?? []);
+  return watch.fields ? about(watch.fields) && ev.deltas.every((delta) => watch.fields?.some((field) => [delta.field, delta.label ?? delta.field].some((name) => sameField(name, field)))) : about();
 }
 
 // ------------------------------------------------------------------ asking for a review

@@ -1,7 +1,18 @@
 'use client'
 
 import { ArrowRight, Bot, User } from 'lucide-react'
-import type { ClaimViewItem, DependencyViewItem, PropertyDelta } from '@permitzip/bim-kernel'
+import type { ClaimViewItem, CoordinationView, DependencyViewItem, PropertyDelta } from '@permitzip/bim-kernel'
+
+/** What this person has to act on. A change to something the branch depends on counts once, as that dependency. */
+export function needsYou(view: CoordinationView) {
+  const dependencies = view.dependencies.filter((dep) => dep.status === 'changed' || dep.status === 'unverified')
+  const ids = new Set(dependencies.map((dep) => dep.id))
+  return {
+    dependencies,
+    updates: view.relevantChanges.filter((item) => item.unseen && (item.dependencyId === undefined || !ids.has(item.dependencyId))),
+    decisions: view.pendingConfirmations.filter((decision) => decision.canConfirm),
+  }
+}
 
 const NON_DISPLAY_UNITS = new Set(['none', 'dimensionless', 'unitless', 'count'])
 const UNIT_SYMBOL_MAP: Readonly<Record<string, string>> = {

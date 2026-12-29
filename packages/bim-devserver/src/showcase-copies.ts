@@ -37,7 +37,7 @@
  * notes, and the audience projection decides who reads them.
  */
 import { forkLineage, lineageModelId, ROOT_LINEAGE_ID, type LineageRoleId } from "@permitzip/bim-kernel/lineages";
-import { appendCoordinationEvents, asRevision, proposeCoordinationDecision, upsertCoordinationClaim, upsertCoordinationDependencies, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { appendCoordinationEvents, asRevision, captureWatch, proposeCoordinationDecision, reviewDependency, upsertCoordinationClaim, upsertCoordinationDependencies, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import type { InMemoryBranchHost } from "@permitzip/bim-sync";
 import { SHOWCASE_BRANCH_QUESTION, SHOWCASE_CANOPY_WALL, SHOWCASE_CHECKS_BRANCH, SHOWCASE_CHECKS_PART, SHOWCASE_CHECKS_SHEET, SHOWCASE_CLOSABLE_BRANCH, SHOWCASE_FACADE_BRANCH, SHOWCASE_LEVELS_BRANCH, SHOWCASE_MEZZANINE_LEVEL, SHOWCASE_MEZZANINE_WALL, SHOWCASE_STOREFRONT_WALL, SHOWCASE_STORED_BRANCH, SHOWCASE_STORED_MATERIAL, SHOWCASE_STORED_TYPE, SHOWCASE_STORED_TYPE_DEFINITION, SHOWCASE_TRADE_BRANCH, SHOWCASE_UNIFIED_BRANCH } from "@permitzip/bim-first-party/seed";
 
@@ -289,7 +289,8 @@ export async function seedShowcaseCopies(host: InMemoryBranchHost, now: () => st
  * Seeds cross-branch agent coordination records on the Showcase Campus so
  * `npm run demo` immediately demonstrates active claims, a declared
  * dependency on CRAH-1, a cross-branch change note and a sourced decision
- * waiting for confirmation (#2793).
+ * waiting for confirmation (#2793). The dependency was recorded before the MEP
+ * study changed what CRAH-1 serves, so the busway branch has a change to review.
  */
 async function seedShowcaseCoordination(host: InMemoryBranchHost, baseModelId: string, now: () => string): Promise<void> {
   if (!host.registry.changeCoordination || !host.registry.coordination) return;
@@ -300,6 +301,13 @@ async function seedShowcaseCoordination(host: InMemoryBranchHost, baseModelId: s
   const gcRow = rows.find((r) => r.lineage.name === "GC busway coordination");
   const mepRow = rows.find((r) => r.lineage.name === "MEP option: 2N CRAH study");
   if (!gcRow || !mepRow) return;
+  const gc = await host.open(lineageModelId(baseModelId, gcRow.lineage));
+  const mep = await host.open(lineageModelId(baseModelId, mepRow.lineage));
+  if (!gc || !mep) return;
+  const gcHead = await gc.sequencer.head();
+  const mepRevision = Number((await mep.sequencer.head()).revision);
+  const watch = { ids: ["dc-crah-1"], fields: ["serves"] };
+  const review = reviewDependency({ line: gcRow.lineage.id, watch, own: captureWatch(gcHead, watch), ownModel: gcHead, found: new Map(), startValues: {}, closedLines: new Set() });
 
   const timestamp = now();
   const nowMs = Date.parse(timestamp) || Date.now();
@@ -349,9 +357,11 @@ async function seedShowcaseCoordination(host: InMemoryBranchHost, baseModelId: s
           {
             kind: "element",
             origin: "declared",
-            elementIds: ["dc-crah-1"],
-            fields: ["serves", "chw_loop"],
-            assumption: "Busway clearance and hanger layout assumes CRAH-1 serves Data Hall 01 on the primary CHW loop.",
+            targetLine: mepRow.lineage.id,
+            elementIds: watch.ids,
+            fields: watch.fields,
+            assumption: "Busway clearance and hanger layout assumes CRAH-1 is the only unit serving Data Hall 01.",
+            review,
           },
         ],
       },
@@ -365,7 +375,7 @@ async function seedShowcaseCoordination(host: InMemoryBranchHost, baseModelId: s
         kind: "handoff_note",
         sourceLine: mepRow.lineage.id,
         sourceBranchName: mepRow.lineage.name,
-        sourceRevision: Number(mepRow.lineage.parent?.revision ?? 0) + 2,
+        sourceRevision: mepRevision,
         actor: mepOwner,
         at: timestamp,
         elementId: "dc-crah-1",
