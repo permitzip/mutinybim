@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment jsdom */
+// @mutinybim-bare-kernel Document links must also work in hosts without discipline add-ons.
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import {
@@ -73,7 +74,8 @@ test('a linked PDF opens at its page, live edits refresh without another downloa
   expect(() => cutsheetEdit(current(), 'q1', spec, old)).toThrow('This markup changed')
   fireEvent.click(screen.getByRole('button', { name: /arrow .* From another editor/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete markup' }))
+  const confirm = await screen.findByRole('button', { name: 'Delete markup' })
+  await act(async () => { fireEvent.click(confirm) })
   expect(submit).toHaveBeenCalledTimes(1)
   expect(current().elements.q1).toBeUndefined()
   expect(overlay.querySelector('line')).toBeNull()
@@ -97,7 +99,7 @@ test('upload reads the committed copy back before linking a dragged region and n
   pointer('pointerup', 40, 30)
   pointer('lostpointercapture', 40, 30)
   fireEvent.change(screen.getByLabelText('New markup'), { target: { value: 'Check size' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Link markup' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Link markup' })) })
   expect(submit).toHaveBeenCalledTimes(1)
   const mark = Object.values(current().elements).map(pdfMarkupOf).find(item => item?.note === 'Check size')
   expect(mark).toMatchObject({ elementIds: ['level'], evidence: { assetRef: 'uploaded', locator: {

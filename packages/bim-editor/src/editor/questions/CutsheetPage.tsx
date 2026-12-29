@@ -11,7 +11,7 @@ import { Field, FieldLabel } from '../../ui/field'
 import { Textarea } from '../../ui/textarea'
 import { newId } from '../views-sheets/types'
 import type { CutsheetProps } from './PdfCutsheetAction'
-import { cutsheetEdit, regionOf, type Point, type Region } from './pdf-cutsheet'
+import { cutsheetEdit, regionOf, sameMarkup, type Point, type Region } from './pdf-cutsheet'
 
 interface Props extends CutsheetProps {
   pdf: PDFDocumentProxy
@@ -54,7 +54,7 @@ export function CutsheetPage({ pdf, page, assetRef, digest, marks, canEdit, subm
   const drag = useRef<{ id: number; start: Point } | null>(null)
   const [preview, setPreview] = useState<Region | null>(null)
   const [error, setError] = useState('')
-  const stale = editing && !marks.some(m => m.id === editing.id && m.version === editing.version)
+  const stale = editing && !marks.some(m => sameMarkup(m, editing))
   const editable = canEdit && ready && !stale
   const draft = preview ?? region
 

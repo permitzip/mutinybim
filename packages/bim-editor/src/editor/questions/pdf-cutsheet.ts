@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  contentDigestOf, matchesContentDigest, pdfMarkupCommands, questionAt,
+  canonicalJson, contentDigestOf, matchesContentDigest, pdfMarkupCommands, pdfMarkupOf, questionAt,
   type EditBatchCommand, type ModelState, type PdfMarkup, type PdfMarkupSpec,
 } from '@permitzip/bim-kernel'
 
@@ -21,12 +21,17 @@ export async function checkCutsheet(file: Blob, pin?: string) {
   return { data, digest: pin ?? await contentDigestOf(data) }
 }
 
+/** Optimistic local edits can change the mark before the server stamps a new version. */
+export function sameMarkup(a: PdfMarkup, b: PdfMarkup | null) {
+  return b !== null && a.id === b.id && a.version === b.version && canonicalJson(a) === canonicalJson(b)
+}
+
 /** The form keeps the version it started on. Check the live store again at save,
  * then keep the checked head through the session's atomic commit. */
 export function cutsheetEdit(model: ModelState | null, id: string, spec: PdfMarkupSpec | null, previous?: PdfMarkup): EditBatchCommand | null {
   if (!model) throw new Error('Reconnect to the model first.')
   const current = questionAt(model.elements, id)
-  if (previous ? previous.id !== id || previous.version !== current?.version : current || !spec)
+  if (previous ? previous.id !== id || !sameMarkup(previous, pdfMarkupOf(current)) : current || !spec)
     throw new Error('This markup changed. Choose it again to see the latest revision.')
   const commands: EditBatchCommand['commands'] = spec
     ? pdfMarkupCommands(id, spec, current)
