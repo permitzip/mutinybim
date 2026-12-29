@@ -321,7 +321,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["straight drop", "water drop offset", "drop elbow", "unnecessary elbow", "tee offset", "domestic water", "plumbing", "checks.clashes", "onlyRules", "P-116"] },
   { name: "plumbing-venting-check", title: "Plumbing venting check",
     builds: "Lays out a lavatory with a dry vent, a water closet and a floor drain on a wet-vented 3 in. branch, then runs the plumbing venting rules by name (checks.rules, onlyRules) and reports trap to vent, wet vent, dry vent and air admittance valve findings with their IPC clauses.",
-    topics: ["plumbing", "venting", "vent", "trap arm", "trap arm length", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
+    topics: ["plumbing", "venting", "vent", "trap arm", "trap arm length", "trap arm length vent check", "vent distance from trap", "trap to vent", "vent length", "IPC 909", "Table 909.1", "wet vent", "IPC 912", "dry vent", "IPC 905", "air admittance valve", "AAV", "IPC 918", "vent header", "lint", "code check", "onlyRules", "named rules", "checks.rules", "large model"] },
   { name: "cleanout-equivalents", title: "Cleanout equivalents",
     builds: "Lays out a water closet, a hand sink and a floor drain on a 4 in. PVC building drain to a sewer manhole, then proposes and places the cleanouts the code asks for (plumbing.proposeCleanouts): the closet and sink have confirmed removable access to the first turn (VPC/IPC 708.1.6, 708.1.5 Exception 1). The 40 ft interval starts at that turn (708.1.4). The floor drain and sewer junction require separate access (708.1.3). The check (cleanout-required-missing) flags exactly the proposed spots and none once they are in. Each cleanout is PVC like its drain and keeps 18 in. clear in front of its plug (708.1.10).",
     topics: ["cleanout", "cleanouts", "cleanout equivalent", "propose cleanouts", "proposeCleanouts", "cleanout-required-missing", "IPC 708", "708.1.4", "708.1.6", "708.1.5", "708.1.3", "708.1.10", "VPC", "Virginia", "removable trap", "p-trap", "slip joint", "integral trap", "water closet", "change of direction", "40 ft", "sewer junction", "building drain", "manhole", "clearance", "PVC cleanout", "base of stack", "upper end", "code edition"] },
@@ -557,6 +557,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Calculates split flows and outlet pressures for two simultaneous loads on the saved P-146 ring. In a blank model it builds the ring and three tees first. All shop inputs are synthetic.",
     topics: ["compressed air", "shop air", "pressure loss", "SCFM", "plumbing.compressedAirLoop", "P-146"] },
   { name: "hot-water-loop-review", title: "Check a hot water return and the pipe to each tap", builds: "A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.", topics: ["recirculation", "hot water return", "dead leg", "circulating pump", "check valve", "hot water", "live block", "P-134"] },
+  { name: "trap-arm-review", title: "Measure trap arms", builds: "Compare four sample sinks. One trap arm passes, one is too long, one has no drain and one falls too far in just 5 ft.", topics: ["trap arm", "trap arm length", "trap to vent", "IPC 909.1", "vent distance", "fixture drain"] },
   { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
   { name: "rated-openings", title: "Check the openings in a fire-rated wall", builds: "A sample 1-hour wall with a rated door, a window with no rating and an open passage. The review finds the last two, and prints on a new sheet as a live block.", topics: ["fire rating", "fire window", "fire door", "rated wall", "opening protective", "unprotected opening", "live block", "A-1136"] },
   { name: "room-finish-schedule", title: "List each room's finishes", builds: "A washroom and an office with floor, wall and ceiling finishes, and a new sheet that lists them as a live block. The office ceiling has no material, and the schedule says so.", topics: ["room finish schedule", "finish schedule", "floor finish", "ceiling finish", "wall finish", "interior finishes", "live block", "A-1137"] },
@@ -566,6 +567,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
   { name: "playable-parts", title: "Parts to use while walking", builds: "A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, a push button and a lever that open a lift gate, and a pole to climb. Walk up to one in 3D and press E.", topics: ["interactive parts", "interaction", "game", "walk", "play", "trampoline", "panelboard", "breaker", "switch", "button", "gate", "lever", "grip", "hand", "signal", "bounce", "joints"] },
+  { name: "walk-throw", title: "Aim and throw through a ring", builds: "Dribble, pass to a teammate, catch the return and shoot. Set the release, rebounds and hand motion.", topics: ["throw", "basketball", "toss", "ballistics", "bounce", "dribble", "pass", "catch", "turnover", "hand motion", "game", "hoop", "walk"] },
   { name: "walk-water", title: "Run a timed tap while walking", builds: "A tap with a push button and a stream that stops after 20 seconds. Walk up to it in 3D and press E.", topics: ["waterJet", "running water", "tap", "faucet", "timed fixture", "interaction", "walk"] },
   { name: "walk-uses", title: "Change what using a door does", builds: "Two ordinary doors and a push button. One door closes by itself and the other opens only from the button. Lists what people can use in a walk and tries it out without a viewer.", topics: ["use", "door", "closer", "self closing", "button", "signal", "walk", "interactive parts", "prompt"] },
   { name: "door-hardware-rides", title: "Take a door's hardware along when it opens", builds: "An overhead door with its hinges, struts, track angles and spring in one part. Says which of them go up with the door, and has a second part follow a door it isn't on.", topics: ["hardware", "overhead door", "hinge", "track", "spring", "ride", "walk", "opening accessory"] },
@@ -590,6 +592,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-driven-arm", title: "Replay a driven arm against its peg", fixture: "showcase", builds: "Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.", topics: ["driven motion", "arm", "peg", "checks.drivenMotion", "G-451"] },
   { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
   { name: "check-showcase-moves", title: "Check a forklift, a door and a truck in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.", topics: ["forklift", "door swing", "tail swing", "clearance", "travel", "blocked", "what does it hit", "will it get there", "checks.move", "G-451"] },
+  { name: "check-turn-supports", title: "Turn a stand on supports at two heights", fixture: "showcase", builds: "On G-451, check which supports STAND-A can turn on at 40 and 60 degrees and when it meets POST-A. Reports contacts without changing the model.", topics: ["turn a part", "rails at two heights", "restsOn", "rotation", "checks.move", "G-451"] },
   { name: "yard-race", title: "Race forklifts and dumpers round a yard in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-452, a forklift with its forks up drives at a low beam and a dumper at a barrier. Reports what each one meets and how far it had moved, then plays the three-lap race through on foot. Changes nothing.", topics: ["forklift", "dumper", "site dumper", "race", "racing", "laps", "gates", "game", "multiplayer", "clearance", "headroom", "low beam", "will it fit under", "checks.move", "games.simulate", "G-452"] },
   { name: "forklift-and-pallets", title: "Forklift that carries loads, with pallets, on any level", builds: "A forklift whose forks lift and carry loads while people walk, and up to nine pallets of cartons for it, on the level you name and facing the way you say. Drive in under a pallet, hold R to lift it, take it anywhere and stack it. Says so if there is no floor there.", topics: ["forklift", "forks", "pallet", "load", "carry", "lift", "pick up", "stack", "drive", "vehicle", "walk", "play", "game", "warehouse", "store room", "cartons", "interactive parts", "place on a level"] },
   { name: "carry-a-load", title: "Lift a crate and check a forklift at a gate with empty and loaded forks", fixture: "showcase", builds: "On Showcase sheet G-456, the same forklift backs out through the same gate twice: with its forks empty, and with the long crate on them as one more piece of the vehicle. Reports what each one meets and how far the truck had gone. Changes nothing.", topics: ["forklift", "load", "pallet", "crate", "carry", "wide load", "gate", "low beam", "clearance", "will it fit", "vehicle", "checks.move", "PartBuilder.load", "G-456", "lift a crate", "crate on forks", "empty truck", "load a truck", "carry a load", "loaded truck", "forklift load", "carry a pallet", "crate through gate", "with and without load"] },
@@ -1328,6 +1331,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bid package", "bid packages", "trade", "scope split", "cost code", "csi", "coverage", "gap", "live block", "sheet", "cost.bidPackages", "cost.bidPackagesBlock"],
   },
   {
+    name: "bids-per-package",
+    title: "Bids leveled within one bid package",
+    builds: "Levels two made-up HVAC bids with cost.compareBids, against the whole phase and then within the HVAC bid package alone (scope: a package cost.bidPackages returned; the Showcase's Building B by default). Within the package only its elements are priced and checked, so other trades' codes are no longer gaps and the line one bid priced only in part shows. The bids are held by the script; nothing is stored.",
+    topics: ["bid leveling", "bid package", "bids per package", "trade", "scope", "scope gaps", "subcontractor", "hvac", "cost.compareBids", "cost.bidPackages"],
+  },
+  {
     name: "version-delta",
     title: "Quantity change between two saved versions",
     builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",
@@ -1500,6 +1509,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Review a hosted model pull request",
     builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
+  },
+  {
+    name: "review-picture",
+    title: "Attach a sheet detail to a model pull request",
+    fixture: "showcase",
+    builds: "Renders a close-up of two marked return branches on M-101 and suggests a Markdown comment. A second run with the inspected picture and a hosted pull request id previews a finding anchored to that sheet.",
+    topics: ["pull request", "picture", "screenshot", "review evidence", "Markdown", "M-101", "markups.renderSheet", "pullRequests.finding"],
   },
   {
     name: "merge-clash-comparison",
@@ -2126,6 +2142,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "survey file", "wkt", "grid scale", "site coordinates", "C-133"],
   },
   {
+    name: "showcase-cadastral-parcels",
+    title: "Parcel B-1 as two lots from one survey file (C-140)",
+    fixture: "showcase",
+    builds: "Reads a made-up surveyor's GeoJSON giving Parcel B-1 as lots B-1a and B-1b plus a drainage easement, in the saved EPSG:2283 grid. Each feature is read on its own: the two lots are read and add up to Parcel B-1, the easement has a hole and is turned away with that reason. Reads only.",
+    topics: ["civil.reviewCadastralParcels", "cadastral", "parcels", "lot consolidation", "survey file", "geojson", "featurecollection", "C-140"],
+  },
+  {
     name: "survey-control",
     title: "Check a received survey control list against the saved benchmarks (C-134)",
     builds: "Compares a made-up owner's control list (EPSG:2283, NAD83, NAVD88, US survey feet) with the site's saved benchmarks: BM-2 matches, BM-3 is 30 mm off, CP-10 is new and BM-4 came in international feet, so it is not compared. Stages CP-10 as a site benchmark, saved only when the run is applied. On a new model it first saves the same made-up site frame.",
@@ -2136,6 +2159,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bring a parcel boundary from a survey file",
     builds: "Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.",
     topics: ["civil.reviewCadastralParcel", "cadastral", "parcel", "geojson", "wkt", "crs", "shared coordinates", "property line", "survey", "zone"],
+  },
+  {
+    name: "cadastral-parcels",
+    title: "Bring several lots from one survey file",
+    builds: "Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads three adjoining 50 ft by 60 ft lots from one WKT MULTIPOLYGON, reports each lot on its own, and proposes one civil.parcel zone per lot, saved only when the run is applied.",
+    topics: ["civil.reviewCadastralParcels", "cadastral", "parcels", "lot consolidation", "multipolygon", "wkt", "crs", "survey", "zone"],
   },
   {
     name: "site-yield-study",
@@ -2184,6 +2213,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building.stackFloors", "massing", "podium", "tower", "inset", "height cap", "breach", "zoning envelope", "C-121"],
   },
   {
+    name: "massing-compare",
+    title: "Massing options compared in one table (C-138)",
+    fixture: "showcase",
+    builds: "Compares the bar, the L and the podium with a tower on Lot M-1 in one read: gross floor area, storeys, height, lot coverage, pass or fail in the zoning envelope and the worst breach per option, with cost from cost.proForma on each option's group with placeholder assumptions and units not available (the options hold no dwellings). Places the same table on a new sheet as a live block that reads every option again each time the sheet draws or prints.",
+    topics: ["civil.compareMassing", "civil.placeMassingComparison", "massing", "massing options", "compare options", "option table", "side by side", "worst breach", "lot coverage", "pro forma", "zoning envelope", "C-138"],
+  },
+  {
     name: "feature-line-ifc-curves",
     title: "Grading feature lines as IFC 3D curves (C-112)",
     fixture: "showcase",
@@ -2213,6 +2249,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Compare a revised utility survey with the saved sewer",
     builds: "Imports a TIN, lays an 8\" sanitary pipe and links two DXF survey revisions with 3D lines: the second re-shoots the sewer 40 mm lower downstream, drawn the other way, and adds a water line. Reviews the sewer's line on layer SAN-1 in both with civil.reviewCadUtilityRevision: inverts, slope, plan and invert shift, and cover at the ends. Nothing is changed.",
     topics: ["civil.reviewCadUtilityRevision", "documents.linkCad", "utility survey", "cad revision", "survey revision", "dxf", "3d lines", "invert", "sewer", "cover"],
+  },
+  {
+    name: "cad-survey-regrade",
+    title: "Re-grade a sewer to a revised utility survey",
+    builds: "Lays an 8\" sanitary pipe and links two DXF survey revisions; the second re-shoots it 40 mm lower downstream, drawn the other way. civil.regradeToCadSurvey holds the upstream end, which still matches, and grades the pipe with routes.slope so its downstream invert lands on the survey; plan position is kept. Reviews the pipe against the survey before and after.",
+    topics: ["civil.regradeToCadSurvey", "civil.reviewCadUtilityRevision", "routes.slope", "re-grade", "regrade", "utility survey", "survey revision", "dxf", "invert", "sewer"],
   },
   {
     name: "terrain-wall-contact",
@@ -2616,8 +2658,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "seismic-base-shear",
     title: "Seismic base shear (ASCE 7-22 equivalent lateral force)",
-    builds: "Runs struct.asce7_seismic_base_shear with ctx.calc on a synthetic 100 ft frame: the period, Cs and the limit that sets it, and V = Cs·W. Every site or table value goes in with its source; without S1 its floor reads not checked. Then places the same calc as a live block on a new sheet (Showcase S-701).",
-    topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "lateral load", "calc block", "S-701"],
+    builds: "Runs struct.asce7_seismic_base_shear with ctx.calc on a synthetic 100 ft frame: Ta (Eq. 12.8-8) and the period used, Cs by Method 2 of §12.8.1.1 and the limit that sets it (Eq. 12.8-3 to 12.8-7), and V = Cs·W. Every site or table value goes in with its source; without S1 its floor reads not checked. Then places the same calc as a live block on a new sheet (Showcase S-701).",
+    topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
   },
   {
     name: "load-calculation-report",

@@ -87,6 +87,7 @@ import { showcaseCommissioningSheet } from "./showcase-commissioning";
 import { showcaseInstallProgress } from "./showcase-install-progress";
 import { showcaseSpoolSheets } from "./showcase-spool-sheets";
 import { showcaseBidPackagesSheet } from "./showcase-bid-packages";
+import { showcaseBidsPerPackageSheet } from "./showcase-bids-per-package";
 import { showcaseInstallSheet } from "./showcase-install-sheet";
 import { showcasePcfLineworkSheet } from "./showcase-pcf-linework";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
@@ -106,8 +107,9 @@ import { showcaseRoadJunction } from "./showcase-road-junction";
 import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseZoningEnvelope } from "./showcase-zoning-envelope";
 import { showcaseCadastralParcel } from "./showcase-cadastral-parcel";
+import { showcaseCadastralParcels } from "./showcase-cadastral-parcels";
 import { SHOWCASE_CONTROL_BENCHMARKS, showcaseSurveyControl } from "./showcase-survey-control";
-import { showcaseMassingOptions, showcaseMassingOptionsSheet } from "./showcase-massing-options";
+import { showcaseMassingComparisonSheet, showcaseMassingOptions, showcaseMassingOptionsSheet } from "./showcase-massing-options";
 import { showcaseFeatureLineExchange } from "./showcase-feature-line-exchange";
 import { showcaseStreetReference } from "./showcase-street-reference";
 import { showcaseSiteSummary, SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
@@ -254,6 +256,7 @@ import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-
 import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site";
 import { showcaseDockLevellerSheet } from "./showcase-dock-leveller";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
+import { serviceBaySheet } from "./showcase-service-bay";
 import { showcaseArticulatedYardSheet } from "./showcase-articulated-yard";
 import { showcaseVehicleSteerSheet } from "./showcase-vehicle-steer";
 import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
@@ -416,7 +419,7 @@ import { showcaseRecordSet } from "./showcase-record-set";
 import { showcaseBulkPhaseReview } from "./showcase-bulk-phase-review";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
-import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
+import { IFC_FITTINGS_DRAIN_SYSTEM_ID, IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
 import { IFC_FLEX_SYSTEM_ID, showcaseIfcFlex, showcaseIfcFlexSheet } from "./showcase-ifc-flex";
 import { IFC_PITCHED_REDUCER_SYSTEM_ID, showcaseIfcPitchedReducer, showcaseIfcPitchedReducerSheet } from "./showcase-ifc-pitched-reducer";
 import { IFC_TAP_INSULATION_SYSTEM, showcaseIfcTapInsulationRuns, showcaseIfcTapInsulationSheet } from "./showcase-ifc-tap-insulation";
@@ -525,7 +528,7 @@ import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
 import { PIPE_PLAN_HEADINGS_SYSTEM, showcasePipePlanHeadingsRuns, showcasePipePlanHeadingsSheet } from "./showcase-pipe-plan-headings";
 import { PIPE_GROUND_SYSTEM, showcasePipeGroundModel, showcasePipeGroundSheet } from "./showcase-pipe-ground";
-import { showcaseCadRevisionDrawings, showcaseCadRevisionNote } from "./showcase-cad-utility-revision";
+import { showcaseCadRegradeNote, showcaseCadRevisionDrawings, showcaseCadRevisionNote } from "./showcase-cad-utility-revision";
 import { showcaseKeynoteConsistencySheet } from "./showcase-keynote-consistency";
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
 import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
@@ -3843,6 +3846,7 @@ function buildShowcase(modelId: string): ModelState {
     })),
     // Leave 19 free for the E-101 copy from 17, and 21 for a different target during review.
     { type: "create_service_link", linkId: "ckt-lp-track", sourceId: "lp-1", positions: [23], description: "Gallery track TR-1", members: [{ elementId: "gallery-track" }] },
+    { type: "create_service_link", linkId: "ckt-lp-spare", sourceId: "lp-1", positions: [24], electrical: { ratingA: 20 }, members: [] },
     // Panel LP-1 (208Y/120V) Branch Circuits — Receptacles, GFCIs, Studio Quads, Plotter, NEMA 240V/TL & Exhaust Fan EF-1!
     { type: "create_service_link", linkId: "ckt-lp-remap", sourceId: "lp-1", positions: [17], description: "Dedicated receptacle R-17", members: [{ elementId: "rec-remap" }] },
     { type: "create_service_link", linkId: "ckt-lp-gfci", sourceId: "lp-1", positions: [1], electrical: { ratingA: 20 }, description: "Kitchenette, Restroom & MEP GFCI Receptacles", members: [{ elementId: "rec-101" }, { elementId: "rec-102" }, { elementId: "rec-103" }, { elementId: "rec-104" }] },
@@ -3891,7 +3895,7 @@ function buildShowcase(modelId: string): ModelState {
   const dwvExampleSystems = [
     DWV_RULES_SYSTEM, DWV_MATERIAL_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM,
     VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
-    VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, IFC_PITCHED_REDUCER_SYSTEM_ID, HOUSE_IDS.plumbing.drain,
+    VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, IFC_FITTINGS_DRAIN_SYSTEM_ID, IFC_PITCHED_REDUCER_SYSTEM_ID, HOUSE_IDS.plumbing.drain,
     MEDITERRANEAN_DRAIN_SYSTEM, PIPE_GRADE_SYSTEM, PIPE_GROUND_SYSTEM, ...SERVICE_NETWORKS_DRAINS,
   ];
   // Fire-alarm connectivity on Level 1: a control panel, two smoke detectors, a pull station and a horn/strobe,
@@ -9347,6 +9351,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePaintedPartsSheet());
   // G-446: a scissor lift to drive or call, the mezzanine it reaches and a dock leveler.
   m = runCmds(m, showcaseSiteVehiclesSheet());
+  m = runCmds(m, serviceBaySheet());
   // G-473: actual recorded declared changing-articulation checks, exposed by the script kit.
   m = runCmds(m, showcaseArticulatedYardSheet());
   // G-478: recorded synthetic dock support transfer, separately from the visual yard.
@@ -9893,6 +9898,8 @@ function buildShowcase(modelId: string): ModelState {
   // C-303 (#2385): two hidden survey revisions of the same sewer, and a note quoting civil.reviewCadUtilityRevision between them.
   m = runCmds(m, showcaseCadRevisionDrawings(m));
   m = runCmds(m, showcaseCadRevisionNote(m));
+  // C-303 (#2385): a note quoting civil.regradeToCadSurvey on the same sewer against revision B, previewed on a copy.
+  m = runCmds(m, showcaseCadRegradeNote(m));
   // M-206, plan 3: a mechanical plan turned 30 degrees, its words laid out on the page.
   m = runCmds(m, showcaseTurnedPlan());
   // M-153: an enlarged plan whose keynote list words M1 differently from M-101.
@@ -9967,11 +9974,15 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseZoningEnvelope(m, CIVIL_C100_SITE_PLAN_HIDE));
   // C-133: Parcel B-1 read from a made-up survey WKT file through the saved site grid, compared with the drawn parcel; nothing written.
   m = runCmds(m, showcaseCadastralParcel(m, CIVIL_C100_SITE_PLAN_HIDE));
+  // C-140: one made-up survey GeoJSON giving Parcel B-1 as two lots and an easement with a hole; each read on its own, nothing written.
+  m = runCmds(m, showcaseCadastralParcels(m, CIVIL_C100_SITE_PLAN_HIDE));
   // C-134: a received survey control list checked against the site's saved benchmarks; nothing written.
   m = runCmds(m, showcaseSurveyControl(m));
   // C-121: three massing options on a lot of their own, each checked live against its zoning envelope; the tower breaks the height cap.
   m = runCmds(m, showcaseMassingOptions());
   m = runCmds(m, showcaseMassingOptionsSheet(m));
+  // C-138: the same three options compared in one live table (civil.massing_compare).
+  m = runCmds(m, showcaseMassingComparisonSheet(m));
   // C-112: the C-101 grading feature lines as the IFC file states them, as live 3D curves.
   m = runCmds(m, showcaseFeatureLineExchange());
   // C-123: a street laid along one centreline.
@@ -10116,7 +10127,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentHeaderHeader(m));
   const ventHeaderAsDrawn = showcaseVentHeaderSizing(m);
   m = runCmds(m, showcaseVentHeaderSize(m));
-  m = runCmds(m, showcaseVentHeaderSheet(m, ventHeaderAsDrawn));
+  m = runCmds(m, showcaseVentHeaderSheet(m, ventHeaderAsDrawn, ["sys-san", ...dwvExampleSystems.filter((id) => id !== VENT_HEADER_DRAIN_SYSTEM)]));
   m = runCmds(m, showcaseAcoustics());
   m = runCmds(m, showcaseReceivingHall(m));
   // M-306: a classroom (ages 5 to 8), an art room that must be exhausted and a gym, each on its IMC Table 403.3.1.1 space use.
@@ -11014,6 +11025,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSpoolSheets(m));
   // G-990 (#2284): Building B split into five bid packages by CSI code, with a live coverage check (one gap on purpose).
   m = runCmds(m, showcaseBidPackagesSheet(m));
+  // G-971 (#2284): two HVAC bids leveled within the HVAC package alone, against all of Building B for contrast.
+  m = runCmds(m, showcaseBidsPerPackageSheet(m));
   // M-730 (#2288): RTU-1's install sheet, three steps a person wrote, each step's parts read live from the model.
   m = runCmds(m, showcaseInstallSheet(m));
   // P-118 (#2388): straight pipes read from a synthetic PCF as reference linework, live through a hidden linked drawing's frame.
