@@ -2457,6 +2457,14 @@ export default defineScript({
     topics: ["room coverage", "unclaimed slab area", "room overlap", "plan check", "space coverage", "slab openings", "L-shaped slab", "diagonal edge", "sloped slab", "surface area", "floor contact", "horizontal contact", "raised floor", "vertical separation", "room on slab"],
   },
   {
+    name: "building.wallType",
+    summary: "Create a shared wall type and return its id. Pass it as typeId to building.wall or building.walls. Omit the wall's own thickness to use the type's thickness. Use building.setType on existing walls. Read element_type and wall to check the result.",
+    signature: "wallType(ctx: ScriptContext, spec: WallTypeSpec): string",
+    example: kitExampleSource("wall-type-thickness"),
+    topics: ["wall type", "wall types", "partition type", "create_element_type", "wall thickness", "architecture"],
+    searchPhrases: ["create a wall type", "wall type", "wall types", "partition type", "wall assembly type"],
+  },
+  {
     name: "building.roofType",
     summary: "Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id. Pass it as `typeId` to building.roof, or to building.setType to retype a roof: the roof takes the type's thickness and inherits its values, and keeps its slopes and openings. Clearing the type keeps the thickness.",
     signature: "roofType(ctx: ScriptContext, spec: RoofTypeSpec): string",

@@ -691,6 +691,14 @@ export type WallTop = { readonly level: string; readonly offset?: Measure } | To
 /** Where a wall's base is: on its level raised by an offset, or on the top of the slab under it ("slab below"), optionally offset. */
 export type WallBase = { readonly offset: Measure; /** The end's own offset, for a base that slopes along the wall (a dormer's cheek). `building.setWallBase` only. */ readonly endOffset?: Measure } | "slab below" | { readonly to: "slab below"; readonly offset?: Measure };
 
+/** A reusable wall type. Its thickness applies when the wall has no size override. */
+export interface WallTypeSpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly thickness?: Measure;
+  readonly values?: Readonly<Record<string, string | number | boolean>>;
+}
+
 /** A shared roof assembly (`building.roofType`): its name, the thickness a roof of it is drawn at, and values its roofs inherit. */
 export interface RoofTypeSpec {
   readonly id?: string;
@@ -1818,6 +1826,7 @@ const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
   flightRisers: true, flight1Risers: true, form: true, turn: true,
   tread: true, landingDepth: true, wellGap: true, material: true, id: true,
 });
+const WALL_TYPE_OPTIONS = knownOptionKeys<WallTypeSpec>({ id: true, name: true, thickness: true, values: true });
 const ROOF_TYPE_OPTIONS = knownOptionKeys<RoofTypeSpec>({ id: true, name: true, thickness: true, values: true });
 const ROOM_OPTIONS = knownOptionKeys<RoomSpec>({ level: true, number: true, name: true, outline: true, id: true });
 /** building.floorRoomCoverage's fourth argument as an object. Later reads (an area budget) add their own keys here. */
@@ -2930,6 +2939,20 @@ export const building = {
     };
     ctx.edit(command);
     return command.elementId;
+  },
+  /** A reusable type for building.wall, building.walls and building.setType. */
+  wallType(ctx: ScriptContext, spec: WallTypeSpec): string {
+    assertKnownOptions(spec, WALL_TYPE_OPTIONS, "wallType");
+    const typeId = spec.id ?? ctx.id("wall-type");
+    ctx.edit({
+      type: "create_element_type",
+      typeId,
+      name: spec.name,
+      forKinds: ["wall"],
+      ...(spec.thickness !== undefined ? { size: { thicknessMm: mm(spec.thickness, "Wall type thickness") } } : {}),
+      ...(spec.values ? { values: { ...spec.values } } : {}),
+    });
+    return typeId;
   },
   /** A shared roof assembly for building.roof and building.setType; returns its type id. */
   roofType(ctx: ScriptContext, spec: RoofTypeSpec): string {
