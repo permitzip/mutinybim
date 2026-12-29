@@ -78,6 +78,7 @@ import { reloadPage, STALE_CHUNK_RELOAD_ACTION } from './contributions/chunk-err
 import { useDocumentIndex, useDocumentsModel } from './state/use-canvas-model'
 import { useStableHandlers } from './stable-props'
 import type { QuestionCommand } from '../contracts/bim/questions/kernel'
+import { PdfCutsheetAction } from './questions/PdfCutsheetAction'
 import { selectionLabel as questionSelectionLabel } from './questions/question-rows'
 import { ask as askBranch, branchParent, type BranchChannel } from './branches/useBranches'
 import { placementHint, catalogTarget, isCatalogPlan } from './parts-list/placement-target'
@@ -5699,6 +5700,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       </Button>
                       {assistantSelectionBlocked ? <p className="text-xs text-muted-foreground">{assistantSelectionBlocked}</p> : null}
                     </>
+                  )}
+                  {selectedIds.length > 0 && host.data.drawingFiles && connection !== 'denied' && (
+                    <PdfCutsheetAction key={JSON.stringify([assistantScope, selectedIds])}
+                      files={host.data.drawingFiles} projectId={projectId} ids={selectedIds} store={modelStore}
+                      canEdit={canEdit && connection === 'live' && (onBranch?.branchId ?? null) === pageBranch}
+                      submit={submitWithUndo} />
                   )}
                   <SelectionScheduleAction
                     store={modelStore}
