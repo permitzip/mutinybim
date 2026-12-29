@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+/** @jest-environment node */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import { defineScript, routes, runScript, sliceModel, units, type RouteCheckAnswer, type RouteProposalReview, type RouteReviewSpec, type ScriptContext } from "../src";
+
+installFirstPartyAddOns();
+const mm = units.mm, at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+function build(commands: readonly Command[], from?: ModelState): ModelState {
+  const empty: ModelState = { modelId: "proposals", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  return withUpgradePolicy(() => true, () => [...(from ? [] : [{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 } as Command]), ...commands].reduce((model, command) => {
+    const r = executeCommand(model, command);
+    if (!r.ok) throw new Error(`${command.type}: ${r.error.message}`);
+    return r.model;
+  }, from ?? empty));
+}
+const column = (id: string, x: number, y: number): Command => ({ type: "create_element", elementId: id, kind: "column", levelId: "L1", placement: { kind: "point", position: { x, y } }, size: { widthMm: 600, depthMm: 600, heightMm: 3600 } }) as Command;
+const MODEL = build([column("C1", 4000, 0)]);
+type Out = Awaited<ReturnType<typeof runScript>>;
+async function run<T>(model: ModelState, body: (ctx: ScriptContext) => T, linkedSources: readonly LinkedSurfaceSource[] = []): Promise<{ value: T; out: Out }> {
+  let value: T | undefined;
+  const script = defineScript({ kind: "route", reads: { all: true, linked: true }, parameters: {}, run(ctx) { value = body(ctx); ctx.report("done", true); } });
+  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [], {}, { linkedSources }), values: {}, scriptHash: "proposals" });
+  return { value: value as T, out };
+}
+const edits = (out: Out) => (out.kind === "edits" ? out.batches.flatMap((b) => ("commands" in b ? (b.commands as Command[]) : [b as unknown as Command])).length : 0);
+type Kind = "sanitary" | "domestic_cold_water" | "vent";
+const pipe = (ctx: ScriptContext, pts: readonly (readonly [number, number])[], kind: Kind = "sanitary", id = "p") => () => {
+  routes.along(ctx, { id: ctx.id(id), level: "L1", domain: "pipe", size: routes.pipe(units.in(3), kind === "domestic_cold_water" ? "copper" : "pvc"), system: { id: `s-${kind}`, kind }, height: mm(1000), ...(kind === "sanitary" ? { slope: { rise: units.in(0.25), per: units.ft(1) } } : {}), points: pts.map(([x, y]) => at(x, y)) });
+};
+const duct = (ctx: ScriptContext) => () => { routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(12), units.in(8)), system: { id: "s-sa", kind: "supply_air" }, height: mm(2600), points: [at(0, 3000), at(8000, 3000)] }); };
+const STRAIGHT = [[0, 0], [8000, 0]] as const, ROUND = [[0, 0], [2000, 0], [2000, 1500], [8000, 1500]] as const, LONGER = [[0, 0], [2000, 0], [2000, 2500], [8000, 2500]] as const;
+const two = (ctx: ScriptContext, more: Partial<RouteReviewSpec> = {}): RouteReviewSpec => ({ clearance: mm(50), proposals: [{ name: "straight", draw: pipe(ctx, STRAIGHT) }, { name: "longer", draw: pipe(ctx, LONGER) }, { name: "round", draw: pipe(ctx, ROUND) }], ...more });
+const meets = (): RouteCheckAnswer => ({ outcome: "meets", detail: "Held to the test's figure." });
+const of = (r: RouteProposalReview, name: string) => { const p = r.proposals.find((q) => q.name === name); if (!p) throw new Error(name); return p; };
+const mmOf = (m: Parameters<typeof units.in_>[0]) => units.in_(m, "mm");
+
+describe("routes.reviewProposals", () => {
+  it("ranks the clear ways, says what stops the other, and leaves nothing drawn", async () => {
+    const { value, out } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx)));
+    expect(value.proposals.map((p) => [p.name, p.status, p.rank])).toEqual([["round", "open", 1], ["longer", "open", 2], ["straight", "fails", null]]);
+    expect(of(value, "straight").findings.some((f) => f.with.includes("C1"))).toBe(true);
+    expect(of(value, "round").bends).toBe(2);
+    expect(mmOf(of(value, "round").length)).toBeGreaterThan(8000);
+    expect(edits(out)).toBe(0);
+  });
+
+  it("never lets a clear way read as checked until every subject its service needs is answered", async () => {
+    const { value } = await run(MODEL, (ctx) => ({
+      none: routes.reviewProposals(ctx, two(ctx)), some: routes.reviewProposals(ctx, two(ctx, { checks: { fall: meets, vent: meets } })), all: routes.reviewProposals(ctx, two(ctx, { checks: { fall: meets, vent: meets, support: meets } })),
+      unknown: routes.reviewProposals(ctx, two(ctx, { checks: { fall: meets, support: meets, vent: () => ({ outcome: "unknown", detail: "No vent is drawn yet." }) } })),
+    }));
+    expect(of(value.none, "round").subjects.map((s) => [s.subject, s.outcome])).toEqual([["fall", "not_checked"], ["vent", "not_checked"], ["support", "not_checked"]]);
+    expect(of(value.some, "round").status).toBe("open");
+    expect(of(value.all, "round").status).toBe("checked");
+    expect(of(value.unknown, "round")).toMatchObject({ status: "open" });
+    // What is in the way still fails, whatever the checks say.
+    expect(of(value.all, "straight").status).toBe("fails");
+  });
+
+  it("asks each service for its own subjects", async () => {
+    const { value } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, { clearance: mm(50), proposals: [{ name: "water", draw: pipe(ctx, ROUND, "domestic_cold_water") }, { name: "vent", draw: pipe(ctx, ROUND, "vent") }, { name: "duct", draw: duct(ctx) }] }));
+    expect(value.proposals.flatMap((p) => (p.status === "refused" ? p.reasons : []))).toEqual([]);
+    expect(of(value, "water").subjects.map((s) => s.subject)).toEqual(["pressure", "support"]);
+    expect(of(value, "vent").subjects.map((s) => s.subject)).toEqual(["vent", "support"]);
+    expect(of(value, "duct").subjects.map((s) => s.subject)).toEqual(["airflow", "pressure", "support"]);
+  });
+
+  it("runs a check with that way drawn, and a failed check fails the way", async () => {
+    const seen: string[][] = [];
+    const { value } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx, { checks: { fall: ({ name, pieces }) => {
+      seen.push([name, ...pieces.map((id) => ctx.model.get(id)?.kind ?? "gone")]);
+      return name === "round" ? { outcome: "fails", detail: "Falls too little." } : meets();
+    } } })));
+    expect(seen.map((s) => s[0])).toEqual(["straight", "longer", "round"]);
+    expect(seen.flat()).not.toContain("gone");
+    expect(of(value, "round")).toMatchObject({ status: "fails", rank: null, reasons: ["Falls too little."] });
+  });
+
+  it("leaves out what the model already said without the route", async () => {
+    const busy = build([column("C2", 3000, 2300), column("C3", 3300, 2300)], MODEL);
+    const { value } = await run(busy, (ctx) => routes.reviewProposals(ctx, { clearance: mm(50), proposals: [{ name: "round", draw: pipe(ctx, ROUND) }] }));
+    expect(of(value, "round").findings.filter((f) => f.with.includes("C2") && f.with.includes("C3"))).toEqual([]);
+  });
+
+  it("refuses a way that can't be drawn or that changes a building element, and carries on", async () => {
+    const { value, out } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, { clearance: mm(50), proposals: [
+      { name: "too short", draw: pipe(ctx, [[0, 0], [1, 0], [1, 1]]) }, { name: "moves a column", draw: () => { pipe(ctx, STRAIGHT)(); ctx.edit({ type: "delete_elements", ids: ["C1"], policy: "cascade" }); } },
+      { name: "nothing", draw: () => undefined }, { name: "round", draw: pipe(ctx, ROUND) },
+    ] }));
+    expect(of(value, "too short").status).toBe("refused");
+    expect(of(value, "moves a column")).toMatchObject({ status: "refused", reasons: [expect.stringContaining("it changes C1, a column")] });
+    expect(of(value, "nothing").reasons[0]).toContain("it draws no duct, pipe or conduit");
+    expect(of(value, "round").rank).toBe(1);
+    expect(edits(out)).toBe(0);
+  });
+
+  it("refuses a request it can't answer", async () => {
+    const bad = (over: (ctx: ScriptContext) => unknown) => run(MODEL, (ctx) => routes.reviewProposals(ctx, over(ctx) as RouteReviewSpec));
+    await expect(bad((ctx) => ({ ...two(ctx), clearance: undefined }))).rejects.toThrow("There is no default");
+    await expect(bad((ctx) => ({ ...two(ctx), proposals: [] }))).rejects.toThrow("1 to 12");
+    await expect(bad((ctx) => ({ ...two(ctx), proposals: [{ name: "a", draw: pipe(ctx, ROUND) }, { name: "a", draw: pipe(ctx, ROUND) }] }))).rejects.toThrow("a name of its own");
+    await expect(bad((ctx) => two(ctx, { checks: { noise: meets } as RouteReviewSpec["checks"] }))).rejects.toThrow("isn't a subject");
+    await expect(bad((ctx) => two(ctx, { checks: { fall: () => ({ outcome: "ok", detail: "" }) as unknown as RouteCheckAnswer } }))).rejects.toThrow("gives back");
+  });
+});
+
+describe("routes.useProposal", () => {
+  it("draws the chosen way once, and refuses one that fails or reads differently now", async () => {
+    const { value, out } = await run(MODEL, (ctx) => {
+      const spec = two(ctx), review = routes.reviewProposals(ctx, spec);
+      expect(() => routes.useProposal(ctx, spec, of(review, "straight"))).toThrow("can't be used");
+      expect(() => routes.useProposal(ctx, two(ctx, { checks: { fall: meets } }), of(review, "round"))).toThrow("doesn't read as it did");
+      return routes.useProposal(ctx, spec, of(review, "round")).status;
+    });
+    expect(value).toBe("open");
+    expect(edits(out)).toBe(1);
+  });
+
+  it("refuses after the model has changed under it, and draws nothing", async () => {
+    const { value: review } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx)));
+    const moved = build([column("C9", 5000, 1500)], MODEL);
+    const { out } = await run(moved, (ctx) => { expect(() => routes.useProposal(ctx, two(ctx), of(review, "round"))).toThrow("can't be used"); });
+    expect(edits(out)).toBe(0);
+  });
+});

@@ -1116,6 +1116,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
   },
   {
+    name: "route-proposals",
+    title: "Three ways past a column, compared before drawing",
+    builds: "Draws a 24 in. column and compares three ways to run one 3 in. drain past it with routes.reviewProposals: straight through it, round it at 1/4 in. per ft and round it at 1/8. Reports what stops each and what is still open. Draws no drain until a person gives the name of the way to use.",
+    topics: ["routes", "drain", "route proposals", "alternatives", "compare", "column", "fall", "slope", "clearance", "open checks", "routes.reviewProposals", "routes.useProposal", "P-149"],
+  },
+  {
     name: "round-clearance-range",
     title: "A round duct near the clearance, read as a range",
     builds: "Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.",
