@@ -1771,6 +1771,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-601",
       "FP-602",
       "FP-604",
+      "FP-607",
       "G-011",
       "G-012",
       "G-019",
@@ -2006,6 +2007,7 @@ describe("createShowcaseDemoModel", () => {
       "P-134",
       "P-135",
       "P-140",
+      "P-146",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2156,6 +2158,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "FP-602") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const label of ["FP602-A", "14.82", "FP602-B", "17.71", "35.418 gpm at 14.356 psi", "Tee losses omitted", "No supply or compliance assessment"])
+          expect(plan).toContain(label);
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-607") {
+        const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["FP607-A", "FP607-B", "fp607-valve", "fp607-size-f1", "fp607-size-f2", "Tee losses omitted", "No supply or compliance assessment"])
           expect(plan).toContain(label);
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-604") {
@@ -2663,6 +2670,9 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text.match(/PASS: Stair landing 1/g)).toHaveLength(2);
         expect(text.match(/UNVERIFIED: 2 linked stair/g)).toHaveLength(2);
+        // A printed 3D view draws the linked stair until it is ours, then ours alone.
+        expect(text.match(/The linked stair/g)).toHaveLength(1);
+        expect(text.match(/Our stair only/g)).toHaveLength(2);
       } else if (sh.number === "G-925") {
         // A frame and one note quoting what a shared-only script reads: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(5);
@@ -2860,6 +2870,11 @@ describe("createShowcaseDemoModel", () => {
         // One short sanitary branch, its tags and the preview note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p117-pipe-grade")).toBe(true);
         expect(scene.primitives.length).toBeGreaterThan(50);
+      } else if (sh.number === "P-146") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["ONE RING", "100 psig", "20 SCFM", "35 SCFM", "p146-air"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p146")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-140") {
         // Native synthetic off-grid spokes: the plan labels are measured from saved segments.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");

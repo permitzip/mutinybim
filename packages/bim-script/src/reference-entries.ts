@@ -4250,6 +4250,13 @@ export default defineScript({
     topics: ["viewport", "place", "sheet", "layout", "view title", "north arrow", "no title", "sheet coordinates", "paper coordinates", "top-left", "origin"],
   },
   {
+    name: "documents.fitDiagram",
+    summary: "Checks a live diagram against a panel width and height in paper lengths, including any placed title and arrow from the frame's top left. Requires reads: { all: true }. Keeps the layout if it fits. Otherwise tries compact spacing, preserving point tags and print size. Stops if it still does not fit. Run again after controls.link or controls.addPoints. Panel limits are not stored. Use documents.proofSheet to check neighbors and the border.",
+    signature: "fitDiagram(ctx: ScriptContext, viewRef: string, panel: { width: Measure; height: Measure }): PrintedSize",
+    example: layout(`    const view = mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "Demonstration schematic", systemScope: "Sample unit" });\n    const size = documents.fitDiagram(ctx, view.viewId, { width: units.mm(320), height: units.mm(260) });\n    ctx.report("Checked panel", size);`, "{ all: true }"),
+    topics: ["fit diagram", "fit hvac schematic", "fit control diagram", "fit diagram panel", "compact schematic", "panel width and height", "control points overflow", "diagram overhang", "schematic overlap", "fitDiagram"],
+  },
+  {
     name: "documents.printedSize",
     summary: "The size a view prints at on paper (mm), before or after it is placed: at `scale` (default its viewport's, else its own). A live diagram (HVAC or hydronic schematic, one-line, riser) or a schedule isn't drawn to a scale: it prints at its own size and reports `scale: null`, so read this to fit it to a sheet (or to see that it won't, and narrow what it draws with hints such as `systemScope`). When the view is on a sheet, `placed.box` is its printed frame. `placed.printBoxes` gives the frame followed by any separate title and north arrow that `inspectSheetLayout` and Print Proof check (example `schematic-sheet-fit`).",
     signature: "printedSize(ctx: ScriptContext, viewRef: string, scale?: number): PrintedSize",
@@ -7254,11 +7261,11 @@ export default defineScript({
   },
   {
     name: "plumbing.wetTree",
-    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. No supply or compliance assessment. Rerun after edits or saving.",
+    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. For open study valves and same-material reducers, each body needs an authored K and explicit pipe spec. audit.fittings reports incoming bore, flow, source and loss in psi. See fp-fitting-loss. No supply or compliance assessment. Rerun after edits or saving.",
     signature: "wetTree(ctx: ScriptContext, systemId: string): WetTreeReport",
     // Exact read IDs stay in the summary for search. As topic aliases they
     // would shadow the native reads on models with the fire protection add-on.
-    topics: ["fire protection", "sprinkler", "wet tree", "hydraulic schedule", "hydraulic pin", "FP-602"],
+    topics: ["fire protection", "sprinkler", "wet tree", "hydraulic schedule", "hydraulic pin", "FP-602", "FP-604", "fitting loss", "FP-607", "FP-608"],
     example: kitExampleSource("fp-wet-tree"),
   },
   {
@@ -7288,6 +7295,14 @@ export default defineScript({
     signature: "reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview",
     topics: ["combustion air opening", "confined space", "louver free area", "mechanical room louver", "gas appliance room", "ifgc 304", "room volume", "P-135"],
     example: kitExampleSource("combustion-air-review"),
+  },
+  {
+    name: "plumbing.compressedAirLoop",
+    signature: "compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport",
+    summary: "Estimate simultaneous outlet pressures and signed standard flows in one compressed_air ring with laterals. Give every pipe's actual bore, absolute roughness and summed K per span in start-to-end order, splitting at hosted branch fittings. Use the end of a segment for the source and each load. Supply atmospheric and standard absolute pressures and both gas and standard temperatures. Standard CFM is dry flow_air at the named conditions. Low-speed isothermal screening only, limited to Mach 0.1, 20% absolute drop, 2 MPa absolute and 240–360 K. No elevation head, regulator, moisture, leak or transient model. Read mep_system, run_segment, run_fitting, part and load_point.",
+    topics: ["compressed air", "shop air", "SCFM", "compressed_air", "pipe sizing", "ring main", "pressure drop", "Darcy-Weisbach", "P-146"],
+    searchPhrases: ["compressed air loop pressure loss", "shop air SCFM", "compressed air pipe sizing"],
+    example: kitExampleSource("compressed-air-loop"),
   },
   {
     name: "plumbing.reviewHotWaterLoop",
