@@ -236,7 +236,7 @@ describe("createShowcaseDemoModel", () => {
     for (const sheet of [model, showcaseInUnits(model, "metric")]) {
       const options = { projectName: "Showcase" };
       const svg = sceneToSvg(buildSheetSceneFor(sheet, SET_PROOF.sheetId, options));
-      for (const text of ["SET PROOF STAIR PLAN (NOT ON A SHEET)", "VIEW REMOVED", "G36 for G-036", "G-037"]) expect(svg).toContain(text);
+      for (const text of ["SET PROOF STAIR PLAN (NOT ON A SHEET)", "VIEW REMOVED", "G36 FOR G-036", "G-037"]) expect(svg).toContain(text);
       expect(sheetProof(sheet, SET_PROOF.sheetId, options).findings).toEqual([]);
       const set = setProof(sheet, { sheetIds: [SET_PROOF.sheetId], projectName: "Showcase" });
       expect(set.findings.map((f) => [f.kind, f.ids[0]])).toEqual([["callout_unresolved", "co-g036-stair"], ["callout_unresolved", "co-g036-removed"]]);
@@ -3409,7 +3409,7 @@ describe("createShowcaseDemoModel", () => {
       if (sh.number === "Q-211") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("TWO PLAN REGIONS");
-        expect(plainSvg).toContain("Way out BLOCKED: pump skid P-Q211");
+        expect(plainSvg).toContain("WAY OUT BLOCKED: PUMP SKID P-Q211");
         const fit = technicalRoomFitSchedule(model, SHOWCASE_TECHNICAL_ROOM_FIT);
         expect(fit.variants).toMatchObject([
           { regionId: "region-fit-a", footprint: {status:"inside_plan"}, clearances: [{ id:"service",status:"inside_plan" }, {id:"headroom",status:"unmeasurable"}],

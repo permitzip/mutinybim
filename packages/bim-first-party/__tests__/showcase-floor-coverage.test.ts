@@ -55,11 +55,11 @@ describe("Showcase G-468: room coverage on a slab with openings", () => {
     // Plan mode only knew it was on another level.
     expect(plan.excluded.find((e) => e.roomId === FLOOR_CONTACT_BELOW)).toBeUndefined();
     const svg = print(model);
-    expect(svg).toContain(`Contact mode, adding ${FLOOR_CONTACT_BELOW} on Level 1 below:`);
+    expect(svg).toContain(`CONTACT MODE, ADDING ${FLOOR_CONTACT_BELOW.toUpperCase()} ON LEVEL 1 BELOW:`);
     // The sheet escapes the inch mark.
     const onSheet = (text: string) => text.replaceAll('"', "&quot;");
-    expect(svg).toContain(onSheet(`Slab top: ${lengthPair(contact.contactElevation?.value ?? NaN)} above project zero.`));
-    expect(svg).toContain(onSheet(`${FLOOR_CONTACT_BELOW}: floor ${lengthPair(Math.abs(below?.verticalGap?.value ?? NaN))} below the slab top, not counted.`));
+    expect(svg).toContain(onSheet(`SLAB TOP: ${lengthPair(contact.contactElevation?.value ?? NaN)} ABOVE PROJECT ZERO.`));
+    expect(svg).toContain(onSheet(`${FLOOR_CONTACT_BELOW.toUpperCase()}: FLOOR ${lengthPair(Math.abs(below?.verticalGap?.value ?? NaN))} BELOW THE SLAB TOP, NOT COUNTED.`));
     expect(lengthPair(3.658)).toBe(`3.658 m (12'-0")`);
   });
 
@@ -74,7 +74,9 @@ describe("Showcase G-468: room coverage on a slab with openings", () => {
       "OUTSIDE THIS SLAB: SP-204",
       "80.42 m²",
     ]) expect(svg).toContain(words);
-    expect(svg).not.toContain("NOT CHECKED");
+    // The history says "this slab was not checked." Only a current refusal starts with "Not checked:".
+    expect(svg).toContain("THIS SLAB WAS NOT CHECKED.");
+    expect(svg).not.toContain("NOT CHECKED:");
     expect(sheetProof(model, FLOOR_COVERAGE_SHEET as never).findings).toEqual([]);
   });
 });
