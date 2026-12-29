@@ -12350,6 +12350,15 @@ export interface RacewayCostComparison {
   }[];
 }
 
+/** Additional phase-size wires on a single assigned conduit span. */
+export interface ExtraConductor {
+  readonly segmentId: string;
+  readonly role: "traveler" | "switched_hot" | "spare";
+  readonly count: number;
+  /** Number carrying current simultaneously, in addition to the base circuit. */
+  readonly currentCarrying: number;
+}
+
 export type ConduitReview = {
   readonly segmentId: string;
   readonly linkIds: readonly string[];
@@ -12360,7 +12369,9 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
+  readonly conduitType: "emt" | "fmc";
   readonly conductors: number;
+  readonly extraConductors: readonly (ExtraConductor & { readonly linkId: string })[];
   readonly areaIn2: number;
   readonly allowedIn2: number;
   readonly usedPct: number;

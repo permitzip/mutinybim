@@ -1746,6 +1746,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
   },
   {
+    name: "extra-conductors",
+    title: "Add three-way travelers on one conduit span",
+    fixture: "showcase",
+    builds: "Preview two lighting spans on a fresh Showcase. Add two travelers only on the second span and compare fill and adjustment for one simultaneous traveler.",
+    topics: ["electrical.setExtraConductors", "travelers", "switched hot", "spare wire", "segment inventory", "extra conductors"],
+  },
+  {
     name: "wireway-fill",
     title: "Check metal wireway fill and splice space",
     builds: "Screen a wire trough and a narrower sheet metal auxiliary gutter under NEC 2020. Report the fill percentages, minimum area and current-carrying conductor review flag without changing the model.",

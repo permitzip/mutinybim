@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { necEdition } from "@permitzip/bim-calc";
-import { GLOBAL_PARTITION, asElementId, codeOfRecordDecision, withUpgradePolicy, type DeterminationElement, type ModelState, type RunSize } from "@permitzip/bim-kernel";
+import { GLOBAL_PARTITION, asElementId, codeOfRecordDecision, measureElement, takeoffElementLines, withUpgradePolicy, type DeterminationElement, type ModelState, type RunSize } from "@permitzip/bim-kernel";
 import { activePackSet, PACK_READ_POINT, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { conduitFill, conduitFillReader, conduitRules, installedConduitFill, type FeederTypeEntry, type FillConductor } from "../src";
@@ -289,5 +289,80 @@ describe("fill of a shared physical raceway", () => {
     const single = { ...model, elements: { ...model.elements, c3: { ...c3, realizedBy: [] } } };
     engine.advance(single, [c3.id]);
     expect(engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "conduit-fill")).toHaveLength(0);
+  });
+});
+
+describe("extra conductors in assigned segments", () => {
+  const pair = { segmentId: "raceway-s2", role: "traveler", count: 2, currentCarrying: 1 };
+  function sample(rows: unknown, version = 1) {
+    const { model, c1 } = fixture();
+    const design = { electrical: { ...c1.electrical, lengthFt: 50, extraConductors: { version, rows } } };
+    return { ...model, elements: { ...model.elements, c1: { ...c1, design } } };
+  }
+
+  it("adds physical wires, their stated simultaneous count and only their own straight lengths", () => {
+    const model = sample([pair, { ...pair, segmentId: id, role: "spare", count: 1, currentCarrying: 0 }]);
+    const read = conduitFillReader(model);
+    expect(read(id)).toMatchObject({ conductors: 7, adjustment: { currentCarrying: 4 } });
+    expect(read(pair.segmentId)).toMatchObject({
+      status: "within_limit", conductors: 5, adjustment: { currentCarrying: 3, factor: 1 },
+      extraConductors: [{ linkId: "c1", ...pair }],
+    });
+    const quantity = (m: ModelState, key: string) => takeoffElementLines(m.elements, "c1").find(l => l.measure.key === key)?.value;
+    // Two baseline wires over 50 ft, two travelers over 3 m and one spare over 5 m.
+    expect(quantity(model, "qto.conductor_length")).toBeCloseTo(2 * 15.24 + 6 + 5);
+    expect(quantity(model, "qto.ground_length")).toBeCloseTo(15.24);
+    expect(quantity(model, "qto.length")).toBeCloseTo(15.24);
+    const segment = (model as ModelState).elements[pair.segmentId];
+    if (segment?.kind !== "run_segment") throw new Error("Expected a segment");
+    const changed = { ...segment, end: { ...segment.end, y: segment.end.y + 1000 } };
+    expect(measureElement({ ...model.elements, [segment.id]: changed }, model.elements.c1)?.values["qto.conductor_length"]).toBeCloseTo(2 * 15.24 + 8 + 5);
+  });
+
+  it("updates both native lint warnings when an additional switched hot carries current", () => {
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(sample([pair]), []);
+    const warnings = () => engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.elementIds.includes(asElementId(pair.segmentId)));
+    expect(warnings()).toHaveLength(0);
+    const shared = sample([pair, { ...pair, role: "switched_hot", count: 1 }]);
+    engine.advance(shared, [shared.elements.c1.id]);
+    // Six #10 THHN occupy 0.1266 in² against 0.122 in². Four carry current at once.
+    expect(warnings()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ rule: "conduit-fill", message: expect.stringContaining("0.1266") }),
+      expect.objectContaining({ rule: "conduit-ampacity-adjustment", message: expect.stringMatching(/4 current-carrying.*80%/) }),
+    ]));
+  });
+
+  it("keeps the neutral unresolved and refuses an incomplete underlying set", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: { ...entry, poles: 3 } });
+    const model = sample([pair]);
+    const c1 = model.elements.c1;
+    const feeder = { ...c1, source: { ...c1.source, positions: [1, 3, 5] } };
+    const elements = { ...model.elements, ...b.head.elements, c1: feeder };
+    expect(conduitFillReader({ elements })(pair.segmentId)).toMatchObject({
+      conductors: 7, adjustment: { status: "neutral_review", currentCarrying: null, factor: null,
+        minimumCount: { currentCarrying: 4 }, maximumCount: { currentCarrying: 5 } },
+    });
+    for (const conductors of [{ ...conductorSet("10"), sets: 2 }, { sets: 1, phaseSize: "10", groundSize: "10", material: "cu" }]) {
+      const incomplete = { ...feeder, design: { electrical: { ...c1.design.electrical, conductors } } };
+      const invalid = { ...elements, c1: incomplete };
+      expect(conduitFillReader({ elements: invalid })(pair.segmentId).status).toBe("unverified");
+      expect(measureElement(invalid, incomplete)?.values["qto.conductor_length"]).toBeUndefined();
+    }
+  });
+
+  it("withholds fill, adjustment and wire length for incomplete, stale or duplicate additions", () => {
+    const valid = sample([pair]);
+    const stale = { ...valid, elements: { ...valid.elements, c1: { ...valid.elements.c1, realizedBy: [asElementId(id)] } } };
+    for (const model of [
+      stale, sample([pair], 2), sample([pair, pair]), sample([{ ...pair, count: -1 }]),
+      sample([{ ...pair, count: 1.5 }]), sample([{ ...pair, role: "neutral" }]),
+      sample([{ ...pair, size: "12" }]), sample([{ ...pair, currentCarrying: undefined }]),
+      sample([{ ...pair, currentCarrying: 3 }]), sample([{ ...pair, currentCarrying: 0 }]),
+    ]) {
+      expect(conduitFillReader(model)(id)).toMatchObject({ status: "unverified", adjustment: { status: "unverified" } });
+      expect(measureElement(model.elements, model.elements.c1)?.values["qto.conductor_length"]).toBeUndefined();
+    }
   });
 });
