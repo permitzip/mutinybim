@@ -120,3 +120,17 @@ it('carries elapsed simulation time across pauses and rate changes, and resets o
     expect(slider.value).toBe('2')
   } finally { jest.useRealTimers() }
 })
+
+it('opens the requested second plan paused and never substitutes the first when that plan disappears', () => {
+  const second = { ...view, id: asElementId('second'), name: 'Second case' }
+  const base = { ...saved, elements: { ...saved.elements, second } } as ModelState
+  const props = velocityPlaybackCommand(base, 'second', { ...spec, runId: 'B' }).props
+  const both = { ...base, elements: { ...base.elements, second: { ...second, props: { ...second.props, ...props } } } } as ModelState
+  const { rerender } = render(<VelocityPlaybackPanel model={both} initialPlanId="second" />)
+  expect(screen.getByLabelText('Velocity plan').title).toBe('Second case')
+  expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
+  expect(document.activeElement === screen.getByRole('button', { name: 'Close airflow playback' })).toBe(true)
+  rerender(<VelocityPlaybackPanel model={saved} initialPlanId="second" />)
+  expect(screen.queryByLabelText('Velocity frame')).toBeNull()
+  expect(screen.getByRole('status').textContent).toMatch(/no longer available/)
+})

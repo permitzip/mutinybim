@@ -169,6 +169,8 @@ export interface InspectorSectionProps {
 
 /** What a left-rail section is given while it is open (Model › Plan opens it). */
 export interface RailSectionProps {
+  /** A view's Properties opened this tool. Repeated requests can refocus just that control. */
+  readonly viewRequest?: { readonly viewId: string; readonly nonce: number }
   readonly model: ModelState | null
   readonly error: string | null
   /** The level the open plan shows; null: the whole model. */
@@ -226,6 +228,8 @@ export interface WorkflowServices {
   /** The ribbon tab showing. */
   readonly activeTab: string
   readonly notify: (message: string, kind?: 'info' | 'error') => void
+  /** Open an add-on's rail section for the view being inspected. */
+  readonly openViewRail?: (railId: string, viewId: string) => void
   /** The open sheet; null when none is open. */
   readonly openSheetId: string | null
   readonly onOpenSheet: (sheetId: string) => void

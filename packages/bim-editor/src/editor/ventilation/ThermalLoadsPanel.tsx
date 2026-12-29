@@ -83,6 +83,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
 import { SiteOrientationControl } from '../site/SiteOrientationControl'
 import { loadRunSchema, solved } from './load-run-answer'
 import { ventilationEngine } from './pack'
+import type { RailSectionProps } from '../contributions/types'
 import { VelocityPlaybackPanel } from './VelocityPlaybackPanel'
 
 const LazyScenarioComparePanel = lazy(() =>
@@ -93,6 +94,7 @@ const LazyPerformanceLibraryPanel = lazy(() =>
 )
 
 export interface ThermalLoadsPanelProps {
+  readonly viewRequest?: RailSectionProps['viewRequest']
   /** Null while the model is loading. */
   readonly model: ModelState | null
   readonly error?: string | null
@@ -1197,6 +1199,7 @@ export function buildThermalLoadCommands(model: ModelState, snapshot: ThermalPan
  */
 export function ThermalLoadsPanel({
   model,
+  viewRequest,
   error,
   canEdit,
   blockedReason = null,
@@ -1567,7 +1570,7 @@ export function ThermalLoadsPanel({
         </p>
       ) : null}
 
-      <VelocityPlaybackPanel model={model} />
+      <VelocityPlaybackPanel key={viewRequest?.nonce} model={model} initialPlanId={viewRequest?.viewId} />
       <Tabs defaultValue="loads" className="flex flex-col gap-3">
         <TabsList className="w-full" aria-label="Thermal analysis views">
           <TabsTrigger value="loads" className="text-xs" data-testid="thermal-tab-loads">

@@ -8,17 +8,32 @@ import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 
 /** Playback never dispatches model commands. Unmount on close, room change, revision or stale data. */
-export function VelocityPlaybackPanel({ model }: { model: ModelState }) {
+export function VelocityPlaybackPanel({ model, initialPlanId }: { model: ModelState; initialPlanId?: string }) {
   const plans = useMemo(() => elementsOfKind(model.elements, 'view')
     .filter(v => isLiveElement(v) && v.props?.velocityPlayback), [model.elements])
-  const [choice, setChoice] = useState('')
-  const [open, setOpen] = useState(false)
-  const view = plans.find(v => v.id === choice) ?? plans[0]
+  const [choice, setChoice] = useState(initialPlanId ?? '')
+  const [open, setOpen] = useState(!!initialPlanId)
+  const toggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const button = toggle.current
+    if (!initialPlanId || !button) return
+    button.focus()
+    // A folded browser keeps children mounted while its rail expands.
+    if (document.activeElement === button || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (!button.getClientRects().length) return
+      observer.disconnect()
+      button.focus()
+    })
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [initialPlanId])
+  const view = choice ? plans.find(v => v.id === choice) : plans[0]
   const series = useMemo(() => view && open ? readVelocityPlayback(model, view) : null, [model, view, open])
-  if (!view) return null
+  if (!view) return choice ? <p role="status">This velocity plan is no longer available. Open another plan from Views and sheets.</p> : null
   return (
     <section aria-label="Velocity playback" className="grid min-w-0 grid-cols-1 gap-2 text-xs [overflow-wrap:anywhere] [&>*]:min-w-0">
-      <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button ref={toggle} type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Close airflow playback' : 'Airflow playback'}
       </Button>
       {open && <>
