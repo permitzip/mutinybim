@@ -2,8 +2,8 @@
 // The editor's graphics controls: choosing or clearing a detail view's profile, and a drawn item's graphic style.
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { asElementId, asRevision, commandSchema, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type DrawingItem, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
-import { PackSet, setModelStateBinder } from '@permitzip/bim-kernel/packs'
+import { asElementId, asRevision, commandSchema, DEFAULT_SETTINGS, executeCommand, GRAPHIC_STYLE_PRESET_POINT, withUpgradePolicy, type DrawingItem, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withPackSet } from '@permitzip/bim-kernel/packs'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import { GraphicsProfileField } from '../src/editor/views-sheets/ViewPropertyFields'
 import { DetailSelectionProperties } from '../src/editor/views-sheets/draft/DetailSelectionProperties'
@@ -58,15 +58,20 @@ it('does not offer structural styles on a detail of another discipline', () => {
 })
 
 it('can clear an unavailable style without offering styles from a different open model', () => {
-  const m = run(withView('structure'), { type: 'add_drawing_item', itemId: 'l', ownerId: 'v', shape: 'line', points: [{ x: 0, y: 0 }, { x: 9, y: 0 }], styleRef: 'struct.cut-outline' })
+  const other = PackSet.create([definePack(
+    { id: 'proof', name: 'Ink', version: '1.0.0', kernel: `^${PACK_CONTRACT_VERSION}` },
+    [contribute(GRAPHIC_STYLE_PRESET_POINT, [{ id: 'proof.ink', name: 'Proof ink', lineRole: 'cut_outline' }])],
+  )])
   const send = jest.fn(() => true)
-  const empty = PackSet.create([])
-  const restore = setModelStateBinder(() => empty)
+  let selected = other
+  const restore = setModelStateBinder(() => selected)
   try {
-    render(<DetailSelectionProperties items={[m.elements[asElementId('l')] as DrawingItem]} model={m} ownerId="v" canEdit blockedReason="" send={send} onCleared={jest.fn()} />)
-    expect(screen.getByTestId('detail-graphic-style')).toHaveTextContent('Unavailable (struct.cut-outline)')
+    const m = withPackSet(other, () => run(withView('structure'), { type: 'add_drawing_item', itemId: 'l', ownerId: 'v', shape: 'line', points: [{ x: 0, y: 0 }, { x: 9, y: 0 }], styleRef: 'proof.ink' }))
+    selected = PackSet.create([])
+    withPackSet(other, () => render(<DetailSelectionProperties items={[m.elements[asElementId('l')] as DrawingItem]} model={m} ownerId="v" canEdit blockedReason="" send={send} onCleared={jest.fn()} />))
+    expect(screen.getByTestId('detail-graphic-style')).toHaveTextContent('Unavailable (proof.ink)')
     open('detail-graphic-style')
-    expect(screen.queryByRole('option', { name: 'Structural: reinforcement' })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Proof ink' })).toBeNull()
     fireEvent.click(screen.getByRole('option', { name: 'None' }))
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'l', styleRef: null }), expect.any(String))
   } finally {
