@@ -509,7 +509,9 @@ function wholeWaterReport(elements: Elements, system: MepSystem, options: PipeHy
   const serving = runs.filter(({ report }) => report.kind !== "water" || report.totalFixtureUnits > 0 || report.critical?.isFixture === true);
   const water = serving.flatMap(({ report }) => (report.kind === "water" ? [report] : [])).sort(governsBefore);
   const [governing, ...others] = water;
-  if (!governing) return first.report;
+  // The first component may be an unloaded stub. Preserve a refusal on a
+  // serving component instead of using the stub's pressure as the verdict.
+  if (!governing) return serving[0]?.report ?? first.report;
   if (serving.length === 1) return governing;
   const unsolved = serving.flatMap(({ report }) => (report.kind === "not_calculated" ? [report.reason] : []));
   const reasons = [...new Set(water.flatMap((w) => w.unverified ?? []).concat(unsolved))];
@@ -1577,7 +1579,9 @@ function pressureWalk(
   const fixtures = ends.filter((e) => e.isFixture);
   const pool = fixtures.length > 0 ? fixtures : ends;
   const critical = [...pool].sort((a, c) => a.pressure - c.pressure)[0] ?? null;
-  const rounded = (e: FixtureEnd): FixtureEnd => ({ ...e, pressure: r(e.pressure, 5), elevationFt: r(e.elevationFt, 2) });
+  // Water feeds the worked sheet as well as the display. Keep the same
+  // pressure the minimum was checked against, including near a threshold.
+  const rounded = (e: FixtureEnd): FixtureEnd => ({ ...e, pressure: service === "water" ? e.pressure : r(e.pressure, 5), elevationFt: r(e.elevationFt, 2) });
   if (service === "gas") {
     // Developed length from source to each node's farthest downstream outlet (IFGC 402.4.2 branch length).
     const anyLoaded = [...load.values()].some((v) => v > 0);
@@ -1732,7 +1736,7 @@ function pressureWalk(
       ...((selectedCurveId || usedCurveId) && effectiveCurveLabel ? { demandCurveLabel: effectiveCurveLabel } : {}),
       waterTempF: tempF,
     },
-    supplyPsi: supplyKnown ? r(resolvedSupplyPsi as number, 3) : null,
+    supplyPsi: resolvedSupplyPsi ?? null,
     rootElevationFt: r(rootElevationFt, 2),
     segments: segs,
     fittings: fits,
