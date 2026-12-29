@@ -28413,10 +28413,15 @@ export default defineScript({
   run(ctx) {
     const body = "Verify the **310 CFM** and **630 CFM** branches at the return junction on M-101.";
     const alt = "M-101 return main at the two marked branches";
+    const sheetId = "sheet-m101";
     if (!picture) {
-      markups.renderSheet(ctx, "M-101", {
-        label: alt, padMm: 35, longEdgePx: 640,
-        focusMarkupIds: ["markup-bccf2c3f-3c91-4cd0-9327-47b4ff4f6141", "markup-de1100bc-68c8-48a2-8866-0f5902df08d5"],
+      const focusMarkupIds = ["markup-bccf2c3f-3c91-4cd0-9327-47b4ff4f6141", "markup-de1100bc-68c8-48a2-8866-0f5902df08d5"];
+      if (ctx.model.find(sheetId)?.kind !== "sheet" || focusMarkupIds.some(id => !ctx.model.find(id))) {
+        ctx.report("Review", "Run this example on Showcase to inspect the two marked branches on M-101.");
+        return;
+      }
+      markups.renderSheet(ctx, sheetId, {
+        label: alt, padMm: 35, longEdgePx: 640, focusMarkupIds,
       });
       ctx.report("Suggested comment", body);
       return;
@@ -28427,7 +28432,7 @@ export default defineScript({
       return;
     }
     pullRequests.finding(ctx, {
-      anchor: { kind: "sheet", id: "sheet-m101", revision: pr.branchHead },
+      anchor: { kind: "sheet", id: sheetId, revision: pr.branchHead },
       body, image: { alt, dataUrl: picture },
     });
   },
