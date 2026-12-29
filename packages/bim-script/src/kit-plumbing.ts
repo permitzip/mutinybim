@@ -774,7 +774,7 @@ export interface CompressedAirLoopSpec {
   /** Define standard flow explicitly. Pressure here is absolute. */
   readonly standardTemperature: Measure;
   readonly standardPressure: Measure;
-  /** Simultaneous dry standard flows (units.of("flow_air", scfm, "cfm")). */
+  /** Simultaneous dry standard flows (units.of("flow_air", scfm, "cfm")). Declare idle outlets with zero flow. */
   readonly loads: readonly {
     readonly segment: string; readonly end: "start" | "end"; readonly standardFlow: Measure; readonly minimumGauge?: Measure;
   }[];

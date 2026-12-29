@@ -648,7 +648,7 @@ export default defineScript({
 
 ## plumbing.compressedAirLoop
 
-Estimate simultaneous outlet pressures and signed standard flows in one compressed_air ring with laterals. Give every pipe's actual bore, absolute roughness and summed K per span in start-to-end order, splitting at hosted branch fittings. Use the end of a segment for the source and each load. Supply atmospheric and standard absolute pressures and both gas and standard temperatures. Standard CFM is dry flow_air at the named conditions. Low-speed isothermal screening only, limited to Mach 0.1, 20% absolute drop, 2 MPa absolute and 240–360 K. No elevation head, regulator, moisture, leak or transient model. Read mep_system, run_segment, run_fitting, part and load_point.
+Estimate simultaneous outlet pressures and signed standard flows in one compressed_air ring with laterals. Give every pipe's actual bore, absolute roughness and summed K per span in start-to-end order, splitting at hosted branch fittings. Use the end of a segment for the source and each load. Declare idle outlets with zero SCFM to report their static pressure. Supply atmospheric and standard absolute pressures and both gas and standard temperatures. Standard CFM is dry flow_air at the named conditions. Low-speed isothermal screening only, limited to Mach 0.1, 20% absolute drop, 2 MPa absolute and 240–360 K. No elevation head, regulator, moisture, leak or transient model. Read mep_system, run_segment, run_fitting, part and load_point.
 
 ```ts
 compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport
@@ -656,7 +656,7 @@ compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAi
 
 Topics: compressed air, shop air, SCFM, compressed_air, pipe sizing, ring main, pressure drop, Darcy-Weisbach, P-146
 
-Search phrases: compressed air loop pressure loss, shop air SCFM, compressed air pipe sizing
+Search phrases: compressed air loop pressure loss, shop air SCFM, compressed air pipe sizing, idle air outlet, zero SCFM, closed air reel, idle compressed air drop
 
 <details><summary>Example script</summary>
 
@@ -694,20 +694,22 @@ export default defineScript({
     const pipe = (segment: string, localK: number[]) => ({ segment, bore: mm(25), roughness: mm(0.002), localK });
     const psi = (n: number) => of("pressure", n, "psi");
     const load = (segment: string, scfm: number) => ({ segment, end: "end" as const, standardFlow: of("flow_air", scfm, "cfm"), minimumGauge: psi(95) });
-    const report = plumbing.compressedAirLoop(ctx, {
+    const solve = (eastScfm: number) => plumbing.compressedAirLoop(ctx, {
       system, source: { segment: feed.segment(1), end: "end", pressure: psi(100), reference: "gauge" },
       temperature: of("temperature", 25, "degC"), atmosphericPressure: of("pressure", 101325, "Pa"),
       standardTemperature: of("temperature", 20, "degC"), standardPressure: of("pressure", 101325, "Pa"),
-      loads: [load(west.segment(1), 20), load(east.segment(1), 35)],
+      loads: [load(west.segment(1), 20), load(east.segment(1), eastScfm)],
       pipes: [pipe(ring.segment(1), [0.4, 0.4]), pipe(ring.segment(2), [1.2]), pipe(ring.segment(3), [0.4, 0.2, 0.4]),
         pipe(ring.segment(4), [1.2]), pipe(feed.segment(1), [1]), pipe(west.segment(1), [1]), pipe(east.segment(1), [1])],
     });
+    const report = solve(35);
     ctx.report("Total SCFM", units.in_(report.totalStandardFlow, "cfm"));
     ctx.report("Maximum drop in psi", units.in_(report.maximumDrop, "psi"));
     ctx.report("Outlet pressures", report.outlets);
     ctx.report("Pipe spans", report.spans);
     ctx.report("Basis", report.basis);
     ctx.report("Warnings", report.warnings);
+    ctx.report("Outlet pressures with east idle", solve(0).outlets);
   },
 });
 ```

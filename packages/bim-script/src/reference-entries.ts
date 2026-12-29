@@ -7343,9 +7343,9 @@ export default defineScript({
   {
     name: "plumbing.compressedAirLoop",
     signature: "compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport",
-    summary: "Estimate simultaneous outlet pressures and signed standard flows in one compressed_air ring with laterals. Give every pipe's actual bore, absolute roughness and summed K per span in start-to-end order, splitting at hosted branch fittings. Use the end of a segment for the source and each load. Supply atmospheric and standard absolute pressures and both gas and standard temperatures. Standard CFM is dry flow_air at the named conditions. Low-speed isothermal screening only, limited to Mach 0.1, 20% absolute drop, 2 MPa absolute and 240–360 K. No elevation head, regulator, moisture, leak or transient model. Read mep_system, run_segment, run_fitting, part and load_point.",
+    summary: "Estimate simultaneous outlet pressures and signed standard flows in one compressed_air ring with laterals. Give every pipe's actual bore, absolute roughness and summed K per span in start-to-end order, splitting at hosted branch fittings. Use the end of a segment for the source and each load. Declare idle outlets with zero SCFM to report their static pressure. Supply atmospheric and standard absolute pressures and both gas and standard temperatures. Standard CFM is dry flow_air at the named conditions. Low-speed isothermal screening only, limited to Mach 0.1, 20% absolute drop, 2 MPa absolute and 240–360 K. No elevation head, regulator, moisture, leak or transient model. Read mep_system, run_segment, run_fitting, part and load_point.",
     topics: ["compressed air", "shop air", "SCFM", "compressed_air", "pipe sizing", "ring main", "pressure drop", "Darcy-Weisbach", "P-146"],
-    searchPhrases: ["compressed air loop pressure loss", "shop air SCFM", "compressed air pipe sizing"],
+    searchPhrases: ["compressed air loop pressure loss", "shop air SCFM", "compressed air pipe sizing", "idle air outlet", "zero SCFM", "closed air reel", "idle compressed air drop"],
     example: kitExampleSource("compressed-air-loop"),
   },
   {
