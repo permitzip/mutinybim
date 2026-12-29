@@ -1572,6 +1572,14 @@ export default defineScript({
     topics: ["change height", "carrySupports", "carry supports", "move supports", "raise duct with hangers", "move pipe with supports", "lower duct with supports", "move saddle", "move hanger", "move rack", "raise", "lower", "drop", "lower duct", "raise duct", "lower pipe", "move up", "move down", "height", "elevation", "offset", "dzMm", "bulkhead", "network", "riser stretches", "plumb stretches", "terminals", "registers", "taps", "move_elements"],
   },
   {
+    name: "routes.changeLevel",
+    summary: "Puts existing duct, pipe or conduit runs on another level in one undo step (`set_run_level`). By default they stay where they are in the building: slope, fittings, branches and joints are kept, and heights are measured from the new level. `keep: \"offset\"` keeps the height above the level instead, so the runs move by the difference; it is refused where a run joins something not named. Name runs by `ids` or id `prefixes`; taps and valves on them and fittings between them go too. For placed parts use `equipment.changeLevel`.",
+    signature: "changeLevel(ctx: ScriptContext, spec: { ids?: readonly string[]; prefixes?: readonly string[]; level: string; keep?: \"elevation\" | \"offset\" }): { levelId: string; keep: \"elevation\" | \"offset\"; elementIds: readonly string[] }",
+    example: kitExampleSource("run-level"),
+    topics: ["change level", "rehost", "rehost pipe", "rehost run", "move run to another level", "run level", "pipe level", "stack level", "relevel", "set_run_level", "keep elevation", "upper stack section"],
+    searchPhrases: ["put an existing pipe on another level", "rehost a stack section", "change the level of a run"],
+  },
+  {
     name: "routes.removeBranch",
     summary: "Cleanly removes a routed branch — its segments, elbows/transitions/caps, and its hosted trunk takeoff (`tap`, `tee`, or `wye`) — while leaving the trunk intact and freeing connected part connectors.",
     signature: "removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: \"disconnect\" | \"cascade\"; openEnds?: \"refuse\" | \"cap\" | \"leave\" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }",

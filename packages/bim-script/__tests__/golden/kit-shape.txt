@@ -1045,6 +1045,7 @@ routes.branch :: branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "tu
 routes.capEnd :: capEnd(ctx: ScriptContext, opts: CapEndOptions): void
 routes.catalogKey :: catalogKey(name: string): string
 routes.changeHeight :: changeHeight(ctx: ScriptContext, spec: ChangeHeightSpec): ChangedHeight
+routes.changeLevel :: changeLevel(ctx: ScriptContext, spec: { ids?: readonly string[]; prefixes?: readonly string[]; level: string; keep?: "elevation" | "offset" }): { levelId: string; keep: "elevation" | "offset"; elementIds: readonly string[] }
 routes.clearSpools :: clearSpools(ctx: ScriptContext, numbers: readonly string[]): readonly string[]
 routes.conduit :: conduit(tradeSize: Measure, type: ConduitType): RunSize
 routes.connectInto :: connectInto(ctx: ScriptContext, spec: { from: readonly { elementId: string; port: string }[]; into: string; id?: string; pumped?: boolean; points?: readonly { x: Measure; y: Measure; height?: Measure }[] }): string
@@ -1564,6 +1565,7 @@ set_record_notes (kernel)
 set_requirement_state (kernel)
 set_routing_zone_rules (kernel)
 set_run_insulation (add-on)
+set_run_level (kernel)
 set_run_support (kernel)
 set_sheet_properties (kernel)
 set_site_crs (kernel)
