@@ -1722,6 +1722,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["site photometrics", "exterior lighting", "property line spill", "missing samples"],
   },
   {
+    name: "office-receptacles",
+    title: "Office building receptacle minimum",
+    builds: "Compares 1,000 ft² with four and eight ordinary duplex yokes. The NEC 2020 screening values are 1,000 and 1,440 VA before demand.",
+    topics: ["office receptacles", "duplex yokes", "receptacle load", "NEC 220.14(K)"],
+  },
+  {
     name: "school-lighting",
     title: "School lighting minimum",
     builds: "Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.",
@@ -2003,6 +2009,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Structural details under graphic styles",
     builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
     topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
+  },
+  {
+    name: "structural-graphics-profile",
+    title: "A structural detail on the graphics profile",
+    builds: "A pad footing with a pedestal and bars, drawn from native regions and paths whose graphic styles name line roles (cut outline, reinforcement, finished grade), with a dimension and notes, on a detail view that selects the structural graphics profile struct.usgs-1: bars 0.50, cut outlines 0.35, leaders and dimensions 0.13, hatch 0.09 mm on paper. Placed on sheet S-590. Widths only; the values drawn are illustrations, not a design.",
+    topics: ["graphics profile", "drafting.graphicsProfile", "line weight", "line role", "USGS", "structural details", "reinforcement", "footing detail"],
   },
   {
     name: "precast-connection-details",

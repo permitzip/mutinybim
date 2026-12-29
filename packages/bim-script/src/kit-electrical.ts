@@ -4,7 +4,7 @@ import { partMountState, isReadonlyArray, elementsOfKind, type ModelState, type 
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
 import { schoolLightingMinimum2020 } from "@permitzip/bim-library/bim-calc";
-import type { DemandProfileItem } from "@permitzip/bim-library";
+import { officeReceptacleMinimum2020, type DemandProfileItem } from "@permitzip/bim-library";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
 import type { PlacedPart } from "./kit-building";
@@ -482,6 +482,7 @@ export const electrical = {
     });
   },
   schoolLightingMinimum2020,
+  officeReceptacleMinimum2020,
   powerScenario,
   reviewEquipmentSupply,
   comparePowerVariants,
