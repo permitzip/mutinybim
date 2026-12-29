@@ -18,6 +18,8 @@ export type GuideDrawing = {
   focus?: readonly [number, number, number, number]
   traces?: readonly Trace[]
   target?: { kind: 'sheet' | 'view'; id: string }
+  /** Host-provided notes for this drawing take precedence over the shared stop scope. */
+  scope?: ReactNode
 }
 type Stop = {
   name: string
@@ -167,7 +169,11 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
   const stop = stops[index]
   const drawing = stop?.drawings[view]
   const nextStop = stops[index + 1]
-  useLayoutEffect(() => { panel.current?.scrollTo(0, 0) }, [summary, index, open])
+  const drawingKey = drawing && JSON.stringify([guide.revision, index, view, drawing.name, !!drawing.before])
+  // Reset disclosures and scroll only when the notes change. Shared notes
+  // and the summary keep their place while switching between drawings.
+  const scopeKey = summary || drawing?.scope == null ? undefined : drawingKey
+  useLayoutEffect(() => { panel.current?.scrollTo(0, 0) }, [summary, index, open, scopeKey])
   // Keep one drawing mounted when the review fills a small screen. A
   // replaced navigation control must not send shortcuts back to the model.
   useLayoutEffect(() => {
@@ -215,6 +221,7 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
   }
   function close() { restoreFocus.current = true; setOpen(false) }
   const target = drawing.target && (!canLocate || canLocate(drawing.target)) ? drawing.target : undefined
+  const scope = drawing.scope ?? stop.scope
   if (!open) return <div className="rg-entry"><style>{guideStyles}</style>
     <Button ref={entry} size="sm" type="button" onClick={() => setOpen(true)}><Layers />{guide.name} · {guide.badge}</Button></div>
   return <section ref={root} tabIndex={-1} className="rg-root" aria-label={guide.name} onKeyDown={e => {
@@ -258,7 +265,7 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
           <div className="rg-tabs">{stop.drawings.map((item, i) =>
             <Button key={item.name} variant="ghost" type="button" aria-pressed={i === view} onClick={() => setView(i)}>{item.name}</Button>)}</div>
         )}
-        <ReviewDrawing key={JSON.stringify([guide.revision, index, view, drawing.name, !!drawing.before])} drawing={drawing} base={guide.base} proposed={guide.proposed}
+        <ReviewDrawing key={drawingKey} drawing={drawing} base={guide.base} proposed={guide.proposed}
           locateLabel={locateLabel} locate={target && onLocate ? () => { setOpen(false); onLocate(target) } : undefined} />
       </div>
       <aside className="rg-aside">
@@ -266,7 +273,7 @@ export function ReviewGuideTab({ guide, onLocate, canLocate, initiallyOpen = fal
           {summary ? guide.summary(select, index) : <>
             <small>Change {index + 1} of {stops.length}</small>
             <h2>{stop.title}</h2>
-            {stop.scope && <div className="rg-scope">{stop.scope}</div>}
+            {scope && <div key={scopeKey} className="rg-scope">{scope}</div>}
             <p>{stop.description}</p>
             <h3>Why it matters</h3><p>{stop.consequence}</p>
             <div className="rg-question"><h3>Still to verify</h3>{stop.question}</div>

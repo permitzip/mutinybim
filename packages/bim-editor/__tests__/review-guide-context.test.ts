@@ -77,6 +77,42 @@ test('the guide summary can open a specific drawing and resumes at the selected 
   expect(onLocate).toHaveBeenCalledWith({ kind: 'sheet', id: 'A-301' })
 })
 
+test('tabs and summary jumps keep the notes with their drawing', () => {
+  HTMLElement.prototype.scrollTo ??= jest.fn()
+  HTMLElement.prototype.scrollIntoView ??= jest.fn()
+  const entry = guide.stops[0]!
+  const drawing = (name: string, note?: string) => ({
+    ...entry.drawings[0]!, name, alt: name, image: name + '.svg',
+    scope: note && createElement('details', null, createElement('summary', null, note)),
+  })
+  const review: ReviewGuide = {
+    ...guide,
+    stops: [{ ...entry, scope: 'Check the landing', drawings: [
+      drawing('Plan', 'Check the turning radius'), drawing('Section', 'Check the slope'), drawing('Detail'),
+    ] }],
+    summary: goTo => createElement('button', { onClick: () => goTo(0, 1) }, 'See section'),
+  }
+  const { container } = render(createElement(ReviewGuideTab, { guide: review, initiallyOpen: true }))
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const panel = container.querySelector<HTMLElement>('.rg-scroll')!
+  panel.scrollTo = jest.fn()
+  expect(screen.queryByText('Check the landing')).toBeNull()
+  fireEvent.click(screen.getByText('Check the turning radius'))
+  expect(container.querySelector('details')?.open).toBe(true)
+  click('Section')
+  expect(panel.scrollTo).toHaveBeenCalledWith(0, 0)
+  expect(screen.queryByText('Check the turning radius')).toBeNull()
+  expect(screen.getByText('Check the slope').closest('details')?.open).toBe(false)
+  click('Detail')
+  expect(screen.queryByText('Check the slope')).toBeNull()
+  expect(screen.getByText('Check the landing')).toBeTruthy()
+  click('Scope')
+  click('See section')
+  expect(screen.getByRole('img').getAttribute('alt')).toBe('Section')
+  expect(screen.getByText('Check the slope')).toBeTruthy()
+  expect(screen.queryByText('Check the landing')).toBeNull()
+})
+
 test('a long set opens one sheet at a time and only offers live model targets', () => {
   HTMLElement.prototype.scrollTo ??= jest.fn()
   HTMLElement.prototype.scrollIntoView ??= jest.fn()
