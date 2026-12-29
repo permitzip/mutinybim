@@ -508,14 +508,33 @@ it("doesn't trust the height of a slab that lost both its outline and its offset
   expect(outcome(damaged, false).found).not.toContain("FAR");
 });
 
-it("stops when the space that shows an upper floor has no outline, rather than pass a limit", () => {
+it("passes and fails no limit when the space that shows an upper floor has no outline", () => {
   const space = (spaceId: string, levelId: string) => ({ type: "create_space", spaces: [{ spaceId, number: spaceId, name: spaceId, levelId, outline: box([0, 0], [10_000, 5_000]) }] }) as Command;
   const lot = between(smallLot(FLOOR, slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), space("sp", "L2"), space("gr", "L1")), { [SITE_LAYOUT_PARAM.maxFar]: 0.15 });
   expect(outcome(lot, false).found).toContain("FAR");
   // Without the upper floor it is within the limit.
   const { upper: _upper, sp: _sp, ...ground } = lot.elements;
   expect(outcome({ ...lot, elements: ground }, false).found).not.toContain("FAR");
-  expect(() => outcome(withBounds(lot, "sp", null as never), false)).toThrow();
+  const unreadable = withBounds(lot, "sp", null as never);
+  expect(outcome(unreadable, false).found).toBe("loading, totals, unread");
+  expect(areas(unreadable)).toMatchObject({ pass: false, unread: ["sp"] });
+});
+
+it.each([
+  ["space without an outline", "sp", () => ({ bounds: { kind: "outline", outline: null } })],
+  ["space with two corners", "sp", () => ({ bounds: { kind: "outline", outline: box([1_000, 1_000], [9_000, 4_000]).slice(0, 2) } })],
+  ["space with an unreadable level", "sp", () => ({ levelId: 1 })],
+  ["wall without ends", "wall", () => ({ start: null, end: null })],
+] as const)("doesn't count a roof when a %s was the only sign of use below", (_name, id, damage) => {
+  const use = id === "sp" ? { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([1_000, 1_000], [9_000, 4_000]) }] } as Command
+    : { type: "create_element", elementId: "wall", levelId: "L1", kind: "wall", placement: { kind: "line", start: { x: 1_000, y: 2_500 }, end: { x: 9_000, y: 2_500 } }, size: { heightMm: 3_000, thicknessMm: 200 } } as Command;
+  const sound = between(smallLot(FLOOR, slab("roof", [0, 0], [10_000, 5_000], { levelId: "L2" }), use), { [SITE_LAYOUT_PARAM.maxFar]: 0.15 });
+  expect(outcome(sound, false).found).not.toContain("FAR");
+  const element = sound.elements[id];
+  if (!element) throw new Error("Missing record");
+  const damaged = { ...sound, elements: { ...sound.elements, [id]: { ...element, ...damage() } } } as ModelState;
+  expect(areas(damaged)).toMatchObject({ pass: false, unread: [id] });
+  expect(outcome(damaged, false).found).not.toContain("FAR");
 });
 
 it("reads two sound floors under a slab with no corners and an unreadable level", () => {

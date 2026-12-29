@@ -315,7 +315,7 @@ export function polygonPerimeterFt(poly: readonly Vec2[]): number {
 export interface UnmeasuredOutline {
   readonly id: string;
   readonly name: string;
-  readonly kind: "slab" | "pad" | "space" | "room" | "zone";
+  readonly kind: "slab" | "pad" | "space" | "room" | "wall" | "zone";
 }
 
 /** True when the floor area may be short because a slab, a space or a room couldn't be measured. */
@@ -330,7 +330,7 @@ export function floorAreaIsPartial(stats: Pick<SiteStatisticsResult, "unmeasured
 function measuredAreaSqFt(outline: readonly Vec2[]): number | null {
   // A space may be drawn without bounds. Slabs with fewer than three
   // corners are already excluded from classification and reported below.
-  if (outline.length === 0) return 0;
+  if (outline?.length === 0) return 0;
   return isWholeOutline(outline) ? outlineAreaMm2(outline) / SQMM_PER_SQFT : null;
 }
 
@@ -339,7 +339,7 @@ function measuredAreaSqFt(outline: readonly Vec2[]): number | null {
  * its other corners: it adds no area, but it is still in the way.
  */
 function unmeasuredFootprint(footprint: Omit<BuildingFootprintSummary, "areaSqFt">): BuildingFootprintSummary {
-  return { ...footprint, outline: footprint.outline.filter(hasCoordinates), areaSqFt: 0 };
+  return { ...footprint, outline: (footprint.outline ?? []).filter(hasCoordinates), areaSqFt: 0 };
 }
 
 // ── Building Footprint & GFA Discovery (Live from Model Elements) ────────────
@@ -374,7 +374,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const groundLevel = groundLevelOf(model.elements);
   const groundLevelId = groundLevel?.id;
 
-  const { floors, pads, mayBeRoofs, damaged } = buildingSlabs(model);
+  const { floors, pads, mayBeRoofs, damaged, unreadable } = buildingSlabs(model);
   const isOnGround = (slab: Slab): boolean => {
     const slabLevel = slab.partition?.level;
     // A damaged record can hold something other than text for its level.
@@ -547,6 +547,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
         }
       }
     }
+  }
+
+  // Name what made the count uncertain, though its area or outline may be sound.
+  for (const el of [...unreadable, ...damagedSlabs.filter((slab) => isWholeOutline(slab.outline))]) {
+    if (!unmeasured.some((o) => o.id === el.id)) unmeasured.push({ id: el.id, name: ("name" in el && el.name) || el.id, kind: el.kind });
   }
 
   const buildingFootprintSqFt = groundSlabSqFt > 0 ? groundSlabSqFt : roomGroundSqFt;
