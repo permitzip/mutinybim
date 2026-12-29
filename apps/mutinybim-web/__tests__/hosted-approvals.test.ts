@@ -143,7 +143,18 @@ test("a review opens in its admitted working copy and refreshes only for the sam
     const page = await fetch(origin + path, { headers: { cookie: login } });
     expect(page.status).toBe(200);
     expect(page.headers.get("cache-control")).toBe("no-store");
-    const data = JSON.parse((await page.text()).match(/id="mutinybim-page">([^<]+)/)![1]!);
+    const html = await page.text();
+    const loading = html.split('<div id="app">')[1]!.split('<script type="module"')[0]!;
+    expect(loading).toContain('role="status"');
+    expect(loading).toContain("Cooling access");
+    expect(loading).toContain("Main " + mainRevision + " → Copy " + head.revision);
+    expect(loading).toContain('href="/approvals"');
+    expect(loading).not.toMatch(/<form|<button|operationId|confirmation|Keep the aisle clear/);
+    const plain = await fetch(origin + "/m/" + id, { headers: { cookie: login } });
+    const ordinary = await plain.text();
+    expect(ordinary).toContain("Opening MutinyBIM…");
+    expect(ordinary).not.toMatch(/Cooling access|Back to Approvals/);
+    const data = JSON.parse(html.match(/id="mutinybim-page">([^<]+)/)![1]!);
     expect(data.branchReview).toMatchObject({ id: requestId, model, review, version: expect.stringMatching(/^[a-f0-9]{64}$/) });
     const refresh = (cookie = login, route = path) => fetch(origin + route, {
       headers: { cookie, "x-approval-version": data.branchReview.version }, redirect: "manual",
@@ -158,6 +169,8 @@ test("a review opens in its admitted working copy and refreshes only for the sam
       expect(await response.json()).toEqual({ current: false });
     };
     await denied(await refresh(await signIn()));
+    await denied(await refresh(login, path + "&approval=" + requestId));
+    await denied(await refresh(login, path + "&branch=" + copy.branchId));
     await denied(await refresh(login, `/m/${id}?approval=${requestId}`));
     for (const changed of [
       { ...original, model: { ...model, revision: model.revision + 1 } },
