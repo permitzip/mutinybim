@@ -306,7 +306,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - levelId: string
 - walls?: { wallId: string; start: { x: number; y: number }; end: { x: number; y: number }; thicknessMm: number; heightMm?: number; wallType?: string }[]
 - openings?: { openingId: string; wallId: string; kind: "door"|"window"; offsetMm: number; widthMm: number; heightMm?: number; mark?: string }[]
-- rooms?: { roomId: string; number: string; name: string; outline: { x: number; y: number }[] }[]
+- rooms?: { roomId: string; heightMm?: number; number: string; name: string; outline: { x: number; y: number }[] }[]
 - casework?: { componentId: string; typeName: string; position: { x: number; y: number }; size: { x: number; y: number }; rotationDeg?: number }[]
 
 ## add_construction_stage
