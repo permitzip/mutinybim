@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { measureIn, strayLengthUnit, type Measure } from "@permitzip/bim-units";
+import { UnitError, measureIn, strayLengthUnit, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError } from "./context";
 
 const HELPER_FOR = new Map<unknown, string>([
@@ -38,4 +38,32 @@ export function lengthOptionIn(value: Measure | number, unit: "mm" | "ft" | "in"
   const amount = value.value;
   if (!Number.isFinite(amount)) throw new ScriptRunError(`${what} must be a finite length.`);
   return measureIn({ kind: "length", value: amount }, unit);
+}
+
+/** Where a call's arguments hold a length with a second unit: "start.x", "own[0].at.y". */
+function extraUnitIn(value: unknown, path: string, depth = 0): { readonly length: object; readonly path: string } | null {
+  if (typeof value !== "object" || value === null || depth > 8) return null;
+  if ("kind" in value && value.kind === "length" && strayLengthUnit(value)) return { length: value, path };
+  for (const [key, item] of Object.entries(value)) {
+    const found = extraUnitIn(item, Array.isArray(value) ? `${path}[${key}]` : path ? `${path}.${key}` : key, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The refusal of a length with a second unit, naming the option that holds it. Any other error comes back as it is. */
+export function nameExtraUnit(err: unknown, call: string, params: readonly string[], args: readonly unknown[]): unknown {
+  if (!(err instanceof UnitError)) return err;
+  for (const [i, arg] of args.entries()) {
+    // `ctx` comes first. A helper's own options are named without the word "spec".
+    const name = params[i] ?? `argument ${i + 1}`;
+    const found = i === 0 ? null : extraUnitIn(arg, ["spec", "opts", "options"].includes(name) ? "" : name);
+    if (!found) continue;
+    try {
+      refuseLabel(found.length, `${call}: ${found.path || name}`);
+    } catch (named) {
+      return named;
+    }
+  }
+  return err;
 }

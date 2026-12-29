@@ -32,6 +32,7 @@ function discoverKitNamespaces(): Readonly<Record<string, Record<string, unknown
 }
 
 const KIT_NAMESPACES = discoverKitNamespaces();
+const TAKES_CTX = /^[\w$]+\s*(?:<[^(]*>)?\s*\(\s*ctx\s*:/;
 
 describe("bim-script reference auto-discovery coverage", () => {
   const exportedFunctions = new Set<string>();
@@ -53,6 +54,22 @@ describe("bim-script reference auto-discovery coverage", () => {
         "plumbing", "mechanical", "civil", "branches",
       ]),
     );
+  });
+
+  it("wraps every namespace's calls, so a refused one leaves none of its edits", () => {
+    const open = KIT_ENTRIES.flatMap(({ name, signature }) => {
+      const [namespace = "", member = ""] = name.split(".");
+      const call = KIT_NAMESPACES[namespace]?.[member];
+      // The wrapper asks for ctx in the same words everywhere.
+      if (typeof call !== "function" || !TAKES_CTX.test(signature)) return [];
+      try {
+        Reflect.apply(call, undefined, []);
+      } catch (err) {
+        if (String(err).includes("the first argument must be the script context (ctx)")) return [];
+      }
+      return [name];
+    });
+    expect(open).toEqual([]);
   });
 
   it("documents every exported kit function in KIT_ENTRIES (zero drift between code and reference/docs)", () => {

@@ -136,6 +136,8 @@ it("rejects an inherited or hidden units label and a changing kind even where th
 });
 
 it.each<[string, Call]>([
+  ["mechanical.sizeDucts: holdHeight", (ctx, _, holdHeight) => partial(mechanical.sizeDucts, ctx, { holdHeight })],
+  ["games.fromFindings: start.x", (ctx, level, x) => partial(games.fromFindings, ctx, { name: "Finds", level, start: { x, y: zero } })],
   ["electrical: gridSpacing", (ctx, _, gridSpacing) => electrical.runPhotometrics(ctx, { gridSpacing })],
   ["checks.move: from", (ctx, _, from) => partial(checks.move, ctx, { kind: "slide", parts: ["door"], axis: "x", from, to: ft(1) })],
 ])("names the option %s", async (name, call) => {
@@ -161,6 +163,20 @@ it("leaves none of a refused call's edits when the script goes on without it", a
   }, { kind: "length", value: 1, unit: "ft" });
   expect(seen).toEqual([0, 0, 1]);
   expect(JSON.stringify(output)).not.toContain("First");
+});
+
+it("leaves no part type behind when a game can't be made", async () => {
+  const output = await run((ctx, level) => {
+    expect(() => games.fromFindings(ctx, { name: "Finds", level, own: [{ at: { x: zero, y: zero }, why: "Test" }] })).toThrow();
+  }, zero);
+  expect(JSON.stringify(output)).not.toContain("save_part_types");
+});
+
+it("refuses a misspelled label whatever unit it names, and leaves other added fields alone", async () => {
+  const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Roof", elevation });
+  for (const says of ["centimetres", "US survey feet"]) await expect(run(level, { kind: "length", value: 10, unti: says })).rejects.toThrow('"unti" (did you mean "unit"?)');
+  await expect(run(level, { kind: "length", value: 10, get unti() { return "ft"; } })).rejects.toThrow('"unti"');
+  expect(JSON.stringify(await run(level, { ...ft(10), source: "survey", until: "May" }))).toContain('"elevationMm":3048');
 });
 
 it("refuses a labelled length as a parameter's value, default or limit", () => {

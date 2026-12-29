@@ -554,6 +554,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const modifiedOrDeleted = new UndoableSet();
   const deletedModelIds = new UndoableSet();
   const supersededInRun = new Map<string, string>();
+  /** Each change to it with what it held before, so going back costs only what changed since. */
+  const supersessions: { readonly from: string; readonly was: string | undefined }[] = [];
   const recordedInRun = new UndoableSet();
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
@@ -593,7 +595,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     // Every kit call takes a snapshot, so it must not copy sets that grow with the script's edits.
     const sets = [touched, modifiedOrDeleted, deletedModelIds, recordedInRun].map(set => ({ set, changes: set.changes }));
     const reported = [...reportKeys(ctx)];
-    const superseded = [...supersededInRun];
+    const superseded = supersessions.length;
     const metadata = { label, publicNote, privateNote, reportBytes, reportsCut, reviewActions };
     return { restore() {
       working = model;
@@ -603,8 +605,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       for (const { set, changes } of sets) set.undoTo(changes);
       reportKeys(ctx).clear();
       for (const key of reported) reportKeys(ctx).add(key);
-      supersededInRun.clear();
-      for (const [from, to] of superseded) supersededInRun.set(from, to);
+      for (const { from, was } of supersessions.splice(superseded).reverse()) {
+        if (was === undefined) supersededInRun.delete(from);
+        else supersededInRun.set(from, was);
+      }
       ({ label, publicNote, privateNote, reportBytes, reportsCut, reviewActions } = metadata);
     } };
   };
@@ -1191,6 +1195,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       for (const key of calcKeys.values()) key.advance(working, result);
       working = result.model;
       if (step.type === "supersede_determination") {
+        supersessions.push({ from: step.determinationId, was: supersededInRun.get(step.determinationId) });
         supersededInRun.set(step.determinationId, step.newDeterminationId);
       } else if (step.type === "record_determination") {
         recordedInRun.add(step.determinationId);

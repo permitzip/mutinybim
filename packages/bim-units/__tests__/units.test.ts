@@ -121,6 +121,11 @@ describe("conversion", () => {
 });
 
 describe("kinds keep meanings apart", () => {
+  it("doesn't print a length labelled with another unit", () => {
+    expect(() => formatMeasure({ kind: "length", value: 10, unit: "ft" } as Measure, PROFILE_US_FEET_INCHES)).toThrow("extra unit field");
+    expect(formatMeasure(measure("length", 10, "ft"), PROFILE_US_FEET_INCHES)).toBe("10'-0\"");
+  });
+
   it("refuses WSFU + DFU at compile time and at runtime", () => {
     const supply = qty("fixture_units_supply", 2, "WSFU");
     const drainage = qty("fixture_units_drainage", 3, "DFU");
