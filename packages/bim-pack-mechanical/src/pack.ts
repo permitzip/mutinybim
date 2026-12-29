@@ -36,7 +36,6 @@ import { OCCUPANT_DIVERSITY_READER, SEQUENCE_VENTILATION_READER } from "./sequen
 import {
   ANNUAL_COMFORT_SOURCE,
   ANNUAL_SERIES_SOURCE,
-  VELOCITY_SLICE_GRAPHICS,
   MECHANICAL_THERMAL_PARAMETER_SET,
   THERMAL_SPACE_USE_RATE_TARGETS,
   THERMAL_SPACE_USE_RATE_VALUES,
@@ -44,6 +43,7 @@ import {
   OCCUPANT_DIVERSITY_POINT,
   SEQUENCE_VENTILATION_POINT,
   STAGED_UNIT_CHART,
+  VELOCITY_SLICE_GRAPHICS,
   UNIT_VENTILATION_CHART,
 } from "@permitzip/bim-pack-thermal";
 import { FIELD_RESOLVER_POINT, IFC_INSULATION_SHELL_FIELD_RESOLVER, BUILTIN_LIBRARY_VERSION, guard, isDuctDesignCommand, ductDesignCommandSchemas, refuse, type BlockTableDef, type FieldProviderRow, type NetworkAdapterItem, type PackCommandDef, type PressureTargetRow, type TagFieldAliasRow, type TagStylePresetRow } from "@permitzip/bim-kernel";

@@ -13,12 +13,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
 - [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit.
-- [`thermal.setVelocitySlice`](#thermalsetvelocityslice): Draw one external CFD speed grid on a floor plan and its sheets.
 - [`thermal.unitAirStates`](#thermalunitairstates): Read the saved EnergyPlus result of one packaged unit.
 - [`thermal.ventilationResult`](#thermalventilationresult): Read the saved CO2 and outdoor airflow of a unit, or the CO2 of a room, from an EnergyPlus run with `ventilation` and `writeback: true`.
 - [`thermal.placeVentilationChart`](#thermalplaceventilationchart): Place a live chart of a unit's saved EnergyPlus run on a sheet, over one design day. `show: "co2"` draws its CO2 sensor against its most crowded room. `show: "outdoor_air"` draws the outdoor airflow against what the rooms need for the people in them, and the minimum the control asks for. `designDay` defaults to the one with the most CO2.
 - [`thermal.stagedRunResult`](#thermalstagedrunresult): Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: "auto"`, `stagedUnits: [mark or id]` and `writeback: true`.
 - [`thermal.placeStagedRunChart`](#thermalplacestagedrunchart): Place a live chart of a unit's saved staged run on a sheet, over one design day. `show: "modes"` draws the minutes of each hour in each mode, its stages added together. `show: "temperature"` and `show: "humidity"` draw its control room's hourly average. `designDay` defaults to the one with the most compressor hours.
+- [`thermal.setVelocitySlice`](#thermalsetvelocityslice): Draw one external CFD speed grid on a floor plan and its sheets.
 - [`thermal.verifyEquipmentCutSheet`](#thermalverifyequipmentcutsheet): Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).
 - [`thermal.listWeatherStations`](#thermallistweatherstations): Return the 8 built-in offline ASHRAE 169 climate-zone EPW starter weather station descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`, `longitudeDeg`).
 - [`thermal.siteClimate`](#thermalsiteclimate): The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning).
@@ -517,60 +517,6 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "BA-107", name: "RTU-E1 OPERATING MODES AND SETTINGS", discipline: "mechanical.automation" });
     documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
     ctx.label(`RTU-E1: ${after.modes.length} modes and ${after.controls.length} settings on BA-107`);
-  },
-});
-```
-
-</details>
-
-## thermal.setVelocitySlice
-
-Draw one external CFD speed grid on a floor plan and its sheets. Use reads: { all: true }. Give a rectangular grid up to 64 by 64, cell centre speeds in m/s, null for masked or outside cells. The first centre is (x0Mm, y0Mm). Columns advance by dxMm in model +X, rows by dyMm in +Y. zMm is absolute elevation. Leave 22 mm of paper clear below the grid in a plan at least 170 by 50 mm. Fixed lower bounds are 0, 0.002, 0.005, 0.01, 0.02, 0.05 and 0.1 m/s. To refresh, give the displayed replacesRunId, a new runId, a later UTC ranAt and the same space and grid. The external simulation and mask are supplied by you. Changes since import to the space, level, site or watchedIds hide the field until refreshed.
-
-```ts
-setVelocitySlice(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "m/s", x0Mm: number, y0Mm: number, zMm: number, dxMm: number, dyMm: number, rows: (number | null)[][], watchedIds?: string[], replacesRunId?: string }): void
-```
-
-Topics: thermal, CFD, speed slice, velocity heatmap, external CFD, airflow map
-
-Search phrases: velocity heatmap, external CFD slice, plot CFD on sheet, air speed grid, velocity slice, airflow heat map, CFD heatmap, masked velocity grid
-
-<details><summary>Example script</summary>
-
-```ts
-// SPDX-License-Identifier: Apache-2.0
-/** Run npm run example -- velocity-slice. A synthetic test grid only. */
-import { building, defineScript, documents, thermal, units } from "@permitzip/bim-script";
-
-function samples(factor: number) {
-  return Array.from({ length: 32 }, (_, j) => Array.from({ length: 40 }, (_, i) => {
-    if (j >= 22 && i >= 30) return null;
-    const distance = ((i - 9) / 10) ** 2 + ((j - 12) / 8) ** 2;
-    return factor * Math.exp(-distance);
-  }));
-}
-
-export default defineScript({
-  kind: "layout",
-  reads: { all: true },
-  parameters: {},
-  run(ctx) {
-    ctx.note({ publicNote: "Added synthetic speed samples to M-792 for testing the import. No solver was run." });
-    const level = building.level(ctx, { name: "Slice example", elevation: units.mm(3000) });
-    const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
-    const spaceId = building.space(ctx, { level, name: "Test space", number: "DEMO-792",
-      outline: [point(0, 0), point(10000, 0), point(10000, 5500), point(7500, 5500), point(7500, 8000), point(0, 8000)] });
-    const plan = ctx.id("plan");
-    ctx.edit({ type: "create_view", viewId: plan, name: "Synthetic speed example", viewType: "floor_plan",
-      props: { level: "Slice example", scale: 50 }, crop: { min: { x: -1200, y: -1800 }, max: { x: 11200, y: 8800 } } });
-    const basis = { spaceId, solver: "Synthetic test", unit: "m/s" as const, x0Mm: 125, y0Mm: 125, zMm: 4100, dxMm: 250, dyMm: 250 };
-    thermal.setVelocitySlice(ctx, plan, { ...basis, runId: "sample-A", ranAt: "2026-01-01T00:00:00Z", rows: samples(0.09) });
-    const sheet = documents.sheet(ctx, { number: "M-792", name: "Air speed sample only" });
-    documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(230) });
-    // A later run needs only this update with its own provenance and cell values.
-    thermal.setVelocitySlice(ctx, plan, { ...basis, replacesRunId: "sample-A", runId: "sample-B", ranAt: "2026-01-02T00:00:00Z", rows: samples(0.12) });
-    ctx.report("Synthetic velocity field", { spaceId, plan, sheet, runId: "sample-B" });
-    ctx.label("Refresh synthetic speed overlay on M-792");
   },
 });
 ```
@@ -1290,6 +1236,60 @@ export default defineScript({
       day: day.designDay, room, wholeDay: v.hours_above_humidity_setpoint, occupiedHours: v.occupied_hours_above_humidity_setpoint, unitScheduledFor: day.values.hours_occupied,
     }))));
     ctx.label(`RTU-S1: ${staged.stages} whole stages, on at least ${staged.minimumOnMinutes} min and off at least ${staged.minimumOffMinutes} min`);
+  },
+});
+```
+
+</details>
+
+## thermal.setVelocitySlice
+
+Draw one external CFD speed grid on a floor plan and its sheets. Use reads: { all: true }. Give a rectangular grid up to 64 by 64, cell centre speeds in m/s, null for masked or outside cells. The first centre is (x0Mm, y0Mm). Columns advance by dxMm in model +X, rows by dyMm in +Y. zMm is absolute elevation. Leave 22 mm of paper clear below the grid in a plan at least 170 by 50 mm. Fixed lower bounds are 0, 0.002, 0.005, 0.01, 0.02, 0.05 and 0.1 m/s. To refresh, give the displayed replacesRunId, a new runId, a later UTC ranAt and the same space and grid. The external simulation and mask are supplied by you. Changes since import to the space, level, site or watchedIds hide the field until refreshed.
+
+```ts
+setVelocitySlice(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "m/s", x0Mm: number, y0Mm: number, zMm: number, dxMm: number, dyMm: number, rows: (number | null)[][], watchedIds?: string[], replacesRunId?: string }): void
+```
+
+Topics: thermal, CFD, speed slice, velocity heatmap, external CFD, airflow map
+
+Search phrases: velocity heatmap, external CFD slice, plot CFD on sheet, air speed grid, velocity slice, airflow heat map, CFD heatmap, masked velocity grid
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run npm run example -- velocity-slice. A synthetic test grid only. */
+import { building, defineScript, documents, thermal, units } from "@permitzip/bim-script";
+
+function samples(factor: number) {
+  return Array.from({ length: 32 }, (_, j) => Array.from({ length: 40 }, (_, i) => {
+    if (j >= 22 && i >= 30) return null;
+    const distance = ((i - 9) / 10) ** 2 + ((j - 12) / 8) ** 2;
+    return factor * Math.exp(-distance);
+  }));
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Added synthetic speed samples to M-792 for testing the import. No solver was run." });
+    const level = building.level(ctx, { name: "Slice example", elevation: units.mm(3000) });
+    const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const spaceId = building.space(ctx, { level, name: "Test space", number: "DEMO-792",
+      outline: [point(0, 0), point(10000, 0), point(10000, 5500), point(7500, 5500), point(7500, 8000), point(0, 8000)] });
+    const plan = ctx.id("plan");
+    ctx.edit({ type: "create_view", viewId: plan, name: "Synthetic speed example", viewType: "floor_plan",
+      props: { level: "Slice example", scale: 50 }, crop: { min: { x: -1200, y: -1800 }, max: { x: 11200, y: 8800 } } });
+    const basis = { spaceId, solver: "Synthetic test", unit: "m/s" as const, x0Mm: 125, y0Mm: 125, zMm: 4100, dxMm: 250, dyMm: 250 };
+    thermal.setVelocitySlice(ctx, plan, { ...basis, runId: "sample-A", ranAt: "2026-01-01T00:00:00Z", rows: samples(0.09) });
+    const sheet = documents.sheet(ctx, { number: "M-792", name: "Air speed sample only" });
+    documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(230) });
+    // A later run needs only this update with its own provenance and cell values.
+    thermal.setVelocitySlice(ctx, plan, { ...basis, replacesRunId: "sample-A", runId: "sample-B", ranAt: "2026-01-02T00:00:00Z", rows: samples(0.12) });
+    ctx.report("Synthetic velocity field", { spaceId, plan, sheet, runId: "sample-B" });
+    ctx.label("Refresh synthetic speed overlay on M-792");
   },
 });
 ```

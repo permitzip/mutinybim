@@ -22,8 +22,6 @@ import {
 import {
   BUILT_IN_WEATHER_STATIONS,
   EPJSON_VERSION,
-  velocitySliceCommand,
-  type VelocitySliceInput,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
@@ -49,6 +47,8 @@ import {
   synthesizeClimateZoneEpw,
   preflightEpJson,
   verifyEquipmentCutSheet,
+  velocitySliceCommand,
+  type VelocitySliceInput,
   type AnnualRunPeriodOptions,
   type BuildingTerrain,
   type CompareScenariosOptions,
@@ -978,23 +978,6 @@ export const thermal = {
   },
 
   /**
-   * Draw external cell-centre speed magnitudes on a floor plan. First centre
-   * (x0Mm, y0Mm) is lower left. Columns increase in model +X, rows in +Y.
-   * Reuse the plan and supply replacesRunId to refresh existing sheets.
-   */
-  setVelocitySlice(ctx: ScriptContext, viewId: string, spec: VelocitySliceInput): void {
-    const what = "thermal.setVelocitySlice";
-    const cmd = onCompleteWorking(ctx, what, model => {
-      try {
-        return velocitySliceCommand(model, viewId, spec);
-      } catch (error) {
-        throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the grid and space."}`);
-      }
-    });
-    ctx.edit(cmd);
-  },
-
-  /**
    * The saved EnergyPlus result of one packaged unit: the air leaving each of
    * its sections in each mode, and the EnergyPlus object behind each section.
    * `runEnergyPlus({ hvacMode: "auto", writeback: true })` saves it.
@@ -1053,6 +1036,23 @@ export const thermal = {
       ...(spec.title !== undefined ? { title: spec.title } : {}),
       params: { unit: typeof spec.unit === "string" ? spec.unit : spec.unit.id, show: spec.show, ...(spec.designDay !== undefined ? { designDay: spec.designDay } : {}) },
     });
+  },
+
+  /**
+   * Draw external cell-centre speed magnitudes on a floor plan. First centre
+   * (x0Mm, y0Mm) is lower left. Columns increase in model +X, rows in +Y.
+   * Reuse the plan and supply replacesRunId to refresh existing sheets.
+   */
+  setVelocitySlice(ctx: ScriptContext, viewId: string, spec: VelocitySliceInput): void {
+    const what = "thermal.setVelocitySlice";
+    const cmd = onCompleteWorking(ctx, what, model => {
+      try {
+        return velocitySliceCommand(model, viewId, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the grid and space."}`);
+      }
+    });
+    ctx.edit(cmd);
   },
 
   /**
