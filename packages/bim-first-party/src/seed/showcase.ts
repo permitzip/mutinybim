@@ -6179,6 +6179,7 @@ function buildShowcase(modelId: string): ModelState {
       paragraphs: [
         { runs: [{ text: "DRAINAGE COORDINATION", bold: true }] },
         { runs: [{ text: "Metric routing messages show the drain grade as a percentage. Changing message units does not change the pipe slope." }] },
+        { runs: [{ text: "U-201 marks the Level 2 load. Run load-point-names to see paired loads." }] },
       ],
     },
 

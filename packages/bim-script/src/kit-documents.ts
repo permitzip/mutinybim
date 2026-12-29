@@ -6889,13 +6889,15 @@ export const documents = {
   /**
    * Every text label rendered on a plan view (paper mm, including rotated tags
    * and laid-out text blocks) plus any colliding pairs, so a script can verify
-   * legibility and move overlapping tags.
+   * legibility and move overlapping tags. A printed load designator carries
+   * its loadPointId even when several loads share a plan position.
    */
   planLabels(ctx: ScriptContext, viewRef: string): {
     readonly viewId: string;
     readonly scale: number;
     readonly labels: readonly {
       readonly text: string;
+      readonly loadPointId?: string;
       readonly at: { readonly xMm: number; readonly yMm: number };
       readonly sizeMm: number;
       readonly anchor: "start" | "middle" | "end";
@@ -6905,7 +6907,7 @@ export const documents = {
   } {
     return onWorking(ctx, "documents.planLabels", (m) => {
       const v = viewIn(m, viewRef, "planLabels");
-      const { scene, frame } = buildViewScene(m, v.id);
+      const { scene, frame } = buildViewScene(m, v.id, [], { traceSources: true });
       const r2 = (n: number) => Math.round(n * 100) / 100;
       const rotatedBounds = (
         origin: { readonly x: number; readonly y: number },
@@ -6943,6 +6945,7 @@ export const documents = {
       };
       const labels: {
         readonly text: string;
+        readonly loadPointId?: string;
         readonly at: { readonly xMm: number; readonly yMm: number };
         readonly sizeMm: number;
         readonly anchor: "start" | "middle" | "end";
@@ -6955,8 +6958,10 @@ export const documents = {
           const y0 = p.at.y - p.size;
           const x1 = x0 + w;
           const y1 = p.at.y + p.size * 0.25;
+          const id = p.source?.elementId;
           return {
             text: p.text,
+            ...(id && m.elements[id]?.kind === "load_point" ? { loadPointId: id } : {}),
             at: { xMm: r2(p.at.x), yMm: r2(p.at.y) },
             sizeMm: p.size,
             anchor: p.anchor,

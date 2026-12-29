@@ -4395,10 +4395,10 @@ export default defineScript({
   },
   {
     name: "documents.planLabels",
-    summary: "Returns every rendered text label on a plan view (paper mm coordinates and bounding boxes) plus any overlapping pairs, so scripts can verify legibility and move colliding tags.",
-    signature: "planLabels(ctx: ScriptContext, viewRef: string): { viewId: string; scale: number; labels: { text: string; at: { xMm: number; yMm: number }; sizeMm: number; anchor: string; box: { minX: number; minY: number; maxX: number; maxY: number } }[]; overlaps: { a: string; b: string; overlapAreaMm2: number }[] }",
+    summary: "Returns printed plan labels, boxes in paper mm and overlapping pairs. Load point names carry loadPointId. Where names overlap, the plan uses nearby free rows without moving their loads.",
+    signature: "planLabels(ctx: ScriptContext, viewRef: string): { viewId: string; scale: number; labels: { text: string; loadPointId?: string; at: { xMm: number; yMm: number }; sizeMm: number; anchor: string; box: { minX: number; minY: number; maxX: number; maxY: number } }[]; overlaps: { a: string; b: string; overlapAreaMm2: number }[] }",
     example: layout(`${WALLS}\n${PLAN}\n    const report = documents.planLabels(ctx, plan);\n    ctx.label(\`\${report.labels.length} labels, \${report.overlaps.length} overlaps\`);`),
-    topics: ["plan labels", "overlaps", "legibility", "tags", "inspect", "qa"],
+    topics: ["plan labels", "overlaps", "legibility", "tags", "inspect", "qa", "load point", "loadPointId", "load-point-names"],
   },
   {
     name: "documents.spotElevation",
