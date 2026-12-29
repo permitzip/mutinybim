@@ -169,6 +169,8 @@ import { isElementPinnedInModel, resolve3dPinCommands } from './views-sheets/pin
 import { ANGLE_SNAP_OPTIONS, angleSnapLabel, setAngleSnap, setSnapGridMm, useAngleSnap, useSnapGridMm } from './snap-grid'
 import { getSelectionLocks, setSelectionLocks } from './selection-locks'
 import { readLastOpenItem, readOpenTabs, writeLastOpenItem, writeOpenTabs } from './views-sheets/last-open-view'
+import { matchesGuide } from './proposals/review-guide-context'
+import { ReviewGuideTab, type ReviewGuide } from './proposals/ReviewGuide'
 import type { PublishedModelReview } from './proposals/published-comparison'
 import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
@@ -295,6 +297,8 @@ interface Props {
   sidebarShortcuts?: { readonly left?: string | null; readonly right?: string | null }
   /** Called after "Open in new window" launches standalone MutinyBIM so an embedded host can suspend its inline copy. */
   onOpenedNewWindow?: () => void
+  /** Withdraw the guide on grant loss, sign-out or a change of acting organization. */
+  reviewGuide?: ReviewGuide | null
   /** Host-owned watched publication; cleared immediately on access/context loss. */
   publishedReview?: PublishedModelReview | null
   onClosePublishedReview?: () => void
@@ -357,7 +361,7 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
 /** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -4398,7 +4402,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
+      {reviewGuide && !publishedReview && !redlineReview && (
+        <ModelFromStore store={modelStore}>
+          {(shown) => matchesGuide(reviewGuide, userId, pageBranch ?? parseBranchModelId(projectId)?.branchId ?? null, shown,
+            connection === 'live' && !loadError && !problem && save.pending === 0 && shown === sessionRef.current?.confirmedModel()) ?
+            <ReviewGuideTab key={reviewGuide.id} guide={reviewGuide} onLocate={item => {
+              const record = shown?.elements[item.id]
+              if (record?.kind === item.kind && !('deleted' in record && record.deleted)) openItem(item)
+            }} /> : null}
+        </ModelFromStore>
+      )}
+      <div className="flex min-h-0 flex-1" data-guide-return="">
         <SurfaceRail {...rail} />
 
         <div className="relative min-w-0 flex-1 bg-muted/40">
