@@ -268,7 +268,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Surface faces | 1 |
 | Symbols | 17 |
 | Tag style presets | 7 |
-| Values a guest's walk reads | 11 |
+| Values a guest's walk reads | 12 |
 | View graphics | 1 |
 | Zone purposes | 1 |
 
