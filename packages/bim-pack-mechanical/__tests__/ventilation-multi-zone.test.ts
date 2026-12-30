@@ -25,7 +25,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { definePack, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { to } from "@permitzip/bim-units";
-import { mechanicalStarterTypes, VentilationEngine, ventilationReaderContribution } from "../src";
+import { mechanicalStarterTypes, renderVentilationTable, VentilationEngine, ventilationReaderContribution } from "../src";
 import {
   evaluateMultiZoneSystemFromModel,
   evaluateMultiZoneVentilation,
@@ -637,6 +637,51 @@ describe("evaluateMultiZoneSystemFromModel & ventilationMultiZoneCalc end-to-end
     expect(r.unitComparison).toBe("short");
     expect(r.conflicts).toHaveLength(1);
     expect(r.conflicts[0]).toMatch(/1,000 cfm.*below.*1,100 cfm/);
+  });
+
+  function diffuserType(): PartTypeElement {
+    const diffuser = starterPartType("builtin:supply-diffuser-24@1", "type-sd");
+    return { ...diffuser, definition: { ...diffuser.definition, instanceParams: [
+      ...diffuser.definition.instanceParams, { name: "serves_zone", label: "Serves zone", kind: "text" },
+    ] } };
+  }
+
+  it("tracks the diffuser supplying a zone by name, even when it stands outside the room", () => {
+    const m = model([
+      diffuserType(), starterPartType("builtin:rtu-5-ton@3", "type-rtu"),
+      dining(), zone("z-dining", "Dining", ["sp-dining"], "rtu-1"),
+      part("rtu-1", "type-rtu", "RTU-1", -10, 0, { outdoor_cfm: 1000 }),
+      part("named", "type-sd", "SD-1", 60, 10, { airflow: 1200, serves_zone: "z-dining" }),
+      part("other", "type-sd", "SD-2", 70, 10, { airflow: 800, serves_zone: "Another zone" }),
+    ]);
+    const engine = new VentilationEngine({ uses: catalog });
+    expect(evaluateMultiZoneSystemFromModel(m.elements, asElementId("rtu-1"), { engine }).vpsCfm).toBe(1200);
+    const block = renderVentilationTable(m, { kind: "ventilation", scope: { kind: "model" } }, engine);
+    expect(block.dependsOn).toEqual(expect.arrayContaining(["named", "type-sd"]));
+    expect(block.dependsOn).not.toContain("other");
+  });
+
+  it.each(["thermal", "ventilation"] as const)("counts a diffuser in its served %s zone only, even with a stale zone label", (purpose) => {
+    const m = model([
+      diffuserType(),
+      starterPartType("builtin:rtu-5-ton@3", "type-rtu"),
+      dining(), kitchen(), space("store", "103", "Store", 80, 0, 10, 10),
+      { ...zone("z-dining", "Dining", ["sp-dining"], "rtu-1"), purpose },
+      zone("z-kitchen", "Kitchen", ["sp-kitchen"], "rtu-1"),
+      { ...zone("fire", "Fire area", ["store"]), purpose: "fire_area" },
+      part("rtu-1", "type-rtu", "RTU-1", -10, 0, { outdoor_cfm: 1000 }),
+      part("sd-1", "type-sd", "SD-1", 10, 10, { airflow: 600, serves_zone: "z-kitchen" }),
+      part("sd-2", "type-sd", "SD-2", 30, 10, { airflow: 600 }),
+      part("sd-3", "type-sd", "SD-3", 60, 10, { airflow: 500 }),
+      // A fire area has no bearing on supply. Keep using the named zone for this diffuser.
+      part("sd-4", "type-sd", "SD-4", 85, 5, { airflow: 300, serves_zone: "Kitchen" }),
+    ]);
+    const r = evaluateMultiZoneSystemFromModel(m.elements, asElementId("rtu-1"), {
+      engine: new VentilationEngine({ uses: catalog }), standard: "ashrae_62_1",
+    });
+    expect(r.vpsCfm).toBe(2000);
+    expect(r.zones.map(z => [z.zoneId, z.primaryAirflowVpzCfm])).toEqual([["z-dining", 1200], ["z-kitchen", 800]]);
+    expect(r.votCfm).toBeCloseTo(840 / 0.8325, 4);
   });
 
   it("runs ventilationMultiZoneCalc through CalcRegistry in both model mode (unit_id) and standalone mode (zones)", () => {
