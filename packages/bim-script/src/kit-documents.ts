@@ -444,8 +444,8 @@ import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-re
 import { checklistRead, checklistSchedule } from "./kit-checklists";
 import { installSequenceRead, installSheet } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
-import { checkedMetricSet, metricsPackageRead } from "./kit-metrics-package";
-import type { MetricSet } from "@permitzip/bim-kernel";
+import { checkedMetricSet, metricsPackageRead, metricsSeriesRead, verifySignedMetricsPackageRead } from "./kit-metrics-package";
+import { metricsPackageSeriesIntact, type MetricSet, type MetricsPackageSeries } from "@permitzip/bim-kernel";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -3014,7 +3014,7 @@ const REVISION_DOCUMENT_OPTIONS = knownOptionKeys<NonNullable<SubmittalRevisionC
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true, options: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, series: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true, options: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const CAD_OPENING_OPTIONS = knownOptionKeys<OpeningFromCadSpec>({
@@ -3731,6 +3731,8 @@ export interface ExportModelSpec {
   readonly findings?: readonly BcfFindingLike[];
   /** `metrics-json` only (and required there): the metric set the file computes on the saved revision, as `documents.metricsPackage` takes it. */
   readonly metrics?: MetricSet;
+  /** `metrics-series-json` only (and required there): an intact milestone series from `documents.metricsSeries`. */
+  readonly series?: MetricsPackageSeries;
   /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT` writers (for example LandXML `linearUnit`/`includeSurfaces`/`includeAlignments` or Radiance `skyModel`/`sunAzimuthDeg`/`sunElevationDeg`/`includeLuminaires`/`gridSpacingFt`/`workplaneHeightIn`). */
   readonly options?: Readonly<Record<string, unknown>>;
 }
@@ -6302,6 +6304,19 @@ export const documents = {
    */
   metricsPackage: metricsPackageRead,
   /**
+   * A metrics milestone series across saved versions (#2298): evaluates the agreed metric set across ordered
+   * milestones (`reads: { metricsSeries: { set, milestones } }`) or compares intact packages directly
+   * (`{ packages }`), with consecutive deltas (never gap-filled) and a canonical sha512 digest. Write it as JSON
+   * with `documents.exportModel(ctx, { format: "metrics-series-json", series })`.
+   */
+  metricsSeries: metricsSeriesRead,
+  /**
+   * Verify a formally signed metrics package or milestone series against its `#2294` ML-DSA-87 (or interim
+   * `es384+ml-dsa-87`) report manifest and signature envelope. Scripts never hold keys and never sign; only
+   * people sign on the host.
+   */
+  verifySignedMetricsPackage: verifySignedMetricsPackageRead,
+  /**
    * What a BCF 3.0 file would do to this model, topic by topic, without changing it (#2273). `file` is the file's
    * bytes, its base64, or a `data:` URI with base64 (at most 8 MB). Each topic maps to an existing question by its
    * GUID (the one an earlier import stored, or the one documents.exportModel's bcf file gave it) or becomes a new
@@ -8527,6 +8542,23 @@ export const documents = {
     if (!isMetrics && spec.metrics !== undefined) throw new ScriptRunError('metrics is for format "metrics-json" only.');
     if (isMetrics && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A metrics package is computed on the whole saved revision: leave scope out.');
     const metrics = isMetrics ? onWorking(ctx, "documents.exportModel", () => checkedMetricSet("documents.exportModel (metrics-json)", spec.metrics)) : undefined;
+    const isMetricsSeries = target === "metrics-series-json";
+    if (!isMetricsSeries && spec.series !== undefined) throw new ScriptRunError('series is for format "metrics-series-json" only.');
+    if (isMetricsSeries && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A metrics milestone series writes the series it is given: leave scope out.');
+    const metricsSeries = isMetricsSeries
+      ? onWorking(ctx, "documents.exportModel", (model) => {
+          if (spec.series === undefined) {
+            throw new ScriptRunError('A metrics milestone series export needs its series: documents.exportModel(ctx, { format: "metrics-series-json", series: documents.metricsSeries(ctx) }).');
+          }
+          if (!metricsPackageSeriesIntact(spec.series)) {
+            throw new ScriptRunError("documents.exportModel (metrics-series-json): the metrics milestone series failed integrity checks.");
+          }
+          if (spec.series.modelId !== model.modelId) {
+            throw new ScriptRunError(`documents.exportModel (metrics-series-json): the series belongs to model "${spec.series.modelId}", not "${model.modelId}".`);
+          }
+          return spec.series;
+        })
+      : undefined;
     const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
       let scope: ScriptExportRequest["scope"];
       let defaultLabel: string;
@@ -8658,6 +8690,7 @@ export const documents = {
         ...(questions ? { questions } : {}),
         ...(findings ? { findings } : {}),
         ...(metrics ? { metrics } : {}),
+        ...(metricsSeries ? { metricsSeries } : {}),
         ...(spec.options !== undefined ? { options: spec.options } : {}),
       };
     });

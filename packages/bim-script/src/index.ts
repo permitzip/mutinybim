@@ -43,6 +43,7 @@ export {
   type ScriptVersionKindCounts,
   type ScriptStageAt,
   type ScriptStageAtRow,
+  type ScriptMetricsSeries,
   type ScriptSavedVersion,
 } from "./slice";
 export * from "./output";
@@ -151,7 +152,26 @@ export type { CommissioningApplies, CommissioningChecklist, CommissioningCheckli
 export type { CreateSafetyZoneSpec, CreatedSafetyZone, MarkSafetyZoneSpec, SafetyZone, SafetyZoneCircleSpec, SafetyZonePeriod, SafetyZoneSeries, SafetyZoneSeriesSpec, SafetyZoneSet, SafetyZonesSpec } from "./kit-site-zones";
 export type { InstallFilterClass, InstallFilterGroup, InstallProgress, InstallProgressProblem, InstallStatusFilter, InstallQuantity, InstallStatus, InstallStatusRead, InstallStatusRow, ProgressBlock, ScheduleProgressOptions, SetInstallStatusSpec, StageInstallProgress } from "./kit-install-status";
 export type { InstallPartLine, InstallSequence, InstallSequenceInput, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStep, InstallStepInput, InstallUnreadable } from "./kit-install-sheet";
-export type { MetricDefinition, MetricReadId, MetricSet, MetricValue, MetricsPackage, MetricsPackageSpec } from "./kit-metrics-package";
+export type {
+  MetricDefinition,
+  MetricMilestoneDelta,
+  MetricReadId,
+  MetricSet,
+  MetricValue,
+  MetricsPackage,
+  MetricsPackageSeries,
+  MetricsPackageSpec,
+  MetricsReportManifest,
+  MetricsReportPayload,
+  MetricsSeriesMilestone,
+  MetricsSeriesMilestoneRef,
+  MetricsSeriesPackageEntry,
+  MetricsSeriesSnapshot,
+  MetricsSeriesSpec,
+  MetricsSeriesStep,
+  SignedMetricsReportCheck,
+  SignedMetricsVerifyInput,
+} from "./kit-metrics-package";
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";

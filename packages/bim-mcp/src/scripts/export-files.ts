@@ -355,6 +355,7 @@ export async function exportScriptRequests(
       ...(req.questions !== undefined ? { questions: req.questions } : {}),
       ...(req.findings !== undefined ? { findings: req.findings } : {}),
       ...(req.metrics !== undefined ? { metrics: req.metrics } : {}),
+      ...(req.metricsSeries !== undefined ? { series: req.metricsSeries } : {}),
     },
   });
   for (const req of requests) {

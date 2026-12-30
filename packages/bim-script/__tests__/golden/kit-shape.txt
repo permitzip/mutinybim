@@ -675,6 +675,7 @@ documents.longLeadTimelineSchedule :: longLeadTimelineSchedule(ctx: ScriptContex
 documents.mapConstructionActivities :: mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap
 documents.measureDesignOption :: measureDesignOption(ctx: ScriptContext, brief: DesignOptionBrief): DesignOptionEvidence
 documents.metricsPackage :: metricsPackage(ctx: ScriptContext, spec: MetricsPackageSpec): MetricsPackage
+documents.metricsSeries :: metricsSeries(ctx: ScriptContext, spec?: MetricsSeriesSpec): MetricsPackageSeries
 documents.moveRunLabel :: moveRunLabel(ctx: ScriptContext, spec: { view: string; run: string; code?: Measure; which?: number; size?: { right?: Measure; up?: Measure } }): void
 documents.moveTag :: moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean; perpendicular?: boolean }): void
 documents.moveViewport :: moveViewport(ctx: ScriptContext, viewportId: string, to: SheetPoint | { by: { x: Measure; y: Measure } }): { x: number; y: number }
@@ -823,6 +824,7 @@ documents.updatePlacedDetail :: updatePlacedDetail(ctx: ScriptContext, viewRef: 
 documents.updateSheetSet :: updateSheetSet(ctx: ScriptContext, setRef: string, spec: UpdateSheetSetSpec): string
 documents.updateTag :: updateTag(ctx: ScriptContext, tagId: string, changes: { element?: string; at?: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[] | null; styleId?: string | null; leader?: boolean; leaderOverride?: boolean | null; mask?: boolean | null; textSizeMm?: number | null; elbow?: "auto" | { x: Measure; y: Measure } | null; anchorT?: number | null; anchorPoint?: { x: Measure; y: Measure } | null; showDetailRef?: boolean; detailViewId?: string | null }): void
 documents.verifyRecordSet :: verifyRecordSet(manifest: unknown, pdfDigests: Record<string, string>, envelope: unknown, options?: RecordSetVerifyInput): Promise<RecordSetCheck>
+documents.verifySignedMetricsPackage :: verifySignedMetricsPackage(payload: unknown, manifest: unknown, envelope: unknown, options?: SignedMetricsVerifyInput): Promise<SignedMetricsReportCheck>
 documents.view3d :: view3d(ctx: ScriptContext, spec: View3dSpec): string
 documents.viewSettings :: viewSettings(ctx: ScriptContext, viewRef: string): ViewSettingsReport
 documents.viewTemplate :: viewTemplate(ctx: ScriptContext, spec: ViewTemplateSpec): string

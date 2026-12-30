@@ -3252,6 +3252,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["metrics package", "metrics", "kpi", "performance-based contract", "integrated project delivery", "ipd", "shared savings", "agreed metrics", "digest", "sha512", "metrics-json", "documents.metricsPackage", "G-997"],
   },
   {
+    name: "metrics-series",
+    title: "Metrics milestone series across saved versions",
+    fixture: "showcase",
+    builds: "Evaluates an agreed metric set across ordered saved versions named Issue 1 and Issue 2 with documents.metricsSeries, computing consecutive deltas and percentChange without filling gaps for unavailable values, and exports the verified series as metrics-series-json. Reports why when the model server keeps no saved versions.",
+    topics: ["metrics series", "milestone series", "saved versions", "milestone comparison", "milestone delta", "metrics package", "performance-based contract", "ipd", "sha512", "metrics-series-json", "documents.metricsSeries"],
+  },
+  {
     name: "bcf-import",
     title: "A BCF file back into questions",
     fixture: "showcase",
