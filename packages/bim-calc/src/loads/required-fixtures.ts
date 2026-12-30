@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { catalogKey, elementsOfKind, leafSpaces, organizationOf, phaseStatusAt, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { builtinPartType, catalogKey, declaredConnectionType, elementsOfKind, leafSpaces, organizationOf, phaseStatusAt, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 
 /** A row of the fixture table the person supplies: from this occupant load up, this many of each fixture group. */
 export interface FixtureTableRow {
@@ -105,14 +105,24 @@ export function requiredFixturesOf(m: ModelState, spec: RequiredFixturesSpec): R
 
   // What is modelled: placed plumbing fixtures (not planned ghosts), by their type's starter connection type.
   const byDesignator = new Map<string, number>();
+  const byFamily = new Map<string, number>();
   for (const part of elementsOfKind(m.elements, "part")) {
     if (part.planned || !standing(part)) continue;
     const type = m.elements[part.typeId];
     if (type?.kind !== "part_type" || type.definition.category !== "plumbing_fixture") continue;
-    const own = part.values.connection_type;
-    const d = typeof own === "string" && own.trim() !== "" ? own : type.definition.typeValues.default_connection_type;
-    const code = typeof d === "string" ? catalogKey(d) : "";
-    if (code) byDesignator.set(code, (byDesignator.get(code) ?? 0) + 1);
+    const values = type.definition.typeValues;
+    const own = declaredConnectionType(part.values.connection_type, null);
+    const name = declaredConnectionType(own, values.default_connection_type);
+    if (!name) continue;
+    const code = catalogKey(name);
+    byDesignator.set(code, (byDesignator.get(code) ?? 0) + 1);
+    // A catalog product can have a distinct supply size and service code.
+    // Only the built-in count groups inherit its generic fixture family.
+    const reference = values.reference_type;
+    const base = !own && typeof reference === "string" ? builtinPartType(reference)?.definition : undefined;
+    const starter = base?.category === "plumbing_fixture" ? base.typeValues.default_connection_type : undefined;
+    const family = typeof starter === "string" && starter.trim() ? catalogKey(starter) : code;
+    byFamily.set(family, (byFamily.get(family) ?? 0) + 1);
   }
 
   const groups: RequiredFixtureGroup[] = [];
@@ -122,7 +132,8 @@ export function requiredFixturesOf(m: ModelState, spec: RequiredFixturesSpec): R
       throw new RangeError(`plumbing.requiredFixtures: give a list of connection types for ${group}.`);
     }
     const designators = [...new Set(codes.map(catalogKey))];
-    const modelled = designators.length === 0 ? null : designators.reduce((sum, d) => sum + (byDesignator.get(d) ?? 0), 0);
+    const counts = Object.hasOwn(spec.groups ?? {}, group) ? byDesignator : byFamily;
+    const modelled = designators.length === 0 ? null : designators.reduce((sum, d) => sum + (counts.get(d) ?? 0), 0);
     const status = modelled === null ? "unknown" : modelled >= required ? "meets" : "short";
     if (modelled === null) findings.push(`No fixture connection type counts as ${group}; say which do (groups.${group}) before ${required} required can be checked.`);
     else if (status === "short") findings.push(`${required} ${group} required for an occupant load of ${load} (table: ${table.source.trim()}); ${modelled} modelled, ${required - modelled} short.`);

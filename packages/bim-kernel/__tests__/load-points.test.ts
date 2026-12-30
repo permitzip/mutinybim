@@ -8,7 +8,7 @@
  * reads electrical records saved before trades. Golden numbers are the
  * issued 7492 sheet (fixtures/sample-market.ts).
  */
-import { DEFAULT_SETTINGS, applyChangeset, builtinPartType, canonicalJson, connectionTypeQuantityWarnings, executeCommand, fieldText, resolveField, catalogElementId, connectionTypeOf, connectionTypeTrade, connectionTypes, connectionTypesOfTrade, landMergePart, loadPointFindings, loadPointId, loadPointPlacementRows, loadPointPosition, loadPointsOfPart, plainElements, planCommit, readQuantityBag, readQuantityValue, recomputeDerived, type BimElement, type Changeset, type Command, type ModelState, type RunSegment, type ServiceCatalogElement, withUpgradePolicy } from "../src";
+import { declaredConnectionType, DEFAULT_SETTINGS, applyChangeset, builtinPartType, canonicalJson, connectionTypeQuantityWarnings, executeCommand, fieldText, resolveField, catalogElementId, connectionTypeOf, connectionTypeTrade, connectionTypes, connectionTypesOfTrade, landMergePart, loadPointFindings, loadPointId, loadPointPlacementRows, loadPointPosition, loadPointsOfPart, plainElements, planCommit, readQuantityBag, readQuantityValue, recomputeDerived, type BimElement, type Changeset, type Command, type ModelState, type RunSegment, type ServiceCatalogElement, withUpgradePolicy } from "../src";
 import { PipeHydraulicsEngine, pipeCarriesLine, PlumbingNetworkEngine, gasNetwork, type DrainageReport, type WaterReport } from "@permitzip/bim-pack-plumbing";
 import { STACK_TOTALS, stackLoadPointCommand, threeStoreyStack } from "./fixtures/three-storey-stack";
 import { buildGasLine, GAS_LINE_SYSTEM } from "./fixtures/gas-pe-line";
@@ -703,4 +703,10 @@ describe("a load counts on every service whose row names a quantity", () => {
     expect(lineWith("vent", "pipe", { dfu: 4 }).seg("p-s1").flow).toBe(0);
     expect(lineWith("process_water", "pipe", { dfu: 4 }).seg("p-s1").flow).toBe(0);
   });
+});
+
+it("keeps explicit connection types before catalog adoption across trades", () => {
+  expect(declaredConnectionType("WC-FT-PRIV", "WC-FT")).toBe("WC-FT-PRIV");
+  expect(declaredConnectionType("  ", "F225")).toBe("F225");
+  expect(declaredConnectionType(0, "")).toBeNull();
 });
