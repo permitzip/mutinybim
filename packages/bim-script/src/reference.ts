@@ -20954,7 +20954,7 @@ export interface ChartValues {
 }
 /** \`building.lookInside\`: where to look in, from a point toward another or straight at a place on a wall. */
 export type LookInsideSpec = {
-  /** The round window's radius. Default 300 mm, as in a walk. */
+  /** The round window's radius. Default 600 mm, as in a walk. */
   readonly radius?: Measure;
 } & (
   | {
