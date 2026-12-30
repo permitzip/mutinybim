@@ -157,9 +157,16 @@ function locksForEdit(base: Pick<ModelState, "elements" | "connections">, ids: r
   }
   if (working) {
     for (const indirect of discoverIndirectWrites(base, working, ids)) {
+      // Organization instance locks (`set_element_locks`) allow shared type edits
+      // after confirmation (see `schedule-grouped-row-locked-items.test.ts`),
+      // while durable element locks (`lock_elements`) and study edit locks
+      // (`policy/edit-locks.ts`) enforce shared-type indirect writes.
+      if (indirect.via === "part_type" || indirect.via === "element_type") continue;
       if (seenIds.has(indirect.protectedElementId)) continue;
       const before = base.elements[indirect.protectedElementId];
       if (!before) continue;
+      // Wall/slab move commands own hosted-opening lock semantics.
+      if (indirect.via === "host" && before.kind === "opening" && working[indirect.triggerElementId]) continue;
       const indirectVia = { triggerElementId: indirect.triggerElementId, via: indirect.via, detail: indirect.detail };
       if (hasGroupLock) {
         const group = lockedName(org, before);

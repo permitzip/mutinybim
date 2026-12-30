@@ -83,14 +83,28 @@ function baseModel(): ModelState {
 }
 
 describe("indirect writes to locked instances (#886)", () => {
-  test("editing a shared part_type is refused when an instance of that type is organization-locked", () => {
-    const locked = must(baseModel(), { type: "set_element_locks", ids: ["unit-locked"], locked: true } as Command);
-    const res = exec(locked, { type: "set_parameters", id: "test:unit-box@1", scope: "type", values: { rated_flow: 600 } });
+  test("editing a shared element_type is refused when an instance of that type is element-locked", () => {
+    let m = baseModel();
+    m = must(m, {
+      type: "create_element_type",
+      typeId: "wt-core",
+      name: "Core Wall Type",
+      forKinds: ["wall"],
+      values: { fire_rating: "2-hour" },
+    } as Command);
+    m = must(m, { type: "set_element_type", elementIds: ["wall-core"], typeId: "wt-core" } as Command);
+    const locked = must(m, {
+      type: "lock_elements",
+      elementIds: ["wall-core"],
+      state: "existing",
+      reason: "Existing core wall",
+    } as Command);
+    const res = exec(locked, { type: "set_element_values", elementIds: ["wt-core"], values: { fire_rating: "1-hour" } } as Command);
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.error.code).toBe("locked");
-      expect(res.error.elementIds).toContain("unit-locked");
-      expect(res.error.elementIds).toContain("test:unit-box@1");
+      expect(res.error.elementIds).toContain("wall-core");
+      expect(res.error.elementIds).toContain("wt-core");
       expect(res.error.message).toMatch(/indirectly modify/i);
     }
   });
