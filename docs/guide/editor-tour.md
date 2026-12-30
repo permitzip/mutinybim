@@ -163,6 +163,10 @@ you’re in when the floor has room outlines.
 
 Press **H** to hide or restore the Walk controls and map.
 
+<img alt="Walk in Showcase with the current room highlighted and the heading arrow on the round map at lower right" src="images/walk-map.png" width="720">
+
+[See the map below the meeting panel in a narrow window](images/walk-map-narrow.png)
+
 ## Opening doors in Walk
 
 In first-person **Walk**, face a door within 2.4 m and press **E** when
