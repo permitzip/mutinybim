@@ -250,7 +250,7 @@ describe("c6x-lint-order", () => {
       if (row[0] === "buried-equipment") return [row[0], row[1], row[2], 4, row[4], row[5]];
       // Source edits recheck remote sewers. Only the two missing-protection checks changed which loads qualify.
       if (row[0] === "sewer-floor-needs-pump" || row[0] === "sewer-floor-needs-backwater") return [row[0], row[1], row[2], 2, ["load_point"], row[5]];
-      if (row[0] === "sewer-floor-through-backwater") return [row[0], row[1], row[2], row[3], ["load_point"], row[5]];
+      if (row[0] === "sewer-floor-through-backwater" || row[0] === "building-drain-over-capacity" || row[0] === "sewage-pump-inflow-unknown") return [row[0], row[1], row[2], row[3], ["load_point"], row[5]];
       // Product impedance can now resolve previously unknown secondary fault current.
       if (row[0] === "aic-below-available") return [row[0], row[1], row[2], 2, row[4], row[5]];
       if (row[0] === "zero-flow-terminal" || row[0] === "view-shows-nothing" || row[0] === "viewport-off-sheet") return [row[0], row[1], row[2], 2, row[4], row[5]];
