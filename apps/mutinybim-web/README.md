@@ -544,6 +544,13 @@ inviter's access leaves those shares in place. Only the link's digest is stored.
 - Only the owner sees all pending invitations and can cancel or replace
   any of them. Other senders can replace their own invitations. Their
   invitations leave existing personal roles unchanged.
+- Owners can see **Who can open this model** on the Share page. The card
+  lists the owner, personal shares and the role and date of each organization
+  grant. It omits organization names and members. It counts stored files and
+  shows the most recent invitation outcome for up to 20 addresses the owner
+  invited. Removed shares and role changes have no history in the records.
+  To try it, share a demo model with another account, then open **Share** as
+  the owner.
 - Shares made before invitations keep working. Changing a share's role needs
   no invitation.
 
@@ -1544,16 +1551,21 @@ connection end empty:
 
 - Calls about to end get two seconds to answer for themselves.
 - The rest are told the server restarted, what to do for that tool, and a
-  reference. A read or a script run can be sent again. `bim_apply_output` is
-  told to send exactly the same call again, which looks for that save in the
-  model's history first, so it is never saved twice. A call the app hadn't
-  started is told so.
+  reference. Retry a read or a preview. Check the branch first if a script
+  proposed, merged or commented. For an ordinary model edit, sending the same
+  `bim_apply_output` arguments checks available history first and may try
+  to save again. Check the model before retrying after a delay or a change
+  of sign-in or branch. Check requested files or analyses separately, since
+  the model history cannot confirm those. A call the app hadn't started is
+  told so and won't start later.
 - `fly logs --app mutinybim-web --no-tail | grep "ended before its answer"` shows
   the reference, the reason and the tool names, never arguments or model data.
 
 A process that is killed, runs out of memory or loses its network can't answer
 anything. The script machine's client says which it saw: no connection, an
 empty reply, one cut off partway, or one without the machine's signature.
+A dropped connection before the first response header can still follow a
+complete request. In that case the client says the outcome is unknown.
 
 ## Embedded storage backends
 
@@ -1805,3 +1817,13 @@ If another connection is waiting for approval, let that request finish and
 check Files before retrying. The host keeps the bytes in memory. Start again after a host restart.
 Use the browser's Files page for larger PDFs. File extension and header/trailer
 checks do not certify that a PDF is safe or that its contents are correct.
+
+## Showcase releases
+
+Use **My models → Share → Manage releases** as the confirmed owner. Save a private copy of Main, open the preview and check the walk and the entire PDF before publishing. The server accepts only a printed, issued or exported PDF from this model and revision. Check title blocks, addresses and signatures. The guest projection includes all shared game views. A view crop is not a confidentiality boundary. Never publish a building that must remain confidential.
+
+Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect the private guest projection and missing assets in a script. The example `showcase-snapshot` reports counts. The host rebuilds from the saved revision and accepts no scene bytes from a script. Choose a starting room with `rendering.walkthroughPreset(ctx, { id: "guest-start", roomId })`.
+
+An unlisted public link works for anyone who has it. Copy the iframe into an HTTPS page. The Mutiny gallery and the organization portfolio are separate opt-ins. Company credit requires a current owner or manager of a shared organization. A portfolio site can fetch `/api/showcases?organization=<organization UUID>` without credentials and optionally pass a project slug in `slug`. The general gallery uses `/api/showcases`. Both return at most 24 releases, newest first. Build links from the app origin and `/showcase/<id>`. Check authority by organization ID, never by name. Withdrawal retires the URL, including its PDF and shape routes. It cannot recall downloaded copies.
+
+Back up `showcases.sqlite` on the same persistent volume as the single web authority. It holds immutable compressed guest scenes and their shape bytes. The chosen PDF remains in the existing file store, pinned by file ID, revision and content hash. The limits are 32 snapshots and 256 MiB per owner, 64 MiB per walk with shapes, 96 MiB of raw scene JSON and 1 GiB of snapshot payload per installation. Replicated hosts need shared release storage before enabling these routes.

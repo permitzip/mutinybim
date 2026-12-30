@@ -590,12 +590,14 @@ export interface ScriptMachineRunner {
 type Heard =
   | { readonly kind: "answer"; readonly status: number; readonly body: Buffer }
   | { readonly kind: "unverified"; readonly status: number; readonly body: Buffer }
-  /** `cut`: the answer began and its connection closed before the end, so the machine did get the request. */
-  | { readonly kind: "unreachable"; readonly reason: string; readonly cut?: true };
+  | { readonly kind: "unreachable" | "uncertain"; readonly reason: string };
+
+/** A dropped socket or response timeout can follow a fully received PUT, even before the first header. */
+const NO_CONNECTION = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
 
 /** Why an answer can't be used, in words. An empty or cut one says nothing about whether the script ran. */
 function unusable(heard: Exclude<Heard, { readonly kind: "answer" }>): string {
-  if (heard.kind === "unreachable") return heard.cut ? `its answer was cut off (${heard.reason})` : heard.reason;
+  if (heard.kind !== "unverified") return heard.reason;
   if (heard.body.length === 0) return `it answered HTTP ${heard.status} with an empty reply`;
   return `it answered HTTP ${heard.status} without the script machine's signature`;
 }
@@ -663,7 +665,9 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
       const verified = sameMac(mac(secret, responseText(signature, res.status, theirTime, sha384(got))), res.headers.get(H.signature));
       return verified ? { kind: "answer", status: res.status, body: got } : { kind: "unverified", status: res.status, body: got };
     } catch (err) {
-      return { kind: "unreachable", reason: reasonOf(err), ...(began ? { cut: true as const } : {}) };
+      const reason = reasonOf(err);
+      if (!began && NO_CONNECTION.has(reason)) return { kind: "unreachable", reason };
+      return { kind: "uncertain", reason: began ? `its answer was cut off (${reason})` : `no response headers arrived (${reason})` };
     }
   }
 
@@ -700,7 +704,7 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
     // Hand the run over. A stopped script machine starts on this request; until it listens, keep sending
     // the same id, which runs at most once however many times it arrives.
     let lastReason = "no answer";
-    let gotAnAnswer = false;
+    let uncertainReason: string | undefined;
     let attempt = 0;
     let heard: Heard;
     for (;;) {
@@ -735,14 +739,18 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
         }
       }
       lastReason = unusable(heard);
-      gotAnAnswer ||= heard.kind === "unverified" || heard.cut === true;
+      if (heard.kind !== "unreachable") uncertainReason = lastReason;
       if (Date.now() - startedAt >= wakeMs) {
         if (options.fallback === "local" && options.local) {
           log(`script machine at ${where} unreachable (${lastReason}); running on this machine (MUTINYBIM_WEB_SCRIPT_FALLBACK=local)`);
           return options.local.run(request);
         }
-        log(`script machine at ${where} ${gotAnAnswer ? `gave no usable answer to run ${id.slice(0, 8)}` : "unreachable"} (${lastReason}); script refused`);
-        return refused(gotAnAnswer ? unclearWords(lastReason, id) : unreachableWords(lastReason), startedAt);
+        if (uncertainReason !== undefined) {
+          log(`script machine at ${where} gave no usable answer to run ${id.slice(0, 8)} (${uncertainReason}); script refused`);
+          return refused(unclearWords(uncertainReason, id), startedAt);
+        }
+        log(`script machine at ${where} unreachable (${lastReason}); script refused`);
+        return refused(unreachableWords(lastReason), startedAt);
       }
       attempt += 1;
       await stage("wait to reach the script machine again", () => sleep(Math.min(2_000, 200 * attempt, Math.max(0, wakeMs - (Date.now() - startedAt)))));

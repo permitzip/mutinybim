@@ -433,7 +433,7 @@ function webRequest(req: IncomingMessage, raw: string | undefined, signal: Abort
 /** Writes the transport's web response (a JSON body or an event stream) to the node response. `finish` ends it, answering whatever it still owes. */
 function sendWeb(res: ServerResponse, response: Response, abort: AbortController, finish: () => void): void {
   // A restart answered it while the tool server was still taking it.
-  if (res.writableEnded) {
+  if (res.writableEnded || res.destroyed) {
     abort.abort();
     return void response.body?.cancel().catch(() => undefined);
   }
@@ -1590,7 +1590,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       }
       call.body = body;
       res.once("close", startToolCall(body));
-      openCalls.open(res, body);
+      if (!openCalls.open(res, body)) return;
     }
     const abort = new AbortController();
     if (sessionId) {
@@ -1625,6 +1625,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         }
         return session;
       });
+      if (res.writableEnded || res.destroyed) return;
       if (known === "full") return tooBusy(res);
       if (!known) return rpcError(res, 404, -32001, "That session ended or isn't yours. Start a new one.");
       if (!openCalls.handOver(res, known.transport)) return;

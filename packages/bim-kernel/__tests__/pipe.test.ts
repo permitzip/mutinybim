@@ -293,6 +293,62 @@ function drainage(): ModelState {
   return m;
 }
 
+describe("a fixture trap replaces the turn below the tailpiece", () => {
+  const family = "dwv.fixture_p_trap";
+  function turn(inches: number, flat = false) {
+    const m = commit(emptyModel(), { type: "route_run", idPrefix: "tail", levelId: "lvl-1", domain: "pipe", size: pvc(inches), elevationMm: 700, system: SAN,
+      points: [{ x: 0, y: 0 }, flat ? { x: 0, y: 430 } : { x: 0, y: 0, elevationMm: 430 }, { x: 800, y: flat ? 430 : 0, elevationMm: flat ? 700 : 430 }] });
+    const elbow = fittingsOf(m, SAN.id).find(f => f.fittingType === "elbow");
+    if (!elbow) throw new Error("Missing turn");
+    return { m, elbow };
+  }
+  it.each([1.25, 1.5, 2])("keeps both links and seals the %s inch drain on its pitch", (n) => {
+    const {m, elbow} = turn(n);
+    const after = commit(m, { type: "swap_fitting", fittingId: elbow.id, family });
+    const trap = fittingsOf(after, SAN.id).find(f => f.id === elbow.id);
+    if (!trap || trap.ports[0]?.size.shape !== "pipe") throw new Error("Missing trap");
+    expect(trap.ports).toEqual(elbow.ports);
+    const body = fittingBody(after.elements, trap);
+    const inlet = trap.ports.find(p => p.direction.z > 0.99)!;
+    const outlet = trap.ports.find(p => Math.abs(p.direction.z) < 0.1)!;
+    const { idMm, odMm } = pipeDims(trap.ports[0].size);
+    const path = body.tubes[0]!.rings;
+    expect(path[0]!.center).toEqual(body.faces[inlet.id]!.center);
+    expect(path[path.length - 1]!.center).toEqual(body.faces[outlet.id]!.center);
+    expect(body.takeoffs[inlet.id]).toBeCloseTo(odMm, 4);
+    expect(body.takeoffs[outlet.id]).toBeGreaterThan(2.5 * odMm);
+    const bottom = Math.min(...path.map(r => r.center.z));
+    const crest = Math.max(...path.slice(path.findIndex(r => r.center.z === bottom)).map(r => r.center.z));
+    expect(crest - bottom - idMm).toBeCloseTo(63.5, 3);
+    expect(fittingMesh(body).indices.length).toBeGreaterThan(100);
+    expect(fittingBody(after.elements, { ...trap, ports: [...trap.ports].reverse() })).toEqual(body);
+    expect(validateModel(after)).toEqual([]);
+  });
+  it("retains the outlet pitch on a custom seal and inlet length", () => {
+    const {m, elbow} = turn(1.5);
+    const swap = { type: "swap_fitting", fittingId: elbow.id, family } as const;
+    expect(refusal(m, { ...swap, params: { seal_mm: 45 } })).toMatch(/seal/i);
+    const after = commit(m, { ...swap, params: { seal_mm: 76.2, takeout_mm: 64 } });
+    const trap = fittingsOf(after, SAN.id).find(f => f.id === elbow.id)!;
+    const body = fittingBody(after.elements, trap);
+    const inlet = trap.ports.find(p => p.direction.z > 0.99)!;
+    expect(body.takeoffs[inlet.id]).toBe(64);
+    const path = body.tubes[0]!.rings;
+    const dip = Math.min(...path.map(r => r.center.z));
+    const high = Math.max(...path.slice(path.findIndex(r => r.center.z === dip)).map(r => r.center.z));
+    if (inlet.size.shape !== "pipe") throw new Error("Missing pipe");
+    expect(high - dip - pipeDims(inlet.size).idMm).toBeCloseTo(76.2, 3);
+    expect(straightPiece(after.elements, seg(after, "tail-s1")).lengthMm).toBeCloseTo(206, 2);
+    expect(validateModel(after)).toEqual([]);
+  });
+  it("refuses a flat turn and an oversized drain", () => {
+    const flat = turn(1.5, true);
+    expect(refusal(flat.m, { type: "swap_fitting", fittingId: flat.elbow.id, family })).toMatch(/vertical/i);
+    const big = turn(3);
+    expect(refusal(big.m, { type: "swap_fitting", fittingId: big.elbow.id, family })).toMatch(/2"/);
+  });
+});
+
 describe("routing drainage: slope, flow direction and the fitting each change of direction takes", () => {
   const m = drainage();
 

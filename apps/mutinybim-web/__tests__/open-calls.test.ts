@@ -86,6 +86,16 @@ it("says a call that hadn't started didn't run, and then never lets it run", asy
   expect(calls.handOver(res, owner)).toBe(false);
 });
 
+it("does not start a save whose body finishes arriving after the restart drain", async () => {
+  await calls.restart(0, 1_000);
+  const { res, reply } = await send(tool(8, "bim_apply_output"), false);
+  const started = calls.handOver(res, owner);
+  if (started) calls.finish(res);
+  const answer: unknown = await (await reply).json();
+  expect(started).toBe(false);
+  expect(answer).toMatchObject({ id: 8, result: { isError: true, content: [{ text: expect.stringContaining("It hadn't started") }] } });
+});
+
 it("waits a bounded time for calls about to end, and no longer than they take", async () => {
   const quick = await send(tool(1, "bim_run_script"));
   const stuck = await send(tool(2, "bim_run_script"));
@@ -119,6 +129,9 @@ it("forgets a call whose client went away", async () => {
   gone.abort();
   expect(await reply).toBe("gone");
   await new Promise((resolve) => setTimeout(resolve, 50));
+  const response = arrived[0];
+  if (!response) throw new Error("no response");
+  expect(calls.handOver(response, owner)).toBe(false);
   await calls.restart(5_000, 5_000);
   expect(logged).not.toHaveBeenCalled();
 });

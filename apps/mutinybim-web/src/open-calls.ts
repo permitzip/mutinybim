@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
-import { CORE_READ_TOOLS, isOwnTool } from "@permitzip/bim-mcp";
+import { CONFIRM_APPLY_NEXT, CORE_READ_TOOLS, INSPECT_APPLY_NEXT, isOwnTool } from "@permitzip/bim-mcp";
 
 /**
  * Tool requests whose answer hasn't been sent.
@@ -12,9 +12,8 @@ import { CORE_READ_TOOLS, isOwnTool } from "@permitzip/bim-mcp";
  * one that saved. Every request still waiting is now answered in words: what
  * is known, what isn't, and what to send next.
  *
- * It never sends a call again itself, and never says that one worked. An apply
- * looks for its own save in the model's history when the same call comes back
- * (`saved-earlier.ts`), so that is what the words ask for.
+ * It never sends a call again itself, and never says that one worked. Only
+ * some applies can be confirmed from model history (`saved-earlier.ts`).
  */
 
 /** Why a request ended before its answer. */
@@ -30,7 +29,7 @@ const READS: ReadonlySet<string> = new Set(CORE_READ_TOOLS);
 /** What to do about a call whose outcome isn't known here. */
 function next(tool: string | null): string {
   if (tool === null || READS.has(tool)) return "It only reads, so nothing changed. Send it again.";
-  if (tool === "bim_apply_output") return "It may or may not have saved. Send exactly the same bim_apply_output call again, with the same arguments: it looks for that save in the model's history first and won't save it twice.";
+  if (tool === "bim_apply_output") return `It may or may not have saved. If the call included files or analyses, stop here. ${INSPECT_APPLY_NEXT} For a model edit alone, follow these steps. ${CONFIRM_APPLY_NEXT}`;
   if (tool === "bim_run_script") return "A run doesn't edit the model, so a script that only previews can be sent again. If the script proposes, merges or comments on a branch, read the branch first: that may have happened.";
   return "Whether it changed anything isn't known here. Read the model back before you send it again.";
 }
@@ -75,16 +74,21 @@ export class OpenCalls {
   private restarting = false;
 
   /** A POST arrived. It is waiting until its whole answer has left or its connection ends. */
-  open(res: ServerResponse, body: unknown): void {
+  open(res: ServerResponse, body: unknown): boolean {
+    if (res.writableEnded || res.destroyed) return false;
     const requests = requestsIn(body);
-    if (requests.size === 0) return;
+    if (requests.size === 0) return true;
     this.waiting.set(res, { requests, owner: null });
     res.once("finish", () => this.forget(res)).once("close", () => this.forget(res));
+    // Authentication or a slow request body may have outlasted the restart drain.
+    if (!this.restarting) return true;
+    this.finish(res);
+    return false;
   }
 
   /** About to give the message to `owner`. False when its answer already went out: then it must not run. */
   handOver(res: ServerResponse, owner: object): boolean {
-    if (res.writableEnded) return false;
+    if (res.writableEnded || res.destroyed) return false;
     const waiting = this.waiting.get(res);
     if (waiting) waiting.owner = owner;
     return true;

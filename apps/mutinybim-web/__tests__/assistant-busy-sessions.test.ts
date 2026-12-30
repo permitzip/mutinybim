@@ -141,6 +141,12 @@ async function waitingApply(sam: Awaited<ReturnType<typeof person>>, client: Cli
   return { answer, id: String(id) };
 }
 
+// Compile the local script bundle outside the first client's request deadline,
+// including when an individual restart or approval regression runs on its own.
+beforeAll(async () => {
+  expect(await runner.availability()).toMatchObject({ ok: true });
+}, 120_000);
+
 beforeEach(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), "mutinybim-web-busy-"));
   port = 0;
@@ -203,9 +209,6 @@ test("a preview that is running gets its answer after thirty more sessions start
 test("thirty sessions can work at once, the next is told to wait, and a call that ends in any way makes room", async () => {
   await start();
   const sam = await person();
-  // Running just this test also builds the local script bundle. Have it
-  // ready before starting the first client's request deadline.
-  expect(await runner.availability()).toMatchObject({ ok: true });
   // This test measures session admission. Run this person's preview once,
   // then give each identical request a separate copy of its real script
   // result. All clients still pass through the gate and preview the edits
@@ -396,7 +399,10 @@ test("an apply waiting when the server restarts isn't called saved or lost, and 
   await until("an approval request", async () => Boolean(await sam.waiting()));
   const closed = app.close();
   const { message } = await answer;
-  expect(message).toContain("It may or may not have saved. Send exactly the same bim_apply_output call again");
+  expect(message).toContain("It may or may not have saved.");
+  expect(message).toContain("call bim_apply_output again with exactly the same apply_with.args");
+  expect(message).toContain("Check the model and any requested files or analyses before retrying.");
+  expect(message).not.toContain("won't save it twice");
   await closed;
   await start(30_000);
   expect(await sam.revision()).toBe(0);

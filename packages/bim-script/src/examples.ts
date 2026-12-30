@@ -24,6 +24,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "network-400-230v", title: "400/230 V three-phase network and loads",
+    builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
+    topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
+  { name: "note-about-elements", title: "Name the elements a text note is about",
+    builds: "Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.",
+    topics: ["text note", "note", "about", "aboutElementIds", "note about elements", "note-about-missing-element", "deleted element", "drafting.note", "drafting.editNote", "annotation", "documents check"] },
   { name: "export-landxml", title: "Export LandXML 1.2 as a downloadable file", fixture: "showcase",
     builds: "Queues a host-written LandXML 1.2 .xml file export (civil.exportLandXmlFile) covering the saved model's grading TIN surfaces, alignments, and civil pipe networks without overflowing ctx.report.",
     topics: ["civil", "landxml", "export", "file", "civil 3d", "surface", "pipe network", "alignment", "civil.exportLandXmlFile", "documents.exportModel"] },
@@ -397,6 +403,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "high-pipe-branch", title: "A branch 33 m above the level its pipe belongs to",
     builds: "A cold water main 33,000 mm above Level 1 that still belongs to Level 1, and a branch joined to it at the same height. Run heights are checked against the building's lowest and highest levels, with 30 m to spare either way, not against a fixed 30 m from the run's own level.",
     topics: ["high-rise", "tall building", "30 m limit", "30000 mm", "height limit", "route height", "tower", "routes.branch", "high pipe", "run far above its level"] },
+  { name: "cast-in-sleeve", title: "Cast a sleeve into a wall and run a pipe through it",
+    builds: "A concrete wall with a pipe through it in a sleeve. Until the sleeve says which wall it is cast into (equipment.castIn) both it and the pipe are clashes with the wall. After, the pipe is a penetration to seal and a second pipe beside the sleeve is still a clash. A second sleeve stops 1 in. short of the far face: a cast-in-host error that says so, and its pipe still clashes.",
+    topics: ["sleeve", "cast in", "equipment.castIn", "wall sleeve", "pipe through a wall", "penetration", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
   { name: "cast-in-cage", title: "A reinforcing cage cast into its pier",
     builds: "Two concrete piers with a cage in each and a pipe through the first. Before the cages name their piers (equipment.castIn) a clash check lists both cages against their own concrete. After, the cage that fits is quiet, the one 9 in. too long is a cast-in-host error that says so, and the pipe still hits the first pier and its cage.",
     topics: ["cast in", "equipment.castIn", "embedded", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
@@ -460,6 +469,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     topics: ["list view annotations", "view-annotations", "annotation IDs", "drawing items", "ownerId", "sheet annotations", "detail lines", "tags", "dimensions", "notes", "page", "paging", "bim_list_view_annotations"],
   },
+  { name: "condensate-pump-lift", title: "Lift condensate with a generic pump",
+    builds: "Drains a low fan coil unit by gravity into the generic condensate pump and lifts the pump's discharge to an overhead condensate drain with routes.connectInto. The pump is not a product: its size is a placeholder and it states no rating. The script types the flow it needs and where that came from.",
+    topics: ["condensate pump", "condensate lift", "lift", "pump", "condensate", "fan coil", "pumped discharge", "routes.connectInto", "equipment.place", "builtin:plumbing-condensate-pump@1"] },
   { name: "condensate-stack", title: "Condensate stack", builds: "Read the Stacks list on Showcase P-001 or name a synthetic condensate stack CD-1 on a new model.",
     topics: ["condensate stack", "plumbing", "CD", "riser"] },
   { name: "door-type-tag", title: "Assigned door type", builds: "Places a door type tag on a plan and reads the same type from the door schedule.",
@@ -604,6 +616,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "painted-trampoline", title: "A detailed part with everything on it painted", builds: "A gym trampoline as closely modelled as its shop drawing: a bent tube frame, sleeves, bolts and feet, 72 coil springs, a stitched mat with a drawn badge, a vinyl pad with welded seams and a rating plate. Its finishes are its own, drawn as data in the script. A second one gets a red pad with parts.paint. Step onto the mat in a walk to bounce.", topics: ["texture", "paint", "painting", "material", "finish", "logo", "label", "detailed part", "high detail", "photorealistic", "game", "trampoline", "spring", "walk", "interaction", "parts.paint", "PartBuilder.material"] },
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
+  { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
+    builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
+    topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-articulated-yard", title: "Replay a changing-articulation yard vehicle beside two posts", fixture: "showcase", builds: "G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.", topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "turning circle", "checks.articulatedYard", "G-473"] },
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
@@ -1006,6 +1021,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
   },
   {
+    name: "region-colours",
+    title: "Independent outline and hatch/fill colours on 2D regions",
+    builds: "A plan placed on a sheet with a red-hatched setback region under an independent blue dashed outline and a green solid-filled zone under an orange outline, keeping Black-only print monochrome.",
+    topics: ["region colour", "region color", "hatch colour", "hatch color", "fill colour", "fill color", "outline colour", "setback hatch", "filled region", "drafting.region", "colour", "fillColour", "monochrome"],
+  },
+  {
     name: "duct-dogleg",
     title: "VAV duct connection on a drawn path",
     builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",
@@ -1314,6 +1335,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "area deductions", "net area", "shaft", "outlines"],
   },
   {
+    name: "reference-region-scale",
+    title: "A detail at its own scale on a PDF page (G-956)",
+    builds: "Reads the named regions of the Showcase's synthetic plan-and-detail page and records shaft S1's width inside Detail 3 at the detail's own scale, not the page's. A measurement across the detail's edge would be refused. The measurement stays pending and the model's quantities are unchanged.",
+    fixture: "showcase",
+    topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
+  },
+  {
     name: "fire-evidence",
     title: "Fire evidence for a handoff",
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
@@ -1326,6 +1354,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Lists three consumers for an electrical engineer on the Showcase: receptacle R-04 read from its part and connector (180 VA at 120 V), a pump declared on a schedule page that is not linked (its pin is missing, so nothing of it is counted) and a future line left out with its reason. Real power, apparent power, frequency, coincidence and inrush stay separate, and the connected subtotals say how many rows fed them. Nothing is edited.",
     fixture: "showcase",
     topics: ["electrical load basis handoff", "load list", "consumer list", "connected load", "apparent power", "real power", "coincidence", "inrush", "missing inputs", "source pin"],
+  },
+  {
+    name: "utility-boundary",
+    title: "Utility service boundary for a handoff",
+    builds: "Reads the Showcase main service for an electrical engineer: the service point at switchboard MDP's feeder connector (480 V, 3 poles, read from the model), what the utility side and the customer side each provide as stated, the receiving equipment, a project estimate pinned to a page that is not linked (so it isn't evidenced), no charge from the utility, and three listed inputs, two with no page yet. The estimate and the utility's charge are never converted or added. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["utility service boundary handoff", "service point", "point of demarcation", "utility side", "customer side", "receiving equipment", "utility charge", "estimate", "outstanding inputs", "source pin"],
   },
   {
     name: "power-scenario",
@@ -1438,6 +1473,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["zone", "ceiling", "room", "type", "assembly", "provenance"],
   },
   {
+    name: "host-review",
+    title: "Find mounts left behind by an edit",
+    builds: "Hangs two boxes on a wall and stands one on a slab, then cuts a door behind the first and cuts the slab back from under the third. Reports each before and after. Nothing is moved.",
+    topics: ["building.hostReview", "stale host", "wall mounted", "opening behind device", "slab cut back", "A-1175"],
+  },
+  {
     name: "hosted-finish",
     title: "Review a room-hosted finish under a saved slab",
     builds: "Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.",
@@ -1460,6 +1501,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Markup notes",
     builds: "Draws a sheet with three hand-drawn review marks, finds the strokes that have no note with markups.list, writes one with markups.setNote and queues a check-set image where every mark prints its note beside it.",
     topics: ["markups", "markup note", "check set", "redline", "review", "print note", "sheets"],
+  },
+  {
+    name: "view-markups",
+    title: "Review markups on a model view",
+    builds: "Creates a floor plan view, adds marker and highlighter review strokes directly on the view in model coordinates with markups.addOnView, lists them with markups.viewsWithMarkups and markups.listView, yellow-lines one addressed, and queues a view PNG with markups overlaid via markups.renderView.",
+    topics: ["markups", "view markups", "model view markups", "floor plan markup", "enlarged plan markup", "redline view", "markups.addOnView", "markups.listView", "markups.viewsWithMarkups", "markups.renderView"],
   },
   {
     name: "wall-gap-review",
@@ -1490,6 +1537,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check doors and windows against their wall's ratings",
     builds: "Draws an STC 50 smoke partition with an STC 30 door, a door that matches the wall and an STC 35 window, then runs the architecture.opening_rating_below_wall check on them. It flags the STC 30 door for sound and smoke and the window for sound (a window takes no smoke barrier value), and passes the matching door. Fire is left to the rating table.",
     topics: ["door rating", "window rating", "rated below wall", "sound", "acoustic", "stc", "smoke barrier", "model check", "lint", "architecture", "wall opening ratings", "opening-rating-check"],
+  },
+  {
+    name: "door-handover",
+    title: "Review doors for handover: schedule rating, wall and code side by side",
+    builds: "Draws a 1-hour STC 50 partition with a 45-minute door, a 60-minute door and a door marked \"90\" with no unit, then reads all three with building.doorHandover. It reports the schedule's RATING cell, the wall type, the recorded building code and what to look at for each door: the 45-minute door in the 1-hour wall, and the unreadable \"90\" with no sound class. It works out no required rating.",
+    topics: ["door handover", "fire door review", "door fire rating", "door schedule rating", "wall type rating", "code of record", "rated door", "architecture"],
   },
   {
     name: "action-receipt-review",
@@ -1760,8 +1813,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "raceway-adjustment",
     title: "Check assigned EMT fill and current-carrying conductors",
     fixture: "showcase",
-    builds: "Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.",
+    builds: "Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.",
     topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
+  },
+  {
+    name: "extra-conductors",
+    title: "Add three-way travelers on one conduit span",
+    fixture: "showcase",
+    builds: "Preview two lighting spans on a fresh Showcase. Add two travelers only on the second span and compare fill and adjustment for one simultaneous traveler.",
+    topics: ["electrical.setExtraConductors", "travelers", "switched hot", "spare wire", "segment inventory", "extra conductors"],
+  },
+  {
+    name: "phase-only-fill",
+    title: "Check EMT fill for a phase-only branch",
+    fixture: "showcase",
+    builds: "Preview a WH-1 span with three phases, zero neutrals and an equipment ground. Check installed fill and the current-carrying count together.",
+    topics: ["phase only", "no neutral", "zero neutrals", "neutralCount", "phaseOnlyLinkIds", "electrical.conduitReview", "feeder type"],
   },
   {
     name: "wireway-fill",
@@ -1975,7 +2042,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "service-runs",
     title: "Service runs",
-    builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
+    builds: "Read, clear or restore HP-1's feeder assignment. Declare below-grade PVC Schedule 40 on E-104 duct bank way R1C1 independently of any assignment.",
     fixture: "showcase",
     topics: ["feeder", "service link", "conduit", "raceway", "assign", "clear", "realizedBy"],
   },
@@ -1992,6 +2059,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Checks the three Showcase G-926 samples: one slab and one run segment per campus building, and a studio wall with its window, a worktable and a duct elbow. Set interiors_only for a separate sample with the stair room and studio ceiling. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.",
     fixture: "showcase",
     topics: ["campus", "selected IFC", "chosen rooms", "selected ceilings", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "wall", "window", "part", "fitting", "elbow", "documents.exportModel", "G-926"],
+  },
+  {
+    name: "ifc-level-view-scope",
+    title: "Export one level or one view to IFC 4.3",
+    builds: "Inspects a storey and a floor plan (or 3D) view and, with write_files enabled, exports one IFC 4.3 file for that level (`scope: { level }`) and another for that view (`scope: { view }`), keeping whole-model GlobalIds and view visibility rules.",
+    fixture: "showcase",
+    topics: ["ifc", "ifc level", "ifc view", "export level to ifc", "export view to ifc", "level scope ifc", "view scope ifc", "storey ifc", "floor plan ifc", "partial ifc", "scoped IFC", "documents.exportModel", "scope"],
   },
   {
     name: "finish-schedule-join",
@@ -3174,6 +3248,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["recess", "wall recess", "niche", "alcove", "notch in wall", "cut part way into a wall", "pocket in wall", "cabinet in wall", "recessed panel", "recessed cabinet", "hose cabinet", "fire extinguisher cabinet", "thinner wall", "building.wallRecess", "building.wallRecesses", "wall volume", "architecture"],
   },
   {
+    name: "door-in-recess",
+    title: "Run a pocket the full width of a wall with a door in it",
+    builds: "An 8 in. wall with a door. building.wallRecess cuts a recess 2 in. deep and 8 ft high from end to end, and the door stays hosted in the 6 in. of wall behind, its frame set in that wall. building.wallOpening then cuts a hole right through the full width over the recess. Reports the door before and after, the wall's volume, and the refusals for a recess that stops at mid-door and a hole right through where the door is.",
+    topics: ["recess", "pocket", "pocket opening", "full-width pocket", "full-width recess", "wall with a door", "door in a recess", "opening over a door", "would overlap", "cut away the wall", "building.wallRecess", "building.wallOpening", "frameDepth", "opening.fill_offset_mm", "architecture"],
+  },
+  {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
     builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and a drain arm that comes in through one face and turns down between them. It says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
@@ -3311,6 +3391,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["duct-rated-crossing", "rated wall", "fire damper", "elevation", "level", "checks.clashes", "M-204"],
   },
   {
+    name: "wall-head-sleeve",
+    title: "Sleeve a pipe at the head of a wall, and join two holes",
+    builds: "A pipe on the top line of an 8 ft wall in a 6 in. sleeve centred there (pastTop), and a 6 in. sleeve that breaks into the corner of a louver opening (combine). Reports what each cuts from the wall, the pipe's findings before and after its sleeve, and the refusals for the same holes without those options and for a sleeve wholly inside the louver opening.",
+    topics: ["wall opening", "sleeve", "wall head", "top of wall", "head of wall", "pastTop", "combine", "overlapping openings", "opening above the top", "would overlap", "pipe sleeve", "penetration", "louver", "coordination"],
+  },
+  {
     name: "duct-through-wall-opening",
     title: "Ducts through wall openings",
     builds: "A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.",
@@ -3432,6 +3518,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported partition on Showcase G-912: every property and quantity set its IFC file gave it (a list, a range, a choice, a table, a group and its base quantities, its type's sets merged under its own), one value by set and name, and whether its kept quantities still describe it. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "property set", "pset", "quantity set", "qto", "IfcElementQuantity", "type properties", "kept data", "source data", "round trip"],
+  },
+  {
+    name: "imported-object-disciplines",
+    title: "See whose plans draw an imported object in ink",
+    builds: "Draws the objects imported on Showcase G-921 on an architectural, a structural and a plumbing plan and reports, for each object, the discipline it is stored under, the disciplines its IFC class belongs to and its tone on each plan. The planters and the boulder, which their file calls only objects, are in ink on all three; the roof plate, an IFC slab, is grey on the plumbing plan.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "generic model", "discipline", "trade", "halftone", "grey", "faded", "plan visibility", "drawnFor", "IfcBuildingElementProxy", "IfcSlab"],
   },
   {
     name: "ifc-mesh",

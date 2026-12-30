@@ -341,6 +341,7 @@ describe("a script on the script machine", () => {
   });
 
   it.each([
+    ["a request accepted and dropped before headers", "no response headers", (res: ServerResponse) => res.destroy()],
     ["an empty reply", "it answered HTTP 200 with an empty reply", (res: ServerResponse) => void res.writeHead(200).end()],
     ["a reply cut off partway", "its answer was cut off", (res: ServerResponse) => {
       res.writeHead(200, { "content-type": "application/json", "content-length": "500" });

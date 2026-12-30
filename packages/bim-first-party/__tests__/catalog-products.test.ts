@@ -133,10 +133,9 @@ test("the 480Y/277 V starter has a matching three-phase diesel option and distin
 
 /**
  * Generic small air terminals (small diffusers, sidewall registers, return
- * filter grilles, wall caps and intake hoods) and the generic shower tray,
- * which have no sourced product option yet. A product option needs a manufacturer's cut sheet; none is
- * invented here. Remove an id when its product lands: the test below fails
- * while a listed id is already covered.
+ * filter grilles, wall caps and intake hoods), the shower tray and the
+ * condensate pump have no sourced option yet. Each product needs a
+ * manufacturer's cut sheet. Remove an id when its product lands.
  */
 const AWAITING_PRODUCT = new Set([
   "builtin:supply-diffuser-10@1",
@@ -152,6 +151,8 @@ const AWAITING_PRODUCT = new Set([
   "builtin:intake-hood-6@1",
   "builtin:intake-hood-8@1",
   "builtin:plumbing-shower@1",
+  "builtin:panelboard-250-400-mcb@1",
+  "builtin:plumbing-condensate-pump@1",
 ]);
 
 /**
