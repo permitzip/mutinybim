@@ -88,9 +88,11 @@ export default defineScript({
         const piece = piecesOf(ctx, s.riser).find((id) => {
           const seg = ctx.model.find(id);
           if (seg?.kind !== "run_segment") return false;
-          const lo = Math.min(seg.start.z as number, seg.end.z as number);
-          const hi = Math.max(seg.start.z as number, seg.end.z as number);
-          return lo < heightMm && heightMm < hi && Math.abs((seg.start.x as number) - (seg.end.x as number)) < 1;
+          const start = seg.start as { x: number; z: number };
+          const end = seg.end as { x: number; z: number };
+          const lo = Math.min(start.z, end.z);
+          const hi = Math.max(start.z, end.z);
+          return lo < heightMm && heightMm < hi && Math.abs(start.x - end.x) < 1;
         });
         if (!piece) throw new Error(`No piece of stack ${s.name} at ${Math.round(heightMm / MM_PER_FT)} ft.`);
         const branch = routes.branch(ctx, { level: ground, domain: "pipe", size: pipe(3), system: sanitary, trunk: piece, height: units.mm(heightMm), slope: { rise: inch(0.25), per: ft(1) }, points: [{ x: ft(s.x), y: ft(s.y) }, { x: ft(s.x + 6), y: ft(s.y) }] });
