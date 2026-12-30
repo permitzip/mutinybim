@@ -211,6 +211,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "occupied-air-speed", title: "Review occupied-zone speeds in saved velocity frames", fixture: "showcase",
     builds: "Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance.",
     topics: ["occupied zone velocity", "draft risk", "occupied air speed", "comfort probes"] },
+  { name: "airflow-change-impact", title: "Trace a terminal change to the trunk and fan", fixture: "showcase",
+    builds: "Try new terminal flows on one routed system. Report changed duct flows, size advice and fan pressure before and after. Restore the working model even on refusal. Call setTerminalAirflow separately to stage the chosen change.",
+    topics: ["airflow change impact","preview airflow change","terminal flow change","fan pressure impact","what if airflow","affected ducts","M-404"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "setTerminalAirflow", "already connected", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -3206,6 +3209,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Remove a branch, keep its tee, and route a new branch from the port",
     builds: "Draws a cold-water main with a branch, removes the branch with its tee kept (routes.removeBranch keepTakeoff), and routes a replacement from the open port. Or removes the tee too, and the main is plain there.",
     topics: ["keep tee", "keep wye", "open port", "remove branch", "reconnect", "keepTakeoff", "teardown", "reroute"],
+  },
+  {
+    name: "keep-stacks",
+    title: "Remove a collector, keep its stacks, and join them to a new one",
+    builds: "Draws a condensate collector with two stacks, previews its removal (routes.previewDelete), removes it with the stacks kept (routes.deleteRun includeSubBranches: false), and joins the stacks to a new collector. Or removes the stacks too.",
+    topics: ["delete collector", "keep stacks", "keep branches", "preview delete", "retain", "includeSubBranches", "teardown", "reconnect"],
   },
   {
     name: "delete-open-ends",

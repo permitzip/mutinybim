@@ -1625,10 +1625,17 @@ export default defineScript({
   },
   {
     name: "routes.deleteRun",
-    summary: "Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings. `prefix` is a run's id, the part before -s1 and -f1: for cd-1a-dis-s1 and cd-1a-dis-f1 pass `{ prefix: \"cd-1a-dis\" }` (a trailing hyphen is fine); when nothing matches, the refusal names the runs whose pieces start that way. With `ids` (some pieces of a run), a fitting the delete leaves with one side or none joined (the elbow between a deleted piece and a kept stack piece) goes too, and the kept piece's end is open, so `routes.along({ from: routes.atRunEnd(<kept piece>, …) })` can route to it again. The apply summary's \"N run ends are left open\" counts ends the way `checks.openEnds` does, after the script's last step: an end a later step routes to again isn't counted.",
+    summary: "Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings. `prefix` is a run's id, the part before -s1 and -f1: for cd-1a-dis-s1 and cd-1a-dis-f1 pass `{ prefix: \"cd-1a-dis\" }` (a trailing hyphen is fine); when nothing matches, the refusal names the runs whose pieces start that way. With `ids` (some pieces of a run), a fitting the delete leaves with one side or none joined (the elbow between a deleted piece and a kept stack piece) goes too, and the kept piece's end is open, so `routes.along({ from: routes.atRunEnd(<kept piece>, …) })` can route to it again. `includeSubBranches: false` takes a collector out and keeps the stacks and branches that join it: only the takeoffs and accessories on it go, and each kept branch ends open there. With `segment`, a stack joined in line at the end counts as the run, so name the pieces by `prefix` or `ids`. Read what goes, stays and opens first with `routes.previewDelete`. See `keep-stacks`. The apply summary's \"N run ends are left open\" counts ends the way `checks.openEnds` does, after the script's last step: an end a later step routes to again isn't counted.",
     signature: "deleteRun(ctx: ScriptContext, spec: { prefix?: string; handle?: RouteHandle; segment?: string; ids?: readonly string[]; includeSubBranches?: boolean; policy?: \"disconnect\" | \"cascade\"; openEnds?: \"refuse\" | \"cap\" | \"leave\" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }",
     example: route(`    const run = routes.along(ctx, { id: "temp-cw", level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "cw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }, { x: units.ft(15), y: units.ft(8) }] });\n    routes.deleteRun(ctx, { handle: run });`, '{ levels: true, kinds: ["run_segment", "run_fitting"] }'),
-    topics: ["delete run", "remove run", "teardown", "reroute", "orphan fitting", "one-sided fitting", "elbow left behind", "already connected", "open end", "left open", "clean delete", "prefix", "run id", "delete segments"],
+    topics: ["delete collector", "keep stacks", "keep branches", "includeSubBranches", "delete run", "remove run", "teardown", "reroute", "orphan fitting", "one-sided fitting", "elbow left behind", "already connected", "open end", "left open", "clean delete", "prefix", "run id", "delete segments"],
+  },
+  {
+    name: "routes.previewDelete",
+    summary: "What `routes.deleteRun` would do with the same options, read from the same command, with nothing changed. `selected`: the pieces named. `alsoRemoved`: what goes with them. `kept`: each run that stays, from the piece that is cut loose (`id`), with every piece still joined to it (`runIds`). `opens`: the ends and part connectors left open, ready for `routes.connectInto`. `capIds`: caps placed. `tags`: tags that go because their target does, with the view or sheet they are on. `refused`: why nothing would be deleted, else null. Needs `reads: { all: true }`. See `keep-stacks`.",
+    signature: "previewDelete(ctx: ScriptContext, spec: DeleteRunSpec): RunDeletePreview",
+    example: route(`    const cw = { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "cw-1", kind: "domestic_cold_water" }, height: units.ft(9) } as const;\n    const main = routes.along(ctx, { ...cw, id: "main", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    routes.branch(ctx, { ...cw, id: "arm", trunk: main.segment(1), points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(6) }] });\n    ctx.report("Without its branches", routes.previewDelete(ctx, { handle: main, includeSubBranches: false }));`, '{ all: true }'),
+    topics: ["preview delete", "what goes", "dependents", "keep stacks", "delete collector", "tags deleted", "open ends", "dry run"],
   },
   {
     name: "routes.drop",
@@ -7944,6 +7951,13 @@ export default defineScript({
     signature: "connectDiffusers(ctx: ScriptContext, spec: ConnectDiffusersSpec): ConnectDiffusersResult",
     example: kitExampleSource("air-terminal-design-airflow"),
     topics: ["mechanical", "hvac", "diffuser", "grille", "air terminal", "connect diffusers", "connect_into", "duct branch", "cfm", "design airflow", "mechanical.airflow", "mep.air_terminal", "exhaust grille", "no airflow parameter", "bath exhaust", "flow propagation"],
+  },
+  {
+    name: "mechanical.previewAirflowChange",
+    summary: "Try new terminal flows on one routed system. Report changed duct flows, size advice and fan pressure before and after. Restore the working model even on refusal. Call setTerminalAirflow separately to stage the chosen change.",
+    signature: "previewAirflowChange(ctx: ScriptContext, spec: AirflowChangeSpec): AirflowChangeImpact",
+    example: kitExampleSource("airflow-change-impact"),
+    topics: ["airflow change impact","preview airflow change","terminal flow change","fan pressure impact","what if airflow","affected ducts","M-404"],
   },
   {
     name: "mechanical.setTerminalAirflow",
