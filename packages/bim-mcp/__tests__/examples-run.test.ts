@@ -3263,6 +3263,34 @@ export default defineScript({
     expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toEqual({ from: "Issue 1", to: "Issue 2", added: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1" });
   }, 120_000);
 
+  it("change-summary-sheet builds G-936A with withheld cost by default, partial A1-A3 carbon delta, sheet-set attachment, and clean Print Proof (#2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["change-summary-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [summary] = result.report as unknown as [{
+      label: string;
+      value: {
+        sheetNumber: string;
+        costState: string;
+        costTotal: string | null;
+        carbonState: string;
+        carbonTotalKgCO2e: number | null;
+        unfactoredLines: string[];
+        attachedSheetSet: { id: string; name: string; sheetIds: string[] };
+        proofCounts: { collision: number; note_overhang: number };
+      };
+    }];
+    expect(summary.label).toBe("Change summary");
+    expect(summary.value.sheetNumber).toBe("G-936A");
+    expect(summary.value.costState).toBe("withheld");
+    expect(summary.value.costTotal).toBeNull();
+    expect(summary.value.carbonState).toBe("partial");
+    expect(summary.value.carbonTotalKgCO2e).toBeGreaterThan(0);
+    expect(summary.value.unfactoredLines).toEqual(["+1 outfall"]);
+    expect(summary.value.attachedSheetSet.name).toBe("Issue 2 Revised Set");
+    expect(summary.value.proofCounts).toMatchObject({ collision: 0, note_overhang: 0 });
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936A");
+    expect(sheet).toBeDefined();
+  }, 120_000);
+
   it("bid-packages with showcase splits Building B into five packages, finds CRAH-1 in none, and places the live check on G-991 (#2284)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["bid-packages"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const [read] = result.report as unknown as [{ label: string; value: { packages: { id: string; elements: number; unmatchedCodes: string[] }[]; inNoPackage: { elements: string[] }[]; inTwoOrMore: unknown[]; empty: string[]; namedProblems: unknown[] } }];

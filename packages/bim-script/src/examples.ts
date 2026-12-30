@@ -1551,6 +1551,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
   },
   {
+    name: "change-summary-sheet",
+    title: "Change summary sheet with opt-in pricing, carbon delta and drawing-set attachment",
+    builds: "Reads quantity changes, prices them privately with cost.priceDelta, computes embodied carbon A1-A3 deltas with cost.carbonDelta, builds a printable Change Summary sheet with documents.changeSummarySheet (amounts withheld unless showAmounts is true, unpriced and unfactored lines called out explicitly), attaches it to a saved drawing set, and verifies 0 collisions and 0 overhangs with documents.proofSheet.",
+    topics: ["change summary sheet", "change summary", "version delta", "opt-in pricing", "showAmounts", "embodied carbon", "carbon delta", "A1-A3", "kgCO2e", "cost.carbonDelta", "documents.changeSummarySheet", "drawing set", "sheet set", "print proof"],
+  },
+  {
     name: "stage-at",
     title: "Construction stage of elements at saved versions",
     builds: "Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt: per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.",
