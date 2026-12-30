@@ -1653,6 +1653,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
   },
   {
+    name: "model-access",
+    title: "Prepare a hosted model or company access request",
+    builds: "Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model"],
+  },
+  {
     name: "branch-close",
     title: "Close a finished hosted branch",
     builds: "Lists the model's hosted branches and which can be closed, then (step \"close\") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.",
@@ -1808,6 +1814,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Client energy performance report",
     builds: "An annual energy report with monthly electricity and natural gas, cost, intensity, peak demand and end use shares. Adds a sample office only if the model has no spaces.",
     topics: ["energy performance", "client energy report", "monthly energy use", "end use shares", "annual energy cost"],
+  },
+  {
+    name: "pv-battery-heat-pump",
+    title: "Integrated PV, battery storage, and heat pump simulation",
+    builds: "Simulates rooftop PV generation, heat pump electric demand, and battery dispatch on a shared 8,760-hour timeline, compares scenarios under configurable tariffs, runs a PV + battery sizing sweep, and places a live energy balance calculation sheet.",
+    topics: ["pv", "solar", "battery", "storage", "heat pump", "self-consumption", "tariff", "energy balance", "lifetime cost"],
   },
   {
     name: "measured-energy",
