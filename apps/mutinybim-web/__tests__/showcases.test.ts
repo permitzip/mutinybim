@@ -86,6 +86,19 @@ test("only explicit releases can be opened and withdrawing retires every old lin
   expect((await manage(draft)).status).toBe(303);
   const id = (await page()).match(/showcase-preview\/([a-f0-9-]+)/)?.[1];
   if (!id) throw new Error("Missing private preview");
+  // A personal grant lets the member invite others without exposing the
+  // owner's roster or the private preview, even if they know its URL.
+  expect(await app.db.share({ modelId: model, userId: other.id, invitedBy: owner.id, role: "view" })).toBe(true);
+  const member = { headers: { cookie: other.cookie } };
+  const memberShare = await (await fetch(base + "/models/" + model + "/share", member)).text();
+  expect(memberShare).toContain("Invite someone");
+  expect(memberShare).not.toContain("who-can-open");
+  expect(memberShare).not.toContain(route);
+  expect(memberShare).not.toContain(id);
+  for (const endpoint of ["walk", "drawings"]) {
+    expect((await fetch(base + "/showcase-preview/" + id + "/" + endpoint, member)).status).toBe(404);
+  }
+  await app.db.unshare(model, other.id, owner.id);
   expect((await fetch(base + "/showcase-preview/" + id + "/walk")).status).toBe(404);
   expect((await fetch(base + "/showcase/" + id + "/walk")).status).toBe(404);
   expect(await feed()).toBe("[]");

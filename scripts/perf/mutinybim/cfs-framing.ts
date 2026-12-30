@@ -3,7 +3,7 @@
  * a framed wall and its door, or a framed floor on two walls, all designed. A
  * measurement to plan from, not a gate row: nothing here has a budget.
  *
- *   node --expose-gc --import tsx scripts/perf/mutinybim/cfs-framing.ts --kind=wall --members=1000 [--samples=5] [--counts]
+ *   node --expose-gc --import tsx scripts/perf/mutinybim/cfs-framing.ts --kind=wall --members=1000 [--samples=5] [--counts] [--direct]
  *
  * Run one size per process, alone on the machine. --counts records how often
  * the engine's functions run, by V8's own call counts. It slows them, so take
@@ -15,7 +15,7 @@ import type { BimElement, ModelState } from "@permitzip/bim-kernel";
 import { cfsDeckOf, cfsWallOf, isCfsDeck, isCfsWall } from "@permitzip/bim-pack-structural";
 import { CFS_DECK_BODIES, CFS_DECK_PLAN_GRAPHICS, cfsDeckSheet } from "../../../packages/bim-pack-structural/src/cfs/cfs-deck-views";
 import { CFS_WALL_BODY, CFS_WALL_PLAN_GRAPHICS, cfsWallSheet } from "../../../packages/bim-pack-structural/src/cfs/cfs-wall-views";
-import { edit, empty, floor, withCodes } from "../../../packages/bim-pack-structural/__tests__/fixtures/steel-deck";
+import { DESIGN, edit, empty, floor, withCodes } from "../../../packages/bim-pack-structural/__tests__/fixtures/steel-deck";
 import { emit, memoryMB, round } from "./lib";
 
 type Elements = Record<string, BimElement>;
@@ -25,6 +25,8 @@ const kind = arg("kind", "wall") === "floor" ? "floor" : "wall";
 const target = Number(arg("members", "1000"));
 const samples = Number(arg("samples", "5"));
 const counting = args.includes("--counts");
+/** The Direct Strength Method in place of the Effective Width Method. */
+const method = args.includes("--direct") ? { directStrength: {} } : {};
 const { ft, in: inch } = units;
 
 const wallBay = async (): Promise<ModelState> => withCodes(await edit(empty(), (ctx: ScriptContext) => {
@@ -33,7 +35,7 @@ const wallBay = async (): Promise<ModelState> => withCodes(await edit(empty(), (
   building.wallOpening(ctx, { id: "O", wall, along: ft(8), sill: inch(0), width: inch(36), height: inch(80), mark: "D1" });
   structural.steelWall(ctx, {
     wallId: wall, id: "SW", layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 406.4, bearing: "bearing", header: "800S162-54", jacks: 1, kings: 1 },
-    design: { method: "ASD", combination: "synthetic", loadSource: "Synthetic loads", fyKsi: 50, fuKsi: 65, trackFuKsi: 65, materialSource: "Synthetic steel", studAxialLb: 500, transversePsf: 15, servicePsf: 10, spanOver: 240, headerPlf: { "*": 300 } },
+    design: { ...method, method: "ASD", combination: "synthetic", loadSource: "Synthetic loads", fyKsi: 50, fuKsi: 65, trackFuKsi: 65, materialSource: "Synthetic steel", studAxialLb: 500, transversePsf: 15, servicePsf: 10, spanOver: 240, headerPlf: { "*": 300 } },
   } as Parameters<typeof structural.steelWall>[1]);
 }));
 
@@ -51,7 +53,7 @@ const shift = (v: unknown, from: ReadonlySet<string>, tag: string, dx: number, d
 };
 
 const main = async (): Promise<void> => {
-  const bay = (kind === "wall" ? await wallBay() : await floor()).elements as Elements;
+  const bay = (kind === "wall" ? await wallBay() : await floor({ spec: { design: { ...DESIGN, ...method } } })).elements as Elements;
   const own = new Set(Object.values(bay).filter((e) => e.kind !== "level" && !String(e.id).startsWith("det-")).map((e) => e.id));
   const bayRead = read(bay, Object.values(bay).find(isSet) as BimElement);
   const perBay = bayRead?.members.length ?? 0;

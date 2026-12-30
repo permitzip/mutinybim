@@ -544,6 +544,13 @@ inviter's access leaves those shares in place. Only the link's digest is stored.
 - Only the owner sees all pending invitations and can cancel or replace
   any of them. Other senders can replace their own invitations. Their
   invitations leave existing personal roles unchanged.
+- Owners can see **Who can open this model** on the Share page. The card
+  lists the owner, personal shares and the role and date of each organization
+  grant. It omits organization names and members. It counts stored files and
+  shows the most recent invitation outcome for up to 20 addresses the owner
+  invited. Removed shares and role changes have no history in the records.
+  To try it, share a demo model with another account, then open **Share** as
+  the owner.
 - Shares made before invitations keep working. Changing a share's role needs
   no invitation.
 
