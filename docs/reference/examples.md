@@ -10220,7 +10220,7 @@ Run it: `npm run example -- part-on-its-side`, or paste it to an assistant conne
  * side (`mount: "on_side"`). Its outline becomes the cross-section, lying
  * along the part's x. The 3D view, sections, clash, mesh export and IFC
  * export all keep that shape, never the box around it. A prism lying level in
- * an IFC file (a sleeper, a kerb, a timber) comes in the same way.
+ * an IFC file (a sleeper, a kerb, a notched rafter) comes in the same way.
  *
  * This script saves an L-shaped precast unit (a 600 mm foot and a 600 mm
  * upstand, each 150 mm thick, 2 m long), lays it on its side, and runs two
@@ -26067,6 +26067,61 @@ export default defineScript({
     drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
       text: ["SYNTHETIC REBASE  /  PLANNED ONLY", `Baseline: ${report.approved.pin.revision}; working: ${report.proposed.pin.revision}`,
         `Requested implementation anchor: ${report.proposed.requestedAnchor}; period ends are exclusive.`, ...lines].join("\n") });
+  },
+});
+```
+
+## Programme from a PDF Gantt by confirmed dates
+
+Reads three bands from the synthetic programme page linked on G-949: two with both dates confirmed and one whose end is still pending. Reads no pixels and edits nothing.
+
+Run it: `npm run example -- pdf-gantt-anchors --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/pdf-gantt-anchors.ts`](../../packages/bim-script/examples/pdf-gantt-anchors.ts).
+
+```ts
+/**
+ * Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. On the Showcase, sheet
+ * G-949 links a synthetic programme page. For your own PDF, link it with documents.linkCad (format "pdf"), read the page, and
+ * write one row per band: where each end sits on the page (fractions from the top left) and the date printed
+ * there, or pending when the page does not say. Read only: nothing reads the bars, and nothing is edited.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+const programme = "underlay-g949-programme";
+// Keep the stored digest of the file whose dates you confirmed. Update both together after a reissue.
+const confirmedFile = `sha256:${"6d0a".repeat(16)}`;
+/** A small box around one bar end on page 1, as fractions of the page from its top left. */
+const at = (left: number, top: number) => ({ kind: "pdf_page", page: 1, region: { left, top, right: left + 0.026, bottom: top + 0.1 } });
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["underlay-g949-programme"] },
+  parameters: {},
+  run(ctx) {
+    if (ctx.model.find(programme)?.kind !== "drawing_underlay") {
+      ctx.report("Programme from a PDF Gantt", { note: "Open the saved synthetic Showcase: sheet G-949 links the programme page." });
+      return;
+    }
+    const review = documents.reviewPdfGantt(ctx, {
+      source: { underlayId: programme },
+      rows: [
+        { id: "survey", label: "Survey", start: { state: "confirmed", locator: at(0.237, 0.356), date: "2026-02-02" },
+          endExclusive: { state: "confirmed", locator: at(0.404, 0.356), date: "2026-02-09" } },
+        { id: "slab-pour", label: "Slab pour", start: { state: "confirmed", locator: at(0.404, 0.512), date: "2026-02-09" },
+          endExclusive: { state: "confirmed", locator: at(0.738, 0.512), date: "2026-02-23" } },
+        // The bar runs past the last printed week: its end stays pending until someone confirms it.
+        { id: "equipment-delivery", label: "Equipment delivery", start: { state: "confirmed", locator: at(0.571, 0.669), date: "2026-02-16" },
+          endExclusive: { state: "pending", locator: at(0.925, 0.669) } },
+      ],
+    });
+    if (review.source.sourceDigest !== confirmedFile) {
+      ctx.report("Programme from a PDF Gantt", { note: "The linked file changed or has no stored digest. Confirm the dates on the current programme page." });
+      return;
+    }
+    ctx.report("Programme from a PDF Gantt", {
+      source: review.source, confirmed: review.confirmedCount, pending: review.pendingCount, invalid: review.invalidCount,
+      rows: review.rows.map((row) => ({ id: row.id, label: row.label, status: row.status, start: row.start, endExclusive: row.endExclusive, pending: row.pending, reason: row.reason })),
+      summary: review.summary, scope: review.scope,
+    });
   },
 });
 ```
