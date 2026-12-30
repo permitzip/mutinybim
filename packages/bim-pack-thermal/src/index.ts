@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+export * from "./gains/motor-heat-balance";
 export * from "./annual-charts";
 export * from "./design-day-chart";
 export * from "./internal-loads";

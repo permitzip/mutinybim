@@ -32036,6 +32036,30 @@ export default defineScript({
 });
 ```
 
+## Trace shaft work and motor losses to their destinations
+
+Route shaft work and casing losses to named destinations at a stated operating point. Report electrical demand and watts entering the selected room, with the source and operating interval for review. Shaft output must be mechanical watts at that load.
+
+Run it: `npm run example -- motor-heat-balance --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/motor-heat-balance.ts`](../../packages/bim-script/examples/motor-heat-balance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Illustrative pump selection. Confirm the actual shaft duty, efficiency and final sinks with the engineer.
+    const pump = { equipmentId: "P-01", source: "Example selection only", interval: "Cooling peak",
+      shaftW: 10000, efficiency: 0.9, roomId: "plant", casingTo: "plant" };
+    ctx.report("Casing in plant room, shaft work to water", thermal.motorHeatBalance({ ...pump, shaftTo: "water" }));
+    ctx.report("Alternative with all work dissipated in the room", thermal.motorHeatBalance({ ...pump, shaftTo: "plant" }));
+  },
+});
+```
+
 ## Client energy performance report
 
 An annual energy report with monthly electricity and natural gas, cost, intensity, peak demand and end use shares. Adds a sample office only if the model has no spaces.

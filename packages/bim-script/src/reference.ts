@@ -1327,6 +1327,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("room-gain-hours"),
   },
   {
+    name: "thermal.motorHeatBalance",
+    summary: "Route shaft work and casing losses to named destinations at a stated operating point. Report electrical demand and watts entering the selected room, with the source and operating interval for review. Shaft output must be mechanical watts at that load.",
+    topics: ["motor heat balance", "motor losses", "shaft power", "motor efficiency", "motor heat gain"],
+    searchPhrases: ["motor heat balance", "motor losses", "shaft power", "motor efficiency", "motor heat gain"],
+    signature: "motorHeatBalance(spec: MotorHeatBalanceSpec): MotorHeatBalanceResult",
+    example: kitExampleSource("motor-heat-balance"),
+  },
+  {
     name: "thermal.exportEpJson",
     summary: "Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: \"epjson\"`) for the whole model or a single level. Set `indoorRelativeHumidity` to the same dehumidification fraction used for compilation and simulation (default 0.5).",
     topics: ["thermal", "energyplus", "epjson", "export", "download", "hvac", "simulation"],
@@ -19338,6 +19346,29 @@ export interface ReturnPlenumSpec {
   readonly lightingToReturnPct?: number;
 }
 export interface ReturnPlenumPlaced { readonly spaceId: string; readonly levelId: string }
+export interface MotorHeatBalanceSpec {
+  readonly equipmentId: string;
+  readonly source: string;
+  readonly interval: string;
+  readonly shaftW: number;
+  readonly efficiency: number;
+  readonly casingTo: string;
+  readonly shaftTo: string;
+  readonly roomId: string;
+}
+
+export interface MotorHeatBalanceResult {
+  readonly equipmentId: string;
+  readonly source: string;
+  readonly interval: string;
+  readonly electricalW: number;
+  readonly casingLossW: number;
+  readonly shaftW: number;
+  readonly destinations: readonly { readonly id: string; readonly watts: number }[];
+  readonly roomId: string;
+  readonly roomGainW: number;
+}
+
 export interface ExportEpJsonSpec {
   readonly indoorRelativeHumidity?: number;
   readonly level?: string;

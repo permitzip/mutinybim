@@ -1736,6 +1736,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design value", "design decisions", "decision ledger", "payback", "simple payback", "first cost", "energy cost", "what each decision changed", "storybook decisions", "not compared", "live sheet"],
   },
   {
+    name: "motor-heat-balance", title: "Trace shaft work and motor losses to their destinations", fixture: "showcase",
+    builds: "Route shaft work and casing losses to named destinations at a stated operating point. Report electrical demand and watts entering the selected room, with the source and operating interval for review. Shaft output must be mechanical watts at that load.",
+    topics: ["motor heat balance", "motor losses", "shaft power", "motor efficiency", "motor heat gain"],
+  },
+  {
     name: "energy-performance",
     title: "Client energy performance report",
     builds: "An annual energy report with monthly electricity and natural gas, cost, intensity, peak demand and end use shares. Adds a sample office only if the model has no spaces.",
