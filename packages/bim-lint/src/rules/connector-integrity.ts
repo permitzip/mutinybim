@@ -1,4 +1,4 @@
-import { elementIntegrityIssues, placedConnectorProblems, partConnector, type BimElement, type ElementKind, type ConnectorIntegrityCheck, type ConnectorIntegrityIssue, type RunPoint } from "@permitzip/bim-kernel";
+import { elementIntegrityIssues, unitSystemOf, placedConnectorProblems, partConnector, type BimElement, type ElementKind, type ConnectorIntegrityCheck, type ConnectorIntegrityIssue, type RunPoint } from "@permitzip/bim-kernel";
 import { p3 } from "../geometry/convex";
 import { clip, feet } from "./format";
 import { emitNotChecked } from "./not-checked";
@@ -83,7 +83,7 @@ function emitMisplaced(ctx: RuleContext, el: BimElement): void {
   if (type?.kind !== "part_type") return;
   const name = clip(ctx.name(el.id), 60);
   try {
-    for (const problem of placedConnectorProblems(type.definition, el.values)) {
+    for (const problem of placedConnectorProblems(type.definition, el.values, unitSystemOf(ctx.model))) {
       const at = partConnector(el, type, problem.connectorId)?.position;
       const joined = el.links?.[problem.connectorId];
       const run = joined && ctx.model.elements[joined.elementId];

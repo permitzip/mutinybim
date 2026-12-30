@@ -391,6 +391,8 @@ export interface PlacedConnectorProblem {
   readonly message: string;
 }
 
+// Bound the history of sizes retained while an editor keeps changing a live type.
+const MAX_CACHED_PLACEMENTS_PER_TYPE = 128;
 const placedProblems = new WeakMap<PartTypeDefinition, Map<string, readonly PlacedConnectorProblem[]>>();
 
 /**
@@ -398,11 +400,11 @@ const placedProblems = new WeakMap<PartTypeDefinition, Map<string, readonly Plac
  * pointing along its face. Its own values resize the body and move the connectors, so a type that is right at its
  * catalogue size can be wrong here. In the part's own frame, so turning or mounting it changes nothing. Kept per type and values.
  */
-export function placedConnectorProblems(def: PartTypeDefinition, values: PartValues = {}): readonly PlacedConnectorProblem[] {
+export function placedConnectorProblems(def: PartTypeDefinition, values: PartValues = {}, units: UnitSystem = "imperial"): readonly PlacedConnectorProblem[] {
   let byValues = placedProblems.get(def);
   if (!byValues) placedProblems.set(def, byValues = new Map<string, readonly PlacedConnectorProblem[]>());
   // The solver may load after the first look, and a solid's faces are only known then.
-  const key = `${def.model && partGeometryReady() ? "solved" : ""}${JSON.stringify(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1)))}`;
+  const key = `${units}:${def.model && partGeometryReady() ? "solved" : ""}${JSON.stringify(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1)))}`;
   let found = byValues.get(key);
   if (!found) {
     const connectors = resolveConnectors(def, values).filter((c) => OPENING_DOMAINS.has(c.domain));
@@ -411,10 +413,14 @@ export function placedConnectorProblems(def: PartTypeDefinition, values: PartVal
     found = !solid ? [] : connectors.flatMap((c) => {
       const off = outsideBody(c, solid) ?? 0;
       const message = off > SLACK_MM
-        ? `is ${inch(off)} in outside the part's own body; put it on a face, or draw the stub it stands on`
+        ? `is ${units === "metric" ? lengthText(off, units) : inch(off) + " in"} outside the part's own body; put it on a face, or draw the stub it stands on`
         : faces && directionProblem(c, solid.pieces, faces.mesh);
       return message ? [{ connectorId: c.id, label: c.label, message }] : [];
     });
+    if (byValues.size >= MAX_CACHED_PLACEMENTS_PER_TYPE) {
+      const oldest = byValues.keys().next();
+      if (!oldest.done) byValues.delete(oldest.value);
+    }
     byValues.set(key, found);
   }
   return found;

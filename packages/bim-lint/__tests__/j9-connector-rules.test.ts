@@ -74,6 +74,14 @@ describe("j9 connector rules", () => {
       return m;
     };
 
+    it("keeps cached connector distances in the current model units", () => {
+      const model = pit(24).head;
+      const message = (unitSystem: "imperial" | "metric") => rulesFired({ ...model, settings: { ...model.settings, unitSystem } }).get("connector-misplaced")?.[0];
+      expect(message("imperial")).toContain("12 in outside");
+      expect(message("metric")).toContain("305 mm outside");
+      expect(message("imperial")).toContain("12 in outside");
+    });
+
     it("names the part, the connector and how far off it is, joined or not", () => {
       expect(rulesFired(pit(48).head).get("connector-misplaced")).toBeUndefined();
       expect(rulesFired(pit(24).head).get("connector-misplaced")).toEqual(["SP-1's Inlet is 12 in outside the part's own body; put it on a face, or draw the stub it stands on"]);
