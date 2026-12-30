@@ -684,6 +684,34 @@ describe("evaluateMultiZoneSystemFromModel & ventilationMultiZoneCalc end-to-end
     expect(r.votCfm).toBeCloseTo(840 / 0.8325, 4);
   });
 
+  function servedFireArea(purpose?: "thermal" | "ventilation"): ModelState {
+    return model([
+      diffuserType(), starterPartType("builtin:rtu-5-ton@3", "type-rtu"), dining(),
+      ...(purpose ? [{ ...zone("air", "Dining", ["sp-dining"], "rtu-1"), purpose }] : []),
+      { ...zone("fire", "Fire area", ["sp-dining"], "rtu-1"), purpose: "fire_area" },
+      part("rtu-1", "type-rtu", "RTU-1", -10, 0, { outdoor_cfm: 1000 }),
+      part("sd-1", "type-sd", "SD-1", 10, 10, { airflow: 1200 }),
+    ]);
+  }
+
+  it.each(["thermal", "ventilation"] as const)("counts the %s zone once when its unit also serves the room's fire area", (purpose) => {
+    const { elements } = servedFireArea(purpose);
+    const engine = new VentilationEngine({ uses: catalog });
+    const r = evaluateMultiZoneSystemFromModel(elements, asElementId("rtu-1"), { engine, standard: "ashrae_62_1" });
+    // The one dining room needs 705 cfm. Counting it twice would incorrectly mark 1,000 cfm as short.
+    expect(r).toMatchObject({ vpsCfm: 1200, votCfm: 705, unitComparison: "meets", zones: [{ zoneId: "air" }] });
+    expect(engine.zone(elements, asElementId("air"))?.servedBy).toMatchObject({ zoneCount: 1, comparison: "meets" });
+    expect(engine.zone(elements, asElementId("fire"))?.servedBy).toBeNull();
+  });
+
+  it("cannot verify ventilation from a served fire area alone", () => {
+    const { elements } = servedFireArea();
+    const engine = new VentilationEngine({ uses: catalog });
+    const r = evaluateMultiZoneSystemFromModel(elements, asElementId("rtu-1"), { engine });
+    expect(r).toMatchObject({ vpsCfm: 0, votCfm: null, unitComparison: "unknown", zones: [] });
+    expect(r.issues[0]?.message).toMatch(/thermal|ventilation zone/i);
+  });
+
   function remoteSupply(extra: readonly BimElement[], namedType: string): ModelState {
     return model([
       diffuserType(), starterPartType("builtin:rtu-5-ton@3", "type-rtu"),

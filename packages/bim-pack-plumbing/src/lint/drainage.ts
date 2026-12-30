@@ -168,6 +168,14 @@ export const drainageRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["part"],
     reads: ["load_point"],
+    // A second sewer switches the first from whole-building demand to named loads.
+    readersOf({ model: elements }, changed, otherElements) {
+      const connectionChanged = changed.some(id => {
+        const here = sewerConnectionOf(elements, id) !== null;
+        return otherElements ? here !== (sewerConnectionOf(otherElements, id) !== null) : here;
+      });
+      return connectionChanged ? drainageParts(elements).sewerConnections.flatMap(id => elements[id] ?? []) : [];
+    },
     run: (ctx, el) => {
       if (!isRole(ctx, el, "sewer_connection")) return;
       const els = ctx.model.elements;
@@ -203,17 +211,20 @@ export const drainageRules: readonly RuleDef[] = [
     title: "A sewer invert or rim taken as assumed or to be field verified, with no question asking for it",
     scope: "element",
     kinds: ["part"],
+    // A question can move to another sewer or be deleted without either part changing.
+    reads: ["question"],
     run: (ctx, el) => {
-      if (!isRole(ctx, el, "sewer_connection")) return;
       const els = ctx.model.elements;
       const conn = sewerConnectionOf(els, el.id);
       if (!conn || conn.confidence === "verified" || (conn.invertMm === null && conn.rimMm === null)) return;
-      if (questionsOnElements(els, [conn.id]).some((q) => q.status !== "withdrawn")) return;
+      const questions = questionsOnElements(els, [conn.id]);
+      if (questions.some((q) => q.status !== "withdrawn")) return;
       const what = conn.invertMm !== null && conn.rimMm !== null ? "invert and rim are" : conn.invertMm !== null ? "invert is" : "rim is";
       ctx.emit({
         rule: "sewer-elevation-unverified",
         severity: "info",
         elementIds: [el.id],
+        ...(questions.length > 0 ? { dependencyIds: questions.map(q => q.id) } : {}),
         at: atPart(ctx, el),
         message: clip(`${conn.label}'s ${what} ${conn.confidence === "field_verify" ? "to be verified in the field" : "assumed"}, and no question asks the contractor to verify ${what.endsWith("are") ? "them" : "it"}`),
         fix: { tool: "bim_set_parameters", hint: "add a question on it in the Questions panel, or set elevation_confidence to verified once measured" },
