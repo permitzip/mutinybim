@@ -11,7 +11,7 @@ const showcase = withShowcaseFixture();
 
 it("C-142 draws both rows and states what it left empty", () => {
   const model = showcase();
-  const rows = Object.values(model.elements).filter((el) => el.kind === "part" && /^c138-(left|right)-\d+$/.test(el.id));
+  const rows = Object.values(model.elements).filter((el) => el.kind === "part" && /^c142-(left|right)-\d+$/.test(el.id));
   const svg = sceneToSvg(buildSheetSceneFor(model, PLANTING_ALONG_SHEET, { projectName: "Showcase" }));
   const text = svg.replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/\s+/g, " ");
   expect(rows.length).toBeGreaterThan(12);

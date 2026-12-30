@@ -3,10 +3,10 @@ import { builtinPartType, measuredRuns, mixPoints, pathPoints, type Command, typ
 import { LANDSCAPE_PART_TYPE_ID } from "@permitzip/bim-pack-civil";
 
 /** C-142 (#218): two rows of plants beside a bent walk, as `civil.plantingAlong` places them, and the mulch for a bed. */
-export const PLANTING_ALONG_SHEET = "sheet-c138";
+export const PLANTING_ALONG_SHEET = "sheet-c142";
 const FT = 304.8;
 const at = (x: number, y: number): Vec2 => ({ x: Math.round((1000 + x) * FT), y: Math.round((-2300 + y) * FT) });
-const PLAN = "view-c138-plan", WALK = "c138-walk", BED = "c138-bed", GROUP = "c138-planting";
+const PLAN = "view-c142-plan", WALK = "c142-walk", BED = "c142-bed", GROUP = "c142-planting";
 const PATH = [at(0, 0), at(40, 0), at(64, 18)];
 const SPACING_FT = 8, OFFSET_FT = 5, END_FT = 4, DEPTH_IN = 3;
 /** Weights and sizes are made up for the drawing. */
@@ -19,9 +19,9 @@ export function showcasePlantingAlong(): readonly Command[] {
   const walked = pathPoints({ path: PATH, sides: ["left", "right"], offsetMm: OFFSET_FT * FT, spacingMm: SPACING_FT * FT, endSetbackMm: END_FT * FT, maxPoints: 60 });
   if (!walked.ok) throw new Error(`Showcase: ${walked.problem}`);
   const places = walked.points.filter((p) => !p.nearPath);
-  const mixed = mixPoints(places.map((p) => ({ id: `c138-${p.side}-${p.number}`, at: p.at })), MIX, 1);
+  const mixed = mixPoints(places.map((p) => ({ id: `c142-${p.side}-${p.number}`, at: p.at })), MIX, 1);
   if (!mixed.ok) throw new Error(`Showcase: ${mixed.problem}`);
-  const plants = places.map((p, i) => ({ id: `c138-${p.side}-${p.number}`, at: p.at, key: mixed.keys[i] }));
+  const plants = places.map((p, i) => ({ id: `c142-${p.side}-${p.number}`, at: p.at, key: mixed.keys[i] }));
   const bedFt = { w: 24, d: 6 };
   const cubicYards = (bedFt.w * bedFt.d * (DEPTH_IN / 12)) / 27;
   return [
@@ -44,9 +44,9 @@ export function showcasePlantingAlong(): readonly Command[] {
       props: { level: "Level 1", scale: 96, discipline: "civil", phaseId: "phase-2-data-center", phaseFilterId: "pf-complete", hiddenCategories: ["grids"], groupDisplay: { [GROUP]: "show" } },
     },
     { type: "create_sheet", sheetId: PLANTING_ALONG_SHEET, number: "C-142", name: "PLANTING BESIDE A WALK", discipline: "civil", group: "Civil", sortOrder: 142, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-c138-plan", sheetId: PLANTING_ALONG_SHEET, viewId: PLAN, center: { x: 150, y: 90 } },
+    { type: "place_viewport", viewportId: "vp-c142-plan", sheetId: PLANTING_ALONG_SHEET, viewId: PLAN, center: { x: 150, y: 90 } },
     {
-      type: "create_text_note", itemId: "note-c138", ownerId: PLANTING_ALONG_SHEET, at: { x: 22, y: 178 }, width: 300, textSize: 2.6,
+      type: "create_text_note", itemId: "note-c142", ownerId: PLANTING_ALONG_SHEET, at: { x: 22, y: 178 }, width: 300, textSize: 2.6,
       paragraphs: [
         { runs: [{ text: "PLANTS AT A SET SPACING BESIDE A WALK", bold: true }] },
         { runs: [{ text: `${plants.length} places, ` }, ...measuredRuns`${SPACING_FT * FT} apart along the walk and ${OFFSET_FT * FT} from its middle`, { text: `, shared ${MIX.map((k) => k.weight).join(" to ")}: ${MIX.map((k, i) => `${mixed.counts[i] ?? 0} of ${k.key}`).join(", ")}.` }] },
