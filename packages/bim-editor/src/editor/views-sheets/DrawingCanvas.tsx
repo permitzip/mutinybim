@@ -907,6 +907,8 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
    */
   const openPlaced = useCallback(
     (viewportId: string, at?: Vec2 | null) => {
+      // An outside press can fail to save. The ensuing double click must keep that draft.
+      if (noteEdit) return
       const entry = placed.find((p) => p.viewport.id === viewportId)
       if (entry && doubleClickOpensView(entry.view)) {
         if (openScheduleCellInline(viewportId, at ?? null)) return
@@ -915,12 +917,13 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       }
       activate(viewportId)
     },
-    [placed, openScheduleCellInline, activate, onOpenView],
+    [placed, openScheduleCellInline, activate, onOpenView, noteEdit],
   )
 
   /** Open a saved note in the in-place editor, unless someone else is editing it. */
   const editNote = useCallback(
     (item: DrawingItem) => {
+      if (noteEdit) return
       if (!canEdit) {
         toast.error(blockedReason)
         return
@@ -951,7 +954,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       setSelection({ kind: 'item', id: item.id })
       setTool('select')
     },
-    [canEdit, blockedReason, locks, blocks, setTool, selfActorId, model],
+    [canEdit, blockedReason, locks, blocks, setTool, selfActorId, model, noteEdit],
   )
 
   /** Save the open note: one create, or one edit (plus a resize if its box changed while open). A refusal keeps the editor open with your text. */

@@ -22,12 +22,16 @@ function press(id: string) {
   fireEvent(screen.getByTestId(id), new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
 }
 
-async function edit(refusal: string | null = null) {
+async function edit(refusal: string | null = null, sheetNote = false) {
   const m = twoLevels('sheet-note')
   m.ok({ type: 'create_sheet', sheetId: 's', number: 'E-2', name: 'Notes' })
   m.ok({ type: 'create_view', viewId: 'v', name: 'Detail', viewType: 'detail', props: { scale: 1 } })
   m.ok({ type: 'create_text_note', itemId: 'n', ownerId: 'v', at: { x: 0, y: 0 }, width: 90, paragraphs: [{ runs: [{ text: 'KEEP DELETE' }] }] })
   m.ok({ type: 'place_viewport', viewportId: 'vp', sheetId: 's', viewId: 'v', center: { x: 200, y: 200 } })
+  if (sheetNote) {
+    m.ok({ type: 'create_text_note', itemId: 'sheet-n', ownerId: 's', at: { x: 50, y: 60 }, width: 90, paragraphs: [{ runs: [{ text: 'KEEP DELETE' }] }] })
+    m.ok({ type: 'create_text_note', itemId: 'other', ownerId: 's', at: { x: 50, y: 90 }, width: 90, paragraphs: [{ runs: [{ text: 'OTHER' }] }] })
+  }
   const submit = jest.fn((command: Command) => {
     if (!refusal) m.ok(command)
     return refusal
@@ -39,8 +43,8 @@ async function edit(refusal: string | null = null) {
   </TooltipProvider>
   const { rerender } = render(sheet())
   const open = async () => {
-    fireEvent.doubleClick(screen.getByTestId('viewport-hit-Detail'))
-    fireEvent.doubleClick(screen.getByTestId('note-hit-n'))
+    if (!sheetNote) fireEvent.doubleClick(screen.getByTestId('viewport-hit-Detail'))
+    fireEvent.doubleClick(screen.getByTestId(sheetNote ? 'note-hit-sheet-n' : 'note-hit-n'))
     return screen.findByTestId('note-editor', {}, { timeout: 5000 })
   }
   const editor = await open()
@@ -67,4 +71,16 @@ test('a refused save keeps the edited text and the view open', async () => {
   expect(submit).toHaveBeenCalledTimes(1)
   expect(screen.getByTestId('note-editor').textContent).toBe('KEEP')
   expect(screen.getByTestId('sheet-dim')).toBeTruthy()
+})
+
+test.each(['viewport-hit-Detail', 'note-hit-other'])('a refused sheet note survives a double click on %s', async target => {
+  const { submit } = await edit('Conflict', true)
+  fireEvent.click(screen.getByTestId('note-done'))
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(screen.getByTestId('note-editor').textContent).toBe('KEEP')
+  const draft = screen.getByTestId('note-editor')
+  fireEvent.doubleClick(screen.getByTestId(target))
+  expect(draft.isConnected).toBe(true)
+  expect(screen.queryByTestId('sheet-dim')).toBeNull()
+  expect(screen.getByTestId('note-editor').textContent).toBe('KEEP')
 })
