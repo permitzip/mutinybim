@@ -125,7 +125,7 @@ Edit the shared catalog record by mark. Feeder schedules read the type, count it
 1. Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.
 2. Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.
 3. For a two- or three-pole phase-only set, specify conductors.neutralCount = 0 and omit neutralSize. Blank alone stays unverified. A link conductor override replaces the entire set. See phase-only-fill and electrical.conduitReview for phaseOnlyLinkIds.
-4. Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks.
+4. Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks and {conductors_bracketed} for editable groups such as 2 sets of [4#250, #2 G].
 
 Uses: `ctx.read`, `ctx.edit`, `documents.formSchedule`
 
@@ -170,6 +170,19 @@ Sanitary or storm piping that falls along its run, pumped discharge lifted to an
 1. One route script: routes.along with slope { rise, per } (absent: 1/4 in. per ft up to 3 in., 1/8 above; a 3 in. drain may be given 1/8 under IPC Table 704.1; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once.
 
 Uses: `routes.along`, `routes.connectInto`, `routes.pipe`
+
+## Join unequal drains
+
+Task: pipe routing
+
+A drain can grow on its way down, never shrink (IPC 704.2). A 1½ in. drain joins a 3 in. one as it is. A 3 in. drain joins a 1½ in. pipe only after that pipe is made 3 in. from the join down.
+
+1. Work out which way it falls first: the end that feeds the other is upstream.
+2. Smaller into larger: routes.along with `to: { kind: "run_branch", segmentId }` into the side of the larger pipe, or go straight on down from the end of a drop at the larger size; the router places the reducer and then the bend. Leave the height it asks for.
+3. Larger into smaller: routes.resize the smaller pipe from just above the join down (`from`), then route into the resized piece the same way. Resize every piece below it too, or the next reducer is refused.
+4. The refusal "can't get smaller in the direction of flow" is the rule, not a routing limit. Vents and pressure pipe don't have it.
+
+Uses: `routes.resize`, `routes.along`
 
 ## Grade a vent header back to its stack
 
