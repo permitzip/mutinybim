@@ -13242,6 +13242,107 @@ export interface ServiceDemandReport {
   readonly table: { readonly columns: ReadonlyArray<{ readonly key: string; readonly label: string; readonly align?: "left" | "center" | "right" }>; readonly rows: ReadonlyArray<Readonly<Record<string, string>>>; readonly footerNotes: readonly string[] };
   readonly tableViewId: string | null; readonly viewportId: string | null;
 }
+export interface IrrigationPlanSpec {
+  /** In the order the controller runs them. */
+  readonly zones: readonly IrrigationZoneSpec[];
+  /** The part the water comes from, and what it is stated to give. */
+  readonly supply?: { readonly partId: string; readonly flow?: Measure; readonly source: string };
+  readonly controller?: { readonly stations?: number; readonly windowMinutes?: number; readonly source: string };
+  /** Walls, slabs, zones and parts the pipes must stay away from, seen from above. */
+  readonly keepClear?: readonly { readonly id: string; readonly distance: Measure; readonly source: string }[];
+  /** How far apart the throw is looked at. Default 300 mm. */
+  readonly spacing?: Measure;
+}
+export interface IrrigationPlan {
+  readonly zones: readonly IrrigationZone[];
+  readonly cycleMinutes: number | null;
+  readonly overWindow: boolean | null;
+  readonly stationsShort: number | null;
+  readonly tooClose: readonly IrrigationClearance[];
+  readonly spacingMm: number;
+  /** What this doesn't check: pressure, pipe sizes, even watering, backflow and local approval. */
+  readonly notVerified: readonly string[];
+}
+export interface IrrigationZoneSpec {
+  /** A zone with an outline round what is watered. */
+  readonly zoneId: string;
+  /** The placed part that opens this zone, with a pipe joined to each end. */
+  readonly valveId?: string;
+  readonly heads?: readonly IrrigationHeadSpec[];
+  readonly drip?: readonly IrrigationDripSpec[];
+  readonly runMinutes?: number;
+  /** Where the run time comes from. Needed with \`runMinutes\`. */
+  readonly runSource?: string;
+}
+export interface IrrigationZone {
+  readonly zoneId: string;
+  readonly name: string;
+  readonly areaM2: number;
+  readonly valveId: string | null;
+  /** The way from its valve back to the supply. */
+  readonly supply: "connected" | "behind_valve" | "not_reached" | "not_checked";
+  readonly devices: readonly IrrigationDevice[];
+  /** Null when any device states no flow. */
+  readonly demandLPerMin: number | null;
+  /** Null when no head states its throw. Drip lines are never given a wetted area. */
+  readonly throw: IrrigationThrow | null;
+  readonly runMinutes: number | null;
+  readonly litresPerRun: number | null;
+  readonly overSupply: boolean | null;
+  /** Minutes from the start of the cycle. */
+  readonly run: { readonly fromMin: number; readonly toMin: number } | null;
+}
+export interface IrrigationClearance { readonly runId: string; readonly zoneId: string; readonly obstacleId: string; readonly apartMm: number; readonly neededMm: number; readonly crosses: boolean; readonly source: string }
+/** Heads of one zone that share a product, for \`civil.irrigationPlan(ctx, spec)\`. Leave out what the product data doesn't say: it is listed as unknown. */
+export interface IrrigationHeadSpec {
+  /** Placed parts. Each is taken to throw along its own rotation (0 degrees is east). */
+  readonly ids: readonly string[];
+  readonly flow?: Measure;
+  /** How far it throws. */
+  readonly radius?: Measure;
+  /** How wide it throws, degrees, half to each side of where it faces. 360 for a full circle. */
+  readonly arcDeg?: number;
+  /** The least pressure the product asks for. Shown, never checked. */
+  readonly minPressure?: Measure;
+  /** Where these figures come from: a product sheet and its edition. */
+  readonly source: string;
+}
+/** Drip lines of one zone that share a product. */
+export interface IrrigationDripSpec {
+  /** The pipe runs that are the drip line. */
+  readonly ids: readonly string[];
+  /** What one emitter gives. */
+  readonly emitterFlow?: Measure;
+  readonly emitterSpacing?: Measure;
+  readonly minPressure?: Measure;
+  readonly source: string;
+}
+export interface IrrigationDevice {
+  readonly id: string;
+  readonly kind: "head" | "drip";
+  readonly feed: IrrigationFeed;
+  readonly valveIds: readonly string[];
+  readonly flowLPerMin: number | null;
+  readonly unknown: readonly IrrigationUnknown[];
+  /** The part of a head's stated throw that a wall, column or floor hides from it. */
+  readonly blockedM2: number | null;
+  readonly minPressureKPa: number | null;
+  readonly source: string;
+}
+export interface IrrigationThrow {
+  readonly coveredM2: number;
+  readonly uncoveredM2: number;
+  /** Reached by two heads or more. */
+  readonly overlapM2: number;
+  /** Outside the zone. */
+  readonly outsideM2: number;
+  /** False when some heads state no throw or arc. */
+  readonly complete: boolean;
+}
+/** \`connected\`: by its own zone's valve. \`other_valve\`: by another zone's. \`no_valve\`: by the supply with no valve between. \`loose\`: no pipe joins it. \`not_reached\`: its pipe comes to no valve. \`not_checked\`: the zone names no valve. */
+export type IrrigationFeed = "connected" | "other_valve" | "no_valve" | "loose" | "not_reached" | "not_checked";
+export type IrrigationUnknown = "flow" | "radius" | "arc" | "pressure" | "emitter_flow" | "emitter_spacing";
+
 export interface WaterFlowTestSpec {
   readonly staticPsi: number; readonly residualPsi: number; readonly testGpm: number;
   readonly elevationFt?: number; readonly safetyMarginPsi?: number; readonly testedAt?: string; readonly location?: string;
@@ -18040,27 +18141,38 @@ export interface SunHoursResult {
   /** What casts no shade in this count, in words. */
   readonly notCounted: readonly string[];
 }
-/** FF&E values for a furniture type (building.ffeValues). Every field optional; give at least one. vendorSize is the vendor's stated size, kept apart from the modelled box. No prices. */
+/** FF&E values for a furniture type. Every field is optional; give at least one. Sizes are the vendor's, kept apart from the modelled box. */
 export interface FfeValuesSpec {
-  readonly tag?: string; readonly vendor?: string; readonly itemCode?: string; readonly finish?: string; readonly fabric?: string;
+  readonly tag?: string;
+  readonly vendor?: string;
+  readonly itemCode?: string;
+  readonly finish?: string;
+  readonly fabric?: string;
   readonly vendorSize?: { readonly width?: Measure; readonly depth?: Measure; readonly height?: Measure };
+  /** Order to delivery, like units.of("time", 8, "wk"). Needs \`source\`: no lead time is guessed. */
+  readonly leadTime?: Measure;
+  /** Where the vendor's values came from: a quote number, a catalogue page. */
+  readonly source?: string;
+  /** The revision or date of that source. Needs \`source\`. */
+  readonly sourceRevision?: string;
 }
-/** building.ffeSchedule options. rooms: space ids or numbers; absent, every piece of furniture. */
-export interface FfeScheduleSpec { readonly rooms?: readonly string[] }
-/** A field an FF&E row counts when blank. */
-export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
-/** One FF&E item: a furniture type with the same values and modelled size. rooms are inferred from where each piece stands. missing: the fields it has no value for. */
-export interface FfeScheduleRow {
-  readonly tag: string | null; readonly name: string; readonly typeId: string | null;
-  readonly vendor: string | null; readonly itemCode: string | null; readonly finish: string | null; readonly fabric: string | null;
-  readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
-  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
-  readonly quantity: number; readonly ids: readonly string[];
-  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
-  readonly inNoRoom: number; readonly missing: readonly FfeField[];
+export interface FfeScheduleSpec {
+  /** Only pieces standing in these rooms, by space id or number. Absent: every piece of furniture. */
+  readonly rooms?: readonly string[];
+  /** The revision each source is at now, as you know it. An item quoting an older one reads "stale"; a source you leave out reads "not_checked". */
+  readonly current?: readonly { readonly source: string; readonly revision: string }[];
 }
 /** rows sorted by tag (untagged last). missing: how many rows have no value for each field; a blank is counted, never filled. */
-export interface FfeScheduleResult { readonly rows: readonly FfeScheduleRow[]; readonly quantity: number; readonly missing: Readonly<Record<FfeField, number>> }
+export interface FfeScheduleResult {
+  readonly rows: readonly FfeScheduleRow[];
+  readonly quantity: number;
+  /** How many rows have no value for each field: tag, vendor, itemCode, finish, fabric, vendorSize. */
+  readonly missing: Readonly<Record<FfeField, number>>;
+  /** Tags more than one item carries. */
+  readonly sharedTags: readonly { readonly tag: string; readonly items: number }[];
+  /** How many rows lack each procurement value, and how many quote a source that is no longer current. */
+  readonly procurement: { readonly missing: Readonly<Record<FfeProcurementField, number>>; readonly stale: number };
+}
 
 export type SpaceAdjacencyRelation =
   | "required"
@@ -21414,106 +21526,44 @@ export interface FirestopComparison {
 /** \`within\`: inside every limit typed. \`outside\`: past at least one. \`not_known\`: past none, and at least one couldn't be read. \`no_listing\`: no listing given has that name. */
 export type FirestopMatch = "within" | "outside" | "not_known" | "no_listing";
 export type FirestopLimit = "hours" | "host_kind" | "host_thickness" | "run_kind" | "material" | "size" | "insulation" | "space" | "way";
-export interface IrrigationPlanSpec {
-  /** In the order the controller runs them. */
-  readonly zones: readonly IrrigationZoneSpec[];
-  /** The part the water comes from, and what it is stated to give. */
-  readonly supply?: { readonly partId: string; readonly flow?: Measure; readonly source: string };
-  readonly controller?: { readonly stations?: number; readonly windowMinutes?: number; readonly source: string };
-  /** Walls, slabs, zones and parts the pipes must stay away from, seen from above. */
-  readonly keepClear?: readonly { readonly id: string; readonly distance: Measure; readonly source: string }[];
-  /** How far apart the throw is looked at. Default 300 mm. */
-  readonly spacing?: Measure;
-}
-export interface IrrigationPlan {
-  readonly zones: readonly IrrigationZone[];
-  readonly cycleMinutes: number | null;
-  readonly overWindow: boolean | null;
-  readonly stationsShort: number | null;
-  readonly tooClose: readonly IrrigationClearance[];
-  readonly spacingMm: number;
-  /** What this doesn't check: pressure, pipe sizes, even watering, backflow and local approval. */
-  readonly notVerified: readonly string[];
-}
-export interface IrrigationZoneSpec {
-  /** A zone with an outline round what is watered. */
-  readonly zoneId: string;
-  /** The placed part that opens this zone, with a pipe joined to each end. */
-  readonly valveId?: string;
-  readonly heads?: readonly IrrigationHeadSpec[];
-  readonly drip?: readonly IrrigationDripSpec[];
-  readonly runMinutes?: number;
-  /** Where the run time comes from. Needed with \`runMinutes\`. */
-  readonly runSource?: string;
-}
-export interface IrrigationZone {
-  readonly zoneId: string;
+/** The fields a row counts when blank. */
+export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
+export type FfeProcurementField = "leadTime" | "source" | "sourceRevision";
+export interface FfeScheduleRow {
+  readonly tag: string | null;
+  /** The element type's name, else the piece's own type name. */
   readonly name: string;
-  readonly areaM2: number;
-  readonly valveId: string | null;
-  /** The way from its valve back to the supply. */
-  readonly supply: "connected" | "behind_valve" | "not_reached" | "not_checked";
-  readonly devices: readonly IrrigationDevice[];
-  /** Null when any device states no flow. */
-  readonly demandLPerMin: number | null;
-  /** Null when no head states its throw. Drip lines are never given a wetted area. */
-  readonly throw: IrrigationThrow | null;
-  readonly runMinutes: number | null;
-  readonly litresPerRun: number | null;
-  readonly overSupply: boolean | null;
-  /** Minutes from the start of the cycle. */
-  readonly run: { readonly fromMin: number; readonly toMin: number } | null;
-}
-export interface IrrigationClearance { readonly runId: string; readonly zoneId: string; readonly obstacleId: string; readonly apartMm: number; readonly neededMm: number; readonly crosses: boolean; readonly source: string }
-/** Heads of one zone that share a product, for \`civil.irrigationPlan(ctx, spec)\`. Leave out what the product data doesn't say: it is listed as unknown. */
-export interface IrrigationHeadSpec {
-  /** Placed parts. Each is taken to throw along its own rotation (0 degrees is east). */
+  readonly typeId: string | null;
+  readonly vendor: string | null;
+  readonly itemCode: string | null;
+  readonly finish: string | null;
+  readonly fabric: string | null;
+  /** As the vendor states it. Each is null when not given. */
+  readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
+  /** The modelled box as placed. The vendor's size never changes it. */
+  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
+  readonly quantity: number;
   readonly ids: readonly string[];
-  readonly flow?: Measure;
-  /** How far it throws. */
-  readonly radius?: Measure;
-  /** How wide it throws, degrees, half to each side of where it faces. 360 for a full circle. */
-  readonly arcDeg?: number;
-  /** The least pressure the product asks for. Shown, never checked. */
-  readonly minPressure?: Measure;
-  /** Where these figures come from: a product sheet and its edition. */
-  readonly source: string;
+  /** The rooms they stand in, worked out from where each stands (basis "inferred"). */
+  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
+  readonly inNoRoom: number;
+  /** The fields this item has no value for. */
+  readonly missing: readonly FfeField[];
+  /** What the vendor states about supply. \`leadTime\` is null when none is given or it has no source (then \`unsourcedLeadTime\` holds it). */
+  readonly procurement: {
+    readonly leadTime: Measure | null;
+    readonly unsourcedLeadTime: Measure | null;
+    readonly source: string | null;
+    readonly sourceRevision: string | null;
+    readonly sourceStatus: FfeSourceStatus;
+    readonly missing: readonly FfeProcurementField[];
+  };
 }
-/** Drip lines of one zone that share a product. */
-export interface IrrigationDripSpec {
-  /** The pipe runs that are the drip line. */
-  readonly ids: readonly string[];
-  /** What one emitter gives. */
-  readonly emitterFlow?: Measure;
-  readonly emitterSpacing?: Measure;
-  readonly minPressure?: Measure;
-  readonly source: string;
-}
-export interface IrrigationDevice {
-  readonly id: string;
-  readonly kind: "head" | "drip";
-  readonly feed: IrrigationFeed;
-  readonly valveIds: readonly string[];
-  readonly flowLPerMin: number | null;
-  readonly unknown: readonly IrrigationUnknown[];
-  /** The part of a head's stated throw that a wall, column or floor hides from it. */
-  readonly blockedM2: number | null;
-  readonly minPressureKPa: number | null;
-  readonly source: string;
-}
-export interface IrrigationThrow {
-  readonly coveredM2: number;
-  readonly uncoveredM2: number;
-  /** Reached by two heads or more. */
-  readonly overlapM2: number;
-  /** Outside the zone. */
-  readonly outsideM2: number;
-  /** False when some heads state no throw or arc. */
-  readonly complete: boolean;
-}
-/** \`connected\`: by its own zone's valve. \`other_valve\`: by another zone's. \`no_valve\`: by the supply with no valve between. \`loose\`: no pipe joins it. \`not_reached\`: its pipe comes to no valve. \`not_checked\`: the zone names no valve. */
-export type IrrigationFeed = "connected" | "other_valve" | "no_valve" | "loose" | "not_reached" | "not_checked";
-export type IrrigationUnknown = "flow" | "radius" | "arc" | "pressure" | "emitter_flow" | "emitter_spacing";`;
+/**
+ * How an item's source compares with the revisions the caller says are current. \`not_checked\`: the caller gave no current
+ * revision for this source, or the item records none. \`no_source\`: the item doesn't say where its values came from.
+ */
+export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

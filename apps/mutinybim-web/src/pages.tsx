@@ -770,7 +770,7 @@ export function filesPage(
             Files
           </span>
         </nav>
-        <PageTitle lede={uploads ? "Shared uploads and drawing sets for this model." : copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
+        <PageTitle lede={uploads ? "Source uploads and drawing sets for this model." : copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
       </div>
       {uploads && <UploadCard {...uploads} model={model.id} writable={access !== "view"} />}
       <Card>
