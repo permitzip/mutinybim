@@ -13,7 +13,7 @@ import { cliGrant } from "./cli-grant";
 import { requestedPlanReview, returnedPlanReview } from "./approval-feedback";
 import { ApprovalPlanView, type ApprovalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, outdatedWords, type ApprovalStanding } from "./approval-plan";
-import { Alert, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalPicture, approvalTitle, hasPullPicture, type PendingApproval } from "./assistant-approvals";
 import { savedByNewer } from "./approval-work";
@@ -24,9 +24,11 @@ import type { LinkedProvider } from "./linked-hosts";
 import { isLinkedAlias } from "./linked-alias";
 import type { PrivateCopySharing } from "./models";
 import type { ModelSummary } from "./model-summary";
+import type { PortableAssetIssue, PortablePackageSource, SavedVersion } from "@permitzip/bim-kernel";
+import type { PortableExportTargets } from "./portable-package";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, laterIssues, type ModelFile, type ModelFileDetail } from "./model-files";
 import { IssuedSheetSharesSection, type FilesIssuedSheetSharesProps } from "./issued-sheet-share-views";
-import type { Release } from "./showcases";
+import { showcaseEmbed, type Release } from "./showcases";
 import type { Directory } from "./organizations";
 import { Organizations, OrganizationShares } from "./organization-views";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
@@ -618,6 +620,202 @@ export function forkPage(config: WebConfig, user: UserRow, model: ModelRow, revi
   );
 }
 
+export function exportModelPage(
+  config: WebConfig,
+  user: UserRow,
+  model: ModelRow,
+  targets: PortableExportTargets,
+  flash: Flash = null,
+): string {
+  return page(
+    <Card>
+      <CardHeader>
+        <CardTitle>Export native package for “{model.name}”</CardTitle>
+        <CardDescription>
+          Download a versioned portable MutinyBIM package (.mutinybim.json) for a selected saved Main or branch revision.
+          Source accounts, credentials, sharing grants, internal notes, and revision history are excluded. The original model is not changed.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form method="post" action={`/models/${model.id}/export`} className="flex flex-col gap-4" data-testid="export-package-form">
+          <Field>
+            <Label htmlFor="export-target">Saved Main or branch</Label>
+            <NativeSelect id="export-target" name="target" defaultValue="main">
+              <option value="main">Main — saved Rev {targets.mainRevision}</option>
+              {targets.branches.map((branch) => (
+                <option key={branch.branchId} value={`branch:${branch.branchId}`}>
+                  Branch: {branch.name} ({branch.state}) — saved Rev {branch.headRevision}
+                </option>
+              ))}
+              {targets.savedVersions.map((version) => (
+                <option key={`${version.versionId}:${version.revision}`} value={`version:${version.revision}`}>
+                  Saved version: {version.name} — Main Rev {version.revision}
+                </option>
+              ))}
+            </NativeSelect>
+            <FieldHint>
+              Choose Main, any saved branch, or a named saved version. Portable packages preserve native rooms, walls, openings, parts, views, sheets, and embedded mesh assets.
+            </FieldHint>
+          </Field>
+          <Field>
+            <Label htmlFor="export-revision">Specific saved revision (optional)</Label>
+            <Input
+              id="export-revision"
+              name="revision"
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              placeholder="Leave blank for the selected target's saved head"
+            />
+            <FieldHint>
+              Leave blank to export the selected target&apos;s current saved head, or enter an earlier saved revision number on that line.
+            </FieldHint>
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" data-testid="export-package-submit">Download native package</Button>
+            <Button asChild variant="outline"><a href="/models">Cancel</a></Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>,
+    { title: "Export native package", user: frameUser(user), quote: config.quote, current: "models", flash, narrow: true },
+  );
+}
+
+export function importModelPage(
+  config: WebConfig,
+  user: UserRow,
+  options: {
+    readonly atLimit: boolean;
+    readonly modelLimit: number;
+    readonly flash?: Flash;
+    readonly defaultName?: string;
+  },
+): string {
+  return page(
+    <Card>
+      <CardHeader>
+        <CardTitle>Import native model package</CardTitle>
+        <CardDescription>
+          Restore a versioned MutinyBIM package (.mutinybim.json) as a new, private, editable model owned only by your account.
+          Source accounts, credentials, sharing grants, and internal notes are never carried over.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {options.atLimit ? (
+          <Alert role="status" data-testid="import-slots-full">
+            <AlertTitle>Model slots full</AlertTitle>
+            <AlertDescription>
+              {options.modelLimit === 1
+                ? "Your model slot is in use."
+                : `All ${options.modelLimit} of your model slots are in use.`}{" "}
+              Delete a model or template under My models to free a slot before importing.
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <form
+            method="post"
+            action="/models/import"
+            encType="multipart/form-data"
+            className="flex flex-col gap-4"
+            data-testid="import-package-form"
+          >
+            <input type="hidden" name="creation_key" value={randomUUID()} />
+            <Field>
+              <Label htmlFor="import-package-file">Portable native package (.mutinybim.json)</Label>
+              <Input
+                id="import-package-file"
+                name="package"
+                type="file"
+                accept=".json,.mutinybim.json,application/json"
+                required
+              />
+              <FieldHint>
+                Select a package downloaded from another MutinyBIM instance. Its SHA-384/SHA-512 digest is verified before anything is created.
+              </FieldHint>
+            </Field>
+            <Field>
+              <Label htmlFor="import-model-name">New model name (optional)</Label>
+              <Input
+                id="import-model-name"
+                name="name"
+                maxLength={120}
+                defaultValue={options.defaultName ?? ""}
+                placeholder="Leave blank to use the package label"
+              />
+              <FieldHint>
+                The imported model starts at revision 0 as a private model visible only to you until you share it.
+              </FieldHint>
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" data-testid="import-package-submit">Import as private model</Button>
+              <Button asChild variant="outline"><a href="/models">Cancel</a></Button>
+            </div>
+          </form>
+        )}
+      </CardContent>
+    </Card>,
+    { title: "Import native package", user: frameUser(user), quote: config.quote, current: "models", flash: options.flash ?? null, narrow: true },
+  );
+}
+
+export function importResultPage(
+  config: WebConfig,
+  user: UserRow,
+  result: {
+    readonly modelId: string;
+    readonly name: string;
+    readonly source: PortablePackageSource;
+    readonly restoredAssets: number;
+    readonly issues: readonly PortableAssetIssue[];
+  },
+): string {
+  const originLine = result.source.scope === "branch"
+    ? `branch “${result.source.branchName ?? "branch"}” (saved Rev ${result.source.revision})`
+    : `Main (saved Rev ${result.source.revision})`;
+  return page(
+    <Card data-testid="import-result-card">
+      <CardHeader>
+        <CardTitle>Imported “{result.name}”</CardTitle>
+        <CardDescription>
+          Created as a new, private, editable model from {originLine}. No source accounts, credentials, or sharing grants were carried over.
+          {result.restoredAssets > 0 ? ` Restored ${result.restoredAssets} embedded native ${result.restoredAssets === 1 ? "asset" : "assets"}.` : ""}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {result.issues.length > 0 && (
+          <Alert role="status" data-testid="import-asset-issues">
+            <AlertTitle>Unsupported or missing assets ({result.issues.length})</AlertTitle>
+            <AlertDescription>
+              <p className="mb-2">
+                The native model was restored and is editable, but the following assets could not be carried over automatically:
+              </p>
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {result.issues.map((issue, i) => (
+                  <li key={`${issue.kind}-${issue.assetRef}-${i}`}>
+                    <Badge variant="outline" className="mr-1.5 font-normal">{issue.kind}</Badge>
+                    <span>{issue.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button asChild>
+            <a href={`/m/${result.modelId}?view=plan`} data-testid="open-imported-model">Open in editor</a>
+          </Button>
+          <Button asChild variant="outline">
+            <a href="/models">Back to My models</a>
+          </Button>
+        </div>
+      </CardContent>
+    </Card>,
+    { title: "Import complete", user: frameUser(user), quote: config.quote, current: "models", flash: null, narrow: true },
+  );
+}
+
 /** Confidential text is shown only in the author's own protected review. */
 export function notePublicationPage(config: WebConfig, user: UserRow, model: ModelRow, notes: readonly PublishableNote[]): string {
   return page(
@@ -657,6 +855,91 @@ export function notePublicationPage(config: WebConfig, user: UserRow, model: Mod
   );
 }
 
+/** #2390: the owner copies one link per person the model is already shared with. A link gives nobody new access. */
+export function savedVersionSharePage(config: WebConfig, user: UserRow, model: ModelRow, version: SavedVersion,
+  recipients: readonly { readonly name: string; readonly email: string; readonly link: string }[]): string {
+  return page(
+    <>
+      <PageTitle lede="Send a read-only summary of this saved version to someone with a personal share. Each link works only for that account while the share is active.">
+        Share this saved version
+      </PageTitle>
+      <Card>
+        <CardHeader>
+          <CardTitle>{version.name}</CardTitle>
+          <CardDescription>{model.name} · Saved version {version.revision}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {recipients.length === 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>No personal shares yet</EmptyTitle>
+                <EmptyDescription>Team access alone does not create a link. Share the model directly with a person. Their link appears here once they accept.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <p className="text-sm text-(--mutiny-muted)">Copy the link beside the person you mean. Removing their share ends the link, even if you share the model with them again later.</p>
+          )}
+          {recipients.map((recipient, index) => (
+            <Field key={recipient.link}>
+              <Label htmlFor={`saved-version-link-${index}`}>{recipient.name} · {recipient.email}</Label>
+              <Input id={`saved-version-link-${index}`} value={recipient.link} readOnly data-testid="saved-version-link" />
+            </Field>
+          ))}
+        </CardContent>
+        <CardFooter>
+          <Button asChild size="sm" variant="outline"><a href={`/models/${model.id}/share`}>Manage who the model is shared with</a></Button>
+        </CardFooter>
+      </Card>
+    </>,
+    { title: "Share this saved version", user: frameUser(user), quote: config.quote, current: "models" },
+  );
+}
+
+/** The longest list the summary shows of levels or element kinds; it says how many it left out. */
+const SAVED_VERSION_ROWS = 40;
+
+/** #2390: one saved version, read only. Not the live model, an issued set or a download. */
+export function savedVersionPage(config: WebConfig, user: UserRow, model: ModelRow, version: SavedVersion, summary: ModelSummary): string {
+  const kinds = Object.entries(summary.byKind).sort(([a], [b]) => a.localeCompare(b));
+  const levels = [...summary.levels].sort((a, b) => a.localeCompare(b));
+  return page(
+    <>
+      <PageTitle lede="What this saved version held when it was saved. It is read only, and later changes to the model don't show here.">
+        Saved version
+      </PageTitle>
+      <Card data-testid="saved-version">
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-center gap-2">{version.name}<Badge variant="secondary">Read only</Badge></CardTitle>
+          <CardDescription>{model.name} · Saved version {summary.revision}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <dl className="grid gap-3 sm:grid-cols-3">
+            <div><dt className="text-sm text-(--mutiny-muted)">Elements</dt><dd className="text-2xl">{summary.elements}</dd></div>
+            <div><dt className="text-sm text-(--mutiny-muted)">Levels</dt><dd className="text-2xl">{levels.length}</dd></div>
+            <div><dt className="text-sm text-(--mutiny-muted)">Connections</dt><dd className="text-2xl">{summary.connections}</dd></div>
+          </dl>
+          <Separator />
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold">Levels</h2>
+            {levels.length ? <ul className="flex flex-col gap-1 text-sm">{levels.slice(0, SAVED_VERSION_ROWS).map((name, i) => <li key={i}>{name}</li>)}</ul> : <p className="text-sm text-(--mutiny-muted)">No levels in this saved version.</p>}
+            {levels.length > SAVED_VERSION_ROWS ? <p className="text-sm text-(--mutiny-muted)">Showing {SAVED_VERSION_ROWS} of {levels.length} levels.</p> : null}
+          </section>
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold">Elements by kind</h2>
+            {kinds.length ? (
+              <dl className="flex flex-col gap-1 text-sm">
+                {kinds.slice(0, SAVED_VERSION_ROWS).map(([kind, count]) => <div key={kind} className="flex justify-between gap-4"><dt>{kind.replaceAll("_", " ")}</dt><dd>{count}</dd></div>)}
+              </dl>
+            ) : <p className="text-sm text-(--mutiny-muted)">No elements in this saved version.</p>}
+            {kinds.length > SAVED_VERSION_ROWS ? <p className="text-sm text-(--mutiny-muted)">Showing {SAVED_VERSION_ROWS} of {kinds.length} kinds.</p> : null}
+          </section>
+        </CardContent>
+      </Card>
+    </>,
+    { title: "Saved version", user: frameUser(user), quote: config.quote, current: "models" },
+  );
+}
+
 /** A model's stored files (#30): its printed and issued sets, for everyone who can open the model. */
 export function filesPage(
   config: WebConfig,
@@ -684,7 +967,7 @@ export function filesPage(
             Files
           </span>
         </nav>
-        <PageTitle lede={uploads ? "Shared uploads and drawing sets for this model." : copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
+        <PageTitle lede={uploads ? "Source uploads and drawing sets for this model." : copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
       </div>
       {uploads && <UploadCard {...uploads} model={model.id} writable={access !== "view"} />}
       <Card>
@@ -1507,9 +1790,11 @@ export function assistantConsentPage(_config: WebConfig, user: UserRow, consent:
           It can read your {consent.models} model{consent.models === 1 ? "" : "s"}
           {consent.shared > 0 ? ` and the ${consent.shared} shared with you` : ""}.
         </li>
+        <li>It can see your companies, your roles and how you share models with them.</li>
         <li>It can propose changes. Every change asks you first, and models shared with you to view stay view-only.</li>
+        <li>Only with your approval can it create a model, change company access or publish a public showcase.</li>
         </>}
-        <li>It can’t share or delete models. Your password, settings and AI keys stay private.</li>
+        <li>{cli ? "It can’t share or delete models." : "It can’t delete models."} Your password, settings and AI keys stay private.</li>
         <li>Revoke access under <strong>Connect an assistant</strong>.</li>
       </ul>
       <CardDescription>{cli
@@ -1907,6 +2192,7 @@ export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, 
       <CardContent>
         {user.email_confirmed_at ? <form action={url} method="post" className="flex flex-col gap-4">
           <input type="hidden" name="revision" value={revision} />
+          <input type="hidden" name="requestId" value={randomUUID()} />
           <Field><Label htmlFor="title">Public title</Label><Input id="title" name="title" required maxLength={100} /></Field>
           <Field><Label htmlFor="description">About this project and company</Label>
             <Textarea id="description" name="description" maxLength={400} /></Field>
@@ -1948,7 +2234,7 @@ export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, 
             {item.link ? <>
               <input type="hidden" name="link" value={item.link} />
               <Label>Public link<Input readOnly value={link} /></Label>
-              <Label>Embed on any website<Textarea readOnly value={`<iframe src="${link}" title="3D walkthrough" width="100%" height="600" loading="lazy" allowfullscreen referrerpolicy="no-referrer"></iframe>`} /></Label>
+              <Label>Embed on any website<Textarea readOnly value={showcaseEmbed(link)} /></Label>
               <Button type="submit" name="action" value="withdraw" variant="outline">Withdraw public link and listings</Button>
             </> : <>
               <label><input type="checkbox" name="listed" value="yes" /> List on the Mutiny BIM homepage</label>

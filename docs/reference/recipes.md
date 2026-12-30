@@ -125,7 +125,7 @@ Edit the shared catalog record by mark. Feeder schedules read the type, count it
 1. Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.
 2. Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.
 3. For a two- or three-pole phase-only set, specify conductors.neutralCount = 0 and omit neutralSize. Blank alone stays unverified. A link conductor override replaces the entire set. See phase-only-fill and electrical.conduitReview for phaseOnlyLinkIds.
-4. Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks.
+4. Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks and {conductors_bracketed} for editable groups such as 2 sets of [4#250, #2 G].
 
 Uses: `ctx.read`, `ctx.edit`, `documents.formSchedule`
 
@@ -142,7 +142,7 @@ A panelboard, receptacles by code spacing, circuits from a room template, and th
 5. One circuit by hand: each circuit is a service link from the panel to the devices it feeds, sent with ctx.edit({ type: "create_service_link", sourceId: panel.id, positions: [1], members: [{ elementId, connector: "power" }], electrical: { ratingA: 20 } }) (bim_script_reference({ command: "create_service_link" }) lists its fields).
 6. ctx.read("electrical.loads") for connected and demand loads per phase, "electrical.rebalance_plan" to even the phases, "electrical.check" for overloads and unbalance, and "electrical.feeder_proposal" for feeder sizing. All three code-aware reads resolve demand factors in unified code-of-record order: explicit nec_edition -> model code_of_record.electrical -> model jurisdiction -> connected-load-only fallback (feeder_proposal requires an NEC edition from one of the first three). Without a verified NEC basis, totals default to connected loads. A reasoned panel profile appears as an advisory comparison. A panel schedule is a form: make it with documents.formSchedule and documents.place it on an E sheet. documents.editSchedule refuses a form; use it on list schedules such as the lighting fixture schedule.
 7. For missing loads use ctx.read("electrical.load_inventory", { panel: "HP-1" }). recordedVa is the known subtotal. complete covers this panel and its feeders. missing lists gaps here and on the supply ({ linkId, elementIds, message }). A recorded 0 VA counts. electrical.loads refuses incomplete demand. Never size from a subtotal.
-8. What if some circuits run together: electrical.loadScenarios(ctx, panel, [{ name, circuits, coincidence, inrushVa?, basis }]) totals declared scenarios (connected VA x coincidence + starting VA, and an equivalent line current) and names the largest; electrical.placeLoadScenarios puts them on a sheet as a live block. Declared assumptions, not a code demand calculation (panel-load-scenarios example).
+8. What if some circuits run together: electrical.loadScenarios(ctx, panel, [{ name, circuits, coincidence, inrushVa?, basis }]) totals declared scenarios (connected VA x coincidence + starting VA, equivalent line current, and per-phase circuit totals excluding unassigned starting VA) and names the largest; electrical.placeLoadScenarios puts them on a sheet as a live block; electrical.recordLoadScenarioDraft saves a resolved scenario as a status: "draft" decision record on the panel. Declared assumptions, not a code demand calculation (panel-load-scenarios example).
 9. electrical.feeder_proposal refuses boards with incomplete loads or no load (0 VA). For direct one-pole loads at full demand it also refuses a breaker too small for any phase, counting continuous loads at 125%. Check `issues` for cases that still need phase review. For a fed board it returns `installed` (link, breakerA, conductors, feederType) and `comparison: { installedBreakerA, proposedBreakerA, smallerThanInstalled }`; a proposal smaller than the installed breaker leads `issues` with a warning. Never replace an installed feeder from the proposal alone.
 
 Uses: `equipment.place`, `ctx.propose`, `ctx.acceptGhosts`, `ctx.read`, `ctx.editSteps`, `documents.place`
@@ -170,6 +170,19 @@ Sanitary or storm piping that falls along its run, pumped discharge lifted to an
 1. One route script: routes.along with slope { rise, per } (absent: 1/4 in. per ft up to 3 in., 1/8 above; a 3 in. drain may be given 1/8 under IPC Table 704.1; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once.
 
 Uses: `routes.along`, `routes.connectInto`, `routes.pipe`
+
+## Join unequal drains
+
+Task: pipe routing
+
+A drain can grow on its way down, never shrink (IPC 704.2). A 1½ in. drain joins a 3 in. one as it is. A 3 in. drain joins a 1½ in. pipe only after that pipe is made 3 in. from the join down.
+
+1. Work out which way it falls first: the end that feeds the other is upstream.
+2. Smaller into larger: routes.along with `to: { kind: "run_branch", segmentId }` into the side of the larger pipe, or go straight on down from the end of a drop at the larger size; the router places the reducer and then the bend. Leave the height it asks for.
+3. Larger into smaller: routes.resize the smaller pipe from just above the join down (`from`), then route into the resized piece the same way. Resize every piece below it too, or the next reducer is refused.
+4. The refusal "can't get smaller in the direction of flow" is the rule, not a routing limit. Vents and pressure pipe don't have it.
+
+Uses: `routes.resize`, `routes.along`
 
 ## Grade a vent header back to its stack
 
@@ -469,7 +482,7 @@ Uses: `building.footing`, `documents.schedule`, `documents.scheduleRows`
 
 Task: part on its side
 
-Lay a part on its side (mount: "on_side"). A part type's extrusion (an outline pushed up: every prism brought in from IFC, and many catalogue parts) then lies along the part's x, its outline the cross-section, from the part's point back along x for the extrusion's height. The 3D view, sections, elevations, picking, clash, mesh export and IFC export keep that shape; plan, tags, travel and quantities read its box, which is its plan rectangle. A prism lying level in an IFC file comes in this way, every face checked; a tilted or slanted one, a cylinder lying down, and a beam, column or member lying down stay linked with the reason.
+Lay a part on its side (mount: "on_side"). A part type's extrusion (an outline pushed up: every prism brought in from IFC, and many catalogue parts) then lies along the part's x, its outline the cross-section, from the part's point back along x for the extrusion's height. The 3D view, sections, elevations, picking, clash, mesh export and IFC export keep that shape; plan, tags, travel and quantities read its box, which is its plan rectangle. A prism lying level in an IFC file comes in this way, every face checked, and so does a level member (a rafter or mullion that isn't a plain box); a tilted or slanted one, a cylinder lying down, and a beam or column its own record can't hold stay linked with the reason.
 
 1. ctx.edit({ type: "save_part_types" }) with a definition whose geometry is one { kind: "extrusion", profile, z, height }: on its side, the profile's x is the height above the part's base and its y is across.
 2. equipment.place with mount: "on_side" (and rotationDeg to turn it in plan). The clearance zones of its type turn with it (example turned-part-clearance).
@@ -552,12 +565,13 @@ Task: ifc import
 Upload an IFC file from Linked models in the app. A script can't read a chat attachment or a file on your computer.
 
 1. Open Linked models and choose Link. In Link a model, select Upload an IFC file if there is a choice of sources. Choose the .ifc file, then Upload and link.
-2. If the file is in a ZIP or RAR archive, extract it first. A chat attachment limit is separate from the file limit shown by the app.
-3. If this app does not offer IFC uploads, check the available sources in Linked models. Use Add from Autodesk Docs if offered and the file is already there.
-4. Before a linked model is opened as a branch, the person can press Preview what converts in Propose changes, where the app offers it: how many of each kind of item would become editable, how many would stay linked, and why. It makes no branch.
-5. Once the model is linked, a script reads and edits around the linked reference.
-6. Imported levels come in at the heights the file places them, which can differ from the heights it states for them (Elevation). When they all differ by one distance, the import report says how far and which way to move the linked model to read the stated heights.
-7. To send the model out as IFC, a script can make the file: search: "ifc export".
+2. If the IFC file is already on the hosted model's Files page, a script can link it on Main with the built-in host.ifc-link script: call bim_script_reference({ topic: "ifc-link" }) to list IFC files, preview file name, size, label and discipline, and apply after human approval.
+3. If the file is in a ZIP or RAR archive, extract it first. A chat attachment limit is separate from the file limit shown by the app.
+4. If this app does not offer IFC uploads, check the available sources in Linked models. Use Add from Autodesk Docs if offered and the file is already there.
+5. Before a linked model is opened as a branch, the person can press Preview what converts in Propose changes, where the app offers it: how many of each kind of item would become editable, how many would stay linked, and why. It makes no branch.
+6. Once the model is linked, a script reads and edits around the linked reference.
+7. Imported levels come in at the heights the file places them, which can differ from the heights it states for them (Elevation). When they all differ by one distance, the import report says how far and which way to move the linked model to read the stated heights.
+8. To send the model out as IFC, a script can make the file: search: "ifc export".
 
 Uses: `ctx.model`, `ctx.report`
 
@@ -643,6 +657,19 @@ Each stack's DFU once per row and total; floors are stories only.
 4. Why: every piece of a stack carries the stack's DFU, so a combined row and the total fold it once per stack (5 pieces of a 21 DFU stack read 21, not 105); a datum level ("U.S. 4TH FLOOR BEAM", "L1 Ceiling") is never a floor; a total on stack.size is refused.
 
 Uses: `documents.schedule`, `documents.scheduleRows`, `building.isBuildingStory`, `building.setBuildingStory`
+
+## Vent stack, vent header & VTR schedule
+
+Task: schedule values
+
+Schedule or tag stack.vented_dfu and the drainage stacks a vent stack, VPC 904.5 vent header, or VTR serves.
+
+1. documents.schedule(ctx, { classes: ["mep.pipe"], columns: ["pipe.size", { id: "served", kind: "aggregate", fn: "list", relationship: "vents_stacks", path: "stack.number", heading: "SERVES STACKS" }, { id: "vented_dfu", kind: "field", path: "stack.vented_dfu", heading: "VENTED DFU" }], filters: [{ path: "stack.vented_dfu", op: "present" }], itemize: false, showAutoCount: false }).
+2. For VTR terminals, use classes: ["mep.pipe_accessory"] with mark, stack.vented_dfu, and list(vents_stacks, {stack.number}) (or expand: vents_stacks to show child rows for each served drainage stack).
+3. Tags on a vent stack, header or VTR read {stack.vented_dfu} and {vents_stacks.stack.number} / {vents_stacks.stack.tag}.
+4. Why: stack.vented_dfu reads the served drainage stack's base DFU for a stack vent or vent stack, and the deduplicated sum over all connected drainage stacks for a VPC 904.5 vent header or VTR; disconnected vents and non-vent stacks return empty.
+
+Uses: `documents.schedule`, `documents.scheduleFields`, `documents.scheduleRows`, `plumbing.sizeSystem`
 
 ## Read a schedule's numbers
 
@@ -949,13 +976,15 @@ Create, switch, and propose merges for hosted model branches in dedicated script
 2. Create a branch in its own script with `branches.create(ctx, { name })` (optionally `fromRevision`), preview with `bim_run_script`, and land with `bim_apply_output`. Never mix branch actions with model edits in the same script.
 3. Run subsequent read and edit scripts on the new branch by passing its id or exact name as the optional `branch` parameter on core MCP tools. Creating a branch never moves the connection: other agents sharing it stay where they were. Land each preview with its `apply_with.args` unchanged; the saved answer's `landed_on` names the branch it landed on, and an apply whose line differs from its preview's is refused.
 4. Switch the connection's current branch with `branches.checkout(ctx, { target })` (branch id, exact name, or `"main"`; every agent on the connection then reads there when it names no branch), pull newer parent updates into the current branch with `branches.rebase(ctx)` (`branches.rebaseFromMain(ctx)` is the older name), and when work is ready for human review call `branches.proposeMerge(ctx, { summary })` in its own script.
-5. For trades that integrate before Main, start each trade's branch from a shared branch with `branches.create(ctx, { name, from })` and bring each into it with `branches.mergeInto(ctx, { source, target })`. The branch approval rule applies. mergeInto never targets Main, which only changes through `branches.proposeMerge`.
-6. Leave a message for the agent on another branch by asking on your own: `documents.addQuestion` with `askOf` set to that branch's name. `bim_model_summary` tells each branch what is waiting for it; read it with `branches.questions(ctx)` and answer with `documents.replyQuestion`.
-7. When a branch is finished or abandoned, close it in its own script with `branches.close(ctx, { target, reason })`. A person approves the close; the branch keeps its history and becomes read-only (never deleted).
-8. To take back one of your own saved results on the branch, run `branches.undo(ctx)` (or `{ revision }`) alone in a script with `reads: { undo: true }`: it previews the restore and lands as one undo step after approval; elements keep their original ids.
-9. To throw away the branch's changes to particular elements (even after a rebase folded revisions together), run `branches.discardChanges(ctx, { ids, reason })` alone in a script: they go back to the parent’s version at the branch base (Main or a parent branch), original ids and connections included, in one approved step.
+5. When an authorized engineer is ready to approve and land a hosted branch into Main (or its parent), call `branches.approveMerge(ctx, { branch, note })` in its own script: preview checks conflicts, policy blockers, and pinned revisions without changing Main, and `bim_apply_output` always asks a person for explicit approval before executing through the host's authorized merge handler.
+6. For trades that integrate before Main, start each trade's branch from a shared branch with `branches.create(ctx, { name, from })` and bring each into it with `branches.mergeInto(ctx, { source, target })`. The branch approval rule applies. mergeInto never targets Main, which only changes through `branches.proposeMerge` or `branches.approveMerge`.
+7. Leave a message for the agent on another branch by asking on your own: `documents.addQuestion` with `askOf` set to that branch's name. `bim_model_summary` tells each branch what is waiting for it; read it with `branches.questions(ctx)` and answer with `documents.replyQuestion`.
+8. To recover work, run branches.list(ctx) on Main. Pass the closed branch id to branches.reopen(ctx, { target }) in its own script. Reopening retains the original history. Review the differences before proposing a merge.
+9. When a branch is finished or abandoned, close it in its own script with `branches.close(ctx, { target, reason })`. A person approves the close; the branch keeps its history and becomes read-only (never deleted).
+10. To take back one of your own saved results on the branch, run `branches.undo(ctx)` (or `{ revision }`) alone in a script with `reads: { undo: true }`: it previews the restore and lands as one undo step after approval; elements keep their original ids.
+11. To throw away the branch's changes to particular elements (even after a rebase folded revisions together), run `branches.discardChanges(ctx, { ids, reason })` alone in a script: they go back to the parent’s version at the branch base (Main or a parent branch), original ids and connections included, in one approved step.
 
-Uses: `branches.current`, `branches.list`, `branches.questions`, `documents.addQuestion`, `documents.replyQuestion`, `branches.create`, `branches.checkout`, `branches.rebase`, `branches.rebaseFromMain`, `branches.mergeInto`, `branches.proposeMerge`, `branches.close`, `branches.ownRevisions`, `branches.undo`, `branches.discardChanges`, `branches.setApprovals`, `branches.approvals`
+Uses: `branches.current`, `branches.list`, `branches.questions`, `documents.addQuestion`, `documents.replyQuestion`, `branches.create`, `branches.checkout`, `branches.rebase`, `branches.rebaseFromMain`, `branches.mergeInto`, `branches.proposeMerge`, `branches.approveMerge`, `branches.close`, `branches.reopen`, `branches.ownRevisions`, `branches.undo`, `branches.discardChanges`, `branches.setApprovals`, `branches.approvals`
 
 ## Path of travel past furniture
 
@@ -1038,7 +1067,7 @@ Assign PBR materials and multi-layer assemblies, attach GLB visual assets, and c
 6. Add site realism with `rendering.setSiteContext(ctx, { imageryDrape, surroundingMassing, scatterGroups })` and inspect true solar angles via `rendering.solarPosition(ctx, { localTimeHours, month, day })`.
 7. Create saved perspective views with `rendering.realisticView(ctx, { name, eye, target, fovDeg })` (activates physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, and GTAO) or eye-level room walkthroughs via `rendering.walkthroughPreset(ctx, { roomName, eyeHeight, lookDirectionDeg })`. Add course for a game with ordered checkpoints and an optional NPC guide.
 
-Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.exportGlbSummary`
+Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkMap`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.showcaseRelease`, `rendering.exportGlbSummary`
 
 ## Connector end types
 
