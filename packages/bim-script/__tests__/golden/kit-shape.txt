@@ -75,6 +75,7 @@ barriers.lap :: lap(ctx: ScriptContext, spec: BarrierLapSpec): string
 barriers.piece :: piece(ctx: ScriptContext, spec: BarrierPieceSpec): string
 barriers.review :: review(ctx: ScriptContext, spec?: BarrierReviewSpec): BarrierReview
 branches.approvals :: approvals(ctx: ScriptContext): BranchApprovals
+branches.approveMerge :: approveMerge(ctx: ScriptContext, spec?: BranchApproveMergeSpec): void
 branches.checkout :: checkout(ctx: ScriptContext, spec: BranchCheckoutSpec): void
 branches.close :: close(ctx: ScriptContext, spec: BranchCloseSpec): void
 branches.compareToBase :: compareToBase(ctx: ScriptContext, spec?: CompareToBaseSpec): CompareToBaseReviewResult

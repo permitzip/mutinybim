@@ -255,13 +255,15 @@ export interface ScriptBranchRebaseResolution {
 
 export type ScriptBranchMergeIntoResolution = ScriptBranchRebaseResolution | { readonly choose: "ours"; readonly elementIds: readonly string[] };
 
-/** A hosted branch lifecycle action requested by a script (`branches.create`, `branches.checkout`, `branches.proposeMerge`, `branches.rebaseFromMain`, `branches.close`). */
+/** A hosted branch lifecycle action requested by a script (`branches.create`, `branches.checkout`, `branches.proposeMerge`, `branches.approveMerge`, `branches.rebaseFromMain`, `branches.close`). */
 export type ScriptBranchAction =
   | ScriptPullComment
   /** `from` (#1339): the branch to start from (id or exact name), or "main"; absent: the thread's current branch (Main when on Main). */
   | { readonly action: "create"; readonly name: string; readonly fromRevision?: number; readonly from?: string }
   | { readonly action: "checkout"; readonly target: string }
   | { readonly action: "propose_merge"; readonly summary?: string }
+  /** #850: approval-gated hosted branch merge execution into Main or the branch's parent. Always requires explicit human approval and respects project merge policy. */
+  | { readonly action: "approve_merge"; readonly branch?: string; readonly proposalId?: string; readonly note?: string }
   | { readonly action: "rebase_from_main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] }
   /** Close a branch (by id, composite `<model>~<id>` or exact name): it keeps its history and becomes read-only. Never a delete. */
   | { readonly action: "close"; readonly target: string; readonly reason?: string }
@@ -515,6 +517,27 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), name: branchLabelText, fromRevision: z.number().int().min(0).optional(), from: branchLabelText.optional() }).strict(),
   z.object({ action: z.literal("checkout"), target: branchLabelText }).strict(),
   z.object({ action: z.literal("propose_merge"), summary: branchSummaryText }).strict(),
+  z
+    .object({
+      action: z.literal("approve_merge"),
+      branch: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .refine((v) => !hasControlChars(v), "must not contain control characters")
+        .refine((v) => v.toLowerCase() !== "main", "Main can't be merged into Main; name a branch")
+        .optional(),
+      proposalId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .refine((v) => !hasControlChars(v), "must not contain control characters")
+        .optional(),
+      note: branchSummaryText,
+    })
+    .strict(),
   z
     .object({
       action: z.literal("rebase_from_main"),
