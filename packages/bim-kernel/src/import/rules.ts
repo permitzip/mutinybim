@@ -68,7 +68,7 @@ import { unevenLayers } from "./uneven-layers";
 import { TURNED_APART, namedAsJoined, turnedFromEachOther, uprightWidthAxis } from "./run-lie";
 import { selfIntersects } from "../spaces/space-geometry";
 import { bodyHeightProblem, roomRings, statedHeightNotes } from "./room-import";
-import { cutBody, cutFoot, cutTop, footSpan, withoutTopCuts, type CutBody } from "./wall-top";
+import { cutBody, cutFoot, cutTop, footSpan, withoutTopCuts, type CutBody, type CutBodyStation } from "./wall-top";
 import { FOOT_CUTS, MESH_GEOMETRY, OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTION, type ImportExtrusion, type ImportFeature, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
 /**
@@ -660,7 +660,7 @@ function alongLayers(axis: { readonly start: Vec2; readonly end: Vec2 }, along: 
  * A straight wall record from its line, thickness and bottom and top heights in the file; `stations`, its foot and
  * top along its line where either isn't level (absolute heights), kept as its body profile.
  */
-function straightWall(ctx: ImportRuleContext, p: ImportProduct, level: Level, from: Vec2, to: Vec2, thickness: number, bottom: number, top: number, stations?: readonly { readonly atMm: number; readonly base: number; readonly top: number }[]): Wall {
+function straightWall(ctx: ImportRuleContext, p: ImportProduct, level: Level, from: Vec2, to: Vec2, thickness: number, bottom: number, top: number, stations?: readonly CutBodyStation[]): Wall {
   const start = roundPlan(from);
   const end = roundPlan(to);
   // Where its bottom is when that isn't on its level, kept as a native wall keeps it: its line placement's two end
@@ -672,17 +672,30 @@ function straightWall(ctx: ImportRuleContext, p: ImportProduct, level: Level, fr
   };
   const startOffsetMm = offsetOf(stations?.[0]?.base ?? bottom);
   const endOffsetMm = offsetOf(stations?.[stations.length - 1]?.base ?? bottom);
+  const bodyProfile = stations?.map((s) => {
+    const atMm = Math.round(s.atMm) || 0;
+    const baseMm = Math.round(offsetOf(s.base)) || 0;
+    if (s.leftTop !== undefined && s.rightTop !== undefined) {
+      const leftTopMm = Math.round(s.leftTop - level.elevationMm) || 0;
+      const rightTopMm = Math.round(s.rightTop - level.elevationMm) || 0;
+      if (leftTopMm !== rightTopMm) {
+        return { atMm, baseMm, topMm: (leftTopMm + rightTopMm) / 2, leftTopMm, rightTopMm };
+      }
+      return { atMm, baseMm, topMm: leftTopMm };
+    }
+    return { atMm, baseMm, topMm: Math.round(s.top - level.elevationMm) || 0 };
+  });
   return {
     ...base(ctx, p, level),
     kind: "wall",
     start,
     end,
     thickness: round(thickness),
-    // With a body profile, its tallest stretch, as a bound wall's.
-    height: round(stations ? stations.reduce((m, s) => Math.max(m, s.top - s.base), 0) : top - bottom),
+    // With a body profile, its tallest stretch across either face, as a bound wall's.
+    height: round(stations ? stations.reduce((m, s) => Math.max(m, Math.max(s.top, s.leftTop ?? s.top, s.rightTop ?? s.top) - s.base), 0) : top - bottom),
     wallType: typeNameOf(p, "Imported wall"),
-    // Whole millimetres, as a bound wall's derived profile is kept.
-    ...(stations ? { bodyProfile: stations.map((s) => ({ atMm: Math.round(s.atMm) || 0, baseMm: Math.round(offsetOf(s.base)) || 0, topMm: Math.round(s.top - level.elevationMm) || 0 })) } : {}),
+    // Whole millimetres per face (and their exact midpoint when sloped across thickness), as a bound wall's derived profile is kept.
+    ...(bodyProfile ? { bodyProfile } : {}),
     ...(startOffsetMm !== 0 || endOffsetMm !== 0
       ? { placement: { kind: "line" as const, levelId: level.id, start, end, startOffsetMm, endOffsetMm, lateral: "center" as const, vertical: "bottom" as const } }
       : {}),

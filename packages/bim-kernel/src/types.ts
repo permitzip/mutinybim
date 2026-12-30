@@ -459,11 +459,17 @@ export interface WallRecess {
 /** A cut, by `kind`. A kind this version doesn't know is kept as it is and reported, never drawn. */
 export type WallCut = WallRecess | { readonly id: string; readonly kind: string & {} };
 
-/** One station of a wall's body profile, mm: distance from its start, its base and top above its level. */
+/**
+ * One station of a wall's body profile, mm: distance from its start, its base and top above its level.
+ * When the top slopes linearly across the thickness, `leftTopMm` and `rightTopMm` hold the top heights on the
+ * left (`+n`) and right (`-n`) faces looking from `start` to `end`, and `topMm` is the centreline average.
+ */
 export interface WallBodyPoint {
   readonly atMm: number;
   readonly baseMm: number;
   readonly topMm: number;
+  readonly leftTopMm?: number;
+  readonly rightTopMm?: number;
 }
 
 export interface Slab extends ModelElementBase, ElementCore {

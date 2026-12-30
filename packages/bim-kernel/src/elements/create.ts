@@ -927,10 +927,16 @@ function createHosted(d: Draft, c: CreateHosted): string {
     const its = OPENING_VOID_ROW.voidOf(other, host, d.working)?.profile;
     if (profile && its) refuseNeedless(what, profile, other, its);
   }
-  // Its head past the wall's own top there, which may be sloped.
-  if (openingRunsPastTop(opening) && host.kind === "wall") {
+  // Its head past the wall's own top there, which may be sloped along its length or across its thickness.
+  if (host.kind === "wall") {
     const cutVoid = OPENING_VOID_ROW.voidOf(opening, host, d.working);
-    if (cutVoid && voidAboveWallTop(host, cutVoid)) d.notes.push(`It runs past the top of ${words(host.kind).toLowerCase()} ${host.id}, so only the wall below is cut. The wall's top edge is cut through there: check what sits on it, and its fire rating if it has one`);
+    if (cutVoid && voidAboveWallTop(host, cutVoid)) {
+      if (openingRunsPastTop(opening)) {
+        d.notes.push(`It runs past the top of ${words(host.kind).toLowerCase()} ${host.id}, so only the wall below is cut. The wall's top edge is cut through there: check what sits on it, and its fire rating if it has one`);
+      } else {
+        refuse("invalid_value", `The ${what} would reach above the top of ${words(host.kind).toLowerCase()} ${host.id}; lower the sill or make the ${what} shorter`, [host.id]);
+      }
+    }
   }
   const upgraded = upgradeToElementCore(opening);
   d.working[eid] = { ...(upgraded.kind === "opening" ? upgraded : opening), schemaVersion: currentSchemaVersion("opening") };

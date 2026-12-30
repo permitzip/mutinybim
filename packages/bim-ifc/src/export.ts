@@ -47,6 +47,8 @@ import {
   readSlabEdgeThickenings,
   wallCutsOf,
   wallBodyProfile,
+  wallPointTopMm,
+  wallProfileHasCrossSlope,
   fittingBody,
   fittingInsulationShell,
   hollowTubeMesh,
@@ -2005,11 +2007,21 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const placement = geo.placement(frame, geo.turned({ x: el.start.x, y: el.start.y, z: base }, (Math.atan2(dy, dx) * 180) / Math.PI));
       // Stations are above the level. The product placement already includes the first base offset.
       const profile = wallBodyProfile(el);
-      const body = profile && profile.some(p => p.baseMm !== base || p.topMm !== base + el.height)
-        ? geo.elevationPrism([
-          ...profile.map(p => ({ x: p.atMm, y: p.baseMm - base })),
-          ...profile.map(p => ({ x: p.atMm, y: p.topMm - base })).reverse(),
-        ], el.thickness)
+      const crossSloped = wallProfileHasCrossSlope(profile);
+      const body = profile && (crossSloped || profile.some(p => p.baseMm !== base || p.topMm !== base + el.height))
+        ? geo.elevationPrism(
+          [
+            ...profile.map(p => ({ x: p.atMm, y: p.baseMm - base })),
+            ...profile.map(p => ({ x: p.atMm, y: wallPointTopMm(p, "right") - base })).reverse(),
+          ],
+          el.thickness,
+          crossSloped
+            ? [
+              ...profile.map(p => ({ x: p.atMm, y: p.baseMm - base })),
+              ...profile.map(p => ({ x: p.atMm, y: wallPointTopMm(p, "left") - base })).reverse(),
+            ]
+            : undefined,
+        )
         : geo.strip(Math.hypot(dx, dy), el.thickness, el.height);
       product = writeElement(el, cls, el.wallType || null, null, placement, body);
       // The body is the whole wall. A recess is a change to the solid the export doesn't write yet.
