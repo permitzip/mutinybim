@@ -6,6 +6,33 @@ export * from "./display-units";
 export { lengthLabelSchema, lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
 export { modelEnvelopeSchema, readModelSnapshot } from "./model-snapshot";
+export {
+  auditModelExternalAssets,
+  createPortableNativePackage,
+  FORBIDDEN_PORTABLE_TOP_LEVEL_KEYS,
+  PORTABLE_NATIVE_PACKAGE_FORMAT,
+  PORTABLE_NATIVE_PACKAGE_SCHEMA_VERSION,
+  PORTABLE_PACKAGE_LIMITS,
+  PORTABLE_PACKAGE_MODEL_ID,
+  portableNativePackageSchema,
+  readPortableNativePackage,
+  serializePortableNativePackage,
+  SUPPORTED_PORTABLE_ASSET_FORMATS,
+  type CreatePortableNativePackageInput,
+  type DecodedPortableAsset,
+  type PortableAssetEntry,
+  type PortableAssetIssue,
+  type PortableAssetIssueKind,
+  type PortableNativePackage,
+  type PortableNativePackagePayload,
+  type PortablePackageAssets,
+  type PortablePackageMeshInput,
+  type PortablePackageReadErrorCode,
+  type PortablePackageReadResult,
+  type PortablePackageScope,
+  type PortablePackageSource,
+  type ReadPortableNativePackageOptions,
+} from "./portable-package";
 export type { StoryRead } from "./story-reads";
 export * from "./topology";
 export * from "./derived";
@@ -91,6 +118,7 @@ export { elementInCrop, elementsDrawnInView } from "./drawing/element-in-crop";
 export * from "./drawing/views";
 export * from "./drawing/graphic-style";
 export * from "./drawing/graphics-profile";
+export { BREAKABLE_SHAPES, BREAK_CUT_SYMBOL } from "./drawing/break-cuts";
 export * from "./drawing/linked-3d";
 export * from "./drawing/plan-visibility";
 export { hasPartPlanSymbol, planSymbolResize, type SymbolSizeAxis } from "./drawing/part-outline";
@@ -581,6 +609,7 @@ export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
 export { insetPlanOutline, type InsetResult as PlanInsetResult } from "./placement/outline-inset";
 export { mixPoints, type MixKind, type MixPoint, type MixPointsResult } from "./placement/mix-points";
+export { PATH_POINT_SLACK_MM, pathPoints, type PathPoint, type PathPointsResult, type PathPointsSpec, type PathSide } from "./placement/path-points";
 export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
 export {
