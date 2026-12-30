@@ -42,10 +42,19 @@ export default defineScript({
       return;
     }
     if (trunk.kind !== "run_segment" || trunk.domain !== "duct" || trunk.flex) throw new Error("Select one rigid duct segment.");
+    const point = (p: unknown): p is { x: number; y: number; z: number } =>
+      typeof p === "object" && p !== null && "x" in p && typeof p.x === "number" &&
+      "y" in p && typeof p.y === "number" && "z" in p && typeof p.z === "number";
     const { start, end } = trunk;
+    if (!point(start) || !point(end) || typeof trunk.systemId !== "string" || typeof trunk.levelId !== "string") {
+      throw new Error("Read the duct's endpoints, system and level.");
+    }
     const system = ctx.model.get(trunk.systemId);
     const level = ctx.model.get(trunk.levelId);
-    if (system.kind !== "mep_system" || level.kind !== "level") throw new Error("Read the duct's system and level.");
+    if (system.kind !== "mep_system" || level.kind !== "level" || typeof system.systemKind !== "string") {
+      throw new Error("Read the duct's system and level.");
+    }
+    const systemKind = system.systemKind;
     const dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
     const length = Math.hypot(dx, dy, dz);
     const plumb = dx === 0 && dy === 0;
@@ -59,7 +68,7 @@ export default defineScript({
     const attempt = (s: number) => {
       const x = start.x + dx * s / length, y = start.y + dy * s / length;
       return routes.branch(ctx, {
-        trunk: trunk.id, level: level.id, domain: "duct", system: { id: system.id, kind: system.systemKind },
+        trunk: trunk.id, level: level.id, domain: "duct", system: { id: system.id, kind: systemKind },
         size: routes.rect(mm(v.widthMm), mm(v.heightMm)), height: mm(start.z + dz * s / length),
         points: [{ x: mm(x), y: mm(y) }, { x: mm(x + side[0] * v.lengthMm), y: mm(y + side[1] * v.lengthMm) }],
       });

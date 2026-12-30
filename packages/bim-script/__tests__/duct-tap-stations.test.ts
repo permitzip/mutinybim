@@ -3,7 +3,8 @@
 import { DEFAULT_SETTINGS, asRevision, executeCommand, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import example from "../examples/duct-tap-stations";
-import { runScript, sliceModel } from "../src";
+import { kitDeclarations, kitExample, runScript, sliceModel } from "../src";
+import { typeCheck } from "./support/type-check";
 
 function fixture(vertical: boolean) {
   let m: ModelState = { modelId: "positions", revision: asRevision(0), elements: {}, settings: DEFAULT_SETTINGS, connections: [] };
@@ -59,3 +60,9 @@ it("asks for a duct in an empty model and refuses to preview a missing selection
   } }] });
   await expect(run(empty, "left", 1500, "preview")).rejects.toThrow(/selected duct is missing/);
 });
+
+it("checks the generated tap finder against the standalone editor declarations", () => {
+  const source = kitExample("duct-tap-stations")?.source;
+  if (!source) throw new Error("Missing duct-tap-stations example");
+  expect(typeCheck(new Map([["/kit/bim-script.d.ts", kitDeclarations()], ["/ex/duct-tap-stations.ts", source]]))).toEqual([]);
+}, 120_000);
