@@ -753,6 +753,30 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     return { report, sizing: runSizeSystem(model, "sys-dhwr") };
   }
 
+  it("withholds a pump pass when no listed return size can meet the velocity limit", () => {
+    const rating = { rated_gpm: 2, rated_head_ft: 30 };
+    // At 2 gpm even the largest listed copper bore exceeds 0.001 ft/s.
+    const { sizing } = ratedLoop(rating, 0.001);
+    expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "no_size_fits", severity: "error" }));
+    expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+    expect(ratedLoop({ ...rating, rated_gpm: 1 }, 0.001).sizing.dhwr?.pump?.meetsDuty).toBe(false);
+    expect(ratedLoop(rating).sizing.dhwr?.pump?.meetsDuty).toBe(true);
+  });
+
+  it("marks the loop head incomplete if a saved return pipe product is unavailable", () => {
+    const m = buildDhwr(25, { designFlowGpm: 2 });
+    const seg = m.elements["dhwr-s1"];
+    if (seg?.kind !== "run_segment" || seg.size.shape !== "pipe") throw Error("Expected a return pipe");
+    const model = { ...m, elements: { ...m.elements, [seg.id]: { ...seg, size: { ...seg.size, spec: "unavailable.product" } } } };
+    const result = registry.run({ calc: "plumbing.size_system", inputs: { system_id: "sys-dhwr" }, model, state: "VA" });
+    if (!result.ok) throw Error(result.reason);
+    const sizing = result.run.detail as PipeSystemSizing;
+    expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "no_size_fits", severity: "warning" }));
+    expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+    expect(result.run.values.find(v => v.key === "loop_head_ft")?.label).toMatch(/incomplete/i);
+    expect(result.run.steps.find(s => s.label === "Loop head & pump duty")?.detail).toMatch(/incomplete/i);
+  });
+
   it("requires the pump curve to cover the design flow, including its endpoints", () => {
     const check = (lo: number, hi: number) => ratedLoop({
       pump_curve: JSON.stringify({ kind: "table_lookup", independent: [lo, hi], dependent: [35, 30], interpolation: "linear" }),
