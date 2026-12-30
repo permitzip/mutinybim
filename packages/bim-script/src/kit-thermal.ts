@@ -31,6 +31,7 @@ import {
   velocityPlaybackKeys,
   velocityPlaybackCommand,
   type DesignDayImport,
+  checkCfdMeshes, type CheckCfdMeshesSpec, type CheckCfdMeshesResult,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
@@ -347,6 +348,8 @@ export interface CompileEpJsonResult {
 }
 
 /** The hours of rooms' people, lights and equipment (`thermal.roomGainSchedule`). */
+export type { CheckCfdMeshesSpec, CheckCfdMeshesResult };
+
 export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
   /** An operating schedule's key, `"always_on"` for rooms that run all night, or null to follow the unit that serves them. */
@@ -1019,6 +1022,11 @@ export const thermal = {
       if (!found) throw new ScriptRunError(`${what}: there is no placed unit ${id} in the model.`);
       return found;
     });
+  },
+
+  /** Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only. */
+  checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult {
+    return checkCfdMeshes(spec);
   },
 
   /** Store supplied XYZ samples on a dedicated plan. Scrubbing in Thermal Loads leaves the print selection unchanged. */
