@@ -871,6 +871,8 @@ export const markups = {
     ctx: ScriptContext,
     opts: RenderAllMarkedSheetsOptions = {},
   ): { readonly sheets: readonly MarkedSheetSummary[]; readonly queuedRenders: readonly ScriptRenderRequest[] } {
+    const { save } = opts;
+    if (save !== undefined && typeof save !== "boolean") throw new ScriptRunError("markups.renderAllMarkedSheets: save must be true or false.");
     const status = opts.status ?? "open";
     const remaining = MAX_SCRIPT_RENDERS - queuedRenderCount(ctx);
     const requested = opts.maxImages ?? remaining;
@@ -892,7 +894,7 @@ export const markups = {
           markups.renderSheet(ctx, sheet.sheetId, {
             includeResolvedMarkups,
             monochromeSheet: opts.monochromeSheet ?? true,
-            ...(opts.save ? { save: true } : {}),
+            ...(save === true ? { save: true } : {}),
             ...markupSize(opts, 150),
           }),
         );
@@ -905,7 +907,7 @@ export const markups = {
             focusStatus: status,
             padMm: opts.padMm ?? 45,
             monochromeSheet: opts.monochromeSheet ?? true,
-            ...(opts.save ? { save: true } : {}),
+            ...(save === true ? { save: true } : {}),
             ...markupSize(opts, 220),
           }),
         );

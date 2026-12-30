@@ -71,7 +71,11 @@ export async function printBackgrounds(model: ModelState, job: PdfPrintJob, load
 export async function printPdf(model: ModelState, job: PdfPrintJob, backgrounds: ViewBackgrounds | undefined): Promise<ExportedArtifact> {
   const input: ExportTargetInput = { ...job.input, model };
   if (job.cadPage) return printCadPage(input, job.cadPage);
-  if (!job.sheetIds && input.scope.kind === "view") return printView(input, viewOf(model, job), backgrounds);
+  if (!job.sheetIds && input.scope.kind === "view") {
+    const view = viewOf(model, job);
+    await solidEngineFor(model);
+    return printView(input, view, backgrounds);
+  }
   const sheets = sheetsOf(model, job);
   // The CLI and the isolated print worker share this path. Load before drawing.
   // If loading fails the sheet may still be printable with simple extrusions.

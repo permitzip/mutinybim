@@ -1,7 +1,8 @@
 /** @jest-environment node */
 import { createHash } from "node:crypto";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
-import { type ViewElement } from "@permitzip/bim-kernel";
+import { modeledPartModel } from "../testing/modeled-part";
+import { executeCommand, partGeometryReady, setPartMeshProvider, type ViewElement } from "@permitzip/bim-kernel";
 import { defineScript, documents, runScript, sliceModel, type ScriptExportRequest } from "@permitzip/bim-script";
 import { exportScriptRequests, type ExportArtifactToPersist } from "../src/scripts/export-files";
 
@@ -218,3 +219,25 @@ it("saves sheet and view PNGs only when save: true is requested, keeping preview
     expect(Array.from(item.bytes.subarray(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   }
 }, 120_000);
+
+it("loads the part engine for a standalone view PDF before printing any sheets", async () => {
+  const source = executeCommand(modeledPartModel(), {
+    type: "create_view", viewId: "tank-plan", name: "Tank plan", viewType: "floor_plan", props: { level: "Level 1", scale: 24 },
+  });
+  if (!source.ok) throw new Error(source.error.message);
+  setPartMeshProvider(null);
+  try {
+    const saved: ExportArtifactToPersist[] = [];
+    const files = await exportScriptRequests(source.model, [
+      { target: "pdf", scope: { kind: "view", viewId: "tank-plan" }, label: "Tank" },
+    ], { persist: async artifact => { saved.push(artifact); return {}; } });
+    expect(partGeometryReady()).toBe(true);
+    expect(files).toHaveLength(1);
+    expect(saved).toHaveLength(1);
+    const { PDFDocument } = await import("pdf-lib");
+    const pdf = await PDFDocument.load(saved[0]!.bytes);
+    expect(pdf.getPageCount()).toBe(1);
+  } finally {
+    setPartMeshProvider(null);
+  }
+}, 60_000);
