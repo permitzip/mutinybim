@@ -38,8 +38,7 @@ function rememberShowHands(next: boolean): void {
 
 function WalkShowHandsToggle({ viewer }: { readonly viewer: WalkHandsViewer }) {
   const id = useId()
-  const switchRef = useRef<HTMLButtonElement | null>(null)
-  const pointerDown = useRef(false)
+  const labelClick = useRef(false)
   const [shown, setShown] = useState(() => readSavedShowHands() ?? viewer.walkShowHands?.() ?? true)
 
   useEffect(() => {
@@ -57,15 +56,18 @@ function WalkShowHandsToggle({ viewer }: { readonly viewer: WalkHandsViewer }) {
   if (!viewer.setWalkShowHands) return null
 
   return (
-    <div
-      className="mt-2 flex items-center justify-between gap-2"
-      onPointerDown={() => { pointerDown.current = true }}
-    >
-      <label htmlFor={id} className="cursor-pointer select-none text-xs font-normal text-muted-foreground">
+    <div className="mt-2 flex items-center justify-between gap-2">
+      <label
+        htmlFor={id}
+        className="cursor-pointer select-none text-xs font-normal text-muted-foreground"
+        onClick={(event) => {
+          // A label forwards a click with detail 0, just like keyboard activation.
+          labelClick.current = event.detail > 0
+        }}
+      >
         Show hands
       </label>
       <Switch
-        ref={switchRef}
         id={id}
         checked={shown}
         aria-label="Show hands"
@@ -74,14 +76,11 @@ function WalkShowHandsToggle({ viewer }: { readonly viewer: WalkHandsViewer }) {
           rememberShowHands(next)
           setShown(next)
           viewer.setWalkShowHands?.(next)
-          if (pointerDown.current) {
-            pointerDown.current = false
-            switchRef.current?.blur()
-          }
         }}
         onClick={(e) => {
           // Space jumps while walking; a focused switch would toggle again.
-          if (e.detail > 0) e.currentTarget.blur()
+          if (e.detail > 0 || labelClick.current) e.currentTarget.blur()
+          labelClick.current = false
         }}
       />
     </div>

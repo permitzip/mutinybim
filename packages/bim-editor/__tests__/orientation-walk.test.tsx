@@ -327,6 +327,19 @@ describe('showing and hiding first-person hands in Walk', () => {
     expect(localStorage.getItem('mutiny.walk.show-hands')).toBe('1')
   })
 
+  it('keeps keyboard focus after a pointer misses the switch or a press is canceled', () => {
+    mountWalk()
+    const toggle = screen.getByRole('switch', { name: 'Show hands' })
+    fireEvent.pointerDown(toggle.parentElement!)
+    fireEvent.pointerCancel(toggle.parentElement!)
+    toggle.focus()
+    fireEvent.click(toggle, { detail: 0 })
+    expect(toggle).toHaveFocus()
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle, { detail: 1 })
+    expect(toggle).not.toHaveFocus()
+  })
+
   it('follows viewer changes and falls back gracefully when localStorage cannot write', () => {
     const { setWalkShowHands } = mountWalk()
     const toggle = screen.getByRole('switch', { name: 'Show hands' })
