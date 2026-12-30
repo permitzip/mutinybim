@@ -26,3 +26,19 @@ it("refuses net kitchen loads, invalid mass, empty tests and nonfinite arithmeti
     expect(() => hoodTracerBalance({ ...trial, ...change })).toThrow();
   }
 });
+
+it("accepts a decimal boundary without turning the tolerance into a wider band", () => {
+  const spec = { ...trial, emittedG: 1, capturedG: 0.99, escapedG: 0, finalG: 0, toleranceG: 0.01 };
+  expect(hoodTracerBalance(spec)).toMatchObject({ residualG: 0.01, balanced: true, captureFraction: 0.99 });
+  expect(hoodTracerBalance({ ...spec, capturedG: 0.9899999999999999 })).toMatchObject({ balanced: false, captureFraction: null });
+  expect(hoodTracerBalance({ ...spec, escapedG: 0.02 })).toMatchObject({ residualG: -0.01, balanced: true });
+  expect(hoodTracerBalance({ ...spec, escapedG: 0.020000000000000004 }).balanced).toBe(false);
+});
+
+it("refuses attribution when cancellation conceals a decimal overrun", () => {
+  const spec = { ...trial, emittedG: 0.3, capturedG: 0.1, escapedG: 0.1, finalG: 0, toleranceG: 0.09999999999999999 };
+  expect(hoodTracerBalance(spec)).toMatchObject({ residualG: 0.1, balanced: false, captureFraction: null });
+  expect(hoodTracerBalance({ ...spec, finalG: 0.1, toleranceG: 0 })).toMatchObject({ residualG: 0, balanced: true });
+  expect(hoodTracerBalance({ ...spec, initialG: 1e16, escapedG: 1e16 })).toMatchObject({ residualG: 0.2, balanced: false, captureFraction: null });
+  expect(hoodTracerBalance({ ...spec, emittedG: 1e-7, capturedG: 9.9e-8, escapedG: 0, toleranceG: 1e-9 })).toMatchObject({ residualG: 1e-9, balanced: true });
+});
