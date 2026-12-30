@@ -32224,7 +32224,7 @@ export default defineScript({
 
 ## Check assigned EMT fill and current-carrying conductors
 
-Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.
+Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Compare installed ampacity to link trips at example temperatures when neutral duty is known. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.
 
 Run it: `npm run example -- raceway-adjustment --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/raceway-adjustment.ts`](../../packages/bim-script/examples/raceway-adjustment.ts).
 
@@ -32244,7 +32244,13 @@ export default defineScript({
     const sample = ctx.calc({ calc: "nec.conduit_fill", necEdition: "2023",
       inputs: { conduit: "fmc", conductors: [{ size: "10", count: 6 }] } });
     ctx.report("FMC fill example (NEC 2023)", sample.ok ? sample.run.values : sample.reason);
-    const review = electrical.conduitReview(ctx, segmentId);
+    // Example conditions only. Replace with the ambient and lowest termination rating for this span.
+    const review = electrical.conduitReview(ctx, segmentId, { ambientC: 30, terminalC: 60 });
+    if (review.status !== "unverified" && review.ampacity) {
+      ctx.report("Installed ampacity by circuit", review.ampacity);
+    } else {
+      ctx.report("Installed ampacity", "Unverified. Resolve the assignment and neutral duty before comparing trips.");
+    }
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
     // Short EMT can still show the ordinary comparison. Confirm full length
@@ -32297,7 +32303,7 @@ export default defineScript({
     ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: "LT20" }, realizedBy: [first, second] });
     // Count both for fill and takeoff. This example assumes one energized at a time.
     electrical.setExtraConductors(ctx, linkId, [{ segmentId: second, role: "traveler", count: 2, currentCarrying: 1 }]);
-    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id));
+    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id, { ambientC: 30, terminalC: 60 }));
   },
 });
 ```

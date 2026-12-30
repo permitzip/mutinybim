@@ -12487,6 +12487,27 @@ export type ConduitAdjustment = {
   readonly maximumCount: { readonly currentCarrying: number; readonly factor: number };
 });
 
+/** Common conditions for every assigned set. Use the lowest applicable terminal rating. */
+export type ConduitThermal = { readonly ambientC: number; readonly terminalC: 60 | 75 };
+
+export type ConduitAmpacity = ConduitThermal & {
+  readonly scope: string;
+  readonly currentCarrying: number;
+  readonly links: readonly ({
+    readonly linkId: string; readonly status: "unverified"; readonly reason: string;
+  } | {
+    readonly linkId: string; readonly status: "meets_trip" | "review_trip";
+    readonly breakerA: number; readonly material: "copper" | "aluminum";
+    readonly paths: readonly {
+      readonly role: "phase" | "neutral"; readonly size: string; readonly insulation: string;
+      readonly baseA: number; readonly ambientFactor: number; readonly adjustmentFactor: number;
+      readonly correctedA: number; readonly terminalLimitA: number; readonly allowableA: number;
+      readonly deficitA: number; readonly protected: boolean; readonly reason: string;
+      readonly citations: readonly string[];
+    }[];
+  })[];
+};
+
 export type ConduitReview = {
   readonly segmentId: string;
   readonly linkIds: readonly string[];
@@ -12513,6 +12534,8 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
+  /** Only when thermal conditions are supplied and the carrying count is resolved. */
+  readonly ampacity?: ConduitAmpacity;
   readonly conduitType: "emt" | "fmc";
   /** Links using a complete feeder type set with explicit neutralCount: 0. */
   readonly phaseOnlyLinkIds: readonly string[];

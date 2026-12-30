@@ -207,6 +207,7 @@ export const conduitRules: readonly RuleDef[] = [
       ctx.emit({
         rule: "conduit-ampacity-adjustment", severity: "warning", elementIds: [el.id], dependencyIds: result.linkIds,
         at: runPointAt(ctx, el), message: clip(`${summary} ${screen.cite.text}. Check exceptions, ambient and terminals.`),
+        ...(screen.status === "screen" ? { fix: { tool: "bim_run_script", hint: "Compare installed wires to each trip with electrical.conduitReview(ctx, segmentId, { ambientC, terminalC })." } } : {}),
       });
     },
   },

@@ -8747,9 +8747,10 @@ function buildShowcase(modelId: string): ModelState {
 
   // Stage assignments record the electrical code for both HP-1 screens.
   const fmc = conduitFill(necEdition("2023"), "fmc", [{ size: "10", insulation: "THHN", role: "conductor", count: 6 }]);
-  const hp1Screen = conduitFillReader(m)("hp1-raceway-s1").adjustment;
+  const hp1Review = conduitFillReader(m)("hp1-raceway-s1", { ambientC: 30, terminalC: 75 });
+  const hp1Screen = hp1Review.adjustment;
   const hp1Grouping = hp1Screen.status === "unverified" ? "Run raceway-adjustment to review HP-1 fill and neutral duty."
-    : hp1Screen.status === "neutral_review" ? `HP-1 grouping at seed • ${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Check neutral duty.`
+    : hp1Screen.status === "neutral_review" ? `HP-1 grouping at seed • ${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Resolve neutral duty before checking ampacity.`
     : `HP-1 grouping at seed • ${hp1Screen.currentCarrying} current-carrying conductors assuming simultaneous use.`;
   m = runCmds(m, [
     { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
