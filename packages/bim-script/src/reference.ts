@@ -5618,6 +5618,8 @@ export type BranchApprovals = "each_step" | "none";
 export interface BranchApprovalsSpec { readonly approvals: BranchApprovals }
 /** branches.close target: a branch id, composite <model>~<branch id>, or exact name (never "main"), and an optional reason shown on the approval. */
 export interface BranchCloseSpec { readonly target: string; readonly reason?: string }
+/** Exact closed branch id from branches.list. Reopen on Main. */
+export interface BranchReopenSpec { readonly target: string }
 /** quantity, unit (a bim-units code), unitRate and deduction are optional; cost.checkReport reads them and reconciliation ignores them. */
 export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[]; readonly evidence?: DocumentEvidenceAnchor; readonly quantity?: number; readonly unit?: string; readonly unitRate?: MoneyAmount; readonly deduction?: true }
 export interface CostReport {
@@ -8111,7 +8113,7 @@ export interface SpiralSeamSpec { readonly pitch: Measure; readonly width: Measu
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
   insulation?: Extract<EditCommand, { type: "route_run" }>["insulation"] | null;
-  height?: Measure; points: { x: Measure; y: Measure; height?: Measure; /** This point's elbow: { family, params? }, or the family id alone. */ fitting?: { family: string; params?: Record<string, number | string> } | string }[]; from?: RouteEnd; to?: RouteEnd;
+  height?: Measure; points: { x: Measure; y: Measure; height?: Measure; /** How the height change at this point is made, over the route's riseStyle. */ riseStyle?: "vertical" | "45" | "60" | "22.5"; /** This point's elbow: { family, params? }, or the family id alone. */ fitting?: { family: string; params?: Record<string, number | string> } | string }[]; from?: RouteEnd; to?: RouteEnd;
   riseStyle?: "vertical" | "45" | "60" | "22.5" | "vertices"; turnAtStart?: boolean; capEnd?: boolean; zone?: string; /** Per slot { family, params? }, or the family id alone as shorthand for { family }. */ fittings?: { [slot in keyof NonNullable<Extract<EditCommand, { type: "route_run" }>["fittings"]>]?: NonNullable<Extract<EditCommand, { type: "route_run" }>["fittings"]>[slot] | string }; slope?: Slope; flow?: "with_points" | "against_points"; pumped?: boolean; id?: string;
 }
 export interface RouteHandle { readonly prefix: string; segment(n: number): string }

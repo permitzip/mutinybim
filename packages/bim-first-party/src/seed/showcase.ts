@@ -198,7 +198,7 @@ import { showcaseIntakeBriefs } from "./showcase-project-intake";
 import { actionReviewShowcaseCommands } from "./action-review-showcase";
 import { assistantChangeReviewShowcaseCommands } from "./assistant-change-review-showcase";
 import { approvalConsequencesShowcaseCommands } from "./approval-consequences-showcase";
-import { branchCloseShowcaseCommands } from "./branch-close-showcase";
+import { branchCloseAndReopenShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
 import { branchMessagesShowcaseCommands } from "./branch-messages-showcase";
 import { mergeChecksShowcaseCommands } from "./merge-checks-showcase";
@@ -9241,7 +9241,7 @@ function buildShowcase(modelId: string): ModelState {
     ...actionReviewShowcaseCommands(),
     ...assistantChangeReviewShowcaseCommands(),
     ...approvalConsequencesShowcaseCommands(),
-    ...branchCloseShowcaseCommands(),
+    ...branchCloseAndReopenShowcaseCommands(),
     ...branchMergeIntoShowcaseCommands(),
     ...mergeChecksShowcaseCommands(),
     ...branchProposalsShowcaseCommands(),

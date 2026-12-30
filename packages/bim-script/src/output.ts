@@ -266,7 +266,7 @@ export interface ScriptBranchRebaseResolution {
 
 export type ScriptBranchMergeIntoResolution = ScriptBranchRebaseResolution | { readonly choose: "ours"; readonly elementIds: readonly string[] };
 
-/** A hosted branch lifecycle action requested by a script (`branches.create`, `branches.checkout`, `branches.proposeMerge`, `branches.approveMerge`, `branches.rebaseFromMain`, `branches.close`). */
+/** A hosted branch lifecycle action requested by a script (`branches.create`, `branches.checkout`, `branches.proposeMerge`, `branches.approveMerge`, `branches.rebaseFromMain`, `branches.close`, `branches.reopen`). */
 export type ScriptBranchAction =
   | ScriptPullComment
   /** `from` (#1339): the branch to start from (id or exact name), or "main"; absent: the thread's current branch (Main when on Main). */
@@ -276,6 +276,7 @@ export type ScriptBranchAction =
   /** #850: approval-gated hosted branch merge execution into Main or the branch's parent. Always requires explicit human approval and respects project merge policy. */
   | { readonly action: "approve_merge"; readonly branch?: string; readonly proposalId?: string; readonly note?: string }
   | { readonly action: "rebase_from_main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] }
+  | { readonly action: "reopen"; readonly target: string }
   /** Close a branch (by id, composite `<model>~<id>` or exact name): it keeps its history and becomes read-only. Never a delete. */
   | { readonly action: "close"; readonly target: string; readonly reason?: string }
   /** #1339: pull the parent's (or Main's) latest changes into the current branch. `onto` absent: the parent. */
@@ -614,6 +615,12 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       resolutions: mergeIntoResolutionsInputSchema.optional(),
       includeIds: mergeIncludeIdsSchema.optional(),
       closeSource: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("reopen"),
+      target: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).refine((v) => v.toLowerCase() !== "main", "Use a closed branch id from branches.list"),
     })
     .strict(),
   z

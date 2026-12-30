@@ -1452,6 +1452,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           ? chosen.target.toLowerCase() === "main"
             ? "Switch to Main"
             : `Switch to branch "${chosen.target}"`
+          : chosen.action === "reopen"
+            ? `Reopen branch "${chosen.target}"`
           : chosen.action === "close"
             ? `Close branch "${chosen.target}"${chosen.reason ? `: ${chosen.reason}` : ""}`
           : chosen.action === "rebase_from_main"
