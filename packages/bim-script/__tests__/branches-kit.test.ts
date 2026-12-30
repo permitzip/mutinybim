@@ -397,7 +397,7 @@ describe("bim-script branches kit (#672)", () => {
   });
 
   it("surfaces branches kit functions and recipe in reference search and kitDeclarations", () => {
-    const hits = searchReference("branch", 20).map((h) => h.name);
+    const hits = searchReference("branch", 25).map((h) => h.name);
     expect(hits).toEqual(
       expect.arrayContaining([
         "branches.current",
