@@ -861,6 +861,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["gate", "compare gates", "design record", "as built", "as-built", "frozen stage", "estimate versus actual", "quantities by basis", "traceability"],
   },
   {
+    name: "as-built-differences",
+    title: "As-built element differences with recorded reasons and live feedback log schedule",
+    builds: "Compares a baseline design snapshot against an as-built state with documents.asBuiltDifferences (classifying moved and resized elements, joining field-verify answers, and reporting \"no recorded reason\" on unexplained changes) and places a live status-filtered feedback log schedule on a sheet with documents.feedbackLogSchedule.",
+    topics: ["as-built", "as-built differences", "field changes", "moved", "resized", "retyped", "no recorded reason", "feedback log", "feedback log schedule", "status filter", "documents.asBuiltDifferences", "documents.feedbackLogSchedule", "field verify"],
+  },
+  {
     name: "check-rule-settings",
     title: "Check rule settings",
     builds: "Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.",

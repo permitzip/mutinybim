@@ -8111,7 +8111,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; stageAt?: { ids: string[]; at: (string | number)[] }; metricsSeries?: { readonly set: MetricSet; readonly milestones: readonly MetricsSeriesMilestoneRef[] }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; metricsSeries?: { readonly set: MetricSet; readonly milestones: readonly MetricsSeriesMilestoneRef[] }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -10872,11 +10872,12 @@ export interface GameStopSpec {
   readonly say: string;
   /** What is in the way. The game keeps the first 16 by name and counts the others. */
   readonly elementIds?: readonly string[];
+  /** Exact required and available distances in millimetres. Compare these numeric values rather than rounding \`say\` into a decision. */
   readonly needsMm?: number;
   readonly hasMm?: number;
   /** Objectives nobody can do because of it, by id. Those after them can't be done either. Another objective that uses the same thing, and that no stop names, still can. Left out: it stops everyone. */
   readonly objectives?: readonly string[];
-  /** false: nobody could measure it, and \`say\` says why. It stops no one, and counts neither as passed nor as failed. */
+  /** false: nobody could measure it, and \`say\` says why. Not proven and not permission to perform an action; exploratory game play intentionally does not block this entry, and it counts neither as passed nor as failed. */
   readonly checked?: boolean;
 }
 /** One of several ways to win: all of its objectives done is enough. */
@@ -11130,13 +11131,14 @@ export interface ServiceCallSpec {
 
 /** Something the design keeps people from doing. */
 export interface ServiceStop {
-  /** One sentence, with both measurements in it. */
+  /** One sentence, with both measurements in it. Compare exact \`needsMm\` / \`hasMm\` rather than rounding this text into a decision. */
   readonly says: string;
   readonly part: string;
   /** Absent: it can't be carried, or doesn't reach. */
   readonly use?: string;
   /** What is in the way. */
   readonly elementIds: readonly string[];
+  /** Exact required and available distances in millimetres. */
   readonly needsMm?: number;
   readonly hasMm?: number;
   /** The steps nobody can do because of it, by label. */
@@ -11148,11 +11150,11 @@ export interface ServiceCall {
   readonly view: string;
   /** What will stop them, measured on the complete current model before this game's edits. Empty: nothing measured does. The way there isn't measured. */
   readonly stops: readonly ServiceStop[];
-  /** What nobody could measure, and why. It is neither passed nor failed. */
+  /** What nobody could measure, and why. Neither passed nor failed; consumers reporting a proven use should preserve each unknown reason. */
   readonly notChecked: readonly ServiceStop[];
   readonly ways: readonly {
     readonly label: string;
-    /** false: something on it was measured, and can't be done. null: nothing measured is in the way, but something on it couldn't be checked. */
+    /** false: something on it was measured, and can't be done. null: not proven (not permission to perform an action); its \`game.stops\` entry has \`checked: false\` and exploratory game play intentionally does not block it. Consumers reporting a proven use should require \`possible === true\`, preserve unknown reasons, and separately check travel/access as needed; this is not a design sign-off. */
     readonly possible: boolean | null;
     /** The names of what goes on each trip from the vehicle. */
     readonly trips: readonly (readonly string[])[];
@@ -11513,11 +11515,13 @@ export interface MoveSequenceAnswer extends Pick<MoveAnswer, "state" | "basis"> 
   /** In order. Null: not asked, because an earlier step is blocked or has no readable end. */
   steps: readonly (MoveAnswer | TurnMoveAnswer | null)[];
 }
+/** Straight travel reports touching as contact (\`basis.contact: "closed"\`, \`toleranceMm: 0\`) and excludes a limiting contact/uncertainty endpoint (\`prefix.includesLimit: false\`), whereas separated clear travel has \`prefix.includesLimit: true\`. Unlike \`checks.uses\`, which measures intrusion and does not block flush touching. */
 export interface MoveAnswer {
   state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
   /** One row for each unbroken span in which an obstacle might be met. */
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
+  /** Proven clear travel prefix from the requested start. \`includesLimit\` is \`false\` when the endpoint touches a witness or uncertainty limit, and \`true\` when separated and clear. */
   prefix: {distanceMm:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
@@ -11601,17 +11605,18 @@ export interface UseCheckSpec {
   /** Someone standing there to work it. Without z, on what the part stands on. */
   person?: { at: { x: Measure; y: Measure; z?: Measure } };
 }
+/** \`checks.uses\` measures intrusion: touching alone (flush, 0 mm intrusion) is not blocked, unlike \`checks.move\` straight travel which treats touching as contact (\`prefix.includesLimit: false\`). */
 export interface UseMoveAnswer {
   kind: "use"; partId: string;
   /** Named even when it couldn't be measured. Empty when nothing says which of several was meant. */
   use: string;
   /** What it was tried to: a state by name, or a level's value. Left out for a clear space, and when nothing says which. */
   to?: string | number;
-  /** blocked and clear are both proven. not-proven is neither: notChecked, or an obstacle that isn't sure, says why. */
+  /** blocked and clear are both proven (flush touching with 0 mm intrusion is not blocked). not-proven is neither: notChecked, or an obstacle that isn't sure, says why. */
   state: "clear" | "blocked" | "not-proven";
   /** How far it goes in all, and the share of that proven free. */
   opens: { share: number; of: number; unit: "mm" | "deg" } | null;
-  /** The room it takes to go all the way, and the room there is, both measured the way the piece sets off. hasMm is null when nothing straight ahead stops it. */
+  /** Exact required and available room in millimetres, both measured the way the piece sets off. hasMm is null when nothing straight ahead stops it. Compare these exact numeric values rather than rounding \`says\` into a decision. */
   needsMm: number | null; hasMm: number | null;
   /** Nearest first. share is how much of the way is free of it. sure is false when only its outline is known. */
   inTheWay: readonly { obstacleId: string; share: number; hasMm: number | null; sure: boolean }[];
@@ -20602,6 +20607,74 @@ export interface DecisionReach {
   readonly findings: readonly FindingTraceEntry[]; readonly questions: readonly FindingRecordLink[];
   readonly determinations: readonly FindingRecordLink[]; readonly sheets: readonly SheetElementMatch[];
   readonly findingSourcesRead: readonly string[];
+}
+export type AsBuiltChangeCategory = "moved" | "resized" | "retyped" | "added" | "removed";
+export interface AsBuiltMovement {
+  readonly dxMm: number; readonly dyMm: number; readonly dzMm: number;
+  readonly planarMm: number; readonly verticalMm: number; readonly distance3dMm: number;
+}
+export interface AsBuiltDimensionChange {
+  readonly dimension: string; readonly beforeMm: number | null; readonly afterMm: number | null;
+  readonly beforeText: string; readonly afterText: string;
+}
+export interface AsBuiltResize {
+  readonly before: string; readonly after: string; readonly changes: readonly AsBuiltDimensionChange[];
+}
+export interface AsBuiltRetype {
+  readonly beforeTypeId: string | null; readonly beforeTypeName: string | null;
+  readonly afterTypeId: string | null; readonly afterTypeName: string | null;
+}
+export type AsBuiltReasonKind = "question" | "divergence" | "finding_decision" | "determination";
+export interface AsBuiltReason {
+  readonly kind: AsBuiltReasonKind; readonly id: string; readonly label: string;
+  readonly status: string; readonly summary: string; readonly recordType?: string;
+}
+export interface AsBuiltElementDifference {
+  readonly elementId: string; readonly kind: string; readonly label: string; readonly levelId: string | null;
+  readonly categories: readonly AsBuiltChangeCategory[];
+  readonly movement: AsBuiltMovement | null; readonly resize: AsBuiltResize | null; readonly retype: AsBuiltRetype | null;
+  readonly reasons: readonly AsBuiltReason[]; readonly hasRecordedReason: boolean; readonly reasonSummary: string;
+}
+export interface AsBuiltDifferencesCounts {
+  readonly total: number; readonly moved: number; readonly resized: number; readonly retyped: number;
+  readonly added: number; readonly removed: number; readonly withReason: number; readonly withoutReason: number;
+}
+export interface AsBuiltDifferencesSpec {
+  readonly from?: string; readonly to?: string; readonly compareEdits?: boolean;
+  readonly baseline?: { readonly elements: Readonly<Record<string, unknown>> };
+  readonly asBuilt?: { readonly elements: Readonly<Record<string, unknown>> };
+  readonly elementIds?: readonly string[]; readonly kinds?: readonly string[]; readonly levelIds?: readonly string[];
+  readonly moveToleranceMm?: number; readonly sizeToleranceMm?: number;
+}
+export interface AsBuiltDifferencesResult {
+  readonly from?: { readonly versionId: string; readonly name: string; readonly revision: number };
+  readonly to?: { readonly versionId: string; readonly name: string; readonly revision: number };
+  readonly differences: readonly AsBuiltElementDifference[];
+  readonly counts: AsBuiltDifferencesCounts;
+  readonly checkedCount: number;
+}
+export type FeedbackLogRecordKind = "question" | "finding_decision" | "determination" | "divergence";
+export interface FeedbackLogEntry {
+  readonly id: string; readonly kind: FeedbackLogRecordKind; readonly recordType: string;
+  readonly label: string; readonly status: string; readonly statusWords: string;
+  readonly summary: string; readonly actor: string; readonly date: string;
+  readonly elementIds: readonly string[]; readonly elementLabels: readonly string[];
+}
+export interface FeedbackLogScheduleBlock {
+  readonly template: string; readonly options: Readonly<Record<string, string>>;
+}
+export interface FeedbackLogScheduleSpec {
+  readonly statuses?: readonly string[]; readonly kinds?: readonly FeedbackLogRecordKind[];
+  readonly elementIds?: readonly string[]; readonly title?: string; readonly sheet?: string;
+  readonly at?: { readonly x: Measure; readonly y: Measure };
+  readonly textSize?: Measure; readonly maxWidth?: Measure; readonly id?: string;
+}
+export interface FeedbackLogScheduleResult {
+  readonly entries: readonly FeedbackLogEntry[]; readonly total: number;
+  readonly byKind: Readonly<Record<FeedbackLogRecordKind, number>>;
+  readonly byStatus: Readonly<Record<string, number>>;
+  readonly filter: { readonly statuses: readonly string[] | null; readonly kinds: readonly FeedbackLogRecordKind[] | null; readonly elementIds: readonly string[] | null };
+  readonly block: FeedbackLogScheduleBlock; readonly itemId?: string;
 }
 export type RecordKind = "determination" | "rule" | "requirement_state" | "question" | "question_answer" | "submittal" | "divergence" | "construction_stage" | "issued_artifact" | "change_order" | (string & {});
 export interface RecordRef { readonly kind: RecordKind; readonly id: string; readonly lineageId?: string; }

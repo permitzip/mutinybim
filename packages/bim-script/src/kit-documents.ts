@@ -4,6 +4,7 @@ import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
+import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
 import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
@@ -6477,6 +6478,25 @@ export const documents = {
    */
   decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach {
     return readDecisionReach(ctx, spec);
+  },
+  /**
+   * Compare a baseline design snapshot against an as-built snapshot (#2261): classifies every changed element into
+   * `moved` (planar/vertical/3D displacement in mm), `resized` (before/after dimension summary), `retyped` (before/after
+   * type names), `added`, and `removed`, and joins all linked questions/field-verify notes, divergences, finding ledger
+   * decisions, and determinations. Any changed element without a linked recorded reason explicitly reports
+   * `hasRecordedReason: false` and `reasonSummary: "no recorded reason"`. Works across host saved versions or frozen
+   * gates (`reads.asBuiltDifferences`), in-script edits (`{ compareEdits: true }`), or explicit snapshots (`{ baseline }`).
+   */
+  asBuiltDifferences(ctx: ScriptContext, spec?: AsBuiltDifferencesSpec): AsBuiltDifferencesResult {
+    return asBuiltDifferencesRead(ctx, spec);
+  },
+  /**
+   * Live status-filterable feedback log schedule (#2261): reads all questions/RFIs, finding/clash decisions, Storybook
+   * determinations, and divergences filtered by `statuses`, `kinds`, and/or `elementIds`, and builds (or places onto
+   * `sheet`) a live `kernel.feedback_log` calculation block that updates automatically whenever any record changes.
+   */
+  feedbackLogSchedule(ctx: ScriptContext, spec?: FeedbackLogScheduleSpec): FeedbackLogScheduleResult {
+    return feedbackLogScheduleRead(ctx, spec);
   },
   /** Find every drawing sheet that draws any of `elementIds`: a placed view that would print it (level, view range, crop or cut, groups, phase, hidden categories), a detail that links it, or the sheet itself. */
   sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
