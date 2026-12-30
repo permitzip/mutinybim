@@ -6550,12 +6550,6 @@ function buildShowcase(modelId: string): ModelState {
       phaseCreated: "phase-existing",
       phaseDemolished: "phase-new",
     },
-    // Protect service switchboard MDP via model-wide element lock (right-click -> Unlock element to edit)
-    {
-      type: "set_element_locks",
-      ids: ["mdp"],
-      locked: true,
-    },
     // Seeded human review markups (non-printing on permit PDFs; vivid colour on screen & agent renders)
     ...SHOWCASE_SHEET_MARKUPS,
   ]);
@@ -8667,6 +8661,7 @@ function buildShowcase(modelId: string): ModelState {
         body: { family: "Liberation Sans", weight: 400, file: "/mutinybim/fonts/LiberationSans-Regular.ttf", capHeight: 0.716 },
       },
       lines: { borderMm: 0.7, dividerMm: 0.35, ruleMm: 0.18, accentRuleMm: 0.55 },
+      projectFields: [{ key: "drawing_package", label: "Drawing package" }],
       slots: [
         {
           kind: "graphic",
@@ -8699,6 +8694,12 @@ function buildShowcase(modelId: string): ModelState {
             { template: "STATUS: {issue_purpose}", x: 6, y: 44.5, capMm: 2.1, font: "display", color: "#1C1E1B", maxWidthMm: 64 },
             { field: "date", text: "DRAFT ISSUE", x: 6, y: 53, capMm: 2.0, font: "body", color: "#5B6157", maxWidthMm: 64 },
           ],
+        },
+        { kind: "graphic", heightMm: 12,
+          variants: [{ discipline: "general", texts: [
+            { text: "GENERAL", x: 4, y: 7, capMm: 2, font: "displayBold" },
+            { field: "drawing_package", text: "INDEX", x: 72, y: 7, anchor: "end", capMm: 2, maxWidthMm: 40 },
+          ] }],
         },
         { kind: "revisions" },
         { kind: "sheet_data", heightMm: 30 },
@@ -11235,6 +11236,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStagedUnitSheet());
   // G-970 (#2263): room 101's equipment as a live asset register, with illustrative warranty and maintenance on three types.
   m = runCmds(m, showcaseAssetRegister(m));
+  // Protect service switchboard MDP via model-wide element lock after its handover asset care is recorded (right-click -> Unlock element to edit)
+  m = runCmds(m, [{ type: "set_element_locks", ids: ["mdp"], locked: true }]);
   m = runCmds(m, showcaseInspectionChecklist(m));
   // G-967 (#2286): the checklist narrowed to Building B's MEP stage and two grid crossings on D3.
   m = runCmds(m, showcaseStageGridChecklist(m));

@@ -26,7 +26,8 @@ export type {
   DetectedRafterBay, ExcludedRafterNote, RafterBayBoundary, RafterBayBoundarySource, RafterBayPlacementInput,
   RafterBayPlanPoint, RafterBayReviewCode, RafterBayReviewReason, RafterBayStatus, RafterInsulationBaysPreview,
 };
-import { isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd, distanceToOutline, pointInOutline, segmentSpansInOutline, type SimilarSpaces } from "@permitzip/bim-kernel";
+import type { Point3Spec } from "./kit-documents";
+import { measurePoints, isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd, distanceToOutline, pointInOutline, segmentSpansInOutline, type SimilarSpaces } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
@@ -4853,6 +4854,14 @@ export const building = {
    */
   lookInside(ctx: ScriptContext, spec: LookInsideSpec): LookInsideResult {
     return lookInsideImpl(ctx, spec);
+  },
+  /** Three lengths between model points, using the same calculation as run ends and Walk. */
+  measureDistance(from: Point3Spec, to: Point3Spec): { length: Measure; horizontal: Measure; height: Measure } {
+    const point = (p: Point3Spec) => ({ x: mm(p.x, "X"), y: mm(p.y, "Y"), z: mm(p.z, "Elevation") });
+    const reading = measurePoints(point(from), point(to));
+    if (!reading) throw new Error("Choose two points with finite coordinates.");
+    const length = (value: typeof reading.distance) => measure("length", qtyIn(value, "mm"), "mm");
+    return { length: length(reading.distance), horizontal: length(reading.inPlan), height: length(reading.elevationDifference) };
   },
   /** Assign a registered material id (`building.materials()`) to one or more elements, or take it off with null. */
   setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void {

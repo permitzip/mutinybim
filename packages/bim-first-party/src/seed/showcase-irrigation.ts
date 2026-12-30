@@ -5,11 +5,13 @@ import { convert } from "@permitzip/bim-units";
 import { showcaseTable } from "./showcase-table";
 
 /**
- * C-141 (#220): a lawn with two heads and a planting bed with a drip line, each on its own valve, read by
- * `civil.irrigationPlan`. The second head's pipe was never joined, and the plan says so. Synthetic, in its own group,
+ * C-141 (#220): a lawn with three heads and a planting bed with a drip line, each on its own valve, read by
+ * `civil.irrigationPlan`. The third head has no pipe, and the plan says so. Synthetic, in its own group,
  * shown only on C-141. The flows, throws and times are made up.
  */
 export const IRRIGATION = { sheetId: "sheet-c139", groupId: "group-c139", viewId: "view-c139-plan", tableId: "note-c139-plan", systemId: "sys-c139-irrigation", lawnId: "c139-lawn", bedId: "c139-bed", heads: ["c139-h1", "c139-h2", "c139-h3"] } as const;
+// P-001 filters line samples by system and symbols by family. Keep these sample families distinct from building parts.
+export const IRRIGATION_FAMILIES = { supply: "C-141 irrigation supply", valve: "C-141 irrigation valve", head: "C-141 irrigation head" } as const;
 const { sheetId, groupId, viewId, tableId, systemId, lawnId, bedId, heads } = IRRIGATION;
 const at = (x: number, y: number) => ({ x: 520_000 + x, y: 560_000 + y });
 const box = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
@@ -32,18 +34,22 @@ const kind = (familyName: string, typeName: string, sizeMm: number, round: boole
 
 export function showcaseIrrigation(): readonly Command[] {
   // A vacuum breaker keeps lawn water out of the drinking water. Which device, and how high it stands, is for the project.
-  const supply = kind("Sample water supply", "Supply", 600, false, [port("out", 1, "source")]), breaker = kind("Sample valve", "Pressure vacuum breaker", 400, false, [port("in", -1, "passthrough"), port("out", 1, "passthrough")]), valve = kind("Sample valve", "Zone valve", 400, false, [port("in", -1, "passthrough"), port("out", 1, "passthrough")]), head = kind("Irrigation sample", "Head", 350, true, [port("in", -1, "load")]);
+  const supply = kind(IRRIGATION_FAMILIES.supply, "Supply", 600, false, [port("out", 1, "source")]), breaker = kind(IRRIGATION_FAMILIES.valve, "Pressure vacuum breaker", 400, false, [port("in", -1, "passthrough"), port("out", 1, "passthrough")]), valve = kind(IRRIGATION_FAMILIES.valve, "Zone valve", 400, false, [port("in", -1, "passthrough"), port("out", 1, "passthrough")]), head = kind(IRRIGATION_FAMILIES.head, "Head", 350, true, [port("in", -1, "load")]);
   const place = (partId: string, partType: PartTypeDefinition | null, typeId: string, mark: string, x: number, y: number): Command => ({ type: "place_part", partId, mark, typeId, ...(partType ? { partType } : {}), levelId: "L1", position: at(x, y), offsetMm: 0 });
   const pipe = (idPrefix: string, points: readonly (readonly [number, number])[], from?: string): Command => ({
     type: "route_run", idPrefix, levelId: "L1", domain: "pipe", system: SYSTEM, size: { shape: "pipe", nominalMm: 25.4, material: "pvc" }, elevationMm: 50, points: points.map(([x, y]) => at(x, y)),
     ...(from ? { from: { kind: "run_branch" as const, segmentId: from } } : {}),
   });
   const join = (elementId: string, end: "start" | "end", part: string, id: string): Command => ({ type: "connect_runs", a: { elementId, port: end }, b: { elementId: part, port: id } });
-  const surface = (elementId: string, mark: string, material: string, outline: ReturnType<typeof box>): Command => ({ type: "create_element", kind: "slab", elementId, levelId: "L1", classId: "civil.site_surface", size: { thicknessMm: 75 }, placement: { kind: "area", outline }, values: { mark, "material.id": material } });
+  // The watered zone spans the modeled groundcover. Its depth describes the planting surface, not water applied.
+  const thicknessMm = 75;
+  const planting = (zoneId: string, mark: string, name: string, outline: ReturnType<typeof box>): Command[] => [
+    { type: "create_element", kind: "slab", elementId: `${zoneId}-ground`, levelId: "L1", classId: "civil.site_surface", size: { thicknessMm }, placement: { kind: "area", outline }, values: { mark, "material.id": "civil.groundcover" } },
+    { type: "create_zone", zoneId, name, purpose: "civil.irrigation_zone", outline: { levelId: "L1", outline, bottomMm: -thicknessMm, topMm: 0 } },
+  ];
   return [
-    surface("c139-lawn-ground", "LAWN", "civil.groundcover", box(4000, 0, 16_000, 6000)), surface("c139-bed-ground", "BED", "civil.groundcover", box(4000, -4000, 16_000, -2500)),
-    { type: "create_zone", zoneId: lawnId, name: "Lawn", purpose: "civil.irrigation_zone", outline: { levelId: "L1", outline: box(4000, 0, 16_000, 6000) } },
-    { type: "create_zone", zoneId: bedId, name: "Planting bed", purpose: "civil.irrigation_zone", outline: { levelId: "L1", outline: box(4000, -4000, 16_000, -2500) } },
+    ...planting(lawnId, "LAWN", "Lawn", box(4000, 0, 16_000, 6000)),
+    ...planting(bedId, "BED", "Planting bed", box(4000, -4000, 16_000, -2500)),
     place("c139-supply", supply, "c139-type-supply", "IR-S", 0, 3000), place("c139-bf", breaker, "c139-type-breaker", "IR-PVB", 1300, 3000),
     place("c139-v1", valve, "c139-type-valve", "IR-V1", 2500, 3000), place("c139-v2", null, "c139-type-valve", "IR-V2", 2500, -3250),
     place("c139-h1", head, "c139-type-head", "IR-H1", 13_000, 3000), place("c139-h2", null, "c139-type-head", "IR-H2", 8500, 4500), place("c139-h3", null, "c139-type-head", "IR-H3", 6000, 1200),

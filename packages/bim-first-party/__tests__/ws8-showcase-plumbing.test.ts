@@ -43,7 +43,7 @@ import {
 } from "@permitzip/bim-pack-plumbing";
 import { createShowcaseDemoModel } from "../src/seed";
 import { ROUTE_PROPOSALS } from "../src/seed/showcase-route-proposals";
-import { IRRIGATION } from "../src/seed/showcase-irrigation";
+import { IRRIGATION, IRRIGATION_FAMILIES } from "../src/seed/showcase-irrigation";
 import { VENT_END_ATTIC, VENT_END_ROOM, VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM } from "../src/seed/showcase-vent-open-ends";
 
 describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () => {
@@ -336,7 +336,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
           "sys-s627-water", "sys-s649-water", "sys-s649-water-b", "sys-s650-flange", "sys-s650-small",
           "sys-s650-large", "sys-s649-drain", "sys-s649-drain-b", "imp.showcase-ifc-fittings.showcase-ifc-fittings-sanitary",
           "imp.showcase-ifc-pitched-reducer.showcase-ifc-pitched-reducer-sanitary", "sys-p117-sanitary", "sys-p151-angles", "sys-p153-unequal",
-          ROUTE_PROPOSALS.systemId, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, "sys-p112-cutback", ...RUN_PARTS_WATER_SYSTEMS, RUN_PARTS_STORM_SYSTEM, WALL_HEAD_SYSTEM], excludeCategories: [...RUN_PARTS_FAMILIES],
+          ROUTE_PROPOSALS.systemId, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, "sys-p112-cutback", ...RUN_PARTS_WATER_SYSTEMS, RUN_PARTS_STORM_SYSTEM, WALL_HEAD_SYSTEM], excludeCategories: [...RUN_PARTS_FAMILIES, ...Object.values(IRRIGATION_FAMILIES)],
       });
     }
 
@@ -609,5 +609,6 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     expect(legendTexts).toContain("G");
     expect(legendTexts).not.toContain("QTY");
     expect(legendTexts).not.toContain("Cleanout cutback");
+    expect(legendTexts.join(" ")).not.toMatch(/C-141 irrigation/i);
   });
 });
