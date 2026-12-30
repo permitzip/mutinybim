@@ -11,6 +11,7 @@ import { evaluateTrialClashes, type TrialClashIndex } from "./kit-checks";
 import { contactInfo, holeRuleRows, type HoleRuleSpec, type ServiceContactInfo } from "./kit-framing-cuts";
 import { slopeInPerFt, type Slope } from "./kit-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { routeLinkLimits } from "./route-link-coverage";
 import { onCompleteWorking, sliceOf, withWorkingEdits } from "./working";
 
 /**
@@ -179,13 +180,13 @@ const PASSED_THROUGH: ReadonlySet<string> = new Set(["wall", "slab", "ceiling", 
 /** One loaded placement cannot clear a second placement of the same file. */
 function unreadServiceLinks(ctx: ScriptContext): string[] {
   const slice = sliceOf(ctx);
-  const missing = new Set(slice?.linkedUnread);
-  for (const ref of ctx.model.linkedModels()) if (ref.source !== "host") missing.add(ref.name);
+  const missing: string[] = [];
+  for (const ref of ctx.model.linkedModels()) if (ref.source !== "host") missing.push(ref.name);
   for (const source of slice?.linkedSources ?? []) {
     if (source.elements.length || (source.verifiedEmpty && slice?.moveLinkInventoryComplete)) continue;
-    missing.add(source.linkId ? `${source.label} (${source.linkId})` : source.label);
+    missing.push(source.linkId ? `${source.label} (${source.linkId})` : source.label);
   }
-  return [...missing];
+  return missing;
 }
 
 /** What stands within reach in the linked models. Each placement of a file is its own: two of the same one hold the same GlobalIds. */
@@ -318,10 +319,8 @@ export function searchRun(ctx: ScriptContext, model: ModelState, { spec, clearMm
   const units = unitSystemOf(model);
   const say = (v: number) => fineLengthText(v, units);
   const run = model.elements[spec.run];
-  const slice = sliceOf(ctx), unreadLinks = unreadServiceLinks(ctx);
-  const notChecked = [...NOT_CHECKED];
-  if (unreadLinks.length) notChecked.push(`Linked models weren't read: ${unreadLinks.join(", ")}.`);
-  if (slice?.linkedIncomplete || slice?.linkedSources?.some((s) => s.partlyRead)) notChecked.push("Only the linked geometry supplied by the host was checked. Its coverage is incomplete.");
+  const unreadLinks = unreadServiceLinks(ctx);
+  const notChecked = [...NOT_CHECKED, ...routeLinkLimits(ctx, unreadLinks)];
   const stop = (status: ServiceRouteSuggestions["status"], message: string, more: Partial<ServiceRouteSuggestions> = {}): ServiceRouteSuggestions =>
     ({ run: spec.run, status, message, suggestions: [], rejected: [], notChecked, basis: run?.kind === "run_segment" ? basisOf(model.elements, run) : "", clearance: spec.clearance, ...more });
   if (run?.kind !== "run_segment") throw new ScriptRunError(`${helper}: ${spec.run} is not a pipe, duct or conduit run in this model.`);
