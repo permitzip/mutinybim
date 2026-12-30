@@ -204,3 +204,85 @@ describe("building.penetration and building.penetrations (#847)", () => {
     await expect(run(wallOnlyOnSlab)).rejects.toThrow(/apply only to wall penetrations/i);
   });
 });
+
+describe("service opening coordination controls", () => {
+  it("counts a new run through an existing wall and excludes demolished work", async () => {
+    const output = await run(defineScript({
+      kind: "route",
+      reads: { all: true },
+      parameters: {},
+      run(ctx) {
+        const level = building.level(ctx, { name: "Phase test", elevation: ft(0) });
+        const makeWall = (y: number) => building.wall(ctx, { level, from: at(0, y), to: at(20, y), thickness: inch(8), height: ft(10) });
+        const retained = makeWall(0), removed = makeWall(4);
+        ctx.edit({ type: "set_element_phases", ids: [retained], phaseCreated: "phase-existing" });
+        ctx.edit({ type: "set_element_phases", ids: [removed], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+        const pipe = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: CW,
+          height: ft(4), points: [at(8, -4), at(8, 8)] }).segment(1);
+        const list = building.penetrations(ctx, { runIds: [pipe], hostIds: [retained, removed] });
+        ctx.report("retained", list.hosts.map((host) => host.id === retained));
+      },
+    }));
+    expect(output.report?.[0]?.value).toEqual([true]);
+  });
+
+  it("a rectangular duct that clips the jamb stays on the action list", async () => {
+    const output = await run(defineScript({
+      kind: "route",
+      reads: { all: true },
+      parameters: {},
+      run(ctx) {
+        const level = building.level(ctx, { name: "Duct test", elevation: ft(0) });
+        const wall = building.wall(ctx, { level, from: at(0, 0), to: at(20, 0), thickness: inch(8), height: ft(10) });
+        building.wallOpening(ctx, { wall, along: ft(10), width: inch(12), height: inch(12), sill: inch(54) });
+        const duct = routes.along(ctx, { level, domain: "duct", size: routes.rect(inch(10), inch(6)), system: SA,
+          height: ft(5), points: [at(7, -3), at(13, 3)] }).segment(1);
+        const hard = checks.clashes(ctx, { ids: [duct], involving: true, types: ["hard"] });
+        const rows = building.penetrations(ctx, { runIds: [duct], hostIds: [wall], onlyUncoordinated: true });
+        ctx.report("miss", { hard: hard.length, count: rows.count, short: rows.byStatus.undersized });
+      },
+    }));
+    expect(output.report?.[0]?.value).toEqual({ hard: 1, count: 1, short: 1 });
+  });
+
+  it("sizes a shallow slab crossing from both faces and the full projected OD", async () => {
+    const output = await run(defineScript({
+      kind: "route",
+      reads: { all: true },
+      parameters: {},
+      run(ctx) {
+        const level = building.level(ctx, { name: "Duct datum", elevation: ft(0) });
+        const deck = building.level(ctx, { name: "Deck", elevation: ft(12) });
+        const slab = building.floor(ctx, { level: deck, points: [at(0, 0), at(30, 0), at(30, 20), at(0, 20)], thickness: units.mm(200) });
+        const duct = routes.along(ctx, { level, domain: "duct", size: routes.round(units.mm(150)), system: SA,
+          height: units.mm(3000), riseStyle: "vertices", points: [
+            { x: units.mm(1500), y: units.mm(3000), height: units.mm(3000) }, { x: units.mm(1500 + 1200 / Math.tan(Math.PI / 12)), y: units.mm(3000), height: units.mm(4200) },
+          ] }).segment(1);
+        const opening = building.penetration(ctx, { run: duct, host: slab, shape: "rectangular", clearance: units.mm(25) });
+        const list = building.penetrations(ctx, { hostIds: [slab], runIds: [duct] });
+        ctx.report("width", opening.widthMm);
+        ctx.report("open", list.byStatus.open);
+      },
+    }));
+    // At 15 degrees, the plan width covers the entire axis drift and the projected diameter.
+    const expected = 200 / Math.tan(Math.PI / 12) + 150 / Math.sin(Math.PI / 12) + 50;
+    expect(output.report?.[0]?.value).toBeCloseTo(Math.ceil(expected * 10) / 10, 4);
+    expect(output.report?.[1]?.value).toBe(1);
+  });
+
+  it("refuses to cut a trench for a horizontal run buried in the deck", async () => {
+    await expect(run(defineScript({
+      kind: "route",
+      reads: { all: true },
+      parameters: {},
+      run(ctx) {
+        const level = building.level(ctx, { name: "Lower", elevation: ft(0) });
+        const deck = building.level(ctx, { name: "Upper", elevation: ft(12) });
+        const host = building.floor(ctx, { level: deck, points: [at(0, 0), at(30, 0), at(30, 20), at(0, 20)], thickness: inch(8) });
+        const pipe = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: CW,
+          height: inch(140), points: [at(8, 10), at(16, 10)] }).segment(1);
+        building.penetration(ctx, { run: pipe, host, shape: "rectangular" });
+      },
+    }))).rejects.toThrow(/both faces/);
+  });
+});

@@ -11,6 +11,7 @@ import {
   levelElevationOf,
   organizationOf,
   phaseCoversOverlap,
+  phasesCoexist,
   pointInOutline,
   recordsOfKinds,
   segmentLevelElevationMm,
@@ -24,7 +25,6 @@ import {
   surfaceFaceKinds,
   surfaceFaceRow,
   unitSystemOf,
-  wallBodyProfile,
   wallSpan,
   type BimElement,
   type ElementId,
@@ -35,7 +35,7 @@ import {
   type Wall,
 } from "@permitzip/bim-kernel";
 import { ratingOf } from "@permitzip/bim-kernel/rated-routes";
-import { castInHost, clashSize, elementShape, inBoreOf, seatOf, DEFAULT_LINT_CONFIG } from "@permitzip/bim-lint";
+import { castInHost, clashSize, elementShape, inBoreOf, seatOf, voidBase, wallCrossing, DEFAULT_LINT_CONFIG } from "@permitzip/bim-lint";
 import { asRoof, FIRE_RESISTANCE_RATING } from "@permitzip/bim-pack-architecture";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -233,34 +233,32 @@ const distanceToEdge = (p: Vec2, ring: readonly Vec2[]): number =>
     return Math.min(least, Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t));
   }, Infinity);
 
-function spaceRound(at: Vec2, ring: readonly Vec2[], size: ReturnType<typeof clashSize>, across: Vec2): number {
-  const w = sizeWidth(size) / 2, h = sizeHeight(size) / 2;
-  if (size.shape === "round") return distanceToEdge(at, ring) - w;
-  const up = { x: -across.y, y: across.x };
-  const corners = [[w, h], [w, -h], [-w, -h], [-w, h]].map(([s = 0, t = 0]) => ({
-    x: at.x + across.x * s + up.x * t,
-    y: at.y + across.y * s + up.y * t,
-  }));
-  const out = corners.filter((c) => !pointInOutline(c, ring));
-  return out.length > 0 ? -Math.max(...out.map((c) => distanceToEdge(c, ring))) : Math.min(...corners.map((c) => distanceToEdge(c, ring)));
-}
-
-function sweptSpace(from: Vec2, to: Vec2, depth: number, ring: readonly Vec2[], size: ReturnType<typeof clashSize>, across: Vec2): number | null {
-  if (!(depth > 0) || !isConvexRing(ring)) return null;
-  if (Math.hypot(to.x - from.x, to.y - from.y) <= 1e-7) return spaceRound(from, ring, size, across);
-  if (size.shape !== "round") return null;
-  const winding = Math.sign(signedPolygonArea(ring));
-  let least = Infinity;
+/** Least gap to a convex bore. Negative means that part of the run clips the host. */
+function projectedGap(at: Vec2, ring: readonly Vec2[], support: (x: number, y: number) => number): number | null {
+  if (!isConvexRing(ring)) return null;
+  const turn = Math.sign(signedPolygonArea(ring));
+  let gap = Infinity;
   for (const [i, a] of ring.entries()) {
     const b = ring[(i + 1) % ring.length];
     if (!b) return null;
-    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
-    if (!length) continue;
-    const distance = (p: Vec2) => winding * (dx * (p.y - a.y) - dy * (p.x - a.x)) / length;
-    const start = distance(from), end = distance(to);
-    least = Math.min(least, Math.min(start, end) - sizeWidth(size) / 2 * Math.hypot(1, (end - start) / depth));
+    const x = turn * (b.y - a.y), y = turn * (a.x - b.x), edge = Math.hypot(x, y);
+    if (edge > 1e-9) gap = Math.min(gap, ((a.x - at.x) * x + (a.y - at.y) * y - support(x, y)) / edge);
   }
-  return Number.isFinite(least) ? least : null;
+  return Number.isFinite(gap) ? gap : null;
+}
+
+function sweptSpace(from: P3, to: P3, ring: readonly Vec2[], size: ReturnType<typeof clashSize>, across: Vec2): number | null {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const plan = Math.hypot(dx, dy), depth = Math.abs(to.z - from.z);
+  if (depth < 1e-6) return null;
+  const u = plan > 1e-7 ? { x: -dy / plan, y: dx / plan } : across;
+  const w = sizeWidth(size) / 2;
+  const h = sizeHeight(size) / 2 * Math.hypot(1, plan / depth);
+  return projectedGap(mix(from, to, 0.5), ring, (x, y) => {
+    const a = w * (x * u.x + y * u.y), b = h * (x * u.y - y * u.x);
+    const half = size.shape === "rect" ? Math.abs(a) + Math.abs(b) : Math.hypot(a, b);
+    return half + Math.abs(dx * x + dy * y) / 2;
+  });
 }
 
 function runEndpoints(elements: Elements, seg: RunSegment): { readonly a: P3; readonly b: P3; readonly outer: ReturnType<typeof clashSize> } | null {
@@ -389,6 +387,9 @@ export function placeServicePenetration(
       }
     }
 
+    if (!isLiveElement(runEl) || !isLiveElement(hostEl) || !phasesCoexist(organizationOf(model), runEl, hostEl)) {
+      throw new ScriptRunError("building.penetration: the run and host must be present in the same phase.");
+    }
     const { a, b, outer } = ends;
     const hw = sizeWidth(outer) / 2;
     const hh = sizeHeight(outer) / 2;
@@ -400,23 +401,10 @@ export function placeServicePenetration(
       const len = Math.hypot(lx, ly);
       if (len < 1e-6) throw new ScriptRunError(`${helper}: wall "${hostEl.id}" has zero length.`);
       const u = { x: lx / len, y: ly / len };
-      const n = { x: -u.y, y: u.x };
-      const da = (a.x - hostEl.start.x) * n.x + (a.y - hostEl.start.y) * n.y;
-      const db = (b.x - hostEl.start.x) * n.x + (b.y - hostEl.start.y) * n.y;
-      if (Math.abs(db - da) < 1e-6) throw new ScriptRunError(`${helper}: run "${runEl.id}" runs parallel to wall "${hostEl.id}" and does not cross it.`);
-      const axis = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-      const cos = Math.abs(db - da) / axis;
-      const cap = Math.hypot(hw, hh) * Math.sqrt(Math.max(0, 1 - cos * cos));
-      const half = hostEl.thickness / 2;
-      const lo = Math.max(-half, Math.min(da, db) - cap);
-      const hi = Math.min(half, Math.max(da, db) + cap);
-      if (hi <= lo) throw new ScriptRunError(`${helper}: run "${runEl.id}" does not reach wall "${hostEl.id}".`);
-
-      const mid = (lo + hi) / 2;
-      const t = (mid - da) / (db - da);
-      const at = mix(a, b, t);
+      const body = wallCrossing(model, runEl, hostEl);
+      if (!body) throw new ScriptRunError("building.penetration: the run is parallel to the wall or does not reach it.");
+      const { at, along: alongMm, du, dz, depth, support } = body;
       const lenWords = (v: number) => lengthText(v, unitSystemOf(model));
-      const alongMm = (at.x - hostEl.start.x) * u.x + (at.y - hostEl.start.y) * u.y;
       if (alongMm < 0 || alongMm > len) {
         throw new ScriptRunError(`${helper}: run "${runEl.id}" misses the ends of wall "${hostEl.id}" (crossing station ${lenWords(alongMm)} outside 0..${lenWords(len)}).`);
       }
@@ -430,15 +418,6 @@ export function placeServicePenetration(
         throw new ScriptRunError(`${helper}: run "${runEl.id}" at z=${lenWords(at.z)} misses wall "${hostEl.id}" height (${lenWords(wallBaseZ)}..${lenWords(wallTopZ)}).`);
       }
 
-      const du = ((b.x - a.x) * u.x + (b.y - a.y) * u.y) / (db - da);
-      const dz = (b.z - a.z) / (db - da);
-      const depth = (hi - lo) / 2;
-      const horizontal = Math.hypot(1, du);
-      const support = (x: number, y: number): number => {
-        const wPart = hw * Math.abs(x * horizontal + y * du * dz / horizontal);
-        const hPart = hh * Math.abs(y) * Math.hypot(horizontal, dz) / horizontal;
-        return outer.shape === "rect" ? wPart + hPart : Math.hypot(wPart, hPart);
-      };
       const rx = support(1, 0) + depth * Math.abs(du);
       const ry = support(0, 1) + depth * Math.abs(dz);
 
@@ -494,9 +473,13 @@ export function placeServicePenetration(
       return Math.max(1, f.top - f.underside);
     };
     const thickMid = thicknessAt(mix(a, b, 0.5));
-    const tSpan = clip([over(a)], [over(b)], [-thickMid], [0]);
+    const start = over(a), end = over(b);
+    const tSpan = clip([start], [end], [-thickMid], [0]);
     if (!tSpan) {
       throw new ScriptRunError(`${helper}: run "${runEl.id}" does not cross the elevation of ${hostKind} "${hostEl.id}".`);
+    }
+    if (Math.min(start, end) > -thickMid + EPS_MM || Math.max(start, end) < -EPS_MM) {
+      throw new ScriptRunError("building.penetration: the run must pass through both faces of the slab or roof.");
     }
     const from = mix(a, b, tSpan[0]);
     const to = mix(a, b, tSpan[1]);
@@ -528,15 +511,14 @@ export function placeServicePenetration(
       const axis = Math.hypot(planRun, dz);
       const ux = (b.x - a.x) / planRun;
       const uy = (b.y - a.y) / planRun;
-      // Section height projected horizontally along run direction grows by |dz / axis| (or for grazing, along run).
-      const alongPlan = hh * (dz > 1e-6 ? Math.min(2, axis / dz) : 1);
-      secX = Math.abs(uy) * hw + Math.abs(ux) * alongPlan;
-      secY = Math.abs(ux) * hw + Math.abs(uy) * alongPlan;
-      if (outer.shape === "round") {
-        const rPlan = Math.max(hw, hh) * (dz > 1e-6 ? Math.min(2, axis / dz) : 1);
-        secX = Math.max(hw, Math.abs(ux) * rPlan + Math.abs(uy) * hw);
-        secY = Math.max(hw, Math.abs(uy) * rPlan + Math.abs(ux) * hw);
+      if (dz < 1e-6 || (hostEl.kind === "slab" ? slabIsSloped(hostEl) : (roof?.form ?? "flat") !== "flat" || roof?.zones?.length)) {
+        throw new ScriptRunError("building.penetration: a tilted run needs a horizontal slab or roof.");
       }
+      // The cut through an inclined cylinder has a major radius of r / sin(pitch).
+      const alongPlan = hh * axis / dz;
+      const support = outer.shape === "rect" ? (x: number, y: number) => Math.abs(x) + Math.abs(y) : Math.hypot;
+      secX = support(uy * hw, ux * alongPlan);
+      secY = support(ux * hw, uy * alongPlan);
     }
 
     const halfX = driftX + secX + clearanceMm;
@@ -656,19 +638,18 @@ function makeWallBody(model: ModelState, wall: Wall): HostBody | null {
       const acrossOf = (f: number): number => a[1] + (b[1] - a[1]) * f;
       return { from: mix(run.a, run.b, t[0]), to: mix(run.a, run.b, t[1]), throughBoth: Math.abs(acrossOf(t[1]) - acrossOf(t[0])) >= 2 * half - EPS_MM };
     },
-    hole(at, run, faces) {
-      const [s, , z] = own(at), p = { x: s, y: z - datum - spanAt(s).base };
+    hole(at, run) {
+      const body = wallCrossing(model, run.seg, wall);
+      const [s, , z] = own(body?.at ?? at);
+      const local = (ring: readonly Vec2[]) => ({ x: s, y: z - voidBase(wall, datum + spanAt(length / 2).base, length, ring) });
       const found = voids.find((v) => {
-        if (v.profile.length <= 2 || !pointInOutline(p, v.profile)) return false;
+        if (v.profile.length <= 2 || !pointInOutline(local(v.profile), v.profile)) return false;
         const cut = elements[v.elementId];
-        return !!cut && phaseCoversOverlap(org, cut, run.seg, wall);
+        return !!cut && isLiveElement(cut) && phaseCoversOverlap(org, cut, run.seg, wall);
       });
       if (!found) return null;
-      const project = (point: P3) => ({ x: own(point)[0], y: point.z - datum - spanAt(s).base });
-      const levelBase = (wallBodyProfile(wall) ?? []).every((point) => point.baseMm === spanAt(s).base);
-      const clearSpaceMm = faces && levelBase
-        ? sweptSpace(project(faces.from), project(faces.to), wall.thickness, found.profile, run.outer, { x: 1, y: 0 })
-        : spaceRound(p, found.profile, run.outer, { x: 1, y: 0 });
+      const clearSpaceMm = body ? projectedGap(local(found.profile), found.profile,
+        (x, y) => body.support(x, y) + body.depth * Math.abs(x * body.du + y * body.dz)) : null;
       const filled = found.role !== "open";
       return { id: found.elementId, kind: filled ? "filled_opening" : "wall_opening", filled, clearSpaceMm };
     },
@@ -697,13 +678,17 @@ function makeSlabBody(model: ModelState, slab: Slab): HostBody | null {
     hole(at, run, faces) {
       const axis = run.seg.widthAxis, len = axis ? Math.hypot(axis.x, axis.y) : 0;
       const across = axis && len > 1e-6 ? { x: axis.x / len, y: axis.y / len } : { x: 1, y: 0 };
-      const hosted = hostedVoids.find((v) => v.profile.length > 2 && pointInOutline(at, v.profile));
+      const hosted = hostedVoids.find((v) => {
+        const cut = model.elements[v.elementId];
+        return cut && isLiveElement(cut) && phaseCoversOverlap(organizationOf(model), cut, run.seg, slab)
+          && v.profile.length > 2 && pointInOutline(at, v.profile);
+      });
       const ring = hosted?.profile ?? drawn.find((h) => pointInOutline(at, h));
       if (!ring) return null;
       const filled = hosted !== undefined && hosted.role !== "open";
-      const clearSpaceMm = faces && !slabIsSloped(slab)
-        ? sweptSpace(faces.from, faces.to, slab.thickness, ring, run.outer, across)
-        : !slabIsSloped(slab) ? spaceRound(at, ring, run.outer, across) : null;
+      const clearSpaceMm = faces && (!slabIsSloped(slab) || Math.hypot(faces.from.x - faces.to.x, faces.from.y - faces.to.y) < 1e-7)
+        ? sweptSpace(faces.from, faces.to, ring, run.outer, across)
+        : null;
       return { id: hosted?.elementId ?? null, kind: filled ? "filled_opening" : "slab_hole", filled, clearSpaceMm };
     },
   };
@@ -739,13 +724,18 @@ function makeRoofBody(model: ModelState, roofEl: BimElement): HostBody | null {
     hole(at, run, faceSpan) {
       const axis = run.seg.widthAxis, len = axis ? Math.hypot(axis.x, axis.y) : 0;
       const across = axis && len > 1e-6 ? { x: axis.x / len, y: axis.y / len } : { x: 1, y: 0 };
-      const hosted = hostedVoids.find((v) => v.profile.length > 2 && pointInOutline(at, v.profile));
+      const hosted = hostedVoids.find((v) => {
+        const cut = model.elements[v.elementId];
+        return cut && isLiveElement(cut) && phaseCoversOverlap(organizationOf(model), cut, run.seg, roofEl)
+          && v.profile.length > 2 && pointInOutline(at, v.profile);
+      });
       const ring = hosted?.profile ?? holes.find((h) => pointInOutline(at, h));
       if (!ring) return null;
       const filled = hosted !== undefined && hosted.role !== "open";
-      const clearSpaceMm = faceSpan
-        ? sweptSpace(faceSpan.from, faceSpan.to, roof.thicknessMm, ring, run.outer, across)
-        : spaceRound(at, ring, run.outer, across);
+      const flat = (roof.form ?? "flat") === "flat" && !roof.zones?.length;
+      const clearSpaceMm = faceSpan && (flat || Math.hypot(faceSpan.from.x - faceSpan.to.x, faceSpan.from.y - faceSpan.to.y) < 1e-7)
+        ? sweptSpace(faceSpan.from, faceSpan.to, ring, run.outer, across)
+        : null;
       return { id: hosted?.elementId ?? null, kind: filled ? "filled_opening" : "roof_hole", filled, clearSpaceMm };
     },
   };
@@ -924,7 +914,7 @@ export function readServicePenetrations(ctx: ScriptContext, spec: ServicePenetra
 
       const rows: ServicePenetrationRow[] = [];
       for (const run of near(body.box)) {
-        if (!phaseCoversOverlap(org, run.seg, el, el)) continue;
+        if (!phasesCoexist(org, run.seg, el)) continue;
         const middle = body.read(run, false);
         const met = middle ?? body.read(run, true);
         if (!met || Math.hypot(met.to.x - met.from.x, met.to.y - met.from.y, met.to.z - met.from.z) < 1) continue;
@@ -936,7 +926,10 @@ export function readServicePenetrations(ctx: ScriptContext, spec: ServicePenetra
           opening = { id: hole.id, kind: hole.kind, clearSpaceMm: hole.clearSpaceMm };
           if (hole.filled) {
             status = "through_filled";
-          } else if (hole.clearSpaceMm !== null && hole.clearSpaceMm < -FIT_EPS_MM) {
+          } else if (hole.clearSpaceMm === null) {
+            notRead.push({ id: run.seg.id, reason: "The opening at " + el.id + " needs a manual fit check." });
+            status = "uncoordinated";
+          } else if (hole.clearSpaceMm < -FIT_EPS_MM) {
             status = "undersized";
           } else {
             status = "open";

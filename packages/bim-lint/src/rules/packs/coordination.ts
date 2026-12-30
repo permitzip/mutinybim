@@ -1181,7 +1181,7 @@ interface WallCrossing {
   support(x: number, y: number): number;
 }
 
-function wallCrossing(model: ModelState, run: Extract<BimElement, { kind: "run_segment" }>, wall: Extract<BimElement, { kind: "wall" }>): WallCrossing | null {
+export function wallCrossing(model: ModelState, run: Extract<BimElement, { kind: "run_segment" }>, wall: Extract<BimElement, { kind: "wall" }>): WallCrossing | null {
   const lx = wall.end.x - wall.start.x;
   const ly = wall.end.y - wall.start.y;
   const len = Math.hypot(lx, ly);
