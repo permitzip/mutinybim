@@ -9876,8 +9876,8 @@ export interface FallHazardSurface { readonly id: string; readonly kind: "slab" 
 export interface FallHazardReport { readonly basis: { readonly guardHeightMm: number; readonly minDropMm: number; readonly reachMm: number; readonly bandMm: number; readonly maxGapMm: number; readonly minOpeningMm: number; readonly nearMm?: number; readonly stages: boolean }; readonly checked: readonly string[]; readonly surfaces: readonly FallHazardSurface[]; readonly skipped: readonly { readonly id: string; readonly reason: string }[]; readonly unstaged: readonly string[]; readonly summary: { readonly runs: number; readonly unguardedMm: number; readonly noGuardMm: number; readonly lowGuardMm: number; readonly constructionOnlyRuns: number; readonly constructionOnlyMm: number; readonly openings: number; readonly openingHazards: number; readonly constructionOnlyOpenings: number; readonly smallOpenings: number }; readonly edges: readonly FallHazardEdge[]; readonly openings: readonly FallHazardOpening[]; readonly truncated: boolean; readonly note: string; }
 /** The kinds of detail the constructability rule set counts, in this order. */
 export type ConstructabilityCategory = "gap at structure" | "through the shell" | "opening conflict" | "no service clearance" | "blocked door" | "unsupported" | "open end";
-/** checks.constructability: levels (names or ids; others counted in outside), categories, minSeverity, maxFindings (0 to 1000, default 200; counts cover every finding), includeLinked. An empty levels or categories list is refused. */
-export interface ConstructabilitySpec { readonly levels?: readonly string[]; readonly categories?: readonly ConstructabilityCategory[]; readonly minSeverity?: "error" | "warning" | "info"; readonly maxFindings?: number; readonly includeLinked?: boolean; }
+/** checks.constructability: levels (names or ids; others counted in outside), categories, minSeverity, maxFindings (0 to 1000, default 200; counts cover every finding), includeLinked, stage ("author" | "review" | "issue" for per-stage severity floors). An empty levels or categories list is refused. */
+export interface ConstructabilitySpec { readonly levels?: readonly string[]; readonly categories?: readonly ConstructabilityCategory[]; readonly minSeverity?: "error" | "warning" | "info"; readonly maxFindings?: number; readonly includeLinked?: boolean; readonly stage?: CheckStage; }
 /** One finding: pass an elementIds entry to documents.addQuestion to raise an RFI on it. level is the level's name or "(no level)"; at in feet when the rule measured a point. */
 export interface ConstructabilityFinding { readonly id: string; readonly rule: string; readonly category: ConstructabilityCategory; readonly severity: "error" | "warning" | "info"; readonly elementIds: readonly string[]; readonly level: string; readonly message: string; readonly at?: { readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; }
 export interface ConstructabilityLevelRow { readonly level: string; readonly total: number; readonly byCategory: Readonly<Record<ConstructabilityCategory, number>>; }
@@ -10308,8 +10308,13 @@ export interface DecisionReview {
   };
   readonly path: CameraPath;
 }
+export type CheckStage = "author" | "review" | "issue";
+export interface StageSeverityFloors { readonly author?: "error" | "warning" | "info"; readonly review?: "error" | "warning" | "info"; readonly issue?: "error" | "warning" | "info"; }
+export interface RuleSettingStagePatch { readonly author?: "error" | "warning" | "info" | null; readonly review?: "error" | "warning" | "info" | null; readonly issue?: "error" | "warning" | "info" | null; }
 export interface ClashCheckSpec {
   readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
+  /** Optional check stage ("author", "review", or "issue") that applies configured per-stage severity floors (raise-only; omitting stage preserves default behavior). */
+  readonly stage?: CheckStage;
   readonly types?: readonly ClashType[];
   /** The lowest severity kept. A severity, not a clash type: "hard" goes in types. */
   readonly minSeverity?: "error" | "warning" | "info";
@@ -10352,8 +10357,8 @@ export interface DoorClearanceSpec {
   readonly maxFindings?: number;
 }
 /** One check rule as checks.rules lists it: the id onlyRules takes, what it flags (with its code clause), and the rule sets that run it. */
-export interface CheckRuleInfo { readonly id: string; readonly title: string; readonly severity: "error" | "warning" | "info"; readonly defaultSeverity: "error" | "warning" | "info"; readonly version: number; readonly pack: string; readonly source: "kernel" | "addon"; readonly scope: "element" | "system" | "document" | "edit"; readonly rulesets: readonly ("default" | "coordination" | "documents" | "issue" | "constructability")[]; readonly inRuleset: boolean; readonly enabled: boolean; readonly setBy: readonly ("firm" | "project" | "session")[]; readonly parameters: readonly RuleParamEntry[]; readonly limits?: string; }
-export interface CheckRulesSpec { readonly search?: string; readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability"; readonly pack?: string; readonly ids?: readonly string[]; readonly changedOnly?: boolean; }
+export interface CheckRuleInfo { readonly id: string; readonly title: string; readonly severity: "error" | "warning" | "info"; readonly defaultSeverity: "error" | "warning" | "info"; readonly stages?: StageSeverityFloors; readonly requireAvailable?: boolean; readonly version: number; readonly pack: string; readonly source: "kernel" | "addon"; readonly scope: "element" | "system" | "document" | "edit"; readonly rulesets: readonly ("default" | "coordination" | "documents" | "issue" | "constructability")[]; readonly inRuleset: boolean; readonly enabled: boolean; readonly setBy: readonly ("firm" | "project" | "session")[]; readonly parameters: readonly RuleParamEntry[]; readonly limits?: string; }
+export interface CheckRulesSpec { readonly search?: string; readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability"; readonly pack?: string; readonly ids?: readonly string[]; readonly changedOnly?: boolean; readonly stage?: CheckStage; }
 export interface CompactClashFinding {
   readonly rule: string;
   readonly severity: "error" | "warning" | "info";
@@ -11970,8 +11975,8 @@ export interface RoutingZoneViolation {
 export interface RoutingZoneReport { readonly ruleCount: number; readonly checkedSegments: number; readonly violations: readonly RoutingZoneViolation[]; }
 /** One parameter a rule declares, with the value in force. unit says what a number is in. */
 export interface RuleParamEntry { readonly name: string; readonly type: "number" | "string" | "boolean" | "string_list"; readonly default: number | string | boolean | readonly string[]; readonly value: number | string | boolean | readonly string[]; readonly overridden: boolean; readonly description: string; readonly unit?: string; readonly min?: number; readonly max?: number; readonly options?: readonly string[]; }
-/** What to set on one rule; a part left out keeps what the layer has. null for a part (or a parameter) removes this layer's value, so the layer below or the default applies. */
-export interface RuleSettingSpec { readonly enabled?: boolean | null; readonly severity?: "error" | "warning" | "info" | null; readonly params?: Readonly<Record<string, number | string | boolean | readonly string[] | null>>; /** Why: required when a rule citing a code clause is turned off or made less serious; dropped when enabled or severity change without a new one. */ readonly note?: string | null; }
+/** What to set on one rule; a part left out keeps what the layer has. null for a part (or a parameter) removes this layer's value, so the layer below or the default applies. Stage floors raise severity only; a project layer cannot lower a firm stage floor, disable a firm-staged/required rule, or clear requireAvailable below firm true. */
+export interface RuleSettingSpec { readonly enabled?: boolean | null; readonly severity?: "error" | "warning" | "info" | null; readonly stages?: RuleSettingStagePatch | null; readonly requireAvailable?: boolean | null; readonly params?: Readonly<Record<string, number | string | boolean | readonly string[] | null>>; /** Why: required when a rule citing a code clause is turned off or made less serious; dropped when enabled or severity change without a new one. */ readonly note?: string | null; }
 /** checks.configureRules: settings by rule id (null removes the layer's setting for that rule), for the project (default) or the firm. */
 export interface ConfigureRulesSpec { readonly layer?: "project" | "firm"; readonly rules: Readonly<Record<string, RuleSettingSpec | null>>; readonly replace?: boolean; readonly note?: string; }
 export interface ConfigureRulesResult { readonly layer: "project" | "firm"; readonly changed: readonly string[]; readonly rules: readonly CheckRuleInfo[]; }
