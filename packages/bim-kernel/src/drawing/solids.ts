@@ -590,7 +590,7 @@ export function viewSolid3d(model: ModelState, el: BimElement, floorMm: number, 
   if (el.kind === "run_fitting" && isFaceConnection(model.elements, el)) return null;
   const own = elementSolid(model, el, floorMm, "display", standing, detail);
   const solid = own && drawnSolid(own);
-  if (solid && el.kind === "run_segment" && el.branches.length) {
+  if (solid && el.kind === "run_segment") {
     const cut = faceOpeningMesh(model.elements, el, { floorMm: levelElevation(model, el.levelId) });
     if (cut) {
       const positions = Float64Array.from(cut.positions);
