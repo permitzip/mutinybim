@@ -95,6 +95,7 @@ interface Running {
   readonly callerId: string;
   readonly startedAt: number;
   phase: ApplyPhase;
+  showcase?: boolean;
   approval: ApprovalWaiting | undefined;
   answeredPending: boolean;
   done: Promise<ToolResult>;
@@ -119,6 +120,13 @@ const current = new AsyncLocalStorage<Running>();
 export function pinApplyAccess(access: ApplyAccess): void {
   const running = current.getStore();
   if (running) running.access ??= access;
+}
+
+/** Live release state belongs to the host. Polls retain a stable call ID, never a cached link. */
+export function markShowcase(): string | undefined {
+  const running = current.getStore();
+  if (running) running.showcase = true;
+  return running?.id;
 }
 
 /** Inside an apply: what its edit is saved under, so the same call can find that save after a restart. */
@@ -366,7 +374,9 @@ function pendingBody(running: Running, modelId: string | undefined, now: number,
     ...(running.phase === "rendering" && running.progress ? { progress_percent: Math.floor(running.progress.done * 100) } : {}),
     running_s: Math.max(0, Math.round((now - running.startedAt) / 1000)),
     message: `Not finished yet: ${waitingWords(running, tool)}`,
-    next: words.nextIn?.[running.phase] ?? words.next,
+    next: running.showcase
+      ? "Check rendering.showcaseRelease with action status before retrying the exact same request. Withdrawal retires both IDs."
+      : words.nextIn?.[running.phase] ?? words.next,
     ...(modelId ? { model_id: modelId } : {}),
   });
 }
@@ -567,9 +577,13 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
         clearTimeout(entry.alone);
         if (running.get(call.key) === entry) running.delete(call.key);
         const { answeredPending } = entry;
-        if (!answeredPending && (tool !== "bim_apply_output" || !onlyARetry(result, call) || receiptOf(result).exported_files !== undefined)) return;
-        ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id, holds: tool === "bim_run_script" ? entry.holds : undefined });
-        forget();
+        // Release links and company permissions can change without a model edit.
+        // Only the host can answer a retry, including a poll after a pending reply.
+        if (!entry.showcase) {
+          if (!answeredPending && (tool !== "bim_apply_output" || !onlyARetry(result, call) || receiptOf(result).exported_files !== undefined)) return;
+          ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id, holds: tool === "bim_run_script" ? entry.holds : undefined });
+          forget();
+        }
         if (!answeredPending) return;
         try {
           await options.ended?.(call.extra, result);

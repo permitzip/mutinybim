@@ -288,7 +288,7 @@ export async function runConnectedScript(client: Client, model: { model_id: stri
   }
   // A rehearsal may only save the exact model change on its copy. Files and external jobs outlive the copy.
   if (options.rehearsalOutputHash !== undefined &&
-      (args.output_hash !== options.rehearsalOutputHash || preview.export_manifest || preview.analysis_manifest)) {
+      (args.output_hash !== options.rehearsalOutputHash || preview.kind === "showcase" || preview.export_manifest || preview.analysis_manifest)) {
     return { ok: false, stage: "bim_run_script", checked, preview, applied: null };
   }
   if (preview.kind === "part_types") {
