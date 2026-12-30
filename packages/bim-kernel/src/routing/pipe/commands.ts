@@ -21,6 +21,8 @@ import { ELEMENT_ID_MAX_LENGTH } from "../../ids";
  * - `set_slope` pitches one horizontal pipe segment (a drain at 1/4" per ft):
  *   one end stays, the other rises or drops, and what is connected beyond it
  *   follows (level runs move with it, vertical runs stretch, fixed parts refuse).
+ *   A drain that falls the wrong way for what it is joined to is turned round,
+ *   even when the size of its slope already matches.
  * - `place_run_accessory` puts an inline item (valve, union, cleanout, trap,
  *   drip leg, test tee) on a pipe at a distance along it; the pipe stays one piece.
  */
@@ -34,7 +36,10 @@ export const pipeCommandSchemas = [
     segmentId: idSchema,
     /** Inches of fall per foot of run. Absent: the usual slope for this size (`usualSlopeFor`). */
     inPerFt: z.number().finite().min(0).max(MAX_PITCH_IN_PER_FT).optional(),
-    /** Which way it drains. Absent: the way it already slopes, else into the run it branches into, else towards its end. */
+    /**
+     * Which way it drains. Absent: a drain goes the way its connections say (`drainDirection`); otherwise the way it already
+     * slopes, else into the run it branches into, else towards its end.
+     */
     flow: z.enum(["toward_start", "toward_end"]).optional(),
     /** Which end stays put. Absent: the end that meets a trunk or a fixture, else the upstream end. */
     keep: z.enum(["upstream", "downstream"]).optional(),
@@ -250,17 +255,128 @@ function meetsPart(working: Readonly<Record<string, BimElement>>, seg: RunSegmen
   return link ? working[link.elementId]?.kind === "part" : false;
 }
 
-/** Resolve the held side before grading, while the original fall still exists. */
+/** Pieces followed from one end of a pipe before giving up on what it reaches. */
+const REACH_LIMIT = 200;
+
+/**
+ * What one end of a drain runs to, through elbows, couplings and further pipe: "down" into the side of another pipe or a
+ * connection the flow enters a part by, "up" to a connection the flow leaves a part by, null when nothing there says.
+ */
+function drainsAt(elements: Readonly<Record<string, BimElement>>, seg: RunSegment, end: "start" | "end"): "down" | "up" | null {
+  let link = seg.links[end];
+  const seen = new Set<string>([seg.id]);
+  while (link && !seen.has(link.elementId) && seen.size < REACH_LIMIT) {
+    const at = link;
+    seen.add(at.elementId);
+    const el = elements[at.elementId];
+    if (el?.kind === "run_segment") {
+      link = at.port === "start" ? el.links.end : at.port === "end" ? el.links.start : undefined;
+      continue;
+    }
+    if (el?.kind === "run_fitting") {
+      if (el.host) return "down";
+      if (el.ports.length !== 2) return null;
+      link = el.ports.find((p) => p.id !== at.port)?.link;
+      continue;
+    }
+    if (el?.kind !== "part") return null;
+    const type = elements[el.typeId];
+    const c = type?.kind === "part_type" ? type.definition.connectors.find((x) => x.id === at.port) : undefined;
+    if (c?.flowDirection === "in") return "down";
+    if (c?.flowDirection === "out") return "up";
+    return c?.role === "load" ? "up" : c?.role === "source" ? "down" : null;
+  }
+  return null;
+}
+
+/**
+ * Which end of a drain is downstream by what it is connected to, whatever way it falls now: into the pipe it branches
+ * into, away from an outlet. "unclear" when its two ends disagree; null when neither says, and for pipe that
+ * doesn't drain by gravity (pressure pipe, or a pumped drain).
+ */
+export function drainDirection(elements: Readonly<Record<string, BimElement>>, seg: RunSegment): "start" | "end" | "unclear" | null {
+  const system = elements[seg.systemId];
+  if (seg.domain !== "pipe" || system?.kind !== "mep_system" || !isGravity(system.systemKind) || isPumpedSegment(seg)) return null;
+  const start = drainsAt(elements, seg, "start");
+  const end = drainsAt(elements, seg, "end");
+  const toEnd = end === "down" || start === "up";
+  const toStart = start === "down" || end === "up";
+  return toEnd && toStart ? "unclear" : toEnd ? "end" : toStart ? "start" : null;
+}
+
+/** Which end is downstream before grading: as asked, else by its connections, else the way it falls now. Null when its connections disagree. */
 export function pipeSlopeDownstream(
   elements: Readonly<Record<string, BimElement>>,
   seg: RunSegment,
   flow?: "toward_end" | "toward_start",
-): "start" | "end" {
+): "start" | "end" | null {
   if (flow !== undefined) return flow === "toward_end" ? "end" : "start";
+  const known = drainDirection(elements, seg);
+  if (known !== null) return known === "unclear" ? null : known;
   const fallsToEnd = seg.start.z - seg.end.z;
   if (Math.abs(fallsToEnd) > 0.1) return fallsToEnd > 0 ? "end" : "start";
   return meetsTrunk(elements, seg, "start") || meetsPart(elements, seg, "end") ? "start" : "end";
 }
+
+/** Raise or lower one end of a pipe to `newZ`; what is on the pipe and what is connected beyond that end follows. */
+function tilt(reader: TrackedReader, working: Record<string, BimElement>, touched: Set<ElementId>, seg: RunSegment, movingEnd: "start" | "end", newZ: number): void {
+  const dz = Math.round((newZ - seg[movingEnd].z) * 1000) / 1000;
+  const moved: RunSegment = { ...seg, [movingEnd]: round3(p3(seg[movingEnd].x, seg[movingEnd].y, newZ)) };
+  working[seg.id] = moved;
+  touched.add(seg.id);
+  const prop = new RunPropagator(reader, working, touched);
+  prop.markFixed(seg.id);
+  // Hosted items keep their station along the piece, now on the graded
+  // centreline; every branch off one follows its own opening (both of a
+  // double fitting): level runs move, plumb runs stretch, fixed parts refuse.
+  const oldLen = len3(sub3(seg.end, seg.start));
+  const newLen = len3(sub3(moved.end, moved.start));
+  for (const id of seg.branches) {
+    reader.find(id);
+    const b = working[id];
+    if (b?.kind !== "run_fitting" || !b.host) continue;
+    const s = Math.round(((b.host.s * newLen) / oldLen) * 1000) / 1000;
+    const host = { ...b.host, s };
+    const at = hostedPortsAt(working, moved, host, b.ports);
+    working[b.id] = { ...b, host, position: at.onAxis, ports: at.ports };
+    touched.add(b.id);
+    prop.markFixed(b.id);
+    for (const port of b.ports) {
+      const now = at.ports.find((q) => q.id === port.id);
+      if (!port.link || !now) continue;
+      const d = round3(sub3(now.position, port.position));
+      if (len3(d) > 1e-6) prop.translateInto(port.link, d);
+    }
+  }
+  const beyond = seg.links[movingEnd];
+  if (beyond) prop.translateInto(beyond, p3(0, 0, dz));
+}
+
+/** The legs upstream of `seg` round its bends that fall backward as well, turned to drain towards it. How many there were. */
+function turnUpstreamLegs(reader: TrackedReader, working: Record<string, BimElement>, touched: Set<ElementId>, seg: RunSegment, upstream: "start" | "end"): number {
+  let link = seg.links[upstream];
+  const seen = new Set<string>([seg.id]);
+  let turned = 0;
+  while (link && !seen.has(link.elementId)) {
+    const bend = working[link.elementId];
+    const entered = link.port;
+    if (bend?.kind !== "run_fitting" || bend.host || bend.ports.length !== 2) break;
+    seen.add(bend.id);
+    const out = bend.ports.find((p) => p.id !== entered)?.link;
+    const leg = out && working[out.elementId];
+    if (leg?.kind !== "run_segment" || seen.has(leg.id) || (out?.port !== "start" && out?.port !== "end")) break;
+    seen.add(leg.id);
+    const far = out.port === "start" ? "end" : "start";
+    const fall = leg[out.port].z - leg[far].z;
+    // Plumb, level or already right: nothing to turn, here or past it.
+    if (fall <= 0.1 || Math.hypot(leg.end.x - leg.start.x, leg.end.y - leg.start.y) < 1 || drainDirection(working, leg) !== out.port) break;
+    tilt(reader, working, touched, leg, far, leg[out.port].z + fall);
+    turned += 1;
+    link = leg.links[far];
+  }
+  return turned;
+}
+
 
 function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slope" }>): ExecuteResult {
   const reader = new TrackedReader(model);
@@ -292,6 +408,9 @@ function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slop
     if (cmd.inPerFt === undefined) refuse("invalid_value", `${system.name} isn't a drain; give the slope you want`, [seg.id]);
   }
   const downstream = pipeSlopeDownstream(working, seg, cmd.flow);
+  if (downstream === null) {
+    refuse("invalid_value", `${name} could drain either way: what its two ends join doesn't agree. Say which way it drains (flow: toward_start or toward_end)`, [seg.id]);
+  }
   const upstream: "start" | "end" = downstream === "end" ? "start" : "end";
   const keep = cmd.keep ?? (meetsTrunk(working, seg, downstream) || meetsPart(working, seg, downstream) ? "downstream" : "upstream");
   const fixedEnd = keep === "downstream" ? downstream : upstream;
@@ -300,38 +419,19 @@ function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slop
   const fixedZ = seg[fixedEnd].z;
   const newZ = movingEnd === downstream ? fixedZ - fall : fixedZ + fall;
   const dz = Math.round((newZ - seg[movingEnd].z) * 1000) / 1000;
-  if (Math.abs(dz) <= model.settings.connectorToleranceMm && Math.abs(current - target) < 1e-3) refuse("invalid_value", `${name} already slopes ${inPerFtLabel(target, unitSystemOf(model))}`, [seg.id]);
-  const moved: RunSegment = { ...seg, [movingEnd]: round3(p3(seg[movingEnd].x, seg[movingEnd].y, newZ)) };
-  working[seg.id] = moved;
-  touched.add(seg.id);
-  const prop = new RunPropagator(reader, working, touched);
-  prop.markFixed(seg.id);
-  // Hosted items keep their station along the piece, now on the graded
-  // centreline; every branch off one follows its own opening (both of a
-  // double fitting): level runs move, plumb runs stretch, fixed parts refuse.
-  const oldLen = len3(sub3(seg.end, seg.start));
-  const newLen = len3(sub3(moved.end, moved.start));
-  for (const id of seg.branches) {
-    reader.find(id);
-    const b = working[id];
-    if (b?.kind !== "run_fitting" || !b.host) continue;
-    const s = Math.round(((b.host.s * newLen) / oldLen) * 1000) / 1000;
-    const host = { ...b.host, s };
-    const at = hostedPortsAt(working, moved, host, b.ports);
-    working[b.id] = { ...b, host, position: at.onAxis, ports: at.ports };
-    touched.add(b.id);
-    prop.markFixed(b.id);
-    for (const port of b.ports) {
-      const now = at.ports.find((q) => q.id === port.id);
-      if (!port.link || !now) continue;
-      const d = round3(sub3(now.position, port.position));
-      if (len3(d) > 1e-6) prop.translateInto(port.link, d);
-    }
+  // Signed: a pipe that rises toward its downstream end is wrong however well the size of its slope matches.
+  const falls = ((seg[upstream].z - seg[downstream].z) / plan) * 12;
+  if (Math.abs(dz) <= model.settings.connectorToleranceMm && Math.abs(falls - target) < 1e-3) {
+    const other = gravity && target > 0 && cmd.flow === undefined && drainDirection(working, seg) === null
+      ? `. Nothing it joins says which way it should drain; if that is backward, give flow: toward_${upstream}` : "";
+    refuse("invalid_value", `${name} already slopes ${inPerFtLabel(target, unitSystemOf(model))}${target > 0 ? ` towards its ${downstream}` : ""}${other}`, [seg.id]);
   }
-  const beyond = seg.links[movingEnd];
-  if (beyond) prop.translateInto(beyond, p3(0, 0, dz));
+  tilt(reader, working, touched, seg, movingEnd, newZ);
+  // Round a bend, the legs upstream that fell backward with it turn too, each at the slope it has: left as they
+  // were, the bend would be a high point no drain can split at.
+  const turned = gravity && falls < -1e-3 && target > 0 && movingEnd === upstream ? turnUpstreamLegs(reader, working, touched, seg, upstream) : 0;
   const authored: AuthoredWrite[] = [{ elementId: seg.id, field: "size", value: seg.size }];
-  const summary = [`${name} now slopes ${inPerFtLabel(target, unitSystemOf(model))} towards its ${downstream}; the ${movingEnd} ${dz < 0 ? "dropped" : "rose"} ${lengthText(Math.abs(dz), unitSystemOf(model))} and what is connected there followed`];
+  const summary = [`${name} now slopes ${inPerFtLabel(target, unitSystemOf(model))} towards its ${downstream}; the ${movingEnd} ${dz < 0 ? "dropped" : "rose"} ${lengthText(Math.abs(dz), unitSystemOf(model))} and what is connected there followed${falls < -1e-3 ? `. It fell towards its ${upstream} before${turned ? `, and so did ${turned === 1 ? "the next leg" : `the next ${turned} legs`}, turned round with it` : ""}` : ""}`];
   return finish(reader, working, touched, authored, () => [], { summary });
 }
 
