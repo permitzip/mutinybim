@@ -560,6 +560,38 @@ export interface SectionPoint {
   readonly y: number;
 }
 
+export const COLUMN_NOTCH_SIDES = ["x+", "x-", "y+", "y-"] as const;
+export type ColumnNotchSide = (typeof COLUMN_NOTCH_SIDES)[number];
+
+/** A planar bevel cut across a column's top face, expressed in its local turned frame. */
+export interface ColumnHeadBevel {
+  readonly kind: "bevel";
+  /** Vertical offset of the bevel plane at the column's plan centre relative to its nominal top, mm. Absent: 0. */
+  readonly offsetMm?: number;
+  /** Slope along the column's local +x axis (rise per unit run). */
+  readonly riseX: number;
+  /** Slope along the column's local +y axis (rise per unit run). */
+  readonly riseY: number;
+}
+
+/** A rectangular shoulder/seat notch cut down from one local side face of a column's top end. */
+export interface ColumnHeadNotch {
+  readonly kind: "notch";
+  /** Local side face the notch opens toward ("x+" | "x-" | "y+" | "y-"). */
+  readonly side: ColumnNotchSide;
+  /** Inward cut width from that side face, mm (> 0 and strictly less than the full dimension along that axis). */
+  readonly widthMm: number;
+  /** Vertical step down from the column's nominal top to the notch seat at the seat's plan centre, mm (> 0). */
+  readonly depthMm: number;
+  /** Optional slope of the notch seat along local +x (rise per unit run). Absent: 0 (level seat). */
+  readonly seatRiseX?: number;
+  /** Optional slope of the notch seat along local +y (rise per unit run). Absent: 0 (level seat). */
+  readonly seatRiseY?: number;
+}
+
+/** Explicit geometry cut at a column's top end (bevel or shoulder notch). */
+export type ColumnHeadCut = ColumnHeadBevel | ColumnHeadNotch;
+
 export interface Column extends ModelElementBase, ElementCore {
   readonly kind: "column";
   /** Writers send a known material; a newer peer's (`timber`, `masonry`) is kept. */
@@ -576,6 +608,8 @@ export interface Column extends ModelElementBase, ElementCore {
   readonly sectionOutline?: readonly SectionPoint[];
   /** A void inside the outline: one closed ring, in the same frame. Its interior contributes no material. */
   readonly sectionHole?: readonly SectionPoint[];
+  /** Explicit end-cut geometry at the column's top end (bevel or shoulder notch). Absent: flat square head. */
+  readonly headCut?: ColumnHeadCut;
 }
 
 /** Default cross-section width for a plain rectangular beam when neither the beam nor its type specifies one, mm. */

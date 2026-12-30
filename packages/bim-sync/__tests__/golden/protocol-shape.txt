@@ -20,6 +20,7 @@ branchesSessions = branches:sessions
 branchesStateBroadcast = branches:state_broadcast
 cameraPose = presence:camera_pose
 changesetPatch = changeset:patch
+columnsHeadCut = columns:head_cut
 constructionInstallStatus = construction:install_status
 diagramsFaultCurrent = diagrams:fault_current
 diagramsFilters = diagrams:filters
@@ -255,6 +256,7 @@ annotation:text_styles
 annotation:view_title_style
 beams:depth_square
 blocks:calc
+columns:head_cut
 commands:exact-batch-copy-generation
 commands:exact-batch-revision
 construction:install_status
@@ -472,6 +474,7 @@ annotation:view_title_style
 beams:depth_square
 blocks:calc
 branches:state_broadcast
+columns:head_cut
 commands:exact-batch-copy-generation
 commands:exact-batch-revision
 construction:install_status

@@ -40,6 +40,7 @@ import {
   ceilingThicknessMm,
   isOpenToStructure,
   ceilingSlope,
+  columnLocalBlocks,
   columnVerticalSpan,
   wallBaseAtMm,
   slabTop,
@@ -2254,7 +2255,11 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         ? null
         : own
           ? geo.prism(own, 0, span.heightMm, hole ? [hole] : catalogue?.holes)
-          : el.size.x > 0 && el.size.y > 0 ? geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: 0 }, { x: el.size.x / 2, y: el.size.y / 2, z: span.heightMm }) : null;
+          : el.size.x > 0 && el.size.y > 0
+            ? el.headCut
+              ? geo.blocks(columnLocalBlocks(el, span.heightMm))
+              : geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: 0 }, { x: el.size.x / 2, y: el.size.y / 2, z: span.heightMm })
+            : null;
       const mark = stringField(el, "mark") ?? (typeof el.values?.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       const name = mark ?? catalogue?.name ?? (typeof el.values?.["struct.section"] === "string" ? el.values["struct.section"] : null) ?? el.material;
       product = writeElement(el, cls, name, mark, placement, body);
