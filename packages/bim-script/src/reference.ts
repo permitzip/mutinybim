@@ -19722,10 +19722,10 @@ export interface StageEarnedValue {
   readonly sv: Money | null;
   readonly spi: number | null;
   readonly percentEarned: number | null;
-  readonly plannedLines: readonly PricedLine[];
-  readonly earnedLines: readonly PricedLine[];
-  readonly unpriced: readonly UnpricedLine[];
-  readonly noRate: readonly NoRateLine[];
+  readonly plannedLines: readonly Record<string, unknown>[];
+  readonly earnedLines: readonly Record<string, unknown>[];
+  readonly unpriced: readonly Record<string, unknown>[];
+  readonly noRate: readonly Record<string, unknown>[];
   readonly coverage: PricingCoverage;
 }
 export interface EarnedValueTotals {
@@ -19748,8 +19748,8 @@ export interface EarnedValueReport {
   readonly source: PricedTakeoff["source"];
   readonly stages: readonly StageEarnedValue[];
   readonly totals: EarnedValueTotals;
-  readonly unpriced: readonly UnpricedLine[];
-  readonly noRate: readonly NoRateLine[];
+  readonly unpriced: readonly Record<string, unknown>[];
+  readonly noRate: readonly Record<string, unknown>[];
   readonly unstagedInstalled: readonly string[];
   readonly problems: readonly InstallProgressProblem[];
 }
