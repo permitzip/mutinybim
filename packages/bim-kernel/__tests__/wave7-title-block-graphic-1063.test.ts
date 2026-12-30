@@ -556,6 +556,14 @@ it("changes the graphic when a discipline changes, retaining shared fields and r
     expect(() => run(base, projectFieldsEdit(fields, { access_type: "Maybe" }))).toThrow(/Private, Public/);
     const filled = run(base, projectFieldsEdit(fields, { access_type: "private" }));
     const replace = (props: Record<string, unknown>) => run(filled, { type: "set_sheet_properties", sheetId: "s1", ...props });
+    withUpgradePolicy(f => f !== TITLE_BLOCK_BINDINGS_FEATURE, () => {
+      const saved = sheetOf(filled).props?.titleBlockRow!;
+      const stripped = { ...definition, projectFields: undefined, slots: definition.slots.map(s =>
+        s.kind === "graphic" ? { ...s, variants: undefined } : s) };
+      expect(() => replace({ titleBlockRow: { ...saved, definition: stripped } })).toThrow(/title block bindings/);
+      expect(() => replace({ titleBlockRow: null })).toThrow(/title block bindings/);
+      expect(sheetOf(replace({ number: "A102" })).props?.titleBlockRow).toEqual(saved);
+    });
     expect(printed(replace({ discipline: "structure" }))).toEqual(["Frame", "Private"]);
     expect(printed(replace({ discipline: "general" }))).toEqual(["Default", "Private"]);
     expect(printed(replace({ number: "AA-1" }))).toEqual(["Default", "Private"]);

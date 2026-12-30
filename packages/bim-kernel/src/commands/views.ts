@@ -651,8 +651,8 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
       return NOTE_ABOUT_UNREAD;
     }
   }
-  if (restored.kind === "sheet" && !restored.deleted && restored.props) {
-    return titleBlockSettingsRefusal(restored.props, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
+  if (restored.kind === "sheet" && !restored.deleted) {
+    return titleBlockSettingsRefusal(restored.props ?? {}, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
   }
   if (restored.kind === "sheet_set" && !restored.deleted && !peersReadStoredFeature(DOCUMENTS_SHEET_SETS_FEATURE)) {
     const unchanged = current?.kind === "sheet_set" && !current.deleted && canonicalJson({ name: current.name, sheetIds: current.sheetIds, purpose: current.purpose ?? null }) === canonicalJson({ name: restored.name, sheetIds: restored.sheetIds, purpose: restored.purpose ?? null });
@@ -1740,10 +1740,12 @@ function checkFlythroughPatch(viewType: ViewElement["viewType"] | "template", fl
 /** Undo is a writer too. Allow unrelated edits that preserve existing guide data. */
 function titleBlockSettingsRefusal(next: SheetProps, current?: SheetProps): string | null {
   const def = next.titleBlockRow?.definition;
-  if (def && (def.projectFields || def.slots.some(s => s.kind === "graphic" && s.variants)) &&
+  const prior = current?.titleBlockRow?.definition;
+  // An older writer can strip every binding when it sends its copy back.
+  // Compare both directions here so edits and undo protect the saved row alike.
+  if (def !== prior && [def, prior].some(row => row?.projectFields || row?.slots.some(s => s.kind === "graphic" && s.variants)) &&
       !peersReadStoredFeature(TITLE_BLOCK_BINDINGS_FEATURE)) {
-    const prior = current?.titleBlockRow?.definition;
-    if (!prior || canonicalJson(prior) !== canonicalJson(def)) return "Update the model server and open pages before saving title block bindings.";
+    if (!prior || !def || canonicalJson(prior) !== canonicalJson(def)) return "Update the model server and open pages before saving title block bindings.";
   }
   const styles = next.titleBlockRow?.definition.borderStyles;
   const saved = current?.titleBlockRow?.definition.borderStyles;
