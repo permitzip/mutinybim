@@ -329,13 +329,18 @@ export function clipLimits(root: THREE.Object3D, camera: THREE.PerspectiveCamera
     const middle = (centre.x - eye.x) * forward.x + (centre.y - eye.y) * forward.y + (centre.z - eye.z) * forward.z;
     const reach = Math.abs(forward.x) * half.x + Math.abs(forward.y) * half.y + Math.abs(forward.z) * half.z;
     const maxDepth = middle + reach;
-    if (maxDepth <= 0) return;
-    if (maxDepth > farthest) farthest = maxDepth;
-    if (nearest <= tooClose || middle - reach >= nearest) return;
+    // An off-screen or unreachable reference must not spend the building's depth precision.
+    if (maxDepth <= 0 || middle - reach > MAX_ADAPTIVE_FAR_M) return;
+    const extendsRange = maxDepth > farthest && (maxDepth > camera.far || maxDepth > SITE_SCALE_RADIUS_M);
+    const nearer = nearest > tooClose && middle - reach < nearest;
+    if (!extendsRange && !nearer) return;
     bounds.min.subVectors(centre, half);
     bounds.max.addVectors(centre, half);
-    const depth = Math.max(middle - reach, bounds.distanceToPoint(eye) * corner);
-    if (depth < nearest && intersectsFrustumWithoutFar(frustum, bounds)) nearest = depth;
+    const depth = nearer ? Math.max(middle - reach, bounds.distanceToPoint(eye) * corner) : Infinity;
+    if (!extendsRange && depth >= nearest) return;
+    if (!intersectsFrustumWithoutFar(frustum, bounds)) return;
+    if (extendsRange) farthest = maxDepth;
+    if (depth < nearest) nearest = depth;
   };
   const visit = (object: THREE.Object3D): void => {
     if (!object.visible) return;

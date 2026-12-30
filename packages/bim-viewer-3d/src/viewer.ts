@@ -6406,7 +6406,7 @@ export class ModelViewer3D {
       for (const { model } of this.references.values()) {
         if (!model.object.visible) continue;
         // Boxes come back in world space (the model's placement already applied).
-        items.push(...(await model.getBoxes()));
+        for (const item of await model.getBoxes()) items.push(item);
       }
       for (const b of robustCore(items)) box.union(b);
       return box;
@@ -6419,12 +6419,6 @@ export class ModelViewer3D {
     return measuring;
   }
 
-  /**
-   * Until a click or a wheel zoom chooses the orbit point, orbit about the
-   * middle of the model (the project origin until something is loaded or
-   * drawn). Moves the orbit point only; the camera stays where it is. Also
-   * sizes the zoom floor to the model.
-   */
   /** Active depth profile (`"standard"` for ordinary buildings, `"site-scale"` for kilometre-scale sites). */
   getDepthProfile(): DepthProfile {
     return this.depthProfile;
@@ -6489,10 +6483,18 @@ export class ModelViewer3D {
     }
   }
 
+  /**
+   * Until a click or a wheel zoom chooses the orbit point, orbit about the
+   * middle of the model (the project origin until something is loaded or
+   * drawn). Moves the orbit point only; the camera stays where it is. Also
+   * sizes the zoom floor to the model.
+   */
   private async refreshOrbitFallback() {
     if (this.disposed) return;
-    const refBox = await this.referencesBox();
-    if (this.disposed) return;
+    const measuring = this.referencesBox();
+    const refBox = await measuring;
+    // A link can move or be hidden while its worker is still measuring the old placement.
+    if (this.disposed || this.referencesBoxCache !== measuring) return;
     if (!refBox.isEmpty()) {
       const fx = Math.max(Math.abs(refBox.min.x), Math.abs(refBox.max.x));
       const fy = Math.max(Math.abs(refBox.min.y), Math.abs(refBox.max.y));
@@ -6503,7 +6505,7 @@ export class ModelViewer3D {
     }
     this.syncDepthProfile();
     const box = await this.sceneBox();
-    if (this.disposed) return;
+    if (this.disposed || this.referencesBoxCache !== measuring) return;
     this.zoomFloor = zoomFloorFor(box);
     this.controls.zoomFloor = this.zoomFloor;
     // Checked after the boxes load: the view may have gone to plan, had a point set or closed meanwhile.

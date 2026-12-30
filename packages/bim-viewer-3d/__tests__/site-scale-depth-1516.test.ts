@@ -237,6 +237,21 @@ describe("clipLimits & drawWithNearLimit for standard vs kilometre-scale scenes 
     expect(camera.projectionMatrix.equals(originalProjection)).toBe(true);
   });
 
+  it("leaves the building depth range alone for a landmark outside the side planes", () => {
+    const camera = cameraAt([0, 0, 0], [0, 0, -1]);
+    const building = box([5, 5, 5], [0, 0, -10]);
+    const offscreen = box([10, 10, 10], [20_000, 0, -10_000]);
+    expect(clipLimits(sceneOf(building, offscreen), camera)).toMatchObject({ far: DEFAULT_FAR_M, siteScale: false });
+  });
+
+  it("never inverts the depth range for a distant reference beyond the supported reach", () => {
+    const camera = cameraAt([0, 0, 0], [0, 0, -1]);
+    const distant = box([5, 5, 5], [0, 0, -1_000_000]);
+    const limits = clipLimits(sceneOf(distant), camera);
+    expect(limits.far).toBeLessThanOrEqual(MAX_ADAPTIVE_FAR_M);
+    expect(limits.near).toBeLessThan(limits.far);
+  });
+
   it("restores both camera.near and camera.far when draw throws", () => {
     const scene = sceneOf(box([50, 50, 50], [0, 0, -12_000]));
     const camera = cameraAt([0, 50, 100], [0, 0, -12_000], DEFAULT_FAR_M);
@@ -459,6 +474,24 @@ describe("site-scale CSM shadow reach & reversed-Z shader hooks (#1516)", () => 
 });
 
 describe("ModelViewer3D site-scale depth profile lifecycle (#1516)", () => {
+  it("ignores an obsolete measurement after a distant reference is hidden", async () => {
+    const delayed = Promise.withResolvers<THREE.Box3[]>();
+    const object = new THREE.Group();
+    const reference = { model: { object, getBoxes: () => delayed.promise } };
+    const perspective = new THREE.PerspectiveCamera(), orthoView = new THREE.OrthographicCamera();
+    const viewer = Object.assign(Object.create(ModelViewer3D.prototype) as object, {
+      perspective, orthoView, nativeRoot: new THREE.Group(), mode: "plan", controls: {},
+      references: new Map([["site", reference]]), referencesBoxCache: null,
+    }) as unknown as { referencesBoxCache: Promise<THREE.Box3> | null; refreshOrbitFallback(): Promise<void> };
+    const original = viewer.refreshOrbitFallback();
+    object.visible = false;
+    viewer.referencesBoxCache = null;
+    await viewer.refreshOrbitFallback();
+    delayed.resolve([new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(8_000, 1, 1))]);
+    await original;
+    expect([perspective.far, orthoView.far]).toEqual([DEFAULT_FAR_M, 5000]);
+  });
+
   it("keeps standard building untouched, activates reversed-Z for km-scale sites, and restores on shrink", () => {
     const { renderer, setReversedCalls } = mockRenderer({ isWebGL2: true, hasClipControl: true });
     const perspective = new THREE.PerspectiveCamera(45, 1.5, CLOSEST_NEAR_M, DEFAULT_FAR_M);
