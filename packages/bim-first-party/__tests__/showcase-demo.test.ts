@@ -681,9 +681,10 @@ describe("createShowcaseDemoModel", () => {
     expect(model.elements["p001-aav-lav2-f2"]).toBeUndefined();
     const tee = Object.values(model.elements).find((el) => el.kind === "run_fitting" && el.host?.segmentId === riser.id);
     expect(tee).toMatchObject({ family: "dwv.sanitary_tee", systemId: "sys-p001-aav-sanitary", position: { z: 2 * 304.8 } });
-    expect(vent.end.z - 2 * 304.8).toBeCloseTo(6 * 25.4, 3);
-    // The riser runs on 100 mm past the arm, then 1½" vent straight up into the valve.
-    expect(riser.end.z - 2 * 304.8).toBeCloseTo(100, 0);
+    expect(vent.end.z - 2 * 304.8).toBeCloseTo(7 * 25.4, 3);
+    // The riser runs on 100 mm plus an inch past the arm, then 1½" vent straight up into the valve.
+    expect(riser.end.z - 2 * 304.8).toBeCloseTo(100 + 25.4, 3);
+    expect(vent.end.z - vent.start.z).toBeCloseTo(6 * 25.4 - 100, 3);
     expect(vent).toMatchObject({ systemId: "sys-p001-aav-top-vent", links: { end: { elementId: valve.id, port: "vent_in" } } });
     expect([vent.start.x - riser.end.x, vent.start.y - riser.end.y, vent.start.z - riser.end.z, vent.end.x - vent.start.x, vent.end.y - vent.start.y]).toEqual([0, 0, 0, 0, 0]);
     expect(openEndsOf(model.elements, { ids: [valve.id] })).toEqual([]);
