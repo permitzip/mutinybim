@@ -130,6 +130,7 @@ import {
   positionOnNewLevel,
   previewCreationPhase,
   previewDemolitionPhase,
+  previewInstanceField,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
@@ -167,6 +168,8 @@ import {
   type FloorRoomCoverageMode,
   type GroupAssignmentReview,
   type PhaseFieldReview,
+  type InstanceFieldReview,
+  type FieldReviewValue,
   type LevelSyncPlan,
   type LoadAnchor,
   type LoadService,
@@ -204,7 +207,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
-  hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
+  doorHandoverReview, type DoorHandoverRead, hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
 import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, hasKeySide, KEY_SIDE_KEY, KEY_SIDES, type KeySide, SLAB_TYPE_KEYS, METAL_DECK_CLASS, deckOf, deckSpanCommand, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
@@ -265,12 +268,14 @@ import { partTypeRef } from "./part-type-ref";
 import { readRoomAssembly, type RoomAssemblyReport, type RoomAssemblySpec } from "./room-assembly";
 export type { RoomAssemblyFinish, RoomAssemblyLayer, RoomAssemblyLayers, RoomAssemblyOrigin, RoomAssemblyReport, RoomAssemblySpec, RoomAssemblySurface, RoomAssemblyUnavailable, RoomAssemblyValue } from "./room-assembly";
 import { prepareHostedFinish, type HostedFinishSpec, type HostedFinishResult } from "./hosted-finish";
+import { readHostReview, type HostReview, type HostReviewSpec } from "./kit-host-review";
+export type { HostReview, HostReviewItem, HostReviewSpec, HostReviewStatus } from "./kit-host-review";
 export type { HostedFinishReceipt, HostedFinishResult, HostedFinishSpec } from "./hosted-finish";
 import { placeValueRefusal } from "./place-values";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
-export type { CurtainWallPanels, GlazingDividers, RatedOpenings, RatedOpeningsRow, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
+export type { CurtainWallPanels, DoorHandoverRead, DoorHandoverWall, GlazingDividers, RatedOpenings, RatedOpeningsRow, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
 
 export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, PassageSectionEvidence } from "./passage-evidence";
 
@@ -2176,6 +2181,7 @@ const COLUMN_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["footing", "base
 
 const GROUP_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; group: string }>({ ids: true, group: true });
 const PHASE_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; phase: string | null }>({ ids: true, phase: true });
+const FIELD_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; field: string; value: FieldReviewValue }>({ ids: true, field: true, value: true });
 
 function reviewScopeIssue(ctx: ScriptContext): string | null {
   const slice = sliceOf(ctx);
@@ -2582,6 +2588,16 @@ export const building = {
     const issue = reviewScopeIssue(ctx);
     if (issue) return { ok: false, message: issue };
     return onWorking(ctx, "building.demolitionPhaseReview", (model) => previewDemolitionPhase(model, spec.ids, spec.phase));
+  },
+  /**
+   * One review of setting, or with null clearing, one registered instance field on up to 64 selected ids: a row and
+   * reason for each, and one set_element_values command for the eligible ones, checked to change only that field. Does not write.
+   */
+  bulkParameterReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly field: string; readonly value: string | boolean | Measure | null }): InstanceFieldReview {
+    assertKnownOptions(spec, FIELD_REVIEW_OPTIONS, "building.bulkParameterReview");
+    const issue = reviewScopeIssue(ctx);
+    if (issue) return { ok: false, message: issue };
+    return onWorking(ctx, "building.bulkParameterReview", (model) => previewInstanceField(model, spec.ids, spec.field, spec.value));
   },
   /** Makes the model's levels match the storeys, as one edit (levels are matched by name and height first). */
   syncLevels(ctx: ScriptContext, spec: LevelSyncSpec): void {
@@ -4755,6 +4771,31 @@ export const building = {
       return { elementId, typeId, ...elementRatings(model.elements, el, { type, name: type.name }) };
     });
   },
+  /**
+   * The door handover review: for each door, the fire rating its schedule
+   * prints, every rating the door carries, its wall's ratings next to the wall
+   * type's own, and the building code the model records, read together.
+   * `notes` says what to look at before the handover in words (a 45-minute
+   * door in a 1-hour wall, a wall that overrides its type, a schedule cell that
+   * doesn't read, no code recorded). It never works out the rating a code
+   * requires and approves nothing. Edits nothing. Needs the complete model.
+   */
+  doorHandover(ctx: ScriptContext, doorIds: string | readonly string[]): readonly DoorHandoverRead[] {
+    const helper = "building.doorHandover";
+    const input: readonly unknown[] = typeof doorIds === "string" ? [doorIds] : Array.isArray(doorIds) ? doorIds : [];
+    const ids: string[] = [];
+    const invalid = () => new ScriptRunError(`${helper}: pass a door id or a list of door ids.`);
+    for (const id of input) {
+      if (typeof id !== "string" || !id.trim()) throw invalid();
+      ids.push(id);
+    }
+    if (!ids.length) throw invalid();
+    return onCompleteWorking(ctx, helper, (model) => ids.map((id) => {
+      const read = doorHandoverReview(model, id);
+      if ("refused" in read) throw new ScriptRunError(`${helper}: ${read.refused}`);
+      return read;
+    }));
+  },
   /** Pin / lock elements (building, structure, parts, or MEP runs) so edits leave them alone. */
   lock(ctx: ScriptContext, elementIds: string | readonly string[], reason = "Pinned by script"): void {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
@@ -5289,6 +5330,14 @@ export const building = {
       ...(changes.note !== undefined ? { note: changes.note } : {}),
     };
     ctx.edit(command);
+  },
+  /**
+   * Is what is mounted on a wall, slab, roof or another part still on it? Lists parts whose host is gone, that are past
+   * the end or over the top of a shortened wall, in an opening cut later, off a slab that was cut back, or off their host.
+   * Reads only: nothing is moved. Needs the complete model.
+   */
+  hostReview(ctx: ScriptContext, spec: HostReviewSpec = {}): HostReview {
+    return readHostReview(ctx, spec);
   },
   /** Review or propose one nonstructural rectangular ceiling finish in an exact saved native space under a named slab. */
   reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult {

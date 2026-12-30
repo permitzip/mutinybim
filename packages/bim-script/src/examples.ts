@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "network-400-230v", title: "400/230 V three-phase network and loads",
+    builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
+    topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
   { name: "note-about-elements", title: "Name the elements a text note is about",
     builds: "Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.",
     topics: ["text note", "note", "about", "aboutElementIds", "note about elements", "note-about-missing-element", "deleted element", "drafting.note", "drafting.editNote", "annotation", "documents check"] },
@@ -128,6 +131,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-load-criteria-simple-beam", title: "Use one saved criterion in a simple-beam calculation", fixture: "showcase",
     builds: "After a person or agent explicitly requests a check, reads one saved floor-live criterion and a straight Showcase beam, supplies an explicit synthetic tributary width and simple-support assertion, and calls the existing struct.simple_beam calc. It does not assign model loads, apply a combination, include self-weight, or mutate the model.",
     topics: ["structural", "load criteria", "simple beam", "floor live load", "ASCE 7", "tributary width", "agent initiated", "ctx.calc", "read only"] },
+  { name: "structural-reaction-bounds-handover", title: "Carry simple-beam reaction bounds into Moves loaded handover", fixture: "showcase",
+    builds: "Computes outward-rounded simple-beam support reaction bounds in newtons for mirrored 185 mm and 555 mm loads on a synthetic 740 mm span (exact heavy reaction 2,700 N) and feeds them directly into checks.loadedHandover at 2,699 N (short), 2,700 N (not_proven) and 2,701 N (met), replaying each receipt against its exact request. Synthetic statics and declared holder capacity only; changes nothing.",
+    topics: ["structural", "simple beam", "reaction bounds", "outward interval", "loaded handover", "moves", "mirror symmetry", "unit conversion", "enclosure", "loadN", "structural.simpleBeamReactionBounds", "checks.loadedHandover", "read only"] },
   { name: "pad-footing-assembly", title: "Design a pad footing, base plate and anchor rods together",
     builds: "From synthetic engineer-supplied reactions, soil and materials, auto-designs a pad footing, its bottom bars, a W10X33 base plate and four F1554 anchor rods in one struct.pad_footing_assembly run, writes the footing and a base plate assembly to the model, cuts the footing thinner by hand, shows the stored design is stale, and rechecks the geometry as it stands with the same calc in check mode.",
     topics: ["structural", "pad footing", "spread footing", "base plate", "anchor rods", "ACI 318-19", "AISC Design Guide 1", "auto design", "check", "recheck", "stale", "override", "structural.padFootingAssembly", "structural.applyPadFootingAssembly", "ctx.calc"] },
@@ -456,6 +462,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "plan-read-rooms", title: "Walls and rooms from a linked vector PDF plan",
     builds: "Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.",
     topics: ["vector PDF", "PDF plan", "readPlan", "read walls from PDF", "rooms from labels", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "grid controls", "underlay", "linked drawing", "spaceInWalls", "takeoff from drawing", "redraw walls"] },
+  { name: "opening-from-cad", title: "A wall opening from one line of a linked DXF",
+    builds: "Links a synthetic architect's plan in millimetres on its own level, models the wall, and places one unfilled opening from the single line on layer A-OPENING with documents.openingFromCad: the line gives the width and centre, the script gives the height and sill. A wall face line on A-WALL and one chord of an arc on A-OPENING are refused with their reasons, and nothing is placed for them. Showcase A-1263 shows the same opening.",
+    topics: ["DXF", "DWG", "linked drawing", "underlay", "opening from drawing", "wall opening", "opening layer", "A-OPENING", "openingFromCad", "unfilled opening", "line ends", "arc", "polyline", "A-1263"] },
   { name: "pcf-linework", title: "Straight pipes read from a PCF piping file, nothing placed",
     builds: "Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.",
     topics: ["PCF", "piping component file", "Isogen", "pcfLinework", "pipe", "piping", "reference linework", "centreline", "nominal bore", "units", "elbow skipped", "not read", "linked drawing", "underlay frame", "coordination"] },
@@ -1060,6 +1069,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["IFC4", "interchange", "equipment", "air terminal", "air handler", "ports", "supply air", "IFC handoff", "save an air handler to IFC", "export a diffuser to IFC", "ifc-interchange-equipment"],
   },
   {
+    name: "ifc-interchange-tray-busway",
+    title: "Cable tray and busway with their bends in an IFC4 file",
+    builds: "A synthetic open data cable tray and an enclosed busway coordination envelope, each turning one registered 90° bend on its own system. Queues the bounded IFC4 export after approval.",
+    topics: ["IFC4", "interchange", "cable tray", "busway", "busbar", "bend", "data tray", "IfcCableCarrierSegment", "IfcCableSegment", "export a cable tray to IFC4", "export busway to IFC4", "ifc-interchange-tray-busway"],
+  },
+  {
     name: "ifc-interchange-architecture",
     title: "Native and IFC interchange witness",
     builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",
@@ -1254,6 +1269,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   { name: "catalog-match", title: "Match wall materials to a product catalog", builds: "A sample wall of board and insulation, matched to a small made-up product list before and after a person picks, then against a newer revision of that list, and a live block of the result on a new sheet.", topics: ["product catalog", "map materials to products", "product number", "catalog revision", "missing product", "live block", "A-1152"] },
+  { name: "run-insulation", title: "Measure duct and pipe insulation", builds: "Routes a lined trunk, a wrapped round duct and a bare branch, then reports the insulation on each by length and area, with waste, and what is left out.", topics: ["cost.runInsulation", "duct insulation", "duct liner", "duct wrap", "takeoff", "waste", "M-410"] },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "egress-routes", title: "Walk named ways out and measure them", builds: "A small two-story sample with a stair and three doors, two named ways out before and after cabinets are moved, and a live block that lists them on a new sheet.", topics: ["egress route", "exit route", "travel distance", "common path", "way out", "stair", "blocked exit", "live block", "A-1150"] },
   { name: "room-layout", title: "Try furniture in a room before placing it", builds: "A 5 m by 4 m office with a door and a column. Three pieces that don't fit are tried, moved and placed, and a live block on a new sheet lists them.", topics: ["furniture layout", "furniture preview", "furnishing", "collision", "door swing", "live block", "A-1154"] },
@@ -1267,7 +1283,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "supplier-submittal", title: "Check one supplier submittal's lines against the selected parts and the catalog ratings", builds: "Two air handlers and a pump, a submittal offered for the air handlers, and a small synthetic rating catalog. The read finds one line that matches and meets its need, one whose design condition is outside its tested range, one line for a pump nobody selected, and a cover that names a different variant from the bill.", topics: ["submittal", "supplier", "bill of materials", "catalog variant", "component ratings", "design condition", "tested range", "construction admin", "M-156"] },
   { name: "submittal-revisions", title: "Compare two revisions of one supplier submittal line by line", builds: "Two air handlers and a pump, revision 0 of a submittal and a revision 1 record that supersedes it, and a small synthetic rating catalog. The read finds one line unchanged, one whose new variant now meets its need, a removed line that was not in the selection, an expired datasheet replaced by a valid one, and a certificate not yet valid on the review date.", topics: ["submittal", "resubmittal", "revision", "supplier", "bill of materials", "catalog variant", "validity date", "construction admin", "M-157"] },
   { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
-  { name: "rated-crossings", title: "List what goes through a fire-rated wall", builds: "A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, and a live block that lists them on a new sheet.", topics: ["firestop", "rated penetration", "through penetration", "fire wall", "pipe through wall", "duct through wall", "live block", "A-1147"] },
+  { name: "rated-crossings", title: "List what goes through a fire-rated wall", builds: "A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, the pipe compared with typed listing limits, and a live block that lists them on a new sheet.", topics: ["firestop", "rated penetration", "through penetration", "fire wall", "pipe through wall", "duct through wall", "live block", "A-1147"] },
   { name: "sun-hours", title: "Count the direct sun on a terrace before and after a wall goes up", builds: "A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.", topics: ["sun hours", "shadow study", "shade", "solar access", "terrace", "live block", "A-1158"] },
   {
     name: "layer-takeoff",
@@ -1330,6 +1346,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Records the Showcase's synthetic Level 2 floor plate page as one area: two wings as outlines and the shaft as a deduction. Reports the gross, deducted and net areas. The measurement stays pending and the model's quantities are unchanged.",
     fixture: "showcase",
     topics: ["reference measurement", "PDF takeoff", "area deductions", "net area", "shaft", "outlines"],
+  },
+  {
+    name: "reference-region-scale",
+    title: "A detail at its own scale on a PDF page (G-956)",
+    builds: "Reads the named regions of the Showcase's synthetic plan-and-detail page and records shaft S1's width inside Detail 3 at the detail's own scale, not the page's. A measurement across the detail's edge would be refused. The measurement stays pending and the model's quantities are unchanged.",
+    fixture: "showcase",
+    topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
   },
   {
     name: "fire-evidence",
@@ -1457,10 +1480,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["phase", "built in", "demolished in", "selection", "bulk edit", "lock", "phase order"],
   },
   {
+    name: "bulk-parameter-review",
+    title: "Bulk field review",
+    builds: "Draws three walls and previews one acoustic rating for them and a level, without applying it. Each record left out has a row with its reason: locked, already set, or a level that has no such field.",
+    topics: ["instance field", "parameter", "selection", "bulk edit", "lock", "acoustic rating"],
+  },
+  {
     name: "zone-ceiling-evidence",
     title: "Zone ceilings",
     builds: "Sets up a saved three-room zone with authored hosted ceilings in two rooms. A second read contrasts modeled ceiling heights, native type and material references, and the room with no host assignment. An optional Showcase read compares Studio 104's separately authored floor finish, read through a supplied catalogue entry because no pack registers its layer set, with the slab's registered terrazzo layer set.",
     topics: ["zone", "ceiling", "room", "type", "assembly", "provenance"],
+  },
+  {
+    name: "host-review",
+    title: "Find mounts left behind by an edit",
+    builds: "Hangs two boxes on a wall and stands one on a slab, then cuts a door behind the first and cuts the slab back from under the third. Reports each before and after. Nothing is moved.",
+    topics: ["building.hostReview", "stale host", "wall mounted", "opening behind device", "slab cut back", "A-1175"],
   },
   {
     name: "hosted-finish",
@@ -1485,6 +1520,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Markup notes",
     builds: "Draws a sheet with three hand-drawn review marks, finds the strokes that have no note with markups.list, writes one with markups.setNote and queues a check-set image where every mark prints its note beside it.",
     topics: ["markups", "markup note", "check set", "redline", "review", "print note", "sheets"],
+  },
+  {
+    name: "view-markups",
+    title: "Review markups on a model view",
+    builds: "Creates a floor plan view, adds marker and highlighter review strokes directly on the view in model coordinates with markups.addOnView, lists them with markups.viewsWithMarkups and markups.listView, yellow-lines one addressed, and queues a view PNG with markups overlaid via markups.renderView.",
+    topics: ["markups", "view markups", "model view markups", "floor plan markup", "enlarged plan markup", "redline view", "markups.addOnView", "markups.listView", "markups.viewsWithMarkups", "markups.renderView"],
   },
   {
     name: "wall-gap-review",
@@ -1515,6 +1556,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check doors and windows against their wall's ratings",
     builds: "Draws an STC 50 smoke partition with an STC 30 door, a door that matches the wall and an STC 35 window, then runs the architecture.opening_rating_below_wall check on them. It flags the STC 30 door for sound and smoke and the window for sound (a window takes no smoke barrier value), and passes the matching door. Fire is left to the rating table.",
     topics: ["door rating", "window rating", "rated below wall", "sound", "acoustic", "stc", "smoke barrier", "model check", "lint", "architecture", "wall opening ratings", "opening-rating-check"],
+  },
+  {
+    name: "door-handover",
+    title: "Review doors for handover: schedule rating, wall and code side by side",
+    builds: "Draws a 1-hour STC 50 partition with a 45-minute door, a 60-minute door and a door marked \"90\" with no unit, then reads all three with building.doorHandover. It reports the schedule's RATING cell, the wall type, the recorded building code and what to look at for each door: the 45-minute door in the 1-hour wall, and the unreadable \"90\" with no sound class. It works out no required rating.",
+    topics: ["door handover", "fire door review", "door fire rating", "door schedule rating", "wall type rating", "code of record", "rated door", "architecture"],
   },
   {
     name: "action-receipt-review",
@@ -1730,6 +1777,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "drain slope", "minimum slope", "704.1", "3 inch drain", "sanitary"],
   },
   {
+    name: "drainage-angles",
+    title: "Fewer bends into a drain",
+    builds: "Synthetic 2 in. drains that join a 4 in. trunk straight into a wye and through one bend, a 60° turn off a 45° leg, and the list of ways in the fittings allow, with a refusal where none does.",
+    topics: ["plumbing", "drainage angles", "wye", "fewer bends", "takeoff angle", "branchOptions"],
+  },
+  {
     name: "signed-drain-fall",
     title: "Signed drain fall",
     builds: "One drain with explicit upstream and downstream ends. Compare its fall with a design target and the target with a separate synthetic minimum.",
@@ -1785,7 +1838,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "raceway-adjustment",
     title: "Check assigned EMT fill and current-carrying conductors",
     fixture: "showcase",
-    builds: "Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.",
+    builds: "Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Compare installed ampacity to link trips at example temperatures when neutral duty is known. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.",
     topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
   },
   {
@@ -1906,6 +1959,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fire alarm", "fire-alarm power", "standby current", "alarm current", "voltage drop", "DC", "battery", "amp-hours", "NAC", "SLC", "fire_alarm.loads", "fire_alarm.voltage_drop", "fire_alarm.battery", "add-on read"],
   },
   {
+    name: "emergency-source-route",
+    title: "Conduit from a generator through a transfer switch to a transformer",
+    builds: "Places a generator, a transfer switch and a transformer, the last two turned a quarter. Conduit runs from the generator's output to the emergency side, and from the load side to the transformer's primary. Each run is recorded as a circuit and every connection is read back.",
+    topics: ["generator", "transfer switch", "ats", "transformer", "secondary", "load side", "emergency power", "fire pump feed", "conduit", "source ports", "E-162"],
+  },
+  {
     name: "standby-sources",
     title: "Standby sources",
     builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches. Try declareInverter on a disposable copy to declare a generic unit with electrical.setStandbyRole and inspect its empty load list.",
@@ -2014,7 +2073,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "service-runs",
     title: "Service runs",
-    builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
+    builds: "Read, clear or restore HP-1's feeder assignment. Declare below-grade PVC Schedule 40 on E-104 duct bank way R1C1 independently of any assignment.",
     fixture: "showcase",
     topics: ["feeder", "service link", "conduit", "raceway", "assign", "clear", "realizedBy"],
   },
@@ -2031,6 +2090,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Checks the three Showcase G-926 samples: one slab and one run segment per campus building, and a studio wall with its window, a worktable and a duct elbow. Set interiors_only for a separate sample with the stair room and studio ceiling. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.",
     fixture: "showcase",
     topics: ["campus", "selected IFC", "chosen rooms", "selected ceilings", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "wall", "window", "part", "fitting", "elbow", "documents.exportModel", "G-926"],
+  },
+  {
+    name: "ifc-level-view-scope",
+    title: "Export one level or one view to IFC 4.3",
+    builds: "Inspects a storey and a floor plan (or 3D) view and, with write_files enabled, exports one IFC 4.3 file for that level (`scope: { level }`) and another for that view (`scope: { view }`), keeping whole-model GlobalIds and view visibility rules.",
+    fixture: "showcase",
+    topics: ["ifc", "ifc level", "ifc view", "export level to ifc", "export view to ifc", "level scope ifc", "view scope ifc", "storey ifc", "floor plan ifc", "partial ifc", "scoped IFC", "documents.exportModel", "scope"],
   },
   {
     name: "finish-schedule-join",

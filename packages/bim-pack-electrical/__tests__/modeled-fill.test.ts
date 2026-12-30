@@ -52,7 +52,7 @@ const entry: FeederTypeEntry = {
 const half: RunSize = { shape: "conduit", conduitType: "emt", tradeSizeMm: 12.7 };
 const id = "raceway-s1";
 
-function fixture(points = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 3000 }], betweenBoxes = false) {
+function fixture(points = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 3000 }], betweenBoxes: boolean | { x: number; y: number } = false) {
   const b = referenceDistribution();
   b.ok({ type: "save_catalog_entry", entry });
   for (const position of [1, 3]) {
@@ -66,7 +66,7 @@ function fixture(points = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 3000
       position: [300 * dx, 0, 300], direction: [dx, 0, 0],
     }));
     b.ok({ type: "place_part", partId: "box1", typeId: "box", partType, levelId: "lvl-1", offsetMm: 2200, position: { x: -300, y: 0 } });
-    b.ok({ type: "place_part", partId: "box2", typeId: "box", levelId: "lvl-1", offsetMm: 2200, position: { x: 2700, y: 350 } });
+    b.ok({ type: "place_part", partId: "box2", typeId: "box", levelId: "lvl-1", offsetMm: 2200, position: betweenBoxes === true ? { x: 2700, y: 350 } : betweenBoxes });
   }
   withUpgradePolicy(() => true, () => b.ok({
     type: "route_run", domain: "conduit", levelId: "lvl-1", system: { id: "power", kind: "power", name: "Power" },
@@ -86,6 +86,25 @@ function fixture(points = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 3000
 }
 
 describe("fill of a shared physical raceway", () => {
+  it("uses only the installed PVC schedule and updates the fill warning when it changes", () => {
+    const { model, segment } = fixture();
+    const size = { shape: "conduit", conduitType: "pvc", tradeSizeMm: 12.7 } as const;
+    const withSchedule = (schedule: string) => ({
+      ...model, elements: { ...model.elements, [id]: { ...segment, size, values: { "electrical.pvc_schedule": schedule } } },
+    });
+    const engine = new LintEngine([...conduitRules]);
+    const warning = () => engine.check({ config: DEFAULT_LINT_CONFIG }).find(f => f.rule === "conduit-fill")?.message;
+    const forty = withSchedule("40");
+    engine.build(forty, []);
+    expect(conduitFillReader(forty)(id)).toMatchObject({ status: "over_limit", conduitType: "pvc40", allowedIn2: 0.114 });
+    expect(warning()).toContain("PVC Schedule 40");
+    const eighty = withSchedule("80");
+    engine.advance(eighty, [segment.id]);
+    expect(conduitFillReader(eighty)(id)).toMatchObject({ status: "over_limit", conduitType: "pvc80", allowedIn2: 0.087 });
+    expect(warning()).toContain("PVC Schedule 80");
+    expect(conduitFillReader(withSchedule("unrecognized"))(id)).toMatchObject({ status: "unverified" });
+  });
+
   it("uses FMC area independently of its unknown OD and labels an overload correctly", () => {
     const { model, segment, c3 } = fixture();
     const size = { shape: "conduit", conduitType: "fmc", tradeSizeMm: 12.7 } as const;
@@ -124,6 +143,68 @@ describe("fill of a shared physical raceway", () => {
     expect(warnings()).toHaveLength(0);
   });
 
+  it("compares installed paths with explicit trips only on request and keeps the grouping warning", () => {
+    const { model, c1, c3, segment } = fixture();
+    const read = activePackSet().items(PACK_READ_POINT).find(r => r.id === "electrical.conduit_fill")!;
+    const thermal = { ambientC: 30, terminalC: 60 } as const;
+    const request = { segmentId: id, thermal };
+    const electrical = { feederType: "LT", ratingA: 20 };
+    const elements = {
+      ...model.elements, [id]: { ...segment, size: { ...half, tradeSizeMm: 25.4 } },
+      c1: { ...c1, electrical },
+      c3: { ...c3, electrical: { ...electrical, conductors: { ...conductorSet("10"), neutralSize: "14" } } },
+    };
+    const shared = { ...model, elements };
+    // Two 1P links, two returns, two EGCs. #10 Cu THHN: 40 A × .8 = 32 A,
+    // limited to 30 A at 60 °C. A #14 return => min(25 × .8, 15) = 15 A.
+    const phase = { role: "phase", correctedA: 32, allowableA: 30, deficitA: 0, protected: true };
+    expect(read.run(shared, request, WHOLE_MODEL_READ_SCOPE)).toMatchObject({
+      status: "within_limit", ampacity: { ...thermal, currentCarrying: 4, links: [
+        { linkId: "c1", status: "meets_trip", paths: [phase, { ...phase, role: "neutral" }] },
+        { linkId: "c3", status: "review_trip", paths: [phase, { role: "neutral", allowableA: 15, deficitA: 5, protected: false }] },
+      ] },
+    });
+    // The installed PVC schedule selects the fill row. Neither schedule changes
+    // the four carrying wires or the 5 A shortfall on the second return.
+    const pvc = (schedule: string) => read.run({ ...shared, elements: {
+      ...elements, [id]: { ...segment, size: { shape: "conduit", tradeSizeMm: 25.4, conduitType: "pvc" },
+        values: { "electrical.raceway_grade": "below", "electrical.pvc_schedule": schedule } },
+    } }, request, WHOLE_MODEL_READ_SCOPE);
+    for (const schedule of ["40", "80"]) {
+      expect(pvc(schedule)).toMatchObject({
+        status: "within_limit", conduitType: `pvc${schedule}`,
+        ampacity: { currentCarrying: 4, links: [
+          { linkId: "c1", status: "meets_trip" },
+          { linkId: "c3", status: "review_trip", paths: [phase, { role: "neutral", deficitA: 5 }] },
+        ] },
+      });
+    }
+    expect(pvc("unknown")).toMatchObject({ status: "unverified" });
+    expect(pvc("unknown")).not.toHaveProperty("ampacity");
+    // The #14 thermal limit reaches 20 A at 75 °C but 240.4(D) still limits the device to 15 A.
+    expect(conduitFillReader(shared)(id, { ambientC: 30, terminalC: 75 })).toMatchObject({
+      ampacity: { links: [{}, { status: "review_trip", paths: [{}, { allowableA: 20, deficitA: 0, protected: false }] }] },
+    });
+    expect(conduitFillReader(shared)(id, { ambientC: 40, terminalC: 60 })).toMatchObject({
+      ampacity: { links: [{ paths: [{ ambientFactor: 0.91, allowableA: expect.closeTo(29.12) }, {}] }, {}] },
+    });
+    expect(conduitFillReader(shared)(id)).not.toHaveProperty("ampacity");
+    // Omit the trip explicitly. The create command normally copies it onto the link.
+    const noTrip = { ...elements, c1: { ...c1, electrical: { feederType: "LT" } } };
+    expect(conduitFillReader({ elements: noTrip })(id, thermal)).toMatchObject({
+      ampacity: { links: [{ status: "unverified" }, { status: "review_trip" }] },
+    });
+    for (const invalid of [{ ambientC: 30 }, { ...thermal, ambientC: 95 }, { ...thermal, terminalC: 90 }, { ...thermal, factor: 1 }]) {
+      expect(read.run(shared, { segmentId: id, thermal: invalid }, WHOLE_MODEL_READ_SCOPE)).toHaveProperty("refused");
+    }
+    expect(read.run(shared, request, { holdsAll: kind => kind !== "service_link" })).toHaveProperty("refused");
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(shared, []);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toContainEqual(expect.objectContaining({
+      rule: "conduit-ampacity-adjustment", fix: expect.objectContaining({ hint: expect.stringContaining("conduitReview") }),
+    }));
+  });
+
   it.each([2, 3] as const)("counts an explicit %iP phase-only branch and its EGC, never a guessed neutral", (poles) => {
     const b = referenceDistribution();
     const wires = { sets: 1, material: "cu" as const, phaseSize: "10", groundSize: "10" };
@@ -157,6 +238,17 @@ describe("fill of a shared physical raceway", () => {
       status: "within_limit", conduitType: "fmc", allowedIn2: 0.127, phaseOnlyLinkIds: ["branch"],
       conductors: poles + 1, adjustment: { status: "screen", currentCarrying: poles, factor: 1 },
     });
+    // Installed PVC changes the available area, not the declared absence of a neutral.
+    const pvc = { ...segment, size: { ...half, conduitType: "pvc" as const } };
+    const readPvc = (schedule: string) => conduitFillReader({ elements: {
+      ...model().elements, [id]: { ...pvc, values: { "electrical.pvc_schedule": schedule } },
+    } })(id);
+    for (const [schedule, limit] of [["40", 0.114], ["80", 0.087]] as const) {
+      expect(readPvc(schedule)).toMatchObject({
+        status: "within_limit", conduitType: `pvc${schedule}`, allowedIn2: limit, phaseOnlyLinkIds: ["branch"],
+        conductors: poles + 1, adjustment: { status: "screen", currentCarrying: poles, factor: 1 },
+      });
+    }
     engine.advance(model(), change.elements.map(e => e.id));
     expect(findings()).toHaveLength(0);
     const link = b.el("branch");
@@ -168,6 +260,16 @@ describe("fill of a shared physical raceway", () => {
       status: poles === 2 ? "within_limit" : "over_limit", conductors: poles + 3, phaseOnlyLinkIds: ["branch"],
       adjustment: { status: "screen", currentCarrying: poles + 1, factor: poles === 2 ? 1 : 0.8 },
     });
+    // Five #10 conductors fit 1/2-inch PVC 40, but not PVC 80. A sixth fits neither.
+    for (const schedule of ["40", "80"]) {
+      const installed = { ...pvc, values: { "electrical.pvc_schedule": schedule } };
+      const read = conduitFillReader({ elements: { ...model().elements, branch: { ...link, design }, [id]: installed } });
+      expect(read(id)).toMatchObject({
+        status: poles === 2 && schedule === "40" ? "within_limit" : "over_limit",
+        conduitType: `pvc${schedule}`, phaseOnlyLinkIds: ["branch"], conductors: poles + 3,
+        adjustment: { status: "screen", currentCarrying: poles + 1, factor: poles === 2 ? 1 : 0.8 },
+      });
+    }
     // A replacement set owns its inventory. Never inherit the type's absence declaration.
     b.ok({ type: "edit_service_link", linkId: "branch", electrical: { conductors: wires } });
     expect(read()).toMatchObject({ status: "unverified", adjustment: { status: "unverified" } });
@@ -214,6 +316,7 @@ describe("fill of a shared physical raceway", () => {
     const { c1, segment } = fixture();
     const feeder = { ...c1, source: { ...c1.source, positions: [1, 3, 5] } };
     const model = { ...b.head, elements: { ...b.head.elements, c1: feeder, [id]: segment, nec: code } };
+    expect(conduitFillReader(model)(id, { ambientC: 30, terminalC: 75 })).not.toHaveProperty("ampacity");
     expect(conduitFillReader(model)(id)).toMatchObject({
       conductors: 5, adjustment: {
         status: "neutral_review", currentCarrying: null, factor: null, unresolvedNeutralLinkIds: ["c1"],
@@ -318,6 +421,77 @@ describe("fill of a shared physical raceway", () => {
     expect(findings).toContainEqual(expect.objectContaining({ elementIds: [segmentId], message: expect.stringMatching(/amend/i) }));
   });
 
+  it("screens one foot of EMT between two boxes without deciding nipple eligibility", () => {
+    const { model, segment, c1, c3 } = fixture([], { x: 604.8, y: 0 });
+    expect(segment.end.x - segment.start.x).toBeCloseTo(304.8);
+    const solo = { ...model, elements: { ...model.elements, c1: { ...c1, realizedBy: [segment.id] }, c3: { ...c3, realizedBy: [] } } };
+    const read = activePackSet().items(PACK_READ_POINT).find(r => r.id === "electrical.conduit_fill")!;
+    // Ordinary Chapter 9 fill. Three #10 THHN at 0.0211 in² each, including the EGC.
+    const result = read.run(solo, { segmentId: id }, WHOLE_MODEL_READ_SCOPE);
+    expect(result).toMatchObject({
+      status: "unverified", adjustment: { status: "unverified" },
+      ordinaryScreen: {
+        comparison: "within_ordinary_limit", exceptionApplied: false, conductors: 3, areaIn2: 0.0633,
+        allowedIn2: 0.122, fillPercent: 40,
+        inventory: [
+          { role: "phase", size: "10", count: 1 }, { role: "neutral", size: "10", count: 1 }, { role: "EGC", size: "10", count: 1 },
+        ],
+        adjustment: { status: "screen", currentCarrying: 2, factor: 1 },
+      },
+    });
+    expect(result).not.toHaveProperty("areaIn2");
+    expect(result).not.toHaveProperty("adjustment.factor");
+  });
+
+  it("reports an ordinary comparison and possible grouping adjustment without declaring a short EMT violation", () => {
+    const { model, segment, c1 } = fixture([], { x: 604.8, y: 0 });
+    const shared = { ...model, elements: { ...model.elements, c1: { ...c1, realizedBy: [segment.id] } } };
+    const result = conduitFillReader(shared)(id);
+    expect(result).toMatchObject({
+      status: "unverified", reason: expect.stringMatching(/ordinary.*0.1266.*0.1220.*24 inches/i),
+      ordinaryScreen: { comparison: "above_ordinary_limit", exceptionApplied: false, conductors: 6,
+        allowedIn2: 0.122, adjustment: { status: "screen", currentCarrying: 4, factor: 0.8 } },
+    });
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(shared, []);
+    const warnings = engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.elementIds.includes(segment.id));
+    expect(warnings).toMatchObject([{ rule: "conduit-fill", message: expect.stringMatching(/unverified.*ordinary.*nipple/i) }]);
+    expect(warnings[0]?.message).not.toMatch(/violation|overfilled|fails/i);
+  });
+
+  it("keeps multipole neutral duty conditional while counting extra conductors on a short span", () => {
+    const { model, c1, c3, segment } = fixture([{ x: 0, y: 0 }, { x: 304.8, y: 0 }]);
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: { ...entry, poles: 3 } });
+    const rows = [{ segmentId: id, role: "traveler", count: 2, currentCarrying: 1 }];
+    const design = { electrical: { ...c1.electrical, extraConductors: { version: 1, rows } } };
+    const link = { ...c1, realizedBy: [segment.id], source: { ...c1.source, positions: [1, 3, 5] }, design };
+    const elements = { ...model.elements, ...b.head.elements, c1: link, c3: { ...c3, realizedBy: [] } };
+    expect(conduitFillReader({ elements })(id)).toMatchObject({
+      status: "unverified", ordinaryScreen: {
+        conductors: 7, extraConductors: [{ role: "traveler", count: 2, currentCarrying: 1 }],
+        adjustment: { status: "neutral_review", factor: null, currentCarrying: null, unresolvedNeutralLinkIds: ["c1"],
+          minimumCount: { currentCarrying: 4 }, maximumCount: { currentCarrying: 5 } },
+      },
+    });
+  });
+
+  it("offers no short-span estimate for unresolved geometry, incomplete assignments or missing code data", () => {
+    const { model, segment, c1 } = fixture([], { x: 604.8, y: 0 });
+    const changes: ModelState["elements"][] = [
+      { [segment.id]: { ...segment, links: { ...segment.links, end: { elementId: asElementId("missing"), port: "left" } } } },
+      { [segment.id]: { ...segment, end: segment.start } },
+      { c1: { ...c1, electrical: { ratingA: 20 } } },
+      { c1: { ...c1, electrical: { feederType: "LT", conductors: { ...conductorSet("10"), sets: 2 } } } },
+      { nec: { ...code, determination: { ...code.determination, edition: "2017" } } },
+    ];
+    for (const change of changes) {
+      const result = conduitFillReader({ elements: { ...model.elements, ...change } })(id);
+      expect(result.status).toBe("unverified");
+      expect(result).not.toHaveProperty("ordinaryScreen");
+    }
+  });
+
   it("keeps the short FMC check independent of the EMT bend proof", () => {
     const { model, segment } = fixture();
     const span = { ...segment, links: {}, end: { ...segment.start, x: segment.start.x + 609.6 },
@@ -374,7 +548,7 @@ describe("fill of a shared physical raceway", () => {
       const { model, c3 } = fixture([{ x: 0, y: 0 }, { x: mm, y: 0 }, { x: mm, y: mm }]);
       return conduitFillReader({ elements: { ...model.elements, c3: { ...c3, realizedBy: [] } } })(id);
     };
-    expect(check(406.4).status).toBe("unverified");
+    expect(check(406.4)).toMatchObject({ status: "unverified", ordinaryScreen: { comparison: "within_ordinary_limit" } });
     expect(check(410)).toMatchObject({ status: "within_limit", adjustment: { currentCarrying: 2, factor: 1 } });
   });
 
@@ -390,7 +564,7 @@ describe("fill of a shared physical raceway", () => {
     expect(check(193)).toEqual(["within_limit", "within_limit"]);
   });
 
-  it("withholds fill at exactly 24 inches, including after a change of origin", () => {
+  it("retains only the ordinary screen at exactly 24 inches, including after a change of origin", () => {
     const { model, segment } = fixture();
     const check = (origin: number, length: number) => {
       const start = { ...segment.start, x: origin };
@@ -401,6 +575,7 @@ describe("fill of a shared physical raceway", () => {
       const limit = check(origin, 609.6);
       expect(limit).toMatchObject({ status: "unverified", reason: expect.stringContaining("24 inches") });
       expect(limit).not.toHaveProperty("areaIn2");
+      expect(limit).toMatchObject({ ordinaryScreen: { comparison: "above_ordinary_limit", exceptionApplied: false } });
       expect(check(origin, 609.601).status).toBe("over_limit");
     }
   });
