@@ -4187,10 +4187,10 @@ export default defineScript({
   },
   {
     name: "documents.recordSetPlan",
-    summary: "Plan an as-built record set (closeout record drawings): from \"as_built\" or { version: \"<saved version name>\" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.",
+    summary: "Plan an as-built record set (closeout record drawings): from \"as_built\" or { version: \"<saved version name>\" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. When optional host provenance (lineageRole, lineageName, savedVersions) is supplied, verifies that the source really is an as_built copy or matching saved version. missing names references that match no single sheet; problems says, in words, what stops the issue (non-as-built copy, version mismatch, no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.",
     signature: "recordSetPlan(ctx: ScriptContext, options: RecordSetPlanOptions): RecordSetPlan",
     example: kitExampleSource("record-set"),
-    topics: ["record set", "record drawings", "as built", "as-built", "closeout", "issue", "sign", "seal", "ml-dsa-87", "fingerprint", "drawing set"],
+    topics: ["record set", "record drawings", "as built", "as-built", "closeout", "issue", "sign", "seal", "ml-dsa-87", "fingerprint", "drawing set", "provenance"],
   },
   {
     name: "documents.recordSetCheck",
@@ -4201,10 +4201,10 @@ export default defineScript({
   },
   {
     name: "documents.verifyRecordSet",
-    summary: "Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). Ed25519, P-256, RSA-2048 and every algorithm other than ml-dsa-87 read broken, with the reason. Needs no model; await it.",
+    summary: "Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against trusted ML-DSA-87 public keys (or interim P-384 trustedInterimKeys paired with a mandatory server-side ML-DSA-87 counter-signature). status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). signingMode reports ml-dsa-87 or es384+ml-dsa-87. Ed25519, P-256, RSA-2048 and standalone es384 without an ML-DSA-87 counter-signature read broken, with the reason. Needs no model; await it.",
     signature: "verifyRecordSet(manifest: unknown, pdfDigests: Record<string, string>, envelope: unknown, options?: RecordSetVerifyInput): Promise<RecordSetCheck>",
     example: kitExampleSource("record-set"),
-    topics: ["record set", "verify", "signature", "ml-dsa-87", "post-quantum", "pqc", "sha512", "record drawings", "tamper", "changed page"],
+    topics: ["record set", "verify", "signature", "ml-dsa-87", "es384", "counter-signature", "post-quantum", "pqc", "sha512", "record drawings", "tamper", "changed page"],
   },
   {
     name: "documents.deliverableMatrix",
@@ -4247,10 +4247,10 @@ export default defineScript({
   },
   {
     name: "documents.issuedDeliverableReceipt",
-    summary: "Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.",
+    summary: "Use a retained drawing-set manifest or record-set manifest and the digest measured from its exact issued page to cite receipt of the sheet in a deliverable matrix. Being issued does not mean signed; the host verifies record-set ML-DSA-87 signatures separately to mark rows Signed.",
     signature: "issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt",
     example: kitExampleSource("deliverable-matrix"),
-    topics: ["deliverable", "issue manifest", "exact sheet receipt", "digest", "drawing set"],
+    topics: ["deliverable", "issue manifest", "record set", "exact sheet receipt", "digest", "drawing set", "signed"],
   },
   {
     name: "documents.technicalRoomFit",
