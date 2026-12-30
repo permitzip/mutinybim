@@ -150,7 +150,7 @@ type Drag =
    * a click selects, a drag past a few pixels moves them all with one Move command on release.
    */
   | { readonly kind: 'items-move'; readonly ids: readonly string[]; readonly from: Vec2; readonly to: Vec2; readonly started: boolean; readonly collapseTo: string | null }
-  /** A grip on a selected drawing item. Track the press separately from the grip centre. */
+  /** A grip on a selected dimension, tag or note leader. */
   | { readonly kind: 'grip'; readonly id: string; readonly grip: Grip; readonly from: Vec2; readonly to: Vec2 }
   /** A corner of a region or callout boundary being sketched (Edit Boundary), paper mm. */
   | { readonly kind: 'boundary-vertex'; readonly index: number; readonly to: Vec2 }
@@ -1913,7 +1913,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         } else if (drag.grip.kind === 'callout-head') {
           setActiveSnap(null)
           setDrag({ ...drag, to: at })
-        } else if (drag.grip.kind === 'detail-end' && grid && !e.altKey) {
+        } else if (drag.grip.kind === 'detail-end' && sheet?.kind === 'sheet' && !active) {
           const point = draftInput.constrain(at, null)
           // Object snaps take priority. A square alignment only locks its own axis.
           const guide = point.snapKind === 'perpendicular' ? point.guideLine : null
@@ -1922,8 +1922,9 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
             break
           }
           const coordinate = (axis: 'x' | 'y') => {
+            // The press may be off-centre. Keep a stationary axis fixed even when bypassing guides.
             if (at[axis] === drag.from[axis]) return drag.grip.at[axis]
-            if (point.at[axis] !== at[axis] || guide?.[0][axis] === point.at[axis]) return point.at[axis]
+            if (!grid || e.altKey || point.at[axis] !== at[axis] || guide?.[0][axis] === point.at[axis]) return point.at[axis]
             return at[axis] + (snapSheetAxis(grid, axis, [at[axis]], 0, snapReach) ?? 0)
           }
           setDrag({ ...drag, to: { x: coordinate('x'), y: coordinate('y') } })
