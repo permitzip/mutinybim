@@ -11232,8 +11232,6 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseInstallSheet(m));
   // P-118 (#2388): straight pipes read from a synthetic PCF as reference linework, live through a hidden linked drawing's frame.
   m = runCmds(m, showcasePcfLineworkSheet());
-  // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
-  m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.
   m = runCmds(m, showcaseLayoutPointsSheet());
   // G-965: the campus's rooms compared with office 219A, property by property, live from the model.
@@ -11243,14 +11241,12 @@ function buildShowcase(modelId: string): ModelState {
   // A-1130 (#2289): the design studio's layout constraints, live from the model, as an assistant reads them before a layout.
   m = runCmds(m, showcaseRoomConstraintsSheet(m));
   m = runCmds(m, showcaseFocusedLayout(m));
-  m = runCmds(m, showcaseStagedUnit(m));
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.
   m = runCmds(m, showcaseBcfTopicsSheet());
   // Sheet G-997 (#2298): the starter metric set read from the model each time it prints, with its values digest.
   m = runCmds(m, showcaseMetricsPackageSheet());
   // Sheet G-982 (#2273): the questions that came back in a BCF file, imported through the preview plan, listed live.
   m = runCmds(m, showcaseBcfImportSheet(m));
-  m = runCmds(m, showcaseCo2Control(m));
   // G-012: the campus's live design metrics (area by use and level, counts), read from the model each time it prints.
   m = runCmds(m, showcaseDesignMetricsSheet());
   // G-466 (#2317): a grouped schedule row with one locked marker; editing the row changes the other two.
@@ -11283,6 +11279,12 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-476 (#2340): one instance field (acoustic rating) reviewed on the same walls and Level 1, nothing applied.
   m = runCmds(m, showcaseBulkFieldReview(m));
+  // BA-105, M-319 and M-315 record the finished model. Keep all physical
+  // seeds above this point. The energy export watches every zone, including
+  // the C-139 irrigation zones. Publish before capturing the as-built sheets.
+  m = runCmds(m, showcaseUnitEnergy(m));
+  m = runCmds(m, showcaseStagedUnit(m));
+  m = runCmds(m, showcaseCo2Control(m));
   // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.
   m = runCmds(m, showcaseRecordSet(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
