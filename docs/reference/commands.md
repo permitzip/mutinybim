@@ -95,6 +95,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`delete_sheet`](#delete_sheet) | kernel |
 | [`delete_spaces`](#delete_spaces) | kernel |
 | [`delete_stacks`](#delete_stacks) | add-on |
+| [`delete_surface_coverage_target`](#delete_surface_coverage_target) | kernel |
 | [`delete_tag_style`](#delete_tag_style) | kernel |
 | [`delete_text_note`](#delete_text_note) | kernel |
 | [`delete_text_style`](#delete_text_style) | kernel |
@@ -299,6 +300,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`update_view_template`](#update_view_template) | kernel |
 | [`upsert_operating_schedule`](#upsert_operating_schedule) | kernel |
 | [`upsert_performance_curve`](#upsert_performance_curve) | kernel |
+| [`upsert_surface_coverage_target`](#upsert_surface_coverage_target) | kernel |
 
 ## accept_derived_zone
 
@@ -1056,6 +1058,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## delete_stacks
 
 - stackIds: string[]
+
+## delete_surface_coverage_target
+
+- targetId: string
 
 ## delete_tag_style
 
@@ -2598,3 +2604,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - key: string
 - name?: string
 - curve: { kind: "table_lookup"; independentVar: string; independentUnit?: string; dependentVar: string; dependentUnit?: string; interpolation?: "linear"|"cubic"; extrapolation?: "clamp"|"linear"; points: { x: number; y: number }[]; minX?: number; maxX?: number; minY?: number; maxY?: number } | { kind: "table_lookup_nd"; axes: { variable: string; unit?: string; values: number[]; interpolation?: "linear"|"cubic"; extrapolation?: "clamp"|"linear" }[]; dependentVar: string; dependentUnit?: string; values: number[]; minY?: number; maxY?: number } | { kind: "quadratic"; independentVar: string; independentUnit?: string; dependentVar: string; dependentUnit?: string; coefficients: unknown[]; minX?: number; maxX?: number; minY?: number; maxY?: number } | { kind: "cubic"; independentVar: string; independentUnit?: string; dependentVar: string; dependentUnit?: string; coefficients: unknown[]; minX?: number; maxX?: number; minY?: number; maxY?: number } | { kind: "biquadratic"; independentVars: unknown[]; independentUnits?: unknown[]; dependentVar: string; dependentUnit?: string; coefficients: unknown[]; minX?: number; maxX?: number; minY?: number; maxY?: number; minOut?: number; maxOut?: number }
+
+## upsert_surface_coverage_target
+
+- target: { id: string; label?: string; target: { roomId: string } | { zone: {…} }; phaseId: string; finishIds: string[]; exclusions?: { x: number; y: number }[][]; toleranceMm2?: number }

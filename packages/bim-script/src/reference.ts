@@ -9111,11 +9111,15 @@ export interface OpenSpaceBoundary {
 export type OpenSpaceBoundariesResult =
   | { readonly status: "not_verified"; readonly reason: string }
   | { readonly status: "checked"; readonly slabId: string; readonly levelId: string; readonly findings: readonly OpenSpaceBoundary[] };
+export interface FinishZone {
+  readonly levelId: string;
+  readonly outline: readonly PlanPoint[];
+  readonly offset?: Measure;
+}
 export interface FloorFinishCoverageSpec {
-  readonly target: { readonly roomId: string } | {
-    readonly zone: { readonly levelId: string; readonly outline: readonly PlanPoint[]; readonly offset?: Measure };
-  };
+  readonly target: { readonly roomId: string } | { readonly zone: FinishZone };
   readonly finishIds: readonly string[];
+  readonly phaseId?: string;
   readonly exclusions?: readonly (readonly PlanPoint[])[];
   readonly tolerance?: Measure;
 }
@@ -9132,6 +9136,59 @@ export type FloorFinishCoverage =
       readonly uncoveredArea: Measure;
       readonly regions: readonly { readonly outline: readonly PlanPoint[]; readonly area: Measure }[];
     };
+export interface FloorFinishCoverageValidationSpec {
+  readonly target?: { readonly roomId: string } | { readonly zone: FinishZone } | null;
+  readonly targetId?: string;
+  readonly finishIds?: readonly string[];
+  readonly phaseId?: string;
+  readonly exclusions?: readonly (readonly PlanPoint[])[];
+  readonly tolerance?: Measure;
+}
+export type FloorFinishCoverageValidation =
+  | { readonly status: "needs_target"; readonly reason: string }
+  | { readonly status: "not_verified"; readonly reason: string; readonly targetId?: string }
+  | {
+      readonly status: "pass" | "fail";
+      readonly targetId?: string;
+      readonly phaseId: string;
+      readonly levelId: string;
+      readonly offset: Measure;
+      readonly finishIds: readonly string[];
+      readonly activeFinishIds: readonly string[];
+      readonly inactiveFinishIds: readonly string[];
+      readonly deletedFinishIds: readonly string[];
+      readonly tolerance: Measure;
+      readonly confirmationDigest: string;
+      readonly expectedArea: Measure;
+      readonly coveredArea: Measure;
+      readonly uncoveredArea: Measure;
+      readonly regions: readonly { readonly outline: readonly PlanPoint[]; readonly area: Measure }[];
+    };
+export interface FloorFinishCoverageTargetSpec {
+  readonly id: string;
+  readonly label?: string;
+  readonly target: { readonly roomId: string } | { readonly zone: FinishZone };
+  readonly phaseId?: string;
+  readonly finishIds: readonly string[];
+  readonly exclusions?: readonly (readonly PlanPoint[])[];
+  readonly tolerance?: Measure;
+}
+export interface FloorFinishExclusionConfirmationSpec {
+  readonly targetId: string;
+  readonly digest: string;
+  readonly exclusions?: readonly (readonly PlanPoint[])[];
+  readonly persistExclusions?: boolean;
+  readonly reason?: string;
+}
+export interface ConfiguredFloorFinishCoverageTarget {
+  readonly id: string;
+  readonly label?: string;
+  readonly target: { readonly roomId: string } | { readonly zone: { readonly levelId: string; readonly outline: readonly PlanPoint[]; readonly offset: Measure } };
+  readonly phaseId: string;
+  readonly finishIds: readonly string[];
+  readonly exclusions: readonly (readonly PlanPoint[])[];
+  readonly tolerance: Measure;
+}
 export interface ServicesInRegion { readonly from: Measure; readonly to: Measure; readonly bottom: Measure; readonly top: Measure }
 /** A plan rectangle: two opposite corners, in either order. */
 export interface ServicesInPlanRegion { readonly from: PlanPoint; readonly to: PlanPoint }

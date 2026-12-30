@@ -179,6 +179,7 @@ spacesReferenceRegions = spaces:reference-regions
 spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
 submittalsRecords = submittals:records
+surfaceCoverageTargets = organization:surface_coverage_targets
 tagsMaskLeader = annotation:tag_mask_leader
 tagsSlabStyles = annotation:tag_slab_styles
 tagsSlopeArrow = annotation:tag_slope_arrow
@@ -323,6 +324,7 @@ organization:performance_data_1
 organization:project_parameters
 organization:project_publication
 organization:setup
+organization:surface_coverage_targets
 packs:pins
 partition:class_disciplines
 parts:beam_follow_xy
@@ -542,6 +544,7 @@ organization:performance_data_1
 organization:project_parameters
 organization:project_publication
 organization:setup
+organization:surface_coverage_targets
 packs:pins
 partition:class_disciplines
 parts:beam_follow_xy

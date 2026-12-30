@@ -21,6 +21,7 @@ import { carryJoinedEndsOfMove } from "./joins/carry";
 import { hasOpeningCut, openingHolesOverlap, openingHoleSpan, openingsCombine } from "./hosting/rows";
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { partsStandingOnSlabs, refuseStrandedBodies, translatedSlab } from "./placement/slab-move";
+import type { SurfaceCoverageConfirmation } from "./placement/surface-coverage-types";
 import { draftElements, elementValues, elementsOfKind } from "./store";
 import type { PlannedPlacement } from "./placement/types";
 import { plannedForSpaces, plannedRoomGone, withPlannedSpace } from "./placement/planned-index";
@@ -328,6 +329,10 @@ export interface CommandContext {
   readonly privateNotePublication?: { readonly revision: number; readonly privateNote: string; readonly publicNote: string };
   /** Explicit determination ids acknowledged/overridden for this command when `model.settings.strictProvenance` is enabled. */
   readonly overrideDeterminationIds?: readonly string[];
+  /** Explicit floor-finish coverage confirmations bound by digest to the target and proposed final geometry. */
+  readonly coverageConfirmations?: readonly SurfaceCoverageConfirmation[];
+  /** Internal script-staging flag: skip post-edit coverage guard on intermediate steps; final batch always validates. */
+  readonly skipCoverageGuard?: boolean;
 }
 
 /** What one merged part writes on Main (the model server's `MainLander`). */
