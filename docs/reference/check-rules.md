@@ -290,7 +290,7 @@ From an add-on.
 | `struct.footing_outline_invalid` | error | 1 | `default`, `issue` | none | Footing with an outline that can't be used |
 | `struct.footing_butt_inactive` | warning | 1 | `default`, `issue` | none | Strip footing whose link to a pad no longer applies |
 | `struct.beam_section_unresolved` | warning | 1 | `default`, `coordination`, `issue` | none | Beam section isn't in the steel catalogue |
-| `struct.beam_serviceability` | error | 1 | `default`, `issue` | limits: Firm/project lookup_table in slot "struct.deflection_limits", applicable design_limit records, and member struct.serviceability.* criteria. | Structural beam serviceability deflection check against firm/project policy criteria |
+| `struct.beam_serviceability` | error | 1 | `default`, `issue` | limits: Simple spans with modeled dead, live and equipment loads. Snow and wind are outside this check. Firm/project lookup_table in slot "struct.deflection_limits", applicable design_limit records, and member struct.serviceability.* criteria. | Structural beam serviceability deflection check against firm/project policy criteria |
 
 ## systems
 
