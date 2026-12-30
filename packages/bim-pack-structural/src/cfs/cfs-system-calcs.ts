@@ -59,7 +59,7 @@ const COLUMN_EXAMPLE: CfsBuiltUpColumnInput = {
   fasteners: { spacingIn: 12, availableLb: 900, source: "SAMPLE: two No. 10 screws, from no maker" }, ends: { kind: "seated", gapIn: 0.0625, source: "SAMPLE: both studs tight in the track over concrete" },
 };
 export const CFS_BUILT_UP_COLUMN_CALC = defineCalc({
-  id: "struct.cfs_built_up_column", version: "1.1.0", domain: "struct", title: "Two studs back to back as a column (AISI S100-16 I1.2)",
+  id: "struct.cfs_built_up_column", version: "1.2.0", domain: "struct", title: "Two studs back to back as a column (AISI S100-16 I1.2)",
   summary: "Two equal lipped C-sections with their webs together. They count as one section only where the fasteners' spacing and strength and the tied ends meet I1.2, with the slenderness it adjusts. Otherwise the pair is two studs side by side, and the result says why.",
   codeFamily: null, needsModel: false, input: cfsBuiltUpColumnSchema, example: COLUMN_EXAMPLE,
   run: (input: z.output<typeof cfsBuiltUpColumnSchema>) => report<CfsBuiltUpColumn>(checkBuiltUpColumn(input), AID, (r): CalcValue[] => [{ key: "acts", label: "The pair acts", value: r.acts, unit: null, cite: cite("I1.2") }, ...r.why.slice(0, 1).map((w): CalcValue => ({ key: "why", label: "Why", value: w, unit: null, cite: cite("I1.2") }))]),

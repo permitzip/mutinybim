@@ -1,14 +1,15 @@
 import { z } from "zod";
-import { necCite, necNameOnly, noTablesForCode, parseConductorSize, resolveNecEdition, type NecEdition } from "@permitzip/bim-calc";
+import { INSULATION_TEMP_C, necCite, necNameOnly, noTablesForCode, parseConductorSize, resolveNecEdition, type NecEdition } from "@permitzip/bim-calc";
 import {
   fittingBody, isKnownServiceRole, isLiveElement, linkAdapterId, linkDesign, readRecordedCode, samePoint, sameSize,
   segmentLength3, serviceLinksByRun, straightPiece, type ModelState, type RunPoint, type RunSegment, type ServiceLink,
 } from "@permitzip/bim-kernel";
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-kernel/packs";
 import { modelCodeOutsideNec } from "../connections/recorded-code";
-import { linkConstruction } from "../catalog/feeder-types";
+import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
+import { PVC_SCHEDULE } from "../conduit/installation";
 import { conduitProduct, conduitTradeSize } from "../conduit/products";
-import { adjustmentFactor, installedConduitFill, type FillConductor } from "./nec";
+import { adjustmentFactor, conductorAmpacity, installedConduitFill, protection, type FillConductor } from "./nec";
 
 type Elements = ModelState["elements"];
 
@@ -92,6 +93,50 @@ function carryingScreen(nec: NecEdition, count: number, unresolvedNeutralLinkIds
   return { ...basis, status: "screen" as const, ...at(count) };
 }
 
+const thermalInput = z.strictObject({
+  ambientC: z.number().min(-40).max(85),
+  terminalC: z.union([z.literal(60), z.literal(75)]),
+});
+type Thermal = z.infer<typeof thermalInput>;
+type AssignedSet = { link: ServiceLink; wires: FillConductor[] };
+
+/** Compare the installed current paths to the link trip. A catalog rating
+ * cannot stand in for an absent protective device. Travelers and switched
+ * hots use the phase construction and already contribute to the count. */
+function installedAmpacity(elements: Elements, nec: NecEdition, thermal: Thermal, currentCarrying: number, sets: AssignedSet[]) {
+  const links = sets.map(({ link, wires }) => {
+    const linkId = link.id;
+    const breakerA = electricalLinkDesign(link)?.ratingA;
+    const metal = linkConstruction(elements, link).conductors?.material;
+    if (!breakerA || breakerA <= 0 || (metal !== "cu" && metal !== "al")) {
+      return { linkId, status: "unverified" as const, reason: "Confirm the link trip rating and conductor material." };
+    }
+    const material = metal === "cu" ? "copper" as const : "aluminum" as const;
+    const paths = [];
+    for (const { role, size, insulation } of wires) {
+      if (role !== "phase" && role !== "neutral") continue;
+      const a = conductorAmpacity(nec, {
+        size, material, insulationTempC: INSULATION_TEMP_C[insulation], terminalTempC: thermal.terminalC,
+        ambientC: thermal.ambientC, currentCarrying,
+      });
+      if (a.allowable === null) return { linkId, status: "unverified" as const, reason: "No applicable ampacity or correction table entry." };
+      // Conservative comparison only. No next-size-up allowance.
+      const device = protection(nec, size, material, a.allowable, breakerA, true);
+      paths.push({
+        role, size, insulation, baseA: a.base, ambientFactor: a.ambientFactor, adjustmentFactor: a.adjustmentFactor,
+        correctedA: a.corrected, terminalLimitA: a.terminalLimit, allowableA: a.allowable,
+        deficitA: Math.max(0, breakerA - a.allowable), protected: device.ok, reason: device.reason,
+        citations: [...a.cite, ...device.cite].map(c => c.text),
+      });
+    }
+    return { linkId, breakerA, material, paths, status: paths.every(p => p.protected) ? "meets_trip" as const : "review_trip" as const };
+  });
+  return {
+    ...thermal, currentCarrying, links,
+    scope: "Segment only. Shared ambient and lowest terminal ratings. Check actual loads, other spans, special equipment, exceptions and adopted tables separately.",
+  };
+}
+
 // NEC Chapter 9 Table 1, Note 4. Allow for coordinate round-off at 24 in.
 const SHORT_MM = 24 * 25.4 + 1e-6;
 
@@ -125,12 +170,15 @@ function adjacentLeg(elements: Elements, leg: RunSegment, side: "start" | "end",
 /** Credit straight pieces only, with both bend cutbacks removed. Each leg
  * must already carry the same assignments. Never infer missing conductors. */
 function continuousEmt(elements: Elements, assignments: ReturnType<typeof serviceLinksByRun>) {
-  const verified = new Map<string, boolean>();
+  // A valid short chain can support an ordinary comparison. An unresolved
+  // connection, assignment or cutback cannot establish even that basis.
+  type LengthProof = "long" | "short" | false;
+  const verified = new Map<string, LengthProof>();
   return (first: RunSegment, links: readonly ServiceLink[]) => {
     const cached = verified.get(first.id);
     if (cached !== undefined) return cached;
     const pending = new Set([first]);
-    function check() {
+    function check(): LengthProof {
       let straightMm = 0;
       let ends = 0;
       for (const leg of pending) {
@@ -150,7 +198,8 @@ function continuousEmt(elements: Elements, assignments: ReturnType<typeof servic
           else pending.add(next);
         }
       }
-      return ends === 2 && straightMm > SHORT_MM;
+      if (ends !== 2) return false;
+      return straightMm > SHORT_MM ? "long" : "short";
     }
     const ok = check();
     for (const leg of pending) verified.set(leg.id, ok);
@@ -167,10 +216,10 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
   const { elements } = model;
   const assignments = serviceLinksByRun(elements);
   const extrasByLink = new Map<ServiceLink, ReturnType<typeof extraInventory>>();
-  const partOfLongRun = continuousEmt(elements, assignments);
+  const lengthProof = continuousEmt(elements, assignments);
   const nec = recordedNec(elements);
   const outsideNec = modelCodeOutsideNec(model);
-  return (segmentId: string) => {
+  return (segmentId: string, thermal?: Thermal) => {
     const segment = elements[segmentId];
     const links = segment?.kind === "run_segment" ? assignments.get(segment.id) ?? [] : [];
     const subject = { segmentId, linkIds: links.map((l) => l.id), edition: nec?.edition ?? null };
@@ -178,10 +227,14 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
       ...subject, status: "unverified" as const, reason, adjustment: { status: "unverified" as const, reason },
     });
     if (segment?.kind !== "run_segment" || segment.domain !== "conduit" || segment.size.shape !== "conduit") return unknown("Select a modeled conduit segment.");
-    const { conduitType, tradeSizeMm } = segment.size;
+    const { conduitType: material, tradeSizeMm } = segment.size;
+    // Use the installed segment, never the feeder's proposed schedule, for internal area.
+    const schedule = segment.values?.[PVC_SCHEDULE];
+    if (material !== "pvc" && schedule !== undefined) return unknown("Clear the PVC schedule on this non-PVC segment.");
+    const conduitType = material !== "pvc" ? material : schedule === "40" ? "pvc40" : schedule === "80" ? "pvc80" : "pvc";
     if (conduitProduct(conduitType)?.isCable) return unknown("Cable assemblies require their own dimensions and rules.");
     if (conduitType === "pvc") return unknown("The modeled PVC segment has no recorded schedule (40 or 80).");
-    if (conduitType !== "emt" && conduitType !== "fmc") return unknown(`No installed Table 4 data for ${conduitType.toUpperCase()}.`);
+    if (conduitType !== "emt" && conduitType !== "fmc" && conduitType !== "pvc40" && conduitType !== "pvc80") return unknown(`No installed Table 4 data for ${conduitType.toUpperCase()}.`);
     const trade = conduitTradeSize(tradeSizeMm);
     if (!trade) return unknown("Unlisted trade size.");
     if (!links.length) return unknown("No circuits or feeders assigned to this segment.");
@@ -196,9 +249,11 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
     if (lengthMm <= SHORT_MM && conduitType !== "emt") {
       return unknown("For segments up to 24 inches, check possible nipple exceptions separately.");
     }
-    if (lengthMm <= SHORT_MM && !partOfLongRun(segment, links)) {
+    const proof = lengthMm <= SHORT_MM ? lengthProof(segment, links) : "long";
+    if (!proof) {
       return unknown("Cannot confirm more than 24 inches of continuous EMT. Check the bends, assignments and possible nipple exceptions.");
     }
+    const sets: AssignedSet[] = [];
     const conductors: FillConductor[] = [];
     const extraConductors: (Extra & { linkId: string })[] = [];
     let carrying = 0;
@@ -207,6 +262,7 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
     for (const link of links) {
       const wires = inventory(elements, link);
       if (typeof wires === "string") return unknown(`${link.id}: ${wires}`);
+      if (thermal) sets.push({ link, wires });
       conductors.push(...wires);
       const poles = link.source.positions.length;
       carrying += poles;
@@ -224,9 +280,31 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
         }
       }
     }
+    // NEC Ch. 9 Table 1 Note 4 and 310.15(C)(1) exceptions require separate
+    // review. A short length alone establishes neither eligibility nor a violation.
+    if (proof === "short") {
+      const ordinary = installedConduitFill(nec, "emt", trade.metric, conductors);
+      if (ordinary.status === "unverified") return unknown(ordinary.reason);
+      const { status, ...fill } = ordinary;
+      const reason = `Ordinary fill uses ${fill.areaIn2.toFixed(4)} in² against ${fill.allowedIn2.toFixed(4)} in². ` +
+        "Straight EMT totals at most 24 inches. Check full length and nipple eligibility. No exception applied.";
+      return {
+        ...unknown(reason),
+        ordinaryScreen: {
+          ...fill, inventory: conductors, phaseOnlyLinkIds, extraConductors, exceptionApplied: false,
+          comparison: status === "within_limit" ? "within_ordinary_limit" : "above_ordinary_limit",
+          adjustment: carryingScreen(nec, carrying, unresolvedNeutralLinkIds, extraConductors),
+        },
+      } as const;
+    }
     const result = installedConduitFill(nec, conduitType, trade.metric, conductors);
-    if (result.status === "unverified") return { ...unknown(result.reason), conduitType };
-    return { ...subject, conduitType, ...result, phaseOnlyLinkIds, extraConductors, adjustment: carryingScreen(nec, carrying, unresolvedNeutralLinkIds, extraConductors) };
+    if (result.status === "unverified") return { ...unknown(result.reason), conduitType } as const;
+    const adjustment = carryingScreen(nec, carrying, unresolvedNeutralLinkIds, extraConductors);
+    return {
+      ...subject, conduitType, ...result, phaseOnlyLinkIds, extraConductors, adjustment,
+      ...(thermal && adjustment.status === "screen"
+        ? { ampacity: installedAmpacity(elements, nec, thermal, adjustment.currentCarrying, sets) } : {}),
+    } as const;
   };
 }
 
@@ -314,7 +392,7 @@ export const EXTRA_CONDUCTOR_PLAN: PackReadDef = {
   },
 };
 
-const fillInput = z.object({ segmentId: z.string().trim().min(1).max(200) }).strict();
+const fillInput = z.object({ segmentId: z.string().trim().min(1).max(200), thermal: thermalInput.optional() }).strict();
 
 /** A slice without all service links could mistake a shared conduit for an empty one. */
 export function conduitFillReadIssue(scope?: PackReadScope): string | null {
@@ -327,9 +405,9 @@ export const MODELED_CONDUIT_FILL_READ: PackReadDef = {
   label: "Check modeled conduit fill and current-carrying conductor adjustment by segmentId (NEC Chapter 9 and 310.15)",
   run(model, input, scope) {
     const parsed = fillInput.safeParse(input);
-    if (!parsed.success) return { refused: "Provide one conduit segmentId." };
+    if (!parsed.success) return { refused: "Provide one conduit segmentId. Optional thermal requires ambientC (-40 to 85) and terminalC (60 or 75)." };
     const issue = conduitFillReadIssue(scope);
     if (issue) return { refused: issue };
-    return conduitFillReader(model)(parsed.data.segmentId);
+    return conduitFillReader(model)(parsed.data.segmentId, parsed.data.thermal);
   },
 };

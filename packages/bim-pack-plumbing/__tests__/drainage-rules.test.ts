@@ -8,7 +8,7 @@
  * no rule in the engine says any of this).
  */
 import type { ModelState } from "@permitzip/bim-kernel";
-import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
+import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit, type Finding } from "@permitzip/bim-lint";
 import { drainageRules } from "../src/lint/drainage";
 import { DrainageBuilding } from "../../bim-kernel/__tests__/drainage-fixtures";
 
@@ -49,6 +49,32 @@ describe("drainage lint pack", () => {
     expect(pumpFinding?.fix?.tool).toBe("bim_edit_load_point");
   });
 
+  it("checks the basement against its own sewer and flags both risks when reassigned uphill", () => {
+    const b = new DrainageBuilding();
+    b.manhole({ invertFt: -12, rimFt: -11, confidence: "verified" }, "mh-1", "MH-1");
+    b.manhole({ invertFt: -8.5, rimFt: -2, confidence: "verified" }, "mh-2", "MH-2");
+    b.drains("upper", "lvl-1", 1, 2, "mh-2");
+    b.ok({ type: "create_load", loads: [{ id: "deep", service: "sanitary", anchor: { kind: "point", levelId: "lvl-b", position: { x: 0, y: 0 } }, values: { dfu: 4 }, servedBy: "mh-1" }] });
+    expect(findings(b.head)).toEqual([]);
+    const engine = new LintEngine(drainageRules);
+    const previous = b.head;
+    engine.build(previous, []);
+    b.ok({ type: "edit_load_point", loadId: "deep", servedBy: "mh-2" });
+    expect(findings(b.head).map((f) => [f.rule, f.elementIds])).toEqual([
+      ["sewer-floor-needs-pump", ["lvl-b", "mh-2"]],
+      ["sewer-floor-needs-backwater", ["lvl-b", "mh-2"]],
+    ]);
+    // A source edit touches the load alone. The remote manhole must still be checked.
+    engine.advance(b.head, ["deep"]);
+    const scoped = engine.run({ box: null, documents: [], changed: ["deep"] }, { config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" }, previous });
+    expect(scoped).toEqual(findings(b.head));
+    expect(scoped.map(f => [f.ruleVersion, f.dependencyIds])).toEqual([["2", ["deep"]], ["2", ["deep"]]]);
+    const uphill = b.head;
+    b.ok({ type: "edit_load_point", loadId: "deep", servedBy: "mh-1" });
+    engine.advance(b.head, ["deep"]);
+    expect(engine.run({ box: null, documents: [], changed: ["deep"] }, { config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" }, previous: uphill })).toEqual([]);
+  });
+
   it("naming SGP-1 (with a backwater valve) as the basement drains' source clears both", () => {
     const b = new DrainageBuilding();
     b.manhole({ invertFt: -8.5, rimFt: -2, confidence: "verified" });
@@ -77,6 +103,59 @@ describe("drainage lint pack", () => {
     expect(findings(b.head).find((f) => f.rule === "building-drain-over-capacity")?.fix?.hint).toContain('6" carries 700');
     b.setValues("mh-1", { building_drain_size_in: 6 });
     expect(byRule(b.head).has("building-drain-over-capacity")).toBe(false);
+  });
+
+  it("opens and resolves the remote building drain error as an unplaced load crosses 180 DFU", () => {
+    const b = new DrainageBuilding();
+    b.manhole({ sizeIn: 4, slope: 0.125 });
+    b.drains("lav", "lvl-1", 1, 1);
+    const engine = new LintEngine(drainageRules);
+    engine.build(b.head, []);
+    const edit = (before: ModelState) => lintEdit(engine, {
+      before, after: b.head, changedIds: ["row-1"], budgetMs: Infinity,
+      options: { config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } },
+    });
+    const initial = b.head;
+    b.rows("row", 1, 180);
+    const over = b.head;
+    expect(edit(initial).new).toMatchObject([{ rule: "building-drain-over-capacity", ids: ["mh-1"] }]);
+    const finding = findings(over)[0]!;
+    expect(finding.dependencyIds).toEqual(["lav-1", "row-1"]);
+    const atLimit = b.ok({ type: "edit_load_point", loadId: "row-1", values: { dfu: 179 } });
+    expect(edit(over).resolved).toEqual([finding.id]);
+    expect(findings(atLimit)).toEqual([]);
+    const overAgain = b.ok({ type: "edit_load_point", loadId: "row-1", values: { dfu: 181 } });
+    expect(edit(atLimit).new).toMatchObject([{ rule: finding.rule, ids: finding.elementIds, msg: expect.stringContaining("182 DFU") }]);
+    b.ok({ type: "delete_load_points", loadPointIds: ["row-1"] });
+    expect(edit(overAgain).resolved).toEqual([finding.id]);
+    expect(findings(b.head)).toEqual([]);
+  });
+
+  it("refreshes only the assigned sewer's load dependencies and the pump's reported DFU", () => {
+    const b = new DrainageBuilding();
+    b.manhole({ sizeIn: 4, slope: 0.125 });
+    b.manhole({ sizeIn: 4, slope: 0.125 }, "mh-2", "MH-2");
+    b.pump("sgp", "SGP", { pump_rated_gpm: 50, pump_rated_head_ft: 25 });
+    b.drains("other", "lvl-1", 1, 8, "mh-2");
+    b.ok({ type: "create_load", loads: [{ id: "row", service: "sanitary", values: { dfu: 181 }, servedBy: "mh-1" }] });
+    const engine = new LintEngine(drainageRules);
+    engine.build(b.head, []);
+    const scoped = (previous: ModelState) => {
+      engine.advance(b.head, ["row"]);
+      const current = engine.run({ box: null, documents: [], changed: ["row"] }, { config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" }, previous });
+      expect(current).toEqual(findings(b.head));
+      return current;
+    };
+    const before = b.head;
+    const pumped = b.ok({ type: "edit_load_point", loadId: "row", servedBy: "sgp" });
+    expect(scoped(before)).toMatchObject([{
+      rule: "sewage-pump-inflow-unknown", elementIds: ["sgp"], dependencyIds: ["row"], message: expect.stringContaining("181 DFU"),
+    }]);
+    b.ok({ type: "edit_load_point", loadId: "row", servedBy: "mh-1" });
+    expect(scoped(pumped)).toMatchObject([
+      { rule: "building-drain-over-capacity", elementIds: ["mh-1"], dependencyIds: ["row"] },
+      { rule: "sewage-pump-inflow-unknown", elementIds: ["sgp"], message: expect.not.stringContaining("DFU") },
+    ]);
   });
 
   it("keeps the specified grade in the lint message when it misses the quarter-inch column", () => {

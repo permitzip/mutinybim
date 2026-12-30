@@ -21,6 +21,7 @@ import { ORGANIZATION_SCHEMA, sqliteOrganizations, type Organizations, type Audi
 import { occupiedSlots, sqliteTransfers, SQLITE_TRANSFER_SCHEMA, type Transfers } from "./model-transfers";
 import { sqliteInvitations, SQLITE_INVITATION_SCHEMA, type Invitations } from "./model-invitations";
 import { sqliteModelFiles, SQLITE_MODEL_FILES_SCHEMA, type ModelFiles } from "./model-files";
+import { sqliteIssuedSheetShares, SQLITE_ISSUED_SHEET_SHARES_SCHEMA, type IssuedSheetShares } from "./issued-sheet-shares";
 import { readRows, teamGrantSchema, type TeamGrant } from "./model-audience";
 import { SQLITE_MODEL_ACCESS, SQLITE_SHARED_MODELS, SQLITE_TEAM_SCHEMA } from "./team-access";
 
@@ -444,6 +445,7 @@ export interface WebStore {
   readonly invitations: Invitations;
   readonly organizations: Organizations;
   readonly files: ModelFiles;
+  readonly issuedSheetShares: IssuedSheetShares;
   close(): Promise<void>;
 
   createUser(input: { id: string; email: string; displayName: string; passwordHash: string | null }): Promise<UserRow>;
@@ -885,6 +887,7 @@ export function openDb(file: string): WebStore {
       db.exec("ALTER TABLE model_creations ADD COLUMN organization_role TEXT CHECK (organization_role IN ('view','edit'))");
     }
     db.exec(SQLITE_MODEL_FILES_SCHEMA);
+    db.exec(SQLITE_ISSUED_SHEET_SHARES_SCHEMA);
   });
 
   function creationByKey(ownerId: string, key: string): ModelCreation | null {
@@ -915,6 +918,7 @@ export function openDb(file: string): WebStore {
     organizations: sqliteOrganizations(db, writeTransaction),
     invitations: sqliteInvitations(db, writeTransaction),
     files: sqliteModelFiles(db, writeTransaction),
+    issuedSheetShares: sqliteIssuedSheetShares(db, writeTransaction),
     async close() {
       db.close();
     },

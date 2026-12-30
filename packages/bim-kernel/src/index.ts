@@ -86,6 +86,7 @@ export * from "./schedules/paper";
 export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidth, scheduleViewColumns, type ScheduleViewColumn } from "./schedules/view";
 export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
+export { elementInCrop, elementsDrawnInView } from "./drawing/element-in-crop";
 export * from "./drawing/views";
 export * from "./drawing/graphic-style";
 export * from "./drawing/graphics-profile";
@@ -165,6 +166,7 @@ export * from "./routing/terminal-flow";
 export * from "./routing/fittings/library";
 export * from "./routing/fittings/coefficients";
 export * from "./routing/fittings/geometry";
+export { spiralSeamProblem, spiralSeamValues } from "./routing/fittings/spiral-seam";
 export { faceOpeningMesh } from "./routing/fittings/face-openings";
 export * from "./routing/orientation";
 export * from "./routing/pressure";
@@ -182,6 +184,7 @@ export { BUILTIN_PIPE_MATERIAL_CODES, pipeMaterialOf, pipeMaterialShortCode } fr
 export * from "./routing/pipe/design";
 export * from "./routing/pipe/sizing-core";
 export * from "./routing/pipe/families";
+export * from "./routing/pipe/branch-takeoffs";
 export * from "./routing/pipe/geometry";
 export * from "./routing/pipe/gravity";
 export * from "./routing/pipe/run-checks";
@@ -294,6 +297,7 @@ export { avatarSteps } from "./part-model/avatar-cycle";
 export { AvatarFooting, groundTouch, type BodyPoints, type GroundTouch } from "./part-model/avatar-footing";
 export { AvatarReach, type HeldPoint, type HeldPoints } from "./part-model/avatar-reach";
 export * from "./spatial";
+export * from "./host-review";
 export * from "./commands/spatial";
 export * from "./anchor-points";
 export * from "./anchor-points-sheet";
@@ -445,6 +449,7 @@ export { surfaceBindingSchema, toBinding } from "./elements/create";
 export { joinLinesInBox } from "./joins/solve";
 // Nov 7 follow-ups: starter element types an add-on ships, adopted by the drawing that names one.
 export * from "./elements/starter-types";
+export * from "./elements/field-review";
 export * from "./elements/completion";
 // Nov 7 follow-ups: drag one end of a wall (or any joinable line); the lines joined at that end follow.
 export { lineEndCommandSchemas, isLineEndCommand, type LineEndCommand } from "./joins/end-commands";
@@ -508,6 +513,7 @@ export * from "./drawing/external-plot";
 // Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
 export * from "./graph/record-bedrock";
 export * from "./graph/audience-projection";
+export { inProcessModel } from "./graph/in-process-model";
 export * from "./drawing-setup";
 export * from "./model-change";
 export * from "./graph/model-diff";
