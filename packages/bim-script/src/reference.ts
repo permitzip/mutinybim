@@ -21478,7 +21478,7 @@ export interface DesignOptionCarbonFactor {
   readonly materialId?: string;
   readonly typeId?: string;
   readonly classId?: string;
-  readonly classification?: ClassificationAssignment;
+  readonly classification?: { readonly system: string; readonly code: string };
   readonly measure?: string;
   readonly kgCo2ePerUnit: number;
   readonly per: string;
