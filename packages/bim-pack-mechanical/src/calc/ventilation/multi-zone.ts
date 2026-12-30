@@ -9,17 +9,15 @@ import {
   elementsOfKind,
   isLiveElement,
   livePartType,
-  paramValue,
-  resolveConnectors,
   resolveField,
   spaceOf,
   spacesOfZone,
+  zonesOfSpace,
   zonesServedBy,
   type BimElement,
   type ElementId,
   type ParamValue,
   type PartInstance,
-  type PartTypeDefinition,
   type Space,
   type Zone,
 } from "@permitzip/bim-kernel";
@@ -37,7 +35,7 @@ import {
   type VentilationStandardId,
 } from "./kernel-seam";
 import { occupancyIssues } from "./occupancy-issues";
-import { COUNTED_WHOLE, fedByOthers, systemZonesOf, type SystemZones } from "./system-zones";
+import { COUNTED_WHOLE, fedByOthers, isSupplyAirTerminal, servedAirZone, systemZonesOf, terminalZoneNames, type SystemZones } from "./system-zones";
 import type { RecirculationCheck } from "./recirculation";
 import { unitRecirculation } from "./recirculation-model";
 import type { VentilationUseRow } from "./space";
@@ -122,8 +120,6 @@ export const ZONE_ER_PARAMS = ["local_recirculation_er", "secondary_recirculatio
 
 /** Air terminal parameter keys checked for supply airflow (cfm). */
 export const TERMINAL_SUPPLY_AIRFLOW_PARAMS = ["airflow", "supply_cfm", "cfm", "airflow_cfm", "design_cfm", AIRFLOW_KEY] as const;
-
-const ZONE_NAME_PARAMS = ["zone", "serves_zone", "serves"] as const;
 
 export interface MultiZoneZoneInput {
   readonly zoneId: string;
@@ -1107,53 +1103,9 @@ function readZoneNumber(zone: Zone, paramNames: readonly string[]): number | nul
   return null;
 }
 
-function readPartText(def: PartTypeDefinition | null, part: PartInstance, name: string): string | null {
-  if (def) {
-    try {
-      const v = paramValue(def, part.values, name);
-      if (typeof v === "string" && v.trim() !== "") return v.trim();
-    } catch {
-      // fall through to instance values
-    }
-  }
-  const raw = part.values[name];
-  return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
-}
-
-function isSupplyAirTerminal(def: PartTypeDefinition | null, part: PartInstance): boolean {
-  if (def) {
-    if (def.category !== "air_terminal") return false;
-    try {
-      const ducts = resolveConnectors(def, part.values).filter((c) => c.domain === "duct");
-      if (ducts.length > 0) return ducts.some((c) => c.systemKind === "supply_air");
-    } catch {
-      // fall through to connector definitions
-    }
-    const rawDucts = def.connectors.filter((c) => c.domain === "duct");
-    if (rawDucts.length > 0) return rawDucts.some((c) => c.systemKind === "supply_air");
-    return true;
-  }
-  // Minimal model without a PartTypeElement: recognise explicit supply_cfm/airflow when not exhaust/return.
-  if (part.values.exhaust_cfm !== undefined || part.values.return_cfm !== undefined) return false;
-  return part.values.supply_cfm !== undefined || part.values.airflow !== undefined;
-}
-
-function partBelongsToZone({ part, def, spaceId }: SupplyTerminal, zone: Zone, spaceIds: ReadonlySet<ElementId>): boolean {
-  if (spaceId !== null && spaceIds.has(spaceId)) return true;
-  const zoneNameLower = zone.name.trim().toLowerCase();
-  const zoneIdLower = zone.id.toLowerCase();
-  for (const key of ZONE_NAME_PARAMS) {
-    const named = readPartText(def, part, key);
-    if (!named) continue;
-    const lowered = named.toLowerCase();
-    if (lowered === zoneNameLower || lowered === zoneIdLower) return true;
-  }
-  return false;
-}
-
 interface SupplyTerminal {
   readonly part: PartInstance;
-  readonly def: PartTypeDefinition | null;
+  readonly namedZones: readonly string[];
   readonly spaceId: ElementId | null;
   readonly cfm: number | null;
 }
@@ -1169,7 +1121,11 @@ function supplyTerminalsOf(elements: Elements): readonly SupplyTerminal[] {
       if (typeEl?.kind === "part_type" && !isLiveElement(typeEl)) return [];
       const def = typeEl?.kind === "part_type" ? typeEl.definition : null;
       if (!isSupplyAirTerminal(def, part)) return [];
-      return [{ part, def, spaceId: spaceOf(elements, part.id)?.id ?? null, cfm: readUnitNumber(elements, part, TERMINAL_SUPPLY_AIRFLOW_PARAMS) }];
+      const spaceId = spaceOf(elements, part.id)?.id ?? null;
+      // The zone name is a fallback. A stale label must not also send a located diffuser's air to another zone.
+      const located = spaceId !== null && zonesOfSpace(elements, spaceId).some(servedAirZone);
+      const namedZones = located ? [] : terminalZoneNames(def, part);
+      return [{ part, spaceId, namedZones, cfm: readUnitNumber(elements, part, TERMINAL_SUPPLY_AIRFLOW_PARAMS) }];
     });
     supplyTerminals.set(elements, found);
   }
@@ -1178,7 +1134,10 @@ function supplyTerminalsOf(elements: Elements): readonly SupplyTerminal[] {
 
 function sumZoneTerminalSupplyCfm(elements: Elements, zone: Zone, unitId: ElementId): number | null {
   const spaceIds = new Set<ElementId>(spacesOfZone(elements, zone.id).map((s) => s.id));
-  const found = supplyTerminalsOf(elements).filter((t) => t.part.id !== unitId && t.cfm !== null && t.cfm > 0 && partBelongsToZone(t, zone, spaceIds) && !fedByOthers(elements, t.part.id, unitId));
+  const name = zone.name.trim().toLowerCase(), id = zone.id.toLowerCase();
+  const found = supplyTerminalsOf(elements).filter((t) => t.part.id !== unitId && t.cfm !== null && t.cfm > 0 &&
+    ((t.spaceId !== null && spaceIds.has(t.spaceId)) || t.namedZones.includes(name) || t.namedZones.includes(id)) &&
+    !fedByOthers(elements, t.part.id, unitId));
   return found.length > 0 ? round6(found.reduce((a, t) => a + (t.cfm ?? 0), 0)) : null;
 }
 

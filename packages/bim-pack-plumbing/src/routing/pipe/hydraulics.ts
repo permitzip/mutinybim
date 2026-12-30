@@ -25,6 +25,7 @@ import {
   isRecircPumpPart,
   parsePerformanceCurve,
   pipeSegmentHeatLossBtuh,
+  resolveDevicePressureDrop,
   resolveDhwrDesign,
   resolveWaterFlowTest,
   WATER_STATIC_PSI_PER_FT,
@@ -1341,8 +1342,11 @@ function pressureWalk(
       let devLoss = devLoss0;
       if (service === "water" && (throughPart || n === walk.root)) {
         const flow = flowOf(effectiveLoad(n), ceilingOf(n));
-        const drop = evaluateDevicePressureDrop(elements, el, flow);
-        if (drop) {
+        const drop = resolveDevicePressureDrop(elements, el, flow);
+        if (drop && "issue" in drop) {
+          if (!missingLoss.includes(drop.issue)) missingLoss.push(drop.issue);
+          warnings.push({ elementId: el.id, message: drop.issue });
+        } else if (drop) {
           p -= drop.lossPsi;
           devLoss += drop.lossPsi;
           deviceLosses.push({ elementId: el.id, label: partLabelOf(elements, el), flowGpm: r(flow, 3), lossPsi: r(drop.lossPsi, 4), basis: drop.basis, extrapolated: drop.extrapolated });

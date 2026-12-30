@@ -113,6 +113,7 @@ partsInteractions = parts:interactions_1
 partsInteractions2 = parts:interactions_2
 partsInteractions3 = parts:interactions_3
 partsLineHost = parts:line_host
+partsLinkedCopy = parts:linked_copy
 partsLinkedWallFace = parts:linked_wall_face
 partsLongTextValues = parts:long_text_values
 partsMaterials = parts:materials_1
@@ -342,6 +343,7 @@ parts:interactions_1
 parts:interactions_2
 parts:interactions_3
 parts:line_host
+parts:linked_copy
 parts:linked_wall_face
 parts:long_text_values
 parts:materials_1
@@ -559,6 +561,7 @@ parts:interactions_1
 parts:interactions_2
 parts:interactions_3
 parts:line_host
+parts:linked_copy
 parts:linked_wall_face
 parts:long_text_values
 parts:materials_1

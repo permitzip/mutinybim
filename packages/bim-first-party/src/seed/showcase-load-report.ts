@@ -29,6 +29,6 @@ export function showcaseLoadReportSheet(): readonly Command[] {
     { type: "create_sheet", sheetId: LOAD_REPORT_SHEET, number: "M-310", name: "LOAD CALCULATION REPORT", discipline: "mechanical", group: "Mechanical", sortOrder: 410 },
     table("summary", { x: 45, y: 45 }),
     table("rooms", { x: 422, y: 45 }),
-    table("assumptions", { x: 422, y: 150 }),
+    table("assumptions", { x: 422, y: 230 }),
   ];
 }

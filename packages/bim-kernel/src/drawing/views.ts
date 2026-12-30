@@ -279,6 +279,7 @@ export function paperToModel(frame: ViewFrame, p: Vec2): Vec2 {
 
 
 interface Painter extends AnnotationWindow {
+  readonly missingPlanParts?: string[];
   readonly prims: Primitive[];
   /** Filled surfaces and poche, printed under the view's linework. */
   readonly fills: Primitive[];
@@ -1499,6 +1500,7 @@ function drawPlan(
           symbolScale: symScale,
           resolvedPlan: dp.resolved,
           noHiddenLines: p.noHiddenLines,
+          missingPlanParts: p.missingPlanParts,
           showMark: showPartMark,
           typeMarkFallback: view.props?.typeMarkFallback,
           markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
@@ -4633,10 +4635,11 @@ export function drawView(
   unresolvedMarks?: UnresolvedPartMark[],
   noHiddenLines = false,
   traceSources = false,
+  missingPlanParts?: string[],
 ): DrawnView {
   const view = resolveViewElement(model.elements, rawView);
   // A print carries the linked elements its dimensions name: they resolve from those, not only the page's loaded links.
-  return withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images, unresolvedMarks, noHiddenLines, traceSources));
+  return withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images, unresolvedMarks, noHiddenLines, traceSources, missingPlanParts));
 }
 
 /** Paper mm the site imagery credit line sits in from the crop's lower-left corner. */
@@ -4719,13 +4722,14 @@ function drawViewBody(
   unresolvedMarks?: UnresolvedPartMark[],
   noHiddenLines = false,
   traceSources = false,
+  missingPlanParts?: string[],
 ): DrawnView {
   const trace: SourceTrace | undefined = traceSources ? {} : undefined;
   const body: Primitive[] = trace ? tracedList(trace) : [];
   const fills: Primitive[] = trace ? tracedList(trace) : [];
   const planJunctions: Vec2[] = [];
   const unclipped = new Set<Primitive>();
-  const p: Painter = { ...painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks, unclipped, trace), noHiddenLines };
+  const p: Painter = { ...painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks, unclipped, trace), noHiddenLines, missingPlanParts };
   const display = displayOf(model, view);
   const shouldClipModel =
     clipRegions !== undefined &&
@@ -5516,13 +5520,14 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
   const viewportObstacles: SheetObstacleRect[] = [];
   const clipRegions: Record<string, SheetClipRegion> = {};
   const unresolvedPartMarks: UnresolvedPartMark[] = [];
+  const missingPlanParts: string[] = [];
   for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
     const firstPrim = prims.length;
     const firstTag = tags.length;
     const firstBlock = blocks.length;
     const firstImage = images.length;
-    const drawn = drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks, opts[withoutHiddenLines], opts.traceSources);
+    const drawn = drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks, opts[withoutHiddenLines], opts.traceSources, missingPlanParts);
     if (opts.traceSources) {
       addSource(prims, firstPrim, { viewportId: viewport.id });
       blocks.push(...blocks.splice(firstBlock).map((b) => ({ ...b, viewportId: viewport.id })));
@@ -5599,6 +5604,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
       ...(drawn.codeSlot ? { codeSlot: drawn.codeSlot } : {}),
       ...(drawn.fits.length > 0 ? { titleBlockFits: drawn.fits } : {}),
       ...(unresolvedPartMarks.length > 0 ? { unresolvedPartMarks } : {}),
+      ...(missingPlanParts.length > 0 ? { missingPlanParts } : {}),
       ...(finalBounds && Object.keys(finalBounds).length > 0 ? { itemBounds: finalBounds } : {}),
       ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
       crossingsBroken: true,
@@ -5617,6 +5623,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
     ...(images.length > 0 ? { images } : {}),
     ...(titleBlockFits.length > 0 ? { titleBlockFits } : {}),
     ...(unresolvedPartMarks.length > 0 ? { unresolvedPartMarks } : {}),
+    ...(missingPlanParts.length > 0 ? { missingPlanParts } : {}),
     ...(finalBounds && Object.keys(finalBounds).length > 0 ? { itemBounds: finalBounds } : {}),
     ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
     crossingsBroken: true,
@@ -5935,7 +5942,8 @@ function buildViewSceneInScope(
   const clipRegions: Record<string, SheetClipRegion> = {};
   const images: SheetImage[] = [];
   const unresolvedPartMarks: UnresolvedPartMark[] = [];
-  drawView(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks, false, opts.traceSources);
+  const missingPlanParts: string[] = [];
+  drawView(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks, false, opts.traceSources, missingPlanParts);
   if (unresolvedPartMarks.length > 0) sortUnresolvedPartMarks(unresolvedPartMarks);
   const broken = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
   const baseScene: SheetScene = {
@@ -5949,6 +5957,7 @@ function buildViewSceneInScope(
     textBlocks: blocks,
     ...(images.length > 0 ? { images } : {}),
     ...(unresolvedPartMarks.length > 0 ? { unresolvedPartMarks } : {}),
+    ...(missingPlanParts.length > 0 ? { missingPlanParts } : {}),
     ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
     ...(broken ? { crossingsBroken: true } : {}),
   };
