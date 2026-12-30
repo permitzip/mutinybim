@@ -27,6 +27,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "network-400-230v", title: "400/230 V three-phase network and loads",
     builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
     topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
+  { name: "note-about-elements", title: "Name the elements a text note is about",
+    builds: "Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.",
+    topics: ["text note", "note", "about", "aboutElementIds", "note about elements", "note-about-missing-element", "deleted element", "drafting.note", "drafting.editNote", "annotation", "documents check"] },
   { name: "export-landxml", title: "Export LandXML 1.2 as a downloadable file", fixture: "showcase",
     builds: "Queues a host-written LandXML 1.2 .xml file export (civil.exportLandXmlFile) covering the saved model's grading TIN surfaces, alignments, and civil pipe networks without overflowing ctx.report.",
     topics: ["civil", "landxml", "export", "file", "civil 3d", "surface", "pipe network", "alignment", "civil.exportLandXmlFile", "documents.exportModel"] },
@@ -1344,6 +1347,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Lists three consumers for an electrical engineer on the Showcase: receptacle R-04 read from its part and connector (180 VA at 120 V), a pump declared on a schedule page that is not linked (its pin is missing, so nothing of it is counted) and a future line left out with its reason. Real power, apparent power, frequency, coincidence and inrush stay separate, and the connected subtotals say how many rows fed them. Nothing is edited.",
     fixture: "showcase",
     topics: ["electrical load basis handoff", "load list", "consumer list", "connected load", "apparent power", "real power", "coincidence", "inrush", "missing inputs", "source pin"],
+  },
+  {
+    name: "utility-boundary",
+    title: "Utility service boundary for a handoff",
+    builds: "Reads the Showcase main service for an electrical engineer: the service point at switchboard MDP's feeder connector (480 V, 3 poles, read from the model), what the utility side and the customer side each provide as stated, the receiving equipment, a project estimate pinned to a page that is not linked (so it isn't evidenced), no charge from the utility, and three listed inputs, two with no page yet. The estimate and the utility's charge are never converted or added. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["utility service boundary handoff", "service point", "point of demarcation", "utility side", "customer side", "receiving equipment", "utility charge", "estimate", "outstanding inputs", "source pin"],
   },
   {
     name: "power-scenario",

@@ -859,6 +859,7 @@ electrical.setStandbyRole :: setStandbyRole(ctx: ScriptContext, equipment: strin
 electrical.setSupplyStandard :: setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
 electrical.supplyFromHost :: supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]
 electrical.supplyStandard :: supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
+electrical.utilityBoundary :: utilityBoundary(ctx: ScriptContext, spec: UtilityBoundarySpec): UtilityBoundaryReport
 electrical.wirewayFill :: wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult
 equipment.castIn :: castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void
 equipment.changeLevel :: changeLevel(ctx: ScriptContext, spec: { parts: string | PlacedPart | readonly (string | PlacedPart)[]; level: string; keep?: "offset" | "elevation"; onSlab?: string | null }): { levelId: string; keep: "offset" | "elevation"; parts: readonly { id: string; fromLevelId: string; offsetMm: number; elevationMm: number }[] }

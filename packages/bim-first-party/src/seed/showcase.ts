@@ -240,6 +240,7 @@ import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
 import { showcaseFireEvidencePlate } from "./showcase-fire-evidence";
 import { showcaseReferenceAreaPlate } from "./showcase-reference-area";
 import { showcaseLoadBasisTable } from "./showcase-load-basis";
+import { showcaseUtilityBoundaryTable } from "./showcase-utility-boundary";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
@@ -9113,6 +9114,8 @@ function buildShowcase(modelId: string): ModelState {
   m = showcaseReferenceAreaPlate(m, runCmds);
   // G-942's second table (#2348): the electrical load basis for receptacle R-04, a pump with an unlinked schedule pin and an excluded future line.
   m = runCmds(m, showcaseLoadBasisTable(m));
+  // G-942's third table (#2348): the utility service boundary at switchboard MDP, with an unlinked service letter and estimate and no utility charge.
+  m = runCmds(m, showcaseUtilityBoundaryTable(m));
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
