@@ -5711,17 +5711,45 @@ export default defineScript({
   },
   {
     name: "documents.layoutPoints",
-    summary: "Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall), the centre of every wall sleeve (a plain wall opening, named by its mark), the insertion point of named parts (`{ parts: ids }`, named by mark, code part, at the level plus the part's offset) and the ceiling anchor drill points of run supports (`\"anchors\"` for every support on the level that declares its run, or `{ anchors: supportIds }`; named `<support mark>-A1`, `-A2` as sheet E-105 rings them, code anchor, at the drill elevation; the same holes as routes.anchorPoints). Anchors need reads: { all: true }. A rod with nothing above it, or a hole inside a slab opening, goes in `skipped` and is never written. Each row has `local` model millimetres and `site` northing, easting and elevation in the saved projected CRS and its unit (m, ft or ftUS), from the project base point, true north and the saved grid scale factor applied to distances from the base point. Without a saved survey basis `site` is null and `basisProblem` says what to set. Write the file with documents.exportModel(ctx, { format: \"layout-points-csv\", points }): a plain CSV of name, northing, easting, elevation, code (`columns: \"easting_northing\"` swaps the two), refused without a survey basis; its metadata records the basis, model revision and SHA-256. Another reader can pass its own `{ name, code, local }` rows. See layout-points.",
-    signature: "layoutPoints(ctx: ScriptContext, spec: { level: string; include: readonly (\"grid_intersections\" | \"sleeves\" | \"anchors\" | { walls: readonly string[]; at?: \"corners\" } | { parts: readonly string[] } | { anchors: readonly string[] })[] }): LayoutPointSet",
+    summary: "Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall), wall sleeves (plain wall openings, code sleeve), floor sleeves and slab openings (`\"floor_sleeve\"`: slab holes, hosted slab voids, and parts cast into a slab, code floor_sleeve), column centres at column base elevation (`\"column_center\"` or `{ columns: ids }`, code column_center), the insertion point of named parts (`{ parts: ids }`, code part) and the ceiling anchor drill points of run supports (`\"anchors\"` or `{ anchors: supportIds }`, code anchor; needs reads: { all: true }). Honours explicit stored `layout.point_name` values (set via documents.setLayoutPointName or set_element_values) so field point IDs stay stable across re-exports even when other elements are added or removed, and flags duplicate names cleanly in `duplicates` (exports refuse duplicate names). Each row has `local` model millimetres and `site` northing, easting and elevation in the saved projected CRS and its unit (m, ft or ftUS), from the project base point, true north and the saved grid scale factor. Without a saved survey basis `site` is null and `basisProblem` says what to set. Write point files with documents.exportModel in `\"layout-points-csv\"` (CSV, `columns: \"easting_northing\"` optional), `\"layout-points-dxf\"` (ASCII R12 DXF POINT + TEXT labels in site E, N, Z on per-code layers), or `\"layout-points-landxml\"` (LandXML 1.2 `<CgPoints>` in Northing Easting Elevation with Units & CoordinateSystem headers), all refused without a survey basis and carrying the basis, revision and SHA-256 digest. See layout-points and layout-points-sheet.",
+    signature: "layoutPoints(ctx: ScriptContext, spec: { level: string; include: readonly LayoutPointInclude[]; bounds?: { min: { x: Measure; y: Measure }; max: { x: Measure; y: Measure } } }): LayoutPointSet",
     example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
     building.grid(ctx, { level, label: "1", from: { x: units.ft(0), y: units.ft(-4) }, to: { x: units.ft(0), y: units.ft(34) } });
     building.grid(ctx, { level, label: "2", from: { x: units.ft(24), y: units.ft(-4) }, to: { x: units.ft(24), y: units.ft(34) } });
     building.grid(ctx, { level, label: "A", from: { x: units.ft(-4), y: units.ft(0) }, to: { x: units.ft(28), y: units.ft(0) } });
     building.setSiteCrs(ctx, { crsCode: "EPSG:2283", crsLabel: "NAD83 / Virginia North (ftUS)", verticalDatum: "NAVD88", linearUnit: "ftUS", projectBaseElevation: units.ft(102) });
-    const pts = documents.layoutPoints(ctx, { level: "Level 1", include: ["grid_intersections", "sleeves"] });
+    const pts = documents.layoutPoints(ctx, { level: "Level 1", include: ["grid_intersections", "column_center", "sleeves", "floor_sleeve"] });
     ctx.report("Layout points", pts.points.map((p) => ({ name: p.name, code: p.code, ...p.site })));
-    documents.exportModel(ctx, { format: "layout-points-csv", points: pts, fileName: "L1-layout.csv" });`, '{ levels: true, kinds: ["site", "grid", "wall", "opening"] }'),
-    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "staking", "set out", "field layout", "survey points", "northing easting", "site coordinates", "state plane", "grid intersections", "wall corners", "sleeves", "csv points", "layout-points-csv", "survey basis", "drill points", "part insertion points", "anchor points", "ceiling anchors", "hanger anchors", "drilling robot", "drill point file"],
+    documents.exportModel(ctx, { format: "layout-points-csv", points: pts, fileName: "L1-layout.csv" });
+    documents.exportModel(ctx, { format: "layout-points-dxf", points: pts, fileName: "L1-layout.dxf" });
+    documents.exportModel(ctx, { format: "layout-points-landxml", points: pts, fileName: "L1-layout.xml" });`, '{ levels: true, kinds: ["site", "grid", "wall", "opening", "column", "slab"] }'),
+    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "staking", "set out", "field layout", "survey points", "northing easting", "site coordinates", "state plane", "grid intersections", "wall corners", "sleeves", "floor sleeves", "floor_sleeve", "slab openings", "column centers", "column_center", "column centres", "csv points", "layout-points-csv", "layout-points-dxf", "dxf points", "layout-points-landxml", "landxml cgpoints", "cgpoints", "survey basis", "drill points", "part insertion points", "anchor points", "ceiling anchors", "hanger anchors", "drilling robot", "drill point file", "stable point name", "layout.point_name"],
+    searchPhrases: ["export layout points to dxf", "export layout points to landxml", "column center layout points", "floor sleeve layout points", "total station point file"],
+  },
+  {
+    name: "documents.setLayoutPointName",
+    summary: "Store or clear an explicit stable total-station point ID (`layout.point_name`, 1 to 40 characters without commas, quotes or line breaks) on any element (column, wall, wall sleeve, slab, part, support) via set_element_values so field layout points keep the exact same point name (e.g. `PT-101`, `COL-A1`) across re-exports even when other elements are added or removed. Pass null to clear back to the deterministic generated name.",
+    signature: "setLayoutPointName(ctx: ScriptContext, element: string | { readonly id: string }, name: string | null): void",
+    example: layout(`    documents.setLayoutPointName(ctx, "col-a1", "COL-A1");
+    const pts = documents.layoutPoints(ctx, { level: "Level 1", include: ["column_center"] });
+    ctx.report("Named column point", pts.points);`, '{ levels: true, kinds: ["site", "column"] }'),
+    topics: ["layout point name", "stable point name", "layout.point_name", "total station point id", "point id", "rename layout point", "documents.setLayoutPointName"],
+    searchPhrases: ["set stable layout point name", "pin total station point id", "keep layout point name across exports"],
+  },
+  {
+    name: "documents.layoutPointsSheet",
+    summary: "Create a live field layout sheet on one level pairing a floor plan with crosshair point markers and collision-free point name labels alongside a live coordinate table (POINT, CODE, NORTHING, EASTING, ELEV. plus survey basis and model revision footer). Both the plan markers and coordinate table read live from the model via readLayoutPoints and pass documents.proofSheet with zero collisions. Refuses a model with no saved survey basis or duplicate point names. See layout-points-sheet.",
+    signature: "layoutPointsSheet(ctx: ScriptContext, spec: LayoutPointsSheetSpec): LayoutPointsSheetResult",
+    example: layout(`    const sheet = documents.layoutPointsSheet(ctx, {
+      level: "Level 1",
+      number: "G-946",
+      name: "LEVEL 1 FIELD LAYOUT POINTS",
+      include: ["grid_intersections", "column_center", "sleeves", "floor_sleeve"],
+    });
+    const proof = documents.proofSheet(ctx, sheet.sheetId);
+    ctx.report("Layout sheet", { ...sheet, proofFindings: proof.findings.length });`, '{ levels: true, kinds: ["site", "grid", "wall", "opening", "column", "slab"] }'),
+    topics: ["layout points sheet", "stakeout sheet", "field layout sheet", "point map", "plan markers", "coordinate table", "total station sheet", "documents.layoutPointsSheet", "layout-points-sheet", "survey basis", "column_center", "floor_sleeve"],
+    searchPhrases: ["make a layout points sheet", "sheet with point names on plan and coordinate table", "field layout plan and coordinate table"],
   },
   {
     name: "documents.bcfTopics",

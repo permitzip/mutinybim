@@ -3201,7 +3201,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Layout points for a total station",
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
-    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
+    name: "layout-points-sheet",
+    title: "Field layout sheet with plan markers, coordinate table, DXF and LandXML",
+    fixture: "showcase",
+    builds: "Builds a live Level 1 field layout sheet pairing a floor plan with crosshair point markers and point names beside a live coordinate table with survey basis and revision footer (grid intersections, column centres, wall sleeves and floor sleeves), and exports the exact same points as ASCII DXF (POINT + TEXT) and LandXML 1.2 (<CgPoints>).",
+    topics: ["layout points sheet", "field layout sheet", "stakeout sheet", "plan markers", "coordinate table", "documents.layoutPointsSheet", "documents.setLayoutPointName", "column_center", "column centres", "floor_sleeve", "floor sleeves", "layout-points-dxf", "layout-points-landxml", "dxf", "landxml", "cgpoints", "total station", "survey basis", "G-946"],
   },
   {
     name: "anchor-layout-points",

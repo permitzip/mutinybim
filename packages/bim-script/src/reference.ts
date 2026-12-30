@@ -12172,7 +12172,7 @@ export interface ScriptExportRequest {
   readonly upAxis?: "y" | "z";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
   readonly zip?: boolean;
-  /** The points of a \`layout-points-csv\` file, model millimetres. */
+  /** The points of a \`layout-points-csv\`, \`layout-points-dxf\`, or \`layout-points-landxml\` file, model millimetres. */
   readonly points?: readonly ScriptLayoutPoint[];
   readonly columns?: "northing_easting" | "easting_northing";
   /** The zones of a \`site-zones-geojson\` file (civil.safetyZones). */
@@ -12355,6 +12355,11 @@ export interface SafetyZoneCheckAnswer {
   readonly skipped: readonly string[];
   readonly basis: { readonly modelId: string; readonly revision: number };
 }
+export interface LayoutPointDuplicate {
+  readonly name: string;
+  readonly sourceIds: readonly (readonly string[])[];
+  readonly message: string;
+}
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
   /** The saved survey basis in words, or null when there is none. */
@@ -12362,6 +12367,42 @@ export interface LayoutPointSet {
   readonly unit: "m" | "ft" | "ftUS" | null;
   /** What to set before a point file can be written. */
   readonly basisProblem?: string;
+  readonly skipped: readonly string[];
+  /** Present only when two or more points share the same name. */
+  readonly duplicates?: readonly LayoutPointDuplicate[];
+}
+export type LayoutPointInclude =
+  | "grid_intersections"
+  | "sleeves"
+  | "floor_sleeve"
+  | "column_center"
+  | "anchors"
+  | { readonly walls: readonly string[]; readonly at?: "corners" }
+  | { readonly columns: readonly string[] }
+  | { readonly parts: readonly string[] }
+  | { readonly anchors: readonly string[] };
+export interface LayoutPointsSheetSpec {
+  readonly level: string;
+  readonly include?: readonly LayoutPointInclude[];
+  readonly number: string;
+  readonly name?: string;
+  readonly discipline?: string;
+  readonly group?: string;
+  readonly titleBlock?: "arch_d_mutinybim" | "ansi_b_mutinybim" | "iso_a0_mutinybim" | "iso_a1_mutinybim" | "iso_a2_mutinybim" | "iso_a3_mutinybim" | "iso_a4_mutinybim";
+  readonly scale?: number;
+  readonly crop?: { readonly min: { readonly x: Measure; readonly y: Measure }; readonly max: { readonly x: Measure; readonly y: Measure } };
+  readonly sheetId?: string;
+  readonly planViewId?: string;
+  readonly scheduleViewId?: string;
+}
+export interface LayoutPointsSheetResult {
+  readonly sheetId: string;
+  readonly planViewId: string;
+  readonly scheduleViewId: string;
+  readonly pointCount: number;
+  readonly basis: string;
+  readonly unit: "m" | "ft" | "ftUS";
+  readonly revision: number;
   readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
@@ -12385,7 +12426,7 @@ export interface ExportModelSpec {
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
   readonly zip?: boolean;
-  /** Format "layout-points-csv" only: the result of documents.layoutPoints, or its points. */
+  /** Format "layout-points-csv", "layout-points-dxf", or "layout-points-landxml" only: the result of documents.layoutPoints, or its points. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
   readonly columns?: "northing_easting" | "easting_northing";

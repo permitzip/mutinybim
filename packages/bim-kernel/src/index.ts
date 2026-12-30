@@ -441,6 +441,7 @@ export * from "./datums/rows";
 export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type ReferencePlane as DatumReferencePlane } from "./datums/reference-plane";
 export * from "./datums/grid-labels";
 export * from "./datums/layout-points";
+export * from "./datums/layout-points-sheet";
 export * from "./datums/site-zones";
 export * from "./datums/safety-zone-policy";
 export * from "./datums/grid-curve";
