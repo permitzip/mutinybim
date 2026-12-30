@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { faceLedger } from "./face-ledger.mjs";
-import { patches } from "./thermal-foam.mjs";
+import { patches } from "./room-faces.mjs";
 
 function trial(q) {
   const energyJ = {xMin:100,xMax:-50,yMin:0,yMax:0,zMin:0,zMax:q};
@@ -35,4 +35,28 @@ test("reject partial, mismatched, nonfinite or unbalanced studies",() => {
     change(last);
     assert.throws(() => read([trial(0),trial(0),last]));
   }
+});
+
+test("account for the applied gain without magnifying an accepted rate discrepancy",() => {
+  const runs=[trial(0),trial(0),trial(0)];
+  const row=runs[2].steps[0];
+  row.appliedGainsJ=20;
+  row.envelope.internalW+=0.000005;
+  assert.equal(read(runs).intervals[0].gainsJ,20);
+  row.envelope.internalW+=0.01;
+  assert.throws(() => read(runs), /gain readback/);
+});
+
+test("reject duplicate surfaces or intervals and clocks that shifted between runs",() => {
+  const runs=() => [trial(0),trial(0),trial(0)];
+  const duplicate=runs();
+  for (const r of duplicate) r.steps[0].envelope.faces.yMin.id="surface xMin";
+  assert.throws(() => read(duplicate), /surfaces/);
+  const repeated=runs();
+  for (const r of repeated) r.steps.push(r.steps[0]);
+  assert.throws(() => read(repeated), /intervals/);
+  const shifted=runs();
+  shifted[0].steps[0].air.start=5;
+  shifted[0].steps[0].air.end=15;
+  assert.throws(() => read(shifted), /intervals/);
 });
