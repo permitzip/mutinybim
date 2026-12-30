@@ -14,7 +14,8 @@ test("creation uses receipts and only the owner can grant or remove organization
   try {
     const creator = new ModelCreator(db, dir);
     const refreshed: string[] = [];
-    const run = modelAccessActions({ db, creator, origin: "https://example.test", modelLimit: 1,
+    const extraSlots = new Set<string>();
+    const run = modelAccessActions({ db, creator, origin: "https://example.test", modelLimit: owner => extraSlots.has(owner) ? 2 : 1,
       refresh: async id => { refreshed.push(id); } });
     const live = async () => {};
     const revoked = async () => { throw new Error("Disconnected"); };
@@ -61,6 +62,11 @@ test("creation uses receipts and only the owner can grant or remove organization
     expect(await run(owner, "new", request, true, live)).toMatchObject({ ready: true, modelId: model, grant: "none" });
     expect(await db.accessTo(colleague.id, model)).toBeNull();
     expect(await db.modelsOf(owner.id)).toHaveLength(1);
+    extraSlots.add(owner.id);
+    await expect(run(owner, "new", {
+      action: "create", name: "Private studio", requestId: randomUUID(), start: "blank",
+    }, true, live)).resolves.toMatchObject({ ready: true, grant: "none" });
+    expect(await db.modelsOf(owner.id)).toHaveLength(2);
   } finally {
     await db.close();
     await rm(dir, { recursive: true, force: true });

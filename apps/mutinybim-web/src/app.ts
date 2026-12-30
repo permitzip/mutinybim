@@ -4037,7 +4037,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     showcase: releaseActions.run,
     modelAccess: modelAccessActions({
-      db, creator, modelLimit: config.modelLimit, origin: config.origin,
+      db, creator, modelLimit: owner => accountModelLimit(config, owner), origin: config.origin,
       refresh: id => refreshOrganizationAccess(undefined, id),
     }),
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),

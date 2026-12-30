@@ -14,7 +14,7 @@ export class ModelAccessRefusal extends Error {
 interface Host {
   db: WebStore;
   creator: Pick<ModelCreator, "create">;
-  modelLimit: number;
+  modelLimit: (owner: string) => number;
   refresh: (model: string) => Promise<void>;
   origin: string;
 }
@@ -82,7 +82,7 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin }:
       if (organization && !group?.role) throw membership;
       await recheck();
       if (!apply) return { ...details, modelId, name, ready: false, ...audience(group, grant ?? "none") };
-      const result = await creator.create(user.id, requestId, name, start, modelLimit,
+      const result = await creator.create(user.id, requestId, name, start, modelLimit(user.id),
         organization && grant ? { organization_id: organization, organization_role: grant } : undefined);
       if (result === "quota") throw new ModelAccessRefusal(409, "Free a model slot before creating another model.");
       if (result === "conflict") throw conflict;
