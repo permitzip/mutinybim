@@ -730,6 +730,11 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     if (parapet?.kind !== "wall" || parapet.groupId !== "group-p147") throw new Error("Missing P-147 parapet");
     expect(Math.min(parapet.start.x, parapet.end.x) - parapet.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     offCampus.push(parapet.id);
+    // The wall in the M-155 busway comparison also lies east of the survey.
+    const obstacle = showcase.elements["m155-wall"];
+    if (obstacle?.kind !== "wall" || obstacle.groupId !== "group-m155-route-compare") throw new Error("Missing M-155 obstacle");
+    expect(Math.min(obstacle.start.x, obstacle.end.x) - obstacle.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(obstacle.id);
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
