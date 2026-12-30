@@ -42,7 +42,8 @@ def summed(web, flange, lip, t, r, n=4000):
 # Eq. G5-1. (C, CR, CN, Ch, safety, resistance) for flanges fastened to the support, single webs.
 G5 = {"end1": (4, .14, .35, .02, 1.75, .85), "in1": (13, .23, .14, .01, 1.65, .90), "end2": (7.5, .08, .12, .048, 1.75, .85), "in2": (20, .10, .08, .031, 1.75, .85),
       "loose": (4, .14, .35, .02, 1.85, .80)}
-# Two webs back to back at a member's end, per web: a load on one flange, then on both (the second is given for loose flanges only).
+# Two webs back to back at a member's end, per web: a load on one flange, then on both. The second is given for loose flanges only, and is
+# here to show what CFS-P4-03 turned down: pressed from both sides, a fastened pair is two single webs.
 PAIR = {"pair1": (10, .14, .28, .001, 2, .75), "pair2": (15.5, .09, .08, .04, 2, .75)}
 
 
@@ -133,7 +134,7 @@ def header_ends(s, fy, n):
         c = {**G5, **PAIR}[case]
         v = 2000 * crippling(s, fy, n, case)
         return dict(asd=v / c[4], lrfd=v * c[5])
-    return dict(clearIn=1.5 * s["h"], box=dict(far=lb("end1"), near=lb("end2")), back_to_back=dict(far=lb("pair1"), near=lb("pair2")))
+    return dict(clearIn=1.5 * s["h"], box=dict(far=lb("end1"), near=lb("end2")), back_to_back=dict(far=lb("pair1"), near=lb("end2")), rejected=lb("pair2"))
 
 
 def main():

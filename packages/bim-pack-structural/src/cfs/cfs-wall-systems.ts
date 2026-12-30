@@ -55,7 +55,7 @@ export const cfsWallSystemsSchema = z.strictObject({
   /** Tracks over and under openings, under the wall's transverse load. */
   openings: z.strictObject({ bracedIn: held, bracingSource: words, end: strength }).optional(),
   /** Headers as assembled, in place of two halves each on its own. */
-  header: z.strictObject({ assembly: cfsHeaderSchema.shape.assembly, detail: words, topTrackFlanges: z.enum(["down_over_header", "up"]).optional(), fasteners: cfsHeaderSchema.shape.fasteners, ends: strength }).optional(),
+  header: z.strictObject({ assembly: cfsHeaderSchema.shape.assembly, detail: words, topTrackFlanges: z.enum(["down_over_header", "up"]).optional(), webShare: cfsHeaderSchema.shape.webShare, fasteners: cfsHeaderSchema.shape.fasteners, ends: strength }).optional(),
   /** Net uplift after the dead load the combination allows. */
   uplift: z.strictObject({
     combination: words, source: words, /** On each common stud. */ studLb: plus, /** Along openings. */ headerPlf: z.number().finite().nonnegative().default(0),
@@ -234,7 +234,7 @@ export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
       const r = checkCfsHeader({
         ...steelOf(s.products, d, one.designation), ...said, assembly: h.assembly, detail: h.detail, spanFt: one.lengthMm / FT, uniformPlf: plf, bearingIn: (one.lengthMm - o.widthMm) / 2 / IN,
         ...(cripples.length ? { concentrated: { loadLb: (plf * l.spacingMm) / FT, lengthIn: stud.shape.flangeIn, clearIn: clearOfJacks(one, cripples, o.widthMm) } } : {}),
-        ...(h.topTrackFlanges ? { topTrack: { thicknessIn: track.shape.thicknessIn, flangeIn: track.shape.flangeIn, flanges: h.topTrackFlanges } } : {}), ...(h.fasteners ? { fasteners: h.fasteners } : {}),
+        ...(h.topTrackFlanges ? { topTrack: { thicknessIn: track.shape.thicknessIn, flangeIn: track.shape.flangeIn, flanges: h.topTrackFlanges } } : {}), ...(h.webShare ? { webShare: h.webShare } : {}), ...(h.fasteners ? { fasteners: h.fasteners } : {}),
         ...(served && d.spanOver ? { service: { uniformPlf: served, spanOver: d.spanOver, source: d.loadSource } } : {}),
       });
       if ("refused" in r) return [row(target, one.designation, on.map((m) => m.key), r)];

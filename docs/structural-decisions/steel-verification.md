@@ -126,13 +126,13 @@ run in AISIS100.cs.
 
 **CFS-P4-02 is approved, by the owner, on 2026-12-30.** It lowers the strength of a
 header where a cripple stud stands beside a jack. CFS-P4-11 is settled for those
-headers as the owner asked. The rest are proposed.
+headers as the owner asked. CFS-P4-03 is approved provisionally. The rest are proposed.
 
 | ID | Status | Decision | Why, and what was rejected | Consequence and limits | Reopen when | Issue |
 | --- | --- | --- | --- | --- | --- | --- |
 | CFS-P4-01 | Built. Proposed | A brace counts from its stated strength, connection, anchorage and, for a column, stiffness. S100 C2.2.1 and C2.3, S240 B2.6, B3.4.1 and B4.5 give what each has to hold | A drawn strap had been enough to shorten an unbraced length. Rejected: closing every floor and roof that has no brace strengths, which would reopen every accepted one | `struct.cfs_bracing` leaves anything not stated open. A floor or roof lists the force its braces must hold as a finding, and checks it once `bracing.holds` is given. Pairs get no force from C2.2.1, which is for a single C off its shear center | The owner wants floors and roofs left open until it is stated | #144 |
-| CFS-P4-02 | **Approved 2026-12-30, done. Changes results** | A bearing with a load on the other flange less than 1.5 webs from it is S100 G5's case of loads on both flanges. In a wall's header, that is a cripple stud beside a jack. The lower strength stays where the bearings and the loads meet that, and nowhere else | G5 defines the case by the clear distance between bearings on opposite flanges, with nothing about headers. S240's box header rule sends web crippling to S100 for a single web, and its own increase is for a load away from the ends. Rejected: keeping the one-flange case, which S100 doesn't allow at that distance, and moving the cripples, which is the engineer's | [Where it applies](#where-cfs-p4-02-applies), with its limits. The end of two 800S162-54 on one jack, by ASD: box 1,337 to 894 lb, back to back 3,279 to 1,682 lb. In a survey of 300 made-up walls with box headers, 150 of 600 header rows go from ok to over, and 72 walls from open to over. How often a real wall would isn't known. S-631's went from 0.72 to 1.07 over its wider opening, so that sheet's headers are now 800S162-68, and so are two of the script examples', for the same reason | A test of headers beside a jack, or a reading by the committee | #144 |
-| CFS-P4-03 | Built. Proposed, **with its reason corrected** | Two webs back to back use Table G5-1's own rows for loads on both flanges | They took the single web's. The table gives these rows for flanges not fastened to the support, and none for fastened ones, so they serve both here. An earlier note said fastening never weakens a web. Table G5-2 says otherwise for single webs: the fastened end of an 800S162-54 pressed from both sides holds 0.78 kip on 1-5/8 in, the loose one 0.86. Alternative: two single webs, which gives 894 lb where this gives 1,682 (ASD, two 800S162-54) | Agrees with AISIS100.cs for six sections at two bearings, by both methods. That checks the arithmetic, not which row serves a fastened header. A web with a hole there is refused: G6 has loads on one flange only | The owner prefers the single web's number, or a test | #144 |
+| CFS-P4-02 | **Approved 2026-12-30, done. Changes results** | A bearing with a load on the other flange less than 1.5 webs from it is S100 G5's case of loads on both flanges. In a wall's header, that is a cripple stud beside a jack. The lower strength stays where the bearings and the loads meet that, and nowhere else | G5 defines the case by the clear distance between bearings on opposite flanges, with nothing about headers. S240's box header rule sends web crippling to S100 for a single web, and its own increase is for a load away from the ends. Rejected: keeping the one-flange case, which S100 doesn't allow at that distance, and moving the cripples, which is the engineer's | [Where it applies](#where-cfs-p4-02-applies), with its limits. The end of two 800S162-54 on one jack, by ASD: box 1,337 to 894 lb, back to back 3,279 to 894 lb where CFS-P4-03 lets it be worked out. In a survey of 300 made-up walls with box headers, 150 of 600 header rows go from ok to over, and 72 walls from open to over. How often a real wall would isn't known. S-631's went from 0.72 to 1.07 over its wider opening, so that sheet's headers are now 800S162-68, and so are two of the script examples', for the same reason | A test of headers beside a jack, or a reading by the committee | #144 |
+| CFS-P4-03 | **Approved provisionally 2026-12-30, done. Changes results** | A back-to-back header with fastened flanges, pressed from both sides beside a jack, is checked as two single webs by S100 Table G5-2. Only where someone states what shows that each web takes half of the load and of the reaction, and that both flanges of both sections are fastened (`webShare`). Otherwise the web and its bending with crippling stay open | S100 Table G5-1 gives a pair in this case only for loose flanges. **Rejected: using that row for fastened ones**, which gave 1,682 lb. The reason once written here, that fastening never weakens a web, isn't so: in Table G5-2 the fastened end of a single 800S162-54 on 1-5/8 in holds 0.78 kip, and the loose one 0.86. Also rejected: taking half to each web unasked, since the model can't show it | [The example](#a-back-to-back-header-pressed-from-both-sides). Bending with crippling there is by H3(a), the single web's rule. A load 1.5 webs away or more is unchanged, by the pair's own rows. Hole over the jack: refused, S100 G6. **Provisional until there is independent evidence**: no test or published example of this header was found | A test, a published example, or S100 gives the case | #144 |
 | CFS-P4-04 | Built. Proposed | Bearing stiffeners by S100 F5.1 and F5.2 and S240 B2.5.1. The best rule that covers it counts, never less than the bare web | Rejected: F5.3, which takes tests. H3's bending with web crippling is left off where a stiffener counts, since it is for a bare web | Outside a rule's range the stiffener isn't counted and the result says why | A stiffener outside the range is wanted | #144 |
 | CFS-P4-05 | Built. Proposed | A load at one place on a span has its web checked under it, and with bending there | Only the supports were. How it bears is stated as `bearingIn`; left out, the check stays open. Rejected: assuming a width | A floor's girders get it for stated points. Loads a deck spreads aren't checked for it | - | #144 |
 | CFS-P4-06 | Built. Proposed | Tension with bending both ways, S100 H1.1 | The clause covers it and both strengths were there | Was reported as unsupported | - | #144 |
@@ -153,6 +153,28 @@ headers as the owner asked. The rest are proposed.
 | Not told | `struct.cfs_header` and `struct.cfs_member` by themselves know no wall. With no `clearIn` they take the load as farther, and say so |
 | Not looked at | A header with no cripples takes its load as even along it. Joists that land on the track right over such a header, near a jack, aren't put in this case. State them with `struct.cfs_header` and `clearIn` |
 
+### A back-to-back header pressed from both sides
+
+Two 800S162-54, 50 ksi, on one jack (1-5/8 in), with a cripple under 11.58 in clear of it:
+
+| | ASD, lb | LRFD, lb |
+| --- | --- | --- |
+| One web by Table G5-2, end, both flanges, fastened: 0.7825 kip nominal | 0.7825 / 1.75 = 447 | 0.7825 x 0.85 = 665 |
+| **Two of them, each taking half. What the program gives** | **894** | **1,330** |
+| Rejected: Table G5-1's row for loose flanges, two webs | 1,682 | 2,523 |
+| For comparison, the cripple 11.58 in or more away: Table G5-1, one flange | 3,279 | 4,919 |
+
+What the program can't settle:
+
+- How the load divides. It has to come from the detail: the jacks and the cripples centered
+  on the two webs, and track that bears on both. The program records what is stated and
+  its source, and doesn't check it.
+- Whether two webs joined back to back hold more than two apart. 894 lb leaves out any
+  help they give each other, so it may be low by a wide margin. That isn't known.
+- The evidence that would settle it is somebody else's: a test of such a header, or a
+  published example. The numbers here were worked out twice by the same agent, which
+  checks the arithmetic and not the choice.
+
 ### Accepted walls that CFS-P4-02 reaches
 
 A steel wall is reached if it was accepted before 2026-12-30, has a load along a
@@ -162,7 +184,8 @@ new number may still pass.
 - The wall reads as accepted for something out of date, its sheet prints ACCEPTED
   BEFORE A HEADER STRENGTH WAS CORRECTED: CHECK IT AGAIN, and the finding names
   the openings. The model checks show it as a warning.
-- Check those headers again with the new strength. Change what fails, then accept the
+- Check those headers again with the new strength. A back-to-back one stays open until
+  `webShare` is stated (CFS-P4-03). Change what fails, then accept the
   wall again. Nothing accepts it by itself.
 - To list them in a model, run a script that reads `structural.steelWalls(ctx)` and
   keeps those with a `choice-corrected` finding.
@@ -190,6 +213,7 @@ Issue #144 stays open. Nothing above has been compared with a number made by any
 | Two studs back to back: J, Cw and a column braced against twist only at its ends | CFS-SEC-05 |
 | A product's printed table, from its maker's own document, against its sizes | CFS-SEC-07 |
 | Which web crippling case a box header is beside a jack, and its number | CFS-P4-02 |
+| A back-to-back header there, with fastened flanges: what it holds, and how its two webs share the load | CFS-P4-03 |
 | The force on a joist's braces from an uneven load, and a braced column's stiffness | CFS-P4-01 |
 | A girder's web with a thin and a thick stiffener, by ASD and by LRFD | CFS-P4-04 |
 | A joist's clip angle at a rim track | CFS-P4-04 |

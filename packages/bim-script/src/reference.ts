@@ -587,7 +587,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelHeader",
-    summary: "Check a box or back-to-back header to AISI S240 B3.3, the same rules in 2015 and 2020: bending, shear, webs under bearings and loads, the fasteners that join the pair, and deflection. concentrated.clearIn is how far the nearest such load is from a jack: under 1.5 webs the two press on the same web. detail names where the assembly is drawn as the standard shows it. The same check as calc struct.cfs_header.",
+    summary: "Check a box or back-to-back header to AISI S240 B3.3, the same rules in 2015 and 2020: bending, shear, webs under bearings and loads, the fasteners that join the pair, and deflection. concentrated.clearIn is how far the nearest such load is from a jack: under 1.5 webs the two press on the same web. A back-to-back header there is checked as two single webs, and only where webShare says what shows each web takes half; without it the check stays open. detail names where the assembly is drawn as the standard shows it. The same check as calc struct.cfs_header.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential", "box header", "built-up"],
     signature: "steelHeader(input: SteelHeaderInput): SteelHeaderResult",
     example: kitExampleSource("steel-stud-systems"),
@@ -4540,7 +4540,7 @@ export interface SteelWallSpec {
     readonly landing?: { readonly spacingMm: number; readonly firstMm: number; readonly loadLb: number; readonly source: string };
     /** Head and sill track under the wall's transverse load. */
     readonly openings?: { readonly bracedIn: number | "held"; readonly bracingSource: string; readonly end: SteelStrength };
-    readonly header?: { readonly assembly: "back_to_back" | "box"; readonly detail: string; readonly topTrackFlanges?: "down_over_header" | "up"; readonly fasteners?: SteelHeaderInput["fasteners"]; readonly ends: SteelStrength };
+    readonly header?: { readonly assembly: "back_to_back" | "box"; readonly detail: string; readonly topTrackFlanges?: "down_over_header" | "up"; readonly webShare?: SteelHeaderInput["webShare"]; readonly fasteners?: SteelHeaderInput["fasteners"]; readonly ends: SteelStrength };
     readonly uplift?: { readonly combination: string; readonly source: string; readonly studLb: number; readonly headerPlf?: number; readonly screws: SteelUpliftInput["screws"]; readonly offAnchorIn?: number; /** On every stud, in place of the track. */ readonly holdDown?: SteelStrength & { readonly netAreaIn2?: number }; /** kingNetAreaIn2: the king's net area at its hold-down's fasteners. */ readonly opening?: { readonly headerTieLb: number; readonly holdDownLb: number; readonly kingNetAreaIn2?: number; readonly source: string } };
     /** One bottom track anchor, and what a stud can bear on. */
     readonly anchors?: { readonly spacingMm: number; readonly shearLb: number; readonly tensionLb: number; readonly bearingLb: number; readonly source: string };
@@ -4885,6 +4885,7 @@ export interface SteelBuiltUpColumnResult extends SteelChecked { readonly acts: 
 export interface SteelHeaderInput extends SteelStated {
   /** The edition of S240 its rules are cited to. 2015 where left out. */ readonly edition?: "2015" | "2020";
   readonly assembly: "back_to_back" | "box"; readonly detail: string; readonly spanFt: number; readonly uniformPlf: number; readonly bearingIn: number; readonly concentrated?: { readonly loadLb: number; readonly lengthIn: number; readonly clearIn?: number };
+  /** Back to back with a load across from a jack: what shows each web takes half, with both flanges fastened. Left out, that check stays open. */ readonly webShare?: { readonly each: "half"; readonly flanges: "fastened"; readonly source: string };
   readonly topTrack?: { readonly thicknessIn: number; readonly flangeIn: number; readonly flanges: "down_over_header" | "up" }; readonly fasteners?: { readonly spacingIn: number; readonly gaugeIn: number; readonly tensionLb: number; readonly source: string }; readonly service?: { readonly uniformPlf: number; readonly spanOver: number; readonly source: string };
 }
 export interface SteelHeaderResult extends SteelChecked { readonly endReactionLb: number }

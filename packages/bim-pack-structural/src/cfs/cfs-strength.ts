@@ -413,9 +413,8 @@ const CRIPPLING: Readonly<Record<CripplingCase, readonly [number, number, number
 /**
  * Table G5-1, two C-sections back to back, per web. Loads on one flange are
  * for flanges fastened to the support. The table gives loads on both flanges
- * for flanges that are not fastened, and has none for fastened ones, so those
- * serve for both here. That is a reading, not the table's word: in Table G5-2
- * a fastened end can hold less than a loose one (CFS-P4-03).
+ * only for flanges that are not fastened. No header uses those two rows
+ * (CFS-P4-03): they are kept to compare with other programs.
  */
 const BUILT_UP: typeof CRIPPLING = {
   "end-one-flange": [10, 0.14, 0.28, 0.001, 2, 0.75, 5], "interior-one-flange": [20.5, 0.17, 0.11, 0.001, 1.75, 0.85, 5],

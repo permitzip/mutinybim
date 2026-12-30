@@ -10,6 +10,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type ScriptContext, type SteelWallInfo, type SteelWallSpec } from "@permitzip/bim-script";
 import { cfsWallOf, parseCfsDesignation } from "../src";
+import { cfsHeaderSchema, checkCfsHeader } from "../src/cfs/cfs-built-up";
 import { cripplingCase, pressesAcross, webCrippling, type CfsStrength } from "../src/cfs/cfs-strength";
 import { cfsWallSheet } from "../src/cfs/cfs-wall-views";
 import * as wallSystems from "../src/cfs/cfs-wall-systems";
@@ -132,7 +133,9 @@ describe("a header's web between a jack and a cripple (S100 G5, CFS-P4-02)", () 
     return { model, id, info: await read(model, id) };
   };
   const { panels: _p, landing: _l, ...frameOnly } = full;
-  const paired: Systems = { ...frameOnly, header: { assembly: "back_to_back", detail: S, fasteners: { spacingIn: 6, gaugeIn: 5, tensionLb: 800, source: S }, ends: { availableLb: 1600, source: S } } } as Systems;
+  const paired: Systems = { ...frameOnly, header: { assembly: "back_to_back", detail: S, fasteners: { spacingIn: 3, gaugeIn: 5, tensionLb: 3000, source: S }, ends: { availableLb: 1600, source: S } } } as Systems;
+  const webShare = { each: "half", flanges: "fastened", source: S } as const;
+  const shared = { ...paired, header: { ...paired.header!, webShare } } as Systems;
   const nominal = (x: CfsStrength) => { if (!x.ok) throw new Error(x.reason); return x.nominal; };
 
   it("is pressed from both sides under 1.5 flat webs clear, and not at 1.5", () => {
@@ -142,13 +145,15 @@ describe("a header's web between a jack and a cripple (S100 G5, CFS-P4-02)", () 
     expect(limit).toBeLessThan(1.5 * s.depthIn - 0.4);
   });
 
-  // Factors by hand from Tables G5-1 and G5-2: [ASD divides by, LRFD multiplies by].
+  // Factors by hand: [ASD divides by, LRFD multiplies by], Table G5-2 for a single web and Table G5-1 for a pair with load on one flange.
   it.each([
     ["box", frameOnly, false, [1.75, 0.85]],
-    ["back to back", paired, true, [2, 0.75]],
-  ] as const)("changes a %s header's strength at that distance in a wall, by ASD and by LRFD", async (_name, systems, builtUp, [omega, phi]) => {
+    ["back to back", shared, true, [2, 0.75]],
+  ] as const)("changes a %s header's strength at that distance in a wall, by ASD and by LRFD", async (_name, systems, pair, far) => {
     for (const [clearIn, at] of [[limit - 0.05, "end-two-flange"], [limit + 0.05, "end-one-flange"], [CLEAR, "end-one-flange"]] as const) {
       const where = await moved(clearIn);
+      // Pressed from both sides, a pair is two single webs (CFS-P4-03).
+      const builtUp = pair && at === "end-one-flange", [omega, phi] = at === "end-one-flange" ? far : [1.75, 0.85];
       const want = 2 * 1000 * nominal(webCrippling(s, steel, 1.625, at, { builtUp }));
       for (const [method, factor] of [["ASD", 1 / omega], ["LRFD", phi]] as const) {
         const end = row((await put(where, systems as Systems, { method })).info, "Header at").checks.find((c) => c.key === "end")!;
@@ -156,6 +161,49 @@ describe("a header's web between a jack and a cripple (S100 G5, CFS-P4-02)", () 
         expect(end.how.includes("the load across from it")).toBe(at === "end-two-flange");
       }
     }
+  });
+
+  it("leaves a back-to-back header pressed from both sides open until someone says each web takes half", async () => {
+    const [near, far] = [await moved(limit - 0.05), await moved(limit + 0.05)];
+    for (const method of ["ASD", "LRFD"] as const) {
+      const quiet = (await put(near, paired, { method })).info, r = row(quiet, "Header at");
+      expect(r.status).toBe("not_checked");
+      expect(r.checks.filter((c) => c.status === "not_checked").map((c) => [c.key, c.capacity])).toEqual([["end", null], ["concentrated", null], ["bending_crippling", null]]);
+      expect(r.checks.find((c) => c.key === "end")!.how).toMatch(/no strength for two webs back to back.*webShare/);
+      expect([items(quiet).header_ends, quiet.engineering]).toEqual(["open", "open"]);
+      const said = row((await put(near, shared, { method })).info, "Header at");
+      expect(said.checks.every((c) => c.status === "ok" || c.status === "over")).toBe(true);
+      expect(said.checks.find((c) => c.key === "end")!.how).toMatch(/two single webs by Table G5-2.*Synthetic.*No test of the pair/);
+      // Farther off nothing has to be said.
+      expect(row((await put(far, paired, { method })).info, "Header at").checks.find((c) => c.key === "end")!.capacity).toBeGreaterThan(3000);
+    }
+  });
+
+  it("works the pair's own numbers out by ASD and by LRFD, and never the loose flanges' row", () => {
+    const at = (o: object) => { const r = checkCfsHeader(cfsHeaderSchema.parse({ designation: "800S162-54", ...steel, materialSource: S, combination: S, loadSource: S, assembly: "back_to_back", detail: S, spanFt: 5, uniformPlf: 300, bearingIn: 1.625, concentrated: { loadLb: 400, lengthIn: 1.625, clearIn: 4 }, webShare, ...o })); if ("refused" in r) throw new Error(r.refused); return (key: string) => r.checks.find((c) => c.key === key)!; };
+    // By hand: 7.5 x 0.0566^2 x 50 x 0.9020 x 1.6430 x 0.4394 = 0.7825 kip a web.
+    const [asd, lrfd] = [at({ method: "ASD" }), at({ method: "LRFD" })];
+    for (const key of ["end", "concentrated"]) {
+      expect(asd(key).capacity! / (2 * 782.52 / 1.75)).toBeCloseTo(1, 4);
+      expect(lrfd(key).capacity! / (2 * 782.52 * 0.85)).toBeCloseTo(1, 4);
+      expect([Math.round(asd(key).capacity!), Math.round(lrfd(key).capacity!)]).toEqual([894, 1330]);
+    }
+    // Bending with it is by the single web's rule, H3(a), each method with its own limit.
+    const M = (300 * 5 * 5) / 8, x = 1.625 + 4 + 1.625 / 2, there = (300 / 12) * x * (60 - x) / 2 / 12;
+    expect(there).toBeLessThan(M);
+    for (const [c, factor, most] of [[asd, 1.67, 1.33 / 1.7], [lrfd, 1 / 0.9, 1.33 * 0.9]] as const) {
+      const Mn = c("bending").capacity! * factor;
+      const own = (0.91 * 400) / (2 * 782.52) + there / Mn;
+      const b = c("bending_crippling");
+      if (b.clause === "H3(a)") { expect(b.demand).toBeCloseTo(own, 4); expect(b.capacity).toBeCloseTo(most, 9); }
+      else expect(own / most).toBeLessThanOrEqual(b.ratio! + 1e-9);
+    }
+    const heavy = at({ method: "ASD", uniformPlf: 20, concentrated: { loadLb: 800, lengthIn: 1.625, clearIn: 4 } })("bending_crippling");
+    expect([heavy.clause, heavy.capacity]).toEqual(["H3(a)", 1.33 / 1.7]);
+    // A failure elsewhere is still said where the share isn't.
+    expect(at({ method: "ASD", webShare: undefined, uniformPlf: 1500, concentrated: { loadLb: 6000, lengthIn: 1.625, clearIn: 4 } })("bending_crippling").status).toBe("over");
+    // Loose flanges are not this case, and can't be stated as if they were.
+    expect(cfsHeaderSchema.shape.webShare.safeParse({ ...webShare, flanges: "loose" }).success).toBe(false);
   });
 
   it("does the same for a header whose halves are checked one by one", async () => {
