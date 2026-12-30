@@ -464,7 +464,7 @@ function fixedPartSlopeReach(start: Anchor, end: Anchor, elevationMm: number, to
   return dot3(direction, start.outward) >= 0.999 && dot3(direction, end.outward) <= -0.999;
 }
 
-function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, source: Map<RunPoint, number>, turnDepth: (a: Anchor) => number, slopeAngles: readonly number[], heightGiven: boolean, graded: boolean): RunPoint[] {
+function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, source: Map<RunPoint, number>, turnDepth: (a: Anchor) => number, slopeAngles: readonly number[], heightGiven: boolean, fixedGrade: boolean): RunPoint[] {
   const { cmd } = b;
   const tol = b.model.settings.connectorToleranceMm;
   const len = (mm: number): string => lengthText(mm, unitSystemOf(b.model));
@@ -536,11 +536,10 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, s
       return [P, round3(p3(P.x, P.y, elev))];
     }
     if (Math.abs(P.z - elev) > tol) {
-      // The starting height of a graded straight does not set the far port's
-      // height. Keep both ports fixed and let pitchNodes check the fall.
-      if (graded && a === end && start?.ref && !isVertical(start.outward) && !lastRise &&
-          (plan.length === 0 || (plan.length === 1 && plan[0] && samePlan(plan[0], P))) &&
-          isPitchedOrLevel({ start: start.position, end: P })) return [P];
+      // Plan bends share the fall between fixed ports. Check the complete
+      // path in pitchNodes, retaining the straight reach guard for a plumb gap.
+      if (fixedGrade && a === end && start && (plan.some(p => !samePlan(p, P)) ||
+          isPitchedOrLevel({ start: start.position, end: P }))) return [P];
       // A waypoint sets the final height independently of the route's
       // starting height. Omitting the latter cannot change that waypoint.
       const fixedEnd = a === end && lastRise !== undefined;
@@ -818,12 +817,15 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   }
   const graded = gravity || (onRequest && cmd.slopeInPerFt !== undefined);
 
+  const fixedGrade = graded && !!start?.ref && !!end?.ref && !isVertical(start.outward) &&
+    !isVertical(end.outward) && !cmd.points.some(p => p.elevationMm !== undefined);
+
   // Only a mutually facing tilted reach determines both pitch and bearing.
   // An arbitrary plan heading alone never waives the normal connector approaches.
   let nodes = freeHeading && start && end && cmd.points.length === 0 &&
       fixedPartSlopeReach(start, end, cmd.elevationMm, model.settings.connectorToleranceMm)
     ? [start.position, end.position]
-    : routeNodes(b, start, end, source, turnDepth, riseSlopes, given.elevationMm !== undefined, graded);
+    : routeNodes(b, start, end, source, turnDepth, riseSlopes, given.elevationMm !== undefined, fixedGrade);
   const ownAt = (point: RunPoint | undefined) => {
     const index = point && source.get(point);
     return index === undefined ? undefined : cmd.points[index]?.fitting;
@@ -859,7 +861,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     };
     const fixedStub = fixed === "first" && !end && cmd.points.at(-1)?.elevationMm !== undefined && endsPlumb();
     const other = fixedStub ? "rigid" : fixed === downEnd ? kindOf(up) : kindOf(down);
-    const pitched = pitchNodes(nodes, { flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, shortestMm: shortestStraightMm(model.settings, cmd.size), units: unitSystemOf(model) });
+    const pitched = pitchNodes(nodes, { planOnly: fixedGrade && nodes.length > 2, flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, shortestMm: shortestStraightMm(model.settings, cmd.size), units: unitSystemOf(model) });
     if ("refusal" in pitched) refuse("unsupported_geometry", pitched.refusal);
     pitched.nodes.forEach((point, i) => {
       const original = nodes[i];

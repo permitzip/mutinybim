@@ -14,6 +14,13 @@ function gap(lowZ = 937.5, runMm = 3000, y = 0): K15Model {
   return m;
 }
 
+function corner(z = 950, x = 1200, y = 1200) {
+  const m = new K15Model();
+  m.ok({ ...base, idPrefix: "high", elevationMm: 1025, points: [{ x: -1200, y: 0 }, { x: 0, y: 0 }] });
+  m.ok({ ...base, idPrefix: "low", elevationMm: z, points: [{ x, y }, { x, y: y + 1200 }] });
+  return { m, route: { ...join, points: [{ x, y: 0 }] } };
+}
+
 describe("grading between two fixed side-facing ends", () => {
   it.each([false, true])("joins the 3000 mm gap at 1 in 48 in a single piece (reverse %s)", (reverse) => {
     const m = gap();
@@ -28,6 +35,38 @@ describe("grading between two fixed side-facing ends", () => {
     expect(m.seg("high-s1").links.end).toEqual({ elementId: piece.id, port: reverse ? "end" : "start" });
     expect(m.seg("low-s1").links.start).toEqual({ elementId: piece.id, port: reverse ? "start" : "end" });
     expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it.each([false, true])("grades through a plan bend between fixed ports (reverse %s)", (reverse) => {
+    const { m, route } = corner();
+    m.ok(reverse ? { ...route, from: low, to: high, flow: "against_points" } : route);
+    // 1 in 48 over 1200 + 1200 mm gives two 25 mm falls.
+    const turn = { x: 1200, y: 0, z: 975 };
+    expect(m.seg("join-s1").end).toEqual(turn);
+    expect(m.seg("join-s2").start).toEqual(turn);
+    expect(m.seg("join-s1").links.end?.elementId).toBe(m.seg("join-s2").links.start?.elementId);
+    expect(m.seg("high-s1").end.z).toBe(1000);
+    expect(m.seg("low-s1").start.z).toBe(950);
+    expect(m.seg("high-s1").links.end?.elementId).toBe(reverse ? "join-s2" : "join-s1");
+    expect(m.seg("low-s1").links.start?.elementId).toBe(reverse ? "join-s1" : "join-s2");
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it("spreads the fall over the path even when the last leg is short", () => {
+    const { m, route } = corner(890, 4800, 480);
+    m.ok(route);
+    expect(m.seg("join-s1").end.z).toBe(900);
+    expect(m.seg("join-s2").end.z).toBe(890);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it("refuses wrong fall, pumped runs and conflicting explicit heights at a bend", () => {
+    const { m, route } = corner();
+    expect(corner(951).m.refused(route)).toMatch(/requested fall|drain would reach/);
+    expect(corner(970).m.refused(route)).toMatch(/drain would reach/);
+    expect(m.refused({ ...route, flow: "against_points" })).toMatch(/drain would reach/);
+    expect(m.refused({ ...route, pumped: true })).toMatch(/route at that height/);
+    expect(m.refused({ ...route, points: [{ x: 1200, y: 0, elevationMm: 500 }] })).toMatch(/last height change/);
   });
 
   it("fits two horizontal part connectors at their fixed elevations", () => {
