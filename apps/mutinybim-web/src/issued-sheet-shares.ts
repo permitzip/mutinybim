@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { issueManifestSchema, matchesIssuedFile } from "./issue-manifest";
 import { MODEL_FILE_ID, type ModelFile } from "./model-files";
 
 /**
@@ -237,6 +238,7 @@ export const createIssuedSheetShareBodySchema = z.strictObject({
   expiresAt: z.string().trim().min(1).max(64).optional(),
   expiresInDays: z.number().int().min(1).max(MAX_ISSUED_SHEET_SHARE_DAYS).optional(),
   sheetNumber: z.string().trim().min(1).max(60).optional(),
+  wholeSet: z.boolean().optional(),
 });
 
 /** Resolves and validates the requested expiry timestamp against server time. */
@@ -272,14 +274,7 @@ const manifestReferenceSchema = z.object({
   views: z.array(z.string().trim().min(1).max(200)).max(200).optional(),
 });
 
-const fullIssuedManifestSchema = z.object({
-  kind: z.literal("drawing_set"),
-  issueId: z.string().min(1),
-  modelId: z.string().min(1),
-  modelRevision: z.number().int().nonnegative(),
-  pdfFile: z.string().min(1),
-  pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  sheets: z.array(z.object({ number: z.string().trim().min(1).max(60) })).min(1).max(500),
+const fullIssuedManifestSchema = issueManifestSchema.extend({
   references: z.array(manifestReferenceSchema).max(64).optional(),
   linkedSourceRevisions: z.array(manifestReferenceSchema).max(64).optional(),
   sheetFiles: z.array(manifestSheetFileSchema).max(500).optional(),
@@ -317,24 +312,22 @@ export function resolveIssuedArtifactBinding(
   file: ModelFile,
   manifestBytes: Uint8Array | null,
   requestedSheetNumber?: string | null,
+  wholeSet = false,
 ): { readonly ok: true; readonly binding: VerifiedIssuedArtifactBinding } | { readonly ok: false; readonly status: number; readonly error: string } {
   if (!isShareableIssuedFile(file)) {
     return { ok: false, status: 400, error: "Only immutable issued sheet PDFs can be shared through recipient links." };
   }
   const sheetRequested = requestedSheetNumber?.trim() || null;
-  if (!manifestBytes) {
-    if (file.kind === "issued_set" && !/\/issues\/[^/]+\/[^/]+\.pdf$/.test(file.storage_key)) {
-      return { ok: false, status: 409, error: "This issued file is not stored in a verified Main-model issue folder." };
-    }
-    return {
-      ok: true,
-      binding: {
-        storageKey: file.storage_key,
-        sha256: file.sha256,
-        sheetNumber: sheetRequested,
-        linkedSourceRevisions: [],
-      },
-    };
+  if (sheetRequested && wholeSet) {
+    return { ok: false, status: 400, error: "Choose one sheet or the entire issued set." };
+  }
+  if (file.kind === "issued_sheet") {
+    if (sheetRequested || wholeSet) return { ok: false, status: 400, error: "An individual issued PDF already contains one sheet." };
+    return { ok: true, binding: { storageKey: file.storage_key, sha256: file.sha256, sheetNumber: null, linkedSourceRevisions: [] } };
+  }
+  const issueId = /\/issues\/([^/]+)\/[^/]+\.pdf$/.exec(file.storage_key)?.[1];
+  if (!manifestBytes || !issueId) {
+    return { ok: false, status: 409, error: "This issued set needs a verified issue manifest before sharing." };
   }
   let parsedRaw: unknown;
   try {
@@ -342,26 +335,16 @@ export function resolveIssuedArtifactBinding(
   } catch {
     return { ok: false, status: 409, error: "The stored issue manifest could not be verified." };
   }
-  // Legacy minimal fixture manifest `{}` carries no drawing_set metadata; allow binding only to the recorded file.
-  if (typeof parsedRaw === "object" && parsedRaw !== null && !Array.isArray(parsedRaw) && Object.keys(parsedRaw).length === 0) {
-    return {
-      ok: true,
-      binding: {
-        storageKey: file.storage_key,
-        sha256: file.sha256,
-        sheetNumber: sheetRequested,
-        linkedSourceRevisions: [],
-      },
-    };
-  }
   const parsed = fullIssuedManifestSchema.safeParse(parsedRaw);
   if (!parsed.success) {
     return { ok: false, status: 409, error: "The stored issue manifest does not match a verified issued drawing set." };
   }
   const manifest = parsed.data;
-  const pdfBaseName = file.storage_key.slice(file.storage_key.lastIndexOf("/") + 1);
-  if (manifest.modelId !== file.model_id || manifest.modelRevision !== file.revision || manifest.pdfFile !== pdfBaseName || manifest.pdfSha256 !== file.sha256) {
+  if (!matchesIssuedFile(manifest, file, issueId)) {
     return { ok: false, status: 409, error: "The stored issue manifest does not match this model revision and file digest." };
+  }
+  if (manifest.sheets.length > 1 && !sheetRequested && !wholeSet) {
+    return { ok: false, status: 400, error: "Enter a sheet number or explicitly select the entire issued set." };
   }
   const rawRefs = [...(manifest.references ?? []), ...(manifest.linkedSourceRevisions ?? [])];
   const linkedSourceRevisions = normalizeLinkedReferences(rawRefs);
@@ -372,9 +355,13 @@ export function resolveIssuedArtifactBinding(
     if (!hasSheet) {
       return { ok: false, status: 400, error: `Sheet "${sheetRequested}" is not in this issued set.` };
     }
-    const perSheet = manifest.sheetFiles?.find((sf) => sf.number === sheetRequested);
+    const matches = manifest.sheetFiles?.filter((sf) => sf.number === sheetRequested) ?? [];
+    if (matches.length > 1) return { ok: false, status: 409, error: "The issue lists more than one PDF for that sheet." };
+    const perSheet = matches[0];
     if (perSheet) {
-      if (perSheet.file.includes("..") || perSheet.file.startsWith("/") || !perSheet.file.endsWith(".pdf")) {
+      if (!/^sheets\/[^/\\]+\.pdf$/.test(perSheet.file)
+        || manifest.sheetFiles?.some((other) => other.number !== sheetRequested && other.file === perSheet.file)
+        || (manifest.sheets.length > 1 && perSheet.sha256 === manifest.pdfSha256)) {
         return { ok: false, status: 409, error: "The stored per-sheet path in the issue manifest is invalid." };
       }
       return {

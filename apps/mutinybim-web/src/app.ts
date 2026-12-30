@@ -2585,6 +2585,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       let formOutcome: Awaited<ReturnType<typeof parseIssuedSheetFormPost>> | undefined;
       if (sheetShareFormRoute) {
+        if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email address before managing issued sheet links.");
         if (access === "view") throw new Refusal(403, "Only model owners and editors can manage issued sheet links.");
         formOutcome = await parseIssuedSheetFormPost(
           issuedSheetShareDeps,
@@ -2600,7 +2601,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         fileStore.describe(files),
         uploads?.list(model.id, page),
         uploads?.usage(user.id),
-        access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
+        user.email_confirmed_at && access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
       ]);
       const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
