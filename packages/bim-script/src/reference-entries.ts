@@ -9859,7 +9859,7 @@ const authoredRecipes = defineRecipes([
       'Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.',
       'Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.',
       'For a two- or three-pole phase-only set, specify conductors.neutralCount = 0 and omit neutralSize. Blank alone stays unverified. A link conductor override replaces the entire set. See phase-only-fill and electrical.conduitReview for phaseOnlyLinkIds.',
-      'Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks.',
+      'Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks and {conductors_bracketed} for editable groups such as 2 sets of [4#250, #2 G].',
     ],
     uses: ["ctx.read", "ctx.edit", "documents.formSchedule"],
     topics: ["feeder schedule", "feeder type", "add feeder type", "edit feeder type", "save_catalog_entry", "electrical catalog", "feeder remarks"],
