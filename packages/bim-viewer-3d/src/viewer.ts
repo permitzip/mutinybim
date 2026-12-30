@@ -2593,6 +2593,7 @@ export class ModelViewer3D {
   }
 
   private clearSavedOperationRoute(): void {
+    if (!this.savedOpRouteRoot) return;
     for (const child of [...this.savedOpRouteRoot.children]) {
       this.savedOpRouteRoot.remove(child);
       disposeObject(child);
@@ -2602,7 +2603,7 @@ export class ModelViewer3D {
   /** Render swept 3D route segments for any selected part that carries saved operations. */
   private refreshSavedOperationRoute(model: ModelState | null = this.lastAuthored?.view ?? null): void {
     this.clearSavedOperationRoute();
-    if (!model) return;
+    if (!model || !this.savedOpRouteRoot) return;
     const ids = new Set<string>();
     if (this.selected?.source === "native") ids.add(this.selected.elementId);
     if (this.groupIds) for (const id of this.groupIds) ids.add(id);
