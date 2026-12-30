@@ -29,7 +29,7 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { fittingBody, drawingCaps, activeClassRegistry, spaceRoleOf, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { areaText, fittingBody, drawingCaps, activeClassRegistry, spaceRoleOf, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
@@ -3456,6 +3456,14 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS CS", "403.696", "METHOD 2, EQ. 12.8-4 SETS IT: CS =", "0.0672827"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s701-seismic-base-shear")).toBe(true);
+      } else if (sh.number === "C-141") {
+        // Check both surveyed beds and the uncovered area on this single-view sheet.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        for (const label of ["Bed A, on the left", "Bed B, on the right", areaText(8e6, unitSystemOf(model)) + " has no ground"]) {
+          expect(printed).toContain(label);
+        }
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c141")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "C-134") {
         // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
