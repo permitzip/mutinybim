@@ -52,6 +52,34 @@ describe("grading between two fixed side-facing ends", () => {
     expect(validateModel(m.head)).toEqual([]);
   });
 
+  it("does not let a straight-through waypoint hide too little fall before a bend", () => {
+    // 2400.040 / 48 = 50.000833… mm. Rounding both halves separately loses a micrometre.
+    const x = 2400.04;
+    const { m, route } = corner(925, x);
+    expect(m.refused(route)).toMatch(/requested fall/);
+    expect(m.refused({ ...route, points: [{ x: x / 2, y: 0 }, ...route.points] })).toMatch(/requested fall/);
+    expect(gap(950, x).refused({ ...join, points: [{ x: x / 2, y: 0 }] })).toMatch(/requested fall/);
+  });
+
+  it("rounds the stored leg once across a redundant waypoint and restores the bend on redo", () => {
+    // 2400.060 / 48 = 50.00125 mm. Rounding two halves separately would demand 50.002 mm.
+    const x = 2400.06;
+    const { m, route } = corner(924.999, x);
+    const cs = m.ok({ ...route, from: low, to: high, flow: "against_points",
+      points: [...route.points, { x: x / 2, y: 0 }] });
+    expect(m.segs("join-")).toHaveLength(2);
+    expect(m.seg("join-s2")).toMatchObject({ start: { x, y: 0, z: 949.999 }, end: { x: 0, y: 0, z: 1000 } });
+    expect(validateModel(m.head)).toEqual([]);
+    const undo = m.ok({ type: "undo", revision: cs.revision });
+    expect(m.seg("high-s1").links.end).toBeUndefined();
+    expect(m.seg("low-s1").links.start).toBeUndefined();
+    expect(m.segs("join-")).toHaveLength(0);
+    m.ok({ type: "undo", revision: undo.revision });
+    expect(m.seg("high-s1").links.end?.elementId).toBe("join-s2");
+    expect(m.seg("low-s1").links.start?.elementId).toBe("join-s1");
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
   it("spreads the fall over the path even when the last leg is short", () => {
     const { m, route } = corner(890, 4800, 480);
     m.ok(route);

@@ -721,6 +721,24 @@ export function gripRoutesDomain(domain: RunSegment["domain"]): boolean {
   return connectorDomainOf(domain) !== connectorDomainOf("profile");
 }
 
+function mergeStraightThrough(nodes: readonly RunPoint[], inPlan = false): RunPoint[] {
+  const pts: RunPoint[] = [];
+  for (const n of nodes) {
+    const a = pts[pts.length - 2];
+    const m = pts[pts.length - 1];
+    if (a && m) {
+      const ab = sub3(m, a), bc = sub3(n, m);
+      const turn = inPlan ? angleBetween({ ...ab, z: 0 }, { ...bc, z: 0 }) : angleBetween(ab, bc);
+      if (turn < 0.5) {
+        pts[pts.length - 1] = n;
+        continue;
+      }
+    }
+    pts.push(n);
+  }
+  return pts;
+}
+
 function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "route_run" }>): ExecuteResult {
   const cmd = withRouteHeight(model, given);
   requireRunHeights(model, cmd.levelId, [cmd.elevationMm, ...cmd.points.map((p) => p.elevationMm)]);
@@ -861,7 +879,11 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     };
     const fixedStub = fixed === "first" && !end && cmd.points.at(-1)?.elevationMm !== undefined && endsPlumb();
     const other = fixedStub ? "rigid" : fixed === downEnd ? kindOf(up) : kindOf(down);
-    const pitched = pitchNodes(nodes, { planOnly: fixedGrade && nodes.length > 2, flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, shortestMm: shortestStraightMm(model.settings, cmd.size), units: unitSystemOf(model) });
+    // Straight-through waypoints do not become stored pipe joints. Grade the
+    // actual plan legs so each fall rounds to the coordinate grid just once.
+    const planOnly = fixedGrade && nodes.length > 2;
+    if (planOnly) nodes = mergeStraightThrough(nodes, true);
+    const pitched = pitchNodes(nodes, { planOnly, flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, shortestMm: shortestStraightMm(model.settings, cmd.size), units: unitSystemOf(model) });
     if ("refusal" in pitched) refuse("unsupported_geometry", pitched.refusal);
     pitched.nodes.forEach((point, i) => {
       const original = nodes[i];
@@ -880,14 +902,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     end = slide(end, nodes[nodes.length - 1]);
   }
 
-  // Legs, merging straight-through points.
-  const pts: RunPoint[] = [];
-  for (const n of nodes) {
-    const a = pts[pts.length - 2];
-    const m = pts[pts.length - 1];
-    if (a && m && angleBetween(sub3(m, a), sub3(n, m)) < 0.5) pts[pts.length - 1] = n;
-    else pts.push(n);
-  }
+  const pts = mergeStraightThrough(nodes);
   const workDeg = workingAngleOf(model);
   // Legs may also sit square to what the run joins: a part's connector set off the building's axes, the open end it continues.
   const joinedDeg = pipe ? joinedFramesDeg([start, end].flatMap((a) => (a ? [a.outward] : [])), pipeAngles, workDeg) : [];
