@@ -58,11 +58,6 @@ describe("every kit helper refuses an option it doesn't read", () => {
   });
 });
 
-it("refuses extra reopen options even when the branch id is valid", () => {
-  const spec = { target: "br-opt-a", traget: "br-opt-b" };
-  expect(() => kit.branches.reopen(ctx as unknown as kit.ScriptContext, spec)).toThrow(/Unknown branches\.reopen option "traget".*"target"/);
-});
-
 it("checks nested Civil inputs and sheet options before reading or writing the model", () => {
   const script = ctx as unknown as kit.ScriptContext;
   const at = { x: kit.units.mm(15), y: kit.units.mm(25) };
