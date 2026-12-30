@@ -114,6 +114,8 @@ export interface SpatialSlabOccluder {
   readonly isCeiling?: boolean;
   /** True for roof elements and roof slabs. */
   readonly isRoof?: boolean;
+  /** True for architectural roof elements above a deck (checked when `includeCeilings` is true so skylight/sky rays hit them without slicing through rooftop rooms' interior electric rays). */
+  readonly isRoofSurface?: boolean;
 }
 
 export interface SpatialRayOptions {
@@ -1059,6 +1061,7 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
           ...(surfT > 0.01 ? { transmittance: surfT } : {}),
           ...(fitted.plane ? { plane: fitted.plane } : {}),
           isRoof: true,
+          isRoofSurface: true,
         });
       }
       continue;
@@ -1223,7 +1226,7 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
       let rayLen = -1;
       for (let si = 0; si < slabs.length; si++) {
         const s = slabs[si] ?? missing("a slab");
-        if (s.isCeiling && !includeCeilings) continue;
+        if ((s.isCeiling || s.isRoofSurface) && !includeCeilings) continue;
         if (s.maxX < minX || s.minX > maxX || s.maxY < minY || s.minY > maxY) continue;
         if (s.zTop <= zLo + 20 || s.zBottom >= zHi - 20) continue;
 
