@@ -177,6 +177,17 @@ describe("BIMScript native sheet sets", () => {
       },
     }), model);
 
+    for (const id of [["original"], null, 1, " "]) {
+      await expect(save(id as unknown as string)).rejects.toThrow(/sheet set reference must be a non-empty string/);
+    }
+    await expect(run(defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet", "sheet_set"] },
+      parameters: {},
+      run(ctx) {
+        documents.deleteSheetSet(ctx, ["original"] as unknown as string);
+      },
+    }), model)).rejects.toThrow(/sheet set reference must be a non-empty string/);
     await expect(save("different")).rejects.toThrow(/already exists/);
     await expect(save("plan")).rejects.toThrow(/already used/);
     for (const out of [await save(), await save("original", "Bid")]) {

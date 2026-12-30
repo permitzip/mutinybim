@@ -2468,9 +2468,16 @@ const UPDATE_SHEET_SET_OPTIONS = knownOptionKeys<UpdateSheetSetSpec>({
   name: true, sheets: true, purpose: true,
 });
 
+function sheetSetById(model: ModelState, id: string): SheetSet | null {
+  // Untyped script values such as ["permit"] must not become an element key through coercion.
+  if (typeof id !== "string" || !id.trim()) throw new ScriptRunError("A sheet set reference must be a non-empty string.");
+  const byId = model.elements[id];
+  return byId && byId.kind === "sheet_set" && !byId.deleted ? byId : null;
+}
+
 function sheetSetIn(model: ModelState, ref: string): SheetSet {
-  const byId = model.elements[ref];
-  if (byId && byId.kind === "sheet_set" && !byId.deleted) return byId;
+  const byId = sheetSetById(model, ref);
+  if (byId) return byId;
   const lower = ref.trim().toLowerCase();
   const byName = elementsOfKind(model.elements, "sheet_set").find(
     (s) => !s.deleted && s.name.trim().toLowerCase() === lower,
@@ -5240,8 +5247,7 @@ export const documents = {
     const { existing, sheetIds } = onWorking(ctx, "documents.sheetSet", (m) => {
       let match: SheetSet | null = null;
       if (spec.id !== undefined) {
-        const byId = m.elements[spec.id];
-        if (byId && byId.kind === "sheet_set" && !byId.deleted) match = byId;
+        match = sheetSetById(m, spec.id);
       } else {
         const lower = spec.name.trim().toLowerCase();
         match = elementsOfKind(m.elements, "sheet_set").find(
