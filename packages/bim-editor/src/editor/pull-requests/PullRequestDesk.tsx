@@ -15,9 +15,16 @@ import { PullRequestForm } from './PullRequestForm'
 import { PullRequestList, initialFilters } from './PullRequestList'
 import { PullRequestRules } from './PullRequestRules'
 
+export interface PullRequestDraftPrefill {
+  readonly branchId: string
+  readonly title: string
+  readonly body: string
+}
+
 export interface PullRequestActions {
   readonly saving?: boolean
-  readonly requestMergePreview?: () => Promise<MergePreview>
+  readonly draftPrefill?: PullRequestDraftPrefill | null
+  readonly requestMergePreview?: (targetId?: string) => Promise<MergePreview>
   readonly onOpenPullRequestBranch?: (branchId: string | null, pullId?: string) => void
   readonly onComparePullRequest?: (comparison: PinnedBranchComparison) => void
   readonly onMergePullRequest?: (proposalId: string) => Promise<void>

@@ -1,12 +1,13 @@
 import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry, ScanCloud } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
-import type { IssuedAgainRow, ScriptPullComment, ScriptPullRequest, LinkedPointSample, DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
+import type { ShowcaseRequest, IssuedAgainRow, ScriptPullComment, ScriptPullRequest, LinkedPointSample, DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
 import type { OfferedPartTypes } from "@permitzip/bim-script/offered-figures";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
-import type { ApprovalGate } from "./approvals";
+import type { ApprovalGate, ApprovalIo } from "./approvals";
 import type { BranchActions, BranchProposalPlan } from "./branches";
 import type { ApplyLedger } from "./scripts/apply-ledger";
 import type { ScriptPreviewStore } from "./scripts/previews";
+import type { ScriptApprovalPolicy } from "./scripts/tier";
 
 /**
  * What a host gives the MutinyBIM tool server. The tools are the same
@@ -273,6 +274,10 @@ export type ScriptAnalysisRunner = (args: {
 
 /** What the script tools need from a host. */
 export interface ScriptToolHost {
+  /** Hosted release authority. Read or preview unless applying an exact kept request.
+   * The host checks ownership, company rights and the owner's decision at commit.
+   * Reject by throwing a message safe for the caller. */
+  readonly showcase?: (extra: unknown, modelId: string, revision: number, request: ShowcaseRequest, apply: boolean, io: ApprovalIo) => Promise<Record<string, unknown>>;
   /** Authorized Files comparison for the selected hosted model, when available. */
   issuedAgain?(modelId: string): Promise<IssuedAgainRow[]>;
   readonly withModel: ModelAccess["withModel"];
@@ -290,6 +295,13 @@ export interface ScriptToolHost {
   /** Asked right before a script runs. */
   authorize(extra: unknown, ask: AuthorizeAsk): Promise<AuthorizeAnswer>;
   readonly approvals: ApprovalGate;
+  /**
+   * Optional host-supplied session-approval policy for a target model or branch
+   * (e.g. a per-branch additive create limit set by a person, #1117). Never
+   * supplied by an agent or script, ignored on Main, and re-read on both
+   * preview and apply so the two always agree.
+   */
+  approvalPolicy?(extra: unknown, projectId: string, modelId: string): ScriptApprovalPolicy | undefined | Promise<ScriptApprovalPolicy | undefined>;
   /** Builds optional visual review from the exact models the kernel just checked. */
   readonly reviewScriptPlan?: (before: ModelState, after: ModelState, changedIds: readonly string[]) => import("./approvals").ScriptApprovalPlan | undefined;
   /**

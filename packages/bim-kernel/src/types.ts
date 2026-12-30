@@ -24,6 +24,7 @@ import type { PlannedPlacement } from "./placement/types";
 import type { GeometricPlacement } from "./placement/geometric";
 import type { PlacementAnchor } from "./placement/anchor";
 import type { DrawingUnderlay, Space, SpaceSeparator, Zone } from "./spaces/types";
+import type { UnderlayVectorsRecord } from "./spaces/underlay-vectors";
 import type { PackPin } from "./packs/set";
 import type { GraphElement } from "./graph/types";
 import type { RequirementsSourcePin } from "./graph/source";
@@ -428,11 +429,12 @@ export interface Wall extends ModelElementBase, ElementCore {
   readonly endAttachments?: Readonly<Partial<Record<"start" | "end", WallEndAttachment>>>;
   /**
    * Non-level wall base/top along its length, in mm above its level at stations
-   * from its start: either derived from a non-level top/base surface binding (a
-   * sloped roof over it, two slabs of different depth) or preserved from an
-   * imported sloped, stepped, or gable wall body. Absent: flat. `height` is
-   * then the tallest stretch. Editing placement/height on an unbound wall
-   * without a surface binding flattens `bodyProfile` back to `height`.
+   * from its start: either derived from a non-level top/base binding (a
+   * sloped roof over it, two slabs of different depth, or a sloped base under a
+   * level- or surface-bound top) or preserved from an imported sloped, stepped,
+   * or gable wall body. Absent: flat. `height` is then the tallest stretch.
+   * Editing placement/height on an unbound wall flattens `bodyProfile` back to
+   * `height`.
    */
   readonly bodyProfile?: readonly WallBodyPoint[];
   /** Cuts part way through the wall. Absent: none. Read them with `wallCutsOf` (`hosting/wall-cuts.ts`), which never trusts them to fit. */
@@ -458,11 +460,17 @@ export interface WallRecess {
 /** A cut, by `kind`. A kind this version doesn't know is kept as it is and reported, never drawn. */
 export type WallCut = WallRecess | { readonly id: string; readonly kind: string & {} };
 
-/** One station of a wall's body profile, mm: distance from its start, its base and top above its level. */
+/**
+ * One station of a wall's body profile, mm: distance from its start, its base and top above its level.
+ * When the top slopes linearly across the thickness, `leftTopMm` and `rightTopMm` hold the top heights on the
+ * left (`+n`) and right (`-n`) faces looking from `start` to `end`, and `topMm` is the centreline average.
+ */
 export interface WallBodyPoint {
   readonly atMm: number;
   readonly baseMm: number;
   readonly topMm: number;
+  readonly leftTopMm?: number;
+  readonly rightTopMm?: number;
 }
 
 export interface Slab extends ModelElementBase, ElementCore {
@@ -560,6 +568,38 @@ export interface SectionPoint {
   readonly y: number;
 }
 
+export const COLUMN_NOTCH_SIDES = ["x+", "x-", "y+", "y-"] as const;
+export type ColumnNotchSide = (typeof COLUMN_NOTCH_SIDES)[number];
+
+/** A planar bevel cut across a column's top face, expressed in its local turned frame. */
+export interface ColumnHeadBevel {
+  readonly kind: "bevel";
+  /** Vertical offset of the bevel plane at the column's plan centre relative to its nominal top, mm. Absent: 0. */
+  readonly offsetMm?: number;
+  /** Slope along the column's local +x axis (rise per unit run). */
+  readonly riseX: number;
+  /** Slope along the column's local +y axis (rise per unit run). */
+  readonly riseY: number;
+}
+
+/** A rectangular shoulder/seat notch cut down from one local side face of a column's top end. */
+export interface ColumnHeadNotch {
+  readonly kind: "notch";
+  /** Local side face the notch opens toward ("x+" | "x-" | "y+" | "y-"). */
+  readonly side: ColumnNotchSide;
+  /** Inward cut width from that side face, mm (> 0 and strictly less than the full dimension along that axis). */
+  readonly widthMm: number;
+  /** Vertical step down from the column's nominal top to the notch seat at the seat's plan centre, mm (> 0). */
+  readonly depthMm: number;
+  /** Optional slope of the notch seat along local +x (rise per unit run). Absent: 0 (level seat). */
+  readonly seatRiseX?: number;
+  /** Optional slope of the notch seat along local +y (rise per unit run). Absent: 0 (level seat). */
+  readonly seatRiseY?: number;
+}
+
+/** Explicit geometry cut at a column's top end (bevel or shoulder notch). */
+export type ColumnHeadCut = ColumnHeadBevel | ColumnHeadNotch;
+
 export interface Column extends ModelElementBase, ElementCore {
   readonly kind: "column";
   /** Writers send a known material; a newer peer's (`timber`, `masonry`) is kept. */
@@ -576,6 +616,8 @@ export interface Column extends ModelElementBase, ElementCore {
   readonly sectionOutline?: readonly SectionPoint[];
   /** A void inside the outline: one closed ring, in the same frame. Its interior contributes no material. */
   readonly sectionHole?: readonly SectionPoint[];
+  /** Explicit end-cut geometry at the column's top end (bevel or shoulder notch). Absent: flat square head. */
+  readonly headCut?: ColumnHeadCut;
 }
 
 /** Default cross-section width for a plain rectangular beam when neither the beam nor its type specifies one, mm. */
@@ -606,6 +648,15 @@ export interface Beam extends ModelElementBase, ElementCore {
   readonly sectionOutline?: readonly SectionPoint[];
   /** A void inside the outline: one closed ring, in the same frame. Its interior contributes no material. */
   readonly sectionHole?: readonly SectionPoint[];
+  /**
+   * Plan mitre angle at the start end, degrees from square (0 or absent: square).
+   * Positive rotates the end face counter-clockwise in plan (pulling the left side back and extending the right side);
+   * the same sign convention at both ends means reversing a beam swaps `startCutDeg` and `endCutDeg` without negating.
+   * Bounded to [-60, 60] (no sharper than 30° to the beam's length).
+   */
+  readonly startCutDeg?: number;
+  /** Plan mitre angle at the end, degrees from square (0 or absent: square). See `startCutDeg`. */
+  readonly endCutDeg?: number;
 }
 
 /** One level's piece of a vertical riser. All pieces sharing `riserId` are one riser through the building. */
@@ -635,6 +686,17 @@ export interface Sheet extends ModelElementBase {
   readonly title: string;
   readonly viewIds: readonly ElementId[];
   readonly props?: SheetProps;
+  readonly deleted?: boolean;
+}
+
+/** A saved, named, ordered list of sheets in the model (e.g. a permit set, bid set, or coordination review set). */
+export interface SheetSet extends ModelElementBase {
+  readonly kind: "sheet_set";
+  readonly name: string;
+  /** Stable live sheet element IDs in authored print order; each appears at most once. */
+  readonly sheetIds: readonly ElementId[];
+  /** Optional short description of what the set is for (e.g. "Permit set", "Bid set"). */
+  readonly purpose?: string;
   readonly deleted?: boolean;
 }
 
@@ -814,7 +876,7 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
 export type ParamValue = number | string | boolean;
 
 export type BuildingElement = Wall | Slab | Opening | Room | GridLine | Column | Beam | RiserSegment | Component | Ceiling;
-export type DocumentElement = ViewElement | ViewTemplateElement | Sheet | Tag | Dimension | Viewport | DrawingItem;
+export type DocumentElement = ViewElement | ViewTemplateElement | Sheet | SheetSet | Tag | Dimension | Viewport | DrawingItem;
 export type PartElement = Level | PartTypeElement | PartInstance | MountingPlane | ElementTypeElement;
 
 /** A group, phase, phase filter or the active-group/phase settings (organization/model.ts). */
@@ -827,7 +889,7 @@ export type SpatialDesignElement = Space | Zone | DrawingUnderlay | SpaceSeparat
  * Records the kernel keeps through a kind row (`registerKernelKindRows`): never drawn, no shape, no ends. A saved
  * analysis result is one too, but its `values` is a list, not an element's parameter values, so it stays out of the union.
  */
-export type KernelRecordElement = SubmittalElement | DivergenceElement | QuestionAnswerElement | QuestionReplyElement | FindingDispositionElement | GateElement | StagePlanElement | IfcSetRecord | MeshFileRecord;
+export type KernelRecordElement = SubmittalElement | DivergenceElement | QuestionAnswerElement | QuestionReplyElement | FindingDispositionElement | GateElement | StagePlanElement | IfcSetRecord | MeshFileRecord | UnderlayVectorsRecord;
 
 export type BimElement = AddOnElement | BuildingElement | DocumentElement | PartElement | RunElement | OrganizationElement | SiteElement | ServiceLink | ServiceCatalogElement | LoadPointElement | SpatialDesignElement | Question | GraphElement | ConstructionStageElement | ReferencePlane | KernelRecordElement;
 export type ElementKind = BimElement["kind"];
