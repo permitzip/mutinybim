@@ -61,11 +61,17 @@ async function printedLines(model: ModelState, backgrounds: Record<string, reado
     .reduce((n, s) => n + (new TextDecoder().decode(decodePDFRawStream(s).decode()).match(/\sl\s/g) ?? []).length, 0);
 }
 
-test("a linked file with only services prints behind a plan, beside the architect's file", async () => {
+test("a sheet prints both linked files even while two other views are being cut", async () => {
   const architecture = await readFile(fileURLToPath(new URL("../../../scripts/bim/studio.ifc", import.meta.url)));
   const { model, view } = sheetModel();
   const cut = plansOf({ architecture: { bytes: architecture, discipline: "architecture" }, services: services("extruded", "faceted") });
-  const drawn = await scriptPlans(model, [view], cut, allow);
+  const request = { kind: "plan", level: "Level 1", cutHeightMm: 1200, excludeReferenceIds: ["services"] };
+  const [floor, ceiling, drawn] = await Promise.all([
+    cut(model.modelId, request, allow),
+    cut(model.modelId, { ...request, lookingUp: true }, allow),
+    scriptPlans(model, [view], cut, allow),
+  ]);
+  for (const answer of [floor, ceiling]) expect(answer.backgrounds.map(b => b.plan.id)).toEqual(["architecture"]);
   const plans = (drawn["v-plan"] ?? []).map((r) => r.plan);
   expect(plans.map((p) => p.id)).toEqual(["architecture", "services"]);
   expect(plans[1]?.bounds).toEqual({ min: { x: DUCT_MM.minX, y: DUCT_MM.minY }, max: { x: DUCT_MM.maxX, y: DUCT_MM.maxY } });
