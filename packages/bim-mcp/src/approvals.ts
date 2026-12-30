@@ -58,8 +58,10 @@ export interface ApprovalProposal {
   readonly previewBinding?: string;
   /** Existing approval gate retry binding for an exact, staged model action. */
   readonly reviewedActionReceipt?: string;
-  /** Publication to a shared review requires the signed-in person's confirmation on the host. */
+  /** Shared review publication asks unless a verified grant covers this review's source branch. */
   readonly pullComment?: true;
+  /** Source from the host's writable review, never from the comment or its attachment. */
+  readonly pullSourceBranchId?: string;
   /** The checked attachment to show the person before publishing it. */
   readonly pullPicture?: ReviewPicture;
   /**
@@ -82,6 +84,8 @@ export interface ApprovalProposal {
   readonly branchRule?: BranchRuleGrant;
   /** Changing future approval requirements always needs explicit consent, even in a local demo. */
   readonly changesBranchApprovals?: true;
+  /** Approving and executing a hosted branch merge into Main or a parent branch always needs explicit human consent. */
+  readonly approvesBranchMerge?: true;
   /**
    * What the apply really does, by consequence family (deletes, exports,
    * sign-offs, geometry, properties, creates), with a bounded before → after
@@ -124,7 +128,8 @@ export function branchRuleApplies(proposal: ApprovalProposal): boolean {
   const on = proposal.modelId ? parseBranchModelId(proposal.modelId) : null;
   return !!on && grant?.approvals === "none" && grant.projectId === proposal.projectId &&
     grant.baseModelId === on.baseModelId && grant.branchId === on.branchId &&
-    !proposal.changesBranchApprovals && !proposal.pullComment && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+    (!proposal.pullComment || proposal.pullSourceBranchId === on.branchId) &&
+    !proposal.changesBranchApprovals && !proposal.approvesBranchMerge && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
 }
 
 /** Said on a result that landed under the branch rule. */
@@ -274,16 +279,19 @@ export interface GateCall {
   readonly exportsFiles: boolean;
   /** The result changes the model's branch approval rule (#1402). */
   readonly changesBranchApprovals?: boolean;
+  /** The result approves and executes a hosted branch merge into Main or a parent branch (#850). */
+  readonly approvesBranchMerge?: boolean;
 }
 
 /**
  * The gate that decides one apply. `--approve auto` lands changes without
- * asking, except a result that exports files or changes the branch approval
- * rule: that one asks the person. The apply asks this gate and the preview
- * reports it (`approvalAsks`), so the two can't disagree.
+ * asking, except a result that exports files, changes the branch approval
+ * rule, or approves and executes a hosted branch merge: those ask the person.
+ * The apply asks this gate and the preview reports it (`approvalAsks`), so
+ * the two can't disagree.
  */
 export function gateFor(gate: ApprovalGate, call: GateCall): ApprovalGate {
-  return (call.exportsFiles || call.changesBranchApprovals) && gate.mode === "auto" ? elicitationApproval() : gate;
+  return (call.exportsFiles || call.changesBranchApprovals || call.approvesBranchMerge) && gate.mode === "auto" ? elicitationApproval() : gate;
 }
 
 /**

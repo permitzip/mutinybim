@@ -10,7 +10,8 @@ import { Toaster } from 'sonner'
 import { Button, MutinyThemeProvider, isMutinyColorScheme, useMutinyPortalContainer, type ColorSchemeAdapter, type MutinyColorScheme } from '@permitzip/bim-ui'
 import { Ellipsis } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@permitzip/bim-editor/ui/dropdown-menu'
-import { listDrawingFiles } from './drawing-files'
+import { listDrawingFiles, lookupPdf } from './drawing-files'
+import { hostedProposals } from './ifc-proposals'
 import { hostedReferences } from './ifc-references'
 import { modelPictures } from './model-pictures'
 import { modelMeshFiles, noLinkedModels, walkPeople } from './mesh-files'
@@ -38,6 +39,7 @@ import { hostedPullRequests, hostedResponsibilities } from './merges'
 import { hostedGuestLink } from './guest-links'
 import { Reviews, type ActiveCopy, type ReviewComparisonSession } from './Reviews'
 import { hostedReviewPreferences } from './review-preferences'
+import { hostedHrefFor } from './saved-version-links'
 
 import { onReviewRoute, useCurrentReview } from './useCurrentReview'
 import { Decision, ReviewChoices, ReviewProgress, type BranchReview } from './Decision'
@@ -50,7 +52,9 @@ interface PageData {
   readonly displayName: string
   readonly quoteLabel: string | null
   readonly ifc: boolean
+  readonly ifcImport: boolean
   readonly uploads: boolean
+  readonly canShareSavedVersions: boolean
   readonly accountReviewMarkers: boolean
   readonly reviewsEnabled?: boolean
   /** owner, edit or view (view: the model server refuses edits). */
@@ -82,7 +86,9 @@ function readPageData(): PageData {
     displayName: text('displayName'),
     quoteLabel: typeof p.quoteLabel === 'string' ? p.quoteLabel : null,
     ifc: p.ifc === true,
+    ifcImport: p.ifcImport === true,
     uploads: p.uploads === true,
+    canShareSavedVersions: p.canShareSavedVersions === true,
     accountReviewMarkers: p.accountReviewMarkers === true,
     reviewsEnabled: p.reviewsEnabled === true,
     access,
@@ -99,7 +105,10 @@ const initialView: BuildingModelView = viewParam === '3d' || viewParam === 'shee
 const authorityUrl = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/sync`
 const editor = createLocalEditorHost({
   authorityUrl,
-  linked: data.ifc ? hostedReferences(data.modelId, data.access !== 'view') : undefined,
+  linked: data.ifc ? {
+    ...hostedReferences(data.modelId, data.access !== 'view'),
+    ...(data.ifcImport ? { ifcImport: hostedProposals(data.modelId) } : {}),
+  } : undefined,
   userId: data.userId,
   partPreview: true,
   displayName: data.displayName,
@@ -110,17 +119,20 @@ const editor = createLocalEditorHost({
   token: 'session',
 })
 const filesBase = `/api/models/${encodeURIComponent(data.modelId)}/uploads/`
-const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
-  ...(data.ifc ? { viewBackgrounds: {
+const ifcBackgrounds: Partial<EditorDataHost> = data.ifc ? {
+  viewBackgrounds: {
     cut: ({ request }) => (request && typeof request === 'object' && 'kind' in request && request.kind === 'plan') ? fetch(filesBase + 'ifc?plan', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(request), cache: 'no-store',
     }) : Promise.resolve(Response.json({ backgrounds: [], skipped: [] })),
-  } } : {}),
+  },
+} : {}
+const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
   saveRender: data.access === 'view' ? undefined : async (file, signal) => {
     await uploadFile(data.modelId, file, signal)
   },
   drawingFiles: {
+    lookupPdf: (_project, id, signal) => lookupPdf(filesBase, id, signal),
     list: (_project, signal) => listDrawingFiles(filesBase.slice(0, -1), signal),
     uploadPdf: data.access === 'view' ? undefined : (_project, file, signal) => uploadFile(data.modelId, file, signal),
     async read(_project, id, signal) {
@@ -143,12 +155,17 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
     },
   },
 } : {}
-const localHost = { ...editor, data: { ...withoutUnsavedRecords(editor.data), ...uploadPorts } }
+const localHost = { ...editor, data: { ...withoutUnsavedRecords(editor.data), ...ifcBackgrounds, ...uploadPorts } }
 const approvals = new Approvals()
 const host = {
   ...localHost,
   data: {
     ...localHost.data,
+    organizationLibrary: (input: object) => fetch('/api/organization-library', {
+      method: 'POST', cache: 'no-store',
+      headers: { 'content-type': 'application/json', 'x-library-user': data.userId },
+      body: JSON.stringify(input),
+    }),
     references: { ...(localHost.data.references ?? noLinkedModels), meshFile: modelMeshFiles(data.modelId), walkPeople },
     meetingRelay: meetingRelay(data.modelId),
     ...(data.access === 'owner' ? { guestLink: hostedGuestLink(data.modelId) } : {}),
@@ -158,11 +175,12 @@ const host = {
     ...(!data.mergeReviews ? {} : { pullRequests: hostedPullRequests(data.modelId, data.userId) }),
   },
   shell: createLocalShellHost({ connectAgentHref: '/connect' }),
+  links: data.canShareSavedVersions ? { hrefFor: hostedHrefFor(localHost.links.hrefFor, data.modelId, data.access) } : localHost.links,
   preferences: data.accountReviewMarkers ? hostedReviewPreferences(localHost.preferences, {
     providerId: localHost.identity.provider?.id ?? 'host', userId: data.userId, modelId: data.modelId,
   }) : localHost.preferences,
   capabilities: {
-    ...localHost.capabilities, hostName: 'MutinyBIM',
+    ...localHost.capabilities, hostName: 'MutinyBIM', browserPrintSets: true,
     ...(data.accountReviewMarkers ? { reviewerProgress: 'account' as const, accountReviewModelId: data.modelId } : { reviewerProgress: undefined }),
   },
 }

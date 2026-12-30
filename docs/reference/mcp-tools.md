@@ -24,13 +24,13 @@ Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`?, `sel
 
 ### bim_run_script
 
-Preview a script on this thread's sealed machine (no network, 1 GB memory, 30 s, 2 MB output) without saving edits. Review changes, requested clashes and planned exports. Keep script_id and apply_with for later calls. Read-only scripts can export the saved revision. If a limit stops the run, change the script or values before retrying.
+Preview on this thread's sealed machine (no network, 1 GB memory, 30 s, 2 MB output). No saved edits. Review changes, clashes and exports. Keep script_id and apply_with. Adjust inputs after a limit.
 
-Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `selection_context`?, `clashes`?, `request`?
+Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `selection_context`?, `clashes`?, `governance`?, `resume_render`?, `request`?
 
 ### bim_apply_output
 
-After the person approves, pass apply_with.args unchanged. The server reruns the script to verify the preview, saves one undo step and exports that revision. Success returns the revision and a fresh readback comparison. On revision_requested, revise and preview again. On pending, retry identical args to read the result. After a server restart, check the model first. Outside clients must pass output and provenance and set approval to ask_every_time.
+After the person approves, pass apply_with.args unchanged. The server reruns the script to verify the preview, saves one undo step and exports that revision. Success returns the revision and a fresh readback comparison. On revision_requested, revise and preview again. On pending, retry identical args to read the result; save_confirmed: true means it is already saved. After a server restart, check the model first. Outside clients must pass output and provenance and set approval to ask_every_time.
 
 Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `base_revision`, `script`?, `output`?, `provenance`?, `values`?, `selection`?, `selection_context`?, `output_hash`, `action_receipt_id`?, `ask_first`?, `branch_creation_id`?, `linked_revisions`?, `branch_start`?, `private_notes`?, `label`, `steps`, `changes`, `approval`
 

@@ -221,6 +221,9 @@ function joinedFacings(elements: Elements, el: RunSegment): { x: number; y: numb
   return out;
 }
 
+/** The strict rise limit shared by route validation and import planning, in millimetres. */
+export const RUN_LEVEL_MM = 0.01;
+
 function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettings, issues: RunIssue[], coverage: ValidationCoverage): void {
   const system = systemOf(elements, el, issues);
   if (!system) return;
@@ -229,7 +232,7 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
     return;
   }
   const d = { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: el.end.z - el.start.z };
-  const flat = Math.abs(d.z) < 0.01;
+  const flat = Math.abs(d.z) < RUN_LEVEL_MM;
   if (el.domain === "profile") {
     const reason = profileSizeIssue(system.systemKind, el.size);
     if (reason) issues.push({ code: "invalid_value", message: reason, elementIds: [el.id] });
@@ -308,8 +311,33 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   }
   // The spacing is between takeoffs on one face. Takeoffs on other faces only clash where their bodies meet (#1247).
   for (const pair of takeoffPairs(elements, el, clear.spacing)) {
+    if (pair.relation === "same_face" && pair.bodiesOverlap) {
+      let advice = "Move them farther apart along the run or choose smaller openings";
+      if (pair.gapMm < clear.spacing) {
+        const units = unitSystemOf(settings);
+        const gap = lengthText(pair.gapMm, units);
+        const minimum = lengthText(clear.spacing, units, { round: "up" });
+        const move = lengthText(Math.max(clear.spacing - pair.gapMm, pair.rimAdvanceMm ?? 0), units, { round: "up" });
+        advice = `They are ${gap === minimum ? "just under" : "about"} ${gap} apart and need ${minimum} between centres. Increase the gap along the run by at least ${move} to clear both limits`;
+      }
+      issues.push({
+        code: "tap_spacing",
+        message: `Two branch openings on the same face of ${runLabel(elements, el)} overlap. ${advice}`,
+        elementIds: [pair.a, pair.b],
+      });
+      continue;
+    }
     if (pair.relation === "same_face") {
-      issues.push({ code: "tap_spacing", message: `Two branches would be closer than ${lengthText(clear.spacing, unitSystemOf(settings), { round: "up" })} on the same face of ${runLabel(elements, el)}`, elementIds: [pair.a, pair.b] });
+      const units = unitSystemOf(settings);
+      const minimum = lengthText(clear.spacing, units, { round: "up" });
+      const gap = lengthText(pair.gapMm, units);
+      // Round the move itself up. Subtracting the displayed lengths can leave the next attempt short.
+      const move = lengthText(clear.spacing - pair.gapMm, units, { round: "up" });
+      issues.push({
+        code: "tap_spacing",
+        message: `Two branches would be ${gap === minimum ? "just under" : "about"} ${gap} apart on the same face of ${runLabel(elements, el)}. They need ${minimum} between centres. Increase the gap along the run by at least ${move}`,
+        elementIds: [pair.a, pair.b],
+      });
     } else if (pair.bodiesOverlap) {
       issues.push({ code: "tap_spacing", message: `Two branches on neighbouring faces of ${runLabel(elements, el)} would meet at its corner; move one along the run or make one narrower`, elementIds: [pair.a, pair.b] });
     }

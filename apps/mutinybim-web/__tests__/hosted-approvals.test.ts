@@ -55,6 +55,26 @@ afterAll(async () => { await app?.close(); if (dir) await rm(dir, { recursive: t
 const body = () => new URLSearchParams({ action: "select", operationId, confirmation: "opaque-context-bound-selector", selection: "opaque-review-digest" });
 const post = (headers: Record<string, string> = {}, value = body()) => fetch(`${origin}/approvals/${requestId}`, { method: "POST", redirect: "manual", headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded", ...headers }, body: value });
 
+test("approval pages and polls load once and merge requests do not read assistant approvals", async () => {
+  const history = jest.spyOn(app.db, "assistantApprovalsOf");
+  try {
+    const page = await fetch(origin + "/approvals", { headers: { cookie } });
+    expect(page.status).toBe(200);
+    expect(history).toHaveBeenCalledTimes(1);
+    history.mockClear();
+    const poll = await fetch(origin + "/api/hosted/approvals/waiting", { headers: { cookie } });
+    expect(poll.status).toBe(200);
+    expect(history.mock.calls).toEqual([["native-person", "waiting"]]);
+    history.mockClear();
+    const merge = await fetch(origin + "/api/hosted/merges", { method: "POST", headers: { cookie, origin } });
+    expect(merge.status).toBe(403);
+    expect(history).not.toHaveBeenCalled();
+  } finally {
+    history.mockRestore();
+    observed.length = 0;
+  }
+});
+
 test("native checkpoint is readable in both themes, requires explicit choice, and preserves the operation on replay", async () => {
   for (const theme of ["light", "dark"] as const) {
     await app.db.setColorScheme("native-person", theme);
@@ -76,6 +96,30 @@ test("native checkpoint is readable in both themes, requires explicit choice, an
   expect(observed).toContainEqual({ userId: "native-person", sessionId });
   expect(observed).toContainEqual({ scoped: { id: sessionId, userId: "native-person" } });
   expect(await app.db.modelsOf("native-person")).toEqual([]);
+});
+
+test("a pruned approval gives the same recovery advice as another account's link", async () => {
+  const expired = randomUUID(), other = randomUUID();
+  await app.db.createUser({ id: "other-person", email: "other@example.test", displayName: "First", passwordHash: null });
+  for (const id of [expired, other]) {
+    await app.db.saveAssistantApproval({
+      id, user_id: id === expired ? "native-person" : "other-person", client_name: "Test Assistant",
+      model_id: "fixture", model_name: "Private model", summary: "Private request", details: [],
+      kind: "retry", key: id, state: "waiting", outcome: null, landing: null,
+      created_at: Date.now() - (id === expired ? 24 * 60 * 60_000 : 0),
+    });
+    const response = await fetch(`${origin}/approvals/${id}`, { headers: { cookie } });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const html = await response.text();
+    expect(html).toContain("may have expired");
+    expect(html).toContain("ask for a new link");
+    expect(html).toContain('href="/approvals"');
+    expect(html).not.toContain("Private request");
+    expect(html).not.toContain("Private model");
+  }
+  expect(await app.db.assistantApproval(expired)).toBeNull();
+  expect((await app.db.assistantApproval(other))?.state).toBe("waiting");
 });
 
 test("foreign or missing Origin, bearer fallback, unexpected identity and duplicate fields never reach the provider action", async () => {
@@ -334,4 +378,30 @@ test("the optional review uses bounded references for a specific working copy", 
   expect(() => parse({ groups: [{ label: "Mechanical", items: [{ ...item, kind: "image" }] }] })).toThrow();
   expect(() => parse({ groups: Array(2).fill({ label: "Mechanical", items: Array(33).fill(item) }) })).toThrow();
   expect(() => parseHostedApprovalDetail({ ...detail, model: undefined, review }, requestId)).toThrow();
+});
+
+test("See exactly what changes reads one authorized branch head without loading the inbox", async () => {
+  const id = "m-one-plan", ownerId = "plan-reviewer", secret = randomToken(), key = randomUUID();
+  await app.db.createUser({ id: ownerId, email: "review-one@example.test", displayName: "Alex", passwordHash: null });
+  await app.db.createSession(digest(secret), ownerId, new Date(Date.now() + 600_000), "fixture");
+  await app.db.createModel({ id, ownerId, name: "Workshop" });
+  await app.models.create(id, "blank");
+  const { main, registry } = await app.models.host(id);
+  const baseRevision = (await main.sequencer.head()).revision;
+  const copy = await registry.create({ baseModelId: id, name: "One wall", baseRevision, createdBy: ownerId });
+  await app.db.saveAssistantApproval({
+    id: key, user_id: ownerId, model_id: copy.modelId, client_name: "Test assistant", model_name: copy.name,
+    summary: "Move one wall", details: [], kind: "retry", key, state: "waiting", outcome: null, created_at: Date.now(),
+    landing: { format: "script-plan/v1", baseRevision, plan: { omitted: 0, panels: [
+      { level: "Level 1", before: "M10.00 10.00L20.00 20.00", after: "", unchanged: "" },
+    ] } },
+  });
+  const history = jest.spyOn(app.db, "assistantApprovalsOf");
+  const head = jest.spyOn(app.models, "headFor");
+  const response = await fetch(origin + "/approvals/" + key, { headers: { cookie: "mutinybim_session=" + secret } });
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("Move one wall");
+  expect(history).not.toHaveBeenCalled();
+  expect(head).toHaveBeenCalledTimes(1);
+  expect(head).toHaveBeenCalledWith(id, copy.modelId);
 });
