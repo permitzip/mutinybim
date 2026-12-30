@@ -35,7 +35,9 @@ export function splitDischarge(spec: DiffuserJetsSpec, flowM3s: number): Diffuse
   const { manufacturer, product, source, elementId, connectorId, minM3s, maxM3s, jets } = spec;
   if (![manufacturer,product,source,elementId,connectorId].every(s => s.trim()) || ![minM3s,maxM3s,flowM3s].every(Number.isFinite) ||
       minM3s < 0 || flowM3s <= 0 || flowM3s < minM3s || flowM3s > maxM3s) throw Error("Document a profile covering the resolved flow.");
-  if (!jets.length || jets.length > 32 || Math.abs(jets.reduce((s,j) => s + j.fraction,0) - 1) > 1e-8) {
+  // A sparse profile must not silently lose an outlet in reduce and map.
+  if (!jets.length || jets.length > 32 || Array.from(jets).some(jet => !jet) ||
+      Math.abs(jets.reduce((s,j) => s + j.fraction,0) - 1) > 1e-8) {
     throw Error("Supply 1–32 discharge fractions summing to one.");
   }
   return { profile: { elementId, connectorId, manufacturer, product, source, flowM3s, jets: jets.map(j => {

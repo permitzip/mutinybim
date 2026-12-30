@@ -17,3 +17,11 @@ it("conserves volume and refuses extrapolation, unmatched parts and bad splits",
   expect(() => splitDischarge({ ...spec, jets: spec.jets.slice(1) },0.2)).toThrow();
   expect(() => diffuserJets({ modelId: "a", revision: asRevision(1), elements: {}, connections: [], settings: DEFAULT_SETTINGS },spec)).toThrow();
 });
+
+it("rejects sparse discharge profiles without skipping a missing jet", () => {
+  const jets = new Array<DiffuserJetsSpec["jets"][number]>(2);
+  const jet = { fraction: 1, effectiveAreaM2: 0.05, localDirection: [1, 0, 0] as const };
+  jets[0] = jet;
+  expect(() => splitDischarge({ ...spec, jets }, 0.2)).toThrow(/discharge fractions/);
+  expect(splitDischarge({ ...spec, jets: [jet] }, 0.2).profile?.jets[0]?.localVelocityMps).toEqual([4, 0, 0]);
+});

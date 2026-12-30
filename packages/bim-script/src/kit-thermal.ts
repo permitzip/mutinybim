@@ -963,7 +963,13 @@ export const thermal = {
   /** Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use. */
   diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult {
     assertKnownOptions(spec, diffuserJetsOptions, "thermal.diffuserJets");
-    spec.jets.forEach((jet, i) => assertKnownOptions(jet, jetOptions, `thermal.diffuserJets jets[${i}]`));
+    const invalid = { refused: "Supply 1–32 discharge fractions summing to one." };
+    if (!spec.jets?.length || spec.jets.length > 32) return invalid;
+    for (let i = 0; i < spec.jets.length; i++) {
+      const jet = spec.jets[i];
+      if (!Object.hasOwn(spec.jets, i) || !jet) return invalid;
+      assertKnownOptions(jet, jetOptions, `thermal.diffuserJets jets[${i}]`);
+    }
     return ctx.read<DiffuserJetsResult>("mechanical.diffuser-jets", spec);
   },
 
