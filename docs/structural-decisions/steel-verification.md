@@ -175,6 +175,20 @@ What the program can't settle:
   published example. The numbers here were worked out twice by the same agent, which
   checks the arithmetic and not the choice.
 
+**In the Showcase (2026-12-30).** S-631's north and east walls have the same back-to-back
+header, two 800S162-68, with a cripple 2 to 3 in clear of each jack. The north wall states
+the split and its source: the end holds 1,555 lb by ASD and 2,313 lb by LRFD against 961 lb.
+The east wall states nothing, and its header stays open with the reason printed. Any steel
+wall's schedule now prints this for its assembled headers, or for the headers alone with
+the block's option `part: headers`.
+
+Tried through the local model server, each time read back from a fresh connection: the
+north wall was accepted. Taking `webShare` out made the acceptance out of date and opened
+the header, and so did a change to LRFD. Putting the same words back made it current again.
+Stating the split on the east wall closed its header at 1,555 lb. A test adds that another
+source alone makes the acceptance out of date. The inputs are synthetic, so this shows how
+the program behaves and is no evidence for the strength.
+
 ### Accepted walls that CFS-P4-02 reaches
 
 A steel wall is reached if it was accepted before 2026-12-30, has a load along a

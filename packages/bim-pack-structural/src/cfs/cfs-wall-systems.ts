@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { swayFactor } from "./cfs-sway";
 import type { FramingOpeningInput } from "../wood-framing/wall-framing-members";
-import { cfsHeaderSchema, checkCfsHeader } from "./cfs-built-up";
+import { cfsHeaderSchema, checkCfsHeader, type CfsHeaderInput } from "./cfs-built-up";
 import { sectionFor, selectedProduct, type CfsProduct } from "./cfs-catalog";
 import { CheckList, type CfsCheck } from "./cfs-check";
 import { cfsFramingEditionSchema, framingEdition, underEdition, type CfsEditions } from "./cfs-edition";
@@ -77,12 +77,15 @@ export const drawnStraps = (s: CfsWallSystems | null): readonly CfsDrawnStrap[] 
   (s?.panels ?? []).flatMap((p) => (p.kind === "strap" ? [{ fromMm: p.fromMm, toMm: p.toMm, widthIn: p.strap.widthIn, thicknessIn: p.strap.thicknessIn, faces: p.strap.faces }] : []));
 
 export interface CfsSystemRow { readonly target: string; readonly designation: string; readonly members: readonly string[]; readonly checks: readonly CfsCheck[]; readonly status: "ok" | "over" | "not_checked"; readonly why: string }
+/** A header checked as assembled, with what its check was given: enough to say how its load is split, and to work its web out by the other method. */
+export interface CfsAssembledHeader { readonly target: string; readonly input: CfsHeaderInput; /** Its nearest load presses the same piece of web as the jack does. */ readonly pressed: boolean; readonly checks: readonly CfsCheck[] }
 export interface CfsSystemsRead {
   readonly rows: readonly CfsSystemRow[];
   /** Items whose checks were all made here, and where to read them. */
   readonly worked: ReadonlyMap<CfsSeparateItem, string>;
   /** Openings whose header is checked as assembled. */
   readonly headers: ReadonlySet<string>;
+  readonly assembled: readonly CfsAssembledHeader[];
   readonly panels: readonly CfsPanel[];
 }
 
@@ -133,11 +136,12 @@ export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
   const rows: CfsSystemRow[] = [];
   const worked = new Map<CfsSeparateItem, string>();
   const headers = new Set<string>();
+  const assembled: CfsAssembledHeader[] = [];
   const panels: CfsPanel[] = [];
-  if (!sys || !l) return { rows, worked, headers, panels };
+  if (!sys || !l) return { rows, worked, headers, assembled, panels };
   const track = sectionFor(s.products, l.track);
   const stud = sectionFor(s.products, l.stud);
-  if (!track.ok || !stud.ok) return { rows, worked, headers, panels };
+  if (!track.ok || !stud.ok) return { rows, worked, headers, assembled, panels };
   const [trackSteel, studSteel] = [steelOf(s.products, d, l.track, true), steelOf(s.products, d, l.stud)];
   const s240 = framingEdition(i.editions);
   const said = { ...(s240 === "2020" ? { edition: s240 } : {}), method: d.method, combination: d.combination, loadSource: d.loadSource };
@@ -231,13 +235,15 @@ export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
       if (!plf) return [row(target, one.designation, on.map((m) => m.key), { refused: "State the load along the wall over this opening." })];
       const served = d.headerServicePlf[o.id] ?? d.headerServicePlf["*"];
       const cripples = members.filter((m) => m.openingId === o.id && m.key.includes("-cripple-t"));
-      const r = checkCfsHeader({
+      const input: z.output<typeof cfsHeaderSchema> = {
         ...steelOf(s.products, d, one.designation), ...said, assembly: h.assembly, detail: h.detail, spanFt: one.lengthMm / FT, uniformPlf: plf, bearingIn: (one.lengthMm - o.widthMm) / 2 / IN,
         ...(cripples.length ? { concentrated: { loadLb: (plf * l.spacingMm) / FT, lengthIn: stud.shape.flangeIn, clearIn: clearOfJacks(one, cripples, o.widthMm) } } : {}),
         ...(h.topTrackFlanges ? { topTrack: { thicknessIn: track.shape.thicknessIn, flangeIn: track.shape.flangeIn, flanges: h.topTrackFlanges } } : {}), ...(h.webShare ? { webShare: h.webShare } : {}), ...(h.fasteners ? { fasteners: h.fasteners } : {}),
         ...(served && d.spanOver ? { service: { uniformPlf: served, spanOver: d.spanOver, source: d.loadSource } } : {}),
-      });
+      };
+      const r = checkCfsHeader(input);
       if ("refused" in r) return [row(target, one.designation, on.map((m) => m.key), r)];
+      assembled.push({ target, input, pressed: pressesAcross(r.shape, input.concentrated?.clearIn), checks: r.checks });
       const list = new CheckList(d.method);
       list.checks.push(...r.checks);
       list.sum("ends", "Header's end connection to its king and jack", r.endReactionLb, h.ends.availableLb, "J4", `as stated by ${h.ends.source}`, "lbf");
@@ -369,7 +375,7 @@ export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
     return status;
   });
   close("lateral", got, "each panel's checks, for the shear stated on it");
-  return { rows, worked, headers, panels };
+  return { rows, worked, headers, assembled, panels };
 }
 
 /** A stud pulled and bent at once. Its ends' connections are the uplift path's own checks, and bending without the pull is the stud's own row. */

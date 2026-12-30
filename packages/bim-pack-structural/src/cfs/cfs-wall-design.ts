@@ -8,7 +8,7 @@ import { framingEdition, underEdition, type CfsEditions } from "./cfs-edition";
 import { cfsGross } from "./cfs-section";
 import type { CfsWallMember, CfsWallRole } from "./cfs-wall-members";
 import type { CfsWallDesign, CfsWallSettings } from "./cfs-wall-settings";
-import { clearOfJacks, designCfsSystems, type CfsPanel } from "./cfs-wall-systems";
+import { clearOfJacks, designCfsSystems, type CfsAssembledHeader, type CfsPanel } from "./cfs-wall-systems";
 
 /**
  * What of a steel wall is checked, and what isn't. Every member the wall frames
@@ -64,6 +64,8 @@ export interface CfsWallDesignRead {
   readonly engineering: "none" | "open" | "over" | "complete";
   readonly orphans: readonly string[];
   readonly panels: readonly CfsPanel[];
+  /** The headers checked as assembled. */
+  readonly assembled: readonly CfsAssembledHeader[];
 }
 
 const ITEMS: Readonly<Record<CfsSeparateItem, readonly [label: string, open: string, roles: readonly CfsWallRole[]]>> = {
@@ -148,7 +150,7 @@ export function designCfsWall(
   const items: CfsOpenItem[] = members.length ? applies.map((item) => listed(item, keysOf(ITEMS[item][2]))) : [];
   if (!d || !l || !members.length) {
     const coverage = members.map((m): CfsCoverage => { const i = items.find((x) => x.members.includes(m.key)); return { key: m.key, role: m.role, by: "item", where: i?.label ?? "no loads are stated" }; });
-    return { rows: [], items, coverage, engineering: "none", orphans: [], panels: [] };
+    return { rows: [], items, coverage, engineering: "none", orphans: [], panels: [], assembled: [] };
   }
 
   const s240 = framingEdition(size.editions);
@@ -341,5 +343,5 @@ export function designCfsWall(
   if (missed.length) rows.push({ target: "Members with no check", designation: "-", members: missed.map((c) => c.key), result: null, checks: [], status: "not_checked", why: missed.map((c) => c.key).slice(0, 6).join(", "), unbracedMm: null });
   const engineering = rows.some((r) => r.status === "over") ? "over" : !rows.length || rows.some((r) => r.status !== "ok") || items.some((i) => i.status === "open") ? "open" : "complete";
   const orphans = [...Object.keys(d.members), ...(bracing?.anchored ?? []).filter((k) => k !== "*")].filter((k) => !known.has(k));
-  return { rows, items, coverage, engineering, orphans, panels: systems.panels };
+  return { rows, items, coverage, engineering, orphans, panels: systems.panels, assembled: systems.assembled };
 }
