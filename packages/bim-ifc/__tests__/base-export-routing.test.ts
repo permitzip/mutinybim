@@ -31,10 +31,12 @@ function shortRun() {
 it.each([
   { make: nearEndTap, limits: { tapEndClearanceMm: 40 }, taps: 1, runs: 2 },
   { make: twoTaps, limits: { minTapSpacingMm: 350 }, taps: 2, runs: 3 },
+  { make: nearEndTap, limits: { tapEndClearanceMm: 0, minTapSpacingMm: 0, minStraightMm: 0 }, taps: 1, runs: 2 },
   { make: shortRun, limits: { minStraightMm: 100 }, taps: 0, runs: 1 },
 ])("replays the import's routing limits after a settings change: $limits", ({ make, limits, taps, runs }) => {
   const text = make().text();
-  const { model } = importInto({ ...hostModel(), settings: { ...DEFAULT_SETTINGS, ...limits } }, text);
+  const { model, read } = importInto({ ...hostModel(), settings: { ...DEFAULT_SETTINGS, ...limits } }, text);
+  expect(read).toMatchObject(limits);
   const elements = Object.values(model.elements);
   expect(elements.filter((e) => e.kind === "run_fitting")).toHaveLength(taps);
   expect(elements.filter((e) => e.kind === "run_segment")).toHaveLength(runs);
