@@ -241,6 +241,23 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report?.find((r) => r.label === "Newly drawn disciplines")?.value).toEqual(["Architecture", "General"]);
   });
 
+  it("ifc-level-view-scope writes both requested files and refuses an unknown storey", async () => {
+    const m = twoLevels("example-ifc-scope");
+    m.ok({ type: "create_element", elementId: "wall", levelId: "L1", kind: "wall", size: { thicknessMm: 200, heightMm: 3000 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 8000, y: 0 } } });
+    m.ok({ type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 50 } });
+    const runScope = (level: string) => runScriptThroughCoreTools(m.head, KIT_EXAMPLE_SOURCES["ifc-level-view-scope"] ?? "", {
+      repoRoot: REPO_ROOT, apply: false, values: { level, write_files: true },
+    });
+    const good = await runScope("L1");
+    expect(good.preview).toMatchObject({
+      status: "reported",
+      exported_files: [{ file_name: "level-scope.ifc" }, { file_name: "view-scope.ifc" }],
+    });
+    const missing = await runScope("Level 99");
+    expect(missing.preview?.exported_files).toBeUndefined();
+    expect(JSON.stringify(missing.preview)).toContain("Level 99");
+  }, 120_000);
+
   it("every file in the examples folder is in the catalogue, with its source", () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith(".ts")).map((f) => f.replace(/\.ts$/, "")).sort();
     requireCurrentExamples(DIR, files, KIT_EXAMPLE_SOURCES, KIT_EXAMPLES.map((x) => x.name));
@@ -1707,6 +1724,16 @@ describe("examples: every showcase script runs through the core tools", () => {
       refused: [expect.stringMatching(/Recess over-door in Wall .* and door D1 would overlap/), expect.stringMatching(/Recess over-cabinet in Wall .* and recess cabinet would overlap on the same face/)],
     } }]);
     expect(ofKind(result.model, "wall")[0]).toMatchObject({ cuts: [{ id: "cabinet" }, { id: "shelves" }] });
+  }, 120_000);
+
+  it("wall-head-sleeve sleeves a pipe at a wall's top and joins two holes, only when told to (#286)", async () => {
+    const result = await run("wall-head-sleeve");
+    expect(result.report).toMatchObject([{ label: "Holes at a wall's head and into each other", value: {
+      before: ["clash-hard"], sleeved: { pipe: ["penetration"], cutSqFt: 0.1 },
+      // Half a 6 in. circle, a 16 x 12 in. hole and three quarters of another circle.
+      cutSqFt: 1.58,
+      refused: [expect.stringMatching(/above the top of/), expect.stringMatching(/would overlap opening L-1/), expect.stringMatching(/wholly inside opening L-1/)],
+    } }]);
   }, 120_000);
 
   it("door-in-recess runs a recess and a hole the full width of a wall and leaves its door alone (#287)", async () => {

@@ -29248,6 +29248,65 @@ export default defineScript({
 });
 ```
 
+## Review doors for handover: schedule rating, wall and code side by side
+
+Draws a 1-hour STC 50 partition with a 45-minute door, a 60-minute door and a door marked "90" with no unit, then reads all three with building.doorHandover. It reports the schedule's RATING cell, the wall type, the recorded building code and what to look at for each door: the 45-minute door in the 1-hour wall, and the unreadable "90" with no sound class. It works out no required rating.
+
+Run it: `npm run example -- door-handover`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-handover.ts`](../../packages/bim-script/examples/door-handover.ts).
+
+```ts
+/**
+ * The door handover review: three doors in a 1-hour STC 50 partition, each
+ * read with `building.doorHandover`. The review puts the door schedule's
+ * RATING cell, the door's ratings, the wall's and its type's, and the
+ * building code the model records side by side, and lists what to look at.
+ * H1 is a 45-minute door in the 1-hour wall, H2 a 60-minute STC 50 door,
+ * and H3 carries "90" with no unit, which the schedule can't read as a
+ * rating, and no sound class. It works out no required rating and approves
+ * nothing.
+ *
+ * Run locally with `npm run example -- door-handover`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+
+    // 1. A rated wall type and two door types.
+    ctx.edit({ type: "create_element_type", typeId: "handover-wall-1h-stc50", name: "Partition 1 h STC 50", forKinds: ["wall"], values: { "arch.fire_resistance": 1, "architecture.acoustic_rating": "STC 50" } });
+    ctx.edit({ type: "create_element_type", typeId: "handover-door-45-stc50", name: "HM door 45 min STC 50", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 50" } });
+    ctx.edit({ type: "create_element_type", typeId: "handover-door-60-stc50", name: "HM door 60 min STC 50", forKinds: ["opening"], values: { "arch.fire_rating": "60 min", "architecture.acoustic_rating": "STC 50" } });
+
+    // 2. The wall and three doors: two typed, one with its own rating text.
+    const wall = building.wall(ctx, { id: "handover-wall", level, from: { x: ft(0), y: ft(-60) }, to: { x: ft(30), y: ft(-60) }, typeId: "handover-wall-1h-stc50" });
+    const h1 = building.door(ctx, { id: "handover-door-1", wall, along: ft(5), width: units.in(36), height: units.in(84), mark: "H1", typeId: "handover-door-45-stc50" });
+    const h2 = building.door(ctx, { id: "handover-door-2", wall, along: ft(14), width: units.in(36), height: units.in(84), mark: "H2", typeId: "handover-door-60-stc50" });
+    const h3 = building.door(ctx, { id: "handover-door-3", wall, along: ft(23), width: units.in(36), height: units.in(84), mark: "H3", fireRating: "90" });
+
+    // 3. Read all three together and report what each needs looked at.
+    const review = building.doorHandover(ctx, [h1, h2, h3]);
+    ctx.label("Door handover review of three doors");
+    ctx.note({ publicNote: "Read each door's schedule rating, its wall's ratings and the recorded building code side by side before the handover." });
+    ctx.report("Door handover", {
+      code: review[0]?.code ? `${review[0].code.code}` : "none recorded",
+      doors: review.map((d) => ({
+        door: d.mark,
+        schedule: d.scheduleRating ?? "(blank)",
+        wall: d.wall?.typeName ?? null,
+        notes: d.notes.filter((n) => !n.startsWith("No single building code")),
+      })),
+      notChecked: review[0]?.notChecked ?? [],
+    });
+  },
+});
+```
+
 ## Exact model action review
 
 Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.
@@ -32165,7 +32224,7 @@ export default defineScript({
 
 ## Check assigned EMT fill and current-carrying conductors
 
-Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.
+Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.
 
 Run it: `npm run example -- raceway-adjustment --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/raceway-adjustment.ts`](../../packages/bim-script/examples/raceway-adjustment.ts).
 
@@ -32176,7 +32235,7 @@ import { defineScript, electrical } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "service_link", "service_catalog", "determination"] },
+  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "run_fitting", "part", "service_link", "service_catalog", "determination"] },
   parameters: {
     segmentId: { type: "text", label: "Conduit segment id", default: "hp1-raceway-s1", maxLength: 200 },
   },
@@ -32188,6 +32247,11 @@ export default defineScript({
     const review = electrical.conduitReview(ctx, segmentId);
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
+    // Short EMT can still show the ordinary comparison. Confirm full length
+    // and nipple eligibility separately before deciding fill or adjustment.
+    if (review.status === "unverified" && review.ordinaryScreen) {
+      ctx.report("Ordinary fill and adjustment without exceptions", review.ordinaryScreen);
+    }
   },
 });
 ```
@@ -34130,6 +34194,69 @@ export default defineScript({
         if (missing.length > 0) throw new Error(`Open the Showcase to export the ${name} sample: ${missing.join(", ")} not in this model.`);
         documents.exportModel(ctx, { format: "ifc", scope: { elements }, fileName: `${name}-sample.ifc` });
       }
+    }
+  },
+});
+```
+
+## Export one level or one view to IFC 4.3
+
+Inspects a storey and a floor plan (or 3D) view and, with write_files enabled, exports one IFC 4.3 file for that level (`scope: { level }`) and another for that view (`scope: { view }`), keeping whole-model GlobalIds and view visibility rules.
+
+Run it: `npm run example -- ifc-level-view-scope --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-level-view-scope.ts`](../../packages/bim-script/examples/ifc-level-view-scope.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Export one level or one model view to IFC 4.3 (#2382).
+ *
+ * Uses `documents.exportModel(ctx, { format: "ifc", scope: { level } })` to write
+ * only a single storey's exportable products (with its storey and the site), and
+ * `scope: { view }` to write only the elements visible in a floor plan, ceiling
+ * plan, section, elevation or 3D view (honouring templates, discipline, category
+ * overrides, hidden elements and crop boxes).
+ *
+ * By default the script inspects the chosen level and floor plan without writing
+ * files. Pass `write_files: true` to export both IFC files.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Export a single level and a single floor plan view to IFC 4.3." },
+  reads: { levels: true, kinds: ["view"] },
+  parameters: {
+    level: { type: "text", label: "Level name or ID", default: "Level 1" },
+    write_files: { type: "boolean", label: "Write the level and view IFC files", default: false },
+  },
+  run(ctx, { level, write_files }) {
+    const levels = ctx.model.levels();
+    const chosenLevel = levels.find((l) => l.id === level) ?? levels.find((l) => l.name === level);
+    const views = ctx.model.ofKind("view");
+    const planView = views.find((v) => v.viewType === "floor_plan") ?? views.find((v) => v.viewType === "three_d");
+
+    ctx.report("IFC scopes", {
+      level: chosenLevel ? { id: chosenLevel.id, name: chosenLevel.name } : null,
+      view: planView ? { id: planView.id, name: planView.name, viewType: planView.viewType } : null,
+      ready: Boolean(chosenLevel && planView),
+      writeFiles: write_files,
+    });
+
+    if (write_files) {
+      if (!chosenLevel) throw new Error(`Level "${level}" was not found. Nothing was written.`);
+      if (!planView) throw new Error("This model has no floor plan or 3D view to export.");
+      documents.exportModel(ctx, {
+        format: "ifc",
+        scope: { level: chosenLevel.id },
+        label: `IFC of ${chosenLevel.name}`,
+        fileName: "level-scope.ifc",
+      });
+      documents.exportModel(ctx, {
+        format: "ifc",
+        scope: { view: planView.id },
+        label: `IFC of ${planView.name}`,
+        fileName: "view-scope.ifc",
+      });
     }
   },
 });
@@ -42615,7 +42742,8 @@ Run it: `npm run example -- steel-stud-framing`, or paste it to an assistant con
  *    (structural.gravityTransfer), and the joist's own check
  *    (structural.steelMember).
  * 4. Choices compared: whole walls (structural.steelWallOptions) and single
- *    members (structural.steelSections), then a screwed joint
+ *    members (structural.steelSections), one stud by the Effective Width and
+ *    the Direct Strength Method, then a screwed joint
  *    (structural.steelScrews), a strap-braced wall (structural.steelStrapWall)
  *    and the prescriptive standard's limits (structural.steelPrescriptive).
  *    Nothing is chosen by itself.
@@ -42717,6 +42845,14 @@ export default defineScript({
     const sections = structural.steelSections({
       member: { fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", method: "ASD", lengthFt: WALL / 12, lyIn: 48, ltIn: 48, bracingSource: "bridging at 48 in", axialLb: 600, uniformPlf: 24, combination: "D + 0.6W", loadSource: SAMPLE, service: { uniformPlf: 16, spanOver: 360, source: SAMPLE }, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, seat: { gapIn: 0.125, source: SAMPLE } } },
       candidates: [{ designation: "600S162-33", fyKsi: 33 }, { designation: "600S162-43", fyKsi: 33 }, { designation: "600S162-54" }, { designation: "362S162-43", fyKsi: 33 }],
+    });
+    // The same stud by S100's two methods. The Direct Strength Method reads local buckling from a catalog, or from a run you state.
+    const stud = { designation: "600S162-54", fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", method: "ASD" as const, lengthFt: WALL / 12, lyIn: 48, ltIn: 48, bracingSource: "bridging at 48 in", axialLb: 600, uniformPlf: 24, combination: "D + 0.6W", loadSource: SAMPLE };
+    const pressed = (m: Parameters<typeof structural.steelMember>[0]) => { const c = structural.steelMember(m).checks.find((x) => x.key === "compression"); return `${c?.status}, ${c?.capacity ? `${Math.round(c.capacity)} lb` : c?.how} (${c?.clause})`; };
+    const run = { action: "compression" as const, section: { webIn: 7.25, flangeIn: 1.625, lipIn: 0.5, thicknessIn: 0.0566, radiusIn: 0.0849 }, localKsi: 9.8, localHalfWaveIn: 5.5, program: "SAMPLE: CUFSM 5", date: "2026-12-29", source: SAMPLE };
+    ctx.report("4a. Two methods", {
+      effectiveWidth: pressed(stud), directStrength: pressed({ ...stud, directStrength: {} }),
+      notInTheCatalog: pressed({ ...stud, designation: "725S162-54", directStrength: {} }), stated: pressed({ ...stud, designation: "725S162-54", directStrength: { stated: [run] } }),
     });
     const walls = structural.steelWallOptions(ctx, framing, [{ name: "as framed" }, { name: "43 mil studs", stud: "600S162-43" }, { name: "68 mil studs", stud: "600S162-68", track: "600T125-68" }, { name: "24 in spacing", spacingMm: 24 * IN }]);
     const screws = structural.steelScrews({ head: { thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65 }, far: { thicknessIn: 0.0566, fyKsi: 50, fuKsi: 65 }, screw: { size: "No. 10-16", diameterIn: 0.19, nominalShearLb: 1500, source: "SAMPLE, from no maker" }, count: 4, shearLb: 450, loadSource: "SAMPLE: joist reaction into a clip", method: "ASD", spacingIn: 0.75, edgeIn: 0.5 });
@@ -53664,6 +53800,83 @@ export default defineScript({
       onlyRules: ["duct-rated-crossing"], scope: "all", includeLinked: false,
     });
     ctx.report("M-204 rated crossings", found.map(f => ({ elements: f.elementIds, message: f.message })));
+  },
+});
+```
+
+## Sleeve a pipe at the head of a wall, and join two holes
+
+A pipe on the top line of an 8 ft wall in a 6 in. sleeve centred there (pastTop), and a 6 in. sleeve that breaks into the corner of a louver opening (combine). Reports what each cuts from the wall, the pipe's findings before and after its sleeve, and the refusals for the same holes without those options and for a sleeve wholly inside the louver opening.
+
+Run it: `npm run example -- wall-head-sleeve`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-head-sleeve.ts`](../../packages/bim-script/examples/wall-head-sleeve.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A sleeve centred on the top of a wall, and two holes that run into each other.
+ *
+ * An opening normally has to stand whole in its wall and clear of the others.
+ * `building.wallOpening` has a word for each exception, so neither happens by
+ * accident. `pastTop: true` lets a hole run past the wall's top: the sleeve keeps
+ * its full size and place, and only the wall that is there is cut. `combine` is a
+ * name; plain openings that share it may overlap, each keeps its own record, and
+ * the wall is cut once.
+ *
+ * The wall is 20 ft long, 8 ft high and 8 in. thick. A 4 in. pipe crosses it with its
+ * centre level with the wall's top, in a 6 in. sleeve centred there. That cuts half
+ * a 6 in. circle: 0.10 sq ft. Further along, a 6 in. sleeve is centred on the corner
+ * of a 16 x 12 in. louver opening. Three quarters of it is new: 1.33 + 0.15 sq ft.
+ *
+ * The wall's top edge is cut at the first sleeve. The answer and the model check say
+ * so; what sits on it and the wall's fire rating still need a look.
+ *
+ * Run it: `npm run example -- wall-head-sleeve`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3200 + xFt), y: ft(1700 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Sleeve a pipe at the head of a wall, and let a sleeve break into a louver opening." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(20, 0), thickness: inch(8), height: ft(8), values: { mark: "W-1" } });
+    const pipe = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(4), "copper"), height: ft(8),
+      system: { id: "wall-head-water", kind: "domestic_cold_water", name: "Cold water (wall head demo)" }, points: [at(5, -3), at(5, 3)],
+    }).segment(1);
+
+    const cutSqFt = () => Math.round((160 - units.in_(building.wallRecesses(ctx, wall).volume, "ft3") * 1.5) * 100) / 100;
+    const hits = () => checks.clashes(ctx, { ids: [pipe], onlyRules: ["clash-hard", "penetration"], scope: "all" }).map((f) => f.rule);
+    const refusal = (cut: () => void): string => {
+      try {
+        cut();
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+
+    const head = { wall, along: ft(5), diameter: inch(6), sill: inch(93), mark: "SL-1" } as const;
+    const before = hits();
+    const refused = [refusal(() => building.wallOpening(ctx, head))];
+    building.wallOpening(ctx, { ...head, pastTop: true });
+    const sleeved = { pipe: hits(), cutSqFt: cutSqFt() };
+
+    building.wallOpening(ctx, { wall, along: ft(12), width: inch(16), height: inch(12), sill: ft(4), mark: "L-1", combine: "louver" });
+    // Centred on the louver opening's upper right corner.
+    const corner = { wall, along: inch(12 * 12 + 8), diameter: inch(6), sill: inch(57), mark: "SL-2" } as const;
+    refused.push(refusal(() => building.wallOpening(ctx, corner)));
+    refused.push(refusal(() => building.wallOpening(ctx, { ...corner, along: ft(12), sill: inch(51), combine: "louver" })));
+    building.wallOpening(ctx, { ...corner, combine: "louver" });
+
+    ctx.report("Holes at a wall's head and into each other", { before, sleeved, cutSqFt: cutSqFt(), refused });
+    ctx.label("Sleeve a pipe at the head of a wall, and join two holes");
   },
 });
 ```

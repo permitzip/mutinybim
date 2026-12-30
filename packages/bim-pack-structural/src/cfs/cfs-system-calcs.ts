@@ -45,7 +45,7 @@ const SPANS_EXAMPLE: CfsSpansInput = {
   braces: { topIn: "held", bottomIn: 48, source: "SAMPLE: sheathed floor, bottom flange blocked at 4 ft" }, freeEndHeld: true, service: { steadyPlf: 0, patternPlf: 53.3, spanOver: 480, source: "SAMPLE: L/480 live" },
 };
 export const CFS_SPANS_CALC = defineCalc({
-  id: "struct.cfs_spans", version: "1.0.0", domain: "struct", title: "Cold-formed steel over several supports (AISI S100-16)",
+  id: "struct.cfs_spans", version: "1.1.0", domain: "struct", title: "Cold-formed steel over several supports (AISI S100-16)",
   summary: "One lipped C-section joist, girt or stud over up to six spans with overhangs at either end: moments both ways, shear, the web at every support, each with the moment there, uplift at a support, and deflection. Live load is placed on every combination of spans. Rigid supports, one section throughout, and no moment redistribution.",
   codeFamily: null, needsModel: false, input: cfsSpansSchema, example: SPANS_EXAMPLE,
   run: (input: z.output<typeof cfsSpansSchema>) => report<CfsSpansResult>(checkCfsSpans(input), AID, (r): CalcValue[] => [
