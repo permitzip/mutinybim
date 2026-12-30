@@ -28269,6 +28269,81 @@ export default defineScript({
 });
 ```
 
+## Find where a shower has no membrane
+
+A sample shower with a tiled wall that has no membrane, a report before and after one is added, the joints, open edges and pipe to look at, and a live block on a new sheet.
+
+Run it: `npm run example -- wet-areas`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wet-areas.ts`](../../packages/bim-script/examples/wet-areas.ts).
+
+```ts
+/**
+ * Whether the walls and floor of a shower carry a membrane in the model, before and after one is added to a wall.
+ *
+ * Draw a zone on the faces of the shower's walls and say how high the membrane must reach. The read measures what is
+ * covered and lists the joints, open edges and pipes for you to look at. Tile is never taken as waterproofing, and
+ * covered doesn't mean a product suits, was installed or holds water.
+ *
+ * Run it: `npm run example -- wet-areas`.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { mm, ft } = units;
+const HEIGHT_MM = 2000;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "A-1184", maxLength: 20 },
+    source: { type: "text", label: "Where the membrane height comes from", default: "Sample brief: replace with your detail", maxLength: 120 },
+  },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build a sample shower and list where its walls and floor have no membrane." });
+    const level = building.level(ctx, { name: "Wet area sample level", elevation: ft(600) });
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+    const tile = rendering.defineMaterial(ctx, { id: "project.wet_tile", name: "Sample tile", color: "#c8d4d8" });
+    const board = rendering.defineMaterial(ctx, { id: "project.wet_board", name: "Sample board", color: "#dddddd" });
+    const membrane = rendering.defineMaterial(ctx, { id: "project.wet_sheet", name: "Sample membrane", color: "#4f8fc0" });
+    const studs = rendering.defineMaterial(ctx, { id: "project.wet_studs", name: "Sample studs", category: "framing", color: "#ead9a8" });
+    const deck = rendering.defineMaterial(ctx, { id: "project.wet_deck", name: "Sample deck", color: "#bbbbbb" });
+    const outside = [{ material: board, thickness: mm(12), function: "substrate" }, { material: studs, thickness: mm(90), function: "structure" }, { material: board, thickness: mm(12), function: "substrate" }];
+    const wet = rendering.defineLayerSet(ctx, { id: "project.wet_wall", name: "Sample wall with a membrane", layers: [...outside, { material: membrane, thickness: mm(1), function: "membrane" }, { material: tile, thickness: mm(10), function: "finish" }] });
+    const dry = rendering.defineLayerSet(ctx, { id: "project.dry_wall", name: "Sample tiled wall, no membrane", layers: [...outside, { material: tile, thickness: mm(11), function: "finish" }] });
+    const base = rendering.defineLayerSet(ctx, { id: "project.wet_floor", name: "Sample floor with a membrane", layers: [{ material: tile, thickness: mm(10), function: "finish" }, { material: membrane, thickness: mm(1), function: "membrane" }, { material: deck, thickness: mm(90), function: "structure" }] });
+
+    // The shower's corner is at 0, 0. Both walls have it on their right, so their exterior is their left.
+    const north = building.wall(ctx, { id: "wet-north", level, from: at(-125, 1062.5), to: at(3000, 1062.5), height: mm(2700), thickness: mm(125), label: "North" });
+    const west = building.wall(ctx, { id: "wet-west", level, from: at(-62.5, -2000), to: at(-62.5, 1000), height: mm(2700), thickness: mm(125), label: "West" });
+    rendering.setFaceMaterials(ctx, [north, west], { exteriorSide: "left" });
+    rendering.setLayerSet(ctx, north, dry);
+    rendering.setLayerSet(ctx, west, wet);
+    const floor = "wet-floor";
+    ctx.edit({ type: "create_element", kind: "slab", elementId: floor, levelId: level, size: { thicknessMm: 101 }, placement: { kind: "area", outline: [{ x: 0, y: -2000 }, { x: 3000, y: -2000 }, { x: 3000, y: 1000 }, { x: 0, y: 1000 }] } });
+    rendering.setLayerSet(ctx, floor, base);
+    ctx.edit({ type: "create_zone", zoneId: "wet-shower", name: "Sample shower", purpose: "code_clearance", outline: { levelId: level, outline: [{ x: 0, y: 0 }, { x: 1500, y: 0 }, { x: 1500, y: 1000 }, { x: 0, y: 1000 }] } });
+    // The pipe to the shower head.
+    ctx.edit({
+      type: "route_run", idPrefix: "wet-arm", levelId: level, domain: "pipe", size: { shape: "pipe", nominalMm: 12.7, material: "copper" }, elevationMm: 1900,
+      system: { id: "wet-water", kind: "domestic_cold_water", name: "Sample water" }, points: [{ x: 750, y: 700 }, { x: 750, y: 1062.5 }],
+    });
+
+    const tell = (title: string) => {
+      for (const a of building.wetAreas(ctx, { areas: [{ id: "wet-shower", height: mm(HEIGHT_MM), source: params.source }] }).areas) {
+        ctx.report(title, [...a.walls.map((w) => ({ surface: w.wallId, status: w.status, uncoveredM2: w.uncoveredM2 })), { surface: "floor", status: a.floor.status, uncoveredM2: a.floor.uncoveredM2 }]);
+        ctx.report(`${title}: look at`, a.review.map((r) => ({ what: r.kind, ids: r.ids.join(", "), note: r.note })));
+      }
+    };
+    tell("Tile alone on the north wall");
+    rendering.setLayerSet(ctx, north, wet);
+    tell("With a membrane");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "WET AREAS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.wet_areas", { x: mm(20), y: mm(20) }, { title: "SAMPLE SHOWER", options: { areas: "wet-shower", heightMm: HEIGHT_MM, source: params.source } });
+  },
+});
+```
+
 ## Count the direct sun on a terrace before and after a wall goes up
 
 A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.
@@ -34552,6 +34627,46 @@ export default defineScript({
 });
 ```
 
+## Compare transformers for a board
+
+Compares the 45, 75 and 112.5 kVA library transformers with what LP-1 needs on the Showcase, fed from MDP: demand, voltage, phases, full-load amps and the secondary fault current from each product's %Z. Picks none and lists what is still open. Nothing is edited.
+
+Run it: `npm run example -- transformer-candidates --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/transformer-candidates.ts`](../../packages/bim-script/examples/transformer-candidates.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Transformer candidates for a board (Showcase sheet G-942, fourth table). Read-only: nothing is edited.
+ *
+ * Compares the 45, 75 and 112.5 kVA transformers in the parts library with what LP-1 needs, fed from MDP: demand,
+ * voltage, phases, full-load amps, and the fault current at the secondary where a product gives its %Z. It picks
+ * none and doesn't size the overcurrent protection; the report lists what is still open.
+ *
+ * Run it: `npm run example -- transformer-candidates --showcase`.
+ */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "level", "room", "space", "zone", "determination", "view"] },
+  parameters: {},
+  run(ctx) {
+    if (ctx.model.find("lp-1")?.kind !== "part") {
+      ctx.report("Not compared", "Open the Showcase model, which has panel LP-1 on sheet G-942.");
+      return;
+    }
+    const answer = electrical.transformerCandidates(ctx, {
+      panel: "LP-1", source: "MDP", necEdition: "2023",
+      types: ["45kva-square-d-exn45t3h", "75kva-square-d-exn75t3h", "112_5kva-square-d-exn112t3h"].map((s) => `builtin:transformer-${s}@1`),
+    });
+    if (answer.refused !== undefined) return ctx.report("Not compared", answer.refused);
+    ctx.report("What LP-1 needs", answer.basis);
+    ctx.report("Candidates", answer.candidates);
+    ctx.report("Still open", answer.unresolved);
+  },
+});
+```
+
 ## Electrical outage
 
 A panel MDP feeding HP-1, which feeds a rooftop unit and an office lighting circuit, then opens MDP-1,3,5 with ctx.read("electrical.outage") and reports the panels, loads and rooms that lose power and what stays on (a battery-pack light) and why.
@@ -34743,6 +34858,55 @@ export default defineScript({
     const slc = fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
     fireAlarm.addDevices(ctx, slc, [ps1.id]);
     fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
+  },
+});
+```
+
+## Compare smoke and CO devices with stated requirements
+
+Two sample rooms with ceilings, a smoke detector in each and a CO detector in one. States what each room needs, with a made-up source, and reports which rooms agree, which don't and what can't be told.
+
+Run it: `npm run example -- detection-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/detection-review.ts`](../../packages/bim-script/examples/detection-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- detection-review
+ * Compares the smoke and carbon monoxide devices in two rooms with what the script says each room needs.
+ * The rooms, the limits and their source are made up. Take yours from the code your project has adopted and the
+ * product's instructions. The kit holds no code rule, so it can't tell you whether a stated requirement is right.
+ */
+import { building, defineScript, equipment, fireAlarm, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place sample detectors in two rooms and compare them with stated requirements." });
+    const level = building.level(ctx, { name: "Detection study", elevation: ft(500), buildingStory: false });
+    const room = (x0: number, number: string, name: string) => {
+      const outline = [[x0, 0], [x0 + 12, 0], [x0 + 12, 10], [x0, 10]].map(([x = 0, y = 0]) => ({ x: ft(x), y: ft(y) }));
+      const space = building.space(ctx, { level, number, name, outline });
+      building.ceiling(ctx, { level, outline, height: ft(8) });
+      return space;
+    };
+    const bedroom = room(0, "DS-1", "Bedroom");
+    const hall = room(12, "DS-2", "Hall");
+
+    const smoke = "builtin:fire-alarm-smoke-detector@1";
+    const listing = { fire_alarm_listing: "Example listing, from the product's data sheet" };
+    equipment.place(ctx, { level, type: smoke, at: { x: ft(6), y: ft(5) }, height: ft(7.9), mark: "DS-S1", values: listing });
+    equipment.place(ctx, { level, type: smoke, at: { x: ft(12.2), y: ft(5) }, height: ft(7.9), mark: "DS-S2", values: listing });
+    // This one states no listing, so whether it meets the requirement can't be told.
+    equipment.place(ctx, { level, type: "builtin:fire-alarm-co-detector@1", at: { x: ft(18), y: ft(5) }, height: ft(7.9), mark: "DS-C1" });
+
+    const mounted = { source: "Example owner standard, rev A", belowCeiling: { max: units.in(12) }, fromWall: units.in(4) };
+    const review = fireAlarm.detection(ctx, { requirements: [{ space: bedroom, senses: ["smoke", "co"], ...mounted }, { space: hall, senses: ["smoke", "co"], ...mounted }] });
+    ctx.report("Against the stated requirements", review.requirements.map((r) => ({ space: r.space, sense: r.sense, status: r.status, others: r.others.map((d) => `${d.mark}: ${d.problems.join(", ")}`) })));
+    ctx.label("Smoke and CO devices compared");
   },
 });
 ```
@@ -63569,6 +63733,66 @@ export default defineScript({
     const footerNotes = props?.scheduleV2?.footerNotes ?? [];
     ctx.report("Footer notes", [...footerNotes]);
     ctx.label(`Condensate Stack Schedule footer notes updated (${footerNotes.length} notes)`);
+  },
+});
+```
+
+## Independent sheet numbering scopes for separate drawing packages
+
+Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.
+
+Run it: `npm run example -- scoped-sheet-packages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/scoped-sheet-packages.ts`](../../packages/bim-script/examples/scoped-sheet-packages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Independent sheet numbering scopes for separate drawing packages in one model.
+ *
+ * Two packages ("Sample East" and "Sample West") each create their own X1 and X2
+ * sheets without globally renumbering either package. Display groups remain
+ * independent, explicit sheet IDs resolve cleanly for viewports, callouts and
+ * schedules, and per-sheet exports keep distinct filenames.
+ *
+ * Run it: `npm run example -- scoped-sheet-packages`
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: create two independently numbered drawing packages sharing X1 and X2." },
+  run(ctx) {
+    const created: { readonly scope: string; readonly x1: string; readonly x2: string }[] = [];
+    for (const pkg of ["Sample East", "Sample West"]) {
+      const x1 = documents.sheet(ctx, {
+        number: "X1",
+        name: `${pkg} Overview`,
+        group: pkg,
+        numberingScope: pkg,
+        discipline: "general",
+      });
+      const x2 = documents.sheet(ctx, {
+        number: "X2",
+        name: `${pkg} Details`,
+        group: pkg,
+        numberingScope: pkg,
+        discipline: "general",
+      });
+      created.push({ scope: pkg, x1, x2 });
+    }
+    const east = created[0]!;
+    const west = created[1]!;
+    const eastDetail = documents.detailView(ctx, { name: "Sample East Detail", scale: 12 });
+    const westDetail = documents.detailView(ctx, { name: "Sample West Detail", scale: 12 });
+    documents.place(ctx, east.x1, eastDetail, { x: units.in(12), y: units.in(12) });
+    documents.place(ctx, west.x1, westDetail, { x: units.in(12), y: units.in(12) });
+
+    ctx.label("Create Sample East and Sample West scoped sheet packages");
+    ctx.report("Scoped packages", {
+      east: documents.sheets(ctx, { order: "number", numberingScope: "Sample East" }).map((s) => ({ id: s.id, number: s.number, scope: s.numberingScope })),
+      west: documents.sheets(ctx, { order: "number", numberingScope: "Sample West" }).map((s) => ({ id: s.id, number: s.number, scope: s.numberingScope })),
+    });
   },
 });
 ```

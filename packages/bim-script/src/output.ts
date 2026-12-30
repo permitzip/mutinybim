@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { jsonBytes } from "./json-bytes";
 import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests";
-import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, bcfFindingInputsSchema, type BcfFindingInput, MAX_METRICS, type MetricSet, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, INSERT_LIBRARY_VIEW_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, bcfFindingInputsSchema, type BcfFindingInput, MAX_METRICS, type MetricSet, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, INSERT_LIBRARY_VIEW_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, localRuleElementId, partTypeDefinitionSchema, surfaceCoverageConfirmationSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition, type SurfaceCoverageConfirmation } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 import { MAX_EXPORT_RECORD_EVIDENCE_IDS } from "@permitzip/bim-kernel/formats";
@@ -655,7 +655,12 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     kind: z.literal("edits"),
     label: z.string().trim().min(1).max(160),
     steps: z.number().int().min(0),
-    batches: z.array(z.object({ type: z.literal("batch_edits"), label: z.string().trim().min(1).max(160), commands: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_EDIT_BATCH_STEPS) })).max(200),
+    batches: z.array(z.object({
+      type: z.literal("batch_edits"),
+      label: z.string().trim().min(1).max(160),
+      commands: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_EDIT_BATCH_STEPS),
+      coverageConfirmations: z.array(surfaceCoverageConfirmationSchema).max(64).optional(),
+    })).max(200),
     report: reportSchema,
     renders: rendersSchema,
     exports: exportsSchema,
@@ -753,13 +758,14 @@ export function landingOf<C extends CommandContext>(batch: EditBatch, base: C, r
 }
 
 /** Steps as `batch_edits` of at most 500 (the kernel's limit), labelled "label (part i of n)" when there are several. */
-export function chunkEdits(label: string, steps: readonly EditStep[]): EditBatch[] {
+export function chunkEdits(label: string, steps: readonly EditStep[], coverageConfirmations?: readonly SurfaceCoverageConfirmation[]): EditBatch[] {
   const n = Math.ceil(steps.length / MAX_EDIT_BATCH_STEPS);
   const out: EditBatch[] = [];
+  const confPart = coverageConfirmations && coverageConfirmations.length > 0 ? { coverageConfirmations: [...coverageConfirmations] } : {};
   for (let i = 0; i < n; i++) {
     const commands = steps.slice(i * MAX_EDIT_BATCH_STEPS, (i + 1) * MAX_EDIT_BATCH_STEPS);
     const part = n > 1 ? ` (part ${i + 1} of ${n})` : "";
-    out.push({ type: "batch_edits", label: `${label.slice(0, 160 - part.length)}${part}`, commands });
+    out.push({ type: "batch_edits", label: `${label.slice(0, 160 - part.length)}${part}`, commands, ...(i === n - 1 ? confPart : {}) });
   }
   return out;
 }
@@ -836,7 +842,12 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
     if (!parsed.success) throw new ScriptOutputError(`Batch ${bi + 1} isn't a valid batch_edits: ${commandIssueMessage(parsed.error, b)}`);
     steps += b.commands.length;
     if (!isEditBatchCommand(parsed.data)) throw new ScriptOutputError(`Batch ${bi + 1} parsed as "${parsed.data.type}", not batch_edits.`);
-    return { type: "batch_edits", label: b.label, commands: parsed.data.commands };
+    return {
+      type: "batch_edits",
+      label: b.label,
+      commands: parsed.data.commands,
+      ...(parsed.data.coverageConfirmations ? { coverageConfirmations: parsed.data.coverageConfirmations } : {}),
+    };
   });
   if (steps !== out.steps) throw new ScriptOutputError(`The output says ${out.steps} steps but its batches hold ${steps}.`);
   return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...analysesPart, ...decisionImpacts, ...detailImpacts, ...publicNote, ...actionPart, ...releasePart };

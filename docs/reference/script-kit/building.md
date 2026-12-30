@@ -108,6 +108,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.ffeSchedule`](#buildingffeschedule): The FF&E schedule of the furniture placed: one row per item (its element type, values and modelled size) with its tag, vendor, item code, finish, fabric, vendor size, quantity, ids and the rooms it stands in, worked out from where each piece stands (basis "inferred"); inNoRoom counts the rest. missing counts the rows with no value for each field: a blank stays blank and is never guessed. sharedTags lists tags more than one item carries.
 - [`building.compartment`](#buildingcompartment): Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it.
 - [`building.compartmentReport`](#buildingcompartmentreport): Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating.
+- [`building.wetAreas`](#buildingwetareas): Reads whether the walls and floor of each wet area you name carry a membrane layer, and how much of them has none.
 - [`building.ratedCrossings`](#buildingratedcrossings): Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in).
 - [`building.penetration`](#buildingpenetration): Cut a service penetration opening where a straight run (pipe, duct, conduit, or tray) crosses a wall, floor slab, or roof, sized from the run's outer envelope (product OD, insulation, and skew across the host thickness) plus `clearance` (default 0.5 in.) on every side.
 - [`building.penetrations`](#buildingpenetrations): Read-only schedule of every straight service run (pipe, duct, conduit, tray) crossing any wall, floor slab, or roof (both rated and unrated), grouped by host.
@@ -4906,6 +4907,89 @@ export default defineScript({
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "FIRE COMPARTMENTS", discipline: "architecture" });
     documents.placeCalcBlock(ctx, sheet, "architecture.compartments", { x: mm(20), y: mm(20) }, { title: "SAMPLE COMPARTMENTS", options: { ids: ids.join(", "), wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true } });
+  },
+});
+```
+
+</details>
+
+## building.wetAreas
+
+Reads whether the walls and floor of each wet area you name carry a membrane layer, and how much of them has none. Name a zone drawn on the faces of the walls round a shower or tub (or a room), how high the membrane must reach and where that height comes from. No wet area is guessed from a room's name, and tile is never taken as waterproofing: only a layer whose function is "membrane" counts, on the side of the wall's framing that faces the area. Each wall and the floor is covered, uncovered (measured, with uncoveredM2 and the reason: no_membrane or gap) or not_known (the model doesn't say: no_layers, side_not_stated, behind_structure). review lists what the model can't settle, for a person to look at: joints, open_edge (thresholds, curbs, screens), unclear_edge (a wall near the edge but not on it, or two walls), penetrations up to that height, and no_document when no assembly is named. Covered speaks of the modeled layers: it doesn't say a product suits, was installed or holds water. Ceilings, benches, niches and linked models are not read. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.wet_areas", at, { options: { areas, heightMm, source, assembly } }) with the ids in areas separated by commas. Set reads: { all: true }. Edits nothing.
+
+```ts
+wetAreas(ctx: ScriptContext, spec: WetAreasSpec): WetAreaReport
+```
+
+Topics: wet area, waterproofing, waterproof membrane, shower, tub surround, shower pan, bathroom membrane, wet zone, tile backer, A-1183
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Whether the walls and floor of a shower carry a membrane in the model, before and after one is added to a wall.
+ *
+ * Draw a zone on the faces of the shower's walls and say how high the membrane must reach. The read measures what is
+ * covered and lists the joints, open edges and pipes for you to look at. Tile is never taken as waterproofing, and
+ * covered doesn't mean a product suits, was installed or holds water.
+ *
+ * Run it: `npm run example -- wet-areas`.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { mm, ft } = units;
+const HEIGHT_MM = 2000;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "A-1184", maxLength: 20 },
+    source: { type: "text", label: "Where the membrane height comes from", default: "Sample brief: replace with your detail", maxLength: 120 },
+  },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build a sample shower and list where its walls and floor have no membrane." });
+    const level = building.level(ctx, { name: "Wet area sample level", elevation: ft(600) });
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+    const tile = rendering.defineMaterial(ctx, { id: "project.wet_tile", name: "Sample tile", color: "#c8d4d8" });
+    const board = rendering.defineMaterial(ctx, { id: "project.wet_board", name: "Sample board", color: "#dddddd" });
+    const membrane = rendering.defineMaterial(ctx, { id: "project.wet_sheet", name: "Sample membrane", color: "#4f8fc0" });
+    const studs = rendering.defineMaterial(ctx, { id: "project.wet_studs", name: "Sample studs", category: "framing", color: "#ead9a8" });
+    const deck = rendering.defineMaterial(ctx, { id: "project.wet_deck", name: "Sample deck", color: "#bbbbbb" });
+    const outside = [{ material: board, thickness: mm(12), function: "substrate" }, { material: studs, thickness: mm(90), function: "structure" }, { material: board, thickness: mm(12), function: "substrate" }];
+    const wet = rendering.defineLayerSet(ctx, { id: "project.wet_wall", name: "Sample wall with a membrane", layers: [...outside, { material: membrane, thickness: mm(1), function: "membrane" }, { material: tile, thickness: mm(10), function: "finish" }] });
+    const dry = rendering.defineLayerSet(ctx, { id: "project.dry_wall", name: "Sample tiled wall, no membrane", layers: [...outside, { material: tile, thickness: mm(11), function: "finish" }] });
+    const base = rendering.defineLayerSet(ctx, { id: "project.wet_floor", name: "Sample floor with a membrane", layers: [{ material: tile, thickness: mm(10), function: "finish" }, { material: membrane, thickness: mm(1), function: "membrane" }, { material: deck, thickness: mm(90), function: "structure" }] });
+
+    // The shower's corner is at 0, 0. Both walls have it on their right, so their exterior is their left.
+    const north = building.wall(ctx, { id: "wet-north", level, from: at(-125, 1062.5), to: at(3000, 1062.5), height: mm(2700), thickness: mm(125), label: "North" });
+    const west = building.wall(ctx, { id: "wet-west", level, from: at(-62.5, -2000), to: at(-62.5, 1000), height: mm(2700), thickness: mm(125), label: "West" });
+    rendering.setFaceMaterials(ctx, [north, west], { exteriorSide: "left" });
+    rendering.setLayerSet(ctx, north, dry);
+    rendering.setLayerSet(ctx, west, wet);
+    const floor = "wet-floor";
+    ctx.edit({ type: "create_element", kind: "slab", elementId: floor, levelId: level, size: { thicknessMm: 101 }, placement: { kind: "area", outline: [{ x: 0, y: -2000 }, { x: 3000, y: -2000 }, { x: 3000, y: 1000 }, { x: 0, y: 1000 }] } });
+    rendering.setLayerSet(ctx, floor, base);
+    ctx.edit({ type: "create_zone", zoneId: "wet-shower", name: "Sample shower", purpose: "code_clearance", outline: { levelId: level, outline: [{ x: 0, y: 0 }, { x: 1500, y: 0 }, { x: 1500, y: 1000 }, { x: 0, y: 1000 }] } });
+    // The pipe to the shower head.
+    ctx.edit({
+      type: "route_run", idPrefix: "wet-arm", levelId: level, domain: "pipe", size: { shape: "pipe", nominalMm: 12.7, material: "copper" }, elevationMm: 1900,
+      system: { id: "wet-water", kind: "domestic_cold_water", name: "Sample water" }, points: [{ x: 750, y: 700 }, { x: 750, y: 1062.5 }],
+    });
+
+    const tell = (title: string) => {
+      for (const a of building.wetAreas(ctx, { areas: [{ id: "wet-shower", height: mm(HEIGHT_MM), source: params.source }] }).areas) {
+        ctx.report(title, [...a.walls.map((w) => ({ surface: w.wallId, status: w.status, uncoveredM2: w.uncoveredM2 })), { surface: "floor", status: a.floor.status, uncoveredM2: a.floor.uncoveredM2 }]);
+        ctx.report(`${title}: look at`, a.review.map((r) => ({ what: r.kind, ids: r.ids.join(", "), note: r.note })));
+      }
+    };
+    tell("Tile alone on the north wall");
+    rendering.setLayerSet(ctx, north, wet);
+    tell("With a membrane");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "WET AREAS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.wet_areas", { x: mm(20), y: mm(20) }, { title: "SAMPLE SHOWER", options: { areas: "wet-shower", heightMm: HEIGHT_MM, source: params.source } });
   },
 });
 ```

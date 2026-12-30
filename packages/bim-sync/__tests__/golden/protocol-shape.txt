@@ -36,6 +36,7 @@ documentsPrintCapitals = documents:print_capitals
 documentsPrintCapitalsOptOut = documents:print_capitals_opt_out
 documentsSheetInlineImages = documents:sheet_inline_images
 documentsSheetMarkups = documents:sheet_markups
+documentsSheetNumberingScope = documents:sheet_numbering_scope
 documentsSheetPdf = documents:sheet_pdf
 documentsSheetSets = documents:sheet_sets
 documentsTitleBlockBindings = documents:title_block_bindings
@@ -181,12 +182,14 @@ spacesReferenceRegions = spaces:reference-regions
 spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
 submittalsRecords = submittals:records
+surfaceCoverageTargets = organization:surface_coverage_targets
 tagsMaskLeader = annotation:tag_mask_leader
 tagsSlabStyles = annotation:tag_slab_styles
 tagsSlopeArrow = annotation:tag_slope_arrow
 tagsStructuralStyles = annotation:tag_structural_styles
 typicalsMirror = typicals:mirror
 underlaysCad3d = underlays:cad_3d_placement
+underlaysVectorRecords = underlays:vector_records
 unknownMessageAck = ack:unknown_message
 validityReliance = validity:reliance
 valuesBasis = values:basis
@@ -274,6 +277,7 @@ documents:print_capitals
 documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
+documents:sheet_numbering_scope
 documents:sheet_pdf
 documents:sheet_sets
 documents:title_block_bindings
@@ -327,6 +331,7 @@ organization:performance_data_1
 organization:project_parameters
 organization:project_publication
 organization:setup
+organization:surface_coverage_targets
 packs:pins
 partition:class_disciplines
 parts:beam_follow_xy
@@ -417,6 +422,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:vector_records
 validity:reliance
 values:basis
 views:analysis_overlay
@@ -492,6 +498,7 @@ documents:print_capitals
 documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
+documents:sheet_numbering_scope
 documents:sheet_pdf
 documents:sheet_sets
 documents:title_block_bindings
@@ -548,6 +555,7 @@ organization:performance_data_1
 organization:project_parameters
 organization:project_publication
 organization:setup
+organization:surface_coverage_targets
 packs:pins
 partition:class_disciplines
 parts:beam_follow_xy
@@ -638,6 +646,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:vector_records
 validity:reliance
 values:basis
 views:analysis_overlay
