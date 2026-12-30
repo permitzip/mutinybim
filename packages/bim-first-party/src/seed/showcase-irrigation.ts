@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { unitSystemOf, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { irrigationPlan, type IrrigationPlan } from "@permitzip/bim-pack-civil";
+import { convert } from "@permitzip/bim-units";
 import { showcaseTable } from "./showcase-table";
 
 /**
@@ -13,6 +14,7 @@ const { sheetId, groupId, viewId, tableId, systemId, lawnId, bedId, heads } = IR
 const at = (x: number, y: number) => ({ x: 520_000 + x, y: 560_000 + y });
 const box = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
 const SYSTEM = { id: systemId, kind: "domestic_cold_water" as const, name: "Irrigation (C-141)" };
+const SUPPLY_L_PER_MIN = 20;
 const SOURCE = "Made-up figures";
 
 type Port = PartTypeDefinition["connectors"][number];
@@ -61,7 +63,7 @@ export function readShowcaseIrrigation(model: ModelState): IrrigationPlan {
       { zoneId: lawnId, valveId: "c139-v1", heads: [{ ids: [...heads], flowLPerMin: 8, radiusMm: 3500, arcDeg: 360, source: SOURCE }], runMinutes: 20, runSource: SOURCE },
       { zoneId: bedId, valveId: "c139-v2", drip: [{ ids: ["c139-drip-s1"], emitterLPerHour: 2, emitterSpacingMm: 300, source: SOURCE }], runMinutes: 45, runSource: SOURCE },
     ],
-    supply: { partId: "c139-supply", flowLPerMin: 20, source: SOURCE }, controller: { stations: 4, windowMinutes: 90, source: SOURCE },
+    supply: { partId: "c139-supply", flowLPerMin: SUPPLY_L_PER_MIN, source: SOURCE }, controller: { stations: 4, windowMinutes: 90, source: SOURCE },
   });
   if ("refused" in read) throw new Error(`Showcase C-141: ${read.refused}`);
   return read;
@@ -72,7 +74,7 @@ export function showcaseIrrigationSheet(model: ModelState): readonly Command[] {
   const ids = Object.values(model.elements).filter((el) => el.id.startsWith("c139-") && el.kind !== "part_type").map((el) => el.id);
   const markOf = (id: string): string => { const el = model.elements[id]; return el?.kind === "part" ? el.mark : id; };
   const share = (m2: number, of: { readonly coveredM2: number; readonly uncoveredM2: number } | null): string => (of ? `${Math.round((100 * m2) / (of.coveredM2 + of.uncoveredM2))}%` : "");
-  const flow = (v: number | null): string => (v === null ? "Not known" : units === "metric" ? `${v.toFixed(1)} L/min` : `${(v / 3.785411784).toFixed(1)} gpm`);
+  const flow = (v: number | null): string => (v === null ? "Not known" : units === "metric" ? `${v.toFixed(1)} L/min` : `${convert(v, "L/min", "gpm").toFixed(1)} gpm`);
   return [
     { type: "create_group", groupId, name: "C-141 Irrigation plan", description: "Synthetic zones shown only on C-141.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
@@ -86,13 +88,14 @@ export function showcaseIrrigationSheet(model: ModelState): readonly Command[] {
       "Zone | Asks for | Runs | Heads and lines | Fed by its valve",
       ...plan.zones.map((z) => `${z.name} | ${flow(z.demandLPerMin)} | ${z.run ? `${z.run.fromMin} to ${z.run.toMin} min` : "Not known"} | ${z.devices.length} | ${z.devices.filter((d) => d.feed === "connected").length}`),
     ]),
-    showcaseTable(sheetId, `${tableId}-throw`, 2.4, 190, 174, 155, "WHERE THE THROW LANDS", [
-      "Zone | Reached | Missed | Reached by two or more",
-      ...plan.zones.flatMap((z) => (z.throw ? [`${z.name} | ${[z.throw.coveredM2, z.throw.uncoveredM2, z.throw.overlapM2].map((m2) => share(m2, z.throw)).join(" | ")}`] : [])),
+    showcaseTable(sheetId, `${tableId}-throw`, 2.4, 190, 174, 155, "SPRAY REACH BY PIPE CONNECTION", [
+      "Zone | All heads | Valve connected | Missed by all | Overlap",
+      ...plan.zones.flatMap((z) => (z.throw ? [`${z.name} | ${[z.throw.coveredM2, z.throw.valveConnectedM2, z.throw.uncoveredM2, z.throw.overlapM2].map((m2) => m2 === null ? "Unknown" : share(m2, z.throw)).join(" | ")}`] : [])),
     ]),
     showcaseTable(sheetId, `${tableId}-gaps`, 2.4, 190, 200, 155, "TO LOOK AT", [
       "Item | Why",
       ...plan.zones.flatMap((z) => z.devices.filter((d) => d.feed !== "connected").map((d) => `${markOf(d.id)} | ${d.feed === "loose" ? "No pipe joins it" : d.feed}`)),
+      ...plan.zones.filter((z) => z.overSupply).map((z) => `${z.name} | All heads and lines need ${flow(z.demandLPerMin)}, above the stated ${flow(SUPPLY_L_PER_MIN)} supply`),
       `Not checked | ${plan.notVerified.join(", ")}`,
     ]),
   ];

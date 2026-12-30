@@ -28457,7 +28457,7 @@ export default defineScript({
       const plan = civil.irrigationPlan(ctx, spec), round = (v: number | null | undefined) => (typeof v === "number" ? Math.round(v * 10) / 10 : null);
       ctx.report(title, plan.zones.map((z) => ({
         zone: z.name, fed: z.devices.map((d) => `${d.id}: ${d.feed}`), supply: z.supply, demandLPerMin: round(z.demandLPerMin), overSupply: z.overSupply, litresPerRun: round(z.litresPerRun),
-        coveredM2: round(z.throw?.coveredM2), overlapM2: round(z.throw?.overlapM2), outsideM2: round(z.throw?.outsideM2), from: z.run?.fromMin ?? null, unknown: [...new Set(z.devices.flatMap((d) => d.unknown))],
+        coveredM2: round(z.throw?.coveredM2), valveConnectedM2: round(z.throw?.valveConnectedM2), overlapM2: round(z.throw?.overlapM2), outsideM2: round(z.throw?.outsideM2), from: z.run?.fromMin ?? null, unknown: [...new Set(z.devices.flatMap((d) => d.unknown))],
       })));
       return plan;
     };

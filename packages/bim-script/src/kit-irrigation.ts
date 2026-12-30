@@ -66,6 +66,8 @@ export interface IrrigationDevice {
   readonly source: string;
 }
 export interface IrrigationThrow {
+  /** Zone area reached by stated throws of heads connected to this valve. Null without a valve or complete throws. Supply and pressure are separate checks. */
+  readonly valveConnectedM2: number | null;
   readonly coveredM2: number;
   readonly uncoveredM2: number;
   /** Reached by two heads or more. */

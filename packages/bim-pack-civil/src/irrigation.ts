@@ -60,6 +60,8 @@ export interface IrrigationDevice {
 }
 
 export interface IrrigationThrow {
+  /** Zone area reached by stated throws of heads connected to this valve. Null without a valve or complete throws. Supply and pressure are separate checks. */
+  readonly valveConnectedM2: number | null;
   /** Of the zone's area. Measured on a grid `spacingMm` apart. */
   readonly coveredM2: number;
   readonly uncoveredM2: number;
@@ -229,21 +231,28 @@ export function irrigationPlan(model: ModelState, input: IrrigationPlanInput): I
       looks += nx * ny * throws.length;
       if (looks > MOST_LOOKS) return { refused: "The zones are too large for this spacing. Give a larger spacing, or fewer zones at a time." };
       const cell = (spacingMm * spacingMm) / 1e6, hidden = new Map<number, number>();
-      let inside = 0, covered = 0, overlap = 0, outside = 0;
+      let inside = 0, covered = 0, connected = 0, overlap = 0, outside = 0;
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
         const p = { x: x0 + (i + 0.5) * spacingMm, y: y0 + (j + 0.5) * spacingMm }, within = pointInOutline(p, outline);
-        let count = 0;
+        let count = 0, fromValve = false;
         for (const { index, t } of throws) {
           if (!inThrow(t, p)) continue;
-          if (shade.rayTransmittance(t.at.x, t.at.y, t.z, p.x, p.y, t.z) > 0.01) count++;
-          else hidden.set(index, (hidden.get(index) ?? 0) + cell);
+          if (shade.rayTransmittance(t.at.x, t.at.y, t.z, p.x, p.y, t.z) > 0.01) {
+            count++;
+            if (devices[index]?.feed === "connected") fromValve = true;
+          } else hidden.set(index, (hidden.get(index) ?? 0) + cell);
         }
-        if (within) { inside++; if (count > 0) covered++; if (count > 1) overlap++; } else if (count > 0) outside += cell;
+        if (within) {
+          inside++;
+          if (count > 0) covered++;
+          if (fromValve) connected++;
+          if (count > 1) overlap++;
+        } else if (count > 0) outside += cell;
       }
       if (inside === 0) return { refused: "No grid point falls inside " + spec.zoneId + ". Use a smaller spacing." };
       // Shares of the zone's own area, so a coarse grid doesn't change its size.
       const share = (n: number): number => (n / inside) * areaM2;
-      thrown = { coveredM2: share(covered), uncoveredM2: areaM2 - share(covered), overlapM2: share(overlap), outsideM2: outside, complete: allThrown };
+      thrown = { valveConnectedM2: spec.valveId && allThrown ? share(connected) : null, coveredM2: share(covered), uncoveredM2: areaM2 - share(covered), overlapM2: share(overlap), outsideM2: outside, complete: allThrown };
       for (const { index } of throws) { const d = devices[index]; if (d) devices[index] = { ...d, blockedM2: hidden.get(index) ?? 0 }; }
     }
 

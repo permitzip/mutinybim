@@ -54,6 +54,7 @@ describe("civil.irrigationPlan", () => {
 
   it("adds up the stated flow and times the controller", async () => {
     const p = await plan();
+    expect(zone(p).throw?.valveConnectedM2).toBe(zone(p).throw?.coveredM2);
     expect(feeds(p)).toEqual([["irr-h1", "connected"], ["irr-h2", "connected"]]);
     expect(zone(p)).toMatchObject({ demandLPerMin: 16, litresPerRun: 320, overSupply: true, supply: "connected", areaM2: 72, run: { fromMin: 0, toMin: 20 } });
     // 12.95 m of drip line with an emitter each 300 mm at 2 L/h.
@@ -66,7 +67,7 @@ describe("civil.irrigationPlan", () => {
 
   it("lists what isn't stated and gives no total for it", async () => {
     const p = await plan({ zones: [{ ...LAWN, heads: [{ ids: ["irr-h1"], flow: LPM(8), radius: units.m(4), arcDeg: 360, source: SOURCE }, { ids: ["irr-h2"], source: SOURCE }] }, { zoneId: "irr-bed", valveId: "irr-v2", drip: [{ ids: ["irr-drip-s1"], source: SOURCE }] }] });
-    expect(zone(p)).toMatchObject({ demandLPerMin: null, litresPerRun: null, overSupply: null, supply: "not_checked", throw: { complete: false } });
+    expect(zone(p)).toMatchObject({ demandLPerMin: null, litresPerRun: null, overSupply: null, supply: "not_checked", throw: { complete: false, valveConnectedM2: null } });
     expect(zone(p).devices[1]?.unknown).toEqual(["flow", "radius", "arc", "pressure"]);
     expect(zone(p, "irr-bed").devices[0]?.unknown).toEqual(["emitter_flow", "emitter_spacing", "pressure"]);
     expect(p).toMatchObject({ cycleMinutes: null, overWindow: null, stationsShort: null });
@@ -116,6 +117,8 @@ describe("civil.irrigationPlan", () => {
     expect(feeds(await plan({ ...SPEC, zones: [{ ...LAWN, valveId: "irr-v2" }, { ...BED, valveId: "irr-v1" }] }))).toEqual([["irr-h1", "other_valve"], ["irr-h2", "other_valve"]]);
     expect(feeds(await plan({ zones: [{ zoneId: "irr-lawn", heads: LAWN.heads }] }))).toEqual([["irr-h1", "not_checked"], ["irr-h2", "not_checked"]]);
     const cut = await plan(SPEC, [{ type: "disconnect_run", elementId: "irr-arm-s2", port: "end" }, { type: "disconnect_run", elementId: "irr-lat-s1", port: "start" }]);
+    expect(zone(cut).throw?.coveredM2).toBeGreaterThan(0);
+    expect(zone(cut).throw?.valveConnectedM2).toBe(0);
     expect(feeds(cut)).toEqual([["irr-h1", "not_reached"], ["irr-h2", "loose"]]);
   });
 
