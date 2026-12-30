@@ -45,7 +45,12 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
   const [peakRate, setPeakRate] = useState('0.34')
   const [exportRate, setExportRate] = useState('0.06')
   const [objective, setObjective] = useState<SystemOptimizationObjective>('min_lifetime_cost')
-  const [optResult, setOptResult] = useState<PvBatteryOptimizationResult | null>(null)
+  const [sizing, setSizing] = useState<{
+    readonly source: symbol
+    readonly objective: SystemOptimizationObjective
+    readonly result?: PvBatteryOptimizationResult
+    readonly error?: string
+  } | null>(null)
 
   const parsedInputs = useMemo(() => {
     const util = numOr(roofUtilPct, 65, 5, 100) / 100
@@ -87,14 +92,15 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
         battery: { capacityKwh: parsedInputs.batt, strategy },
         tariff: parsedInputs.tariff,
       })
-      return { comparison }
+      // Tie a recommendation to this exact model and input run without retaining a model snapshot.
+      return { comparison, source: Symbol() }
     } catch (err) {
       return { error: err instanceof Error ? err.message : 'Unable to evaluate PV and storage simulation.' }
     }
   }, [model, parsedInputs, strategy])
 
   function handleRunOptimization() {
-    if (!model) return
+    if (!model || 'error' in evaluation) return
     try {
       const res = optimizePvBatterySystem(model, {
         pv: { roofUtilizationFraction: parsedInputs.util },
@@ -105,9 +111,9 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
         tariff: parsedInputs.tariff,
         objective,
       })
-      setOptResult(res)
-    } catch {
-      setOptResult(null)
+      setSizing({ source: evaluation.source, objective, result: res })
+    } catch (err) {
+      setSizing({ source: evaluation.source, objective, error: err instanceof Error ? err.message : 'Unable to compare system sizes.' })
     }
   }
 
@@ -122,6 +128,9 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
   }
 
   const { comparison } = evaluation
+  const currentSizing = sizing && sizing.source === evaluation.source && sizing.objective === objective ? sizing : null
+  const optResult = currentSizing?.result
+  const warnings = [...new Set([...comparison.warnings, ...(optResult?.warnings ?? [])])]
   const integrated = comparison.scenarios.find((s) => s.id === 'pv_heat_pump_battery') ?? comparison.scenarios.at(-1)
   const allBalanced = comparison.scenarios.every((s) => s.energyBalanced)
 
@@ -135,7 +144,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
               PV, Battery &amp; Heat Pump Inputs
             </CardTitle>
             <Badge variant={allBalanced ? 'outline' : 'destructive'} className="text-[11px]" data-testid="pv-energy-balance-badge">
-              {allBalanced ? '8,760h Balanced' : 'Check Balance'}
+              {allBalanced && integrated ? `${FMT_INT.format(integrated.result.weather.hours)}h Balanced` : 'Check Balance'}
             </Badge>
           </div>
         </CardHeader>
@@ -156,7 +165,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
                 max={100}
                 step={5}
                 value={roofUtilPct}
-                onChange={(e) => { setRoofUtilPct(e.target.value); setOptResult(null) }}
+                onChange={(e) => { setRoofUtilPct(e.target.value); setSizing(null) }}
                 className="h-7 text-xs"
               />
             </Field>
@@ -170,7 +179,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
                 max={5000}
                 step={5}
                 value={batteryKwh}
-                onChange={(e) => { setBatteryKwh(e.target.value); setOptResult(null) }}
+                onChange={(e) => { setBatteryKwh(e.target.value); setSizing(null) }}
                 className="h-7 text-xs"
               />
             </Field>
@@ -184,13 +193,13 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
                 max={6}
                 step={0.1}
                 value={hpCop}
-                onChange={(e) => { setHpCop(e.target.value); setOptResult(null) }}
+                onChange={(e) => { setHpCop(e.target.value); setSizing(null) }}
                 className="h-7 text-xs"
               />
             </Field>
             <Field>
               <FieldLabel className="text-[11px]">Battery dispatch</FieldLabel>
-              <Select value={strategy} onValueChange={(v) => { setStrategy(v as BatteryDispatchStrategy); setOptResult(null) }}>
+              <Select value={strategy} onValueChange={(v) => { setStrategy(v as BatteryDispatchStrategy); setSizing(null) }}>
                 <SelectTrigger className="h-7 text-xs" data-testid="pv-select-strategy">
                   <SelectValue />
                 </SelectTrigger>
@@ -208,7 +217,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
           <div className="grid grid-cols-2 gap-2">
             <Field>
               <FieldLabel className="text-[11px]">Tariff</FieldLabel>
-              <Select value={tariffMode} onValueChange={(v) => { setTariffMode(v as 'flat' | 'tou'); setOptResult(null) }}>
+              <Select value={tariffMode} onValueChange={(v) => { setTariffMode(v as 'flat' | 'tou'); setSizing(null) }}>
                 <SelectTrigger className="h-7 text-xs" data-testid="pv-select-tariff-mode">
                   <SelectValue />
                 </SelectTrigger>
@@ -232,7 +241,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
                 max={2}
                 step={0.01}
                 value={importRate}
-                onChange={(e) => { setImportRate(e.target.value); setOptResult(null) }}
+                onChange={(e) => { setImportRate(e.target.value); setSizing(null) }}
                 className="h-7 text-xs"
               />
             </Field>
@@ -246,7 +255,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
                 max={2}
                 step={0.01}
                 value={exportRate}
-                onChange={(e) => { setExportRate(e.target.value); setOptResult(null) }}
+                onChange={(e) => { setExportRate(e.target.value); setSizing(null) }}
                 className="h-7 text-xs"
               />
             </Field>
@@ -261,7 +270,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
                   max={3}
                   step={0.01}
                   value={peakRate}
-                  onChange={(e) => { setPeakRate(e.target.value); setOptResult(null) }}
+                  onChange={(e) => { setPeakRate(e.target.value); setSizing(null) }}
                   className="h-7 text-xs"
                 />
               </Field>
@@ -269,6 +278,18 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
           </div>
         </CardContent>
       </Card>
+
+      {warnings.length > 0 && (
+        <Alert data-testid="pv-storage-warnings">
+          <CircleAlert />
+          <AlertTitle>Review simulation assumptions</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {warnings.map(message => <li key={message}>{message}</li>)}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {integrated ? (
         <div className="grid grid-cols-2 gap-2" data-testid="pv-storage-kpis">
@@ -290,7 +311,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
             <CardContent className="p-2.5 text-xs">
               <div className="flex items-center gap-1 text-muted-foreground"><Flame className="h-3 w-3" />Heat Pump</div>
               <div className="mt-0.5 text-sm font-semibold tabular-nums">
-                {integrated.result.heatPump.seasonalHeatingCop !== null ? `SCOP ${FMT_DEC1.format(integrated.result.heatPump.seasonalHeatingCop)}` : 'Cooling only'}
+                {integrated.result.heatPump.seasonalHeatingCop !== null ? `SCOP ${FMT_DEC1.format(integrated.result.heatPump.seasonalHeatingCop)}` : 'No electric heating COP'}
               </div>
               <div className="text-[11px] text-muted-foreground">{FMT_INT.format(integrated.result.heatPump.totalHeatPumpElecKwh)} kWh elec/yr</div>
             </CardContent>
@@ -371,6 +392,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
             </Button>
           </div>
 
+          {currentSizing?.error && <p role="alert">{currentSizing.error}</p>}
           {optResult ? (
             <div className="rounded-md border bg-muted/40 p-2.5 text-xs" data-testid="pv-optimize-result">
               <div className="font-semibold">
@@ -385,7 +407,7 @@ export function PvStoragePanel({ model }: PvStoragePanelProps) {
                 </span>
               </div>
               <div className="mt-1 text-[11px] text-muted-foreground">
-                Evaluated {optResult.evaluatedCount} configurations on shared 8,760-hour timeline.
+                Evaluated {optResult.evaluatedCount} configurations on the same hourly timeline.
               </div>
             </div>
           ) : null}
