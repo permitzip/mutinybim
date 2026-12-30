@@ -287,10 +287,16 @@ describe("a tool server with no opt-in list", () => {
 
   beforeAll(async () => {
     delete process.env[OPT_IN_ADDONS_ENV];
+    // As on the pinned host, finish building the local script runner during
+    // setup. The discovery check should measure a request on a ready host.
+    let ready: Promise<{ readonly ok: boolean }> | undefined;
     cli = await startCli(
       parseArgs([]) as CliOptions,
       process.cwd(),
-      undefined,
+      (host) => {
+        ready = host.runner(undefined).availability();
+        return [];
+      },
       { server: startInMemoryModelServer({ seededModelsOnly: true }), where: "a test model server" },
       {
         serveStdio: async (make) => {
@@ -301,6 +307,7 @@ describe("a tool server with no opt-in list", () => {
         },
       },
     );
+    expect(await ready).toEqual({ ok: true });
   }, 120_000);
 
   afterAll(async () => {
