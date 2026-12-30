@@ -2509,10 +2509,10 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",
-    title: "Buildable footprint of Parcel B-1 from its setbacks (C-117)",
+    title: "3D zoning envelope and live massing check on Parcel B-1 (C-117)",
     fixture: "showcase",
-    builds: "Derives Parcel B-1's buildable footprint from a setback per edge (front, side, rear) with their sources, one taken unverified from the parcel, checks the drawn setback zone against it, then shows a deeper front setback making that drawn zone stale. Reads only.",
-    topics: ["civil.zoningEnvelope", "zoning envelope", "buildable footprint", "setbacks", "edge roles", "stale setback line", "C-117"],
+    builds: "Derives Parcel B-1's buildable footprint and 3D envelope prism from per-edge setbacks and a 35 ft height cap (above grade), checks the drawn setback zone, and runs civil.checkZoning on the real modeled buildings against the derived envelope, height cap, lot coverage, and FAR. Reads only.",
+    topics: ["civil.zoningEnvelope", "civil.checkZoning", "zoning envelope", "3d envelope", "height cap", "buildable footprint", "massing check", "lot coverage", "far", "setbacks", "edge roles", "stale setback line", "C-117"],
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
   { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },

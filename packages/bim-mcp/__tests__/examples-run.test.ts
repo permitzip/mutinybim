@@ -1098,15 +1098,27 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
-  it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
+  it("zoning-envelope derives Parcel B-1's 3D envelope from its setbacks and height cap and checks modeled buildings against it", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([
-      { label: "Parcel B-1 envelope", value: {
-        state: "not_checked", geometry: "exact", parcelSf: 42_000, footprintSf: 31_640,
+      { label: "Parcel B-1 3D envelope", value: {
+        state: "not_checked", geometry: "exact", approximate: false, parcelSf: 42_000, footprintSf: 31_640, topElevFt: 35,
         drawn: expect.stringContaining("matches the derived footprint"),
       } },
-      { label: "With a 25 ft front setback", value: { footprintSf: 28_840, drawn: "outside", message: expect.stringContaining("the front setback on edge 0 by 10 ft") } },
+      { label: "Parcel B-1 massing check", value: {
+        overall: "not_checked", lotAreaBasis: "drawn",
+        controls: expect.arrayContaining([
+          expect.stringContaining("setbacks: not_checked"),
+          expect.stringContaining("height: pass"),
+          expect.stringContaining("coverage: pass"),
+          expect.stringContaining("far: pass"),
+        ]),
+      } },
+      { label: "With tighter 25 ft front setback and 20 ft height cap", value: {
+        overall: "fail", drawnFit: "outside",
+        heightRow: expect.objectContaining({ control: "height", result: "fail", verified: true }),
+      } },
     ]);
   }, 120_000);
 

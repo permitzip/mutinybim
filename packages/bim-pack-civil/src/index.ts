@@ -76,6 +76,7 @@ export * from "./massing-fit-sheet";
 export * from "./massing-compare";
 export * from "./massing-compare-sheet";
 export * from "./zoning-envelope";
+export * from "./zoning-check";
 export * from "./zoning-envelope-sheet";
 export * from "./slope-tie-in";
 export * from "./feature-line-exchange";
