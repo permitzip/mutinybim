@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementKindTable, isLiveElement, pointInPolygon2D, siteOf, type ModelState, type SurfaceEvaluator, type Vec2 } from "@permitzip/bim-kernel";
+import { elementKindTable, isLiveElement, planOutlineProblem, pointInPolygon2D, siteOf, type ModelState, type SurfaceEvaluator, type Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * Shade from round the building, for `sunHours` (#265): ground, neighbouring buildings and trees. All of it is off
@@ -107,6 +107,8 @@ export function sunContext(model: ModelState, options: SunContextOptions): SunCo
     seen.add(b.id);
     if (b.source.trim() === "") return { refused: `${b.name}: say where its size comes from.` };
     if (b.outline.length < 3 || !b.outline.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) return { refused: `${b.name}: give an outline of at least 3 points.` };
+    const problem = planOutlineProblem(b.outline);
+    if (problem) return { refused: `${b.name}: ${problem}.` };
     if (!(Number.isFinite(b.bottomMm) && Number.isFinite(b.topMm) && b.topMm > b.bottomMm)) return { refused: `${b.name}: its top must be above its bottom.` };
     bodies.push(b);
   }
@@ -116,15 +118,26 @@ export function sunContext(model: ModelState, options: SunContextOptions): SunCo
     return { ...b, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
   });
   const edge = ground?.boundsMm() ?? null, wide = edge ? Math.hypot(edge.maxX - edge.minX, edge.maxY - edge.minY) : 0;
+  if (ground && !edge) return { refused: `${options.groundId} has no ground extent to check for shade.` };
   const underGround = (p: Ray, d: Ray): boolean => {
     if (!ground || !edge) return false;
     const flat = Math.hypot(d.x, d.y);
     if (flat < 1e-9) return false;
-    for (let far = FIRST_LOOK_MM, step = FIRST_LOOK_MM; far <= wide; far += step) {
-      const x = p.x + (d.x / flat) * far, y = p.y + (d.y / flat) * far;
-      const z = x < edge.minX || x > edge.maxX || y < edge.minY || y > edge.maxY ? null : ground.elevationAt(x, y);
+    // Start sampling at the entrance to the surface bounds. A distant surface
+    // can still block this ray even when the gap is longer than its diagonal.
+    const ux = d.x / flat, uy = d.y / flat;
+    let first = 0, last = Infinity;
+    for (const [o, v, min, max] of [[p.x, ux, edge.minX, edge.maxX], [p.y, uy, edge.minY, edge.maxY]] as const) {
+      if (Math.abs(v) < 1e-12) { if (o < min || o > max) return false; continue; }
+      first = Math.max(first, Math.min((min - o) / v, (max - o) / v));
+      last = Math.min(last, Math.max((min - o) / v, (max - o) / v));
+    }
+    if (!(last > first)) return false;
+    const span = last - first;
+    for (let along = Math.min(FIRST_LOOK_MM, span / 2), step = FIRST_LOOK_MM; along <= span; along += step) {
+      const far = first + along, z = ground.elevationAt(p.x + ux * far, p.y + uy * far);
       if (z !== null && z > p.z + (d.z / flat) * far + GROUND_SLACK_MM) return true;
-      step = Math.max(FIRST_LOOK_MM, far * LOOK_GROWTH);
+      step = Math.max(FIRST_LOOK_MM, along * LOOK_GROWTH);
     }
     return false;
   };

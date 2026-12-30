@@ -98,6 +98,12 @@ describe("sun hours with shade from round the building", () => {
     expect(shade().context?.notAssessed).toEqual([{ id: "trees", why: "The model has no site plants, so none were counted." }]);
   });
 
+  it("checks a ridge farther from the observer than the entire surface is wide", () => {
+    const hours = (rise: number) => { const m = model(ridge(rise)); return sunny(read(m, { groundId: surfaceId(m) }, [at(200_000)])); };
+    expect(hours(400)).toEqual([false]);
+    expect(hours(100)).toEqual([true]);
+  });
+
   it("counts a ridge in the ground, and not the ground a point stands on", () => {
     // At noon a ridge 10 m south must be 12 m high to shade the origin.
     const hours = (rise: number) => { const m = model(ridge(rise)); return sunny(read(m, { groundId: surfaceId(m) }, [at(0), at(20_000)])); };
@@ -124,6 +130,7 @@ describe("sun hours with shade from round the building", () => {
   it.each([
     [{ bodies: [block("a"), block("a")] }, /own name/], [{ bodies: [block("a", { source: " " })] }, /where its size comes from/],
     [{ bodies: [block("a", { topMm: 100_000 })] }, /top must be above/], [{ bodies: [block("a", { outline: box(0, 0, 1, 1).slice(2) })] }, /at least 3 points/],
+    [{ bodies: [block("fold", { outline: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }] })] }, /fold/],
     [{ groundId: "nothing" }, /isn't a ground surface/],
   ] as const)("refuses what it can't use: %#", (context, words) => {
     const out = sunHours(model(), { ...NOON, places: [at(0)], context });
