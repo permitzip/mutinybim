@@ -201,6 +201,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_branch_system`](#set_branch_system) | kernel |
 | [`set_cast_in`](#set_cast_in) | kernel |
 | [`set_classification`](#set_classification) | kernel |
+| [`set_column_head_cut`](#set_column_head_cut) | kernel |
 | [`set_construction_stage`](#set_construction_stage) | kernel |
 | [`set_element_anchor`](#set_element_anchor) | kernel |
 | [`set_element_basis`](#set_element_basis) | kernel |
@@ -888,7 +889,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - name: string
 - showAlignmentGuides?: boolean
 - titleBlock?: "arch_d_mutinybim"|"ansi_b_mutinybim"|"iso_a0_mutinybim"|"iso_a1_mutinybim"|"iso_a2_mutinybim"|"iso_a3_mutinybim"|"iso_a4_mutinybim"
-- titleBlockRow?: { id: string; revision: number; name: string; definition: { schema: 1; borderStyles?: {…}; alignmentGuides?: {…}; paperName: string; paperMm: {…}; marginsMm: {…}; orientation?: "right"|"bottom"; stripWidthMm?: number; stripHeightMm?: number; colors: {…}; fonts: {…}; lines: {…}; slots: {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…}[] } }
+- titleBlockRow?: { id: string; revision: number; name: string; definition: { schema: 1; borderStyles?: {…}; projectFields?: {…}[]; alignmentGuides?: {…}; paperName: string; paperMm: {…}; marginsMm: {…}; orientation?: "right"|"bottom"; stripWidthMm?: number; stripHeightMm?: number; colors: {…}; fonts: {…}; lines: {…}; slots: {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…}[] } }
 - fields?: object
 - revisions?: { number: string; date: string; description: string }[]
 - discipline?: string
@@ -1886,6 +1887,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - system: string
 - code: string
 
+## set_column_head_cut
+
+- columnId: string
+- headCut: { kind: "bevel"; offsetMm?: number; riseX: number; riseY: number } | { kind: "notch"; side: "x+"|"x-"|"y+"|"y-"; widthMm: number; depthMm: number; seatRiseX?: number; seatRiseY?: number } | null
+
 ## set_construction_stage
 
 - elementIds: string[]
@@ -2159,7 +2165,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - name?: string
 - showAlignmentGuides?: boolean
 - titleBlock?: "arch_d_mutinybim"|"ansi_b_mutinybim"|"iso_a0_mutinybim"|"iso_a1_mutinybim"|"iso_a2_mutinybim"|"iso_a3_mutinybim"|"iso_a4_mutinybim"
-- titleBlockRow?: { id: string; revision: number; name: string; definition: { schema: 1; borderStyles?: {…}; alignmentGuides?: {…}; paperName: string; paperMm: {…}; marginsMm: {…}; orientation?: "right"|"bottom"; stripWidthMm?: number; stripHeightMm?: number; colors: {…}; fonts: {…}; lines: {…}; slots: {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…}[] } } | null
+- titleBlockRow?: { id: string; revision: number; name: string; definition: { schema: 1; borderStyles?: {…}; projectFields?: {…}[]; alignmentGuides?: {…}; paperName: string; paperMm: {…}; marginsMm: {…}; orientation?: "right"|"bottom"; stripWidthMm?: number; stripHeightMm?: number; colors: {…}; fonts: {…}; lines: {…}; slots: {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…} | {…}[] } } | null
 - fields?: object
 - fieldReplace?: object
 - revisions?: { number: string; date: string; description: string }[]
@@ -2373,6 +2379,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - columnId: string
 - targetId: string
 - clearanceMm?: number
+- toleranceMm?: number
+- jointKind?: "flush_bearing"|"notch"|"clearance"|"connector"
+- lowerFace?: "head"|"notch_seat"|"top"
+- upperFace?: "underside"
+- notch?: { side: "x+"|"x-"|"y+"|"y-"; widthMm: number; depthMm: number; slopeSeat?: boolean }
+- connector?: { specification: string; partId?: string }
 
 ## struct.delete_pad_calc
 
@@ -2489,6 +2501,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## undo
 
 - revision: number
+- wholeImport?: true
 
 ## unlock_elements
 

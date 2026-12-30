@@ -25,14 +25,7 @@ export async function scenePdfBytes(scene: SheetScene, title: string, snapshotSh
 
 export type PrintBackgrounds = (model: ModelState, sheet: Sheet) => Promise<ViewBackgrounds>
 
-/**
- * Print one sheet in the browser from an exact model revision: the same scene
- * graph (with its views' linked-model backgrounds) and vector PDF writer the
- * server issues with, at true paper size. `categories` (the firm library's
- * classes) lets Visibility/Graphics on a firm class print; absent, the
- * built-in categories, which every other sheet prints identically under.
- */
-export async function printSheetPdf(
+async function sheetPage(
   model: ModelState,
   sheetId: string,
   title: SheetTitle,
@@ -40,10 +33,10 @@ export async function printSheetPdf(
   images: SheetImageSource | null = null,
   categories?: CategoryRegistry,
   opts?: { readonly includeMarkups?: boolean; readonly includeResolvedMarkups?: boolean },
-): Promise<{ fileName: string; revision: number; sha256: string }> {
+): Promise<{ sheet: Sheet; bytes: Uint8Array }> {
   const kernel = await import('@permitzip/bim-kernel')
   const sheet = model.elements[sheetId]
-  if (!sheet || sheet.kind !== 'sheet') throw new Error('That sheet no longer exists.')
+  if (!sheet || sheet.kind !== 'sheet' || sheet.deleted) throw new Error('That sheet no longer exists.')
   const backgrounds = typeof source === 'function' ? await source(model, sheet) : source
   const includeMarkups = opts?.includeMarkups === true
   const build = () =>
@@ -61,10 +54,10 @@ export async function printSheetPdf(
   const scope = kernel.sheetNumberingScopeOf(sheet)
   const pdfTitle = scope ? `${sheet.number} [${scope}] ${sheet.title}` : `${sheet.number} ${sheet.title}`
   const bytes = await scenePdfBytes(scene, pdfTitle, undefined, images, modelPrintOptions(model))
-  const sha256 = await sha256Hex(bytes)
-  const suffix = includeMarkups ? `-markups-rev${model.revision}` : `-rev${model.revision}`
-  const fileStem = kernel.sheetExportFileStem(sheet, model, (s) => s.replace(/[^\w.-]/g, '_'))
-  const fileName = `${fileStem}${suffix}.pdf`
+  return { sheet, bytes }
+}
+
+function downloadPdf(bytes: Uint8Array, fileName: string) {
   const blob = new Blob([bytes.slice().buffer], { type: 'application/pdf' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -75,7 +68,69 @@ export async function printSheetPdf(
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/**
+ * Print one sheet in the browser from an exact model revision: the same scene
+ * graph (with its views' linked-model backgrounds) and vector PDF writer the
+ * server issues with, at true paper size. `categories` (the firm library's
+ * classes) lets Visibility/Graphics on a firm class print; absent, the
+ * built-in categories, which every other sheet prints identically under.
+ */
+export async function printSheetPdf(
+  model: ModelState,
+  sheetId: string,
+  title: SheetTitle,
+  source: ViewBackgrounds | PrintBackgrounds = {},
+  images: SheetImageSource | null = null,
+  categories?: CategoryRegistry,
+  opts?: { readonly includeMarkups?: boolean; readonly includeResolvedMarkups?: boolean },
+): Promise<{ fileName: string; revision: number; sha256: string }> {
+  const kernel = await import('@permitzip/bim-kernel')
+  const { sheet, bytes } = await sheetPage(model, sheetId, title, source, images, categories, opts)
+  const includeMarkups = opts?.includeMarkups === true
+  const sha256 = await sha256Hex(bytes)
+  const suffix = includeMarkups ? `-markups-rev${model.revision}` : `-rev${model.revision}`
+  const fileStem = kernel.sheetExportFileStem(sheet, model, (s) => s.replace(/[^\w.-]/g, '_'))
+  const fileName = `${fileStem}${suffix}.pdf`
+  downloadPdf(bytes, fileName)
   return { fileName, revision: model.revision, sha256 }
+}
+
+export interface BrowserSetSource {
+  readonly title: SheetTitle
+  readonly backgrounds: PrintBackgrounds
+  readonly images: SheetImageSource | null
+  readonly readSaved: () => ModelState | null
+}
+
+/** An unissued download. Never register a check print or invent an archived snapshot hash. */
+export async function printBrowserSetPdf(source: BrowserSetSource, ids: readonly string[]) {
+  const model = source.readSaved()
+  if (!model) throw new Error('Open the full model and wait for it to finish loading before printing the set.')
+  const kernel = await import('@permitzip/bim-kernel')
+  const sheets = ids.map((id) => {
+    const sheet = model.elements[id]
+    if (sheet?.kind !== 'sheet' || sheet.deleted) throw new Error('A selected sheet is no longer available. Reopen Print set.')
+    return sheet
+  })
+  if (!sheets.length) throw new Error('Choose at least one sheet.')
+  const duplicate = kernel.duplicatePrintedSheetNumberMessage(sheets)
+  if (duplicate) throw new Error(duplicate)
+  const { mergeSheetPdfs } = await import('@permitzip/bim-sheets/set-pdf')
+  const pages = []
+  // Bound concurrent cuts, font loads and image requests to one sheet at a time.
+  for (const sheet of kernel.setOrder(sheets)) {
+    const { bytes } = await sheetPage(model, sheet.id, source.title, source.backgrounds, source.images)
+    pages.push({ number: sheet.number, title: sheet.title, bytes })
+  }
+  const pdf = await mergeSheetPdfs(pages, {
+    title: source.title.projectName || 'Drawing set', modelRevision: model.revision, renderer: 'mutinybim-browser',
+  })
+  if (source.readSaved() !== model) throw new Error('The saved model changed while printing. Reopen Print set and try again.')
+  const fileName = `drawing-set-rev${model.revision}.pdf`
+  downloadPdf(pdf.bytes, fileName)
+  return { fileName, revision: model.revision, pages: pdf.pages }
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
