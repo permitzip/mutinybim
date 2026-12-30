@@ -5,7 +5,7 @@ dependency of it. Commits and license files are at the end.
 
 | Project | License | Decision | Ran it? | What it gave |
 | --- | --- | --- | --- | --- |
-| thinwalled/cufsm-git `8f105f4e` | MIT | Benchmark source | Its stored output was read; MATLAB not available | Checks the finite strip program at 198 points. Its examples include AISI's design guide, which can't be copied. Its `analysis/cutwp_prop2.m` was run unchanged in GNU Octave for the section shapes |
+| thinwalled/cufsm-git `8f105f4e` | MIT | Benchmark source | Its stored output was read; MATLAB not available | Checks the finite strip program at 198 points. Its examples include AISI's design guide, which can't be copied. Its `analysis/cutwp_prop2.m` was run unchanged in GNU Octave for the section shapes and the paired studs |
 | robbievanleeuwen/section-properties `b68d556e` | MIT | Verification tool | Yes, release 3.10.2 | A, I, J, Cw, shear center with true corners; ten other shapes in `section_shapes.py` |
 | JWock82/Pynite `b4d606f6` | MIT | Verification tool | Yes, release 3.4.0 | Continuous beams and a frame |
 | runtosolve/AISIS100.cs `dd6d888e` | MIT | Verification tool, in part | Yes; its own 174 tests pass | Buckling, web crippling, screw shear. **Not** shear, pull-out or pull-over |

@@ -277,10 +277,52 @@ the small hats and lipped angle. A plain angle's Cw is nothing but its thickness
 pyCUFSM 0.2.0 carries its own copy of CUTWP. Its Cw is always 0 and its Ixy is wrong
 for sloped pieces, so it was not used.
 
-**Found on the way.** The built-up column check reads the pair's Cw 7 to 28% high
-([CFS-SEC-05](../../structural-decisions/steel-verification.md#sections-and-products)). For two
-studs 6 in deep, 0.0713 in thick, tied at mid-web, both outside programs agree with
-`struct.cfs_section` within 0.02%. The check is not changed yet.
+## Two studs back to back
+
+`struct.cfs_built_up_column` had a sign wrong until version 1.2.0
+([CFS-SEC-05](../../structural-decisions/steel-verification.md#sections-and-products)).
+Each stud warps about the line where the webs touch. A C-section's shear center is behind
+its web by m, measured from mid-thickness, so that line is m *less* half a thickness away.
+The program added the half.
+
+[`built_up_pairs.py`](built_up_pairs.py) works out nine pairs, 3-1/2 to 12 in deep and 33 to
+97 mil, without reading the program. `built-up-pairs.json` keeps the answers.
+
+| Question | Compared with | Result |
+| --- | --- | --- |
+| The pair's Cw, round bends | CUTWP and sectionproperties | the two agree within 0.07%, and `struct.cfs_section` within 0.1% of CUTWP |
+| The stress at which the pair twists, 96 to 192 in | finite strips, with the line of contact held still | with the half off, 0.1% low to 2.6% high; with it added, 4 to 19% high |
+| Strength in compression, and Fn in bending, by ASD and LRFD, braced five ways | S100 E2, E3.1 and F2.1 written apart, by the same agent | within 0.2% |
+
+The column check still takes square corners for Cw (CFS-SEC-02, deferred), so its Cw is 2 to
+9% over the steel's own.
+
+What moved, over 29 trade studs, 8 to 16 ft high, at 33 and 50 ksi, fastened to act as one:
+
+| | Twist braced no farther apart than the weak axis | Twist braced farther apart |
+| --- | --- | --- |
+| Compression | none of 5,200 | 1,932 of 3,000, by 4.3% in the middle case and 9.9% at most |
+| Strong-axis bending | 1,298 of 2,600, by 2.0% and 7.0% | 730 of 1,500, by 1.4% and 6.0% |
+| Compression with bending, the ratio | up by 2.7% at most | up by 10.2% at most |
+
+Nothing rose. ASD and LRFD moved alike. No pair changed between acting as one and as two.
+None of the 8,200 counted as two studs moved.
+
+### What to check again
+
+**No design saved in a model holds this result.** Walls, floors, roofs and strap walls don't
+use the calculation, so none of their acceptances is affected or goes stale. It is run by a
+person, a script or an agent, and the answer lives wherever they put it: a calculation
+package, a note, a typed table, or the reason given for accepting an open item.
+
+Run a column again at version 1.2.0 when it was worked out before, the result said the pair
+acts together, and either is true:
+
+- its twist bracing is farther apart than its weak-axis bracing, or
+- it also carried load across the wall.
+
+In the range above no ratio grew by more than 11%, so none that read 0.90 or less went over
+its limit. That is a way to choose what to run first, not a reason to skip the rest.
 
 ## Read against the standards' own text
 
