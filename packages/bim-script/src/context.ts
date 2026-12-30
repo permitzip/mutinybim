@@ -1471,6 +1471,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
               : "Rebase current branch from Main"
             : chosen.action === "approve_merge"
               ? `Approve and merge ${chosen.branch ? `branch "${chosen.branch}"` : "current branch"}${chosen.note ? `: ${chosen.note}` : ""}`
+              : chosen.action === "reverse_merge"
+                ? `Propose reversal of merge Rev ${chosen.revision}${chosen.name ? ` on "${chosen.name}"` : ""}${chosen.summary ? `: ${chosen.summary}` : ""}`
               : chosen.target
                 ? `Propose merge into "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
                 : chosen.summary
