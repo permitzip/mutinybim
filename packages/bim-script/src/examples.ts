@@ -445,6 +445,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "cast-in-cage", title: "A reinforcing cage cast into its pier",
     builds: "Two concrete piers with a cage in each and a pipe through the first. Before the cages name their piers (equipment.castIn) a clash check lists both cages against their own concrete. After, the cage that fits is quiet, the one 9 in. too long is a cast-in-host error that says so, and the pipe still hits the first pier and its cage.",
     topics: ["cast in", "equipment.castIn", "embedded", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
+  { name: "structural-part-clashes", title: "Tendons, tie rods and reinforcing against each other",
+    builds: "A tendon through one tie rod and past another, and a cage in the pier it names. The ordinary clash check lists nothing. types: ['structural_parts'] names the tendon and the first rod once, and nothing after the tendon moves 3 in.",
+    topics: ["structural part clash", "structural_parts", "rebar clash", "tendon", "post-tensioning", "tie rod", "cage", "structure against structure", "S-544", "checks.clashReport"] },
   { name: "footing-clash", title: "Check a pipe through a footing", fixture: "showcase",
     builds: "Preview one water pipe through S-101 pad F2B and one below it. Only the first pipe should clash. Discard the trial pipes.",
     topics: ["footing clash", "pipe through footing", "pipe below footing", "pad clash", "foundation clash", "S-101", "F2B", "checks.clashReport"] },
@@ -1233,6 +1236,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Conduit routes round a column, suggested and measured",
     builds: "Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.",
     topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
+  },
+  {
+    name: "route-proposals",
+    title: "Three ways past a column, compared before drawing",
+    builds: "Draws a 24 in. column and compares three ways to run one 3 in. drain past it with routes.reviewProposals: straight through it, round it at 1/4 in. per ft and round it at 1/8. Reports what stops each and what is still open. Draws no drain until a person gives the name of the way to use.",
+    topics: ["routes", "drain", "route proposals", "alternatives", "compare", "column", "fall", "slope", "clearance", "open checks", "routes.reviewProposals", "routes.useProposal", "P-149"],
   },
   {
     name: "round-clearance-range",

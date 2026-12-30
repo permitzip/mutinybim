@@ -4039,6 +4039,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces, ifcRegistrationEmpty: ifc.registrationEmpty, ifcRevisions: ifc.revisions } : {}),
     ...(uploads?.savePdf ? { pdfUpload: { save: uploads.savePdf, allow: (user: string) => fileUploads.allow(user) } } : {}),
     ...(ifc ? { ifcPlacement: { references: ifc, allow: (user: string) => fileUploads.allow(user) } } : {}),
+    ...(ifc && uploads ? {
+      ...(ifc.changeOutcome && ifc.conversionStatus ? {
+        ifcLink: {
+          references: { panel: ifc.panel, changeOutcome: ifc.changeOutcome, conversionStatus: ifc.conversionStatus },
+          uploads,
+          allow: (user: string) => fileUploads.allow(user),
+        },
+      } : {}),
+    } : {}),
     runAnalyses: thermalAnalysisRunner,
     ...(figures ? { figures } : {}),
     ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),

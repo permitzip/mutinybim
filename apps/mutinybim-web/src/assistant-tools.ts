@@ -73,6 +73,7 @@ import type { SaveModelExportInput, SavedModelExport } from "./model-file-store"
 import type { HostedScripts } from "./script-sandbox";
 import { pdfUploads, pdfHelp, type PdfHost } from "./pdf-upload-script";
 import { placementScript, placementHelp, type PlacementHost } from "./ifc-placement-script";
+import { ifcLinks, ifcLinkHelp, type IfcLinkHost } from "./ifc-link-script";
 import { ReleaseRefusal, type showcaseActions } from "./showcase-actions";
 import { assistantTokenDigest, digest, digestSha512 } from "./secrets";
 import { MergeRefusal, stale } from "./hosted-pull-access";
@@ -120,6 +121,7 @@ export interface AssistantToolsOptions {
   /** The revision of every linked file registered on a model. */
   readonly ifcRevisions?: (modelId: string) => Promise<readonly string[]>;
   readonly ifcPlacement?: PlacementHost;
+  readonly ifcLink?: IfcLinkHost;
   readonly pdfUpload?: PdfHost;
   readonly ifcSurfaces?: ReturnType<typeof import("@permitzip/bim-mcp/linked-ifc").hostedSurfaces>;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
@@ -492,6 +494,11 @@ const RESTART_FLUSH_MS = 1_000;
 
 export function createAssistantTools(options: AssistantToolsOptions): AssistantTools {
   const pdf = options.pdfUpload ? pdfUploads(options.pdfUpload) : undefined;
+  const ifcLink = options.ifcLink ? ifcLinks(options.ifcLink, {
+    ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
+    track: (p) => { options.track?.(p); },
+    onSettled: settleApply,
+  }) : undefined;
   const { auth, db, approvals } = options;
   const origin = auth.origin;
   const allowedHost = new URL(origin).host;
@@ -1518,8 +1525,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       revision: async (model: string) => (await options.modelHead?.(model))?.revision,
     } : undefined;
     const placement = shared && options.ifcPlacement ? placementScript({ ...options.ifcPlacement, ...shared, person }) : undefined;
+    const linkIfc = shared && ifcLink ? ifcLink({ ...shared, person }) : undefined;
     const upload = shared && pdf ? pdf({ ...shared, user: person.id }) : undefined;
-    const hostedHelp = [placement && placementHelp, upload && pdfHelp].filter(Boolean).join(" ");
+    const hostedHelp = [placement && placementHelp, linkIfc && ifcLinkHelp, upload && pdfHelp].filter(Boolean).join(" ");
     const instructions = cli ? "Use the authorized model ID. Script edits require approval in the browser." :
       `Hosted MutinyBIM at ${origin}, signed in as ${person.display_name}. ${await modelsLine(person)}${linkedWords ? ` ${linkedWords}` : ""} This app has no projects: leave project_id out where you can, and where a tool needs one pass ${HOSTED_PROJECT_ID}. ` +
       `Scripts run ${options.scripts.where}: preview with bim_run_script, then land the result with bim_apply_output. ` +
@@ -1541,7 +1549,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           for (const id of approved) await approvals.settle(person.id, id, why === null, words, undefined, revision);
         };
         try {
-          const result: unknown = await approvedInCall.run(approved, () => upload?.(name, args, extra) ?? placement?.(name, args, extra) ?? (routed as (a: unknown, e: unknown) => unknown)(args, extra));
+          const result: unknown = await approvedInCall.run(approved, () => upload?.(name, args, extra) ?? placement?.(name, args, extra) ?? linkIfc?.(name, args, extra) ?? (routed as (a: unknown, e: unknown) => unknown)(args, extra));
           // Still running (bim_apply_output answered pending): what it approved is settled when it ends.
           if (isPendingAnswer(result) && typeof extra === "object" && extra !== null) {
             const already = endedFirst.get(extra);

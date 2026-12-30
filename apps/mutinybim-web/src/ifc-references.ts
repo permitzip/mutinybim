@@ -23,6 +23,12 @@ const MAX_FRAG_BYTES = 512 * 1024 ** 2;
 
 const row = z.object({ revision: z.int(), data: ifcReference });
 const derived = "ifc-derived";
+export type IfcChangeOutcome =
+  | { readonly ok: true; readonly referenceId: string; readonly versionId: string | null }
+  | { readonly ok: false; readonly reason: "invalid" | "stale" | "busy" | "converting" | "convert" | "denied" | "limit" | "save_failed" };
+type ConvertOutcome =
+  | { readonly ok: true; readonly file: { id: string; fileId: string; fragBytes: number; originalFileName: string; bytes: number; createdAt: string } }
+  | { readonly ok: false; readonly reason: "invalid" | "busy" | "converting" | "convert" | "denied" | "save_failed" };
 export function placement({ x, y, z, rotationDeg }: IfcReference["adjustment"]) {
   if (!x && !y && !z && !rotationDeg) return null;
   const angle = rotationDeg * Math.PI / 180;
@@ -105,7 +111,7 @@ export interface IfcReferenceBackend {
 }
 
 export function createIfcReferences(backend: IfcReferenceBackend) {
-  let busy = false;
+  let activeConversion: { readonly model: string; readonly fileId: string } | null = null;
   // A link has no row until its file is converted, so an empty list read while one is being added isn't the whole answer.
   // Only this process knows: while two overlap in a deploy, the other can still read no links until the row is saved.
   const adding: string[] = [];
@@ -139,34 +145,87 @@ export function createIfcReferences(backend: IfcReferenceBackend) {
   async function list(model: string) {
     return (await backend.listRows(model)).map(r => ({ ...r.data, referenceRevision: r.revision }));
   }
-  async function convert(model: string, fileId: string, allowed: () => Promise<boolean>, confirmSharedModel?: boolean) {
+  async function convert(model: string, fileId: string, allowed: () => Promise<boolean>, confirmSharedModel?: boolean): Promise<ConvertOutcome> {
     const item = await backend.sources.find(model, fileId, "edit");
-    if (busy || !item || item.category !== "ifc" || item.size_bytes > MAX_IFC_BYTES) return null;
-    if (item.audience === "editors" && confirmSharedModel !== true) return null;
-    busy = true;
+    if (!item || item.category !== "ifc" || item.size_bytes > MAX_IFC_BYTES) return { ok: false, reason: "invalid" };
+    if (item.audience === "editors" && confirmSharedModel !== true) return { ok: false, reason: "invalid" };
+    if (!await allowed()) return { ok: false, reason: "denied" };
+    if (activeConversion) {
+      return { ok: false, reason: activeConversion.model === model && activeConversion.fileId === fileId ? "converting" : "busy" };
+    }
+    activeConversion = { model, fileId };
     try {
       const folder = await mkdtemp(join(tmpdir(), "mutiny-ifc-"));
       try {
         const source = await backend.sources.open(item);
-        if (!source) return null;
+        if (!source) return { ok: false, reason: "invalid" };
         const input = join(folder, "source.ifc"), output = join(folder, "model.frag");
         await pipeline(Readable.fromWeb(source.body as NodeReadableStream<Uint8Array>), createWriteStream(input, { flags: "wx" }));
-        if ((await stat(input)).size !== item.size_bytes || !await allowed()) return null;
+        if ((await stat(input)).size !== item.size_bytes) return { ok: false, reason: "invalid" };
+        if (!await allowed()) return { ok: false, reason: "denied" };
         // Reuse the standalone converter, never its single-user HTTP server.
         const worker = createRequire(join(process.cwd(), "package.json")).resolve("@permitzip/bim-devserver/src/linked-convert.ts");
-        await execNodeWithin(CHILD_SHARES.ifcConversion, ["--max-old-space-size=2048", "--import", "tsx", worker, input, output], {
-          timeout: 600000, maxBuffer: 65536, env: { PATH: process.env.PATH, TMPDIR: folder },
-        });
+        try {
+          await execNodeWithin(CHILD_SHARES.ifcConversion, ["--max-old-space-size=2048", "--import", "tsx", worker, input, output], {
+            timeout: 600000, maxBuffer: 65536, env: { PATH: process.env.PATH, TMPDIR: folder },
+          });
+        } catch {
+          return { ok: false, reason: "convert" };
+        }
         const size = (await stat(output)).size;
-        if (!size || size > MAX_FRAG_BYTES || !await allowed()) return null;
+        if (!size || size > MAX_FRAG_BYTES) return { ok: false, reason: "convert" };
+        if (!await allowed()) return { ok: false, reason: "denied" };
         const id = randomUUID();
-        if (!await backend.putFragment(model, id, size, createReadStream(output), allowed)) return null;
-        return { id, fileId, fragBytes: size, originalFileName: item.name, bytes: item.size_bytes, createdAt: new Date().toISOString() };
+        if (!await backend.putFragment(model, id, size, createReadStream(output), allowed)) {
+          return { ok: false, reason: await allowed() ? "save_failed" : "denied" };
+        }
+        return { ok: true, file: { id, fileId, fragBytes: size, originalFileName: item.name, bytes: item.size_bytes, createdAt: new Date().toISOString() } };
       } finally {
         await rm(folder, { recursive: true, force: true });
       }
-    } finally { busy = false; }
+    } finally { activeConversion = null; }
   }
+  const applyChange = whileAdding(async (model: string, user: string, name: string, body: unknown, allowed: () => Promise<boolean>,
+    expected?: Pick<IfcReference, "id" | "currentVersionId" | "adjustment"> & { referenceRevision: number }): Promise<IfcChangeOutcome> => {
+    const parsed = ifcChange.safeParse(body);
+    if (!parsed.success) return { ok: false, reason: "invalid" };
+    const input = parsed.data;
+    const previous = input.referenceId ? await backend.findRow(model, input.referenceId) : null;
+    if (input.referenceId && !previous) return { ok: false, reason: "invalid" };
+    const id = input.referenceId ?? randomUUID();
+    // The normal save compares p_revision atomically. Also pin what a person
+    // saw before approval, including changes made while the prompt was open.
+    if (expected && (input.action !== "update" || !previous || id !== expected.id || previous.data.id !== id ||
+      previous.revision !== expected.referenceRevision || previous.data.currentVersionId !== expected.currentVersionId ||
+      JSON.stringify(previous.data.adjustment) !== JSON.stringify(expected.adjustment))) return { ok: false, reason: "stale" };
+    let data: IfcReference | null = null;
+    let version: string | null = null;
+    if (input.action === "link") {
+      const versions = previous?.data.versions ?? [];
+      if (versions.length >= 50) return { ok: false, reason: "limit" };
+      const converted = await convert(model, input.fileId, allowed, input.confirmSharedModel);
+      if (!converted.ok) return converted;
+      version = converted.file.id;
+      const suppliedBy = { name, organization: input.suppliedByName || null };
+      data = withIfcVersion(previous?.data, id, input, { ...converted.file, number: versions.length + 1, suppliedBy });
+    } else if (input.action === "update") {
+      if (!previous) return { ok: false, reason: "invalid" };
+      const { currentVersionId, adjustment } = input.patch;
+      if (currentVersionId && !previous.data.versions.some(v => v.id === currentVersionId)) return { ok: false, reason: "invalid" };
+      data = { ...previous.data, ...input.patch, adjustedAt: adjustment ? new Date().toISOString() : previous.data.adjustedAt };
+    }
+    if (!await allowed()) {
+      if (version) await backend.removeFragment?.(model, version).catch(() => {});
+      return { ok: false, reason: "denied" };
+    }
+    const saved = await backend.saveRow({ user, model, id, revision: previous?.revision ?? 0, data, version,
+      confirmSharedModel: input.action === "link" && input.confirmSharedModel === true });
+    if (!saved) {
+      if (version) await backend.removeFragment?.(model, version).catch(() => {});
+      return { ok: false, reason: "save_failed" };
+    }
+    return { ok: true, referenceId: id, versionId: data?.currentVersionId ?? null };
+  });
   return {
     ...(backend.ifcUploads ? { ifcUploads: backend.ifcUploads } : {}),
     ...(backend.removeModel ? { removeModel: backend.removeModel } : {}),
@@ -238,47 +297,16 @@ export function createIfcReferences(backend: IfcReferenceBackend) {
       const version = (await list(model)).flatMap(r => r.versions).find(v => v.id === id);
       return version ? backend.openFragment(id, version.fragBytes, model) : null;
     },
-    change: whileAdding(async (model: string, user: string, name: string, body: unknown, allowed: () => Promise<boolean>,
-      expected?: Pick<IfcReference, "id" | "currentVersionId" | "adjustment"> & { referenceRevision: number }) => {
-      const parsed = ifcChange.safeParse(body);
-      if (!parsed.success) return null;
-      const input = parsed.data;
-      const previous = input.referenceId ? await backend.findRow(model, input.referenceId) : null;
-      if (input.referenceId && !previous) return null;
-      const id = input.referenceId ?? randomUUID();
-      // The normal save compares p_revision atomically. Also pin what a person
-      // saw before approval, including changes made while the prompt was open.
-      if (expected && (input.action !== "update" || !previous || id !== expected.id || previous.data.id !== id ||
-        previous.revision !== expected.referenceRevision || previous.data.currentVersionId !== expected.currentVersionId ||
-        JSON.stringify(previous.data.adjustment) !== JSON.stringify(expected.adjustment))) return null;
-      let data: IfcReference | null = null;
-      let version: string | null = null;
-      if (input.action === "link") {
-        const versions = previous?.data.versions ?? [];
-        if (versions.length >= 50) return null;
-        const file = await convert(model, input.fileId, allowed, input.confirmSharedModel);
-        if (!file) return null;
-        version = file.id;
-        const suppliedBy = { name, organization: input.suppliedByName || null };
-        data = withIfcVersion(previous?.data, id, input, { ...file, number: versions.length + 1, suppliedBy });
-      } else if (input.action === "update") {
-        if (!previous) return null;
-        const { currentVersionId, adjustment } = input.patch;
-        if (currentVersionId && !previous.data.versions.some(v => v.id === currentVersionId)) return null;
-        data = { ...previous.data, ...input.patch, adjustedAt: adjustment ? new Date().toISOString() : previous.data.adjustedAt };
-      }
-      if (!await allowed()) {
-        if (version) await backend.removeFragment?.(model, version).catch(() => {});
-        return null;
-      }
-      const saved = await backend.saveRow({ user, model, id, revision: previous?.revision ?? 0, data, version,
-        confirmSharedModel: input.action === "link" && input.confirmSharedModel === true });
-      if (!saved) {
-        if (version) await backend.removeFragment?.(model, version).catch(() => {});
-        return null;
-      }
-      return { ok: true, referenceId: id, versionId: data?.currentVersionId ?? null };
-    }),
+    conversionStatus(model: string): { readonly busy: boolean; readonly fileId: string | null } {
+      if (!activeConversion) return { busy: false, fileId: null };
+      return { busy: true, fileId: activeConversion.model === model ? activeConversion.fileId : null };
+    },
+    changeOutcome: applyChange,
+    async change(model: string, user: string, name: string, body: unknown, allowed: () => Promise<boolean>,
+      expected?: Pick<IfcReference, "id" | "currentVersionId" | "adjustment"> & { referenceRevision: number }) {
+      const outcome = await applyChange(model, user, name, body, allowed, expected);
+      return outcome.ok ? outcome : null;
+    },
     reap: () => backend.reap(),
   };
 }
@@ -324,7 +352,8 @@ export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: Ma
 }
 
 /** The IFC reference service used by web routes, scripts and proposals (managed or disk storage). */
-export type WebIfcReferences = Omit<ReturnType<typeof ifcReferences>, "proposalSource" | "ifcUploads" | "removeModel"> & {
+export type WebIfcReferences = Omit<ReturnType<typeof ifcReferences>, "proposalSource" | "ifcUploads" | "removeModel" | "conversionStatus" | "changeOutcome"> &
+  Partial<Pick<ReturnType<typeof ifcReferences>, "conversionStatus" | "changeOutcome">> & {
   readonly proposalSource?: (model: string, referenceId: string) => Promise<IfcProposalSource | null>;
   readonly ifcUploads?: IfcUploadStore;
   readonly removeModel?: (model: string) => Promise<void>;
