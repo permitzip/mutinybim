@@ -8575,6 +8575,29 @@ export interface DetachViewTemplateOptions {
   /** When true, discard the bound template's locked settings and revert to the view's prior local values instead of baking them in. */
   readonly reset?: boolean;
 }
+export interface SheetSetSpec {
+  id?: string;
+  name: string;
+  sheets: readonly string[];
+  purpose?: string | null;
+}
+export interface UpdateSheetSetSpec {
+  name?: string;
+  sheets?: readonly string[];
+  purpose?: string | null;
+}
+export interface SheetSetMemberSummary {
+  readonly id: string;
+  readonly number: string | null;
+  readonly title: string | null;
+}
+export interface SheetSetSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly purpose: string | null;
+  readonly sheetIds: readonly string[];
+  readonly sheets: readonly SheetSetMemberSummary[];
+}
 export interface ViewTemplateSpec {
   hideUnplacedMarks?: boolean;
   id?: string; name: string; description?: string;
@@ -11800,9 +11823,9 @@ export interface LayoutPointSet {
 export interface ExportModelSpec {
   /** Format-specific settings passed to the file writer. */
   readonly options?: Readonly<Record<string, unknown>>;
-  /** Use format "pdf" with scope { sheet: "M-101" } for one review sheet, { sheets: ["M-101", "A-101"] } for one ordered PDF, or { view: "Floor Plan - Level 1" } for one standalone view review PDF. Use format "png" with scope { sheet } or { view } to save a sheet or view PNG to Files (or pass save: true to documents.renderSheet / documents.renderView / markups.renderSheet / markups.renderView). Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
+  /** Use format "pdf" with scope { sheet: "M-101" } for one review sheet, { sheets: ["M-101", "A-101"] } for an ordered list of sheets, { sheetSet: "Permit Set" } for a saved native sheet set in its authored print order, or { view: "Floor Plan - Level 1" } for one standalone view review PDF. Use format "png" with scope { sheet } or { view } to save a sheet or view PNG to Files (or pass save: true to documents.renderSheet / documents.renderView / markups.renderSheet / markups.renderView). Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
   readonly format?: string;
-  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] } | { readonly sheetSet: string };
   readonly label?: string;
   readonly fileName?: string;
   readonly detail?: "fine" | "medium" | "coarse";
@@ -21608,7 +21631,31 @@ export interface FfeScheduleRow {
  * How an item's source compares with the revisions the caller says are current. \`not_checked\`: the caller gave no current
  * revision for this source, or the item records none. \`no_source\`: the item doesn't say where its values came from.
  */
-export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";`;
+export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";
+/** Give \`at\`, or \`along\`: one of the two. Offsets are from the centreline, + left of travel. */
+export interface RoadPointsSpec {
+  readonly road: string;
+  readonly at?: readonly { readonly station: Measure; readonly offset: Measure }[];
+  /** A point every so far, from the road's start to its end unless \`from\` and \`to\` say otherwise. */
+  readonly along?: { readonly offset: Measure; readonly every: Measure; readonly from?: Measure; readonly to?: Measure };
+}
+export interface RoadPoints { readonly roadId: string; readonly name: string; readonly points: readonly RoadPoint[] }
+export interface RoadPoint {
+  readonly stationMm: number;
+  readonly station: string;
+  readonly offsetMm: number;
+  /** \`in_junction\`: a junction has opened the strip here. \`off_strips\`: past the last strip, or in a gap. \`off_road\`: the road doesn't reach this station. */
+  readonly status: "on_strip" | "in_junction" | "off_strips" | "off_road";
+  /** Plan position, mm. Null off the road. */
+  readonly x: number | null;
+  readonly y: number | null;
+  /** The way the road runs, in degrees counterclockwise from plan +x. */
+  readonly headingDeg: number | null;
+  readonly stripId: string | null;
+  readonly use: RoadStripUse | null;
+  /** The strip's surface, in the model's elevations. Null unless on a strip. */
+  readonly elevationMm: number | null;
+}`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

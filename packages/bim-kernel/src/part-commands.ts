@@ -85,7 +85,7 @@ import { peersReadStoredFeature } from "./schema-version/registry";
 import { elementCoreWritable, peerReads } from "./elements/feature";
 import { sheetsWithoutViews } from "./commands/sheet-placements";
 import { standingHost } from "./commands/standing-host";
-import { documentIndex, documentRestoreRefusal, placementRefusal } from "./commands/views";
+import { documentIndex, documentRestoreRefusal, placementRefusal, sheetSetRefusal } from "./commands/views";
 import { fieldText } from "./fields/resolver";
 import { DOCUMENT_FIELDS } from "./document-fields";
 import { boundScheduleViewRenames } from "./schedules/bound-view-name";
@@ -1836,6 +1836,8 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   removed = removed.filter((id) => !stay.has(id));
   const placement = placementRefusal(model, { elements: working }, restored);
   if (placement) refuse("undo_refused", placement.message, placement.ids);
+  const sheetSetIssue = sheetSetRefusal(model, { elements: working }, [...restored, ...removed]);
+  if (sheetSetIssue) refuse("undo_refused", sheetSetIssue.message, sheetSetIssue.ids);
   // A type or level this change created may since be used by someone else's part.
   const holders = new Set(removed.filter((id) => {
     const k = model.elements[id]?.kind;
