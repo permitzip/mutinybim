@@ -10,7 +10,7 @@ import { asElementId, type BimElement, type ElementId, type ModelState, type Vec
 import { workAxes, workingAngleOf } from "../work-frame";
 import { Chain } from "./command-chain";
 import { FLEX_DOMAIN, FLEX_LENGTH_WARNING_MM } from "./flex";
-import { connectorSize, isPlumbRiserSegment, isVertical, partConnector, portInfo, segmentAxisLengthMm } from "./geometry";
+import { connectorSize, isVertical, partConnector, portInfo, segmentAxisLengthMm } from "./geometry";
 import { frameShiftMm } from "./levels-across";
 import { resolveSegmentFlowSign } from "./flow-direction";
 import { isGravity } from "./pipe/design";
@@ -236,9 +236,9 @@ function runRefusal(elements: Elements, end: SourceEnd, seg: RunSegment, named =
   const system = elements[seg.systemId];
   if (system?.kind !== "mep_system") return `${name} has no system`;
   if ((end.systemId ? system.id !== end.systemId : system.systemKind !== end.systemKind) && !(named && joinsAcross(elements, end, system))) return `${name} is on ${system.name}, a different system from ${end.label}`;
-  // A named riser can pass the end on a different floor. route_run checks the actual
-  // takeoff station and clearances on that piece, including any fall along the branch.
-  if (seg.levelId !== end.levelId && !(named && isPlumbRiserSegment(seg))) return `${name} is on another level. Pick a run on ${end.label}'s level or a vertical riser that reaches it`;
+  // A named run can be on another level: route_run compares true heights and checks the takeoff and
+  // clearances there. "nearest" keeps to the end's own level, so it never picks a run on another floor.
+  if (!named && seg.levelId !== end.levelId) return `${name} is on another level. Name it to join it there`;
   if (seg.flex) return `${name} is flexible; join the rigid run it comes off`;
   if (planLength(seg) >= 1 && Math.abs(seg.end.z - seg.start.z) > 1 && !(seg.domain === "pipe" && isPitchedOrLevel(seg))) return `${name} climbs at an angle; join a level, sloped or upright run`;
   return null;
@@ -277,7 +277,8 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     ...(explicitPumped !== undefined ? { pumped: explicitPumped } : pumped ? { pumped: true } : {}),
   };
   const route = (points: readonly PlanPoint[], elevationMm?: number): Attempt => ({ commands: () => [{ ...base, points: [...points], ...(elevationMm !== undefined ? { elevationMm: r3(elevationMm) } : {}) }] });
-  const P = end.position;
+  // The end may be on another level: everything here is measured from the trunk's.
+  const P = { ...end.position, z: end.position.z + frameShiftMm(elements, end.levelId, trunk.levelId) };
   const d = end.direction;
   const upDown = isVertical(d);
   const L = planLength(trunk);
@@ -307,15 +308,14 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     if (path && (!upDown || firstHeight !== undefined)) return [route(path, upDown ? firstHeight : undefined)];
     if (upDown) {
       // Side-facing ends inherit their height through route_run. These offsets are
-      // explicit, so measure the end from the riser's floor before adding them.
-      const zOnTrunk = P.z + frameShiftMm(elements, end.levelId, trunk.levelId);
+      // explicit heights above the riser's floor.
       const sign = d.z < 0 ? -1 : 1;
       const [c1, c2] = orthoCorners(P, H);
       const distinct = (c: Vec2) => Math.hypot(c.x - P.x, c.y - P.y) > 1 && Math.hypot(c.x - H.x, c.y - H.y) > 1;
       const bends = [c1, c2].filter(distinct);
       const out: Attempt[] = [];
       for (const k of [1, 1.5, 2, 3]) {
-        const z = zOnTrunk + sign * k * FT;
+        const z = P.z + sign * k * FT;
         out.push(route(path ?? [H], z));
         if (!path) for (const c of bends) out.push(route([c, H], z));
       }
