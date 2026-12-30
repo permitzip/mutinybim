@@ -1647,6 +1647,7 @@ describe("createShowcaseDemoModel", () => {
     const mullionSheet = "A-1112";
     const glassSheet = "A-1113";
     const storefrontInWallSheet = "A-1114";
+    const wetAreaSheet = "A-1183";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     const connectorSheet = "M-210";
@@ -2151,6 +2152,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1125",
       "A-1130",
       "A-1140",
+      wetAreaSheet,
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -2546,6 +2548,14 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PATH OF TRAVEL: LEVEL 1 ROOMS TO D101, D105 AND D107");
         expect(text).toContain("IN DOORWAY D102");
+      } else if (sh.number === wetAreaSheet) {
+        // Two small showers in plan. Only the second has a bare wall and a window cutting the membrane.
+        const printed = flat(sceneToSvg(scene));
+        expect(printed).toContain("WET AREAS (LIVE)");
+        expect(printed).toContain("WALL A1183-2-NORTH UNCOVERED 32 sq ft ITS LAYERS HOLD NO MEMBRANE.");
+        expect(printed).toContain("WALL A1183-2-WEST UNCOVERED 3 sq ft AN OPENING");
+        expect(printed).toContain("RESULT: WITH A MEASURED GAP = 1");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1100") {
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WALK PROFILE");
