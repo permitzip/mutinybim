@@ -17,7 +17,7 @@ import {
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import type { PlanPoint } from "./kit-building";
-import { knownOptionKeys } from "./option-keys";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { sliceHoldsAll } from "./slice";
 import { ScriptBuildError, onUneditedInput, onWorking, recordCoverageConfirmation, workingSlice } from "./working";
 
@@ -227,9 +227,10 @@ export function validateFloorFinishCoverage(
   ctx: ScriptContext,
   spec: FloorFinishCoverageValidationSpec,
 ): FloorFinishCoverageValidation {
+  assertKnownOptions(spec, validationSpecKeys, "checks.validateFloorFinishCoverage");
   return onWorking(ctx, "checks.validateFloorFinishCoverage", (model) => {
     const slice = workingSlice(ctx, "checks.validateFloorFinishCoverage");
-    if (!spec || typeof spec !== "object" || Object.keys(spec).some((k) => !validationSpecKeys.has(k))) {
+    if (!spec || typeof spec !== "object") {
       return { status: "not_verified", reason: "Use target, targetId, finishIds, phaseId, exclusions and tolerance for this check." };
     }
     const org = organizationOf(model);
@@ -327,7 +328,8 @@ export function configureFloorFinishCoverage(
   ctx: ScriptContext,
   spec: FloorFinishCoverageTargetSpec,
 ): { readonly targetId: string; readonly phaseId: string; readonly finishIds: readonly string[] } {
-  if (!spec || typeof spec !== "object" || Object.keys(spec).some((k) => !targetSpecKeys.has(k))) {
+  assertKnownOptions(spec, targetSpecKeys, "checks.configureFloorFinishCoverage");
+  if (!spec || typeof spec !== "object") {
     throw new ScriptBuildError("checks.configureFloorFinishCoverage accepts id, label, target, phaseId, finishIds, exclusions and tolerance.");
   }
   if (!validId(spec.id)) throw new ScriptBuildError("checks.configureFloorFinishCoverage requires a non-empty target id.");
@@ -375,7 +377,8 @@ export function confirmFloorFinishExclusion(
   ctx: ScriptContext,
   spec: FloorFinishExclusionConfirmationSpec,
 ): { readonly targetId: string; readonly digest: string } {
-  if (!spec || typeof spec !== "object" || Object.keys(spec).some((k) => !confirmSpecKeys.has(k))) {
+  assertKnownOptions(spec, confirmSpecKeys, "checks.confirmFloorFinishExclusion");
+  if (!spec || typeof spec !== "object") {
     throw new ScriptBuildError("checks.confirmFloorFinishExclusion accepts targetId, digest, exclusions, persistExclusions and reason.");
   }
   const exclusions = spec.exclusions !== undefined ? convertExclusions(spec.exclusions) : undefined;
