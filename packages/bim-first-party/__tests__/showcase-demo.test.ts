@@ -1642,6 +1642,7 @@ describe("createShowcaseDemoModel", () => {
 
   it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
+    const sweepPrecisionSheet = "A-1187";
     const doorHoleSheet = "A-1098";
     const storefrontSheet = "A-1111";
     const mullionSheet = "A-1112";
@@ -2140,6 +2141,7 @@ describe("createShowcaseDemoModel", () => {
       "S-658",
       "S-660",
       "S-701",
+      sweepPrecisionSheet,
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2560,6 +2562,13 @@ describe("createShowcaseDemoModel", () => {
         // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PRINTED 3D VIEWS DRAW FLOORS, ROOFS AND CEILINGS");
+      } else if (sh.number === sweepPrecisionSheet) {
+        // At 1:1 each of the two trims must draw two ends exactly 6.35 mm wide on paper.
+        const ends = scene.primitives.filter((p) => p.kind === "line" && p.a.x === p.b.x && Math.round(Math.abs(p.a.y - p.b.y) * 1000) === 6350);
+        expect(ends).toHaveLength(4);
+        const printed = flat(sceneToSvg(scene));
+        expect(printed).toContain("THOUSANDTHS OF A MILLIMETRE LEFT OF ITS PATH 0 RIGHT OF ITS PATH 0");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === doorHoleSheet) {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["D-HOLE-A", "D-HOLE-B", "D-HOLE-C"]) expect(text).toContain(mark);
