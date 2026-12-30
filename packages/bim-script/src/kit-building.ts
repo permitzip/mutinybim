@@ -205,7 +205,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
-  DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
+  DOOR_HANDING_KEY, DOOR_OPERATION_KEY, DOOR_POCKET_KEY, DOOR_SWING_KEY, POCKET_OPERATIONS, flipDoorOperation, resolveDoorSide,
+  newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
   doorHandoverReview, type DoorHandoverRead, hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
@@ -1046,19 +1047,6 @@ const WINDOW_PARTITIONING_MAP: Readonly<Record<string, string>> = {
   triple_right: "TRIPLE_PANEL_RIGHT",
 };
 
-const HANDED_DOOR_FLIP: Readonly<Record<string, string>> = {
-  SINGLE_SWING_LEFT: "SINGLE_SWING_RIGHT",
-  SINGLE_SWING_RIGHT: "SINGLE_SWING_LEFT",
-  DOUBLE_SWING_LEFT: "DOUBLE_SWING_RIGHT",
-  DOUBLE_SWING_RIGHT: "DOUBLE_SWING_LEFT",
-  SWING_FIXED_LEFT: "SWING_FIXED_RIGHT",
-  SWING_FIXED_RIGHT: "SWING_FIXED_LEFT",
-  SLIDING_TO_LEFT: "SLIDING_TO_RIGHT",
-  SLIDING_TO_RIGHT: "SLIDING_TO_LEFT",
-  FOLDING_TO_LEFT: "FOLDING_TO_RIGHT",
-  FOLDING_TO_RIGHT: "FOLDING_TO_LEFT",
-};
-
 function normalizeDoorOperation(op: string): string {
   const mapped = DOOR_OPERATION_MAP[op] ?? DOOR_OPERATION_MAP[op.toUpperCase()] ?? DOOR_OPERATION_MAP[op.toLowerCase()];
   if (!mapped) throw new Error(`Unknown door operation "${op}". Use an IFC4 operation (e.g. SINGLE_SWING_LEFT, SINGLE_SWING_RIGHT, DOUBLE_DOOR_SINGLE_SWING, DOUBLE_SWING_LEFT, SLIDING_TO_LEFT, DOUBLE_DOOR_SLIDING, FOLDING_TO_LEFT, DOUBLE_DOOR_FOLDING, ROLLINGUP, REVOLVING, SWING_FIXED_LEFT) or alias (single_left, single_right, double, sliding_left, overhead, revolving).`);
@@ -1398,8 +1386,7 @@ function resolveDoorSpecValues(ctx: ScriptContext, spec: DoorSpec): { readonly v
   let op = spec.operation ? normalizeDoorOperation(spec.operation) : spec.pocket ? "SLIDING_TO_LEFT" : undefined;
   if (spec.hinge) {
     if (!op) op = spec.hinge === "right" ? "SINGLE_SWING_RIGHT" : "SINGLE_SWING_LEFT";
-    else if (spec.hinge === "right" && op.endsWith("_LEFT") && HANDED_DOOR_FLIP[op]) op = HANDED_DOOR_FLIP[op];
-    else if (spec.hinge === "left" && op.endsWith("_RIGHT") && HANDED_DOOR_FLIP[op]) op = HANDED_DOOR_FLIP[op];
+    else if (op.endsWith(spec.hinge === "right" ? "_LEFT" : "_RIGHT")) op = flipDoorOperation(op) ?? op;
   }
   const handing = spec.handing ? spec.handing.toUpperCase() as DoorHanding : undefined;
   if (handing) {
@@ -5011,41 +4998,29 @@ export const building = {
   flipDoor(ctx: ScriptContext, doorId: string, which: "hinge" | "swing" | "both" = "swing"): void {
     const el = ctx.model.get(doorId);
     if (el.kind !== "opening" || el.openingType !== "door") throw new Error(`${doorId} is not a door.`);
-    const vals = el.values ?? {};
-    const patch: Record<string, string | number | boolean | null> = {};
-    if (which === "swing" || which === "both") {
-      const curSide =
-        vals["host.side"] === -1
-          ? -1
-          : vals["host.side"] === 1
-            ? 1
-            : String(vals["architecture.door_swing"] ?? "").toUpperCase() === "OUTWARD"
-              ? -1
-              : String(vals["architecture.door_handing"] ?? "").toUpperCase().endsWith("R")
-                ? -1
-                : 1;
-      const nextSide: 1 | -1 = curSide === 1 ? -1 : 1;
-      patch["host.side"] = nextSide;
-      if (typeof vals["architecture.door_swing"] === "string") patch["architecture.door_swing"] = nextSide === -1 ? "OUTWARD" : "INWARD";
-      if (typeof vals["architecture.door_handing"] === "string") {
-        const h = vals["architecture.door_handing"].toUpperCase();
+    const patch = onWorking(ctx, "building.flipDoor", ({ elements }) => {
+      if (el.typeId && !elements[el.typeId]) throw new ScriptReadError(`The type of ${doorId} is missing. Include "element_type" in reads.kinds or ${el.typeId} in reads.ids.`);
+      const values: Record<string, string | number> = {};
+      const stated = elementTypeValue(elements, el, DOOR_HANDING_KEY);
+      let hand = typeof stated === "string" ? stated.trim().toUpperCase() : undefined;
+      if (which === "swing" || which === "both") {
+        const side = resolveDoorSide(el, elements) === 1 ? -1 : 1;
+        values["host.side"] = side;
+        if (typeof elementTypeValue(elements, el, DOOR_SWING_KEY) === "string") values[DOOR_SWING_KEY] = side === -1 ? "OUTWARD" : "INWARD";
         const flipSwing: Readonly<Record<string, string>> = { LH: "LHR", LHR: "LH", RH: "RHR", RHR: "RH" };
-        const flipped = flipSwing[h];
-        if (flipped) patch["architecture.door_handing"] = flipped;
+        if (hand) hand = flipSwing[hand];
       }
-    }
-    if (which === "hinge" || which === "both") {
-      const curOp = typeof vals["architecture.door_operation"] === "string" ? vals["architecture.door_operation"].toUpperCase() : "SINGLE_SWING_LEFT";
-      const nextOp = HANDED_DOOR_FLIP[curOp];
-      if (!nextOp) throw new Error(`Door ${doorId} (${curOp}) is symmetric and has no hinge side to flip.`);
-      patch["architecture.door_operation"] = nextOp;
-      const curH = typeof patch["architecture.door_handing"] === "string" ? patch["architecture.door_handing"] : typeof vals["architecture.door_handing"] === "string" ? vals["architecture.door_handing"].toUpperCase() : undefined;
-      if (curH) {
+      if (which === "hinge" || which === "both") {
+        const operation = resolveDoorOperation(el, elements);
+        const flipped = flipDoorOperation(operation);
+        if (!flipped) throw new Error(`Door ${doorId} (${operation}) is symmetric and has no hinge side to flip.`);
+        values[DOOR_OPERATION_KEY] = flipped;
         const flipHinge: Readonly<Record<string, string>> = { LH: "RH", RH: "LH", LHR: "RHR", RHR: "LHR" };
-        const flipped = flipHinge[curH];
-        if (flipped) patch["architecture.door_handing"] = flipped;
+        if (hand) hand = flipHinge[hand];
       }
-    }
+      if (hand) values[DOOR_HANDING_KEY] = hand;
+      return values;
+    });
     ctx.edit({ type: "set_element_values", elementIds: [doorId], values: patch });
   },
   /** A passage with two jambs and a head, without a leaf or hardware. It reaches the floor unless `sill` or its type says otherwise. */
