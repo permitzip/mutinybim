@@ -3,6 +3,7 @@ import { LOOK_INSIDE_DEPTH_MM, LOOK_INSIDE_RADIUS_MM, lookInside, WALK_INSIDE_KE
 import type { WalkInside as InsideAim } from "@permitzip/bim-sync";
 import { kernelToScene, MM, sceneToPoint } from "./coords";
 import { isTyping } from "./walk-keys";
+import { onWalkFocusLost } from "./walk";
 import { CutSource, cutLines, windowFace, windowSide, type WindowHole } from "./window-cut";
 
 /** How far away a surface can be opened (m), and someone else's window drawn. */
@@ -89,6 +90,7 @@ interface Open {
  * drawing, seen through a real hole. With the key up it does nothing at all.
  */
 export class WalkInside {
+  private stopWatching?: () => void;
   readonly group = new THREE.Group();
   private held = false;
   private on = false;
@@ -128,8 +130,8 @@ export class WalkInside {
     this.host.scene.add(this.group);
     if (typeof window === "undefined") return;
     window.addEventListener("keydown", this.down);
-    window.addEventListener("keyup", this.up);
-    window.addEventListener("blur", this.lost);
+    window.addEventListener("keyup", this.up, { capture: true });
+    this.stopWatching = onWalkFocusLost(window, this.lost);
   }
 
   stop(): void {
@@ -143,8 +145,8 @@ export class WalkInside {
     this.group.removeFromParent();
     if (typeof window === "undefined") return;
     window.removeEventListener("keydown", this.down);
-    window.removeEventListener("keyup", this.up);
-    window.removeEventListener("blur", this.lost);
+    window.removeEventListener("keyup", this.up, { capture: true });
+    this.stopWatching?.();
   }
 
   dispose(): void {
@@ -173,6 +175,11 @@ export class WalkInside {
     if (own?.window) return { by: null, window: own.window };
     for (const { window, name } of this.panes.values()) if (window && name !== null) return { by: name, window };
     return null;
+  }
+
+  /** The cut mesh in this group is what a measurement can reach. The walker still meets the whole body. */
+  isOpen(id: string | null): boolean {
+    return id !== null && this.opened.has(id);
   }
 
   /** What someone else looks into, or null once they stop. */
@@ -267,8 +274,8 @@ export class WalkInside {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.copy(hole.at);
       mesh.receiveShadow = true;
-      mesh.raycast = () => {};
       into.add(mesh);
+      return mesh;
     };
     let radius = hole.radius;
     for (const [i, step] of steps.entries()) {
@@ -284,7 +291,17 @@ export class WalkInside {
       }
       add(windowSide(hole, radius, from, Math.min(step.toMm * MM, deep)), material);
     }
-    if (!closes && !through && last) add(windowFace(hole, 0, radius, deep - 2 * LIFT), this.look(last));
+    if (!closes && !through && last) {
+      // Only the drawing stands off the back to avoid flicker. A measurement
+      // must land on the model face even when looking at it on a slant.
+      const cap = add(windowFace(hole, 0, radius, deep), this.look(last));
+      cap.position.addScaledVector(hole.axis, -2 * LIFT);
+      cap.raycast = (ray, hits) => {
+        const face = new THREE.Mesh(cap.geometry, cap.material);
+        face.matrixWorld.makeTranslation(hole.at);
+        face.raycast(ray, hits);
+      };
+    }
     const rim = windowFace(hole, hole.radius, hole.radius + RIM_M, -2 * LIFT);
     const ring = new THREE.Mesh(rim, this.rimOf(color));
     ring.position.copy(hole.at);
@@ -312,7 +329,6 @@ export class WalkInside {
     const shapes = drawing.shapes.map(({ source, material }) => {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.raycast = () => {};
       this.group.add(mesh);
       const standIn = new THREE.Mesh(source.cut([]), material);
       mesh.position.copy(source.origin);

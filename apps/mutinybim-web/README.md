@@ -21,6 +21,16 @@ npm run web          # http://127.0.0.1:3100
 Sign up with any email and password, make a model, open it. Make a second
 account in a private window and share the model with it to edit together.
 
+## Private organization libraries
+
+The sheet dialog offers [organization libraries](../../docs/guide/organization-library.md)
+to signed-in members. SQLite creates the tables on startup. For Supabase, apply
+`db/migrations/20261230160000_organization_library.sql` after the organization
+permissions migration and before deploying the web app. Only the server role
+can call the RPC. Include the database in private backups. Revisions hold the
+whole library item, including any inline pictures. Deleting an organization
+removes its library.
+
 ## What it does
 
 | Page | What a person does there |
@@ -197,6 +207,7 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_ORIGIN` | `http://127.0.0.1:<port>` | The public address, e.g. `https://app.example.com`. Cookies are `Secure` when it is https. |
 | `MUTINYBIM_WEB_DATA` | `./mutinybim-web-data` | Folder for `accounts.sqlite`, `models/` and the editor build. Put it on a persistent disk. |
 | `MUTINYBIM_WEB_MODEL_LIMIT` | `25` | Models one account may own. |
+| `MUTINYBIM_WEB_UNLIMITED_MODEL_OWNERS` | unset | Comma-separated account IDs exempt from model slot limits. Storage limits still apply. |
 | `MUTINYBIM_WEB_OPENING_SHEET` | empty | Optional comma-separated `modelId:branchId:sheetNumber` defaults for model cards. Use `main` for Main, `ifc` for a linked 3D view or `level` for a level-only plan. Example `m-example:main:A-101`. Model cards check branch access when opened. People without access open the plan on Main. Direct links and permissions stay unchanged. |
 | `MUTINYBIM_WEB_SIGNUP` | `open` | `closed` stops new email sign-ups. |
 | `MUTINYBIM_WEB_PROVIDERS` | none | JSON array of sign-in providers, below. |
@@ -863,6 +874,34 @@ copies and persists through **Update file** on the same link. Check alignment
 again if the replacement has a different origin. To revert, preview the old
 values against the current link revision and request approval again.
 
+To link an IFC file that is already on the model's **Files** page without
+re-uploading it, use the built-in `host.ifc-link` script on Main. Get examples
+with `bim_script_reference({topic:"ifc-link"})`:
+
+```js
+const target = {
+  model_id, branch: "main", script: { key: "host.ifc-link", version: "1" },
+};
+await bim_check_output(target);
+const { files } = await bim_run_script(target);
+const chosen = files.find(f => !f.linked && f.linkable);
+const preview = await bim_run_script({
+  ...target,
+  values: { fileId: chosen.fileId, label: chosen.name, discipline: "architecture" },
+});
+await bim_apply_output(preview.apply_with.args);
+```
+
+Viewers can list IFC files and see which are already linked; linking requires
+edit access and human approval every time. Scripts pass only a `fileId` from
+the list and never read file bytes. Linking converts the IFC file for viewing
+through the same service as **Link a model** and `mutiny files ifc-link` (one
+conversion at a time, up to 10 minutes). Long conversions return
+`status: "pending"` (`waiting_for: "converting"`) so the assistant can poll
+with the exact same `apply_with.args` or list files again; concurrent
+conversions and invalid IFC files return clear refusals. Adding a new version
+to an existing link and unlinking stay in **Linked models** and the CLI.
+
 For personal storage, configure the linked-host encryption key. Under
 **Settings → Storage → Bring your own bucket**, connect a private AWS S3,
 Cloudflare R2 or Supabase S3 bucket. Grant read, write and delete within
@@ -899,14 +938,24 @@ To try direct signed uploads on a **fresh, disposable** installation:
    rollback. There is no automatic import. Removing the option hides uploaded
    files and returns to the disk catalog. Keep the database and bucket together.
 
-A model owner or editor spends their own quota. Readers can download only
-while they have access to the model. Private copies have separate file lists.
+A model owner or editor spends their own quota. Each uploaded file has an
+audience: `all` (default, visible to all model readers including view-only
+collaborators) or `editors` (visible only to the model owner and editors).
+Readers can download only while they have access to the model and the file's
+audience allows their current role. Plain-text briefs (`.txt`, up to 1 MiB,
+validated as UTF-8 text without binary bytes) are stored as download-only
+references (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`),
+kept out of CAD and IFC pickers, and never executed as instructions. Linking
+geometry from a restricted drawing or IFC, or copying text into the shared
+model, can reveal restricted content and requires deliberate confirmation.
+Restricting a file prevents future viewer reads but cannot recall copies
+already downloaded. Private copies have separate file lists.
 The account is created on the first reservation. Each account starts with
-10 GiB. Uploaded IFC files are limited to 150 MiB and other model files to
-512 MiB. Personal library blobs use the same balance, once per uploader and
-hash, with their existing format and size checks. Native models, versions,
-branches, issued sheets and generated exports are outside this allowance.
-These limits do not change the disk-only library policy.
+10 GiB. Uploaded IFC files are limited to 150 MiB, plain-text briefs to 1 MiB,
+and other model files to 512 MiB. Personal library blobs use the same balance,
+once per uploader and hash, with their existing format and size checks. Native
+models, versions, branches, issued sheets and generated exports are outside
+this allowance. These limits do not change the disk-only library policy.
 
 The exact shapes of imported objects ([mesh files](#imported-3d-shapes)) are
 kept with these uploads. They go where the model's owner stores model files:
@@ -917,23 +966,28 @@ owner from then on. If that puts them over their quota, they can't store
 anything more there until there is room. Files in the earlier owner's bucket
 stay there, and are readable only while that person's credentials work.
 
-The browser posts `{name, size}` to `/api/models/<model>/uploads`, PUTs a Blob
-to the returned URL with the returned headers and posts to
+The browser posts `{name, size, audience?}` to `/api/models/<model>/uploads`,
+PUTs a Blob to the returned URL with the returned headers and posts to
 `/api/models/<model>/uploads/<id>/commit`. The signed URL is private and
-expires in 15 minutes. The host rechecks length and access before publishing.
-A cancelled PUT can finish, so cancellation prevents publication immediately
-and the reservation expires after 30 minutes. A periodic worker releases
-expired reservations and deletes stale model objects after a grace period.
-Deleting a model removes its upload rows and releases their charges. Library
-objects are shared by hash and have separate retention.
+expires in 15 minutes. The host rechecks length, plain-text UTF-8 validity (for
+`.txt` briefs), and edit access before publishing. An editor can change a
+committed file's audience via `POST /api/models/<model>/uploads/<id>/audience`
+with `{audience: "editors"}` or `{audience: "all", confirm: true}`. A cancelled
+PUT can finish, so cancellation prevents publication immediately and the
+reservation expires after 30 minutes. A periodic worker releases expired
+reservations and deletes stale model objects after a grace period. Deleting a
+model removes its upload rows and releases their charges. Library objects are
+shared by hash and have separate retention.
 
-GET the collection with `?page=0` for the first 100 entries and a `more`
-flag. The stable URL for playback is `/api/models/<model>/uploads/<id>`.
-Use `?download` for an attachment. An IFC upload preserves the source file.
-Conversion and linking are separate operations. The CAD dialog can read
-drawings up to 150 MiB from the most recent page through its vector parser.
-Saving a render to model files is opt-in. Sharing it grants all current model
-readers access.
+GET the collection with `?page=0` for the first 100 entries visible to the
+caller's current role (filtered before pagination) and a `more` flag. The stable
+URL for playback is `/api/models/<model>/uploads/<id>`. Use `?download` for an
+attachment; plain-text briefs (`.txt`) are always served as `text/plain;
+charset=utf-8` attachments with `X-Content-Type-Options: nosniff`. An IFC upload
+preserves the source file. Conversion and linking are separate operations. The
+CAD dialog can read drawings up to 150 MiB from the most recent page through its
+vector parser. Saving a render to model files is opt-in. Sharing it grants all
+current model readers access.
 
 Run the database checks against a disposable database with the migrations
 applied, from the repository root:
@@ -1329,8 +1383,11 @@ the web process's own work, and holds it for up to 3 s on a branch that size.
   way to the machine: they don't start unless the machine has
   3 GB free (2 GB for them and 1 GB to spare), or 2 GB for a branch that changes
   at most 100 elements and 25 sheets (measured at 0.65 to 0.8 GB). They stop if
-  less than 1 GB is left, whatever took it. The answer is then "The server is
-  short of memory, so it couldn't check the branch."
+  less than 1 GB is left, whatever took it. Large checks give other jobs up
+  to five seconds to free 2 GB in the child budget before asking for the
+  usual 1 GB starting share. The share grows with the worker. The 1 GB kept
+  spare on the machine is separate. The answer when memory runs short is
+  "The server is short of memory, so it couldn't check the branch."
 - **Time.** 10 minutes for one run (`checkTimeoutMs`), not counting its wait
   for a turn. People who ask about the same branch head share one run. A PDF
   asked for behind a very long check can run out of time waiting, as it can
@@ -1821,11 +1878,19 @@ check Files before retrying. The host keeps the bytes in memory. Start again aft
 Use the browser's Files page for larger PDFs. File extension and header/trailer
 checks do not certify that a PDF is safe or that its contents are correct.
 
+## Hosted model creation and sharing
+
+The [model-access guide](../../docs/CONNECT-AN-AGENT.md#create-a-hosted-model-and-manage-company-access) covers creating a model from an empty account, checking company grants and removing a share. The hosted script uses the same creation receipts, quota and organization transactions as My models. It requires a confirmed account and personal approval of each change. The sealed script runner only prepares arguments.
+
+Apply the exact preview within 30 minutes on the same assistant grant. Previews are held in memory. After a host restart, recheck status and request a new preview. Reuse the original creation UUID and values to recover a saved model. Retrying creation never restores removed grants.
+
 ## Showcase releases
 
 Use **My models → Share → Manage releases** as the confirmed owner. Save a private copy of Main, open the preview and check the walk and the entire PDF before publishing. The server accepts only a printed, issued or exported PDF from this model and revision. Check title blocks, addresses and signatures. The guest projection includes all shared game views. A view crop is not a confidentiality boundary. Never publish a building that must remain confidential.
 
 Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect the private guest projection and missing assets in a script. The example `showcase-snapshot` reports counts. The host rebuilds from the saved revision and accepts no scene bytes from a script. Choose a starting room with `rendering.walkthroughPreset(ctx, { id: "guest-start", roomId })`.
+
+For the connected assistant workflow, use [showcase-release](../../docs/CONNECT-AN-AGENT.md#publish-a-read-only-walkthrough-from-hosted-main). The owner can inspect status and approve saving, publishing or withdrawing one release at a time through the hosted script API.
 
 An unlisted public link works for anyone who has it. Copy the iframe into an HTTPS page. The Mutiny gallery and the organization portfolio are separate opt-ins. Company credit requires a current owner or manager of a shared organization. A portfolio site can fetch `/api/showcases?organization=<organization UUID>` without credentials and optionally pass a project slug in `slug`. The general gallery uses `/api/showcases`. Both return at most 24 releases, newest first. Build links from the app origin and `/showcase/<id>`. Check authority by organization ID, never by name. Withdrawal retires the URL, including its PDF and shape routes. It cannot recall downloaded copies.
 

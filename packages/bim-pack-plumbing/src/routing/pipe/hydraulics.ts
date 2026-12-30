@@ -1357,7 +1357,6 @@ function pressureWalk(
           p -= drop.lossPsi;
           devLoss += drop.lossPsi;
           deviceLosses.push({ elementId: el.id, label: partLabelOf(elements, el), flowGpm: r(flow, 3), lossPsi: r(drop.lossPsi, 4), basis: drop.basis, extrapolated: drop.extrapolated });
-          if (drop.extrapolated) warnings.push({ elementId: el.id, message: `${partLabelOf(elements, el)}: flow (${r(flow, 1)} gpm) is outside its pressure-drop curve; drop held at curve end` });
         }
       }
       at.set(n, p);

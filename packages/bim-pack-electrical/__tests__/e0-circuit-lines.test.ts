@@ -109,6 +109,46 @@ it("hides a branch in just one plan without hiding its devices or another branch
   expect(graphics(view(b.head))).toEqual(graphics(original));
 }));
 
+describe("manually routed branch spans", () => {
+  it("pins only enabled arc flips and leaves explicit false on the automatic tree", () => {
+    const b = lRoom();
+    plan(b, { style: "arcs", homeRuns: false });
+    const m = b.head;
+    const v = view(m);
+    const shown = shownParts(m);
+    const route = (flip: boolean) => deriveCircuitGraphics(m, {
+      ...v, props: { ...v.props, circuitGraphics: { style: "arcs", homeRuns: false, hints: {
+        c1: { flipArc: { "r4|r5": flip } },
+      } } },
+    }, shown, SCALE);
+    expect(route(false)).toEqual(deriveCircuitGraphics(m, v, shown, SCALE));
+    expect(route(true)[0]!.joins.map(([a, b]) => [a, b].sort().join("|"))).toContain("r4|r5");
+  });
+
+  it.each(["arcs", "chamfered", "orthogonal"] as const)("keeps a longer edited pair in the drawing and the grips (%s)", style => {
+    const b = lRoom();
+    plan(b, { style, homeRuns: false });
+    const m = b.head;
+    const v = view(m);
+    const shown = shownParts(m);
+    const pins = [{ x: 300, y: 7000 }, { x: 8000, y: 7000 }];
+    const edited = { ...v, props: { ...v.props, circuitGraphics: { style, homeRuns: false, hints: {
+      c1: { waypoints: { "r4|r5": pins } },
+    } } } };
+    const baseline = deriveCircuitGraphics(m, v, shown, SCALE)[0]!;
+    const branch = deriveCircuitGraphics(m, edited, shown, SCALE)[0]!;
+    const pair = (g: CircuitGraphic) => g.joins.map(([a, b]) => [a, b].sort().join("|"));
+    expect(pair(baseline)).not.toContain("r4|r5");
+    expect(pair(branch)).toContain("r4|r5");
+    expect(branch.joins).toHaveLength(4);
+    expect(new Set(branch.joins.flat()).size).toBe(5);
+    const grip = circuitJoinsOnPaper(m, edited, shown, SCALE, p => p).find(j => j.waypointsModel.length);
+    expect(grip?.waypointsModel).toEqual(grip?.a === "r4" ? pins : [...pins].reverse());
+    shown.delete("r4");
+    expect(deriveCircuitGraphics(m, edited, shown, SCALE)).toEqual(deriveCircuitGraphics(m, v, shown, SCALE));
+  });
+});
+
 describe("square circuit lines never stack or retrace", () => {
   it("turns between perpendicular wall stubs without doubling back through either receptacle", () => withUpgradePolicy(() => true, () => {
     const b = new Building();
@@ -366,6 +406,29 @@ describe("power and switched lighting on the same plan", () => {
     expect(draw({ showSwitchedFixturePower: true })[0]?.joins).toHaveLength(4);
     shown.delete("sw");
     expect(new Set(draw()[0]?.joins.flat())).toEqual(new Set(["sw2", "f1", "f2"]));
+  });
+
+  it.each(["emergency_mode", "electrical.control_emergency_mode"])("keeps a constant-hot light with a zone letter off the switch leg (%s)", key => {
+    const m = keypadPlan();
+    const f = m.elements.f2;
+    const peer = m.elements.f1;
+    if (f?.kind !== "part" || peer?.kind !== "part") throw new Error("missing lights");
+    m.elements.f2 = { ...f, values: { ...f.values, [key]: "unswitched" } };
+    m.elements.f1 = { ...peer, values: { ...peer.values, [key]: "switched" } };
+    const shown = shownParts(m);
+    const [power, ...legs] = deriveCircuitGraphics(m, view(m), shown, SCALE);
+    expect(power?.joins.flat()).toContain("f2");
+    expect(legs.map(g => g.joins)).toEqual([[["sw", "f1"]], [["sw2", "f3"]]]);
+    const picked = circuitJoinsOnPaper(m, view(m), shown, SCALE, p => p);
+    expect(picked.filter(j => j.kind === "switch_leg").flatMap(j => [j.a, j.b])).not.toContain("f2");
+    const form = evaluateFormSchedule(m, { kind: "lighting_controls", template: builtinFormTemplate("lighting_controls") });
+    expect(form.grid.rows.map(r => [r[2], r[3], r[6]])).toEqual([
+      ["sw", "f1", "Switched EM (UL 924)"], ["sw2", "f3", "Normal"], ["Unswitched", "f2", "Unswitched EM"],
+    ]);
+    const diagram = lightingControlsDiagramGraph(m.elements, diagramHintsSchema.parse({}));
+    const zones = diagram.roots.flatMap(r => r.children);
+    expect(zones.find(z => z.service === "emergency")?.lines).toContainEqual({ text: "LOAD: f2" });
+    expect(zones.find(z => z.elementId === "sw")?.lines).toContainEqual({ text: "LOAD: f1" });
   });
 
   it("counts custom controls as controllers in both lighting forms and diagrams", () => {
