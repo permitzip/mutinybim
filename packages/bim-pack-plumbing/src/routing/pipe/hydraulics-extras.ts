@@ -85,7 +85,8 @@ function parseCurvePoint(entry: unknown, dependentVar: PerformanceCurve["depende
 /**
  * Parses a curve stored as a JSON string (part parameter value) or in-memory
  * array/object into a normalized Issue #190 `PerformanceCurve`. Accepts:
- *  - `PerformanceCurve` object (`table_lookup`, `quadratic`, `cubic`)
+ *  - `PerformanceCurve` object (`table_lookup`, `quadratic`, `cubic`). Omitted
+ *    axes default to gpm and the requested output. Declared axes must match.
  *  - `[[gpm, y], ...]` tuple arrays
  *  - `[{ gpm, psi }]` / `[{ gpm, headFt }]` / `[{ x, y }]` point arrays
  */
@@ -108,6 +109,8 @@ export function parsePerformanceCurve(raw: unknown, dependentVar: PerformanceCur
   }
   if (typeof value !== "object" || value === null) return null;
   const obj = value as Record<string, unknown>;
+  if (obj.independentVar !== undefined && obj.independentVar !== "flow_gpm") return null;
+  if (obj.dependentVar !== undefined && obj.dependentVar !== dependentVar) return null;
   if (obj.kind === "table_lookup" && Array.isArray(obj.points)) {
     const points = obj.points.map((item) => parseCurvePoint(item, dependentVar)).filter((p): p is { readonly x: number; readonly y: number } => p !== null);
     if (points.length < 2) return null;
@@ -211,17 +214,25 @@ function readPartParam(elements: Elements, part: PartInstance, key: string): unk
   return paramValue(type.definition, part.values, key);
 }
 
+type DeviceDrop = Pick<DeviceLossResult, "lossPsi" | "basis" | "extrapolated">;
+
 /**
  * Evaluates an inline part's declared pressure drop (psi) at `flowGpm`.
  * Supports `pressure_drop_curve` (manufacturer flow-vs-drop points or Issue #190
  * curve) and fixed `pressure_drop_psi` on RPZ, water meter, PRV, softener,
- * strainer, or any custom inline part. Returns null if the part declares neither.
+ * strainer, or any custom inline part. Returns null without a usable loss.
  */
 export function evaluateDevicePressureDrop(
   elements: Elements,
   part: PartInstance,
   flowGpm: number,
-): { readonly lossPsi: number; readonly basis: "fixed" | "curve"; readonly extrapolated: boolean } | null {
+): DeviceDrop | null {
+  const drop = resolveDevicePressureDrop(elements, part, flowGpm);
+  return drop && "issue" in drop ? null : drop;
+}
+
+/** Distinguish an omitted device loss from a part with no loss data to apply. */
+export function resolveDevicePressureDrop(elements: Elements, part: PartInstance, flowGpm: number): DeviceDrop | { readonly issue: string } | null {
   const rawCurve = readPartParam(elements, part, "pressure_drop_curve");
   if (rawCurve !== undefined) {
     const curve = parsePerformanceCurve(rawCurve, "pressure_drop_psi");
@@ -233,6 +244,9 @@ export function evaluateDevicePressureDrop(
   const fixed = finiteNumber(readPartParam(elements, part, "pressure_drop_psi"));
   if (fixed !== null && fixed >= 0) {
     return { lossPsi: fixed, basis: "fixed", extrapolated: false };
+  }
+  if (rawCurve != null && (typeof rawCurve !== "string" || rawCurve.trim())) {
+    return { issue: `${partLabelOf(elements, part)} loss is omitted. Supply a pressure-drop curve from flow_gpm to pressure_drop_psi or a fixed pressure_drop_psi.` };
   }
   return null;
 }
@@ -251,6 +265,11 @@ export function evaluatePumpCurve(elements: Elements, part: PartInstance, flowGp
     null;
   if (curve) {
     const ev = evaluatePerformanceCurve(curve, Math.max(0, flowGpm));
+    // A clamped endpoint (or a polynomial outside its stated range) is
+    // not a measured pump duty. Do not infer either a pass or a shortfall.
+    if (ev.extrapolated) {
+      return { curve, ratedGpm, ratedHeadFt, availableHeadAtDutyFt: null, meetsDuty: null, extrapolated: true };
+    }
     const head = Math.max(0, ev.value);
     return {
       curve,
@@ -262,12 +281,13 @@ export function evaluatePumpCurve(elements: Elements, part: PartInstance, flowGp
     };
   }
   if (ratedGpm !== null && ratedHeadFt !== null) {
+    const enoughFlow = ratedGpm >= flowGpm - 1e-6;
     return {
       curve: null,
       ratedGpm,
       ratedHeadFt,
-      availableHeadAtDutyFt: r(ratedHeadFt, 2),
-      meetsDuty: ratedGpm >= flowGpm - 1e-6 && ratedHeadFt >= requiredHeadFt - 1e-6,
+      availableHeadAtDutyFt: enoughFlow ? r(ratedHeadFt, 2) : null,
+      meetsDuty: enoughFlow && ratedHeadFt >= requiredHeadFt - 1e-6,
       extrapolated: false,
     };
   }
@@ -341,6 +361,23 @@ export interface DhwrPumpMetadata {
   readonly availableHeadAtDutyFt: number | null;
   readonly meetsDuty: boolean | null;
   readonly hasCurve: boolean;
+}
+
+/** A rated point does not give a head at a higher flow. Only a curve does. */
+export function dhwrPumpIssue(pump: DhwrPumpMetadata, flowGpm: number, headFt: number): string | null {
+  if (pump.meetsDuty === false) {
+    const duty = `${r(flowGpm, 2)} gpm at ${r(headFt, 2)} ft of head`;
+    return pump.hasCurve
+      ? `${pump.label} delivers ${pump.availableHeadAtDutyFt} ft at ${r(flowGpm, 2)} gpm, less than the ${r(headFt, 2)} ft loop head required`
+      : `${pump.label} is rated for ${pump.ratedGpm} gpm at ${pump.ratedHeadFt} ft of head. The loop needs ${duty}.`;
+  }
+  if (pump.hasCurve && pump.availableHeadAtDutyFt === null) {
+    return `Cannot verify ${pump.label}. Provide a pump curve covering ${r(flowGpm, 2)} gpm.`;
+  }
+  // A missing loss can also withhold a pass. It has its own finding.
+  return pump.meetsDuty === null && pump.availableHeadAtDutyFt === null
+    ? `Cannot verify ${pump.label}. Provide a pump curve or both rated flow and head.`
+    : null;
 }
 
 export interface DhwrBufferTankMetadata {
@@ -481,7 +518,7 @@ export function buildDhwrPumpMetadata(
   designFlowGpm: number,
   requiredHeadFt: number,
   dhwrDesign: DhwrDesign,
-  missingFittingLoss = false,
+  missingLoss = false,
 ): DhwrPumpMetadata | null {
   if (!pumpPart) return null;
   const ev = evaluatePumpCurve(elements, pumpPart, designFlowGpm, requiredHeadFt);
@@ -501,7 +538,7 @@ export function buildDhwrPumpMetadata(
     ratedHeadFt: ev.ratedHeadFt,
     availableHeadAtDutyFt: ev.availableHeadAtDutyFt,
     // Omitted losses can only add head. A known shortfall still stands.
-    meetsDuty: missingFittingLoss && ev.meetsDuty ? null : ev.meetsDuty,
+    meetsDuty: missingLoss && ev.meetsDuty ? null : ev.meetsDuty,
     hasCurve: ev.curve !== null,
   };
 }

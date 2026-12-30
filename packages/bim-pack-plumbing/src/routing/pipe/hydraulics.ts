@@ -10,6 +10,7 @@ import { demandCurveLabelOf, demandCurvePointsOf, OWN_DEMAND_TABLE_LABEL } from 
 import { gasInputOf, gasNetwork, gasSourceNode, HIGH_PRESSURE_IN_WC, IN_WC_PER_PSI, regulatorSettings, segmentBranchLengthFt, type GasNetwork } from "./gas-zones";
 import {
   buildDhwrPumpMetadata,
+  dhwrPumpIssue,
   DHWR_DEFAULT_AMBIENT_TEMP_F,
   DHWR_DEFAULT_DELTA_T_F,
   DHWR_DEFAULT_FITTING_ALLOWANCE_PCT,
@@ -24,6 +25,7 @@ import {
   isRecircPumpPart,
   parsePerformanceCurve,
   pipeSegmentHeatLossBtuh,
+  resolveDevicePressureDrop,
   resolveDhwrDesign,
   resolveWaterFlowTest,
   WATER_STATIC_PSI_PER_FT,
@@ -1340,8 +1342,11 @@ function pressureWalk(
       let devLoss = devLoss0;
       if (service === "water" && (throughPart || n === walk.root)) {
         const flow = flowOf(effectiveLoad(n), ceilingOf(n));
-        const drop = evaluateDevicePressureDrop(elements, el, flow);
-        if (drop) {
+        const drop = resolveDevicePressureDrop(elements, el, flow);
+        if (drop && "issue" in drop) {
+          if (!missingLoss.includes(drop.issue)) missingLoss.push(drop.issue);
+          warnings.push({ elementId: el.id, message: drop.issue });
+        } else if (drop) {
           p -= drop.lossPsi;
           devLoss += drop.lossPsi;
           deviceLosses.push({ elementId: el.id, label: partLabelOf(elements, el), flowGpm: r(flow, 3), lossPsi: r(drop.lossPsi, 4), basis: drop.basis, extrapolated: drop.extrapolated });
@@ -1657,6 +1662,8 @@ function pressureWalk(
   const peak = flowOf(effectiveLoad(walk.root), ceilingOf(walk.root));
   const criticalDeviceLoss = critical ? (endDeviceLoss.get(critical.elementId) ?? 0) : deviceLosses.reduce((sum, d) => sum + d.lossPsi, 0);
 
+  // Missing fixture loads affect supply pressure. Return loops have their own flow and pump checks.
+  const unverified = isDhwr ? missingLoss : [...missingLoss, ...new Set(unknownLoads)];
   let dhwrSummary: DhwrLoopSummary | undefined;
   if (isDhwr && dhwrDesign) {
     const segFrictionPsi = segs.reduce((sum, s) => sum + s.frictionPsi, 0);
@@ -1668,8 +1675,12 @@ function pressureWalk(
     const totalHeadFt = totalHeadPsi / WATER_STATIC_PSI_PER_FT;
     const maxV = dhwrDesign.maxVelocityFps ?? design.maxVelocityFps ?? DHWR_DEFAULT_MAX_VELOCITY_FPS;
     const pump = buildDhwrPumpMetadata(elements, dhwrPumpPart, dhwrLoopGpm, totalHeadFt, dhwrDesign, missingLoss.length > 0);
-    if (pump && pump.meetsDuty === false) {
-      warnings.push({ elementId: pump.elementId, message: `${pump.label} delivers ${pump.availableHeadAtDutyFt ?? pump.ratedHeadFt ?? 0} ft at ${r(dhwrLoopGpm, 2)} gpm, less than the ${r(totalHeadFt, 2)} ft DHWR loop head required` });
+    if (pump) {
+      const message = dhwrPumpIssue(pump, dhwrLoopGpm, totalHeadFt);
+      if (message) {
+        warnings.push({ elementId: pump.elementId, message });
+        if (pump.meetsDuty === null) unverified.push(message);
+      }
     }
     dhwrSummary = {
       flowBasis: dhwrFlowBasis,
@@ -1715,9 +1726,8 @@ function pressureWalk(
     ...(deviceLosses.length > 0 ? [`Inline device pressure drops applied (${deviceLosses.map((d) => `${d.label}: ${r(d.lossPsi, 2)} psi`).join(", ")})`] : []),
     "Static head from each fixture's height above the source",
   ];
-  const dhwrPass = dhwrSummary ? segs.every((s) => !s.overVelocity) && (dhwrSummary.pump?.meetsDuty ?? true) : null;
-  // More flow or more loss could only lower the pressure, so either gap leaves a failure standing and a pass unproven.
-  const unverified = isDhwr ? missingLoss : [...missingLoss, ...new Set(unknownLoads)];
+  const pumpPass = dhwrSummary?.pump ? dhwrSummary.pump.meetsDuty : true;
+  const dhwrPass = dhwrSummary ? segs.every((s) => !s.overVelocity) && pumpPass : null;
   const pressurePass = isDhwr ? dhwrPass : minPsi === null || !supplyKnown || !critical ? null : critical.pressure - minPsi >= -PRESSURE_TOLERANCE_PSI;
   return {
     kind: "water",
