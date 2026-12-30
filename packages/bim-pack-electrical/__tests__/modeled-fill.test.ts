@@ -86,6 +86,25 @@ function fixture(points = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 3000
 }
 
 describe("fill of a shared physical raceway", () => {
+  it("uses only the installed PVC schedule and updates the fill warning when it changes", () => {
+    const { model, segment } = fixture();
+    const size = { shape: "conduit", conduitType: "pvc", tradeSizeMm: 12.7 } as const;
+    const withSchedule = (schedule: string) => ({
+      ...model, elements: { ...model.elements, [id]: { ...segment, size, values: { "electrical.pvc_schedule": schedule } } },
+    });
+    const engine = new LintEngine([...conduitRules]);
+    const warning = () => engine.check({ config: DEFAULT_LINT_CONFIG }).find(f => f.rule === "conduit-fill")?.message;
+    const forty = withSchedule("40");
+    engine.build(forty, []);
+    expect(conduitFillReader(forty)(id)).toMatchObject({ status: "over_limit", conduitType: "pvc40", allowedIn2: 0.114 });
+    expect(warning()).toContain("PVC Schedule 40");
+    const eighty = withSchedule("80");
+    engine.advance(eighty, [segment.id]);
+    expect(conduitFillReader(eighty)(id)).toMatchObject({ status: "over_limit", conduitType: "pvc80", allowedIn2: 0.087 });
+    expect(warning()).toContain("PVC Schedule 80");
+    expect(conduitFillReader(withSchedule("unrecognized"))(id)).toMatchObject({ status: "unverified" });
+  });
+
   it("uses FMC area independently of its unknown OD and labels an overload correctly", () => {
     const { model, segment, c3 } = fixture();
     const size = { shape: "conduit", conduitType: "fmc", tradeSizeMm: 12.7 } as const;
@@ -145,6 +164,23 @@ describe("fill of a shared physical raceway", () => {
         { linkId: "c3", status: "review_trip", paths: [phase, { role: "neutral", allowableA: 15, deficitA: 5, protected: false }] },
       ] },
     });
+    // The installed PVC schedule selects the fill row. Neither schedule changes
+    // the four carrying wires or the 5 A shortfall on the second return.
+    const pvc = (schedule: string) => read.run({ ...shared, elements: {
+      ...elements, [id]: { ...segment, size: { shape: "conduit", tradeSizeMm: 25.4, conduitType: "pvc" },
+        values: { "electrical.raceway_grade": "below", "electrical.pvc_schedule": schedule } },
+    } }, request, WHOLE_MODEL_READ_SCOPE);
+    for (const schedule of ["40", "80"]) {
+      expect(pvc(schedule)).toMatchObject({
+        status: "within_limit", conduitType: `pvc${schedule}`,
+        ampacity: { currentCarrying: 4, links: [
+          { linkId: "c1", status: "meets_trip" },
+          { linkId: "c3", status: "review_trip", paths: [phase, { role: "neutral", deficitA: 5 }] },
+        ] },
+      });
+    }
+    expect(pvc("unknown")).toMatchObject({ status: "unverified" });
+    expect(pvc("unknown")).not.toHaveProperty("ampacity");
     // The #14 thermal limit reaches 20 A at 75 °C but 240.4(D) still limits the device to 15 A.
     expect(conduitFillReader(shared)(id, { ambientC: 30, terminalC: 75 })).toMatchObject({
       ampacity: { links: [{}, { status: "review_trip", paths: [{}, { allowableA: 20, deficitA: 0, protected: false }] }] },
@@ -202,6 +238,17 @@ describe("fill of a shared physical raceway", () => {
       status: "within_limit", conduitType: "fmc", allowedIn2: 0.127, phaseOnlyLinkIds: ["branch"],
       conductors: poles + 1, adjustment: { status: "screen", currentCarrying: poles, factor: 1 },
     });
+    // Installed PVC changes the available area, not the declared absence of a neutral.
+    const pvc = { ...segment, size: { ...half, conduitType: "pvc" as const } };
+    const readPvc = (schedule: string) => conduitFillReader({ elements: {
+      ...model().elements, [id]: { ...pvc, values: { "electrical.pvc_schedule": schedule } },
+    } })(id);
+    for (const [schedule, limit] of [["40", 0.114], ["80", 0.087]] as const) {
+      expect(readPvc(schedule)).toMatchObject({
+        status: "within_limit", conduitType: `pvc${schedule}`, allowedIn2: limit, phaseOnlyLinkIds: ["branch"],
+        conductors: poles + 1, adjustment: { status: "screen", currentCarrying: poles, factor: 1 },
+      });
+    }
     engine.advance(model(), change.elements.map(e => e.id));
     expect(findings()).toHaveLength(0);
     const link = b.el("branch");
@@ -213,6 +260,16 @@ describe("fill of a shared physical raceway", () => {
       status: poles === 2 ? "within_limit" : "over_limit", conductors: poles + 3, phaseOnlyLinkIds: ["branch"],
       adjustment: { status: "screen", currentCarrying: poles + 1, factor: poles === 2 ? 1 : 0.8 },
     });
+    // Five #10 conductors fit 1/2-inch PVC 40, but not PVC 80. A sixth fits neither.
+    for (const schedule of ["40", "80"]) {
+      const installed = { ...pvc, values: { "electrical.pvc_schedule": schedule } };
+      const read = conduitFillReader({ elements: { ...model().elements, branch: { ...link, design }, [id]: installed } });
+      expect(read(id)).toMatchObject({
+        status: poles === 2 && schedule === "40" ? "within_limit" : "over_limit",
+        conduitType: `pvc${schedule}`, phaseOnlyLinkIds: ["branch"], conductors: poles + 3,
+        adjustment: { status: "screen", currentCarrying: poles + 1, factor: poles === 2 ? 1 : 0.8 },
+      });
+    }
     // A replacement set owns its inventory. Never inherit the type's absence declaration.
     b.ok({ type: "edit_service_link", linkId: "branch", electrical: { conductors: wires } });
     expect(read()).toMatchObject({ status: "unverified", adjustment: { status: "unverified" } });

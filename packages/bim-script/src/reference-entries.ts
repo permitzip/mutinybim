@@ -3778,6 +3778,13 @@ export default defineScript({
     topics: ["wall gap", "open room", "repair wall end", "room from walls"],
   },
   {
+    name: "building.hostReview",
+    summary: "Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, over_opening, off_slab (the slab was cut back from under it), past_wall_end, above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.",
+    signature: "hostReview(ctx: ScriptContext, spec?: HostReviewSpec): HostReview",
+    example: kitExampleSource("host-review"),
+    topics: ["stale host", "detached equipment", "mounted part check", "wall mounted", "roof accessory", "host moved", "wall shortened", "opening behind device", "floating equipment", "A-1175"],
+  },
+  {
     name: "building.reviewHostedFinish",
     summary: "Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story. Include reads.all and supply the clearance assumptions and revision. A reviewed receipt digest proposes one native ceiling with ordinary approval. No fixes, load path or structural capacity are designed. Save the worked example before running it with prepare=false. After approval, the section on G-915 cuts the finish at its level plus height.",
     signature: "reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult",
@@ -4445,7 +4452,7 @@ export default defineScript({
   },
   {
     name: "documents.recordReferenceMeasurement",
-    summary: "Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net.",
+    summary: "Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net. A measurement wholly inside a named region of the page (documents.calibrateReferenceRegion) is measured at the region's scale: pass the region's `mmPerUnit` as `expectedMmPerUnit`. One that crosses a region's edge is refused.",
     signature: "recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: \"count\" | \"length\" | \"area\"; pageSize: { x: number; y: number }; points?: { x: number; y: number }[]; outlines?: { x: number; y: number }[][]; deductions?: { x: number; y: number }[][] }): string",
     example: layout(`${REFERENCE_PDF}\n    documents.recordReferenceMeasurement(ctx, measurement);`),
     topics: ["PDF", "drawings", "underlay", "takeoff", "count", "length", "area", "record reference measurement", "area deductions", "deduct a shaft", "area with holes", "net area"],
@@ -4464,6 +4471,37 @@ export default defineScript({
     ctx.report("Area", { gross: row?.gross, deducted: row?.deducted, net: row?.quantity });`),
     topics: ["PDF", "takeoff", "reference measurement", "area deductions", "net area", "gross area", "read back measurement", "G-929"],
     searchPhrases: ["area less a shaft from a pdf", "net floor area with holes from a drawing", "subtract a courtyard from a measured area"],
+  },
+  {
+    name: "documents.calibrateReferenceRegion",
+    summary: "Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left. A measurement wholly inside the region then uses its scale; one that crosses its edge is refused. Regions may not overlap or touch. A scale that no drawing uses (outside 1:1 to 1:10 000) is refused. The same `regionId` again recalibrates the region and its measurements go stale. Returns the region id. Model quantities are unchanged.",
+    signature: "calibrateReferenceRegion(ctx: ScriptContext, input: { underlayId: string; regionId?: string; name: string; expectedDigest: string; pageSize: { x: number; y: number }; rect: { min: { x: number; y: number }; max: { x: number; y: number } }; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }): string",
+    example: layout(`${REFERENCE_PDF}
+    // The page is at 50 mm a point. A detail in its right part is drawn larger: 50 points there are 1 m.
+    documents.calibrateReferenceRegion(ctx, {
+      underlayId, name: "Detail 3", expectedDigest: digest, pageSize: measurement.pageSize,
+      rect: { min: { x: 150, y: 20 }, max: { x: 240, y: 140 } }, a: { x: 160, y: 30 }, b: { x: 210, y: 30 }, distanceMm: 1000,
+    });
+    const detail = documents.referenceRegions(ctx, underlayId).find((r) => r.name === "Detail 3");
+    if (!detail) throw new Error("The detail region is missing.");
+    const id = documents.recordReferenceMeasurement(ctx, {
+      ...measurement, label: "Detail 3 sill", expectedMmPerUnit: detail.mmPerUnit, points: [{ x: 160, y: 60 }, { x: 230, y: 60 }],
+    });
+    ctx.report("Sill", { scale: detail.scale, length: documents.referenceMeasurement(ctx, underlayId, id)?.quantity });`),
+    topics: ["PDF", "takeoff", "reference measurement", "mixed scale", "detail scale", "region scale", "page region", "two scales on one page", "G-956"],
+    searchPhrases: ["a detail at another scale on the same pdf page", "measure a 1:20 detail on a 1:100 plan", "calibrate part of a page"],
+  },
+  {
+    name: "documents.referenceRegions",
+    summary: "Lists the named regions of a linked PDF page, each with its rectangle, its scale in model mm per page point, the paper scale it works out to and the distance it was calibrated from. Empty when the page has none. Put the page's id in reads.ids.",
+    signature: "referenceRegions(ctx: ScriptContext, underlayId: string): readonly ReferenceRegionReading[]",
+    example: layout(`${REFERENCE_PDF}
+    documents.calibrateReferenceRegion(ctx, {
+      underlayId, name: "Detail 3", expectedDigest: digest, pageSize: measurement.pageSize,
+      rect: { min: { x: 150, y: 20 }, max: { x: 240, y: 140 } }, a: { x: 160, y: 30 }, b: { x: 210, y: 30 }, distanceMm: 1000,
+    });
+    ctx.report("Regions", documents.referenceRegions(ctx, underlayId).map((r) => ({ name: r.name, scale: r.scale })));`),
+    topics: ["PDF", "reference regions", "mixed scale", "region scale", "read regions", "G-956"],
   },
   {
     name: "documents.reviewReferenceMeasurement",
@@ -5137,6 +5175,13 @@ export default defineScript({
     topics: ["branch wire defaults", "breaker wire size", "default wire size", "copper AWG", "spare breaker", "project wire settings"],
   },
   {
+    name: "electrical.setRacewayInstallation",
+    summary: "Declare above or below grade and PVC schedule on one conduit segment for every linked feeder. Omit a field to keep it, pass null to clear it. Split at grade changes. Does not determine burial depth, fill or route completeness.",
+    signature: "setRacewayInstallation(ctx: ScriptContext, segmentId: string, spec: RacewayInstallation): void",
+    example: kitExampleSource("service-runs"),
+    topics: ["raceway grade", "conduit grade", "below grade", "above grade", "PVC schedule", "schedule 40", "schedule 80", "underground conduit", "feeder raceway"],
+  },
+  {
     name: "electrical.setBranchWireSettings",
     summary: "Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%. Use #14, #12, #10, #8 or #6 copper at or above each breaker minimum (14, 12, 10 respectively for 15, 20, 30 A). Include determination in reads.kinds. Record who chose them, when and why. Manual conductors stay in place. Check ampacity, terminals and installation conditions separately.",
     signature: "setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void",
@@ -5166,7 +5211,7 @@ export default defineScript({
   },
   {
     name: "electrical.conduitReview",
-    summary: "Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. Pass thermal {ambientC, terminalC} for installed ampacity against explicit link trips, with shared ambient (-40 to 85 °C) and lowest terminal rating (60 or 75 °C). Inspect ampacity.links for phase and 1P return deficits and protection limits. Unknown neutral duty or short-run eligibility leaves ampacity absent. No load check, exceptions or final compliance verdict.",
+    summary: "Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment. PVC requires Schedule 40 or 80 on the segment itself. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. Pass thermal {ambientC, terminalC} for installed ampacity against explicit link trips, with shared ambient (-40 to 85 °C) and lowest terminal rating (60 or 75 °C). Inspect ampacity.links for phase and 1P return deficits and protection limits. Unknown neutral duty or short-run eligibility leaves ampacity absent. No load check, exceptions or final compliance verdict.",
     signature: "conduitReview(ctx: ScriptContext, segmentId: string, thermal?: ConduitThermal): ConduitReview",
     example: kitExampleSource("raceway-adjustment"),
     topics: ["installed ampacity", "breaker deficit", "adjusted ampacity", "conductor ampacity by circuit", "ambient correction", "terminal rating", "conduit fill", "current carrying conductors", "CCC", "conduit derating", "shared raceway", "ampacity adjustment", "neutral duty", "phase only", "no neutral", "zero neutrals", "neutralCount", "phaseOnlyLinkIds", "short EMT", "nipple", "ordinaryScreen", "ordinary fill", "310.15(C)(1)", "EMT", "FMC", "FMC fill", "flexible metal conduit", "flexible conduit fill", "nec.conduit_fill", "electrical.conduit_fill"],
@@ -5220,6 +5265,20 @@ export default defineScript({
     signature: "setDisconnectRequirement(ctx: ScriptContext, equipmentRef: PlacedPart | string, required: boolean, reason?: string): { equipmentId: string; disconnectRequired: boolean }",
     example: layout(`${WALLS}\n    const ef = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(12), y: units.ft(8) }, mark: "EF-1" });\n    electrical.setDisconnectRequirement(ctx, ef, false, "Factory integral disconnect");`),
     topics: ["disconnect", "disconnect not required", "exempt", "integral disconnect", "lockable breaker", "nec 440.14", "nec 430.102"],
+  },
+  {
+    name: "electrical.supplyStandard",
+    summary: "Reads the project's saved electrical supply voltage standard: `\"north_american\"` (default: 120/208, 277/480, 120/240 V) or `\"iec_400_230\"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V). Include `\"service_catalog\"` in `reads.kinds`.",
+    signature: "supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard",
+    example: layout(`    const standard = electrical.supplyStandard(ctx);\n    ctx.report("Supply standard", { standard });`, `{ kinds: ["service_catalog"] }`),
+    topics: ["supply standard", "voltage standard", "400/230 V", "400Y/230", "IEC", "European", "electrical_supply_standard", "three-phase 400V"],
+  },
+  {
+    name: "electrical.setSupplyStandard",
+    summary: "Sets the project's electrical supply voltage standard (`\"north_american\"` or `\"iec_400_230\"`) by saving the `electrical_supply_standard` catalog record. Under `\"iec_400_230\"`, 400 V line-to-line and 230 V line-to-neutral (including 380/220 and 415/240 V nameplates) are the standard voltages: 230 V single-pole loads go on one phase and neutral, 400 V three-pole loads go on three phases, service layout and planned panels offer `400Y/230`, and `builtin:panelboard-250-400-mcb@1` provides a starter 400Y/230 V panelboard. See the network-400-230v example.",
+    signature: "setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard",
+    example: layout(`    electrical.setSupplyStandard(ctx, "iec_400_230");`, `{ kinds: ["service_catalog"] }`),
+    topics: ["supply standard", "set supply standard", "voltage standard", "400/230 V", "400Y/230", "230V single-pole", "400V three-phase", "IEC", "European", "network-400-230v"],
   },
   {
     name: "documents.keynote",
@@ -5440,7 +5499,7 @@ export default defineScript({
   },
   {
     name: "documents.underlays",
-    summary: 'Read kinds: ["drawing_underlay"] for saved CAD, PDF and image links. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.',
+    summary: 'Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.',
     signature: "underlays(ctx: ScriptContext): readonly UnderlaySummary[]",
     example: layout(`    const list = documents.underlays(ctx);
     ctx.report("Linked underlays", list);`, '{ levels: true, kinds: ["drawing_underlay", "reference_plane", "view"] }'),
@@ -5744,6 +5803,46 @@ export default defineScript({
     example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 140, y: 140 }, { x: 260, y: 140 }] });\n    markups.clear(ctx, sh, { status: "open" });`),
     topics: ["markups", "clear markups", "delete markups"],
     searchPhrases: ["clear all markups", "clear addressed markups", "remove resolved markups", "delete redlines"],
+  },
+  {
+    name: "markups.viewsWithMarkups",
+    summary: "Lists every 2D model view (floor plan, ceiling plan, section, elevation, or detail) that has review markups matching status (default \"open\"), with markup counts and model-space bounds in feet.",
+    signature: 'viewsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }): readonly MarkedViewSummary[]',
+    example: layout(`    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const plan = ctx.id("plan");\n    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });\n    markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }], note: "Check clearance" });\n    ctx.report("Marked views", markups.viewsWithMarkups(ctx));`, '{ kinds: ["level", "view", "drawing_item"] }'),
+    topics: ["markups", "view markups", "model view markups", "floor plan markups", "enlarged plan markups", "viewsWithMarkups", "review", "redline"],
+    searchPhrases: ["which views have markups", "find markups on model views", "list marked floor plans", "model view redlines"],
+  },
+  {
+    name: "markups.listView",
+    summary: "Lists review markups on one 2D model view (by view id or name), including status, note, and model-space coordinates (ft).",
+    signature: 'listView(ctx: ScriptContext, viewRef: string, opts?: { status?: MarkupStatus | "all"; includeModelPoints?: boolean }): readonly ViewMarkupSummary[]',
+    example: layout(`    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const plan = ctx.id("plan");\n    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });\n    markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }], note: "Verify duct route" });\n    ctx.report("Plan markups", markups.listView(ctx, plan));`, '{ kinds: ["level", "view", "drawing_item"] }'),
+    topics: ["markups", "view markups", "list view markups", "floor plan markups", "model view markups", "review", "redline"],
+    searchPhrases: ["list markups on a view", "read markups on floor plan", "inspect model view redlines"],
+  },
+  {
+    name: "markups.addOnView",
+    summary: "Adds a felt-tip marker or highlighter review stroke directly on a 2D model view (floor plan, ceiling plan, section, elevation, or detail) in model-space coordinates (plain mm or units.* Measures). Non-printing by default.",
+    signature: "addOnView(ctx: ScriptContext, viewRef: string, spec: AddViewMarkupSpec): string",
+    example: layout(`    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const plan = ctx.id("plan");\n    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });\n    markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }], color: "#dc2626", note: "Shift branch north" });`),
+    topics: ["markups", "view markups", "add view markup", "markup floor plan", "redline model view", "enlarged plan markup", "review"],
+    searchPhrases: ["add markup to floor plan", "mark up a model view", "redline a plan view without a sheet"],
+  },
+  {
+    name: "markups.renderView",
+    summary: "Queues a 2D model-view PNG image with its review markups overlaid in vivid colour (optionally cropped to focused markups) so bim_run_script returns the picture directly.",
+    signature: "renderView(ctx: ScriptContext, viewRef: string, opts?: RenderViewMarkupOptions): ScriptRenderRequest",
+    example: layout(`    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const plan = ctx.id("plan");\n    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });\n    const id = markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }], note: "Check valve access" });\n    markups.renderView(ctx, plan, { focusMarkupIds: [id] });`),
+    topics: ["markups", "view markups", "render view markups", "screenshot view markups", "visual review", "redline"],
+    searchPhrases: ["render floor plan with markups", "show model view markups", "image of marked view"],
+  },
+  {
+    name: "markups.clearView",
+    summary: "Deletes review marks from one 2D model view. Use status to clear only open, addressed, or resolved marks. Omitting the filter clears all markups on the view. Unknown options and invalid status values are refused.",
+    signature: "clearView(ctx: ScriptContext, viewRef: string, opts?: { status?: MarkupStatus }): void",
+    example: layout(`    building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const plan = ctx.id("plan");\n    ctx.edit({ type: "create_view", viewId: plan, name: "Level 1 Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } });\n    markups.addOnView(ctx, plan, { points: [{ x: units.ft(4), y: units.ft(4) }, { x: units.ft(10), y: units.ft(4) }] });\n    markups.clearView(ctx, plan, { status: "open" });`),
+    topics: ["markups", "view markups", "clear view markups", "delete view markups"],
+    searchPhrases: ["clear markups on a view", "delete floor plan redlines", "remove view markups"],
   },
   {
     name: "ctx.editSteps",
