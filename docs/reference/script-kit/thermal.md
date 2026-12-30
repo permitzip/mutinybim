@@ -21,6 +21,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit.
 - [`thermal.checkCfdMeshes`](#thermalcheckcfdmeshes): Compare two or three successively finer runs of one case.
 - [`thermal.importVelocityFrames`](#thermalimportvelocityframes): Import external XYZ velocities for read-only playback in Thermal & loads.
+- [`thermal.hoodTracerBalance`](#thermalhoodtracerbalance): Balance measured gross tracer release, hood capture, spill and storage in one control volume.
 - [`thermal.importDesignDay`](#thermalimportdesignday): Save one external EnergyPlus design day on placed equipment.
 - [`thermal.occupiedAirSpeed`](#thermaloccupiedairspeed): Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit.
 - [`thermal.unitAirStates`](#thermalunitairstates): Read the saved EnergyPlus result of one packaged unit.
@@ -890,6 +891,40 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(200) });
     ctx.report("Airflow playback", { spaceId, plan, sheet, frames: frames.length });
     ctx.label("Show synthetic velocity playback");
+  },
+});
+```
+
+</details>
+
+## thermal.hoodTracerBalance
+
+Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.
+
+```ts
+hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanceResult
+```
+
+Topics: hood capture, hood tracer balance, kitchen plume, cookline spill, tracer capture efficiency
+
+Search phrases: hood capture, hood tracer balance, kitchen plume, cookline spill, tracer capture efficiency
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Illustrative integrated tracer measurements. Never substitute net kitchen heat from the room load table.
+    const run = { hoodId: "H-1", applianceId: "F-1", interval: "Cooking peak", durationS: 60,
+      source: "Synthetic hood trial", emittedG: 100, capturedG: 80, initialG: 0, finalG: 8, toleranceG: 1 };
+    ctx.report("Measured escape", thermal.hoodTracerBalance({ ...run, basis: "gross_tracer", escapedG: 12 }));
+    ctx.report("Unaccounted spill requires review", thermal.hoodTracerBalance({ ...run, basis: "gross_tracer", escapedG: 0 }));
   },
 });
 ```

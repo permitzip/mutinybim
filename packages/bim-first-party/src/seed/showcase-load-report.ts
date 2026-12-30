@@ -30,6 +30,8 @@ export function showcaseLoadReportSheet(): readonly Command[] {
     { type: "create_text_note", itemId: "note-m310-motor-heat-balance", ownerId: LOAD_REPORT_SHEET, at: { x: 45, y: 25 }, width: 244, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Motor losses    motor-heat-balance traces shaft work and casing heat." }] }] },
     table("summary", { x: 45, y: 45 }),
+    { type: "create_text_note", itemId: "note-m310-hood-tracer-balance", ownerId: LOAD_REPORT_SHEET, at: { x: 302, y: 25 }, width: 244, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Hood capture    hood-tracer-balance checks spill and storage using gross tracer mass." }] }] },
     table("rooms", { x: 422, y: 45 }),
     table("assumptions", { x: 422, y: 230 }),
   ];

@@ -6,6 +6,7 @@ export * from "./design-day-chart";
 export * from "./airflow/room-boundaries";
 export * from "./internal-loads";
 export * from "./gain-inputs";
+export * from "./gains/hood-tracer-balance";
 export * from "./gain-schedules";
 export * from "./epjson/compiler";
 export * from "./epjson/curves-and-schedules";

@@ -1398,6 +1398,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("sampled-airflow"),
   },
   {
+    name: "thermal.hoodTracerBalance",
+    summary: "Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.",
+    topics: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
+    searchPhrases: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
+    signature: "hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanceResult",
+    example: kitExampleSource("hood-tracer-balance"),
+  },
+  {
     name: "thermal.importDesignDay",
     summary: "Save one external EnergyPlus design day on placed equipment. Use reads: { all: true }. Pass an unquoted two-column eplusout.csv extract with Date/Time and one KEY:Variable [unit](TimeStep) column (W, C, m3/s, %, or empty), 96 rows MM/DD HH:MM:00 ending 00:15 through 24:00. controllerId defaults to equipmentId and must own sequenceId (a step). Create a chart once using the returned data with hour and value fields. Reimport the same equipment, controller, step and seriesId to refresh in place. Use separate seriesIds for summer, winter or other variables. Keep the same EnergyPlus object, variable and units on refresh. The external run and its mapping are supplied by you. Only linked inputs and site changes since import are checked.",
     topics: ["thermal", "energyplus", "design day", "thermal.design_day", "chart", "eplusout.csv", "sequence"],
@@ -18012,11 +18020,42 @@ export interface FfeScheduleRow {
 /** rows sorted by tag (untagged last). missing: how many rows have no value for each field; a blank is counted, never filled. */
 export interface FfeScheduleResult { readonly rows: readonly FfeScheduleRow[]; readonly quantity: number; readonly missing: Readonly<Record<FfeField, number>> }
 
-export type SpaceAdjacencyRelation = "required" | "preferred" | "prohibited";
+export type SpaceAdjacencyRelation =
+  | "required"
+  | "preferred"
+  | "prohibited"
+  | "required_via_one"
+  | "preferred_via_one"
+  | "prohibited_via_one";
 /** One named pair of spaces and how they should relate. */
-export interface SpaceAdjacencyPair { readonly a: string; readonly b: string; readonly relation: SpaceAdjacencyRelation }
+export interface SpaceAdjacencyPair {
+  readonly a: string;
+  readonly b: string;
+  readonly relation: SpaceAdjacencyRelation;
+  /** Optional for \`*_via_one\` relations: restrict which spaces may act as the single intermediate space. */
+  readonly viaSpaceIds?: readonly string[];
+}
+/** Options for \`building.spaceAdjacency\`. */
+export interface SpaceAdjacencyOptions {
+  /** Whether a room separator line (open plan, no wall) counts as a modeled connection. Defaults to \`true\`. */
+  readonly roomSeparatorCountsAsConnection?: boolean;
+}
 /** A door, or an empty opening from the floor up, in the wall the two spaces share. */
 export interface SpaceAdjacencyAccess { readonly elementId: string; readonly openingType: string; readonly width: Measure }
+/** One hop of a connection between two spaces: a shared wall with doors/openings, or a room separator. */
+export interface SpaceAdjacencyHop {
+  readonly from: string;
+  readonly to: string;
+  readonly boundary: "wall" | "separator";
+  readonly wallIds: readonly string[];
+  readonly access: readonly SpaceAdjacencyAccess[];
+}
+/** A connection from \`a\` to \`b\` passing through one intermediate space (such as a corridor or vestibule). */
+export interface SpaceAdjacencyVia {
+  readonly spaceId: string;
+  readonly firstHop: SpaceAdjacencyHop;
+  readonly secondHop: SpaceAdjacencyHop;
+}
 export interface SpaceAdjacencyResult {
   readonly a: string;
   readonly b: string;
@@ -18030,8 +18069,10 @@ export interface SpaceAdjacencyResult {
   readonly access: readonly SpaceAdjacencyAccess[];
   /** Windows and other openings in the shared wall that are no way through: too high, too small or glazed. */
   readonly otherOpenings: readonly string[];
-  /** A direct modeled connection: a door or open opening in a shared wall, or a room separator. Not a passability or egress finding. */
+  /** A modeled connection matching this pair's relation. Not a passability or egress finding. */
   readonly connected: boolean;
+  /** Present for \`*_via_one\` relations: intermediate spaces connecting \`a\` and \`b\`, with both hops' boundaries and doors/openings. */
+  readonly via?: readonly SpaceAdjacencyVia[];
   readonly outcome: "met" | "not_met" | "violated";
   /** What to change, in words. Absent when the pair is as the brief asks. */
   readonly blocker?: string;
@@ -18043,13 +18084,50 @@ export type SpaceAdjacencyReport =
 /** A space use, by library and id, as a space stores it. */
 export interface RoomProgramUse { readonly libraryId: string; readonly useId: string }
 export interface RoomProgramTarget { readonly use: RoomProgramUse; readonly requiredCount?: number; readonly targetAreaPerSpace?: Measure }
+/** Explicit column mapping when reading a room program brief from a pasted table or model schedule. */
+export interface RoomProgramBriefColumns {
+  readonly use?: string;
+  readonly library?: string;
+  readonly count?: string;
+  readonly area?: string;
+}
+/** Pasted CSV, TSV, or Markdown table containing a room program brief. */
+export interface RoomProgramTableSpec {
+  readonly text: string;
+  readonly defaultLibraryId?: string;
+  readonly areaUnit?: string;
+  readonly columns?: RoomProgramBriefColumns;
+}
+/** A model schedule view (static table or list schedule) containing a room program brief. */
+export interface RoomProgramScheduleSpec {
+  readonly view: string;
+  readonly defaultLibraryId?: string;
+  readonly areaUnit?: string;
+  readonly columns?: RoomProgramBriefColumns;
+}
 export interface RoomProgramSpec {
-  /** The brief's name, such as "Clinic brief rev C". */
-  readonly name: string;
-  readonly targets: readonly RoomProgramTarget[];
+  /** The brief's name, such as "Clinic brief rev C". Optional when reading from \`schedule\`. */
+  readonly name?: string;
+  /** Target space uses as literals. Give exactly one of \`targets\`, \`table\`, or \`schedule\`. */
+  readonly targets?: readonly RoomProgramTarget[];
+  /** Target space uses as pasted CSV, TSV, or Markdown table text (or \`RoomProgramTableSpec\`). */
+  readonly table?: string | RoomProgramTableSpec;
+  /** Target space uses read from a model schedule view by ID or name (or \`RoomProgramScheduleSpec\`). */
+  readonly schedule?: string | RoomProgramScheduleSpec;
   /** The spaces to compare. Only these are counted, not the rest of the model. */
   readonly actualSpaceIds: readonly string[];
 }
+export type RoomProgramBriefRowStatus = "ok" | "missing_use" | "unknown_use" | "duplicate_use" | "invalid_count" | "invalid_area" | "missing_area_unit" | "formula_rejected" | "too_many_targets";
+export interface RoomProgramBriefRow {
+  readonly row: number;
+  readonly status: RoomProgramBriefRowStatus;
+  readonly use?: RoomProgramUse;
+  readonly rawUse?: string;
+  readonly message?: string;
+}
+export type RoomProgramBriefSource =
+  | { readonly kind: "table"; readonly format: "csv" | "tsv" | "markdown" }
+  | { readonly kind: "schedule"; readonly viewId: string; readonly viewName: string };
 export type RoomProgramNotCheckedReason = "unread" | "not_a_space" | "no_use" | "unplaced" | "unreviewed_detection" | "open_boundary" | "unsupported_bounds" | "invalid_outline";
 export type RoomProgramSpaceEvidence =
   | { readonly spaceId: string; readonly status: "measured"; readonly use: RoomProgramUse; readonly planArea: Measure; readonly differenceFromTarget: Measure | null }
@@ -18078,6 +18156,8 @@ export interface RoomProgramComparison {
   /** Per-space evidence, spaces not checked first, as many as fit in one report. */
   readonly spaces: readonly RoomProgramSpaceEvidence[];
   readonly omittedSpaceDetails: number;
+  readonly briefSource?: RoomProgramBriefSource;
+  readonly briefRows?: readonly RoomProgramBriefRow[];
 }
 
 /** What cost.caseworkRuns measures. */
@@ -19737,6 +19817,38 @@ export interface CompareScenariosOptions {
   readonly defaultHeatingEfficiency?: number;
   readonly occupiedHoursPerYear?: number;
 }
+export interface HoodTracerBalanceSpec {
+  readonly hoodId: string;
+  readonly applianceId: string;
+  readonly source: string;
+  readonly basis: "gross_tracer";
+  readonly interval: string;
+  readonly durationS: number;
+  readonly emittedG: number;
+  readonly capturedG: number;
+  readonly escapedG: number;
+  readonly initialG: number;
+  readonly finalG: number;
+  readonly toleranceG: number;
+}
+
+export interface HoodTracerBalanceResult {
+  readonly hoodId: string;
+  readonly applianceId: string;
+  readonly source: string;
+  readonly interval: string;
+  readonly durationS: number;
+  readonly emittedG: number;
+  readonly capturedG: number;
+  readonly escapedG: number;
+  readonly accumulationG: number;
+  readonly residualG: number;
+  readonly toleranceG: number;
+  readonly balanced: boolean;
+  readonly captureFraction: number | null;
+  readonly review: string;
+}
+
 export interface RankReturnSitesSpec {
   readonly caseIds: readonly string[];
   readonly maxImbalanceFraction: number;
