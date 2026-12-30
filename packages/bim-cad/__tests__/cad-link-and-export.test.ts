@@ -15,9 +15,11 @@ import {
   executeCommand,
   reviewUnderlayOpeningImpacts,
   resolveUnderlayFrame,
+  underlayVectorsOf,
   underlayWorldGeometry,
   withUpgradePolicy,
   type Command,
+  type DrawingUnderlay,
   type ModelState,
 } from "@permitzip/bim-kernel";
 import { exportTargetDeterminismProblem, exportTo } from "@permitzip/bim-kernel/formats";
@@ -101,7 +103,9 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       calibration: { method: "cad_units", unit: "mm" },
       vectors: parsed.vectors,
     }]);
-    expect(JSON.parse(JSON.stringify(linked)).elements.coverage.vectors.externalDrawingCount).toBe(2);
+    const reopened = JSON.parse(JSON.stringify(linked)) as ModelState;
+    const coverage = reopened.elements.coverage as DrawingUnderlay;
+    expect(underlayVectorsOf(reopened.elements, coverage)?.externalDrawingCount).toBe(2);
   });
 
   function drawing(lines: readonly (readonly [number, number, number, number, number?])[]) {
@@ -131,10 +135,13 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     const after = runAll(before, [command]);
     const original = before.elements.grid;
     if (original?.kind !== "drawing_underlay") throw new Error("Expected a linked drawing");
-    expect(after.elements.grid).toMatchObject({
+    const updated = after.elements.grid;
+    if (updated?.kind !== "drawing_underlay") throw new Error("Expected reloaded drawing");
+    expect(updated).toMatchObject({
       source: { ref: "second", sourceFileDigest: replacement.sourceFileDigest },
-      locked: true, calibration: original.calibration, vectors,
+      locked: true, calibration: original.calibration,
     });
+    expect(underlayVectorsOf(after.elements, updated)).toEqual(vectors);
     expect(() => runAll(after, [command])).toThrow(/current original/);
     expect(() => runAll(before, [{ ...command, vectors: undefined }])).toThrow(/replacement vectors/);
     expect(() => runAll(before, [{ ...command, vectors: { ...vectors, cadUnit: "ft" } }])).toThrow(/units/);
@@ -142,7 +149,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(() => runAll(before, [{ ...command, vectors: { ...vectors, segments: [[0, 0, 100, 0, vectors.layers.length]] } }])).toThrow(/missing layer/);
     const vertical = runAll(before, [{ ...command, vectors: { ...vectors, segments: [], segments3d: [[0, 0, 0, 0, 0, 500, 0]] } }]);
     expect(vertical.elements.grid).toHaveProperty("source.ref", "second");
-    expect(before.elements.grid).toMatchObject({ source, vectors: original.vectors });
+    expect(before.elements.grid).toMatchObject({ source });
+    expect(underlayVectorsOf(before.elements, original)).toEqual(underlayVectorsOf(before.elements, before.elements.grid as DrawingUnderlay));
   });
 
   it("compares two parsed DXF issues in the model plane, preserves duplicates and does not apply an edit", () => {
@@ -233,10 +241,11 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       vectors: parsed.vectors,
     }]);
     const reopened = JSON.parse(JSON.stringify(linked)) as ModelState;
-    expect(reopened.elements["source-check"]).toMatchObject({
+    const sourceCheck = reopened.elements["source-check"] as DrawingUnderlay;
+    expect(sourceCheck).toMatchObject({
       source: { sourceFileDigest },
-      vectors: { sourceVersion: parsed.sourceVersion },
     });
+    expect(underlayVectorsOf(reopened.elements, sourceCheck)).toMatchObject({ sourceVersion: parsed.sourceVersion });
     expect(reopened.elements["source-check"]).not.toHaveProperty("source.sourceDigest");
     const edited = runAll(reopened, [{ type: "edit_underlay", underlayId: "source-check", opacityPct: 51 }]);
     expect(edited.elements["source-check"]).toHaveProperty("source.sourceFileDigest", sourceFileDigest);
@@ -474,7 +483,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     const labels = { ...vectors, segments: [], texts: [{ text: "LEVEL 1", height: 12, x: 1, y: 1, layerIndex: 0 }] };
     for (const scan of [{ ...vectors, segments: [] }, labels]) {
       expect(() => runAll(before, [{ ...reload, vectors: scan }])).toThrow(/linework/);
-      expect(before.elements.paper).toMatchObject({ source, vectors, locked: true });
+      expect(before.elements.paper).toMatchObject({ source, locked: true });
+      expect(underlayVectorsOf(before.elements, before.elements.paper as DrawingUnderlay)).toEqual(vectors);
     }
     expect(runAll(before, [{ ...reload, vectors }]).elements.paper).toHaveProperty("source.ref", "revision");
     const annotations = runAll(sampleBuilding(), [{ ...place, vectors: labels }]);
