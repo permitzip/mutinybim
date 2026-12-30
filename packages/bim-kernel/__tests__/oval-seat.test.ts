@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { faceOpeningMesh, fittingBody, fittingMesh, ringPoint, spiralSeamValues, takeoffRimFit } from "../src";
+import { builtinPartType, faceOpeningMesh, resolveConnectors, runFacePlacement, fittingBody, fittingMesh, ringPoint, spiralSeamValues, takeoffRimFit } from "../src";
 import { extractExportScene } from "../src/export/mesh-scene";
 import { element, twoLevels, type Log } from "./a13a-fixtures";
 
@@ -127,5 +127,95 @@ test.each([1, -1])("both folded ducts stay open across the collar on side %i aft
       expect(branchRim.size).toEqual(hostRim.size);
       expect(new Set([...hostRim, ...branchRim])).toEqual(throat);
     }
+  }
+});
+
+function opposedSeats(x = 2600) {
+  // Opposite flanks clear one another even though their station ranges overlap.
+  const log = sample(1);
+  log.ok({ type: "route_run", domain: "duct", levelId: "L2", elevationMm: 3000, system: { id: "supply", kind: "supply_air" },
+    idPrefix: "opposite", size: oval(500, 200), from: { kind: "run_branch", segmentId: "host-s1" },
+    points: [{ x, y: 0 }, { x, y: -2000 }] });
+  log.ok({ type: "swap_fitting", fittingId: "opposite-f1", family: "duct.tap.straight", params: { collar_mm: 75 } });
+  return log;
+}
+
+test.each(["coarse", "medium", "fine"] as const)("offset opposed oval seats keep both rims at %s detail", detail => {
+  const log = opposedSeats();
+  const ids = ["host-s1", "neck-f1", "neck-s1", "opposite-f1", "opposite-s1"];
+  const scene = extractExportScene(log.head, { kind: "elements", ids: ids.map(id => element(log.head, id).id) },
+    { detail, centerAtOrigin: false });
+  const edges = (id: string) => boundary(scene.nodes.find(node => node.id === id)!);
+  const host = edges("host-s1");
+  const count = { coarse: 12, medium: 20, fine: 32 }[detail];
+  expect(host.size).toBe(2 * count);
+  for (const branch of ["neck", "opposite"]) {
+    const rim = edges(branch + "-f1");
+    const outlet = edges(branch + "-s1");
+    expect(outlet.size).toBe(count);
+    expect(rim.size).toBe(2 * count);
+    for (const edge of outlet) expect(rim.delete(edge)).toBe(true);
+    for (const edge of rim) expect(host.delete(edge)).toBe(true);
+  }
+  expect(host.size).toBe(0);
+  // The two halves meet along the top and bottom. No two triangles may
+  // traverse a seam edge in the same direction or leave a T junction.
+  const cut = faceOpeningMesh(log.head.elements, joint(log).main, { radialSegments: count });
+  if (!cut) throw new Error("Missing opposed holes");
+  const directed = new Set<string>();
+  for (let i = 0; i < cut.indices.length; i++) {
+    const a = cut.indices[i], b = cut.indices[i % 3 === 2 ? i - 2 : i + 1];
+    if (a === b) throw new Error("Collapsed host triangle");
+    directed.add(a + " " + b);
+  }
+  expect(directed.size).toBe(cut.indices.length);
+  expect(boundary(cut).size).toBe(2 * count);
+});
+
+/** Signed area against the outward direction of this straight, convex duct.
+ * At its caps use the axis instead. A collapsed triangle also scores zero. */
+function expectOutward(mesh: Mesh) {
+  const { positions: p, indices: idx } = mesh;
+  let least = Infinity;
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = 3 * idx[i]!, b = 3 * idx[i + 1]!, c = 3 * idx[i + 2]!;
+    const x = p[a]!, y = p[a + 1]!, z = p[a + 2]!;
+    const ux = p[b]! - x, uy = p[b + 1]! - y, uz = p[b + 2]! - z;
+    const vx = p[c]! - x, vy = p[c + 1]! - y, vz = p[c + 2]! - z;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const cap = ux === 0 && vx === 0 && (x === 0 || x === 5000);
+    least = Math.min(least, cap ? (x === 0 ? -nx : nx) : ny * y + nz * (z - 3000));
+  }
+  expect(least).toBeGreaterThan(0);
+}
+
+test.each(["top", "bottom"] as const)("an unrelated %s register preserves both offset oval seats", face => {
+  const log = opposedSeats(face === "top" ? 2600 : 2400);
+  const s = face === "top" ? 4000 : 1000;
+  const type = builtinPartType("builtin:supply-diffuser-10@1")!;
+  const pose = runFacePlacement(joint(log).main, s, face, resolveConnectors(type.definition)[0]!);
+  if ("refused" in pose) throw new Error(pose.refused);
+  log.ok({ type: "place_part", partId: "diffuser", typeId: type.id, partType: type.definition, levelId: "L2", ...pose });
+  log.ok({ type: "attach_run_face", segmentId: "host-s1", partId: "diffuser", connectorId: "neck", fittingId: "register", s, face });
+  const { main } = joint(log);
+  expect(main.branches).toHaveLength(3);
+  for (const radialSegments of [12, 20, 32]) {
+    const skin = (branches: typeof main.branches) => {
+      const mesh = faceOpeningMesh(log.head.elements, { ...main, branches }, { radialSegments });
+      if (!mesh) throw new Error("Missing openings");
+      return mesh;
+    };
+    // Each opening on its own gives the exact rim the combined cut must preserve.
+    const rims = new Set<string>();
+    for (const id of main.branches) {
+      const rim = boundary(skin([id]));
+      expect(rim.size).toBe(radialSegments);
+      for (const edge of rim) rims.add(edge);
+    }
+    const mesh = skin(main.branches);
+    const edges = boundary(mesh);
+    expect(edges.size).toBe(3 * radialSegments);
+    expect(edges).toEqual(rims);
+    expectOutward(mesh);
   }
 });

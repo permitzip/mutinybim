@@ -22,6 +22,7 @@ interface Opening {
   across: number;
   round: boolean;
   oval?: Ring;
+  stations?: number[];
 }
 
 /** Half the arc removed, in ringPoint's parameter. Project the connector
@@ -126,14 +127,18 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
   // Only a port edge or a circular rim sample needs a new cross-section.
   // Sweep stations in order, considering only ports crossing this strip.
   const stops = new Set(spans?.flat() ?? [first, last]);
+  const opposed = seg.size.shape === "oval" && seg.size.width > seg.size.height &&
+    holes.some(h => h.face === 0) && holes.some(h => h.face === 2);
   const starts = spans && new Set(spans.map(([a]) => a));
   for (const hole of holes) {
     if (hole.oval) {
       // Sample exactly the same polar angles as the collar loft. Its upper
       // and lower edges share stations along the main.
+      if (opposed) hole.stations = [];
       for (let i = 0; i <= 2 * count; i++) {
         const rim = hole.oval;
         const s = hole.s + dot3(sub3(ringPoint(rim, i * QUARTER / count), rim.center), axis);
+        hole.stations?.push(s);
         if (s > first && s < last) stops.add(s);
       }
       continue;
@@ -145,6 +150,18 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
     }
   }
   holes.sort((a, b) => (a.s - a.along) - (b.s - b.along));
+  if (opposed) {
+    // A bridge needs an intact top and bottom along that saddle only.
+    // Sweep the same sorted spans so a distant register cannot split its rim.
+    const mounts = holes.filter(h => h.face === 1 || h.face === 3);
+    let nextMount = 0;
+    for (const hole of holes) {
+      if (!hole.stations) continue;
+      let mount = mounts[nextMount];
+      while (mount && mount.s + mount.along < hole.s - hole.along - EPS) mount = mounts[++nextMount];
+      if (mount && mount.s - mount.along <= hole.s + hole.along + EPS) delete hole.stations;
+    }
+  }
   // Leave smooth bands for mounts, clipped to the actual fitting faces.
   // The stops also keep partial hole rims out of the folded strips.
   const seats: { lo: number; hi: number }[] = [];
@@ -204,6 +221,28 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
     for (const hole of active) cuts[hole.face] = Math.max(cuts[hole.face], angle(profile, hole, s));
     return cuts;
   }
+  // A cross-section introduced by the opposite port must not subdivide
+  // a collar edge. Bridge that strip on this side, keeping the intermediate
+  // vertices only on the shared top and bottom seams.
+  const bridges: [Section[], Section[], Section[], Section[]] = [[], [], [], []];
+  function stitchSeam(q: Quarter, path: Section[], end: Section, begin: number) {
+    // The first triangle touches the seam if the quarter starts there,
+    // otherwise the last triangle touches it. Fan it from the same apex.
+    const reverse = q % 2 === 1;
+    const phi = (reverse ? q : q + 1) * QUARTER;
+    const edge = [...path, end].map(section => vertex(section, phi));
+    if (reverse) edge.reverse();
+    const offset = reverse ? begin : indices.length - 3;
+    const apex = indices.slice(offset, offset + 3).find(v => v !== edge[0] && v !== edge[edge.length - 1]);
+    if (apex === undefined) throw new RangeError("Missing seam triangle");
+    let previous = edge[0];
+    for (const [i, v] of edge.entries()) {
+      if (previous !== undefined && i === 1) indices.splice(offset, 3, apex, previous, v);
+      else if (previous !== undefined && i > 1) indices.push(apex, previous, v);
+      previous = v;
+    }
+    path.length = 0;
+  }
   let prev: Section | undefined;
   let next = 0;
   for (const s of [...stops].sort((a, b) => a - b)) {
@@ -232,8 +271,21 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
       }
       spiralStrip(profile, axis, seam, prev.s - first, s - first, rim, point, indices);
     } else {
+      let skip: Quarter | undefined;
+      if (opposed && s < last - EPS) {
+        for (const hole of active) {
+          if (hole.stations && !hole.stations.some(t => Math.abs(s - t) < EPS)) skip = hole.face;
+        }
+      }
       for (const [q, following] of QUARTERS) {
-        const a = arc(prev, q, following, prev.after);
+        const path = bridges[q];
+        if (skip === q || skip === following) {
+          path.push(prev);
+          continue;
+        }
+        const startOfStrip = path[0] ?? prev;
+        const begin = indices.length;
+        const a = arc(startOfStrip, q, following, startOfStrip.after);
         const b = arc(section, q, following, before);
         // Stitch the two ordered arcs even when a curved rim passes a sample.
         let i = 0, j = 0;
@@ -249,6 +301,10 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
             onB = nextB;
             j++;
           } else break;
+        }
+        if (path.length) {
+          path.push(prev);
+          stitchSeam(q, path, section, begin);
         }
       }
     }
