@@ -4,6 +4,78 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Define, verify, and bevel a post head under a sloped rafter
+
+Builds an 80 × 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise sloped rafter, explicitly defines a flush bearing joint, verifies the 47.4 mm overlap and 47.4 mm gap before cutting, previews the bevel geometry, applies the head bevel, and confirms zero gap/overlap in Coordination.
+
+Run it: `npm run example -- timber-joint-bevel`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/timber-joint-bevel.ts`](../../packages/bim-script/examples/timber-joint-bevel.ts).
+
+```ts
+/** Run locally with `npm run example -- timber-joint-bevel`. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "timber-joint-level", name: "Timber gable joint", elevation: mm(0) });
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+    // Minimal repro (#984): 80 x 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise rafter.
+    const postId = building.column(ctx, {
+      id: "timber-post-1",
+      level,
+      at: point(0, 0),
+      width: mm(80),
+      depth: mm(120),
+      height: mm(1000),
+      columnMaterial: "timber",
+    });
+    const rafterId = building.roof(ctx, {
+      id: "timber-rafter-1",
+      level,
+      points: [point(-40, -100), point(40, -100), point(40, 100), point(-40, 100)],
+      form: "shed",
+      baseOffset: mm(921),
+      thickness: mm(160),
+      slopeDirectionDeg: 90,
+      slopeRise: 0.79,
+    });
+
+    // 1. Define the explicit flush bearing joint without inferring from proximity.
+    const jointId = building.memberJoint(ctx, {
+      id: "post-rafter-joint-1",
+      lowerId: postId,
+      upperId: rafterId,
+      kind: "flush_bearing",
+      lowerFace: "head",
+      upperFace: "underside",
+      tolerance: mm(2),
+    });
+
+    // 2. Verify before beveling: 47.4 mm overlap on the low edge and 47.4 mm gap on the high edge.
+    ctx.report("Before bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+
+    // 3. Preview the bevel geometry (read-only), then apply the explicit cut.
+    const preview = building.previewMemberJoint(ctx, { jointId, mode: "bevel" });
+    ctx.report("Bevel preview", preview);
+    building.applyMemberJoint(ctx, { jointId, mode: "bevel" });
+
+    // 4. Re-verify after beveling: full flush bearing within tolerance in Coordination.
+    ctx.report("After bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+    ctx.report("Coordination", checks.clashReport(ctx, { ids: [jointId], types: ["junctions"], detail: "full", tolerance: mm(2) }));
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Defined, verified, previewed and applied a flush-bearing bevel on the timber post head under the 0.79-rise rafter." });
+    }
+    ctx.label("Define, verify and bevel a timber post head under a sloped rafter");
+  },
+});
+```
+
 ## 400/230 V three-phase network and loads
 
 Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.
@@ -31049,6 +31121,51 @@ export default defineScript({
       notClosable: all.filter((b) => b.state !== "open" && b.state !== "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
       note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : "Run again with step \"close\" and a target to close one.",
     });
+  },
+});
+```
+
+## Reopen a closed branch from Main
+
+Lists closed branch IDs. Run step "reopen" with one ID to resume editing that same branch, keeping its history and base revision. Showcase sheet G-707 uses the MEP test branch.
+
+Run it: `npm run example -- branch-reopen`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-reopen.ts`](../../packages/bim-script/examples/branch-reopen.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Resume work on a closed branch from Main. Run inspect first, then use
+ * the closed branch's exact id with step "reopen". On Showcase, sheet
+ * G-707 uses the MEP copy from the branch-close walkthrough.
+ *
+ * Read-only start: npm run example -- branch-reopen
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "List closed branches" },
+        { value: "reopen", label: "Reopen the selected branch" },
+      ],
+    },
+    target: { type: "text", label: "Closed branch ID from inspect", default: "", maxLength: 200 },
+  },
+  run(ctx, { step, target }) {
+    const closedBranches = branches.list(ctx).filter(b => b.state === "closed");
+    if (step === "inspect") {
+      ctx.report("Closed branches", closedBranches.map(b => ({ id: b.id, name: b.name, baseRevision: b.baseRevision })));
+      return;
+    }
+    if (step !== "reopen") throw new Error("Choose inspect or reopen.");
+    const closed = closedBranches.find(b => b.id === target.trim());
+    if (!closed) throw new Error("Run inspect on Main and copy the ID of a closed branch.");
+    branches.reopen(ctx, { target: closed.id });
+    ctx.label(`Reopen "${closed.name}" (${closed.id})`);
   },
 });
 ```

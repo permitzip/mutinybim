@@ -25,6 +25,24 @@ import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpe
 import { changeHollowMetalWall, hollowMetalFrameWalls as hollowMetalFrameWallsImpl, hollowMetalFrameInputs as hollowMetalFrameInputsImpl, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 import { removeWallRecess as removeWallRecessImpl, wallRecess as wallRecessImpl, wallRecesses as wallRecessesImpl, type WallRecessesRead, type WallRecessSpec } from "./kit-wall-recess";
 export type { WallRecessesRead, WallRecessSpec } from "./kit-wall-recess";
+import {
+  applyMemberJoint as applyMemberJointImpl,
+  memberJoint as memberJointImpl,
+  previewMemberJoint as previewMemberJointImpl,
+  setColumnHeadCut as setColumnHeadCutImpl,
+  verifyMemberJoint as verifyMemberJointImpl,
+} from "./kit-member-joint";
+export type {
+  ColumnHeadCutSpec,
+  MemberJointContactSummary,
+  MemberJointModelNotchSpec,
+  MemberJointModelSpec,
+  MemberJointNotchSpec,
+  MemberJointPreview,
+  MemberJointSpec,
+  SetColumnHeadCutSpec,
+  VerifyMemberJointOptions,
+} from "./kit-member-joint";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
@@ -3659,6 +3677,16 @@ export const building = {
     } satisfies Command);
     return id;
   },
+  /** Explicitly define a bearing, notch, deliberate clearance or connector joint between two named members. Never infers a joint from proximity. */
+  memberJoint: memberJointImpl,
+  /** Verify the full contact footprint of an explicitly defined member joint without modifying the model. */
+  verifyMemberJoint: verifyMemberJointImpl,
+  /** Preview explicit bevel or shoulder-notch geometry for a named joint without modifying the model. */
+  previewMemberJoint: previewMemberJointImpl,
+  /** Apply the explicitly selected bevel or shoulder-notch geometry (`set_column_head_cut`) so Coordination, 3D views and IFC export use the same solid. */
+  applyMemberJoint: applyMemberJointImpl,
+  /** Directly set or clear an explicit bevel or shoulder-notch cut on a rectangular vertical column head. */
+  setColumnHeadCut: setColumnHeadCutImpl,
   /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth`, AISC `section` or precast concrete `section` (`12DT30`, field-topped `12DT34+3`, `IT32/20`, `L32/20`, `RB36/24`, `SP72/8`; a double tee's `width` is its flange width), `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. An unknown section is refused; a wide flange the catalogue lacks is given with its own dimensions (`WideFlangeSpec`). A sloped beam (a parking ramp's double tee): `startOffset` and `endOffset`, each end's top above the level (ends plumb, depth vertical, at most 45°). Its own section (an angle, a lintel, an I from a file): `outline`, across its line (x to its left looking from `from` to `to`, y up, its top placed on the line); it sets the width and depth. */
   beam(
     ctx: ScriptContext,

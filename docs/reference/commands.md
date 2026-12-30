@@ -200,6 +200,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_branch_system`](#set_branch_system) | kernel |
 | [`set_cast_in`](#set_cast_in) | kernel |
 | [`set_classification`](#set_classification) | kernel |
+| [`set_column_head_cut`](#set_column_head_cut) | kernel |
 | [`set_construction_stage`](#set_construction_stage) | kernel |
 | [`set_element_anchor`](#set_element_anchor) | kernel |
 | [`set_element_basis`](#set_element_basis) | kernel |
@@ -1879,6 +1880,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - system: string
 - code: string
 
+## set_column_head_cut
+
+- columnId: string
+- headCut: { kind: "bevel"; offsetMm?: number; riseX: number; riseY: number } | { kind: "notch"; side: "x+"|"x-"|"y+"|"y-"; widthMm: number; depthMm: number; seatRiseX?: number; seatRiseY?: number } | null
+
 ## set_construction_stage
 
 - elementIds: string[]
@@ -2365,6 +2371,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - columnId: string
 - targetId: string
 - clearanceMm?: number
+- toleranceMm?: number
+- jointKind?: "flush_bearing"|"notch"|"clearance"|"connector"
+- lowerFace?: "head"|"notch_seat"|"top"
+- upperFace?: "underside"
+- notch?: { side: "x+"|"x-"|"y+"|"y-"; widthMm: number; depthMm: number; slopeSeat?: boolean }
+- connector?: { specification: string; partId?: string }
 
 ## struct.delete_pad_calc
 
