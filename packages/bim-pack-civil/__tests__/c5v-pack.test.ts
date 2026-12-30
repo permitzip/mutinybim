@@ -137,6 +137,7 @@ describe("civil pack contract", () => {
       "civil.zoning_envelope",
       "civil.feature_line_exchange",
       "civil.road_report",
+      "civil.road_points",
       "civil.pool_report",
       "civil.street_references",
       "civil.road_ground",
@@ -149,6 +150,7 @@ describe("civil pack contract", () => {
       "civil.site_compliance",
       "civil.esc_summary",
       "civil.clear_vision",
+      "civil.plant_shade",
       "civil.plant_spread",
     ]);
     expect(inside.charts).toEqual(["civil.inlet_capacity_curve"]);

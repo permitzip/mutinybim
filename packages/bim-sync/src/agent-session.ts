@@ -260,6 +260,16 @@ export class AgentSession {
     return this.client.mergeIntoAvailable();
   }
 
+  /** #1488: the server previews and starts reviewed reversal branches for Main merges. */
+  reverseMergeAvailable(): boolean {
+    return this.client.reverseMergeAvailable();
+  }
+
+  /** Main can restore a closed proposal under its original id. */
+  branchReopenAvailable(): boolean {
+    return this.client.branchReopenAvailable();
+  }
+
   coverageAvailable(): boolean {
     return this.client.coverageAvailable();
   }

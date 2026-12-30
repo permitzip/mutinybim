@@ -281,6 +281,14 @@ function matchingSources(sources: readonly LinkedSurfaceSource[], linkedModelId:
   return sources.filter((s) => s.modelId === req);
 }
 
+/** Use the converter's placement selection, retaining an unloaded id so it still counts as not loaded. */
+function copyFilter(sources: readonly LinkedSurfaceSource[], id: string | undefined) {
+  if (id === undefined) return {};
+  const matches = id ? matchingSources(sources, id) : [];
+  if (!matches.length) return { linkId: id };
+  return { linkIds: new Set(matches.map(s => s.linkId ?? s.modelId)) };
+}
+
 /** 1-for-1 linked IFC element to native part converter with provenance stamping and optional linked-wall hosting. */
 export function convertLinkedPartsImpl(ctx: ScriptContext, spec: ConvertLinkedPartsSpec): ConvertLinkedPartsResult {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
@@ -519,7 +527,7 @@ export function linkedCopyDeltasImpl(ctx: ScriptContext, options: LinkedCopyDelt
   const moveToleranceMm = options.moveTolerance !== undefined ? toMm(options.moveTolerance, "moveTolerance") : undefined;
   const report = onWorking(ctx, "ifc.linkedCopyDeltas", (model) =>
     kernelLinkedCopyDeltas(model.elements, sources, {
-      ...(options.linkedModelId !== undefined ? { linkId: options.linkedModelId } : {}),
+      ...copyFilter(sources, options.linkedModelId),
       ...(options.kinds !== undefined ? { kinds: options.kinds } : {}),
       ...(moveToleranceMm !== undefined ? { moveToleranceMm } : {}),
       ...(options.rotateToleranceDeg !== undefined ? { rotateToleranceDeg: options.rotateToleranceDeg } : {}),
@@ -577,7 +585,7 @@ export function syncLinkedPartsImpl(ctx: ScriptContext, spec: SyncLinkedPartsSpe
 
   const report = onWorking(ctx, "ifc.syncLinkedParts", (model) =>
     kernelLinkedCopyDeltas(model.elements, sources, {
-      ...(spec.linkedModelId !== undefined ? { linkId: spec.linkedModelId } : {}),
+      ...copyFilter(sources, spec.linkedModelId),
       kinds: ["part"],
       ...(moveToleranceMm !== undefined ? { moveToleranceMm } : {}),
       ...(spec.rotateToleranceDeg !== undefined ? { rotateToleranceDeg: spec.rotateToleranceDeg } : {}),
