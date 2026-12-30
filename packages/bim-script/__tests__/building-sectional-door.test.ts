@@ -86,6 +86,23 @@ it.each([1, -1] as const)("keeps the manual sections and two straight tracks on 
   expect(plan?.filter(g => g.form === "polyline" && g.pen === "medium" && g.points.every(p => p.y * side >= 100))).toHaveLength(3);
 });
 
+it("keeps the whole straight track inside the reservation after a type edit", async () => {
+  const model = apply(await twoDoors(undefined, { ...straight, side: -1 }), [{
+    type: "set_element_values", elementIds: ["high-lift"], values: {
+      "architecture.sectional_track_size_mm": 180,
+      "architecture.keep_out_backroom_mm": 150,
+      "architecture.keep_out_sideroom_right_mm": 250,
+    },
+  }]);
+  const door = model.elements.b as Opening;
+  const [head, left, right] = openingKeepOutZones(model, door);
+  // 180 mm channels extend 225 mm from the wall. A larger right reservation stays in force.
+  expect(Math.min(...head!.corners.map(p => p.y))).toBe(-325);
+  expect(Math.min(...head!.corners.map(p => p.x))).toBe(7320);
+  expect(Math.min(...left!.corners.map(p => p.x))).toBe(7320);
+  expect(Math.max(...right!.corners.map(p => p.x))).toBe(10750);
+});
+
 it("rejects curved tracks and powered options on a manual straight lift", async () => {
   await expect(twoDoors(undefined, { ...straight, trackRadiusIn: 12 })).rejects.toThrow(/trackRadiusIn/);
   await expect(twoDoors(undefined, { ...straight, highLift: units.mm(200) })).rejects.toThrow(/highLift/);
