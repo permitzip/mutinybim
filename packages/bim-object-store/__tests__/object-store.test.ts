@@ -254,6 +254,40 @@ describe("disk store", () => {
     if (createdLiteral) expect(listed.objects[0]?.key).toBe(validKey);
   });
 
+  it("keeps overflow files and directories mutually exclusive in either creation order", async () => {
+    const store = diskObjectStore(path.join(dir, "store"));
+    const key = "z".repeat(300);
+    valueOrThrow(await store.put(key, bytes("file")));
+    expect((await store.put(`${key}/nested`, bytes("bad"))).ok).toBe(false);
+    expect(text(valueOrThrow(await store.getBytes(key)))).toBe("file");
+    valueOrThrow(await store.delete(key));
+    valueOrThrow(await store.put(`${key}/nested`, bytes("ok")));
+    expect((await store.put(key, bytes("bad"))).ok).toBe(false);
+    expect(text(valueOrThrow(await store.getBytes(`${key}/nested`)))).toBe("ok");
+  });
+
+  it("refuses linked overflow directories on root listing", async () => {
+    const root = path.join(dir, "store");
+    const outside = path.join(dir, "elsewhere");
+    await mkdir(root);
+    await mkdir(outside);
+    await symlink(outside, path.join(root, ".partial-overflow"), "junction");
+    expect(await diskObjectStore(root).list("")).toMatchObject({ ok: false, error: { _tag: "ObjectStoreUnavailable" } });
+  });
+
+  it("does not delete a different prefix through a misfiled overflow label", async () => {
+    const root = path.join(dir, "store");
+    const store = diskObjectStore(root);
+    const key = "z".repeat(300);
+    valueOrThrow(await store.put(key, bytes("keep")));
+    const overflow = path.join(root, ".partial-overflow");
+    const label = (await readdir(overflow)).find(name => name.endsWith(".key"));
+    if (!label) throw new Error("missing overflow label");
+    await writeFile(path.join(overflow, label), `other/${key}`);
+    valueOrThrow(await store.deletePrefix("other"));
+    expect(text(valueOrThrow(await store.getBytes(key)))).toBe("keep");
+  });
+
   it("round-trips valid near-limit scoped keys under tight physical path limits (write, read, list, delete, symlink guard)", async () => {
     const root = path.join(dir, "store");
     // Exercise the overflow adapter deterministically on both Linux and macOS (maxPathBytes: 180 forces overflow).

@@ -28,7 +28,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
-import { link as hardLink, lstat, mkdir, open, readdir, readFile, rename, rm, unlink, writeFile, type FileHandle } from "node:fs/promises";
+import { link as hardLink, lstat, mkdir, open, readdir, rename, rm, unlink, writeFile, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
@@ -211,9 +211,9 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
 
   /** Refuse links inside the root. On Windows a file used as a parent can
    * look like a missing child (ENOENT), so inspect the parent itself. */
-  async function pathError(operation: ObjectStoreOperation, key: ObjectKey) {
+  async function pathError(operation: ObjectStoreOperation, key: ObjectKey | "") {
     let at = base;
-    const segments = key.split("/");
+    const segments = key === "" ? [] : key.split("/");
     for (const [i, segment] of segments.entries()) {
       if (Buffer.byteLength(segment, "utf8") > MAX_SEGMENT_BYTES) break;
       at = path.join(at, segment);
@@ -257,8 +257,17 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
       try {
         const binInfo = await lstat(binPath);
         if (!binInfo.isFile()) continue;
-        const storedKey = await readFile(keyPath, "utf8");
-        out.push({ key: storedKey, hash, binPath, keyPath });
+        const metadata = await openFile(keyPath);
+        if (!metadata) continue;
+        try {
+          const storedKey = await metadata.handle.readFile("utf8");
+          // A misplaced sidecar must never relabel an object for listing or prefix deletion.
+          const parsed = diskKey(storedKey);
+          if (!parsed.ok || keyHash(parsed.value) !== hash || !isOverflow(parsed.value)) continue;
+          out.push({ key: storedKey, hash, binPath, keyPath });
+        } finally {
+          await metadata.handle.close();
+        }
       } catch (error) {
         if (!isMissing(error)) throw error;
       }
@@ -266,12 +275,13 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
     return out;
   }
 
-  async function hasOverflowChild(folder: string): Promise<boolean> {
+  async function overflowConflict(folder: ObjectKey) {
     const prefix = `${folder}/`;
     for (const entry of await readOverflowEntries()) {
-      if (entry.key.startsWith(prefix)) return true;
+      if (entry.key.startsWith(prefix)) return folderInTheWay(folder);
+      if (folder.startsWith(`${entry.key}/`)) return failed("put", folder, Object.assign(new Error("file in the way"), { code: "EEXIST" }));
     }
-    return false;
+    return null;
   }
 
   async function writeOverflowKey(key: ObjectKey): Promise<void> {
@@ -354,9 +364,10 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
           await discard(body);
           return answerFor(rawKey, there);
         }
-        if (await hasOverflowChild(key.value)) {
+        const conflict = await overflowConflict(key.value);
+        if (conflict) {
           await discard(body);
-          return folderInTheWay(rawKey);
+          return conflict;
         }
         await mkdir(path.dirname(target), { recursive: true });
         staged = path.join(path.dirname(target), `${PARTIAL}-${randomUUID()}`);
@@ -428,7 +439,7 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
         (!folder.split("/").some((segment) => Buffer.byteLength(segment, "utf8") > MAX_SEGMENT_BYTES) &&
           Buffer.byteLength(dir, "utf8") <= maxPathBytes);
       try {
-        const error = folder !== null && await pathError("list", folder);
+        const error = await pathError("list", folder ?? "");
         if (error) return error;
         const entries: FolderEntry[] = [];
         const seenObjects = new Set<string>();
