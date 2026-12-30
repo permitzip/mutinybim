@@ -253,14 +253,16 @@ function checkOpeningZones(ctx: RuleContext, opening: Opening): void {
       const obstacle = obstacleName(ctx, body);
       const depth = depthText(hit, unitSystemOf(ctx.model));
       const owner = ctx.name(opening.id);
+      const severity = zone.purpose && clearancePurpose(zone.purpose)?.severity === "error" ? "error" : "warning";
+      const note = zone.cite ? ` (${zone.cite})` : "";
       ctx.emit({
-        rule: "clearance-intrusion", severity: "warning", subject: zone.id,
+        rule: "clearance-intrusion", severity, subject: zone.id,
         elementIds: body.elementId ? [opening.id, body.elementId] : [opening.id],
         ...(body.linked ? { linked: [body.linked] } : {}),
         at: { level: ctx.levelNameOf(opening), x_ft: feet((a.x + c.x) / 2), y_ft: feet((a.y + c.y) / 2), z_ft: feet(zone.bottomMm) },
         message: clip(body.linked
           ? linkedOverlapMessage(owner, zone.name, depth, obstacle)
-          : `${obstacle} is ${depth} into ${owner}'s ${zone.name.toLowerCase()}.`),
+          : `${obstacle} is ${depth} into ${owner}'s ${zone.name.toLowerCase()}.${note}`),
       });
     }
   }
