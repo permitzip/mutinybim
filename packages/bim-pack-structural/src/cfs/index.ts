@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 export * from "./cfs-section";
 export { axialCompression, axialTension, distortionalStress, endBearing, screwTension, studEndInTrack, studInSlipTrack, effectiveArea, effectiveBending, screwShear, serviceInertia, strongAxisBending, studInTrack, webCrippling, webShear, type CfsHole, type CfsMaterial, type CfsStrength } from "./cfs-strength";
+export { averagedForHoles, cfsBucklingSchema, cfsDirectStrengthSchema, directBending, directCompression, directInertia, directLocal, elasticBuckling, type CfsBucklingValue, type CfsDirectStrength } from "./cfs-direct-strength";
 export { canRoll, sectionFor, selectedProduct, type CfsProduct, type CfsRollFormer, type CfsRolling } from "./cfs-catalog";
 export { CFS_ROLL_FORMERS, rollFormerRecord, type CfsRollFormerRow } from "./cfs-roll-formers";
 export { cfsFasteners, type CfsFastenerRow, type CfsFasteners } from "./cfs-fasteners";
