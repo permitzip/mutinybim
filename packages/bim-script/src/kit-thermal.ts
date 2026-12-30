@@ -40,6 +40,7 @@ import {
   RETURN_AIR_PATH_PARAM,
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
+  rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
   STAGED_UNIT_CHART_ID,
@@ -106,6 +107,7 @@ import {
   type SavedVentilation,
   type StagedUnitChartShows,
   type StagedUnitRunOptions,
+  planSensorCoverage, type PlanSensorCoverageSpec, type PlanSensorCoverageResult,
   type UnitOperatingModel,
   type VentilationChartShows,
   type VentilationRunOptions,
@@ -366,6 +368,32 @@ export interface CompileEpJsonSummary {
   readonly designOutdoorAirM3PerS: number;
 }
 
+const diffuserJetsOptions = knownOptionKeys<DiffuserJetsSpec>({
+  elementId: true, connectorId: true, typeId: true,
+  manufacturer: true, product: true, source: true,
+  minM3s: true, maxM3s: true, jets: true,
+});
+const jetOptions = knownOptionKeys<DiffuserJetsSpec["jets"][number]>({
+  fraction: true, effectiveAreaM2: true, localDirection: true,
+});
+
+export interface DiffuserJetsSpec {
+  readonly elementId: string; readonly connectorId: string; readonly typeId: string;
+  readonly manufacturer: string; readonly product: string; readonly source: string;
+  readonly minM3s: number; readonly maxM3s: number;
+  readonly jets: readonly {
+    readonly fraction: number; readonly effectiveAreaM2: number; readonly localDirection: readonly [number,number,number];
+  }[];
+}
+export interface DiffuserJetsResult {
+  readonly refused?: string;
+  readonly profile?: {
+    readonly elementId: string; readonly connectorId: string; readonly manufacturer: string; readonly product: string;
+    readonly source: string; readonly flowM3s: number;
+    readonly jets: readonly { readonly flowM3s: number; readonly localVelocityMps: readonly number[] }[];
+  };
+}
+
 export interface CompileEpJsonResult {
   readonly epJson?: Record<string, unknown>;
   readonly summary: CompileEpJsonSummary;
@@ -430,6 +458,8 @@ export interface EnergyPlusRunPeriodSpec {
   readonly endMonth: number;
   readonly endDay: number;
 }
+
+export type { RankThermostatsSpec, RankThermostatsResult };
 
 export interface RunEnergyPlusSpec {
   /** Optional human-readable label for the simulation run. */
@@ -504,6 +534,11 @@ export interface VentilationChartSpec {
 }
 
 const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
+const rankThermostatsKeys = {
+  input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
+  cases: knownOptionKeys<RankThermostatsSpec["cases"][number]>({ id: true, runId: true, occupiedC: true, weight: true }),
+  sites: knownOptionKeys<RankThermostatsSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, readingsC: true }),
+};
 const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
@@ -515,6 +550,13 @@ const allocateSeatingGainsKeys = knownOptionKeys<AllocateSeatingGainsSpec>({
   spaceId: true, interval: true, source: true, people: true, totalWPerPerson: true, sensibleWPerPerson: true, lightingW: true, areas: true,
 });
 const seatingAreaKeys = knownOptionKeys<AllocateSeatingGainsSpec["areas"][number]>({ id: true, people: true, lightingW: true });
+const planSensorCoverageKeys = {
+  input: knownOptionKeys<PlanSensorCoverageSpec>({
+    maxPpmError: true, maxRhPointError: true, runIds: true, targets: true, sites: true,
+  }),
+  targets: knownOptionKeys<PlanSensorCoverageSpec["targets"][number]>({ id: true, samples: true }),
+  sites: knownOptionKeys<PlanSensorCoverageSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, samples: true }),
+};
 const rankReturnSitesKeys = {
   input: knownOptionKeys<RankReturnSitesSpec>({ caseIds: true, maxImbalanceFraction: true, minimumEffectiveness: true, sites: true }),
   sites: knownOptionKeys<RankReturnSitesSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, cases: true }),
@@ -577,6 +619,8 @@ export interface ApplyScenarioResult {
   readonly label: string;
   readonly appliedSteps: number;
 }
+
+export type { PlanSensorCoverageSpec, PlanSensorCoverageResult };
 
 export interface UpsertScheduleResult {
   readonly key: string;
@@ -990,6 +1034,19 @@ export const thermal = {
     return req;
   },
 
+  /** Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use. */
+  diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult {
+    assertKnownOptions(spec, diffuserJetsOptions, "thermal.diffuserJets");
+    const invalid = { refused: "Supply 1–32 discharge fractions summing to one." };
+    if (!spec.jets?.length || spec.jets.length > 32) return invalid;
+    for (let i = 0; i < spec.jets.length; i++) {
+      const jet = spec.jets[i];
+      if (!Object.hasOwn(spec.jets, i) || !jet) return invalid;
+      assertKnownOptions(jet, jetOptions, `thermal.diffuserJets jets[${i}]`);
+    }
+    return ctx.read<DiffuserJetsResult>("mechanical.diffuser-jets", spec);
+  },
+
   /**
    * Queues a host-executed native EnergyPlus 26.1 simulation (`engine: "energyplus_native"`)
    * via `ctx.analyze`. Supports optional `hvacMode` (`"ideal_loads" | "auto" | "detailed"`),
@@ -1189,6 +1246,21 @@ export const thermal = {
       ...(spec.title !== undefined ? { title: spec.title } : {}),
       params: { unit: typeof spec.unit === "string" ? spec.unit : spec.unit.id, show: spec.show, ...(spec.designDay !== undefined ? { designDay: spec.designDay } : {}) },
     });
+  },
+
+  /** Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. */
+  rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult {
+    const label = "thermal.rankThermostats";
+    assertKnownOptions(spec, rankThermostatsKeys.input, label);
+    if (spec.cases?.length <= 32) for (const row of spec.cases) {
+      if (!row) continue;
+      assertKnownOptions(row, rankThermostatsKeys.cases, label + ".cases");
+    }
+    if (spec.sites?.length <= 128) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, rankThermostatsKeys.sites, label + ".sites");
+    }
+    return rankThermostats(spec);
   },
 
   /**
@@ -1412,6 +1484,21 @@ export const thermal = {
       label: overlay.scenario.label,
       appliedSteps,
     };
+  },
+
+  /** Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO₂ and RH tolerances. Report coverage gaps without placing devices. */
+  planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult {
+    const label = "thermal.planSensorCoverage";
+    assertKnownOptions(spec, planSensorCoverageKeys.input, label);
+    if (spec.targets?.length <= 128) for (const row of spec.targets) {
+      if (!row) continue;
+      assertKnownOptions(row, planSensorCoverageKeys.targets, label + ".targets");
+    }
+    if (spec.sites?.length <= 12) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, planSensorCoverageKeys.sites, label + ".sites");
+    }
+    return planSensorCoverage(spec);
   },
 
   /**

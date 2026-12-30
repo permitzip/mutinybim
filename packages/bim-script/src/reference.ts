@@ -1350,6 +1350,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });\n  },\n});\n`,
   },
   {
+    name: "thermal.diffuserJets",
+    summary: "Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use.",
+    topics: ["diffuser discharge", "manufacturer diffuser", "diffuser jets"],
+    searchPhrases: ["diffuser discharge", "manufacturer diffuser", "diffuser jets"],
+    signature: "diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult",
+    example: kitExampleSource("diffuser-jets"),
+  },
+  {
     name: "thermal.runEnergyPlus",
     searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus worker", "energyplus simulation", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped", "zone capacitance multiplier", "room heat capacity", "furniture thermal mass", "energyplus run timed out", "simulation still running"],
     summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Use `designDayOnly: true` for sizing even with an EPW. For a weather-file run supply EPW data or use `annual: true` for the site’s reference weather. The worker must confirm the requested mode when weather is involved. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance. A run that takes longer than about 40 s answers `status: \"pending\"` with `waiting_for: \"simulating\"`: send the identical `bim_run_script` call again to read its result. With `ventilation` it simulates CO2, one other contaminant and each unit's outdoor airflow control. `roomCapacitance: { heat, moisture, source, rooms }` says how much heat and moisture rooms hold, as multiples of what their air alone holds (furniture, books and finishes store both); `summary.roomCapacitance` repeats what was used and where it is from.",
@@ -1462,6 +1470,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("tracer-volume"),
   },
   {
+    name: "thermal.rankThermostats",
+    summary: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.",
+    topics: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
+    searchPhrases: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
+    signature: "rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult",
+    example: kitExampleSource("thermostat-sites"),
+  },
+  {
     name: "thermal.setVelocitySlice",
     summary: "Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets. Use reads: { all: true }. Give a rectangular grid up to 64 by 64, cell centre speeds in m/s, null for masked or outside cells. The first centre is (x0Mm, y0Mm). Columns advance by dxMm in model +X, rows by dyMm in +Y. zMm is absolute elevation. Leave 22 mm of paper clear below the grid in a plan at least 170 by 50 mm. The default 'low' scale starts bands at 0, 0.002, 0.005, 0.01, 0.02, 0.05 and 0.1 m/s. Set scale to 'room' for 0, 0.05, 0.1, 0.15, 0.2, 0.3 and 0.5 m/s. A refresh keeps the scale unless you change it. These fixed bands describe speed only. To refresh, give the displayed replacesRunId, a new runId, a later UTC ranAt and the same space and grid. The external simulation and mask are supplied by you. Changes since import to the space, level, site or watchedIds hide the field until refreshed.",
     topics: ["thermal", "CFD", "OpenFOAM", "speed slice", "velocity heatmap", "external CFD", "airflow map"],
@@ -1526,6 +1542,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     topics: ["thermal", "energyplus", "scenario", "ScenarioOverlay", "apply", "undoable", "alternative", "what-if"],
     signature: "applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const applied = thermal.applyScenario(ctx, { scenario: { id: "high-perf-glass", label: "Triple Low-E Glazing", kind: "alternative" }, selectors: [{ where: { kind: "opening" }, values: { "architecture.thermal_transmittance": 1.25, "architecture.shgc": 0.24 } }] });\n    ctx.report("Applied scenario", applied);\n  },\n});\n`,
+  },
+  {
+    name: "thermal.planSensorCoverage",
+    summary: "Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO\u2082 and RH tolerances. Report coverage gaps without placing devices.",
+    topics: ["CO2 sensor placement", "humidity sensor placement", "sensor coverage"],
+    searchPhrases: ["CO2 sensor placement", "humidity sensor placement", "sensor coverage"],
+    signature: "planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult",
+    example: kitExampleSource("sensor-coverage"),
   },
   {
     name: "thermal.upsertSchedule",
@@ -19116,6 +19140,23 @@ export type UnitModeCapacity =
   | { readonly kind: "table"; readonly source: string; readonly basis: "gross" | "net"; readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null }; readonly atRating: Measure | null; /** Why atRating is null. */ readonly outside?: string; readonly notes?: readonly string[] }
   | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
   | { readonly kind: "missing"; readonly reason: string };
+export interface DiffuserJetsSpec {
+  readonly elementId: string; readonly connectorId: string; readonly typeId: string;
+  readonly manufacturer: string; readonly product: string; readonly source: string;
+  readonly minM3s: number; readonly maxM3s: number;
+  readonly jets: readonly {
+    readonly fraction: number; readonly effectiveAreaM2: number; readonly localDirection: readonly [number,number,number];
+  }[];
+}
+export interface DiffuserJetsResult {
+  readonly refused?: string;
+  readonly profile?: {
+    readonly elementId: string; readonly connectorId: string; readonly manufacturer: string; readonly product: string;
+    readonly source: string; readonly flowM3s: number;
+    readonly jets: readonly { readonly flowM3s: number; readonly localVelocityMps: readonly number[] }[];
+  };
+}
+
 export interface UnitOperatingMode {
   readonly id: string; readonly kind: UnitModeKind; readonly stage: number | null; readonly label: string;
   readonly supplyAirflow: UnitValue;
@@ -19403,6 +19444,25 @@ export interface CompileEpJsonResult {
   readonly surfaceThermalAssemblies: Readonly<Record<string, CompiledSurfaceThermalAssemblySummary>>;
   readonly buildingNorthAxisDeg: number;
 }
+export interface RankThermostatsSpec {
+  readonly maxBiasK: number;
+  readonly cases: readonly { readonly id: string; readonly runId: string; readonly occupiedC: number; readonly weight: number }[];
+  readonly sites: readonly {
+    readonly id: string; readonly xyzMm: readonly [number,number,number];
+    /** Surveyed access, sunlight, supply jet and host constraints. */
+    readonly blockers: readonly string[];
+    readonly readingsC: Readonly<Record<string, number>>;
+  }[];
+}
+export interface RankThermostatsResult {
+  readonly proposedSite: string | null;
+  readonly ranked: readonly {
+    readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly worstK: number; readonly rmsK: number;
+    readonly biases: readonly { readonly runId: string; readonly caseId: string; readonly biasK: number }[];
+  }[];
+  readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
+}
+
 /** The hours of rooms' people, lights and equipment (\`thermal.roomGainSchedule\`). */
 export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
@@ -19798,6 +19858,22 @@ export interface PredictedRun {
   readonly scope?: string;
   readonly fuels: readonly PredictedFuelSeries[];
 }
+export interface PlanSensorCoverageSpec {
+  readonly maxPpmError: number;
+  readonly maxRhPointError: number;
+  readonly runIds: readonly string[];
+  /** One [CO2 ppm, relative humidity percent] pair per run, in run order. */
+  readonly targets: readonly { readonly id: string; readonly samples: readonly (readonly [number,number])[] }[];
+  readonly sites: readonly { readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly blockers: readonly string[];
+    readonly samples: readonly (readonly [number,number])[] }[];
+}
+export interface PlanSensorCoverageResult {
+  readonly proposal: readonly string[] | null;
+  readonly uncovered: readonly string[];
+  readonly coverage: readonly { readonly id: string; readonly targets: readonly string[] }[];
+  readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
+}
+
 export interface CompareMeasuredSpec {
   /** A run's monthly results, or "model_estimate" for the model's analytical annual estimate (reads the whole model). */
   readonly predicted: PredictedRun | "model_estimate";

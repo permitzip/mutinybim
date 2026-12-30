@@ -7,8 +7,12 @@ const sheetId = "sheet-m715";
 export function velocityPlans(): Command[] {
   return [
     { type: "create_sheet", sheetId, number: "M-715", name: "VELOCITY PLAYBACK (SYNTHETIC)", discipline: "mechanical", group: "Mechanical", sortOrder: 715 },
+    { type: "create_text_note", itemId: "note-thermostat-sites", ownerId: sheetId, at: { x: 536, y: 43 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Thermostat sites    thermostat-sites tests hot and cold bias at proposed mounts." }] }] },
     { type: "create_text_note", itemId: "note-room-mesh", ownerId: sheetId, at: { x: 58, y: 26 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Room mesh    room-mesh checks the analytical shell before building a box grid." }] }] },
+    { type: "create_text_note", itemId: "note-diffuser-jets", ownerId: sheetId, at: { x: 536, y: 26 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Diffuser data    diffuser-jets checks a documented profile against live airflow." }] }] },
     { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Occupied seats    occupied-air-speed checks all frames on the lower velocity plan." }] }] },
     { type: "create_text_note", itemId: "note-room-boundaries", ownerId: sheetId, at: { x: 297, y: 26 }, width: 228, textSize: 2.8,
@@ -22,6 +26,8 @@ export function velocityPlans(): Command[] {
     })),
     { type: "create_text_note", itemId: "note-return-sites", ownerId: sheetId, at: { x: 297, y: 60 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Return options    return-sites compares tracer removal across grille locations." }] }] },
+    { type: "create_text_note", itemId: "note-sensor-coverage", ownerId: sheetId, at: { x: 536, y: 60 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Sensor layout    sensor-coverage finds sites within both CO2 and humidity limits." }] }] },
   ];
 }
 

@@ -90,6 +90,20 @@ beforeEach(() => localStorage.clear())
 
 const hidePanel = () => fireEvent.click(screen.getByLabelText('Hide this panel. You stay in the meeting'))
 
+test('M inside a custom textbox does not toggle the microphone', async () => {
+  const mic = jest.spyOn(MeetRoom.prototype, 'toggleMic').mockResolvedValue()
+  try {
+    await inMeeting('blake', 'avery', 'avery', 'blake')
+    render(<div role="textbox"><span>Notes</span></div>)
+    fireEvent.keyDown(screen.getByText('Notes'), { code: 'KeyM' })
+    expect(mic).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.body, { code: 'KeyM' })
+    expect(mic).toHaveBeenCalledTimes(1)
+  } finally {
+    mic.mockRestore()
+  }
+})
+
 test('with the panel closed, M still turns the microphone on and off, and Enter opens the chat', async () => {
   const mic = jest.spyOn(MeetRoom.prototype, 'toggleMic').mockResolvedValue()
   try {
