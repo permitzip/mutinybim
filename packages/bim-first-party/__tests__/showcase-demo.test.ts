@@ -86,7 +86,7 @@ import { SMALL_AIR_TERMINALS_PART_IDS } from "../src/seed/showcase-small-air-ter
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { NECK_SWAP_GRILLES } from "../src/seed/showcase-terminal-neck-swap";
 import { codeOfRecordCalcBasis, supportedCodeOfRecordEditionOf } from "@permitzip/bim-calc";
-import { avatarOf, codesOfRecord, driveOf, effectLinksOf, EffectRun, partDrawnSkins, PartPlay, partTypeDefinitionSchema, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, simulateWalkGame, technicalRoomFitSchedule, view3dShownElements } from "@permitzip/bim-kernel";
+import { avatarOf, codesOfRecord, driveOf, effectLinksOf, EffectRun, partDrawnSkins, PartPlay, partTypeDefinitionSchema, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, simulateWalkGame, technicalRoomFitSchedule, underlayVectorsOf, view3dShownElements } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
 /** The sheet as SVG with non-breaking spaces made plain and wrapped lines joined by one space, so a phrase is found where it wraps. */
@@ -1679,6 +1679,7 @@ describe("createShowcaseDemoModel", () => {
     const mullionSheet = "A-1112";
     const glassSheet = "A-1113";
     const storefrontInWallSheet = "A-1114";
+    const wetAreaSheet = "A-1183";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     const firestopSheet = "A-1179";
@@ -2201,6 +2202,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1125",
       "A-1130",
       "A-1140",
+      wetAreaSheet,
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -2610,6 +2612,14 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PATH OF TRAVEL: LEVEL 1 ROOMS TO D101, D105 AND D107");
         expect(text).toContain("IN DOORWAY D102");
+      } else if (sh.number === wetAreaSheet) {
+        // Two small showers in plan. Only the second has a bare wall and a window cutting the membrane.
+        const printed = flat(sceneToSvg(scene));
+        expect(printed).toContain("WET AREAS (LIVE)");
+        expect(printed).toContain("WALL A1183-2-NORTH UNCOVERED 32 sq ft ITS LAYERS HOLD NO MEMBRANE.");
+        expect(printed).toContain("WALL A1183-2-WEST UNCOVERED 3 sq ft AN OPENING");
+        expect(printed).toContain("RESULT: WITH A MEASURED GAP = 1");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1100") {
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WALK PROFILE");
@@ -4067,9 +4077,10 @@ describe("createShowcaseDemoModel", () => {
     // Only Level 1 walls feed the linked CAD. Neither face of the G-058 trial wall belongs in it.
     const cad = model.elements["cad-arch-plan-l1"];
     const trial = model.elements["g058-wall"];
-    if (cad?.kind !== "drawing_underlay" || !cad.vectors || trial?.kind !== "wall") throw new Error("Missing CAD or wall trial");
-    expect(cad.vectors.cadUnit).toBe("ft");
-    const walls = cad.vectors.segments.filter(s => s[4] === 0);
+    const cadVectors = cad?.kind === "drawing_underlay" ? underlayVectorsOf(model.elements, cad) : null;
+    if (cad?.kind !== "drawing_underlay" || !cadVectors || trial?.kind !== "wall") throw new Error("Missing CAD or wall trial");
+    expect(cadVectors.cadUnit).toBe("ft");
+    const walls = cadVectors.segments.filter(s => s[4] === 0);
     expect(walls.length).toBeGreaterThan(0);
     expect(walls.some(([x1, y1, x2, y2]) =>
       Math.abs((x1 + x2) * 304.8 - trial.start.x - trial.end.x) < 1 &&
