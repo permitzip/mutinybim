@@ -60,7 +60,7 @@ import {
   type TextStyleEntry,
   type TextStyleRole,
 } from "./model";
-import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsLineRoles } from "../drawing/graphics-profile";
+import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsLineRoles, isBuiltInGraphicStyle } from "../drawing/graphics-profile";
 import { MAX_TYPICAL_COPIES, arrayCopies } from "./typicals";
 import { ORG_FIELDS, organizationFieldValue } from "./fields";
 import { DRAFTING_CAD_STANDARDS_FEATURE } from "../annotation/detailing";
@@ -601,6 +601,7 @@ function mustBeNewId(edit: Edit, elementId: string): void {
   if (
     edit.model.elements[elementId] ||
     [...DEFAULT_GROUPS, ...DEFAULT_PHASES, ...DEFAULT_PHASE_FILTERS, ...DEFAULT_TAG_STYLES].some((d) => d.id === elementId) ||
+    isBuiltInGraphicStyle(elementId) ||
     elementId === ORGANIZATION_SETTINGS_ID ||
     elementId === ORGANIZATION_ROUTING_ZONES_ID ||
     // Built-in text types, and tag styles from add-ons, have nothing stored until someone edits them.
@@ -1088,6 +1089,7 @@ export function executeOrganizationCommand(model: ModelState, command: Organizat
         if (!peerReads(GRAPHIC_STYLES_FEATURE)) refuse("invalid_value", GRAPHIC_STYLES_UNREAD, []);
         const s = org.graphicStyleById.get(command.styleId);
         if (!s) refuse("element_not_found", `There is no graphic style "${command.styleId}". It may have been deleted.`, [asElementId(command.styleId)]);
+        if (s.builtIn) refuse("invalid_value", `"${s.entry.name}" is built in, so it can't be deleted.`, [asElementId(s.id)]);
         const users = referencesToGraphicStyle(model, s.id);
         if (users.length > 0) refuse("in_use", `"${s.entry.name}" is still used by ${users.slice(0, 5).join(", ")}${users.length > 5 ? ` and ${users.length - 5} more` : ""}. Remove those first.`, [asElementId(s.id)]);
         edit.putEntry(s.id, s.entry, true);

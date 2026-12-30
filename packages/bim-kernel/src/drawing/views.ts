@@ -114,8 +114,10 @@ import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
 import { annotationReads, leadersOf, noteIn2dView, noteReferenceProblems } from "../annotation/anchor-resolution";
 import { obstaclesFromScene, reportLeaderRoute, routeLeader } from "../annotation/leader-routing";
 import { sheetAnnotationReferenceProblems } from "./annotation-ref-check";
+import { BREAKABLE_SHAPES, breakCuts, cutPrimitive, cutsOfItem } from "./break-cuts";
+import type { EarthContacts } from "./material-graphics";
 import { graphicsProfileOf, profiledPrimitive, sheetGraphicsProfileProblems, type GraphicsProfile } from "./graphics-profile";
-import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines } from "../annotation/detailing";
+import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines, itemPath } from "../annotation/detailing";
 import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
 import type { SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
@@ -4268,6 +4270,9 @@ interface PendingRoute {
 }
 let pendingRoutes: PendingRoute[] | null = null;
 
+/** Leaders the view routes: the automatic ones, and on a profiled view any with no elbow placed, which would draw straight. */
+const routesLeader = (l: { readonly route?: string; readonly elbow?: unknown }, profile: unknown): boolean => l.route === "auto" || (profile !== null && l.elbow === undefined);
+
 function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null = null): void {
   const outerRoutes = pendingRoutes;
   const routes: PendingRoute[] = [];
@@ -4299,10 +4304,10 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
   };
   // A note can have leaders of both kinds. The ones placed by hand stay where they are drawn, so they are in the way like any other.
   const placed = routes.flatMap((r) => {
-    const byHand = leadersOf(r.item.note).filter((l) => l.route !== "auto");
+    const byHand = leadersOf(r.item.note).filter((l) => !routesLeader(l, profile));
     if (!r.item.note || byHand.length === 0) return [];
     const { leader: _leader, ...note } = r.item.note;
-    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model))?.primitives ?? [];
+    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model), undefined, profile?.symbols, profile !== null)?.primitives ?? [];
   });
   const obstacles = obstaclesFromScene([...p.prims, ...placed], p.blocks, ownerShape, (i) => skip.has(i));
   const replaced = new Map<PendingRoute, Primitive[]>();
@@ -4310,13 +4315,14 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
     const paths = new Map<number, readonly Vec2[]>();
     for (const [i, l] of leadersOf(r.item.note).entries()) {
       const tip = p.toPaper(l.to);
-      if (l.route !== "auto") continue;
-      const route = routeLeader(r.block, tip, obstacles);
+      if (!routesLeader(l, profile)) continue;
+      // A profiled view's leaders turn: a level landing off the words, then an angled leg.
+      const route = routeLeader(r.block, tip, obstacles, undefined, profile !== null);
       paths.set(i, route.path);
       for (let k = 1; k < route.path.length; k++) obstacles.addSegment({ seg: { a: route.path[k - 1] as Vec2, b: route.path[k] as Vec2 }, kind: "leader", owner: r.item.id });
       reportLeaderRoute({ ...route, viewId: view.id, itemId: r.item.id, leader: i, tip: { x: Math.round(tip.x * 1000) / 1000, y: Math.round(tip.y * 1000) / 1000 } });
     }
-    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths);
+    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths, profile?.symbols, profile !== null);
     if (!drawn) continue;
     replaced.set(r, drawn.primitives.map((prim) => {
       const sized = profile ? profiledPrimitive(model, profile, r.item, prim) : prim;
@@ -4340,6 +4346,8 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
   const window = boxAround(boxCorners(p).map(p.toPaper));
   const tagPrints = placedTagFilter(model, view, p);
   const profile = graphicsProfileOf(model, view);
+  const contacts = profile?.materials?.earth && items.some((i) => i.fill?.pattern === "earth") ? earthContacts(items.filter((i) => draftingItemShown(view, i)), p.toPaper) : undefined;
+  const cuts = breakCuts(items.filter((i) => draftingItemShown(view, i)), p.toPaper);
   const aboveCut = hostsDrawn ? planCutLeavesOut(model, view) : null;
   // A tag on an element hidden by id still takes the tone the view gives its category.
   const shown = view.props?.hiddenElementIds?.length ? { ...view, props: { ...view.props, hiddenElementIds: [] } } : view;
@@ -4372,8 +4380,10 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
     if (item.shape === "tag" && !tagPrints(item)) continue;
     const from = p.prims.length;
     drawing(p, { item: item.shape });
-    drawItemInModel(p, drawn, a, b, ctx, window, model, profile);
+    drawItemInModel(p, drawn, a, b, ctx, window, model, profile, contacts);
     drawing(p);
+    const stopped = cutsOfItem(cuts, item, p.prims.slice(from));
+    if (stopped.length > 0) replaceFrom(p, from, stopped.reduce((all, cut) => all.flatMap((prim) => cutPrimitive(cut, prim)), p.prims.slice(from)));
     // The stored item decides the width, not the plan a style drew it through.
     if (profile) {
       for (let i = from; i < p.prims.length; i++) {
@@ -4443,9 +4453,31 @@ function keepUnclipped(p: Painter, before: Primitive, after: Primitive): Primiti
   return after;
 }
 
-function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null): void {
+/** The drawn lines and solid shapes of a view's items, on paper: what its earth regions can touch. */
+function earthContacts(items: readonly DrawingItem[], toPaper: (p: Vec2) => Vec2): EarthContacts {
+  const lines: Array<[Vec2, Vec2]> = [];
+  const solids: Vec2[][] = [];
+  for (const item of items) {
+    if (!BREAKABLE_SHAPES.has(item.shape) || item.fill?.pattern === "earth" || item.fill?.masking) continue;
+    // Centre, hidden and other broken lines are not faces the ground bears on.
+    if (item.shape !== "region" && item.lineStyle?.pattern && item.lineStyle.pattern !== "solid") continue;
+    const path = (itemPath(item) ?? item.points).map(toPaper);
+    for (let i = 1; i < path.length; i++) lines.push([path[i - 1] as Vec2, path[i] as Vec2]);
+    if (item.shape === "region") solids.push(path.slice(0, -1));
+  }
+  return { lines, solids };
+}
+
+/** Puts `next` in place of everything drawn from `from`, keeping what was exempt from the model crop. */
+function replaceFrom(p: Painter, from: number, next: readonly Primitive[]): void {
+  const exempt = p.unclipped !== undefined && p.prims.slice(from).some((prim) => p.unclipped?.has(prim));
+  p.prims.splice(from, p.prims.length - from, ...next);
+  if (exempt) for (const prim of next) p.unclipped?.add(prim);
+}
+
+function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null, contacts?: EarthContacts): void {
   const drawnDetail: Primitive[] = [];
-  if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail, ...(profile ? { patternMm: profile.patternMm } : {}) }, item)) {
+  if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail, ...(profile ? { patternMm: profile.patternMm, materials: profile.materials, ...(contacts ? { contacts } : {}) } : {}) }, item)) {
     if (item.shape !== "region") inkDrawingLines(drawnDetail, 0, item.lineStyle);
     for (const prim of drawnDetail) {
       if (prim.kind === "line") {
@@ -4512,12 +4544,12 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
               }
             : (_corners: readonly Vec2[], block: TextBlock) => noteWordsIn(block, ring);
       const startIdx = p.prims.length;
-      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model));
+      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model), undefined, profile?.symbols, Boolean(profile));
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
       // Leaders routed when drawn are drawn straight for now and replaced once the whole view is drawn (`routeViewLeaders`).
-      if (pendingRoutes && leadersOf(followed.note).some((l) => l.route === "auto")) pendingRoutes.push({ item: followed, block: drawn.block, start: startIdx, count: drawn.primitives.length, halftone: false });
+      if (pendingRoutes && leadersOf(followed.note).some((l) => routesLeader(l, ctx.view ? graphicsProfileOf(model, ctx.view) : null))) pendingRoutes.push({ item: followed, block: drawn.block, start: startIdx, count: drawn.primitives.length, halftone: false });
       if (followed !== item) for (const problem of noteReferenceProblems(model, ctx.view ?? null, item)) p.prims.push(...unresolvedLeaderMark(p.toPaper(problem.fallback), item.id));
       markAnnotationUnclipped(p, startIdx);
       break;

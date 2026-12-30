@@ -1218,12 +1218,13 @@ function convertLine(p: ImportProduct, ctx: ImportRuleContext, level: Level): Im
   // Pushed straight up, a beam is its plan footprint (a flat strip) when that is longer than the push: it lies along it.
   const along = straightSweep(p.geometry);
   const sweep = along && Math.abs(along.end.z - along.start.z) > 1 ? (lyingSweep(p.geometry) ?? along) : along;
-  // A four-corner polygon can also be a real section in its own right.
-  // Keep its frame when the file supplies the member axis and class,
-  // even when the class has no catalogue entry for a rectangular bar.
+  // A four-corner polygon can also be a real section in its own right (a spandrel or rectangular
+  // precast beam, or a classed bar): keep its frame through beamOutline when it is a catalogue
+  // profile or when the file supplies the member axis and class.
+  const arbitraryProfile = !p.geometry.extrusions[0]?.rectangle && !p.geometry.extrusions[0]?.circle;
   const explicit = sweep?.upright && p.statedClassId && p.lineFace && !p.catalogueProfile &&
-    !p.geometry.extrusions[0]?.rectangle && Math.abs(sweep.end.z - sweep.start.z) <= 0.01;
-  const own = !sweep || explicit ? beamOutline(p) : null;
+    arbitraryProfile && Math.abs(sweep.end.z - sweep.start.z) <= 0.01;
+  const own = !sweep || explicit || (p.catalogueProfile && arbitraryProfile) ? beamOutline(p) : null;
   if (!own && !sweep && p.geometry.unread) return fail(`its shape is ${p.geometry.unread}`);
   if (own && "reason" in own) return fail(own.reason);
   if (p.catalogueProfile && !own) return fail(CATALOGUE_MISMATCH);
@@ -1241,8 +1242,9 @@ function convertLine(p: ImportProduct, ctx: ImportRuleContext, level: Level): Im
       ...(p.catalogueProfile ? {} : { sectionOutline: own.outline, ...(own.hole ? { sectionHole: own.hole } : {}) }),
       placement: { kind: "line", levelId: level.id, start: own.start, end: own.end, startOffsetMm: offset, endOffsetMm: offset, lateral: "center", vertical: face },
     };
-    if (p.catalogueProfile && !matchesCatalogueOutline(record, own.outline)) return fail(CATALOGUE_MISMATCH);
-    return landLevelBeam(p, ctx, level, own.depthMm, withNamedSectionChecked(record));
+    const classed = beamWithFileClass(p, ctx, record);
+    if (p.catalogueProfile && !matchesCatalogueOutline(classed, own.outline)) return fail(CATALOGUE_MISMATCH);
+    return landLevelBeam(p, ctx, level, own.depthMm, withNamedSectionChecked(classed));
   }
   if (incompleteMemberSection(p) || (!sweep && p.geometry.extrusions.length === 1)) return fail("its section isn't a solid rectangle or circle");
   if (!sweep) return fail("it isn't one straight piece with a constant section");
