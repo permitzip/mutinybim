@@ -145,9 +145,12 @@ export function WalkInspection({ viewer, units, album }: { viewer: Viewer; units
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typingInField(e.target) || (e.target instanceof Element && e.target.closest('[role="dialog"]'))) return
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typingInField(e.target)) return
       const share = e.code === WALK_PROJECT_PHOTO_KEY.code && !!album?.save
       if (!share && e.code !== WALK_PHOTO_KEY.code && e.code !== WALK_MEASURE_KEY.code) return
+      // A number may choose a menu item or change a dialog value. This
+      // listener runs before the focused control can consume the event.
+      if (e.target instanceof Element && e.target.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="combobox"], [role="spinbutton"], [role="listbox"]')) return
       e.preventDefault()
       e.stopImmediatePropagation()
       if (e.repeat) return

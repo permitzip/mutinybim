@@ -29,6 +29,14 @@ test('the capture and position are paired at shutter time, with no project write
   const save = jest.fn(async () => undefined)
   const page = render(<WalkInspection viewer={viewer} units="metric" album={{ ...album, save }} />)
   const key = () => { fireEvent.keyDown(document.body, { code: 'Digit6' }) }
+  const modal = render(<dialog open><button>Choose a number</button></dialog>)
+  await act(async () => {
+    expect(fireEvent.keyDown(modal.getByText('Choose a number'), { code: 'Digit6' })).toBe(true)
+    expect(fireEvent.keyDown(document.body, { code: 'Digit6', isComposing: true })).toBe(true)
+  })
+  modal.unmount()
+  expect(viewer.captureWalkPhoto).not.toHaveBeenCalled()
+  expect(save).not.toHaveBeenCalled()
   await act(async () => { key() })
   expect(save).toHaveBeenCalledWith(pose, viewer.captureWalkPhoto.mock.results[0]?.value)
   page.rerender(<WalkInspection viewer={viewer} units="metric" album={album} />)
