@@ -4,7 +4,7 @@ import {
   planHostHoles, pointInPolygon, readableSlab, signedPolygonArea, serviceLinkName, sizeLabel, sizeHeight, sizeWidth, runOuterSize, slabTopElevationMm, systemKindLabel, uncoveredPolygonPieces, unitSystemOf,
   type BimElement, type Ceiling, type ModelState, type ServiceLink, type Slab, type Vec2,
 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, growAabb, visitClippedEdges, boxConvex, distance, elementShape, elementName, loftConvex, wallHeightsAt, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
+import { aabbOfPoints, aabbOverlap, growAabb, visitClippedEdges, boxConvex, distance, elementShape, elementName, isTangentJoint, loftConvex, wallHeightsAt, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import type { PlanPoint } from "./kit-building";
@@ -600,6 +600,10 @@ export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesIn
       let pieces: readonly Convex[];
       try {
         pieces = shape.pieces();
+        if (el.kind === "run_segment" && !pieces.length) {
+          if (!isTangentJoint(elements, el)) notChecked.push({ id, element: el.kind, reason: "no measurable straight remains between the fittings" });
+          continue;
+        }
       } catch (e) {
         notChecked.push({ id, element: el.kind, reason: `its body couldn't be built${e instanceof Error && e.message ? `: ${e.message}` : ""}` });
         continue;

@@ -90,12 +90,41 @@ it.each(["sanitary", "domestic_cold_water"] as const)("includes a hosted %s tee 
   });
 });
 
-it("reports a centered tee with a missing host as unchecked", async () => {
+it.each([
+  ["legacy, bare", false, false],
+  ["legacy, wrapped", true, false],
+  ["shorter than the tee takeoff", true, true],
+] as const)("accounts for the whole branch at a tee (%s)", async (_name, wrapped, short) => {
+  const id = asElementId;
+  const base = { version: 1, authoredRev: {}, domain: "pipe", levelId: id("L1"), systemId: id("cold") } as const;
+  const position = { x: 0, y: 0, z: 0 };
+  const size = { shape: "pipe", nominalMm: 38.1, material: "copper" } as const;
+  const insulation = wrapped ? { kind: "wrap" as const, thicknessMm: 20 } : undefined;
+  const elements: ModelState["elements"] = {
+    cold: { id: id("cold"), kind: "mep_system", version: 1, authoredRev: {}, domain: "pipe", systemKind: "domestic_cold_water", name: "Cold" },
+    main: { ...base, kind: "run_segment", id: id("main"), size: { ...size, nominalMm: 50.8 }, start: { ...position, y: -500 }, end: { ...position, y: 500 },
+      flow: 0, links: {}, branches: [id("tee")] },
+    tee: { ...base, kind: "run_fitting", id: id("tee"), label: "Tee", fittingType: "tee", position, insulation, family: short ? "pipe.water.tee" : undefined, host: { segmentId: id("main"), s: 500, side: -1 },
+      ports: [{ id: "branch", position, direction: { x: 1, y: 0, z: 0 }, size, link: { elementId: id("leg"), port: "start" } }] },
+    leg: { ...base, kind: "run_segment", id: id("leg"), start: position, end: { ...position, x: short ? 6 : 500 }, size, insulation,
+      flow: 0, links: { start: { elementId: id("tee"), port: "branch" } }, branches: [] },
+  };
+  await run({ ...empty(), elements }, ctx => {
+    const point = (n: number) => ({ x: units.mm(n), y: units.mm(n), z: units.mm(n) });
+    const found = checks.servicesIn(ctx, { box: { min: point(-10), max: point(10) }, margin: inch(0) });
+    // A familyless tee leaves the branch intact. A real fitting whose takeoff
+    // exceeds the available straight must not make the run silently disappear.
+    expect(ids(found.items).sort()).toEqual(short ? ["main", "tee"] : ["leg", "main"]);
+    expect(found.notChecked.map(item => item.id)).toEqual(short ? ["leg"] : ["tee"]);
+  });
+});
+
+it.each([true, false])("reports a centered tee without a usable host as unchecked (host reference: %s)", async referenced => {
   const position = { x: 0, y: 0, z: 0 };
   const tee = {
     kind: "run_fitting", id: asElementId("tee"), version: 1, authoredRev: {}, levelId: asElementId("L1"),
     label: "Sanitary tee", family: "dwv.sanitary_tee", fittingType: "wye", domain: "pipe", systemId: asElementId("drain"),
-    position, host: { segmentId: asElementId("missing"), s: 100, side: 1 },
+    position, host: referenced ? { segmentId: asElementId("missing"), s: 100, side: 1 as const } : undefined,
     ports: [{ id: "branch", position, direction: { x: 1, y: 0, z: 0 }, size: { shape: "pipe", nominalMm: 38.1, material: "pvc" } }],
   } as const;
   await run({ ...empty(), elements: { tee } }, (ctx) => {
