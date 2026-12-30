@@ -8,7 +8,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   buildSheetSceneFor, executeCommand, quantityHandoff, sceneToSvg, sheetProof, withUpgradePolicy, type DrawingUnderlay, type ModelState,
-  REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE,
+  REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE, UNDERLAYS_VECTOR_RECORDS_FEATURE,
 } from "@permitzip/bim-kernel";
 import {
   REFERENCE_REGIONS_DETAIL, REFERENCE_REGIONS_DIGEST, REFERENCE_REGIONS_PAGE, REFERENCE_REGIONS_ROOM, REFERENCE_REGIONS_ROOM_TABLE,
@@ -59,7 +59,7 @@ it("refuses a measurement across the detail's edge on the seeded page", () => {
 });
 
 it("marks the detail's measurement stale when the detail is recalibrated, and leaves the plan's alone", () => {
-  const unlocked = executeCommand(showcase(), { type: "edit_underlay", underlayId: REFERENCE_REGIONS_UNDERLAY, locked: false });
+  const unlocked = withUpgradePolicy(() => true, () => executeCommand(showcase(), { type: "edit_underlay", underlayId: REFERENCE_REGIONS_UNDERLAY, locked: false }));
   if (!unlocked.ok) throw new Error(unlocked.error.message);
   const recalibrated = withUpgradePolicy(() => true, () => executeCommand(unlocked.model, {
     type: "calibrate_reference_region", underlayId: REFERENCE_REGIONS_UNDERLAY, regionId: REFERENCE_REGIONS_DETAIL, name: "Detail 3",
@@ -73,7 +73,7 @@ it("marks the detail's measurement stale when the detail is recalibrated, and le
 });
 
 it("the example measures shaft S1's width inside Detail 3 at the detail's scale", async () => {
-  const out = await runScript(example, { slice: sliceModel(showcase(), example.manifest.reads, [], [REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE]), values: {}, scriptHash: "sha256:g956" });
+  const out = await runScript(example, { slice: sliceModel(showcase(), example.manifest.reads, [], [REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE, UNDERLAYS_VECTOR_RECORDS_FEATURE]), values: {}, scriptHash: "sha256:g956" });
   if (out.kind !== "edits") throw new Error("expected edits");
   expect(out.report?.[0]?.value).toEqual({ region: "Detail 3", scale: "1:57", mmPerPageUnit: 20, widthM: 1.4, review: "pending" });
   const sent = JSON.stringify(out.batches);
