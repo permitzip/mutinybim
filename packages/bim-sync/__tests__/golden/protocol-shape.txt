@@ -214,6 +214,7 @@ viewsHiddenElements = views:hidden_elements
 viewsHideUnplacedMarks = views:hide_unplaced_marks
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
+viewsOpeningMarks = views:opening_marks
 viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
 viewsRunLabelMoves = views:run_label_moves
@@ -430,6 +431,7 @@ views:hidden_elements
 views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
+views:opening_marks
 views:part_mark_filter
 views:placements
 views:profile
@@ -648,6 +650,7 @@ views:hidden_elements
 views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
+views:opening_marks
 views:part_mark_filter
 views:placements
 views:profile

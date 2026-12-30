@@ -1725,6 +1725,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1171",
       "A-1172",
       "A-1173",
+      "A-1190",
       "A-1260",
       "A-1263",
       "A-151",
@@ -2830,6 +2831,16 @@ describe("createShowcaseDemoModel", () => {
         // Six pieces of furniture and the live list, with a note.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain(drawingCaps("The list has 4 of C-1"));
+      } else if (sh.number === "A-1190") {
+        // The same marks on both plans, but the window's prints on the first only and the doors' step down on the second.
+        const at = (mark: string) => scene.primitives.flatMap((p) => (p.kind === "text" && p.text === mark ? [p.at.y] : [])).sort((x, y) => x - y);
+        const [one, two, three] = ["STORE-101", "STORE-102", "STORE-103"].map(at);
+        expect([one, two, three].map((ys) => ys?.length)).toEqual([2, 2, 2]);
+        expect(two?.[0]).toBeCloseTo(one?.[0] ?? 0, 6);
+        expect((two?.[1] ?? 0) - (one?.[1] ?? 0)).toBeCloseTo(4, 6);
+        expect((three?.[1] ?? 0) - (one?.[1] ?? 0)).toBeCloseTo(8, 6);
+        expect(at("WINDOW-A")).toHaveLength(1);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1160") {
         // One room, three marked points and the live count, with a note.
         expect(scene.primitives.length).toBeGreaterThan(100);
