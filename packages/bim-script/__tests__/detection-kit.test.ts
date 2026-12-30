@@ -52,7 +52,8 @@ describe("detectionReview", () => {
     const remove = (id: string): ModelState => {
       const type = m.elements[id];
       if (type?.kind !== "part_type") throw new Error(id);
-      return { ...m, elements: { ...m.elements, [id]: { ...type, deleted: true } } };
+      const retired: typeof type & { deleted: true } = { ...type, deleted: true };
+      return { ...m, elements: { ...m.elements, [id]: retired } };
     };
     expect(ask(remove("t-smoke"), need("bed")).smoke).toEqual(["not_as_stated"]);
     expect(ask(remove("t-combo"), need("hall"))).toEqual({ smoke: ["not_as_stated"], co: ["not_as_stated"] });
