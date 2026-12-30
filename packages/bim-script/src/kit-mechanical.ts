@@ -3139,14 +3139,14 @@ export const mechanical = {
   /** Compare only routes that passed the existing geometry checks. Preserve their identities for review. */
   compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison {
     const helper = "mechanical.compareDuctRoutes";
+    if (spec) assertKnownOptions(spec, DUCT_ROUTE_OPTIONS, helper);
     if (!spec?.search?.run || !Number.isFinite(spec.cfm) || spec.cfm <= 0) throw new ScriptRunError(helper + " needs a duct run and positive design CFM.");
     if (spec.rankBy !== "cost" && spec.rankBy !== "pressure") throw new ScriptRunError(helper + ": rank by cost or pressure.");
     const costs = spec.costs;
+    if (costs) assertKnownOptions(costs, DUCT_RATE_OPTIONS, helper + ".costs");
     if (!costs || [costs.perFt, costs.perBend, costs.perHole].some((v) => !Number.isFinite(v) || v < 0)) {
       throw new ScriptRunError(helper + ": supply non-negative costs per foot, bend and hole in one currency.");
     }
-    assertKnownOptions(spec, DUCT_ROUTE_OPTIONS, helper);
-    assertKnownOptions(costs, DUCT_RATE_OPTIONS, helper + ".costs");
     const bendFt = spec.equivalentLengthPerBend?.kind === "length" ? measureIn(spec.equivalentLengthPerBend, "ft") : NaN;
     if (!Number.isFinite(bendFt) || bendFt < 0) throw new ScriptRunError(helper + ": state a non-negative equivalent length per bend.");
     const { frictionInPer100Ft } = onCompleteWorking(ctx, helper, (model) => {

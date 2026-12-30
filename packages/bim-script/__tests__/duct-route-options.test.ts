@@ -94,3 +94,12 @@ it("refuses overflowing duct friction even when there are no detours", async () 
     expect(() => mechanical.compareDuctRoutes(ctx, { ...trial, cfm: Number.MAX_VALUE })).toThrow(/friction/i);
   });
 });
+
+it("names a misspelt required airflow or rate before reading the duct", () => {
+  const ctx = { edit: () => undefined, id: () => "x", report: () => undefined } as unknown as ScriptContext;
+  const compare = (spec: unknown) => () => mechanical.compareDuctRoutes(ctx, spec as typeof trial);
+  expect(compare({ cmf: 60 })).toThrow(/"cmf".*"cfm"/);
+  expect(compare({ ...trial, costs: { perTf: 22, perBend: 65, perHole: 30 } })).toThrow(/"perTf".*"perFt"/);
+  expect(compare(null)).toThrow(/positive design CFM/);
+  expect(compare({ ...trial, costs: null })).toThrow(/non-negative costs/);
+});
