@@ -12,13 +12,13 @@ Turn it on: `/mcp` (the default list).
 
 ### bim_script_reference
 
-Start with no arguments for the kit index. Use search for keywords, topic for a name, example for runnable source or command for edit fields. Use stage for recipes or namespace for functions. Narrow either with search. For a recent script, pass script_id. For saved scripts, use library with list or read with key. The server rejects script_id and library together.
+Start with no arguments for the kit index. Use search for keywords, topic for a name, example for runnable source or command for edit fields. Filter recipes by stage or functions by namespace, optionally with search. Use script_id for recent scripts OR library (list, or read with key) for saved scripts.
 
 Input: `example`?, `examples`?, `namespace`?, `offset`?, `search`?, `stage`?, `target_add_ons`?, `topic`?, `command`?, `library`?, `key`?, `version`?, `script_id`?, `lines`?, `grep`?, `context`?
 
 ### bim_check_output
 
-Before preview, check source without running it or saving changes. Get syntax and lint findings by line and warnings for unknown kit calls or commands. With project_id and model_id, see what reads would send, with strict-provenance notes, or get kernel checks on output. Without a model, output is only parsed. If status is has_issues, fix the findings. Reuse the returned script_id.
+Check syntax, lint and unknown kit calls or commands by line without running or saving the script. With project_id and model_id, preview reads and strict-provenance notes or check output in the kernel. Without a model, only parse output. Fix has_issues findings and reuse script_id.
 
 Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`?, `selection`?, `output`?
 
