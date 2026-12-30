@@ -382,6 +382,37 @@ function capBody(f: RunFitting, rf: ResolvedFitting): FittingBody {
   };
 }
 
+/** Generic inline return, in the plane of the pitched arm. Hold the lateral
+ * axis through both vertical tangents so the loft cannot twist at a pole.
+ * A short custom laying length gets shallower turns to avoid folding the bore. */
+function inlineReturn(center: RunPoint, axis: RunPoint, od: number, length: number): Tube {
+  const across = axisAcross(axis);
+  const normal = unit3(cross3(axis, across));
+  const radius = 0.75 * od;
+  const turn = Math.asin(Math.min(1, length / (4 * radius)));
+  const drop = radius * (1 - Math.cos(turn));
+  const depth = length >= 4 * radius ? 1.6 * od : 2 * drop;
+  const flat = Math.max(0, length / 2 - 2 * radius);
+  const steps = Math.max(1, Math.ceil(turn / (Math.PI / 16)));
+  // Sample from the inlet and from the low point towards their common tangent.
+  const outer = [], inner = [];
+  for (let i = 0; i <= steps; i++) {
+    const angle = turn * i / steps;
+    const x = radius * Math.sin(angle);
+    const h = radius * (1 - Math.cos(angle));
+    outer.push({ x: x - length / 2, h, angle });
+    if (i < steps || depth > 2 * drop) inner.push({ x: -flat - x, h: depth - h, angle });
+  }
+  const left = outer.concat(inner.reverse());
+  const right = left.slice(0, flat > 0 ? left.length : -1).reverse().map(({ x, h, angle }) => ({ x: -x, h, angle: -angle }));
+  const rings = left.concat(right).map(({ x, h, angle }): Ring => {
+    const at = add3(center, add3(scale3(axis, x), scale3(normal, -h)));
+    const radial = add3(scale3(normal, Math.cos(angle)), scale3(axis, Math.sin(angle)));
+    return { center: at, a: scale3(across, od / 2), b: scale3(radial, od / 2), shape: "round" };
+  });
+  return { rings, faceted: false };
+}
+
 /** Inline items hosted on a pipe: a body along the pipe, plus a valve stem, a cleanout plug, a trap's U, or a drip leg's capped nipple. */
 function inlineBody(elements: Elements, f: RunFitting, rf: ResolvedFitting): FittingBody {
   const host = hostOf(elements, f);
@@ -397,10 +428,7 @@ function inlineBody(elements: Elements, f: RunFitting, rf: ResolvedFitting): Fit
   const plates: Plate[] = [];
   const bodyOd = kind === "valve" || kind === "gas_cock" || kind === "prv" ? 1.5 : kind === "union" ? 1.4 : kind === "coupling" ? 1.15 : 1.25;
   if (kind === "trap") {
-    // P-trap: the arm dips into a U below the pipe and comes back up.
-    const dip = 1.6 * od;
-    const pts = [along(L / 2, -1), add3(along(L / 4, -1), scale3(up, -dip * 0.8)), add3(P, scale3(up, -dip)), add3(along(L / 4, 1), scale3(up, -dip * 0.8)), along(L / 2, 1)];
-    tubes.push({ rings: pts.map((p, i) => ring(p, i + 1 < pts.length ? sub3(pts[i + 1] ?? p, p) : sub3(p, pts[i - 1] ?? p), od)), faceted: false });
+    tubes.push(inlineReturn(P, u, od, L));
   } else {
     tubes.push({ rings: [ring(along(L / 2, -1), u, od * bodyOd), ring(along(L / 2, 1), u, od * bodyOd)], faceted: true });
   }

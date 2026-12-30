@@ -7,6 +7,7 @@
  * hand calculations written out here, independent of the engine. Before
  * this, pipe fittings had no geometry, no rules and no hydraulics at all.
  */
+import { elementSolid } from "../src/drawing/solids";
 import { DEFAULT_SETTINGS, fittingFamilies, pipeProducts, builtinPartType, fittingBody, fittingFamily, fittingMesh, pipeDims, pipeFamilyMismatch, planCommit, resolveParams, slopeInPerFt, straightPiece, validateModel, type BimElement, type Command, type ElementId, type MepSystem, type ModelState, type PartTypeDefinition, type RunFitting, type RunSegment, type RunSize } from "../src";
 import { PipeHydraulicsEngine, directionIssue, hunterStyleGpm, manningGpm, partFull, spitzglassDropInWc, muellerDropInWc, hazenWilliamsPsiPer100Ft, stackCapacityGpm, waterDensity } from "@permitzip/bim-pack-plumbing";
 
@@ -689,4 +690,45 @@ describe("pipe reports: golden", () => {
     expect(report?.kind).not.toBe("not_calculated");
     expect(report).toMatchSnapshot();
   });
+});
+
+test("an inline trap meets its sloped arm squarely and keeps its frame through the U", () => {
+  const m = commit(drainage(), { type: "place_run_accessory", segmentId: "arm-s1", accessoryId: "trap", atMm: 800, family: "dwv.p_trap" });
+  const host = seg(m, "arm-s1");
+  const body = fittingBody(m.elements, fit(m, "trap"));
+  const rings = body.tubes[0]!.rings;
+  const run = host.end.x - host.start.x, rise = host.end.z - host.start.z;
+  if (host.size.shape !== "pipe") throw new Error("Missing pipe size");
+  const diameter = pipeDims(host.size).odMm;
+  for (const r of [rings[0]!, rings[rings.length - 1]!]) {
+    expect(r.b.x * run + r.b.z * rise).toBeCloseTo(0);
+    expect(2 * Math.hypot(r.b.x, r.b.z)).toBeCloseTo(diameter);
+  }
+  for (const [i, r] of rings.entries()) {
+    expect(r.a).toEqual(rings[0]!.a);
+    if (i === 0) continue;
+    const prev = rings[i - 1]!;
+    expect((prev.b.x * r.b.x + prev.b.z * r.b.z) * 4 / diameter ** 2).toBeGreaterThan(Math.cos(Math.PI / 12));
+  }
+  expect(Math.min(...rings.map(r => r.center.z))).toBeLessThan(fit(m, "trap").position.z - 1.5 * diameter);
+});
+
+test("the drawn arm respects custom trap lengths and end fittings without splitting its analytical axis", () => {
+  let m = drainage();
+  const pipe = seg(m, "arm-s1");
+  const bare = straightPiece(m.elements, pipe);
+  // Reverse placement order exercises station sorting. These are geometry cases only.
+  for (const [atMm, length] of [[1200, 240], [500, 120]] as const) {
+    m = commit(m, { type: "place_run_accessory", segmentId: pipe.id, accessoryId: "trap-" + atMm, atMm, family: "dwv.p_trap", params: { takeout_mm: length } });
+  }
+  const host = seg(m, pipe.id);
+  const solid = elementSolid(m, host, 0)!;
+  expect(solid.centerline).toHaveLength(1);
+  expect(solid.pieces).toHaveLength(3);
+  const drawnLength = solid.pieces.reduce((sum, piece) => {
+    const start = piece.r0[0]!, end = piece.r1[0]!;
+    return sum + Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
+  }, 0);
+  expect(drawnLength).toBeCloseTo(bare.lengthMm - 360);
+  expect(straightPiece(m.elements, host)).toEqual(bare);
 });

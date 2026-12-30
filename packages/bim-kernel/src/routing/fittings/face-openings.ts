@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ModelState } from "../../types";
-import { add3, len3, scale3, segmentAxis } from "../geometry";
+import { add3, len3, scale3, segmentAxis, sub3 } from "../geometry";
 import { isFaceConnection } from "../topology";
 import type { RunPoint, RunSegment } from "../types";
-import { ringPoint, segmentRings, type FittingMesh, type Ring } from "./geometry";
+import { fittingBody, ringPoint, segmentRings, straightPiece, type FittingMesh, type Ring } from "./geometry";
 
 const QUARTER = Math.PI / 2;
 const EPS = 1e-8;
@@ -46,6 +46,32 @@ interface Section {
   after: PerQuarter;
 }
 
+/** Remaining straight pipe by station after inline returns replace their
+ * laying length. This is the visible skin only. The routed axis stays whole. */
+export function interruptedPipeSpans(elements: ModelState["elements"], seg: RunSegment): [number, number][] | null {
+  if (seg.domain !== "pipe" || seg.flex || !seg.branches.length) return null;
+  const cuts: [number, number][] = [];
+  for (const id of seg.branches) {
+    const f = elements[id];
+    if (f?.kind !== "run_fitting" || f.fittingType !== "accessory" || f.host?.segmentId !== seg.id) continue;
+    const body = fittingBody(elements, f);
+    if (body.family?.pipe?.accessory !== "trap" || !body.lengthMm || !body.tubes.length) continue;
+    cuts.push([f.host.s - body.lengthMm / 2, f.host.s + body.lengthMm / 2]);
+  }
+  if (!cuts.length) return null;
+  const { cutStart, lengthMm } = straightPiece(elements, seg);
+  const last = cutStart + lengthMm;
+  let next = cutStart;
+  const spans: [number, number][] = [];
+  for (const [a, b] of cuts.sort(([x], [y]) => x - y)) {
+    if (a > next + EPS) spans.push([next, Math.min(a, last)]);
+    next = Math.max(next, b);
+    if (next >= last) break;
+  }
+  if (next < last - EPS) spans.push([next, last]);
+  return spans;
+}
+
 /**
  * The straight skin between fitting faces, with the connected ports cut out.
  * Coordinates follow fittingMesh (mm above the level unless lifted). No
@@ -54,7 +80,9 @@ interface Section {
  */
 export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegment,
   options: { profile?: Ring; radialSegments?: number; floorMm?: number; splitCreases?: boolean } = {}): FittingMesh | null {
-  if (!seg.branches.length || seg.flex || seg.start.z !== seg.end.z) return null;
+  if (!seg.branches.length || seg.flex) return null;
+  const spans = interruptedPipeSpans(elements, seg);
+  if (!spans && seg.start.z !== seg.end.z) return null;
   const holes: Opening[] = [];
   for (const id of seg.branches) {
     const tap = elements[id];
@@ -69,19 +97,20 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
     holes.push({ face: face === "top" ? 1 : face === "bottom" ? 3 : side === 1 ? 0 : 2, s,
       along: (face ? height : width) / 2, across: (face ? width : height) / 2, round: size.shape === "round" });
   }
-  if (!holes.length) return null;
+  if (!holes.length && !spans) return null;
   const { start, lengthMm } = segmentRings(elements, seg);
   if (lengthMm <= 0) return null;
   const profile = options.profile ?? start;
   const axis = segmentAxis(seg);
-  const first = Math.hypot(start.center.x - seg.start.x, start.center.y - seg.start.y);
+  const first = len3(sub3(start.center, seg.start));
   const last = first + lengthMm;
   const count = Math.min(64, Math.max(2, Math.ceil((options.radialSegments || 32) / 4)));
   const samples = profile.shape === "rect" ? 2 : count;
 
   // Only a port edge or a circular rim sample needs a new cross-section.
   // Sweep stations in order, considering only ports crossing this strip.
-  const stops = new Set([first, last]);
+  const stops = new Set(spans?.flat() ?? [first, last]);
+  const starts = spans && new Set(spans.map(([a]) => a));
   for (const hole of holes) {
     const n = hole.round ? 2 * count : 1;
     for (let i = 0; i <= n; i++) {
@@ -150,6 +179,10 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
     const after = cutsAt(s);
     const cuts: PerQuarter = [Math.max(before[0], after[0]), Math.max(before[1], after[1]), Math.max(before[2], after[2]), Math.max(before[3], after[3])];
     const section: Section = { s, center: add3(seg.start, scale3(axis, s)), vertices: new Map(), after, cuts };
+    if (prev && starts?.has(s)) {
+      cap(prev, true);
+      prev = undefined;
+    }
     if (!prev) cap(section, false);
     else {
       for (const [q, following] of QUARTERS) {
