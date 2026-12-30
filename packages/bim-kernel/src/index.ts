@@ -147,6 +147,7 @@ export * from "./routing/geometry";
 export { BRANCH_PORT, OPPOSITE_BRANCH_PORT, DOUBLE_STATION_TOL_MM, doubleFamiliesOf, doubleFamilyFor, isDoubleBranch, singleFamilyOf } from "./routing/hosted-double";
 export * from "./routing/topology";
 export { collectHeightChange, type HeightChangeSet } from "./routing/height-change";
+export { collectRunLevelChange } from "./routing/run-level";
 export * from "./routing/commands";
 export { collectBranch } from "./routing/branch-system";
 export * from "./routing/run-face";
