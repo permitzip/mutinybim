@@ -117,20 +117,17 @@ describe("beside the section properties the checks use", () => {
       expect(over).toBeLessThan(0.14);
     }
   });
-  // The ledger's CFS-SEC-05. Behind a web its shear center is m from mid-thickness, so the faces that touch are m less half a thickness away.
-  // The column check adds the half. This pins both, so that neither moves without a decision.
-  it("gives a pair back to back less warping than the built-up column check, by a known amount", () => {
+  // The ledger's CFS-SEC-05. Behind a web the shear center is m from mid-thickness, so the faces that touch are m less half a thickness away.
+  it("gives a pair back to back the built-up column check's own properties", () => {
     const of = { kind: "designation", designation: "600S162-54" } as const;
     const pair = work({ kind: "pair", of, arrangement: "back_to_back" }, "square").properties;
     const parsed = parseCfsDesignation("600S162-54");
     if (!parsed.ok) throw new Error(parsed.reason);
     const theirs = backToBack(parsed.shape);
     const g = cfsGross(parsed.shape);
-    const about = (from: number) => 2 * (g.cwIn6 + g.ixIn4 * from ** 2);
-    // 1.6% of it is the member checks' own Ix, which has round corners.
-    expect(Math.abs(pair.cwIn6! / about(g.mIn - parsed.shape.thicknessIn / 2) - 1)).toBeLessThan(0.02);
-    expect(theirs.cwIn6 / about(g.mIn + parsed.shape.thicknessIn / 2)).toBeCloseTo(1, 12);
-    expect(theirs.cwIn6 / pair.cwIn6!).toBeCloseTo(1.069, 2);
+    expect(theirs.cwIn6).toBeCloseTo(2 * (g.cwIn6 + g.ixIn4 * (g.mIn - parsed.shape.thicknessIn / 2) ** 2), 12);
+    // The rest is the member checks' own Ix, which has round corners.
+    expect(Math.abs(theirs.cwIn6 / pair.cwIn6! - 1)).toBeLessThan(0.02);
     for (const k of ["jIn4", "areaIn2", "ixIn4", "iyIn4", "roIn"] as const) expect(Math.abs(work({ kind: "pair", of, arrangement: "back_to_back" }).properties[k] / theirs[k] - 1)).toBeLessThan(0.005);
     const single = work(of, "square").properties;
     expect(pair.cwIn6!).toBeGreaterThan(2 * single.cwIn6!);

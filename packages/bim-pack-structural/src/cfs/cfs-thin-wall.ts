@@ -335,7 +335,7 @@ export function cfsSectionProperties(input: Section, corners: CfsSectionCorners 
     const reach = pair === "back_to_back" ? box.x1 + t / 2 : box.x1 - box.x0;
     whole = { x0: -reach, x1: reach, y0: box.y0, y1: box.y1 };
     notes.push("The two act as one only as far as their screws or welds make them. S100 I1.2 lengthens the slenderness for the gaps between fasteners. The checks here count joint action in columns only.");
-    if (pair === "back_to_back") notes.push("J and Cw take the webs as joined along their middle only. Webs fused over their height would give more. struct.cfs_built_up_column counts 7 to 28% more Cw than this, which can raise its strength where its twist bracing is farther apart than its weak-axis bracing.");
+    if (pair === "back_to_back") notes.push("J and Cw take the webs as joined along their middle only. Webs fused over their height would give more. struct.cfs_built_up_column takes square corners and counts 2 to 9% more Cw than this, which can raise its strength where its twist bracing is farther apart than its weak-axis bracing.");
     if (pair === "toe_to_toe") notes.push("No warping constant, and twist is resisted as by two open sections: flanges fastened at points don't make a tube.");
   }
   const { center, ...found } = integrate(nodes, strips, closed);
