@@ -190,7 +190,12 @@ export function useMeet({ session, asker, branch, online, denied, walking, goWal
     if (!session) return
     const stop = session.watchMeeting((message) => {
       if (message.type === 'meeting_status') setPeople(message.people)
-      else roomRef.current?.receive(message.event)
+      else {
+        const { event } = message
+        // Leaving the meeting keeps the model connection. Rejoining can reuse the same id.
+        if (event.kind === 'gone' && event.id === target.current?.id) target.current = null
+        roomRef.current?.receive(event)
+      }
     })
     return () => {
       stop()

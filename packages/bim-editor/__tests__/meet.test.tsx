@@ -677,3 +677,15 @@ test('a follow requested from plan expires if the person leaves before Walk open
   r.set({ walking: true })
   expect(r.calls).not.toContain('follow blake')
 })
+
+test('rejoining on the same connection does not revive a queued follow', async () => {
+  const r = await inMeeting('avery', 'avery', 'avery', 'blake')
+  r.set({ walking: false })
+  fireEvent.click(screen.getByRole('button', { name: /^Follow blake/ }))
+  r.event({ kind: 'gone', id: 'blake' })
+  r.event({ kind: 'person', person: { ...people('blake')[0]!, voice: 'rejoined' } })
+  r.set({ walking: true })
+  expect(r.calls).not.toContain('follow blake')
+  fireEvent.click(screen.getByRole('button', { name: /^Follow blake/ }))
+  expect(r.calls.at(-1)).toBe('follow blake')
+})
