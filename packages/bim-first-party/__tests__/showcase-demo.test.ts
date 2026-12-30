@@ -3676,8 +3676,8 @@ describe("createShowcaseDemoModel", () => {
       }
       if (sh.number === "G-953") {
         const plainSvg = svg.replace(/\u00a0/g, " ").replace(/&quot;/g, '"');
-        for (const text of ["PASTED UNIT RATES", "A PRICE LIST FROM A PASTED TABLE OF UNIT RATES", "8 rows read, 6 accepted, 2 rejected, 1 rate rounded", "rate is blank",
-          'unit "SY" isn\'t a bim-units code', "Coverage of the campus model:", "partial. Codes only", "05 12 00", "qto.volume", "23 64 26"]) expect(plainSvg).toContain(drawingCaps(text));
+        for (const text of ["PASTED UNIT RATES", "A PRICE LIST FROM A PASTED TABLE OF UNIT RATES", "9 rows read, 7 accepted, 2 rejected, 1 rate rounded to whole cents, 1 breakdown gap", "rate is blank",
+          'unit "SY" isn\'t a bim-units code', "unit rate exceeds breakdown parts", "Coverage of the campus model:", "6 of 9 coded groups matched, 1 unused table row", "05 12 00", "09 91 00", "qto.volume", "23 64 26"]) expect(plainSvg).toContain(drawingCaps(text));
         expect(plainSvg).not.toMatch(/\$\d/);
       }
       if (sh.number === "G-906") {

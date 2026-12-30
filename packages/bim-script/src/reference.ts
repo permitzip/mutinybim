@@ -18001,10 +18001,20 @@ export interface CostSourceDef {
   rates(): readonly CostRate[];
 }
 export type ReaderCostSources = readonly CostSourceDef[];
-/** cost.sourceFromTable: the table's column names for each field. description and currency are optional. */
-export interface CostRateTableColumns { readonly code: string; readonly measure: string; readonly per: string; readonly rate: string; readonly description?: string; readonly currency?: string }
+/** cost.sourceFromTable: optional unit cost build-up column names (material, labor, equipment, subcontract, indirects %, markup %). */
+export interface CostRateTableBreakdownColumns {
+  readonly material?: string; readonly laborHours?: string; readonly laborRate?: string; readonly crew?: string;
+  readonly equipment?: string; readonly subcontract?: string; readonly indirectPct?: string; readonly markupPct?: string;
+}
+/** cost.sourceFromTable: the table's column names for each field. description, currency and breakdown are optional. */
+export interface CostRateTableColumns {
+  readonly code: string; readonly measure: string; readonly per: string; readonly rate: string;
+  readonly description?: string; readonly currency?: string; readonly breakdown?: CostRateTableBreakdownColumns;
+}
 /** What the code column holds: codes in one classification system, or one native selector's values. */
 export type CostRateTableTarget = { readonly system: string } | { readonly selector: "classId" | "groupKey" | "typeId" | "sizeGroup" | "systemKind" };
+/** Scope for checking table coverage against the model. */
+export interface CostRateTableCoverageSpec { readonly phaseId?: string }
 export interface CostRateTableSpec {
   readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string;
   /** ISO 4217, like USD. Rates are read to its minor units. */
@@ -18019,20 +18029,42 @@ export interface CostRateTableSpec {
   readonly delimiter?: "comma" | "tab";
   /** A digest recorded earlier (sha384: or sha512: and lowercase hex). A table that doesn't match is refused. */
   readonly digest?: string;
+  /** Check how accepted rows cover the model's measured work (true or { phaseId }; needs reads: { all: true }). */
+  readonly coverage?: boolean | CostRateTableCoverageSpec;
 }
 /** A row left out, by its row number in the table (the header is row 1), and why. */
 export interface CostRateTableRejection { readonly row: number; readonly code: string; readonly why: string }
+/** A code or selector key the model measures that no accepted row covers. */
+export interface CostRateTableUnmatchedKey {
+  readonly key: string; readonly groupLabel: string; readonly measures: readonly string[];
+  readonly elementCount: number; readonly tableMeasures?: readonly string[];
+}
+/** An accepted table row that matched no measured work in the model. */
+export interface CostRateTableUnusedRow {
+  readonly row: number; readonly code: string; readonly measure: string; readonly per: string; readonly description?: string;
+}
+/** Summary of how accepted table rows cover the model's measured work (no money). */
+export interface CostRateTableCoverage {
+  readonly phaseId?: string; readonly modelKeys: number; readonly matchedModelKeys: number;
+  readonly unmatchedModelKeys: readonly CostRateTableUnmatchedKey[];
+  readonly unusedTableRows: readonly CostRateTableUnusedRow[];
+  readonly untargetedElementCount: number;
+}
 export interface CostRateTableReport {
   readonly rows: number; readonly accepted: number;
-  /** Accepted rates with more decimals than the currency's minor unit, rounded half away from zero. */
+  /** Accepted rates whose unit rate or breakdown money had more decimals than the currency's minor unit, rounded half away from zero. */
   readonly rounded: number;
   readonly delimiter: "comma" | "tab";
   /** sha384: of the table text, line endings made \n, a byte-order mark and trailing newlines removed. */
   readonly digest: string;
   readonly rejected: readonly CostRateTableRejection[];
-  /** Rows that repeat an earlier row's code, measure and rate exactly: left out, the earlier row prices. */
+  /** Rows that repeat an earlier row's code, measure, rate and breakdown exactly: left out, the earlier row prices. */
   readonly repeated: readonly { readonly row: number; readonly sameAs: number }[];
   readonly spellings: readonly { readonly from: string; readonly to: string; readonly rows: readonly number[] }[];
+  /** Present when accepted rows carry breakdowns that disagree with their unit rate (beyond 1 minor unit rounding). */
+  readonly breakdownGaps?: readonly RateBreakdownGap[];
+  /** Present when coverage is requested: unmatched model keys and unused table rows. */
+  readonly coverage?: CostRateTableCoverage;
 }
 export interface CostRateTableImport { readonly source: CostSourceDef; readonly report: CostRateTableReport }
 /** Which rooms cost.roomWallFinishes measures. Default: every room. */

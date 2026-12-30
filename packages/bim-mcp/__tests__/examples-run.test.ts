@@ -3040,21 +3040,26 @@ export default defineScript({
     }) }]);
   }, 120_000);
 
-  it("rate-table-pricing imports a pasted rate table, lists its rejected rows and prices the Showcase with it, writing nothing", async () => {
+  it("rate-table-pricing imports a pasted rate table, lists its rejected rows, breakdown gaps and model coverage, and prices the Showcase with it, writing nothing", async () => {
     const start = freshShowcase("rate-table-pricing");
     const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["rate-table-pricing"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
     expect(run.preview?.status).toBe("reported");
     expect(run.model.revision).toBe(start.revision);
     const report = run.preview?.report as { label: string; value: unknown }[];
     expect(report.find((r) => r.label === "Rate table import")?.value).toEqual({
-      rows: 8, accepted: 6, rounded: 1, digest: expect.stringMatching(/^sha384:[0-9a-f]{96}$/),
-      rejected: ["row 8 (27 11 16): rate is blank", 'row 9 (26 05 19): unit "SY" isn\'t a bim-units code and isn\'t in unitSpellings'],
-      spellings: ["CY → yd3", "LF → ft", "EA → ea"],
+      rows: 9, accepted: 7, rounded: 1, digest: expect.stringMatching(/^sha384:[0-9a-f]{96}$/),
+      rejected: ["row 9 (27 11 16): rate is blank", 'row 10 (26 05 19): unit "SY" isn\'t a bim-units code and isn\'t in unitSpellings'],
+      spellings: ["CY → yd3", "LF → ft", "EA → ea", "SF → ft2"],
+      breakdownGaps: ["22 30 00: gap 25000 minor"],
+      unmatchedModelKeys: ["23 64 26", "27 05 36", "27 11 16"],
+      unusedTableRows: ["row 8 (09 91 00)"],
     });
     expect(report.find((r) => r.label === "Priced with the table")?.value).toMatchObject({
       coverage: "partial",
       priced: ["03 30 00 qto.volume", "05 12 00 qto.length", "22 30 00 qto.count", "23 74 00 qto.count", "26 24 00 qto.count", "26 25 00 qto.length"],
       noRate: ["23 64 26", "27 05 36", "27 11 16"],
+      breakdownGaps: ["22 30 00"],
+      hasBreakdownTotals: true,
       total: { currency: "USD" },
     });
   }, 300_000);
