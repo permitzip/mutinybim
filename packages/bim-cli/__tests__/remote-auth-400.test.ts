@@ -1,6 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -493,4 +494,74 @@ describe("issue #400: CLI remote auth, restricted 0600 credential store, and ser
       await srv.close();
     }
   }, 60_000);
+});
+
+describe("logout store results", () => {
+  it.each([
+    { name: "failed OS delete despite file success", os: "saved", file: "saved", fail: "os", expected: "failure" },
+    { name: "failed file delete despite OS success", os: "saved", file: "saved", fail: "file", expected: "failure" },
+    { name: "both deletions succeed", os: "saved", file: "saved", fail: "", expected: "success" },
+    { name: "headless file login", os: "offline", file: "saved", fail: "", expected: "success" },
+    { name: "failed headless file delete", os: "offline", file: "saved", fail: "file", expected: "failure" },
+    { name: "explicit file override", os: "bypass", file: "saved", fail: "", expected: "success" },
+    { name: "unreadable file and empty OS", os: "empty", file: "unreadable", fail: "", expected: "failure" },
+    { name: "no saved login", os: "empty", file: "empty", fail: "", expected: "success" },
+    { name: "broken keychain module", os: "broken", file: "saved", fail: "", expected: "broken" },
+  ])("$name", async ({ os, file, fail, expected }) => {
+    const original = process.env;
+    const calls: string[] = [];
+    const login = JSON.stringify({ access: "synthetic", scope: "cli:read", expires: 1 });
+    const revoke = jest.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      process.env = { ...original };
+      delete process.env.MUTINYBIM_TOKEN;
+      if (os === "bypass") process.env.MUTINYBIM_CREDENTIALS_STORE = "file";
+      else delete process.env.MUTINYBIM_CREDENTIALS_STORE;
+      await jest.isolateModulesAsync(async () => {
+        // Simulate the existing child IPC and file contracts, without launching the native helper.
+        jest.doMock("node:child_process", () => ({
+          fork: () => {
+            const child = new EventEmitter();
+            return Object.assign(child, {
+              send({ operation }: { operation: string }) {
+                calls.push("os:" + operation);
+                const status = os === "broken" ? 2 : os === "offline" || (operation === "delete" && fail === "os") ? 1 : 0;
+                queueMicrotask(() => {
+                  if (status === 0) child.emit("message", operation === "get" && os === "saved" ? login : null);
+                  child.emit("close", status);
+                });
+              },
+            });
+          },
+        }));
+        jest.doMock("../src/credential-store", () => ({
+          fileCredentialStore: () => async (_account: string, operation: string) => {
+            calls.push("file:" + operation);
+            if (file === "unreadable" || (operation === "delete" && fail === "file")) return undefined;
+            return operation === "get" && file === "saved" ? login : null;
+          },
+        }));
+        const { credential: signOut } = await import("../src/login");
+        const result = signOut("https://example.invalid", "logout", "cli:read", () => undefined);
+        if (expected === "broken") await expect(result).rejects.toMatchObject({ code: "KEYCHAIN_LOAD_FAILED" });
+        else {
+          const status = await result;
+          expect(typeof status === "string" ? (status === "" ? "success" : "unexpected") : status.kind)
+            .toBe(expected === "failure" ? "keychain" : "success");
+        }
+      });
+      const active = os === "saved" || (os !== "broken" && file === "saved");
+      expect(revoke).toHaveBeenCalledTimes(active ? 1 : 0);
+      if (os === "bypass") expect(calls).toEqual(["file:get", "file:delete"]);
+      if (os === "broken") expect(calls).toEqual(["os:get"]);
+      if (active) expect(calls).toContain("file:delete");
+      if (os === "saved") expect(calls).toEqual(["os:get", "os:delete", "file:delete"]);
+      if (!active) expect(calls.some(call => call.endsWith(":delete"))).toBe(false);
+    } finally {
+      revoke.mockRestore();
+      process.env = original;
+      jest.dontMock("node:child_process");
+      jest.dontMock("../src/credential-store");
+    }
+  });
 });
