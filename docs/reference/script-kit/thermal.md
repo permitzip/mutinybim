@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.energyPerformance`](#thermalenergyperformance): Client energy performance report for the whole building.
 - [`thermal.compareMeasured`](#thermalcomparemeasured): Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model).
 - [`thermal.compileEpJson`](#thermalcompileepjson): For a direct DX heat-pump DOAS use hvacMode auto and hvacOptions.doasControls keyed by part id.
+- [`thermal.planRoomExchange`](#thermalplanroomexchange): Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request.
 - [`thermal.roomMesh`](#thermalroommesh): Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
 - [`thermal.mapRoomBoundaries`](#thermalmaproomboundaries): Read a single EnergyPlus ESO timestep for named supply nodes and inside faces.
@@ -295,6 +296,50 @@ export default defineScript({
   run(ctx) {
     const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });
     ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod, openingFits: compiled.summary.openingFits, zones: compiled.summary.counts.zones, splitRooms: compiled.summary.splitRooms });
+  },
+});
+```
+
+</details>
+
+## thermal.planRoomExchange
+
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.
+
+```ts
+planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan
+```
+
+Topics: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling
+
+Search phrases: two-way coupling, EnergyPlus OpenFOAM, surface heat exchange, coupled room simulation, wall heat flux, CFD heat transfer, convection replacement, transient room CFD, room coupling
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// The default case label is illustrative. Supply a trusted case ID for the active project.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
+    maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
+    start: { type: "number", label: "First zone interval (zero based)", default: 0 },
+    intervals: { type: "number", label: "Intervals", default: 2 },
+    substeps: { type: "number", label: "Air steps per interval", default: 600 },
+  },
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
+      return;
+    }
+    ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
+      spaceId, caseId, maxCellM, start, intervals, substeps,
+    }));
   },
 });
 ```

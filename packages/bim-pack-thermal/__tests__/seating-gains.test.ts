@@ -32,3 +32,13 @@ it("refuses an array-like object and an incomplete area list", () => {
   expect(() => allocateSeatingGains({ ...room, areas: invalid as unknown as AllocateSeatingGainsSpec["areas"] })).toThrow(/seating areas/);
   expect(() => allocateSeatingGains({ ...room, areas: Array<AllocateSeatingGainsSpec["areas"][number]>(2) })).toThrow(/unique ID/);
 });
+
+it("balances reported lighting exactly without granting extra watts for rounding", () => {
+  const seats = (lightingW: number, ...lights: number[]) => allocateSeatingGains({
+    ...room, lightingW, areas: lights.map((watts, index) => ({ id: String(index), people: 0, lightingW: watts })),
+  });
+  expect(seats(0.3, 0.1, 0.2).remaining.lightingW).toBe(0);
+  expect(seats(0.3, 0.2).remaining.lightingW).toBe(0.1);
+  expect(() => seats(0.3, 0.30000000000000004)).toThrow(/exceed/);
+  expect(() => seats(1e16, 1e16, 0.1)).toThrow(/exceed/);
+});
