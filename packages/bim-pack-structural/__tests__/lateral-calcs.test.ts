@@ -227,6 +227,22 @@ describe("struct.diaphragm_shear", () => {
     }
   });
 
+  it("cites the governing section cut for shear utilization when the roof projects past the supports", () => {
+    const basic = { span_ft: 40, depth_ft: 20, w_plf: 400 };
+    const projected = { ...basic, left_overhang_ft: 10, right_overhang_ft: 10 };
+    const calc = "struct.diaphragm_shear";
+    const result = run(calc, { ...projected, v_cap_plf: s(500) });
+    // The 12 kip reaction includes 4 kip from the projection. The cut carries 8 kip.
+    expect(val(result, "end_reaction")).toBe(12);
+    expect(val(result, "unit_shear")).toBe(400);
+    expect(val(result, "shear_utilization")).toBe(0.8);
+    const citations = (r: Run) => r.values.find((v) => v.key === "shear_utilization")?.cite;
+    expect(citations(result)?.[0]?.clause).toBe("loaded projections");
+    expect(citations(result)?.[1]?.clause).toBe(SRC);
+    expect(citations(run(calc, projected))?.[0]?.clause).toBe("loaded projections");
+    expect(citations(run(calc, { ...basic, v_cap_plf: s(500) }))?.[0]?.clause).toBe("unit shear");
+  });
+
   it.each([[10, 10], [15, 0], [0, 15], [60, 0], [0, 60]])("reconciles the live sheet for projections %i and %i ft", (a, b) => {
     const options = { span_ft: 40, depth_ft: 20, left_overhang_ft: a, right_overhang_ft: b, w_plf: 400 };
     const r = run("struct.diaphragm_shear", options);

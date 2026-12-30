@@ -188,7 +188,7 @@ export function runDiaphragmShear(i: z.output<typeof diaphragmShearInputSchema>)
       label: "Unit shear utilization v / v_cap",
       value: r.shearUtilization !== null ? roundTo(r.shearUtilization, 3) : null,
       unit: r.shearUtilization !== null ? "ratio" : null,
-      cite: vCapCite ? [DIAPHRAGM_UNIT_SHEAR_CITE, vCapCite] : [DIAPHRAGM_UNIT_SHEAR_CITE],
+      cite: [actions ? OVERHANG : DIAPHRAGM_UNIT_SHEAR_CITE, ...(vCapCite ? [vCapCite] : [])],
     },
     {
       key: "chord_utilization",
