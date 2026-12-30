@@ -3417,7 +3417,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const cards = hosted.items.filter(item => !pendingIds.has(item.id));
         return html(res, 200, approvalsPage(config, user, after ? [] : pending, cards, false, { back: !!after, next: hosted.next }), { "cache-control": "no-store" });
       } catch {
-        return html(res, 503, messagePage(config, user, "Approvals unavailable", "Your project checkpoints could not be read. Reload this page to try again.", { href: "/approvals", label: "Reload approvals" }), { "cache-control": "no-store" });
+        return html(res, 503, messagePage(config, null, "Approvals unavailable", "Your project checkpoints could not be read. Reload this page to try again.", { href: "/approvals", label: "Reload approvals" }), { "cache-control": "no-store" });
       }
     }
     if (user && approvalRoute?.[1]) {
