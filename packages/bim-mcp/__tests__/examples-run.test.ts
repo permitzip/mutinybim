@@ -748,7 +748,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(whole).toMatchObject({ shown: 100, next_offset: 100, filtered_by: ["types"] });
     expect(preview?.report).toEqual([
       expect.objectContaining({ value: expect.objectContaining({ read: whole.total, pages: Math.ceil(whole.total / 100) }) }),
-      expect.objectContaining({ value: { total: 2, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"]]) } }),
+      expect.objectContaining({ value: { total: 3, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"], ["s604-ra-1", "s604-sa-high-s1"]]) } }),
     ]);
   }, 120_000);
 
@@ -1631,6 +1631,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(counts.byLevel.map(([level]) => level)).toEqual(["Level 1"]);
   }, 120_000);
 
+  it("phase-only-fill distinguishes a declared absence from a missing neutral on Showcase", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["phase-only-fill"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.model.elements["etype:feeder:WH30"]).toMatchObject({ entry: { conductors: { neutralCount: 0 } } });
+    expect(result.model.elements["etype:feeder:F125"]).toMatchObject({ entry: { conductors: { neutralCount: 0 } } });
+    expect(result.report?.[0]?.value).toMatchObject({
+      phaseOnly: ["ckt-hp-wh"], conductors: 4, areaIn2: expect.closeTo(0.0844, 8), fill: "within_limit",
+      adjustment: { status: "screen", currentCarrying: 3, factor: 1 },
+    });
+  }, 120_000);
+
   it("raceway-cost agrees with E-104 after the electrical code is recorded", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["raceway-cost"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1704,6 +1716,17 @@ describe("examples: every showcase script runs through the core tools", () => {
       // Half a 6 in. circle, a 16 x 12 in. hole and three quarters of another circle.
       cutSqFt: 1.58,
       refused: [expect.stringMatching(/above the top of/), expect.stringMatching(/would overlap opening L-1/), expect.stringMatching(/wholly inside opening L-1/)],
+    } }]);
+  }, 120_000);
+
+  it("door-in-recess runs a recess and a hole the full width of a wall and leaves its door alone (#287)", async () => {
+    const result = await run("door-in-recess");
+    const door = { wall: true, alongMm: 2438.4, widthMm: 914.4, heightMm: 2133.6 };
+    expect(result.report).toMatchObject([{ label: "A door in a full-width recess", value: {
+      // 200 - 21 sq ft x 8 in.; then less (160 - 21) sq ft x 2 in.; then less 20 sq ft x 8 in.
+      before: { wallCuFt: 119.33, door }, withRecess: { wallCuFt: 96.17, door }, withHole: { wallCuFt: 82.83, door },
+      problems: [],
+      refused: [expect.stringMatching(/Recess half in Wall .* and door D1 would overlap/), expect.stringMatching(/would cut away the wall that holds door D1\. To keep both, cut a recess/)],
     } }]);
   }, 120_000);
 
@@ -2510,6 +2533,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Shape editable"]).toBe(false);
   }, 120_000);
 
+  it("imported-object-disciplines reports whose plans draw the objects imported on Showcase G-921 in ink", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["imported-object-disciplines"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    const unidentified = { storedUnder: "general", drawnFor: ["general", "all"], tones: { architecture: "ink", structure: "ink", plumbing: "ink" } };
+    expect(report["PL-1"]).toEqual(unidentified);
+    expect(report["PL-2"]).toEqual(unidentified);
+    expect(report["BL-1"]).toEqual(unidentified);
+    expect(report["RP-1"]).toEqual({ storedUnder: "general", drawnFor: ["general", "architecture", "structure"], tones: { architecture: "ink", structure: "ink", plumbing: "halftone" } });
+  }, 120_000);
+
   it("ifc-imports lists the import behind the partition on Showcase G-912, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-imports"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2531,6 +2566,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       { kind: "opening", globalId: "3hOlEsDuCt0dQX3x8vUa1L", from: 3000, to: 3400, bottom: 1800, top: 2100 },
       { kind: "opening", globalId: "3hOlEsArCh0dQX3x8vUa1L", from: 4900, to: 6000, bottom: 0, top: 2100 },
     ]);
+    expect(report["Wall recesses"]).toEqual([{ id: "3hOlEsNiCh0dQX3x8vUa1L", face: "right", from: 3700, to: 4500, bottom: 700, top: 2000, depth: 80 }]);
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
   }, 120_000);
 
@@ -2665,6 +2701,14 @@ describe("examples: every showcase script runs through the core tools", () => {
       { element: id("0cHeCkDuCtSuPpLy0dQX35"), checks: ["class: preserved", "storey: not_carried", "system: preserved"] },
     ]);
     expect(report["Not kept as the file says"]).toContainEqual({ element: id("0cHeCkWaLlTwIcE0dQX3x2"), field: "class", status: "changed", file: "IfcWallStandardCase", landed: "IfcWall" });
+  }, 120_000);
+
+  it("ifc-member-clash finds the imported rafter on Showcase S-604 clear of its walls and hit by the duct, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-member-clash"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Clashes on the rafter"]).toEqual([{ rule: "clash-hard", between: ["RA-1", "SA-HIGH"] }]);
+    expect(report["Clear of the walls it is let into"]).toBe(true);
   }, 120_000);
 
   it("ifc.importChecks reports a moved slab as changed, checks a run's system it didn't name, and refuses a drawn element and a bad value", async () => {
@@ -4654,6 +4698,30 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(values("csv-4")).toMatchObject({ run_length: 3100, supplier_note: "Duplicate resolved" });
     // The line with no unit was reported and never chosen: CSV-1 keeps G-467's values.
     expect(values("csv-1")).toMatchObject({ run_length: 2500, supplier_note: "Checked on site" });
+  }, 120_000);
+
+  it("schedule-csv-export on Showcase: writes G-467's schedule as CSV, reads it back by mark with nothing to change, then asks for the file (#2307, #2320)", async () => {
+    const r = await runExample(KIT_EXAMPLE_SOURCES["schedule-csv-export"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(r.report?.find((x) => x.label === "Headings")?.value).toEqual(["MARK", "RUN LENGTH (ft)", "NOTE"]);
+    expect(String(r.report?.find((x) => x.label === "CSV")?.value)).toMatch(/^MARK,RUN LENGTH \(ft\),NOTE\r\nCSV-1,8\.202099737532809,Checked on site\r\n/);
+    expect(r.report?.find((x) => x.label === "Read back")?.value).toMatchObject({ lines: 4, changed: [], unmatched: [] });
+    // The host wrote the file through the csv export target: the same bytes the script read, counted on its row.
+    const [file] = r.exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["csv", "text/csv", "equipment-schedule.csv"]);
+    expect(file?.metadata).toMatchObject({ counts: { rows: 4, columns: 3, protected_cells: 0 } });
+    const bytes = await readFile(file!.filePath!);
+    expect(bytes[0]).not.toBe(0xef); // no byte-order mark
+    expect(bytes.toString("utf8")).toBe(r.report?.find((x) => x.label === "CSV")?.value);
+  }, 120_000);
+
+  it("schedule-csv-export on a new model: places four markers, then writes and reads back their schedule", async () => {
+    const r = await run("schedule-csv-export");
+    const text = String(r.report?.find((x) => x.label === "CSV")?.value);
+    // 2438.4 mm is 8 ft exactly; quotes are doubled and a comma is quoted.
+    expect(text).toMatch(/\r\nCSV-1,8\.202099737532809,"Checked, on site"\r\nCSV-2,,Length to follow\r\nCSV-3,8,"Marked ""hold"""\r\n/);
+    expect(r.report?.find((x) => x.label === "Read back")?.value).toMatchObject({ lines: 4, changed: [], unmatched: [] });
+    const [file] = r.exported ?? [];
+    expect(file?.filePath && (await readFile(file.filePath, "utf8"))).toBe(text);
   }, 120_000);
 
   it("drawing-index: a live list of the sheets in set order, under discipline headings, its numbers and titles on the left", async () => {

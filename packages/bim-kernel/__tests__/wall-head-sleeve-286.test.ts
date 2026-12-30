@@ -131,7 +131,9 @@ describe("holes meant to run into each other", () => {
   it("never lets one run into a door or a window", () => {
     const m = wall();
     m.ok(hole("d", 3000, 900, 2100, 0, {}, "door"));
-    expect(refusedWhole(m, hole("b", 3500, 400, 400, 1000, A))).toMatch(/would overlap door D/);
+    expect(refusedWhole(m, hole("b", 3500, 400, 400, 1000, A))).toMatch(/would cut away the wall that holds door D/);
+    m.ok(hole("v", 5000, 900, 1200, 900, {}, "window"));
+    expect(refusedWhole(m, hole("b", 5000, 400, 400, 1000, A))).toMatch(/would cut away the wall that holds window V/);
     expect(refusedWhole(m, setValues("d", A))).toMatch(/Only a plain opening may run into another/);
   });
 
