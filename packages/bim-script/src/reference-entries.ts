@@ -9318,11 +9318,11 @@ export default defineScript({
   },
   {
     name: "rendering.importSiteDemGrid",
-    summary: "Import a WGS84 DEM as a Civil grading surface. A complete demSource grid keeps every point, source resolution and sample spacing. Open-Elevation stays at 7 by 7. The opt-in Copernicus GLO-30 DSM targets 30 m with 7 to 61 samples per axis. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.",
-    signature: "importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }",
+    summary: "Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface. A complete demSource grid keeps every point, source resolution, sample spacing and full credit; multi-tile mosaics deduplicate shared seam posts (finer spacing wins on overlap) up to 4,096 points. Open-Elevation stays at 7 by 7 (49 coords). Copernicus GLO-30 (BIM_DEM_SOURCE=copernicus-glo30) scales adaptively from 7 to 61 samples per axis targeting 30 m spacing across site extent. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.",
+    signature: "importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid | readonly DemElevationGrid[], opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }",
     example: kitExampleSource("site-dem-grid"),
-    searchPhrases: ["site elevation grid", "live DEM", "terrain grid spacing", "import terrain", "open elevation", "sample existing ground", "DEM resolution", "ridge profile", "SRTM terrain"],
-    topics: ["rendering", "site", "context", "dem", "terrain", "elevation", "tin", "grading"],
+    searchPhrases: ["site elevation grid", "live DEM", "terrain grid spacing", "import terrain", "open elevation", "sample existing ground", "DEM resolution", "ridge profile", "SRTM terrain", "tiled DEM", "adaptive elevation grid", "multi-tile terrain", "copernicus DEM", "existing ground TIN"],
+    topics: ["rendering", "site", "context", "dem", "terrain", "elevation", "tin", "grading", "tiles", "copernicus"],
   },
   {
     name: "rendering.setSiteImageryGeoBounds",

@@ -36,7 +36,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.flythroughs`](#renderingflythroughs): Lists the model's saved presentation flythroughs with their video length, shots (label, caption, time, hold, camera), title cards and soundtrack.
 - [`rendering.setMaterialUv`](#renderingsetmaterialuv): Sets or clears per-element texture UV scale, offset, and rotation overrides (`material.uv_*`) to align brick courses, tile joints, or wood grain in 3D rendering.
 - [`rendering.importSiteBuildingsGeoJson`](#renderingimportsitebuildingsgeojson): Ingests a WGS84 GeoJSON FeatureCollection of up to 2,000 surrounding building footprints (`maxFootprints`, default 250) into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags, anchoring to `site.location` + `trueNorthDeg`, and automatically simplifying distant footprints (`lod`, default on above 256 buildings) while distant massing batches into GPU InstancedMesh in 3D.
-- [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Import a WGS84 DEM as a Civil grading surface.
+- [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface.
 - [`rendering.setSiteImageryGeoBounds`](#renderingsetsiteimagerygeobounds): Anchors a georeferenced aerial/ortho photo to the site (`site.visualContext.imageryDrape`): it drapes on the grading surface/terrain in 3D, draws under a floor plan's linework where `documents.setView(ctx, plan, { siteImagery: { opacityPct, halftone } })` switches it on, and prints on that plan's sheets with its credit line.
 - [`rendering.addSurfaceDecal`](#renderingaddsurfacedecal): Places or updates a projected 3D surface decal (signage, artwork, striping, or pavement marking) on `site.visualContext.decals`.
 - [`rendering.removeSurfaceDecal`](#renderingremovesurfacedecal): Removes a projected 3D surface decal by id from `site.visualContext.decals`.
@@ -1209,15 +1209,15 @@ export default defineScript({
 
 ## rendering.importSiteDemGrid
 
-Import a WGS84 DEM as a Civil grading surface. A complete demSource grid keeps every point, source resolution and sample spacing. Open-Elevation stays at 7 by 7. The opt-in Copernicus GLO-30 DSM targets 30 m with 7 to 61 samples per axis. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.
+Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface. A complete demSource grid keeps every point, source resolution, sample spacing and full credit; multi-tile mosaics deduplicate shared seam posts (finer spacing wins on overlap) up to 4,096 points. Open-Elevation stays at 7 by 7 (49 coords). Copernicus GLO-30 (BIM_DEM_SOURCE=copernicus-glo30) scales adaptively from 7 to 61 samples per axis targeting 30 m spacing across site extent. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.
 
 ```ts
-importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
+importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid | readonly DemElevationGrid[], opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
 ```
 
-Topics: rendering, site, context, dem, terrain, elevation, tin, grading
+Topics: rendering, site, context, dem, terrain, elevation, tin, grading, tiles, copernicus
 
-Search phrases: site elevation grid, live DEM, terrain grid spacing, import terrain, open elevation, sample existing ground, DEM resolution, ridge profile, SRTM terrain
+Search phrases: site elevation grid, live DEM, terrain grid spacing, import terrain, open elevation, sample existing ground, DEM resolution, ridge profile, SRTM terrain, tiled DEM, adaptive elevation grid, multi-tile terrain, copernicus DEM, existing ground TIN
 
 <details><summary>Example script</summary>
 

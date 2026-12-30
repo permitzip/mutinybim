@@ -1053,7 +1053,7 @@ rendering.defineMaterial :: defineMaterial(ctx: ScriptContext, spec: RenderingPr
 rendering.exportGlbSummary :: exportGlbSummary(ctx: ScriptContext, opts?: RenderingExportGlbSummaryOptions): RenderingGlbExportSummary
 rendering.flythroughs :: flythroughs(ctx: ScriptContext): readonly SavedFlythroughInfo[]
 rendering.importSiteBuildingsGeoJson :: importSiteBuildingsGeoJson(ctx: ScriptContext, geojson: unknown, opts?: ImportSiteBuildingsGeoJsonOptions): { readonly count: number; readonly ids: readonly string[] }
-rendering.importSiteDemGrid :: importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
+rendering.importSiteDemGrid :: importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid | readonly DemElevationGrid[], opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
 rendering.layerSets :: layerSets(ctx: ScriptContext, filter?: RenderingLayerSetFilter): readonly RenderingLayerSetInfo[]
 rendering.libraryEntry :: libraryEntry(ctx: ScriptContext, id: string, opts?: RenderingLibraryEntryOptions): Readonly<Record<string, unknown>>
 rendering.material :: material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null

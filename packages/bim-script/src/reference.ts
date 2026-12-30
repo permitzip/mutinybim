@@ -20101,7 +20101,7 @@ export interface ImportSiteBuildingsGeoJsonOptions {
 }
 export interface ImportSiteDemGridOptions {
   readonly origin?: SiteGeoOrigin; readonly id?: string; readonly name?: string;
-  readonly role?: "existing" | "proposed"; readonly maxGridDim?: number;
+  readonly role?: "existing" | "proposed"; readonly maxGridDim?: number; readonly maxTotalPoints?: number;
 }
 export interface SiteImageryCreditSpec {
   /** Printed on plans: "USDA NAIP 2019 via USGS US Topo, public domain". */
