@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { pipeDims, pipeSpec, RUN_DOMAINS, sizeHeight, sizeWidth, tradeSizeEnvelope, type RunSegment, type RunSize, type Slab, type Wall } from "@permitzip/bim-kernel";
+import { isReadonlyArray, pipeDims, pipeSpec, RUN_DOMAINS, sizeHeight, sizeWidth, tradeSizeEnvelope, type RunSegment, type RunSize, type Slab, type Wall } from "@permitzip/bim-kernel";
 
 /**
  * The limits a person typed from one firestop listing, and whether a modeled crossing is inside them (#231). Nothing
@@ -43,7 +43,7 @@ const EPS_MM = 1e-7;
 const DOMAINS: ReadonlySet<string> = new Set(RUN_DOMAINS);
 
 function validList(items: readonly string[], valid: (value: string) => boolean): boolean {
-  if (!Array.isArray(items) || !items.length) return false;
+  if (!isReadonlyArray(items) || !items.length) return false;
   for (const item of items) if (typeof item !== "string" || !valid(item)) return false;
   return true;
 }
@@ -67,7 +67,7 @@ export const listingKey = (id: string): string => id.trim().toLowerCase();
 
 /** Why these can't be used, or null. */
 export function wrongListings(listings: readonly FirestopListing[]): string | null {
-  if (!Array.isArray(listings)) return "Give listings as an array.";
+  if (!isReadonlyArray(listings)) return "Give listings as an array.";
   const seen = new Set<string>();
   for (const l of listings) {
     const key = typeof l?.id === "string" ? listingKey(l.id) : "";
