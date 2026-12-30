@@ -3907,10 +3907,10 @@ export default defineScript({
   },
   {
     name: "equipment.castIn",
-    summary: "Says which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall. Clash checks leave out the overlap with that element only, and only while the part stands inside its solid. A part that comes out by more than the clash tolerance is a `cast-in-host` error that says how far, one wholly outside says so, and clashes with anything else stay. Nothing moves: a cage doesn't follow its pier. A part with service connectors is refused. Null takes the statement off. Reinforcing set by the Concrete add-on (`rc.rebar_set`) already names its host. See example cast-in-cage.",
+    summary: "Says which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall. Clash checks leave out the overlap with that element only, and only while the part stands inside its solid. A part that comes out by more than the clash tolerance is a `cast-in-host` error that says how far, one wholly outside says so, and clashes with anything else stay. **A sleeve**, a part hollow right through, is the other way round: it has to come out at both faces of the wall or slab it is cast into, and `cast-in-host` says when it stops short, hangs past the edge or isn't in it. A pipe, duct or damper wholly in its bore, insulation included, then meets no wall, and a pipe or duct is listed as a `penetration` to seal. One beside the sleeve, too big for it or hitting anything else is still a clash. A sleeve in an opening already cut for it needs none of this. See example cast-in-sleeve. Nothing moves: a cage doesn't follow its pier. A part with service connectors is refused. Null takes the statement off. Reinforcing set by the Concrete add-on (`rc.rebar_set`) already names its host. See example cast-in-cage.",
     signature: "castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void",
     example: kitExampleSource("cast-in-cage"),
-    topics: ["cast in", "castIn", "set_cast_in", "embedded", "embedded reinforcement", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "embed plate", "cast-in-host", "intended overlap"],
+    topics: ["cast in", "castIn", "set_cast_in", "embedded", "embedded reinforcement", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "embed plate", "cast-in-host", "intended overlap", "sleeve", "cast-in sleeve", "wall sleeve", "floor sleeve", "sleeve clash", "pipe through a sleeve", "damper in a sleeve"],
   },
   {
     name: "equipment.hostOnWall",
@@ -5163,6 +5163,13 @@ export default defineScript({
     signature: "conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview",
     example: kitExampleSource("raceway-adjustment"),
     topics: ["conduit fill", "current carrying conductors", "CCC", "conduit derating", "shared raceway", "ampacity adjustment", "neutral duty", "phase only", "no neutral", "zero neutrals", "neutralCount", "phaseOnlyLinkIds", "310.15(C)(1)", "EMT", "FMC", "FMC fill", "flexible metal conduit", "flexible conduit fill", "nec.conduit_fill", "electrical.conduit_fill"],
+  },
+  {
+    name: "electrical.setExtraConductors",
+    summary: "Replace all extra wires on one electrical link, or clear with []. Use reads.all. First assign conduit segments with routes.assignServiceRuns. Supply only additions beyond a complete single set. They follow its phase size, material and insulation. One row per segmentId and role. Give positive count and explicit currentCarrying for simultaneous use (all switched hots, at least one traveler, zero for spares). Verify the switching assumptions separately. electrical.conduitReview counts each extra for fill and only currentCarrying for adjustment. Takeoff adds each wire's straight segment length once. Update rows after reassigning spans. No switch or route inference.",
+    signature: "setExtraConductors(ctx: ScriptContext, linkId: string, rows: readonly ExtraConductor[]): void",
+    example: kitExampleSource("extra-conductors"),
+    topics: ["extra conductors", "extra wires", "additional conductors", "three-way travelers", "3-way travelers", "travellers", "traveler wires", "switched hot", "spare wire", "per segment conductors", "conductor takeoff", "electrical.extra_conductors"],
   },
   {
     name: "electrical.wirewayFill",
