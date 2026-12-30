@@ -330,6 +330,7 @@ import {
   scheduleProfile,
   scheduleV1ToV2,
   ScheduleDefinitionError,
+  storedScheduleQuantityField,
   scheduleAggregation,
   storedScheduleFields,
   stageScheduleCsvFill,
@@ -2791,9 +2792,8 @@ function fieldTotalRule(field: ReturnType<ReturnType<typeof fieldProviderRegistr
   return rule === "none" ? undefined : rule;
 }
 
-function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefinitionV2 {
+function classDefinition(spec: ClassScheduleSpec, model: ModelState): ScheduleDefinitionV2 {
   const registry = fieldProviderRegistry();
-  const adds = (path: string) => spec.classes.some((c) => fieldTotalRule(registry.field(c, path)) !== undefined);
   const known = (path: string) => spec.classes.some((c) => registry.field(c, path) !== undefined || registry.describePath(c, path).ok);
   const used = new Set<string>();
   const columns = spec.columns.map((c): ScheduleColumnDef => {
@@ -2801,11 +2801,15 @@ function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefini
     let id = columnId(c);
     for (let n = 2; used.has(id); n++) id = `${columnId(c)}_${n}`;
     used.add(id);
-    return { id, kind: known(c) ? "field" : "parameter", path: c, ...(spec.totals && adds(c) ? { total: true } : {}) };
+    const field = known(c);
+    const total = spec.totals && (field
+      ? spec.classes.some((cls) => fieldTotalRule(registry.field(cls, c)) !== undefined)
+      : fieldTotalRule(storedScheduleQuantityField(registry, model.elements, spec.classes, c)) !== undefined);
+    return { id, kind: field ? "field" : "parameter", path: c, ...(total ? { total: true } : {}) };
   });
   const levels = spec.levels?.filter((l) => l.trim().length > 0) ?? [];
   const raw = {
-    name: title,
+    name: spec.name,
     source: { kind: "classes" as const, classes: [...spec.classes], includeSubclasses: spec.includeSubclasses ?? true, ...(levels.length > 0 ? { scope: { levels } } : {}) },
     columns,
     filters: [...(spec.filters ?? [])],
@@ -5280,7 +5284,7 @@ export const documents = {
     const viewId = spec.id ?? ctx.id("schedule");
     const definition =
       "template" in spec || "classes" in spec
-        ? onWorking(ctx, "documents.schedule", () => "template" in spec ? templateDefinition(spec) : classDefinition(spec, spec.name))
+        ? onWorking(ctx, "documents.schedule", (model) => "template" in spec ? templateDefinition(spec) : classDefinition(spec, model))
         : (() => {
             const v1Cols = spec.columns.map((entry, idx) => {
               if (typeof entry === "string") return { field: entry };
