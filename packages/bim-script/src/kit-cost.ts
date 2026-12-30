@@ -20,6 +20,7 @@ import {
   prepareCurrencyEvidence,
   reopenCurrencyEvidence,
   priceQuantityDeltas,
+  carbonQuantityDeltas,
   priceTakeoff,
   reconcileCheckedCostReports,
   procurementPlanDigest,
@@ -67,6 +68,8 @@ import {
   type BidLevelingComparison,
   type CompareCostSourcesOptions,
   type PricedDelta,
+  type CarbonDelta,
+  type CarbonFactorSourceDef,
   type PricedTakeoff,
   type PriceTakeoffOptions,
   type PinnedFundingMap,
@@ -209,6 +212,14 @@ export type {
   PricedDeltaLineLeftOut,
   PricedDeltaReport,
   PricedDeltaReportInput,
+  CarbonCoverage,
+  CarbonCoverageStatus,
+  CarbonDelta,
+  CarbonDeltaLine,
+  CarbonFactor,
+  CarbonFactorSourceDef,
+  CarbonModule,
+  UnfactoredCarbonLine,
   PricedTakeoff,
   PricedTakeoffLineMapping,
   PricedTakeoffReportInput,
@@ -904,6 +915,27 @@ export const cost = {
       );
     } catch (err) {
       throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
+  },
+  /**
+   * Embodied carbon A1-A3 deltas over quantity delta lines (`cost.versionDelta(ctx).lines` or
+   * `cost.quantityChange(ctx, { added }).lines`), evaluated in memory against a caller-supplied
+   * `CarbonFactorSourceDef` (#2274, #2147). Ships no default factors and stores none in the model.
+   * Each factored line reports its `kgCO2e` delta, declared unit, and factor attribution; unfactored
+   * lines and unit mismatches are listed explicitly in `unfactored` (never silently zeroed).
+   * `totalKgCO2e` is `null` whenever no lines were factored. Scope is cradle-to-gate A1-A3; Module D
+   * and biogenic carbon are never netted into A1-A3 totals.
+   */
+  carbonDelta(deltas: readonly (QuantityDelta | QuantityDeltaEvidence)[], source: CarbonFactorSourceDef): CarbonDelta {
+    if (!Array.isArray(deltas)) {
+      throw new ScriptRunError(
+        "cost.carbonDelta(deltas, source) expects deltas as a list of quantity delta lines (such as change.lines from cost.versionDelta or cost.quantityChange) and a CarbonFactorSourceDef ({ id, source, version, factors }).",
+      );
+    }
+    try {
+      return carbonQuantityDeltas(deltas, source);
+    } catch (err) {
+      throw new ScriptRunError(`cost.carbonDelta: ${err instanceof Error ? err.message : String(err)}`);
     }
   },
   /**
