@@ -150,11 +150,11 @@ import { replayedResult, type ReplayAllowed } from "./apply-ledger";
 import { BRANCH_ARG, PROJECT_SCHEMAS, resumeRender, type CoreSchemas } from "../schemas";
 import { BRANCH_APPROVE_MERGE_APPROVAL_REASON, BRANCH_CLOSE_APPROVAL_REASON, BRANCH_REOPEN_APPROVAL_REASON, BRANCH_MERGE_INTO_APPROVAL_REASON, BRANCH_PROPOSAL_APPROVAL_REASON, branchActionChange, editsChange, outputHash, partTypesChange, type ScriptChangeRefusal, type ScriptChangeReport, type ScriptEditChangeReport } from "./change-summary";
 import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, notePreview, previewLinesOf, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
-import { compactGovernance } from "./governance-summary";
+import { compactGovernance, fullGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { confirmSave, savedEarlier } from "./saved-earlier";
 import { withNextAfterBranchSave } from "./model-pull-nudge";
-import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
+import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed, type ScriptApprovalPolicy } from "./tier";
 import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript } from "../compare-to-base";
@@ -1895,7 +1895,16 @@ async function checkRun(
     const linkedForClashes = await resolveClashLinkedSources();
     clashes = await oneClashCheckAtATime(() => inTurns(clashReportSteps(model, { ...clashOptions, linkedUnread: clashUnread }, [], run.head, linkedForClashes), signal));
   }
-  const change = timedWork("describe a script's edits", undefined, () => withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase)));
+  let approvalPolicy: ScriptApprovalPolicy | undefined;
+  if (clashContext && helpers.approvalPolicy) {
+    try {
+      approvalPolicy = await helpers.approvalPolicy(clashContext.extra, clashContext.projectId, run.head.modelId);
+    } catch (err) {
+      // Fail closed: keep the default thresholds if reading host policy fails.
+      console.error("[bim-mcp] reading the approval policy failed; using default thresholds", { modelId: run.head.modelId, err });
+    }
+  }
+  const change = timedWork("describe a script's edits", undefined, () => withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase, undefined, approvalPolicy)));
   if ("refused" in change) return change;
   // What the discard puts back, by id (#1335): restored elements keep their original ids.
   const reported = discardStep && "after" in change ? withDiscardReport(output, run.head, change.after, change.changedIds, branchBase) : output;
@@ -4064,6 +4073,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         `Preview ${options.runsWhere ?? SEALED_MACHINE_WORDS}. No saved edits. ` +
         "Review changes, clashes and exports. Keep script_id and apply_with. Adjust inputs after a limit.",
       inputSchema: { project_id: target.project_id, model_id: target.model_id.optional(), ...BRANCH_ARG, ...area, script: scriptArg, values: valuesArg, selection: selectionArg, selection_context: selectionContextArg, clashes: clashesArg,
+        governance: z.enum(["compact", "full"]).optional(),
         resume_render: resumeRender.optional(),
         request: z.string().min(1).max(100).optional().describe("The id of the request this is for (wait_for_requests).") },
     },
@@ -4729,10 +4739,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
             ...(got.governance
               ? (() => {
-                  // Impacted earlier decisions by count and id (#1117); a script reads them whole. The stale detail views stay whole.
+                  // Impacted earlier decisions stay compact by default (#1117); full details on request (`governance: "full"`). Stale detail views stay whole.
                   const details = capped(got.governance.detailImpacts, MAX_FINDINGS);
                   return {
-                    ...compactGovernance(got.governance),
+                    ...(args.governance === "full" ? fullGovernance(got.governance) : compactGovernance(got.governance)),
                     detail_impacts: details.shown,
                     ...(details.more > 0 ? { more_detail_impacts: details.more } : {}),
                   };
@@ -4921,7 +4931,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (offLine) return json({ status: "refused", code: "branch_changed", message: offLine, nothing_changed: true, ...unattempted });
         if (pin && !run.slice.features.includes(PROTOCOL_FEATURES.exactBatchRevision))
           return json({ status: "refused", code: "selection_context_unsupported", message: "This model server cannot apply an edit pinned to a saved revision yet. Nothing changed.", nothing_changed: true, ...unattempted });
-        const got = await checked(helpers, run);
+        const got = await checked(helpers, run, undefined, { extra, projectId: normArgs.project_id });
         const allowPriv = run.slice.includePrivateNotes === true;
         if ("stopped" in got) return json({ ...stoppedBody(got.stopped, false, undefined, run.head, allowPriv, resolved.script.source), ...unattempted });
         if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, ...cappedElementIds(got.element_ids), ...blockingDecisionFields(got.refused, run.head, allowPriv), ...nextField(got.next ?? kernelRefusalNext(got.kernel_code, got.element_ids)), nothing_changed: true, ...unattempted });
@@ -5637,7 +5647,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             return staleBaseToolResult(activeRevision, retryInput.head.revision, true, { retry_attempted: true });
           }
           const retryRun = await runScriptInput(helpers, extra, target, resolved.script, bound.values, retryInput);
-          const retryGot = await checked(helpers, retryRun);
+          const retryGot = await checked(helpers, retryRun, undefined, { extra, projectId: normArgs.project_id });
           if ("stopped" in retryGot || "refused" in retryGot || retryGot.output.kind !== "edits" || retryGot.output.reviewActions === true) {
             return staleBaseToolResult(activeRevision, retryRun.slice.revision, false, {
               retry_attempted: true,
@@ -5736,7 +5746,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (!bound.ok) return json({ status: "refused", message: bound.message, nothing_changed: true });
         const values = bound.values;
         const run = await runScriptFor(helpers, extra, args, resolved.script, values);
-        const got = await checked(helpers, run);
+        const got = await checked(helpers, run, undefined, { extra, projectId: args.project_id });
         const allowPriv = run.slice.includePrivateNotes === true;
         if ("stopped" in got) return json(stoppedBody(got.stopped, false, undefined, run.head, allowPriv, resolved.script.source));
         if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, ...cappedElementIds(got.element_ids), ...blockingDecisionFields(got.refused, run.head, allowPriv), ...nextField(got.next ?? kernelRefusalNext(got.kernel_code, got.element_ids)), nothing_changed: true });
