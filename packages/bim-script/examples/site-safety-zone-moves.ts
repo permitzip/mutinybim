@@ -18,7 +18,7 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   async run(ctx) {
-    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: m(0) });
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: m(0) });
 
     // 1. 22 t excavator tail-swing circle (2.83 m radius), live during the dig shift when slewing.
     const tailSwing = civil.createSafetyZone(ctx, {
