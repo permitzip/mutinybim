@@ -167,11 +167,11 @@ export const plumbingCodeRulesSchema = z
       .object({
         /** Max horizontal cleanout spacing (ft) for >= 4" drains (default 100 ft). */
         maxSpacingFt: z.number().finite().positive().max(1000).optional(),
-        /** Max horizontal cleanout spacing (ft) for <= 3" drains (default 50 ft). */
+        /** Max horizontal cleanout spacing (ft) for <= 3" drains (IPC/VPC 2021 default 100 ft). */
         maxSpacingSmallDrainFt: z.number().finite().positive().max(1000).optional(),
         /** Optional per-size spacing bands (overrides maxSpacingFt / maxSpacingSmallDrainFt). */
         spacingBySize: z.array(cleanoutSpacingBandSchema).min(1).max(20).optional(),
-        /** Cumulative horizontal change of direction before a cleanout is required (deg; IPC 708.1.4 default 45°, UPC 707.4 135°). */
+        /** Explicit cumulative turn limit (degrees). Without an override IPC/VPC 2021 708.1.4 tests each turn separately. */
         maxDirectionChangeDeg: z.number().finite().positive().max(360).optional(),
         /** One cleanout serves every change of direction within this developed length after it (ft; IPC 708.1.4 default 40). */
         directionChangeRunFt: z.number().finite().nonnegative().max(1000).optional(),
@@ -322,9 +322,9 @@ export const DEFAULT_PLUMBING_CODE_RULES: ResolvedPlumbingCodeRules = {
   configured: false,
   cleanouts: {
     maxSpacingFt: 100,
-    maxSpacingSmallDrainFt: 50,
+    maxSpacingSmallDrainFt: 100,
     spacingBySize: [
-      { maxNominalIn: 3, spacingFt: 50 },
+      { maxNominalIn: 3, spacingFt: 100 },
       { maxNominalIn: 1000, spacingFt: 100 },
     ],
     maxDirectionChangeDeg: 45,
@@ -406,7 +406,7 @@ export const plumbingSettingsEntrySchema = z
     dhwrBySystem: z.record(z.string().min(1).max(200), dhwrDesignSchema).optional(),
     /** Flat cleanout spacing override (ft), overrides cleanoutSpacingBySize when set. */
     cleanoutSpacingFt: z.number().finite().positive().max(1000).optional(),
-    /** Per-size horizontal drain cleanout spacing bands (default 50 ft <= 3", 100 ft >= 4"). */
+    /** Per-size horizontal drain cleanout spacing bands (IPC/VPC 2021 default 100 ft for all sizes). */
     cleanoutSpacingBySize: z.array(cleanoutSpacingBandSchema).min(1).max(20).optional(),
     /** Project/firm-configurable plumbing code compliance rule thresholds (IPC, UPC, state, or firm standards). */
     codeRules: plumbingCodeRulesSchema.optional(),
@@ -427,6 +427,11 @@ export function cleanoutEditionDefaults(codeBasis: string): { readonly requireAt
   const year = Number(/\b(19|20)\d{2}\b/.exec(codeBasis)?.[0] ?? NaN);
   const stackBase = !upc && Number.isFinite(year) && year <= 2015;
   return { requireAtStackBase: stackBase, requireAtUpperEnd: upc, stackBaseCite: upc ? "UPC 707" : "IPC 2015 708.3.4" };
+}
+
+/** IPC/VPC 2021 708.1.1 and 708.1.4. Keep the legacy profile for other editions and custom bases. */
+export function usesIpc2021Cleanouts(codeBasis: string): boolean {
+  return /\b2021\b/.test(codeBasis) && /\b(?:IPC|VPC)\b|(?:international|virginia) plumbing code/i.test(codeBasis) && !/\bUPC\b|uniform plumbing/i.test(codeBasis);
 }
 
 /** The code basis names the Uniform Plumbing Code. */
@@ -450,23 +455,20 @@ export function drainSlopeEditionDefaults(codeBasis: string): readonly DrainMinS
 export function resolvePlumbingCodeRulesFromEntry(entry: PlumbingSettingsEntry | null | undefined): ResolvedPlumbingCodeRules {
   const cr = entry?.codeRules;
   const configured = Boolean(cr || entry?.cleanoutSpacingFt !== undefined || entry?.cleanoutSpacingBySize !== undefined);
+  const codeBasis = cr?.codeBasis ?? DEFAULT_PLUMBING_CODE_RULES.codeBasis;
   const maxSpacingFt = cr?.cleanouts?.maxSpacingFt ?? entry?.cleanoutSpacingFt ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingFt;
   const maxSpacingSmallDrainFt =
     cr?.cleanouts?.maxSpacingSmallDrainFt ??
     (cr?.cleanouts?.maxSpacingFt !== undefined || entry?.cleanoutSpacingFt !== undefined
       ? maxSpacingFt
-      : DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingSmallDrainFt);
+      : usesIpc2021Cleanouts(codeBasis) ? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingSmallDrainFt : 50);
   const spacingBySize: readonly CleanoutSpacingBand[] =
     cr?.cleanouts?.spacingBySize ??
-    entry?.cleanoutSpacingBySize ??
-    (cr?.cleanouts?.maxSpacingFt !== undefined || cr?.cleanouts?.maxSpacingSmallDrainFt !== undefined || entry?.cleanoutSpacingFt !== undefined
-      ? [
-          { maxNominalIn: 3, spacingFt: maxSpacingSmallDrainFt },
-          { maxNominalIn: 1000, spacingFt: maxSpacingFt },
-        ]
-      : DEFAULT_PLUMBING_CODE_RULES.cleanouts.spacingBySize);
+    entry?.cleanoutSpacingBySize ?? [
+      { maxNominalIn: 3, spacingFt: maxSpacingSmallDrainFt },
+      { maxNominalIn: 1000, spacingFt: maxSpacingFt },
+    ];
 
-  const codeBasis = cr?.codeBasis ?? DEFAULT_PLUMBING_CODE_RULES.codeBasis;
   return {
     codeBasis,
     configured,

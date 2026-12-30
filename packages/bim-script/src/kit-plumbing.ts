@@ -1212,6 +1212,11 @@ function cleanoutEditionDefaults(codeBasis: string): { readonly requireAtStackBa
   return { requireAtStackBase: !upc && Number.isFinite(year) && year <= 2015, requireAtUpperEnd: upc };
 }
 
+/** Match the add-on's 2021 horizontal drain profile in plumbing.getCodeRules. */
+function usesIpc2021Cleanouts(codeBasis: string): boolean {
+  return /\b2021\b/.test(codeBasis) && /\b(?:IPC|VPC)\b|(?:international|virginia) plumbing code/i.test(codeBasis) && !/\bUPC\b|uniform plumbing/i.test(codeBasis);
+}
+
 /** The kit's copy of the plumbing add-on's `drainSlopeEditionDefaults`: the UPC keeps 3 in. drains at 1/4 in. per ft (708.1); the IPC allows 1/8 (Table 704.1). */
 function drainSlopeEditionDefaults(codeBasis: string): PlumbingCodeRulesResolved["drainage"]["minSlopes"] {
   return /\bUPC\b|uniform plumbing/i.test(codeBasis) ? [{ maxNominalIn: 3, inPerFt: 0.25 }, { maxNominalIn: 1000, inPerFt: 0.125 }] : DEFAULT_SCRIPT_CODE_RULES.drainage.minSlopes;
@@ -1226,9 +1231,9 @@ const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
   configured: false,
   cleanouts: {
     maxSpacingFt: 100,
-    maxSpacingSmallDrainFt: 50,
+    maxSpacingSmallDrainFt: 100,
     spacingBySize: [
-      { maxNominalIn: 3, spacingFt: 50 },
+      { maxNominalIn: 3, spacingFt: 100 },
       { maxNominalIn: 1000, spacingFt: 100 },
     ],
     maxDirectionChangeDeg: 45,
@@ -1340,22 +1345,20 @@ function resolveCodeRulesFromSettings(entry: Record<string, unknown> | null): Pl
     : undefined;
   const configured = Boolean(cr || flatCo !== undefined || bandsCo !== undefined);
 
+  const codeBasis = typeof cr?.codeBasis === "string" && cr.codeBasis.trim() ? cr.codeBasis.trim() : DEFAULT_SCRIPT_CODE_RULES.codeBasis;
   const maxSpacingFt = typeof co?.maxSpacingFt === "number" ? co.maxSpacingFt : (flatCo ?? DEFAULT_SCRIPT_CODE_RULES.cleanouts.maxSpacingFt);
   const maxSpacingSmallDrainFt =
     typeof co?.maxSpacingSmallDrainFt === "number"
       ? co.maxSpacingSmallDrainFt
       : typeof co?.maxSpacingFt === "number" || flatCo !== undefined
         ? maxSpacingFt
-        : DEFAULT_SCRIPT_CODE_RULES.cleanouts.maxSpacingSmallDrainFt;
+        : usesIpc2021Cleanouts(codeBasis) ? DEFAULT_SCRIPT_CODE_RULES.cleanouts.maxSpacingSmallDrainFt : 50;
   const spacingBySize = Array.isArray(co?.spacingBySize)
     ? (co.spacingBySize as Array<{ maxNominalIn: number; spacingFt: number }>)
-    : bandsCo ??
-      (typeof co?.maxSpacingFt === "number" || typeof co?.maxSpacingSmallDrainFt === "number" || flatCo !== undefined
-        ? [
-            { maxNominalIn: 3, spacingFt: maxSpacingSmallDrainFt },
-            { maxNominalIn: 1000, spacingFt: maxSpacingFt },
-          ]
-        : DEFAULT_SCRIPT_CODE_RULES.cleanouts.spacingBySize);
+    : bandsCo ?? [
+        { maxNominalIn: 3, spacingFt: maxSpacingSmallDrainFt },
+        { maxNominalIn: 1000, spacingFt: maxSpacingFt },
+      ];
   const wetMap = asRecord(ve?.wetVentMaxDfuBySizeIn);
   const wetVentMaxDfuBySizeIn: Record<string, number> = { ...DEFAULT_SCRIPT_CODE_RULES.venting.wetVentMaxDfuBySizeIn };
   if (wetMap) {
@@ -1373,7 +1376,6 @@ function resolveCodeRulesFromSettings(entry: Record<string, unknown> | null): Pl
   const ventingNumbers = Object.fromEntries(VENTING_NUMBER_KEYS.map((k) => [k, typeof ve?.[k] === "number" ? (ve[k] as number) : DEFAULT_SCRIPT_CODE_RULES.venting[k]])) as Pick<PlumbingCodeRulesResolved["venting"], (typeof VENTING_NUMBER_KEYS)[number]>;
   const ventingFlags = Object.fromEntries(VENTING_BOOLEAN_KEYS.map((k) => [k, typeof ve?.[k] === "boolean" ? (ve[k] as boolean) : DEFAULT_SCRIPT_CODE_RULES.venting[k]])) as Pick<PlumbingCodeRulesResolved["venting"], (typeof VENTING_BOOLEAN_KEYS)[number]>;
 
-  const codeBasis = typeof cr?.codeBasis === "string" && cr.codeBasis.trim() ? cr.codeBasis.trim() : DEFAULT_SCRIPT_CODE_RULES.codeBasis;
   return {
     codeBasis,
     configured,
