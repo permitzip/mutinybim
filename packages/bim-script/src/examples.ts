@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "network-400-230v", title: "400/230 V three-phase network and loads",
+    builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
+    topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
   { name: "note-about-elements", title: "Name the elements a text note is about",
     builds: "Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.",
     topics: ["text note", "note", "about", "aboutElementIds", "note about elements", "note-about-missing-element", "deleted element", "drafting.note", "drafting.editNote", "annotation", "documents check"] },
@@ -1332,6 +1335,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "area deductions", "net area", "shaft", "outlines"],
   },
   {
+    name: "reference-region-scale",
+    title: "A detail at its own scale on a PDF page (G-956)",
+    builds: "Reads the named regions of the Showcase's synthetic plan-and-detail page and records shaft S1's width inside Detail 3 at the detail's own scale, not the page's. A measurement across the detail's edge would be refused. The measurement stays pending and the model's quantities are unchanged.",
+    fixture: "showcase",
+    topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
+  },
+  {
     name: "fire-evidence",
     title: "Fire evidence for a handoff",
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
@@ -1461,6 +1471,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Zone ceilings",
     builds: "Sets up a saved three-room zone with authored hosted ceilings in two rooms. A second read contrasts modeled ceiling heights, native type and material references, and the room with no host assignment. An optional Showcase read compares Studio 104's separately authored floor finish, read through a supplied catalogue entry because no pack registers its layer set, with the slab's registered terrazzo layer set.",
     topics: ["zone", "ceiling", "room", "type", "assembly", "provenance"],
+  },
+  {
+    name: "host-review",
+    title: "Find mounts left behind by an edit",
+    builds: "Hangs two boxes on a wall and stands one on a slab, then cuts a door behind the first and cuts the slab back from under the third. Reports each before and after. Nothing is moved.",
+    topics: ["building.hostReview", "stale host", "wall mounted", "opening behind device", "slab cut back", "A-1175"],
   },
   {
     name: "hosted-finish",
@@ -2026,7 +2042,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "service-runs",
     title: "Service runs",
-    builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
+    builds: "Read, clear or restore HP-1's feeder assignment. Declare below-grade PVC Schedule 40 on E-104 duct bank way R1C1 independently of any assignment.",
     fixture: "showcase",
     topics: ["feeder", "service link", "conduit", "raceway", "assign", "clear", "realizedBy"],
   },

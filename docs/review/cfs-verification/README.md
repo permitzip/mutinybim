@@ -255,6 +255,75 @@ Eight of those, with flanges over 60 thicknesses wide, got no caution at first. 
 caution now reaches 20 flange widths for such sections. The most any column without
 it reads high is 7.4%.
 
+## Sections of other shapes
+
+`struct.cfs_section` works out gross properties of a C, Z, hat, angle, strip, tube, pair
+or any path bent from one sheet. [`section_shapes.py`](section_shapes.py) puts ten shapes
+in two outside programs and keeps the answers in `section-shapes.json`.
+
+| Compared | With | Largest difference |
+| --- | --- | --- |
+| Nine open shapes: A, Ix, Iy, Ixy, shear center, J, Cw | CUTWP, as CUFSM carries it, run unchanged in GNU Octave | 0.07% |
+| Ten shapes, the tube among them: A, Ix, Iy, Ixy | sectionproperties, the steel itself | 0.13% |
+| The same: shear center | sectionproperties | 0.002 in |
+| The same: J | sectionproperties | 1.04% |
+| The same: Cw | sectionproperties | 1.5% (0.06% for the C and the Zs) |
+| Channel, Z, equal angle, strip, square tube | closed forms worked in the test | under 1e-9 |
+
+A line has no thickness and a solid has, so J and Cw differ most for the stockiest shapes:
+the small hats and lipped angle. A plain angle's Cw is nothing but its thickness warping,
+0.0003 in^6, and the program gives nearly zero.
+
+pyCUFSM 0.2.0 carries its own copy of CUTWP. Its Cw is always 0 and its Ixy is wrong
+for sloped pieces, so it was not used.
+
+## Two studs back to back
+
+`struct.cfs_built_up_column` had a sign wrong until version 1.2.0
+([CFS-SEC-05](../../structural-decisions/steel-verification.md#sections-and-products)).
+Each stud warps about the line where the webs touch. A C-section's shear center is behind
+its web by m, measured from mid-thickness, so that line is m *less* half a thickness away.
+The program added the half.
+
+[`built_up_pairs.py`](built_up_pairs.py) works out nine pairs, 3-1/2 to 12 in deep and 33 to
+97 mil, without reading the program. `built-up-pairs.json` keeps the answers.
+
+| Question | Compared with | Result |
+| --- | --- | --- |
+| The pair's Cw, round bends | CUTWP and sectionproperties | the two agree within 0.07%, and `struct.cfs_section` within 0.1% of CUTWP |
+| The stress at which the pair twists, 96 to 192 in | finite strips, with the line of contact held still | with the half off, 0.1% low to 2.6% high; with it added, 4 to 19% high |
+| Strength in compression, and Fn in bending, by ASD and LRFD, braced five ways | S100 E2, E3.1 and F2.1 written apart, by the same agent | within 0.2% |
+
+The column check still takes square corners for Cw (CFS-SEC-02, deferred), so its Cw is 2 to
+9% over the steel's own.
+
+What moved, over 29 trade studs, 8 to 16 ft high, at 33 and 50 ksi, fastened to act as one:
+
+| | Twist braced no farther apart than the weak axis | Twist braced farther apart |
+| --- | --- | --- |
+| Compression | none of 5,200 | 1,932 of 3,000, by 4.3% in the middle case and 9.9% at most |
+| Strong-axis bending | 1,298 of 2,600, by 2.0% and 7.0% | 730 of 1,500, by 1.4% and 6.0% |
+| Compression with bending, the ratio | up by 2.7% at most | up by 10.2% at most |
+
+Nothing rose. ASD and LRFD moved alike. No pair changed between acting as one and as two.
+None of the 8,200 counted as two studs moved.
+
+### What to check again
+
+**No design saved in a model holds this result.** Walls, floors, roofs and strap walls don't
+use the calculation, so none of their acceptances is affected or goes stale. It is run by a
+person, a script or an agent, and the answer lives wherever they put it: a calculation
+package, a note, a typed table, or the reason given for accepting an open item.
+
+Run a column again at version 1.2.0 when it was worked out before, the result said the pair
+acts together, and either is true:
+
+- its twist bracing is farther apart than its weak-axis bracing, or
+- it also carried load across the wall.
+
+In the range above no ratio grew by more than 11%, so none that read 0.90 or less went over
+its limit. That is a way to choose what to run first, not a reason to skip the rest.
+
 ## Read against the standards' own text
 
 On 2026-12-29 the code was read beside AISI's published copies of S100-16 with
@@ -295,6 +364,8 @@ The same agent wrote these and the code, so they are weaker evidence.
 
 ## Not verified against anything independent
 
+- The tolerances for a maker's printed properties, which are this program's own judgment.
+  No real table was compared: none can be kept here.
 - Slip track, and stud ends beside openings (read against the standard only).
 - The Direct Strength Method for members with holes (compared with the standard's
   text and a program by the same agent only).

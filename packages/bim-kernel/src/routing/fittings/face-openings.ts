@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ModelState } from "../../types";
 import { add3, dot3, len3, scale3, segmentAxis, sub3 } from "../geometry";
+import { spiralSeamOf, spiralStrip } from "./spiral-seam";
 import { isFaceConnection } from "../topology";
 import type { RunPoint, RunSegment } from "../types";
 import { fittingBody, joinsOvalSaddle, ringPoint, segmentRings, type FittingMesh, type Ring } from "./geometry";
@@ -61,7 +62,8 @@ interface Section {
  */
 export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegment,
   options: { profile?: Ring; radialSegments?: number; floorMm?: number; splitCreases?: boolean } = {}): FittingMesh | null {
-  if (!seg.branches.length || seg.flex || seg.start.z !== seg.end.z) return null;
+  const seam = options.profile ? null : spiralSeamOf(seg);
+  if ((!seg.branches.length && !seam) || seg.flex || seg.start.z !== seg.end.z) return null;
   const holes: Opening[] = [];
   for (const id of seg.branches) {
     const tap = elements[id];
@@ -83,7 +85,7 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
     holes.push({ face: face === "top" ? 1 : face === "bottom" ? 3 : side === 1 ? 0 : 2, s,
       along: (face ? height : width) / 2, across: (face ? width : height) / 2, round: size.shape === "round" });
   }
-  if (!holes.length) return null;
+  if (!holes.length && !seam) return null;
   const { start, lengthMm } = segmentRings(elements, seg);
   if (lengthMm <= 0) return null;
   const profile = options.profile ?? start;
@@ -114,6 +116,17 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
     }
   }
   holes.sort((a, b) => (a.s - a.along) - (b.s - b.along));
+  // Leave smooth bands for mounts, clipped to the actual fitting faces.
+  // The stops also keep partial hole rims out of the folded strips.
+  const seats: { lo: number; hi: number }[] = [];
+  if (seam) for (const hole of holes) {
+    const half = hole.along + Math.max(seam.seat, 0.001);
+    const lo = hole.s - half, hi = hole.s + half;
+    if (lo > first && lo < last) stops.add(lo);
+    if (hi > first && hi < last) stops.add(hi);
+    seats.push({ lo, hi });
+  }
+  let seat = 0;
   const positions: number[] = [];
   const indices: number[] = [];
   const point = (p: RunPoint) => positions.push(p.x, p.y, p.z + (options.floorMm ?? 0)) / 3 - 1;
@@ -175,8 +188,17 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
     const after = cutsAt(s);
     const cuts: PerQuarter = [Math.max(before[0], after[0]), Math.max(before[1], after[1]), Math.max(before[2], after[2]), Math.max(before[3], after[3])];
     const section: Section = { s, center: add3(seg.start, scale3(axis, s)), vertices: new Map(), after, cuts };
+    while (prev && (seats[seat]?.hi ?? Infinity) <= prev.s + EPS) seat++;
+    const nextSeat = seats[seat];
     if (!prev) cap(section, false);
-    else {
+    else if (seam && (!nextSeat || nextSeat.lo >= s - EPS) && s - prev.s > seam.width) {
+      const rim = [];
+      for (let i = 0; i < 4 * samples; i++) {
+        const phi = i * QUARTER / samples;
+        rim.push({ phi, start: vertex(prev, phi), end: vertex(section, phi) });
+      }
+      spiralStrip(profile, axis, seam, prev.s - first, s - first, rim, point, indices);
+    } else {
       for (const [q, following] of QUARTERS) {
         const a = arc(prev, q, following, prev.after);
         const b = arc(section, q, following, before);
