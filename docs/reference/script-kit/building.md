@@ -109,6 +109,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.compartment`](#buildingcompartment): Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it.
 - [`building.compartmentReport`](#buildingcompartmentreport): Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating.
 - [`building.ratedCrossings`](#buildingratedcrossings): Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in).
+- [`building.penetration`](#buildingpenetration): Cut a service penetration opening where a straight run (pipe, duct, conduit, or tray) crosses a wall, floor slab, or roof, sized from the run's outer envelope (product OD, insulation, and skew across the host thickness) plus `clearance` (default 0.5 in.) on every side.
+- [`building.penetrations`](#buildingpenetrations): Read-only schedule of every straight service run (pipe, duct, conduit, tray) crossing any wall, floor slab, or roof (both rated and unrated), grouped by host.
 - [`building.sunHours`](#buildingsunhours): Counts the hours of direct sun a place gets on one day: a point on a level, or a slab, room or outlined zone sampled on a grid.
 - [`building.roomConstraints`](#buildingroomconstraints): One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now.
 - [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id.
@@ -145,6 +147,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setStile`](#buildingsetstile): Set the width of the stiles, the uprights beside the glass of glazed or sliding doors.
 - [`building.stile`](#buildingstile): Read the width of the stiles beside a glazed or sliding door's glass, which the rail over it matches, mm, as it is drawn: the door's own, else its type's, else 60 mm.
 - [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional door and return its id.
+- [`building.overheadDoor`](#buildingoverheaddoor): Create a commercial sectional (ohdoor.sectional: standard, high_lift, vertical_lift, follow_roof) or rolling coiling (ohdoor.rolling: hood, jamb guides, operator) overhead door with 3D tracks/hood, torsion shaft, electrical operator parameters and generic planning clearance zones (requires the @permitzip/bim-pack-ohdoor opt-in add-on).
 - [`building.doorTravel`](#buildingdoortravel): Read a door’s nominal travel in Walk.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
 - [`building.floorOpening`](#buildingflooropening): Cut a through-hole in an existing floor slab.
@@ -197,6 +200,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setSiteLocation`](#buildingsetsitelocation): Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`).
 - [`building.spaceBoundaries`](#buildingspaceboundaries): Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, virtual air-walls / adiabatic overrides via `boundaryOverride` & `adjacency.kind === "air_boundary"`, Open-to-Below voids via `spaceRole === "void_open_to_below"` + `verticalVoidLinks` + `excludedVoidAreaM2` / `occupiedFloorAreaM2`, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model. `shadingSurfaces` holds the parts of roofs, slabs and canopies past the rooms, whatever else stands on the site; `shadingOmissions` lists the freestanding walls that are left out.
 - [`building.envelopeAudit`](#buildingenvelopeaudit): Measures round wall openings by circular area, including portions split across rooms.
+- [`building.setValueBasis`](#buildingsetvaluebasis): Record where one value, or a whole record, came from (#2315).
+- [`building.valueBasisResult`](#buildingvaluebasisresult): Work out a value from model inputs and earlier results, and return it with what it depends on.
 - [`building.setUnitSystem`](#buildingsetunitsystem): Sets the model display unit system (`"imperial"` or `"metric"`) via `set_model_unit_system`, reading the current unit system automatically and acting as a no-op when already set.
 - [`building.setSiteCrs`](#buildingsetsitecrs): Sets projected CRS (`crsCode`, `crsLabel`), horizontal/vertical datum (`NAD83`/`NAVD88`), linear unit (`m`/`ft`/`ftUS`), combined grid-to-ground scale factor, and survey benchmarks on the project site. `projectBaseElevation` ties project zero to the vertical datum (`units.ft(15)`: model z = 0 reads 15.00' NAVD88), for datum views.
 - [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
@@ -4968,6 +4973,164 @@ export default defineScript({
 
 </details>
 
+## building.penetration
+
+Cut a service penetration opening where a straight run (pipe, duct, conduit, or tray) crosses a wall, floor slab, or roof, sized from the run's outer envelope (product OD, insulation, and skew across the host thickness) plus `clearance` (default 0.5 in.) on every side. Delegates to `building.wallOpening` (wall), `building.floorOpening` (slab), or `building.roofOpening` (roof), so every kernel validation applies: a wall opening refuses overlap with a door or window (a run through a door stays `clash-hard`), and a slab or roof hole preserves prior holes and refuses overlap. Once cut, a wall crossing moves from `clash-hard` to an info `penetration` to sleeve and seal, and a floor or roof crossing clears. Use `shape: "round" | "rectangular"` to override the default (round for round/pipe/conduit, rectangular for rect/oval). For walls, optional `mark`, `id`, `pastTop`, `combine`, and `values` pass through to `building.wallOpening`. For a cast-in sleeve without an opening, use `equipment.castIn`. Example `service-penetrations`.
+
+```ts
+penetration(ctx: ScriptContext, spec: ServicePenetrationSpec): ServicePenetrationPlaced
+```
+
+Topics: service penetration, penetration, pipe through wall, duct through wall, riser through floor, pipe through slab, wall sleeve, floor sleeve, floor penetration, wall penetration, roof penetration, core drill, building.penetration, coordination, clash-hard
+
+Search phrases: cut opening for pipe through wall, service penetration through wall or slab, add sleeve opening for riser through floor, clear hard clash for pipe crossing wall, penetration opening for duct
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Service penetrations through walls and floor slabs (#847).
+ *
+ * Builds one room with a door and a Level 2 floor slab, routes three 1 in.
+ * copper pipes (through the wall, through the door, and a riser through the
+ * slab), reads the penetration schedule and coordination findings before cutting
+ * openings, cuts coordinated openings for the wall and slab crossings with
+ * `building.penetration`, and reports the findings after:
+ *   - through-wall: clash-hard -> penetration (info) once opened;
+ *   - through-door: stays clash-hard (a door is filled);
+ *   - through-slab: penetration (info) -> clear once opened.
+ *
+ * Run it: `npm run example -- service-penetrations`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (xFt: number, yFt: number) => ({ x: ft(3800 + xFt), y: ft(1700 + yFt) });
+const CW = { id: "sp-cw", kind: "domestic_cold_water", name: "Cold water (penetrations demo)" } as const;
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Coordinate wall and floor slab service penetrations and verify door crossings remain hard clashes." },
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Penetration Sample L1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Penetration Sample L2", elevation: ft(12) });
+    const outline = [at(0, 0), at(30, 0), at(30, 20), at(0, 20)];
+    const walls = building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    const southWall = walls.element(1);
+    building.door(ctx, { wall: southWall, along: ft(20), width: inch(36) });
+    const slab = building.floor(ctx, { level: l2, points: outline, thickness: inch(8) });
+
+    const copper = routes.pipe(inch(1), "copper");
+    const wallPipe = routes.along(ctx, { id: "sp-wall", level: l1, domain: "pipe", size: copper, system: CW, height: ft(3), points: [at(5, -3), at(5, 3)] }).segment(1);
+    const doorPipe = routes.along(ctx, { id: "sp-door", level: l1, domain: "pipe", size: copper, system: CW, height: ft(3), points: [at(20, -3), at(20, 3)] }).segment(1);
+    const slabRiser = routes.along(ctx, { id: "sp-slab", level: l1, domain: "pipe", size: copper, system: CW, height: ft(4), points: [at(25, 15), { ...at(25, 15), height: ft(16) }] }).segment(1);
+
+    const runIds = [wallPipe, doorPipe, slabRiser];
+    const check = () => checks.clashes(ctx, { ids: runIds, involving: true, types: ["hard", "penetrations"] })
+      .map((f) => `${f.rule}/${f.severity}: ${f.elementIds.find((id) => runIds.includes(id)) ?? ""}`)
+      .sort();
+
+    const beforeSchedule = building.penetrations(ctx, { hostIds: [southWall, slab] });
+    const beforeClashes = check();
+
+    const wallCut = building.penetration(ctx, { run: wallPipe, host: southWall, clearance: inch(1), mark: "SL-1" });
+    const slabCut = building.penetration(ctx, { run: slabRiser, host: slab, clearance: inch(1) });
+
+    const afterSchedule = building.penetrations(ctx, { hostIds: [southWall, slab] });
+    const afterClashes = check();
+
+    ctx.report("Before", { byStatus: beforeSchedule.byStatus, clashes: beforeClashes });
+    ctx.report("Placed openings", { wallCut, slabCut });
+    ctx.report("After", { byStatus: afterSchedule.byStatus, clashes: afterClashes });
+    ctx.label("Coordinate wall and floor service penetrations");
+  },
+});
+```
+
+</details>
+
+## building.penetrations
+
+Read-only schedule of every straight service run (pipe, duct, conduit, tray) crossing any wall, floor slab, or roof (both rated and unrated), grouped by host. Each crossing reports its run id, domain, system, size, insulation, model coordinates `at`, `way` (`through`, `inside`, `edge`), `status` (`open` in a wall opening or slab/roof hole, `sleeved` in a seated cast-in sleeve, `undersized` when an opening exists but is too small or off-centre, `through_filled` through a door or window, or `uncoordinated` through solid material), and `opening` with `clearSpaceMm` (below 0 means it does not fit). Also reports `fireRatingHours` (null when unrated) and totals in `byStatus`. Filter with `hostIds`, `runIds`, `level`, `hostKinds` (`wall`, `slab`, `roof`), `domains`, or `onlyUncoordinated: true` to list only crossings needing an opening or sleeve. For firestop-note tracking on fire-rated barriers, see `building.ratedCrossings`. Set `reads: { all: true }`. Edits nothing.
+
+```ts
+penetrations(ctx: ScriptContext, spec?: ServicePenetrationScheduleSpec): ServicePenetrationSchedule
+```
+
+Topics: penetration schedule, service penetrations, riser through floor, slab crossings, wall crossings, uncoordinated penetration, floor penetration, sleeve schedule, building.penetrations, coordination
+
+Search phrases: list all service penetrations, penetration schedule by wall and floor, find risers crossing floor slabs, find pipes crossing walls without openings, uncoordinated wall and slab penetrations
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Service penetrations through walls and floor slabs (#847).
+ *
+ * Builds one room with a door and a Level 2 floor slab, routes three 1 in.
+ * copper pipes (through the wall, through the door, and a riser through the
+ * slab), reads the penetration schedule and coordination findings before cutting
+ * openings, cuts coordinated openings for the wall and slab crossings with
+ * `building.penetration`, and reports the findings after:
+ *   - through-wall: clash-hard -> penetration (info) once opened;
+ *   - through-door: stays clash-hard (a door is filled);
+ *   - through-slab: penetration (info) -> clear once opened.
+ *
+ * Run it: `npm run example -- service-penetrations`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (xFt: number, yFt: number) => ({ x: ft(3800 + xFt), y: ft(1700 + yFt) });
+const CW = { id: "sp-cw", kind: "domestic_cold_water", name: "Cold water (penetrations demo)" } as const;
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Coordinate wall and floor slab service penetrations and verify door crossings remain hard clashes." },
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Penetration Sample L1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Penetration Sample L2", elevation: ft(12) });
+    const outline = [at(0, 0), at(30, 0), at(30, 20), at(0, 20)];
+    const walls = building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    const southWall = walls.element(1);
+    building.door(ctx, { wall: southWall, along: ft(20), width: inch(36) });
+    const slab = building.floor(ctx, { level: l2, points: outline, thickness: inch(8) });
+
+    const copper = routes.pipe(inch(1), "copper");
+    const wallPipe = routes.along(ctx, { id: "sp-wall", level: l1, domain: "pipe", size: copper, system: CW, height: ft(3), points: [at(5, -3), at(5, 3)] }).segment(1);
+    const doorPipe = routes.along(ctx, { id: "sp-door", level: l1, domain: "pipe", size: copper, system: CW, height: ft(3), points: [at(20, -3), at(20, 3)] }).segment(1);
+    const slabRiser = routes.along(ctx, { id: "sp-slab", level: l1, domain: "pipe", size: copper, system: CW, height: ft(4), points: [at(25, 15), { ...at(25, 15), height: ft(16) }] }).segment(1);
+
+    const runIds = [wallPipe, doorPipe, slabRiser];
+    const check = () => checks.clashes(ctx, { ids: runIds, involving: true, types: ["hard", "penetrations"] })
+      .map((f) => `${f.rule}/${f.severity}: ${f.elementIds.find((id) => runIds.includes(id)) ?? ""}`)
+      .sort();
+
+    const beforeSchedule = building.penetrations(ctx, { hostIds: [southWall, slab] });
+    const beforeClashes = check();
+
+    const wallCut = building.penetration(ctx, { run: wallPipe, host: southWall, clearance: inch(1), mark: "SL-1" });
+    const slabCut = building.penetration(ctx, { run: slabRiser, host: slab, clearance: inch(1) });
+
+    const afterSchedule = building.penetrations(ctx, { hostIds: [southWall, slab] });
+    const afterClashes = check();
+
+    ctx.report("Before", { byStatus: beforeSchedule.byStatus, clashes: beforeClashes });
+    ctx.report("Placed openings", { wallCut, slabCut });
+    ctx.report("After", { byStatus: afterSchedule.byStatus, clashes: afterClashes });
+    ctx.label("Coordinate wall and floor service penetrations");
+  },
+});
+```
+
+</details>
+
 ## building.sunHours
 
 Counts the hours of direct sun a place gets on one day: a point on a level, or a slab, room or outlined zone sampled on a grid. The sun comes from the site's own location, time zone and true north, and it refuses when the site has no location (set it with building.setSiteLocation). Walls, columns, slabs, ceilings and roofs in the model cast shade, and sun through a window counts and is also given on its own. Each place gets its hours, the least and most over an area, and the times it is in the sun. from and to narrow the count, such as 09:00 to 15:00. Clock times are standard time, with no daylight saving. The sun's place is within about half a degree. notCounted says what casts no shade here: trees, ground, neighbours, linked models, furniture and stairs, and a pitched roof is taken as flat. It is a clear day's geometry. For light inside a room under a sky use building.daylight, and for heat use the thermal tools. It is no test against a planning or solar access rule: compare the hours with the rule you have. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.sun_hours", at, { options: { date: "2027-12-21", over: slabId } }). Set reads: { all: true }.
@@ -6254,6 +6417,34 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", highLift: units.in(18), sections: 6, operator: "jackshaft", operatorSide: "right" });
+  },
+});
+```
+
+</details>
+
+## building.overheadDoor
+
+Create a commercial sectional (ohdoor.sectional: standard, high_lift, vertical_lift, follow_roof) or rolling coiling (ohdoor.rolling: hood, jamb guides, operator) overhead door with 3D tracks/hood, torsion shaft, electrical operator parameters and generic planning clearance zones (requires the @permitzip/bim-pack-ohdoor opt-in add-on). Verify all generic planning clearances against project and manufacturer submittal.
+
+```ts
+overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string
+```
+
+Topics: overhead door, sectional door, rolling door, coiling door, dock door, vertical lift, follow roof, high lift, hood, tracks, torsion shaft, jackshaft, trolley, headroom, backroom, sideroom, operator
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const highLift = building.overheadDoor(ctx, { kind: "sectional", wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(10), mark: "OHD-1", liftType: "high_lift", highLift: units.in(48), trackRadius: units.in(15), operator: "jackshaft", operatorSide: "right", operatorVoltageV: 208, operatorPhase: "3", operatorHp: 0.75 });
+    const rolling = building.overheadDoor(ctx, { kind: "rolling", wall: walls.element(1), along: units.ft(22), width: units.ft(10), height: units.ft(10), mark: "OHD-2", operator: "jackshaft", operatorSide: "right" });
   },
 });
 ```
@@ -8663,6 +8854,63 @@ export default defineScript({
   run(ctx) {
     const audit = building.envelopeAudit(ctx);
     ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length, openingFits: audit.openingGeometryIssues });
+  },
+});
+```
+
+</details>
+
+## building.setValueBasis
+
+Record where one value, or a whole record, came from (#2315). With `key` (the value's key as the record stores it: `height`, `thickness`, `widthMm`, `architecture.risers`) it sets `valueBasis[key]`; without one, the record's own basis (`provenance.basis`). `basis` gives a registered rung (`assumed` for a placeholder, `rule_of_thumb`, `calculated`, `selected`, `submitted`, `installed`, `measured`, `field_verified`, or a pack's), an optional source (`person`, `agent`, `calc`, `vendor_doc`, `survey`, `lidar`, `old_drawings`) with a `ref`, a `confidence` (high, medium, low) and an ISO time `at`. `basis: null` clears that entry only: the other entries, the record's basis and the geometry stay. Stages `set_element_basis`. Refused for an unknown rung or source, a locked element, and where the model server is older.
+
+```ts
+setValueBasis(ctx: ScriptContext, write: ValueBasisWrite): void
+```
+
+Topics: value basis, provenance, where a value came from, measured, estimated, placeholder, assumed, renovation, existing conditions, confidence, survey, old drawings, set_element_basis
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["wall", "architecture.stair"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("w-l1-s-west") || !ctx.model.find("stair-main")) { ctx.report("Value basis", "Open the Showcase: sheet G-112 lists this wall and stair."); return; }
+    building.setValueBasis(ctx, { elementId: "w-l1-s-west", key: "height", basis: { maturity: "rule_of_thumb", source: { kind: "old_drawings", ref: "1962 section A, scaled" }, confidence: "low" } });
+    building.setValueBasis(ctx, { elementId: "stair-main", basis: { maturity: "assumed", source: { kind: "person", ref: "Placeholder until surveyed" } } });
+  },
+});
+```
+
+</details>
+
+## building.valueBasisResult
+
+Work out a value from model inputs and earlier results, and return it with what it depends on. Each input is `{ elementId, key }` (a value the record stores: a field such as `height` or `widthMm`, or a stored value such as `architecture.risers`), `{ elementId }` for the whole record, or a result this returned earlier in the run. `calculate` gets the values in order. The result has `value`, `inputs` (each with its basis, its rung in words, and whether it was read from the value's own entry or the record's), `weakest` and `weakestWords` (the earliest registered rung), `placeholders` (inputs at `assumed`), `notRecorded`, `unranked` (a rung this release doesn't know, kept as stored) and `summary` in words. A value with its own basis on a record that reads weaker lists the record too: a measured width doesn't make a placeholder stair real. Refuses a key the record doesn't store, and an earlier result whose inputs changed since. Writes nothing.
+
+```ts
+valueBasisResult<T>(ctx: ScriptContext, inputs: readonly (ValueRef | ValueBasisResult)[], calculate: (values: readonly unknown[]) => T): ValueBasisResult<T>
+```
+
+Topics: value basis, provenance, placeholder, depends on, weakest, assumed, measured, estimated, evidence, result, renovation, confidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["architecture.stair"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("stair-main")) { ctx.report("Value basis", "Open the Showcase: sheet G-112 lists this stair."); return; }
+    const width = building.valueBasisResult(ctx, [{ elementId: "stair-main", key: "widthMm" }], ([w]) => Number(w));
+    const exit = building.valueBasisResult(ctx, [width], ([w]) => ({ modelledWidthMm: w }));
+    ctx.report("Exit width", { value: exit.value, weakest: exit.weakestWords, summary: exit.summary });
   },
 });
 ```

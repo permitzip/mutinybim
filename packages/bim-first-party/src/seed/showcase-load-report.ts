@@ -27,6 +27,8 @@ const table = (section: LoadReportSection, at: { x: number; y: number }): Comman
 export function showcaseLoadReportSheet(): readonly Command[] {
   return [
     { type: "create_sheet", sheetId: LOAD_REPORT_SHEET, number: "M-310", name: "LOAD CALCULATION REPORT", discipline: "mechanical", group: "Mechanical", sortOrder: 410 },
+    { type: "create_text_note", itemId: "note-m310-motor-heat-balance", ownerId: LOAD_REPORT_SHEET, at: { x: 45, y: 25 }, width: 244, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Motor losses    motor-heat-balance traces shaft work and casing heat." }] }] },
     table("summary", { x: 45, y: 45 }),
     table("rooms", { x: 422, y: 45 }),
     table("assumptions", { x: 422, y: 230 }),

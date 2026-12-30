@@ -220,7 +220,8 @@ type DeviceDrop = Pick<DeviceLossResult, "lossPsi" | "basis" | "extrapolated">;
  * Evaluates an inline part's declared pressure drop (psi) at `flowGpm`.
  * Supports `pressure_drop_curve` (manufacturer flow-vs-drop points or Issue #190
  * curve) and fixed `pressure_drop_psi` on RPZ, water meter, PRV, softener,
- * strainer, or any custom inline part. Returns null without a usable loss.
+ * strainer, or any custom inline part. A curve estimate outside its range
+ * remains available for inspection, but cannot verify pressure or pump duty.
  */
 export function evaluateDevicePressureDrop(
   elements: Elements,
@@ -228,25 +229,34 @@ export function evaluateDevicePressureDrop(
   flowGpm: number,
 ): DeviceDrop | null {
   const drop = resolveDevicePressureDrop(elements, part, flowGpm);
-  return drop && "issue" in drop ? null : drop;
+  return drop && "issue" in drop ? drop.estimate ?? null : drop;
 }
 
 /** Distinguish an omitted device loss from a part with no loss data to apply. */
-export function resolveDevicePressureDrop(elements: Elements, part: PartInstance, flowGpm: number): DeviceDrop | { readonly issue: string } | null {
+export function resolveDevicePressureDrop(elements: Elements, part: PartInstance, flowGpm: number): DeviceDrop | { readonly issue: string; readonly estimate?: DeviceDrop } | null {
   const rawCurve = readPartParam(elements, part, "pressure_drop_curve");
+  let estimate: DeviceDrop | undefined;
   if (rawCurve !== undefined) {
     const curve = parsePerformanceCurve(rawCurve, "pressure_drop_psi");
     if (curve) {
       const ev = evaluatePerformanceCurve(curve, Math.max(0, flowGpm));
-      return { lossPsi: Math.max(0, ev.value), basis: "curve", extrapolated: ev.extrapolated };
+      if (Number.isFinite(ev.value) && ev.value >= 0) {
+        const drop = { lossPsi: ev.value, basis: "curve", extrapolated: ev.extrapolated } as const;
+        if (!ev.extrapolated) return drop;
+        estimate = drop;
+      }
     }
   }
-  const fixed = finiteNumber(readPartParam(elements, part, "pressure_drop_psi"));
+  const rawFixed = readPartParam(elements, part, "pressure_drop_psi");
+  const fixed = finiteNumber(rawFixed);
   if (fixed !== null && fixed >= 0) {
     return { lossPsi: fixed, basis: "fixed", extrapolated: false };
   }
-  if (rawCurve != null && (typeof rawCurve !== "string" || rawCurve.trim())) {
-    return { issue: `${partLabelOf(elements, part)} loss is omitted. Supply a pressure-drop curve from flow_gpm to pressure_drop_psi or a fixed pressure_drop_psi.` };
+  if (estimate) {
+    return { estimate, issue: `${partLabelOf(elements, part)} loss is omitted because ${r(flowGpm, 3)} gpm is outside its pressure-drop curve. Supply a curve covering this flow or a fixed pressure_drop_psi.` };
+  }
+  if (rawFixed != null || (rawCurve != null && (typeof rawCurve !== "string" || rawCurve.trim()))) {
+    return { issue: `${partLabelOf(elements, part)} loss is omitted. Supply a pressure-drop curve from flow_gpm to pressure_drop_psi or a fixed pressure_drop_psi with a nonnegative loss.` };
   }
   return null;
 }
@@ -472,7 +482,14 @@ export function isRecircPumpPart(elements: Elements, part: PartInstance): boolea
   const hasHwrPair =
     conns.some((c) => c.systemKind === "domestic_hot_water_return" && c.flowDirection === "in") &&
     conns.some((c) => c.systemKind === "domestic_hot_water_return" && c.flowDirection === "out");
-  return hasHwrPair && (def.category === "pipe_accessory" || def.category === "mechanical_equipment");
+  if (!hasHwrPair || (def.category !== "pipe_accessory" && def.category !== "mechanical_equipment")) return false;
+  // A valve or strainer can have the same inlet and outlet as a pump.
+  // Keep pump identity separate from whether its duty can be verified.
+  return readPartParam(elements, part, "rated_head_ft") !== undefined ||
+    readPartParam(elements, part, "pump_rated_head_ft") !== undefined ||
+    readPartParam(elements, part, "external_pump") !== undefined ||
+    readPartParam(elements, part, "pump_location") !== undefined ||
+    partConnectionTypeName(elements, part) === "RP";
 }
 
 export function extractBufferTankMetadata(elements: Elements, parts: readonly PartInstance[], dhwrDesign: DhwrDesign): DhwrBufferTankMetadata | null {

@@ -114,6 +114,7 @@ export type { AirCleanerRemoval, AirCleanerSpec, AreaEmissionUnit, Concentration
 export type { ScheduledFlowSource, UnitFlowLoadPoint, UnitFlowRow, UnitFlowTerminal, UnitFlowsOptions, UnitFlowsReport } from "./kit-unit-flow";
 export type { WhichChangedGroup, WhichChangedReport, WhichChangedSpec } from "./which-changed";
 export * from "./kit-cost";
+export type { FinishAssemblyDriver, FinishAssemblyLine, FinishAssemblyRecipe, FinishAssemblySpec } from "./kit-finish-assembly";
 export type { EgressRoutesSpec } from "./kit-egress-routes";
 export type { EgressDoor, EgressDoorOpens, EgressLeg, EgressReport, EgressRoute, EgressRouteSpec, EgressStatus } from "@permitzip/bim-pack-architecture";
 export type { CatalogComponentMatch, CatalogComponentReport, CatalogMatchSpec } from "./kit-catalog-match";
@@ -125,6 +126,7 @@ export type { CompartmentReportSpec, CompartmentSpec } from "./kit-compartments"
 export type { Compartment, CompartmentBeyond, CompartmentIssue, CompartmentOpening, CompartmentProblemKind, CompartmentRating, CompartmentReport, CompartmentSide } from "@permitzip/bim-pack-architecture";
 export type { FirestopListingSpec, RatedCrossingSpec } from "./kit-rated-crossings";
 export type { FirestopComparison, FirestopLimit, FirestopMatch, RatedCrossing, RatedCrossingHost, RatedCrossingReport, RatedCrossingStatus, RatedCrossingWay } from "@permitzip/bim-pack-architecture";
+export type { ServicePenetrationHost, ServicePenetrationHostKind, ServicePenetrationOpening, ServicePenetrationPlaced, ServicePenetrationRow, ServicePenetrationSchedule, ServicePenetrationScheduleSpec, ServicePenetrationShape, ServicePenetrationSpec, ServicePenetrationStatus, ServicePenetrationWay } from "./kit-penetrations";
 export type { RoomProgramBriefColumns, RoomProgramBriefRow, RoomProgramBriefRowStatus, RoomProgramBriefSource, RoomProgramComparison, RoomProgramNotCheckedReason, RoomProgramRow, RoomProgramScheduleSpec, RoomProgramSpaceEvidence, RoomProgramSpec, RoomProgramTableSpec, RoomProgramTarget, RoomProgramUse, SpaceAdjacencyAccess, SpaceAdjacencyHop, SpaceAdjacencyOptions, SpaceAdjacencyPair, SpaceAdjacencyRelation, SpaceAdjacencyReport, SpaceAdjacencyResult, SpaceAdjacencyVia } from "./kit-room-program";
 export type { FurnitureListLineSpec, FurnitureListResult, FurnitureListRow, FurnitureListSpec } from "./kit-furniture-list";
 export type { SunHoursPlace, SunHoursResult, SunHoursSpec, SunPlaceOptions } from "./kit-sun-hours";

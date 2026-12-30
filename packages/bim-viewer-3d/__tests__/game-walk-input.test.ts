@@ -215,7 +215,7 @@ describe("looking with the arrow keys", () => {
     expect(walk.steering()).toEqual({ throttle: 1, steer: 1, brake: false });
   }));
 
-  it.each(["dialog", "grid", "listbox", "tree", "slider"])("leaves the arrow keys to a focused %s", role => walked(walk => {
+  it.each(["dialog", "grid", "listbox", "tree", "slider", "toolbar", "spinbutton", "treegrid"])("leaves the arrow keys to a focused %s", role => walked(walk => {
     const panel = document.body.appendChild(document.createElement("div"));
     panel.setAttribute("role", role);
     const button = panel.appendChild(document.createElement("button"));

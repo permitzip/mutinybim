@@ -1116,6 +1116,13 @@ export function isSweptElbow(el: RunFitting): boolean {
   return el.fittingType === "elbow" && !!el.family && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
 }
 
+/** A tee or wye may store every branch port at its center. Zero-length
+ * legs miss the whole fitting, including hubs wider than the host. */
+function isCenteredBranch(el: RunFitting): boolean {
+  return (el.fittingType === "tee" || el.fittingType === "wye") &&
+    el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
+}
+
 /** The closing plate of a measured cap is separate from its run end. */
 function isCenteredCap(el: RunFitting): boolean {
   return el.fittingType === "cap" && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
@@ -1125,8 +1132,11 @@ function isCenteredCap(el: RunFitting): boolean {
  * collar's saddle also extends past its connection point. Check both on
  * their authored rings and trim any adjoining leg at that same body. */
 export function usesFittingRings(el: RunFitting): boolean {
+  // Like the viewer, keep the full adjoining run when there is no authored
+  // family. A system default alone does not give a legacy tee a visible hub.
   return isSweptElbow(el) || isCenteredCap(el) || measuredTapDepth(el) !== null ||
-    (el.family !== undefined && (el.ports.length === 0 || (el.fittingType === TAP_FITTING && el.ports[0]?.size.shape === "round")));
+    (el.family !== undefined && (el.ports.length === 0 || (!!el.host && isCenteredBranch(el)) ||
+      (el.fittingType === TAP_FITTING && el.ports[0]?.size.shape === "round")));
 }
 
 /**
@@ -1229,7 +1239,9 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
           };
         }
       }
-      if (ports.length === 0 || isCenteredCap(el)) return null;
+      // A fitting with neither body rings nor measurable legs is unreadable.
+      // Returning an empty shape would also omit it from servicesIn.notChecked.
+      if (ports.length === 0 || isCenteredBranch(el) || isCenteredCap(el)) return null;
       let box: Aabb | null = null;
       for (const port of ports) {
         const leg = sub3(center, port.at);

@@ -49,7 +49,10 @@ export {
 export * from "./rules/format";
 export { emitNotChecked, isNotChecked, notCheckedWords } from "./rules/not-checked";
 export { isSiteSlabName, mountingOf, type Mounting } from "./rules/packs/placement";
-export { isAccessoryOfOpening, solidInWallOpening, type MissedWallOpening, type WallOpeningMatch } from "./rules/packs/coordination";
+export { voidBase } from "./geometry/wall-cuts";
+export { wallCrossing, isAccessoryOfOpening, solidInWallOpening, type MissedWallOpening, type WallOpeningMatch } from "./rules/packs/coordination";
+export { castInHost, inBoreOf, seatOf, type SeatedSleeve, type UnseatedSleeve } from "./cast-in";
+export { clashSize } from "./shapes";
 export { fitInStudSpace, studOverrunWords, type StudOverrun, type StudSpaceFit } from "./stud-space";
 export { pointsInBand, pointsInHeightBand, measurePair, penetration, piecesTouch, closestVector, distance, loftConvex, prismConvex, boxConvex, growAabb, verticalSpan, type Aabb, type Convex, type P3, type PairMeasure } from "./geometry/convex";
 export { convexBoundary, plateSolid, plateSolids, type CutPlate, planarGap, type PlanarPlate, type PlanarGap } from "./geometry/planar-fit";
