@@ -167,7 +167,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.openingFromCad`](#documentsopeningfromcad): Places one unfilled opening in a wall from one line of a linked DXF or DWG.
 - [`documents.reviewUnderlayVectorMarks`](#documentsreviewunderlayvectormarks): Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored.
 - [`documents.findUnderlayVectorMarks`](#documentsfindunderlayvectormarks): Find every copy of a chosen exemplar on a linked vector PDF page, or only inside a region (page points).
-- [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks.
+- [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check calibration control points and optional independent held-out check points (`heldOut`, `heldOutTolerance`) on a calibrated level-hosted CAD, vector PDF, or image underlay against saved site benchmarks without altering calibration.
 - [`documents.readDrawingSchedule`](#documentsreaddrawingschedule): Read a calibrated vector plan schedule by source column edges (left inclusive, right exclusive) and inclusive y range without the header.
 - [`documents.readDrawingTags`](#documentsreaddrawingtags): Reads tags like WC-1 from a scaled plan linked on a level: mark, model position and layer of each, and a count per mark.
 - [`documents.reviewSourceIntake`](#documentsreviewsourceintake): Review declared source mount candidates and copy/link destination conflicts without reading, renaming or writing source files.
@@ -6995,13 +6995,15 @@ export default defineScript({
 
 ## documents.reviewUnderlayControls
 
-Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks. Reports residuals and an exact saved-basis digest for stale rechecks. Does not verify original files, reproject, or apply alignment.
+Check calibration control points and optional independent held-out check points (`heldOut`, `heldOutTolerance`) on a calibrated level-hosted CAD, vector PDF, or image underlay against saved site benchmarks without altering calibration. Reports per-point `deltaMm` (`dxMm`, `dyMm`, `dzMm`, `radialMm`, `distance3dMm`), held-out RMS and max residuals (`rmsRadialMm`, `rms3dMm`, `maxRadialMm`, `max3dMm`), pass/fail/incomplete status, and an exact saved-basis digest for stale rechecks. Refuses overlapping controls and held-out points.
 
 ```ts
 reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview
 ```
 
-Topics: survey, underlay, control points, benchmark, datum, alignment
+Topics: survey, underlay, control points, held-out, held out, check points, underlayControlReview, benchmark, datum, alignment, residual, rms, calibration check
+
+Search phrases: held-out control checks, underlay control review, check underlay calibration residuals, independent check points on underlay
 
 <details><summary>Example script</summary>
 
@@ -7013,7 +7015,13 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     if (!ctx.model.find("A-101-survey") || !ctx.model.find("site")) { ctx.report("Controls", "Open the saved drawing and surveyed site first."); return; }
-    const report = documents.reviewUnderlayControls(ctx, { underlayId: "A-101-survey", crsCode: "LOCAL:1", horizontalDatum: "Sample grid", verticalDatum: "Sample datum", tolerance: units.mm(2), controls: [{ benchmarkId: "CP-1", source: { x: 0, y: 0 } }, { benchmarkId: "CP-2", source: { x: 1000, y: 0 } }] });
+    const report = documents.reviewUnderlayControls(ctx, {
+      underlayId: "A-101-survey", crsCode: "LOCAL:1", horizontalDatum: "Sample grid", verticalDatum: "Sample datum",
+      tolerance: units.mm(2),
+      controls: [{ benchmarkId: "CP-1", source: { x: 0, y: 0 } }, { benchmarkId: "CP-2", source: { x: 1000, y: 0 } }],
+      heldOut: [{ benchmarkId: "CP-3", source: { x: 500, y: 500 } }],
+      heldOutTolerance: units.mm(3),
+    });
     ctx.report("Controls", report);
   },
 });

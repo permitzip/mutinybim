@@ -444,7 +444,16 @@ import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type Con
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
 import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
 import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
-import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+import { underlayControlReview, validateUnderlayControlReviewSpec, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+export type {
+  UnderlayControlPointInput,
+  UnderlayControlPointResult,
+  UnderlayControlPointStatus,
+  UnderlayControlResidual,
+  UnderlayControlReview,
+  UnderlayControlReviewSpec,
+  UnderlayHeldOutSummary,
+} from "./underlay-controls";
 import { asMeasure, planOpeningFromCad, type OpeningFromCadResult, type OpeningFromCadSpec } from "./underlay-opening";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
@@ -9381,8 +9390,9 @@ export const documents = {
     ctx.edit(planned.command);
     return { status: "staged", openingId: id, wall: planned.command.hostId, layer: planned.layer, along: asMeasure(planned.alongMm), width: asMeasure(planned.widthMm) };
   },
-  /** Checks points on a saved underlay against exact native site benchmarks, without editing the model. */
+  /** Checks calibration and optional independent held-out points on a saved underlay against exact native site benchmarks, without editing calibration or the model. */
   reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview {
+    validateUnderlayControlReviewSpec(spec);
     const slice = sliceOf(ctx);
     if (!slice) throw new ScriptRunError("Open the saved drawing and site before reviewing controls.");
     return underlayControlReview(sliceAsModel(slice), spec);

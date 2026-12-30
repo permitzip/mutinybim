@@ -1040,6 +1040,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(site?.crs?.benchmarks?.map((b) => b.id)).toEqual(["bm-1", "BM-2", "BM-3", "BM-4", "CP-10"]);
   }, 120_000);
 
+  it("survey-control-owner pins the CSV digest, records purpose/recipient, and checks placed part insertion points", async () => {
+    const result = await run("survey-control-owner");
+    expect(result.report?.[0]).toMatchObject({
+      label: "Owner survey control review",
+      value: {
+        purpose: "Owner-issued control for foundation set-out",
+        recipient: "Site & structural layout team",
+        csvDigest: { status: "verified", expected: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
+        partCounts: { matches: 1, differs: 1, missing_part: 0, missing_point: 0, not_placed: 0, not_comparable: 0 },
+        partChecks: [
+          { partMark: "MON-1", pointId: "MON-1", status: "matches", deltaMm: { easting: 0, northing: 0, horizontal: 0, elevation: 0 } },
+          { partMark: "MON-2", pointId: "MON-2", status: "differs", deltaMm: { easting: -25, northing: 0, horizontal: 25, elevation: 0 } },
+        ],
+        stagedBenchmarks: ["CP-NEW"],
+      },
+    });
+    const site = Object.values(result.model.elements).find((el) => el.kind === "site");
+    const benchmarks = (site as { crs?: { benchmarks?: readonly { id: string; description?: string }[] } } | undefined)?.crs?.benchmarks ?? [];
+    expect(benchmarks.find((b) => b.id === "CP-NEW")?.description).toContain("purpose: Owner-issued control for foundation set-out");
+    expect(benchmarks.find((b) => b.id === "CP-NEW")?.description).toContain("recipient: Site & structural layout team");
+  }, 120_000);
+
   it("site-yield-study works Parcel B-1's yield from stated controls without an edit, and stops on a missing input", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-study"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

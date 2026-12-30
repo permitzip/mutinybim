@@ -2512,6 +2512,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building.reviewSurveyControl", "building.addSurveyBenchmark", "survey control", "control points", "benchmark", "crs", "datum", "us survey feet", "tolerance", "survey", "C-134"],
   },
   {
+    name: "survey-control-owner",
+    title: "Owner-received survey control with purpose, recipient, CSV digest pin, and placed part insertion points",
+    builds: "Verifies the raw SHA-256 digest of an owner-received survey control CSV before parsing, records explicit purpose and recipient, checks placed monument part insertion points against the received control coordinates, and stages a new benchmark carrying the owner metadata.",
+    topics: ["building.reviewSurveyControl", "building.addSurveyBenchmark", "owner survey", "purpose", "recipient", "digest pin", "sha256", "placed part", "insertion point", "survey control", "monument"],
+  },
+  {
     name: "cadastral-parcel",
     title: "Bring a parcel boundary from a survey file",
     builds: "Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.",
