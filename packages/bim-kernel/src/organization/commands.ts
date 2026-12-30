@@ -1152,6 +1152,10 @@ function upsertSurfaceCoverageTarget(
   };
   const existing = edit.org.surfaceCoverageTargetById.get(target.id);
   const recordId = existing?.id ?? surfaceCoverageTargetRecordId(target.id);
+  const prior = edit.org.stored.get(recordId);
+  if (prior && (prior.entry.type !== "surface_coverage_target" || prior.entry.target.id !== target.id)) {
+    refuse("already_exists", "Another organization record uses this coverage target ID.", [asElementId(recordId)]);
+  }
   edit.putEntry(recordId, { type: "surface_coverage_target", target });
   return edit.done([`Surface coverage target "${target.label ?? target.id}" saved`]);
 }

@@ -27,7 +27,7 @@ import type { ModelSummary } from "./model-summary";
 import type { SavedVersion } from "@permitzip/bim-kernel";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, laterIssues, type ModelFile, type ModelFileDetail } from "./model-files";
 import { IssuedSheetSharesSection, type FilesIssuedSheetSharesProps } from "./issued-sheet-share-views";
-import type { Release } from "./showcases";
+import { showcaseEmbed, type Release } from "./showcases";
 import type { Directory } from "./organizations";
 import { Organizations, OrganizationShares } from "./organization-views";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
@@ -770,7 +770,7 @@ export function filesPage(
             Files
           </span>
         </nav>
-        <PageTitle lede={uploads ? "Shared uploads and drawing sets for this model." : copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
+        <PageTitle lede={uploads ? "Source uploads and drawing sets for this model." : copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
       </div>
       {uploads && <UploadCard {...uploads} model={model.id} writable={access !== "view"} />}
       <Card>
@@ -1993,6 +1993,7 @@ export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, 
       <CardContent>
         {user.email_confirmed_at ? <form action={url} method="post" className="flex flex-col gap-4">
           <input type="hidden" name="revision" value={revision} />
+          <input type="hidden" name="requestId" value={randomUUID()} />
           <Field><Label htmlFor="title">Public title</Label><Input id="title" name="title" required maxLength={100} /></Field>
           <Field><Label htmlFor="description">About this project and company</Label>
             <Textarea id="description" name="description" maxLength={400} /></Field>
@@ -2034,7 +2035,7 @@ export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, 
             {item.link ? <>
               <input type="hidden" name="link" value={item.link} />
               <Label>Public link<Input readOnly value={link} /></Label>
-              <Label>Embed on any website<Textarea readOnly value={`<iframe src="${link}" title="3D walkthrough" width="100%" height="600" loading="lazy" allowfullscreen referrerpolicy="no-referrer"></iframe>`} /></Label>
+              <Label>Embed on any website<Textarea readOnly value={showcaseEmbed(link)} /></Label>
               <Button type="submit" name="action" value="withdraw" variant="outline">Withdraw public link and listings</Button>
             </> : <>
               <label><input type="checkbox" name="listed" value="yes" /> List on the Mutiny BIM homepage</label>

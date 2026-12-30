@@ -177,8 +177,12 @@ export function previewFinishCoverageEdit(
     let moveError: string | null = null
     const dx = input.deltaMm?.x ?? 0
     const dy = input.deltaMm?.y ?? 0
-    const moveIds = (input.moveFinishIds ?? []).filter((id) => finishIds.includes(id))
-    if ((dx !== 0 || dy !== 0) && moveIds.length > 0) {
+    const moveIds = [...(input.moveFinishIds ?? [])]
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+      moveError = 'Enter finite shifts for both axes.'
+    } else if ((dx !== 0 || dy !== 0) && (!moveIds.length || moveIds.some((id) => !finishIds.includes(id)))) {
+      moveError = 'Select finish pieces belonging to the current coverage target.'
+    } else if (dx !== 0 || dy !== 0) {
       const featureSet = input.serverFeatures ? new Set(input.serverFeatures) : null
       const staged = withUpgradePolicy(
         (f) => (featureSet ? featureSet.has(f) : true),
@@ -196,7 +200,9 @@ export function previewFinishCoverageEdit(
       }
     }
 
-    const result = evaluateSurfaceCoverage(
+    // A failed move has no proposed geometry to verify. Never report the
+    // unchanged floor as evidence that a rejected move would be covered.
+    const result: SurfaceCoverageResult = moveError ? { status: 'not_verified', reason: moveError } : evaluateSurfaceCoverage(
       proposedModel,
       {
         target: areaTarget,
@@ -246,6 +252,7 @@ export function buildFinishCoverageApplyCommand(input: {
   readonly moveFinishIds: readonly string[]
   readonly deltaMm: Vec2
   readonly label?: string
+  readonly expectedRevision?: number
   readonly confirmation?: SurfaceCoverageConfirmation
 }): Command {
   const moveStep = {
@@ -257,6 +264,7 @@ export function buildFinishCoverageApplyCommand(input: {
     type: 'batch_edits',
     label: input.label ?? 'Move floor finish',
     commands: [moveStep],
+    ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
     ...(input.confirmation ? { coverageConfirmations: [input.confirmation] } : {}),
   }
 }

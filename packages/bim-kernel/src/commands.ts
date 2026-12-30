@@ -653,7 +653,9 @@ function executeCommandInternal(
   const res = withModelStatePacks(model, () => {
     const done = withRecessRefusal(model, command.type, isKernelCommand(command) ? executeCommandInScope(model, command, context, finalState) : executePackCommand(model, command, context));
     const noted = finalState ? withRecessNotes(model, done) : done;
-    if (!finalState || !noted.ok || context.skipCoverageGuard || command.type === "batch_edits" || STORED_RECORD_COMMANDS.has(command.type)) {
+    // Stored records may predate a target on the receiving branch. The
+    // recess exception above cannot waive its explicit coverage policy.
+    if (!finalState || !noted.ok || context.skipCoverageGuard || command.type === "batch_edits") {
       return noted;
     }
     return surfaceCoverageRefusal(model, noted, context.coverageConfirmations ?? []);

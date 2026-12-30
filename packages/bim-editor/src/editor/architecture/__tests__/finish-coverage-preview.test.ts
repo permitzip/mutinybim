@@ -84,6 +84,24 @@ describe('editor finish coverage plan preview', () => {
     expect(preview.gaps).toHaveLength(0)
   })
 
+  it('rejects a stale preview and never labels an invalid or incomplete move as covered', () => {
+    const { head } = fixtureModel()
+    for (const move of [
+      { moveFinishIds: ['finish-b'], deltaMm: { x: NaN, y: 2 } },
+      { moveFinishIds: ['finish-b', 'other'], deltaMm: { x: 200, y: 0 } },
+    ]) {
+      const staged = previewFinishCoverageEdit(head, {
+        targetId: 'cov-room-10m2', phaseId: 'phase-new', finishIds: ['finish-a', 'finish-b'], ...move,
+      })
+      expect(staged.result.status).toBe('not_verified')
+      expect(staged.moveError).toBeTruthy()
+    }
+    const command = buildFinishCoverageApplyCommand({
+      moveFinishIds: ['finish-b'], deltaMm: { x: 200, y: 0 }, expectedRevision: head.revision + 1,
+    })
+    expect(executeCommand(head, command)).toMatchObject({ ok: false, error: { code: 'conflict' } })
+  })
+
   it('highlights the 0.40 m² uncovered strip in plan preview without mutating the model and invalidates confirmation on change', () => {
     const m = fixtureModel()
     const before = m.head

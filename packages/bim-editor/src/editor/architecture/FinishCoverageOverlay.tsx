@@ -155,8 +155,8 @@ export function FinishCoverageOverlay({ model, levelId, services, close }: Props
   const parsedDy = Number(dyText.trim() || '0')
   const deltaMm = useMemo(
     () => ({
-      x: Number.isFinite(parsedDx) ? parsedDx : 0,
-      y: Number.isFinite(parsedDy) ? parsedDy : 0,
+      x: parsedDx,
+      y: parsedDy,
     }),
     [parsedDx, parsedDy],
   )
@@ -183,6 +183,7 @@ export function FinishCoverageOverlay({ model, levelId, services, close }: Props
   const currentDigest = preview.result.status === 'pass' || preview.result.status === 'fail' ? preview.result.confirmationDigest : null
   const isConfirmedForCurrentDigest = currentDigest !== null && confirmedDigest === currentDigest
   const hasDelta = deltaMm.x !== 0 || deltaMm.y !== 0
+  const canApplyMove = Boolean(activeMoveId && hasDelta && !services.editBlocked && !preview.moveError && currentDigest)
 
   const handleSelectionChange = (next: string) => {
     setSelection(next)
@@ -249,7 +250,7 @@ export function FinishCoverageOverlay({ model, levelId, services, close }: Props
   }
 
   const applyMove = (withConfirmation: boolean) => {
-    if (!activeMoveId || !hasDelta) return
+    if (!canApplyMove || (!withConfirmation && activeTarget && preview.result.status !== 'pass')) return
     let confirmation: SurfaceCoverageConfirmation | undefined
     if (withConfirmation) {
       if (!activeTarget || preview.result.status !== 'fail' || !isConfirmedForCurrentDigest || !currentDigest) return
@@ -267,6 +268,7 @@ export function FinishCoverageOverlay({ model, levelId, services, close }: Props
       }
     }
     const cmd = buildFinishCoverageApplyCommand({
+      expectedRevision: model.revision,
       moveFinishIds: [activeMoveId],
       deltaMm,
       label: withConfirmation ? 'Move floor finish with confirmed exclusion' : 'Move floor finish',
@@ -281,7 +283,7 @@ export function FinishCoverageOverlay({ model, levelId, services, close }: Props
     setDyText('0')
     setConfirmedDigest(null)
     setExclusionReason('')
-    setFeedback({ tone: 'info', text: 'Floor finish updated and verified.' })
+    setFeedback({ tone: 'info', text: withConfirmation ? 'Move submitted with the confirmed exclusion.' : 'Floor finish move submitted.' })
   }
 
   const statusBadge = () => {
@@ -484,7 +486,7 @@ export function FinishCoverageOverlay({ model, levelId, services, close }: Props
               <div className="flex flex-col gap-2">
                 <Button
                   size="sm"
-                  disabled={Boolean(services.editBlocked)}
+                  disabled={!canApplyMove || Boolean(activeTarget && preview.result.status !== 'pass')}
                   onClick={() => applyMove(false)}
                   data-testid="finish-coverage-apply-move"
                 >
@@ -514,7 +516,7 @@ export function FinishCoverageOverlay({ model, levelId, services, close }: Props
                     <Button
                       size="sm"
                       variant="destructive"
-                      disabled={Boolean(services.editBlocked) || !isConfirmedForCurrentDigest || !exclusionReason.trim()}
+                      disabled={!canApplyMove || !isConfirmedForCurrentDigest || !exclusionReason.trim()}
                       onClick={() => applyMove(true)}
                       data-testid="finish-coverage-confirm-apply"
                     >

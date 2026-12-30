@@ -7,10 +7,11 @@ import { roundVec } from "../geometry";
 import { HOST_VOID_POINT } from "../hosting/void-point";
 import { isReadonlyArray } from "../is-readonly-array";
 import { ORG_FIELDS } from "../organization/fields";
-import { ORGANIZATION_PARTITION, organizationOf, phaseStatusAt, type Organization, type OrganizationElementRecord } from "../organization/model";
+import { peerReads } from "../elements/feature";
+import { SURFACE_COVERAGE_TARGETS_FEATURE, organizationOf, phaseStatusAt, type Organization, type OrganizationElementRecord } from "../organization/model";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
-import { hostedIds } from "../qto/hosted";
+import { hostedIds, hostIdOf } from "../qto/hosted";
 import { draftElements, elementsOfKind, isLiveElement } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
 import { areaOf } from "./geometric-math";
@@ -22,7 +23,6 @@ import {
   MAX_SURFACE_COVERAGE_CORNERS,
   MAX_SURFACE_COVERAGE_EXCLUSIONS,
   MAX_SURFACE_COVERAGE_FINISHES,
-  surfaceCoverageTargetRecordId,
   type SurfaceCoverageAreaTarget,
   type SurfaceCoverageConfirmation,
   type SurfaceCoverageTarget,
@@ -237,13 +237,17 @@ function buildConfirmationDigest(input: {
   readonly phaseId?: string;
   readonly toleranceMm2: number;
   readonly target: Surface;
+  readonly roomId: string | null;
+  readonly elevationMm: number;
   readonly exclusions: readonly (readonly Vec2[])[];
   readonly activeFinishes: readonly { readonly id: string; readonly surface: Surface }[];
   readonly inactiveFinishIds: readonly string[];
   readonly deletedFinishIds: readonly string[];
 }): string {
   const payload = {
-    v: 1,
+    v: 2,
+    roomId: input.roomId,
+    elevationMm: input.elevationMm,
     targetId: input.targetId ?? null,
     phaseId: input.phaseId ?? null,
     toleranceMm2: input.toleranceMm2,
@@ -365,6 +369,8 @@ export function evaluateSurfaceCoverage(
     ...(spec.phaseId !== undefined ? { phaseId: spec.phaseId } : {}),
     toleranceMm2,
     target,
+    roomId: "roomId" in spec.target ? spec.target.roomId : null,
+    elevationMm: level.elevationMm,
     exclusions,
     activeFinishes,
     inactiveFinishIds,
@@ -410,7 +416,19 @@ function isTargetAffected(
     if (touched.has(target.target.roomId) || touchedHosts.has(target.target.roomId)) return true;
     const room = after.elements[target.target.roomId] ?? before.elements[target.target.roomId];
     if (room?.kind === "space" && room.levelId && levelsChanged.has(room.levelId)) return true;
-    if (room?.kind === "room" && room.placement?.kind === "area" && levelsChanged.has(room.placement.levelId)) return true;
+    if (room?.kind === "room") {
+      if (room.placement?.kind === "area" && levelsChanged.has(room.placement.levelId)) return true;
+      // Legacy rooms resolve their storey by name. Recheck both sides of a
+      // rename, including the creation of a second level with the same name.
+      if (!room.placement) {
+        for (const id of levelsChanged) {
+          const oldLevel = before.elements[id];
+          const newLevel = after.elements[id];
+          if ((oldLevel?.kind === "level" && oldLevel.name === room.partition?.level)
+            || (newLevel?.kind === "level" && newLevel.name === room.partition?.level)) return true;
+        }
+      }
+    }
   } else if (levelsChanged.has(target.target.zone.levelId)) {
     return true;
   }
@@ -442,9 +460,11 @@ export function surfaceCoverageRefusal(
   const touchedHosts = new Set<string>();
   const levelsChanged = new Set<string>();
   let phasesChanged = false;
+  let watched = false;
   let hasNonTargetRecordChange = false;
 
   for (const id of touched) {
+    if (afterOrg.surfaceCoverageWatchedIds.has(id)) watched = true;
     const prev = before.elements[id];
     const next = after.elements[id];
     const isTargetOrg = (prev?.kind === "organization" && prev.entry.type === "surface_coverage_target")
@@ -458,19 +478,21 @@ export function surfaceCoverageRefusal(
       levelsChanged.add(id);
     }
     for (const el of [prev, next]) {
-      if (el && "hostId" in el && typeof el.hostId === "string") {
-        touchedHosts.add(el.hostId);
+      const hostId = hostIdOf(el);
+      if (hostId !== null) {
+        touchedHosts.add(hostId);
+        if (afterOrg.surfaceCoverageWatchedIds.has(hostId)) watched = true;
       }
     }
   }
 
   // Configuring or removing a coverage target alone never blocks on pre-existing geometry.
-  if (!hasNonTargetRecordChange) return result;
+  if (!hasNonTargetRecordChange || (!watched && !phasesChanged && !levelsChanged.size)) return result;
 
   const byTarget = new Map<string, SurfaceCoverageConfirmation>();
   for (const conf of confirmations) byTarget.set(conf.targetId, conf);
 
-  const persistedExclusions: { readonly record: OrganizationElementRecord; readonly target: SurfaceCoverageTarget }[] = [];
+  const persistedExclusions: OrganizationElementRecord[] = [];
 
   for (const resolved of afterOrg.surfaceCoverageTargets) {
     const target = resolved.entry.target;
@@ -556,18 +578,25 @@ export function surfaceCoverageRefusal(
         };
       }
       if (conf.persistExclusions === true) {
-        const recordId = surfaceCoverageTargetRecordId(target.id);
-        const existing = afterOrg.stored.get(recordId);
-        const nextTarget: SurfaceCoverageTarget = { ...target, exclusions: mergedExclusions };
-        const nextRecord: OrganizationElementRecord = {
-          id: recordId,
-          version: existing?.version ?? 0,
-          authoredRev: existing?.authoredRev ?? {},
-          partition: existing?.partition ?? ORGANIZATION_PARTITION,
-          kind: "organization",
-          entry: { type: "surface_coverage_target", target: nextTarget },
-        };
-        persistedExclusions.push({ record: nextRecord, target: nextTarget });
+        if (!peerReads(SURFACE_COVERAGE_TARGETS_FEATURE)) {
+          return {
+            ok: false,
+            error: { code: "invalid_value", message: "Update the model server before saving coverage exclusions.", elementIds: affectedIds },
+          };
+        }
+        // Update the exact record that supplied the target, including records
+        // restored from another model. Never derive a second ID on edit.
+        const existing = afterOrg.stored.get(resolved.id);
+        if (!existing || existing.entry.type !== "surface_coverage_target") {
+          return {
+            ok: false,
+            error: { code: "conflict", message: "Reload the coverage target before saving exclusions.", elementIds: affectedIds },
+          };
+        }
+        persistedExclusions.push({
+          ...existing,
+          entry: { type: "surface_coverage_target", target: { ...target, exclusions: mergedExclusions } },
+        });
       }
     } else if (!conf.reason || conf.reason.trim().length === 0) {
       return {
@@ -586,7 +615,7 @@ export function surfaceCoverageRefusal(
   const working = draftElements(after.elements);
   const changedIds = [...result.changedIds];
   const authored = [...result.authored];
-  for (const { record } of persistedExclusions) {
+  for (const record of persistedExclusions) {
     working[record.id] = record;
     if (!changedIds.includes(record.id)) changedIds.push(record.id);
     authored.push({ elementId: record.id, field: ORG_FIELDS.entry, value: canonicalJson({ entry: record.entry, deleted: false }) });

@@ -3,7 +3,9 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   SURFACE_COVERAGE_SLAB_CLASS_POINT,
   SURFACE_COVERAGE_TARGETS_FEATURE,
+  asElementId,
   canonicalJson,
+  surfaceCoverageRefusal,
   evaluateSurfaceCoverage,
   executeCommand,
   organizationOf,
@@ -289,6 +291,85 @@ describe("surface coverage validation and edit guard (#1834)", () => {
     });
     expect(staleTarget.ok).toBe(false);
     if (!staleTarget.ok) expect(staleTarget.error.code).toBe("conflict");
+  });
+
+  it("binds confirmation to the actual target and storey, even with identical plan coordinates", () => {
+    const { head } = buildTenSquareMeterFixture();
+    const level = head.elements["L1"];
+    if (level?.kind !== "level") throw Error("Expected fixture level");
+    const spec = { target: { roomId: "room-10m2" }, phaseId: "phase-new", finishIds: ["finish-left"] };
+    const options = { targetId: "cov" };
+    const room = evaluateSurfaceCoverage(head, spec, options);
+    const raised = evaluateSurfaceCoverage({
+      ...head, elements: { ...head.elements, L1: { ...level, elevationMm: level.elevationMm + 20 } },
+    }, spec, options);
+    const zone = evaluateSurfaceCoverage(head, {
+      ...spec, target: { zone: { levelId: "L1", outline: rect(0, 5000) } },
+    }, options);
+    if (room.status !== "fail" || raised.status !== "fail" || zone.status !== "fail") throw Error("Expected the same floor gap");
+    expect(new Set([room.confirmationDigest, raised.confirmationDigest, zone.confirmationDigest]).size).toBe(3);
+  });
+
+  it("rechecks legacy rooms when the level they resolve by name changes", () => {
+    const m = buildTenSquareMeterFixture();
+    m.ok({ type: "upsert_surface_coverage_target", target: {
+      id: "legacy", target: { roomId: "room-10m2" }, phaseId: "phase-new", finishIds: ["finish-left", "finish-right"],
+    } });
+    const level = m.head.elements["L1"], room = m.head.elements["room-10m2"];
+    if (level?.kind !== "level" || room?.kind !== "room") throw Error("Expected fixture room and level");
+    const { placement: _placement, ...legacy } = room;
+    const before = { ...m.head, elements: { ...m.head.elements, [room.id]: legacy } };
+    const staged = exec(before, { type: "move_elements", ids: ["unrelated-wall"], delta: { x: 10, y: 0 } });
+    if (!staged.ok) throw Error(staged.error.message);
+    const after = { ...before, elements: { ...before.elements, [level.id]: { ...level, name: "Renamed" } } };
+    expect(surfaceCoverageRefusal(before, { ...staged, changedIds: [level.id], model: after })).toMatchObject({
+      ok: false, error: { message: expect.stringMatching(/level is missing or ambiguous/i) },
+    });
+  });
+
+  it("saves exclusions on the restored organization record and honors the peer feature gate", () => {
+    const m = buildTenSquareMeterFixture();
+    const target = { id: "saved", target: { roomId: "room-10m2" }, phaseId: "phase-new", finishIds: ["finish-left", "finish-right"] };
+    m.ok({ type: "upsert_surface_coverage_target", target });
+    const original = organizationOf(m.head).surfaceCoverageTargetById.get(target.id);
+    if (!original) throw Error("Missing coverage record");
+    const record = organizationOf(m.head).stored.get(original.id);
+    if (!record) throw Error("Missing saved target");
+    const id = asElementId("restored-coverage-id");
+    const elements = { ...m.head.elements };
+    delete elements[record.id];
+    elements[id] = { ...record, id };
+    const restored = { ...m.head, elements };
+    const move = { type: "move_elements" as const, ids: ["finish-right"], delta: { x: 200, y: 0 } };
+    const staged = exec(restored, move, { skipCoverageGuard: true });
+    if (!staged.ok) throw Error(staged.error.message);
+    const check = evaluateSurfaceCoverage(staged.model, target, { targetId: target.id });
+    if (check.status !== "fail") throw Error("Expected a floor gap");
+    const batch = { type: "batch_edits", commands: [move], coverageConfirmations: [{
+      targetId: target.id, digest: check.confirmationDigest, exclusions: [rect(2500, 2700)], persistExclusions: true,
+    }] } as const;
+    const gated = withUpgradePolicy(f => f !== SURFACE_COVERAGE_TARGETS_FEATURE, () => executeCommand(restored, batch));
+    expect(gated).toMatchObject({ ok: false, error: { message: expect.stringMatching(/model server/i) } });
+    const applied = exec(restored, batch);
+    if (!applied.ok) throw Error(applied.error.message);
+    expect(applied.changedIds).toContain(id);
+    expect(applied.model.elements[record.id]).toBeUndefined();
+    expect(organizationOf(applied.model).surfaceCoverageTargets).toHaveLength(1);
+    expect(organizationOf(applied.model).surfaceCoverageTargetById.get("saved")?.entry.target.exclusions).toHaveLength(1);
+  });
+
+  it("checks a stored branch change against the receiving model's current target", () => {
+    const m = buildTenSquareMeterFixture();
+    const move = exec(m.head, { type: "move_elements", ids: ["finish-right"], delta: { x: 200, y: 0 } });
+    if (!move.ok) throw Error(move.error.message);
+    const writes = move.changedIds.map(id => ({ elementId: id, record: move.model.elements[id] ?? null }));
+    const merge = { type: "merge_branch_part", branchModelId: "finish-guard-1834~b1", discipline: "architecture", label: "Apply floor shift" } as const;
+    const context = { mergeLanding: { writes, add: [], remove: [] } };
+    expect(exec(m.head, merge, context).ok).toBe(true);
+    m.ok({ type: "upsert_surface_coverage_target", target: {
+      id: "guard", target: { roomId: "room-10m2" }, phaseId: "phase-new", finishIds: ["finish-left", "finish-right"],
+    } });
+    expect(exec(m.head, merge, context)).toMatchObject({ ok: false, error: { message: expect.stringContaining("0.40 m²") } });
   });
 
   it("enforces coverage in the relevant phase and catches demolished finishes", () => {
