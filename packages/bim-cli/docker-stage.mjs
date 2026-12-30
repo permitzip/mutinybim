@@ -5,7 +5,7 @@
 // and their transitive runtime node_modules (no editor UI, React, browser
 // viewer, web app, or test/lint tooling).
 //
-// Usage: node packages/bim-cli/docker-stage.mjs <out-dir>
+// Usage: node packages/bim-cli/docker-stage.mjs <new-out-dir>
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -151,7 +151,10 @@ function collectRuntimeModules(rootDir, roots) {
 export function stageHeadless(outDir, rootDir = ROOT) {
   const target = path.resolve(outDir);
   const rootModules = path.join(rootDir, "node_modules");
-  fs.rmSync(target, { recursive: true, force: true });
+  // Staging owns only a new directory. An incorrect argument must never
+  // overwrite an existing build, a checkout or the caller's working directory.
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.mkdirSync(target);
   fs.mkdirSync(path.join(target, "packages"), { recursive: true });
   fs.mkdirSync(path.join(target, "node_modules", "@permitzip"), { recursive: true });
 
@@ -216,7 +219,7 @@ export function stageHeadless(outDir, rootDir = ROOT) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = process.argv[2];
   if (!out) {
-    console.error("usage: docker-stage.mjs <out-dir>");
+    console.error("usage: docker-stage.mjs <new-out-dir>");
     process.exit(2);
   }
   const summary = stageHeadless(out);

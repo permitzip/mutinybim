@@ -7,6 +7,8 @@
  * running as a non-root user on a digest-pinned base image.
  */
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 const ROOT = path.resolve(__dirname, "../../..");
@@ -183,4 +185,18 @@ describe("mutinybim-headless container image", () => {
     expect(release).toContain("subject-name: ghcr.io/permitzip/mutinybim-headless");
     expect(release).toContain("smoke-headless-image.mjs");
   });
+});
+
+it("refuses an existing staging directory without touching its contents", () => {
+  const target = fs.mkdtempSync(path.join(tmpdir(), "mutiny-headless-"));
+  try {
+    const sentinel = path.join(target, "keep.txt");
+    fs.writeFileSync(sentinel, "existing file");
+    const result = spawnSync(process.execPath, [STAGE_SCRIPT, target], { encoding: "utf8" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("EEXIST");
+    expect(fs.readFileSync(sentinel, "utf8")).toBe("existing file");
+  } finally {
+    fs.rmSync(target, { recursive: true, force: true });
+  }
 });
