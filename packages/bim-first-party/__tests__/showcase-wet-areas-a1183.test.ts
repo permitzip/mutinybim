@@ -22,6 +22,8 @@ it("A-1183 finds the wall with no membrane and the window that cuts one", () => 
   const svg = sceneToSvg(buildSheetSceneFor(model, sheetId, { projectName: "Showcase" }));
   expect(svg).toContain("ITS LAYERS HOLD NO MEMBRANE.");
   const rows = svg.slice(svg.indexOf(">WHY</text>"), svg.indexOf(">FOR A PERSON TO LOOK AT</text>"));
+  expect(rows.match(/>SHOWER 1<\/text>/g)).toHaveLength(3);
+  expect(rows.match(/>SHOWER 2<\/text>/g)).toHaveLength(3);
   expect(rows.match(/>UNCOVERED<\/text>/g)).toHaveLength(2);
   expect(rows.match(/>COVERED<\/text>/g)).toHaveLength(4);
   expect(svg).toContain("RESULT: WITH A MEASURED GAP = 1");

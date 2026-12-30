@@ -41,7 +41,7 @@ export const WET_AREA_SHEET: CalcSheetTemplateRow = {
       citations: [{ section: "Read from", note: `The layers, walls, floors and runs in the model${assembly ? `, beside ${assembly}` : ""}. Covered means a membrane layer is modeled there. It doesn't say a product suits, was installed or holds water.` }],
       sections: [
         {
-          title: "Membrane", headers: ["Wet area", "Surface", "Coverage status", "Uncovered", "Why"],
+          title: "Membrane", headers: ["Wet area name", "Surface", "Coverage status", "Uncovered", "Why"],
           rows: read.areas.flatMap((a) => [
             ...a.walls.map((w) => [a.name, `Wall ${w.wallId}`, STATUS[w.status], bare(w.uncoveredM2), REASON[w.reason]]),
             [a.name, "Floor", STATUS[a.floor.status], bare(a.floor.uncoveredM2), REASON[a.floor.reason]],
