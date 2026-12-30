@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CFS_SECTION_CALC, cfsGenericSections, cfsGross, cfsSectionProperties, cfsSectionSchema, cfsSectionSheet, parseCfsDesignation, type CfsSectionInput, type CfsSectionResult } from "@permitzip/bim-pack-structural";
+import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { backToBack } from "../src/cfs/cfs-built-up";
 
 type Eight = Record<"area" | "ix" | "iy" | "ixy" | "xo" | "yo" | "j" | "cw", number>;
@@ -147,6 +148,17 @@ describe("whichever way the section is given", () => {
       for (const k of ["areaIn2", "i1In4", "i2In4", "jIn4", "cwIn6", "roIn"] as const) expect(p[k]! / base[k]!).toBeCloseTo(1, 9);
     }
   });
+  it.each<[string, CfsSectionInput]>([
+    ["square inside bends", { kind: "c", webIn: 6, flangeIn: 2, lipIn: 0.5, ...S }],
+    ["a folded path with 24 corners", { kind: "path", points: Array.from({ length: 24 }, (_, x) => ({ x, y: (x % 2) * 3 })), ...S, radiusIn: 0.1 }],
+  ])("the kernel can draw a beam with %s", (_, input) => {
+    const m = twoLevels("section-outlines");
+    const r = work(input);
+    const sectionOutline = r.outline!.map(p => ({ x: p.x * 25.4, y: p.y * 25.4 }));
+    m.ok({ type: "create_element", elementId: "beam", levelId: "L1", kind: "beam", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 3000, y: 0 } }, sectionOutline });
+    expect(m.head.elements.beam).toMatchObject({ kind: "beam", sectionOutline: expect.any(Array) });
+  });
+
   it("draws an outline with the area the numbers give, inside the stated box", () => {
     for (const input of [{ kind: "z", webIn: 8, flangeIn: 2.5, lipIn: 0.9, lipAngleDeg: 50, ...S, radiusIn: 0.1 }, { kind: "hat", depthIn: 1.5, topIn: 2, brimIn: 0.75, webAngleDeg: 70, ...S, radiusIn: 0.1 }, { kind: "designation", designation: "600S162-54" }] as const) {
       const r = work(input);

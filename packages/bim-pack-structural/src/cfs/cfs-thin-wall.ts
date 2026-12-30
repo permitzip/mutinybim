@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import { SECTION_OUTLINE_MAX_POINTS } from "@permitzip/bim-kernel";
 import { parseCfsDesignation, STEEL_LB_PER_IN3, type CfsShape } from "./cfs-section";
 
 /**
@@ -102,7 +103,7 @@ const unit = (a: P): P => { const l = Math.hypot(a.x, a.y); return { x: a.x / l,
 interface Bent { readonly nodes: P[]; readonly normals: P[]; readonly flats: number[] }
 
 /** Round a path's corners. Each node keeps the way across the sheet there, for its outline. */
-function bend(points: readonly P[], closed: boolean, mid: number, t: number, steps: number): Bent | string {
+function bend(points: readonly P[], closed: boolean, mid: number, t: number, steps: number, maxPerBend = Infinity): Bent | string {
   const n = points.length;
   const at = (i: number): P => points[(i + n) % n] as P;
   const ways: P[] = [];
@@ -131,7 +132,7 @@ function bend(points: readonly P[], closed: boolean, mid: number, t: number, ste
     const side = Math.sign(a);
     const from = { x: p.x - into.x * (cut[i] ?? 0), y: p.y - into.y * (cut[i] ?? 0) };
     const center = { x: from.x - into.y * side * mid, y: from.y + into.x * side * mid };
-    const count = Math.max(1, Math.ceil((Math.abs(a) / (Math.PI / 2)) * steps - 1e-6));
+    const count = Math.min(maxPerBend, Math.max(1, Math.ceil((Math.abs(a) / (Math.PI / 2)) * steps - 1e-6)));
     for (let k = 0; k <= count; k++) {
       const q = Math.atan2(into.y, into.x) + (a * k) / count;
       const normal = { x: -Math.sin(q), y: Math.cos(q) };
@@ -144,14 +145,18 @@ function bend(points: readonly P[], closed: boolean, mid: number, t: number, ste
 
 const offset = (b: Bent, by: number): P[] => b.nodes.map((p, i) => ({ x: p.x + (b.normals[i]?.x ?? 0) * by, y: p.y + (b.normals[i]?.y ?? 0) * by }));
 
+const NEAR = 1e-9;
+/** A square inside corner is one point, however many its bend was drawn with. */
+const cornersOf = (points: readonly P[]) => points.filter((p, i) => {
+  const d = sub(p, points[(i + 1) % points.length] as P);
+  return Math.hypot(d.x, d.y) > NEAR;
+});
+
 /** Whether two pieces of a ring that aren't neighbors cross or touch. */
-function crosses(points: readonly P[]): boolean {
-  const near = 1e-9;
-  // A square inside corner is one point, however many its bend was drawn with.
-  const ring = points.filter((p, i) => { const d = sub(p, points[(i + 1) % points.length] as P); return Math.hypot(d.x, d.y) > near; });
+function crosses(ring: readonly P[]): boolean {
   const n = ring.length;
   const side = (a: P, b: P, p: P) => cross(sub(b, a), sub(p, a));
-  const on = (a: P, b: P, p: P) => { const d = sub(b, a); const k = Math.min(1, Math.max(0, ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / (d.x ** 2 + d.y ** 2))); return Math.hypot(p.x - a.x - k * d.x, p.y - a.y - k * d.y) <= near; };
+  const on = (a: P, b: P, p: P) => { const d = sub(b, a); const k = Math.min(1, Math.max(0, ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / (d.x ** 2 + d.y ** 2))); return Math.hypot(p.x - a.x - k * d.x, p.y - a.y - k * d.y) <= NEAR; };
   for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
     if (i === 0 && j === n - 1) continue;
     const [a, b, p, q] = [ring[i], ring[i + 1], ring[j], ring[(j + 1) % n]] as [P, P, P, P];
@@ -306,7 +311,17 @@ export function cfsSectionProperties(input: Section, corners: CfsSectionCorners 
   const developed = real.flats.reduce((v, w) => v + w, 0);
   if (developed < 10 * t) return { refused: `${name}: the sheet is under ten thicknesses wide between its bends, which is too stocky to work out as a thin section.` };
   const faces = [offset(real, t / 2), offset(real, -t / 2)] as const;
-  if (closed ? faces.some(crosses) : crosses([...faces[0], ...faces[1].toReversed()])) return { refused: `${name}: the sheet runs into itself. Check the lips and flanges.` };
+  let outline = closed ? [] : cornersOf([...faces[1], ...faces[0].toReversed()]);
+  const crossing = { refused: `${name}: the sheet runs into itself. Check the lips and flanges.` };
+  if (closed ? faces.some((face) => crosses(cornersOf(face))) : crosses(outline)) return crossing;
+  // Only the drawing needs a corner budget. Each face keeps all path points plus the arc steps at each inner turn.
+  if (outline.length > SECTION_OUTLINE_MAX_POINTS) {
+    const steps = Math.floor((SECTION_OUTLINE_MAX_POINTS / 2 - points.length) / (points.length - 2));
+    const drawing = bend(points, false, r + t / 2, t, DRAWN_ARC, steps);
+    if (typeof drawing === "string") return { refused: `${name}: ${drawing}` };
+    outline = cornersOf([...offset(drawing, -t / 2), ...offset(drawing, t / 2).toReversed()]);
+    if (crosses(outline)) return crossing;
+  }
   const box = boxOf([...faces[0], ...faces[1]]);
 
   let nodes: P[] = bent.nodes;
@@ -349,7 +364,7 @@ export function cfsSectionProperties(input: Section, corners: CfsSectionCorners 
     kind: input.kind, name: pair ? `2 x ${name}, ${pair.replaceAll("_", " ")}` : name, thicknessIn: t, boxIn: { width: whole.x1 - whole.x0, depth: whole.y1 - whole.y0 },
     symmetry: symmetryOf(nodes, center, properties.axisDeg), properties,
     flats: real.flats.map((widthIn) => ({ widthIn, overThickness: widthIn / t })),
-    outline: closed || pair ? null : [...faces[1], ...faces[0].toReversed()].map((p) => ({ x: p.x - box.x0, y: p.y - box.y0 })),
+    outline: closed || pair ? null : outline.map((p) => ({ x: p.x - box.x0, y: p.y - box.y0 })),
     checks: pair ? "Pairs have their own checks: struct.cfs_built_up_column and struct.cfs_header. They work out their own properties."
       : shape?.kind === "stud" ? "struct.cfs_member and the wall, floor and roof checks, which take square corners for warping and the shear center."
       : shape?.kind === "track" ? "struct.cfs_track, and struct.cfs_header as a part." : NO_CHECK,
