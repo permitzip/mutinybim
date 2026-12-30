@@ -652,6 +652,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "compressed-air-loop", title: "Dry compressed air pressure loss around a ring",
     builds: "Calculates split flows and outlet pressures for two simultaneous loads on the saved P-146 ring. In a blank model it builds the ring and three tees first. All shop inputs are synthetic.",
     topics: ["compressed air", "shop air", "pressure loss", "SCFM", "plumbing.compressedAirLoop", "P-146"] },
+  { name: "fixture-unit-sources", title: "Show where each fixture unit value comes from", builds: "Places three lavatories and a water closet, states a made-up project source for the lavatory's units, and prints a schedule and a report: stated, set on one fixture, and not stated.", topics: ["fixture units", "WSFU", "DFU", "source", "override", "fixture schedule", "plumbing.setFixtureUnits", "plumbing.fixtureUnitSources", "P-148"] },
   { name: "hot-water-loop-review", title: "Check a hot water return and the pipe to each tap", builds: "A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.", topics: ["recirculation", "hot water return", "dead leg", "circulating pump", "check valve", "hot water", "live block", "P-134"] },
   { name: "trap-arm-review", title: "Measure trap arms", builds: "Compare four sample sinks. One trap arm passes, one is too long, one has no drain and one falls too far in just 5 ft.", topics: ["trap arm", "trap arm length", "trap to vent", "IPC 909.1", "vent distance", "fixture drain"] },
   { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
@@ -1377,6 +1378,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "service-penetrations", title: "Coordinate pipe and riser penetrations through walls and floor slabs", builds: "One room with a door and a Level 2 slab, three 1 in. copper pipes (through the wall, through the door, and a riser through the slab), a penetration schedule before and after cutting wall and floor openings with building.penetration, and clash checks showing the wall and floor clear while the door crossing remains a hard clash.", topics: ["service penetration", "penetration schedule", "pipe through wall", "riser through floor", "pipe through door", "building.penetration", "building.penetrations", "wall opening", "floor opening", "clash-hard", "coordination"] },
   { name: "wet-areas", title: "Find where a shower has no membrane", builds: "A sample shower with a tiled wall that has no membrane, a report before and after one is added, the joints, open edges and pipe to look at, and a live block on a new sheet.", topics: ["wet area", "waterproofing", "shower", "membrane", "tub surround", "bathroom", "live block", "A-1183"] },
   { name: "sun-hours", title: "Count the direct sun on a terrace before and after a wall goes up", builds: "A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.", topics: ["sun hours", "shadow study", "shade", "solar access", "terrace", "live block", "A-1158"] },
+  { name: "sun-hours-context", title: "Count the sun a terrace loses to the ground, a tree and a neighbour", builds: "A terrace with a bench, a bank of ground, a tree with a stored size and a neighbouring block typed with its source. Winter sun is counted with each on its own and with all three, and a live block on a new sheet names what was counted.", topics: ["sun hours", "overshadowing", "neighbouring building shade", "tree shade", "hill shade", "live block", "A-1182"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -2995,6 +2997,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
   },
   {
+    name: "geotech-bearing-settlement",
+    title: "Geotechnical bearing capacity, consolidation and immediate settlement",
+    builds: "Read-only: runs struct.geo_bearing_capacity_general (Vesic/Meyerhof with water table adjustment), struct.geo_consolidation_settlement (1D Terzaghi primary consolidation across layered OC/NC clay) and struct.geo_immediate_settlement (elastic half-space settlement) via ctx.calc on synthetic soil inputs carrying explicit sources, and shows null + 'Not checked' warnings when optional demand/allowable inputs are omitted.",
+    topics: ["geotechnical", "bearing capacity", "general bearing capacity", "vesic", "meyerhof", "hansen", "water table", "consolidation settlement", "primary consolidation", "layered clay", "terzaghi", "immediate settlement", "elastic settlement", "steinbrenner", "shallow foundation", "footing settlement", "soil", "ctx.calc"],
+  },
+  {
     name: "load-calculation-report",
     title: "Load calculation report on a sheet",
     fixture: "showcase",
@@ -3675,6 +3683,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Check contact and an air gap on the data hall roof. Test the east deck around the duct and gas openings.",
     fixture: "showcase",
     topics: ["insulation fit example", "roof insulation example", "insulation", "lining", "air gap", "penetration"],
+  },
+  {
+    name: "cad-revision-pair-check",
+    title: "Check two CAD and vector PDF revision pairs",
+    fixture: "showcase",
+    builds: "Cross-checks the four saved synthetic A-101 underlays and reports a new CAD partition missing from the reissued PDF.",
+    topics: ["CAD", "DXF", "DWG", "PDF", "revision compare", "underlay", "Showcase"],
   },
   {
     name: "wall-top-slab-clearance",
