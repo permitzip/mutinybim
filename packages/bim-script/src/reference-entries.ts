@@ -2724,7 +2724,7 @@ export default defineScript({
     name: "building.setColumnHeadCut",
     summary: "Directly set or clear (`cut: null`) an explicit planar bevel (`{ kind: \"bevel\", offset?, riseX, riseY }`) or rectangular shoulder notch (`{ kind: \"notch\", side, width, depth, seatRiseX?, seatRiseY? }`) on a rectangular vertical column or post head. The resulting solid is shared consistently across Coordination, 2D/3D views, mesh export, IFC export and quantity takeoff.",
     signature: "setColumnHeadCut(ctx: ScriptContext, spec: SetColumnHeadCutSpec): void",
-    example: layout(`    building.setColumnHeadCut(ctx, { columnId: postId, cut: { kind: "bevel", riseX: 0, riseY: 0.79 } });\n    building.setColumnHeadCut(ctx, { columnId: postId, cut: { kind: "notch", side: "y+", width: units.mm(60), depth: units.mm(120) } });\n    building.setColumnHeadCut(ctx, { columnId: postId, cut: null });`),
+    example: layout(`    const postId = building.column(ctx, { level: "L1", at: { x: units.mm(0), y: units.mm(0) }, width: units.mm(80), depth: units.mm(120), height: units.mm(2400), material: "timber" });\n    building.setColumnHeadCut(ctx, { columnId: postId, cut: { kind: "bevel", riseX: 0, riseY: 0.79 } });\n    building.setColumnHeadCut(ctx, { columnId: postId, cut: { kind: "notch", side: "y+", width: units.mm(60), depth: units.mm(120) } });\n    building.setColumnHeadCut(ctx, { columnId: postId, cut: null });`, "{ levels: true }"),
     topics: ["column head cut", "set_column_head_cut", "bevel column", "bevel post", "notch column", "notch post", "shoulder notch", "sloped post head"],
   },
   {

@@ -2135,6 +2135,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    const postId = building.column(ctx, { level: "L1", at: { x: units.mm(0), y: units.mm(0) }, width: units.mm(80), depth: units.mm(120), height: units.mm(2400), material: "timber" });
     building.setColumnHeadCut(ctx, { columnId: postId, cut: { kind: "bevel", riseX: 0, riseY: 0.79 } });
     building.setColumnHeadCut(ctx, { columnId: postId, cut: { kind: "notch", side: "y+", width: units.mm(60), depth: units.mm(120) } });
     building.setColumnHeadCut(ctx, { columnId: postId, cut: null });
