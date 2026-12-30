@@ -56,11 +56,23 @@ describe("drainage lint pack", () => {
     b.drains("upper", "lvl-1", 1, 2, "mh-2");
     b.ok({ type: "create_load", loads: [{ id: "deep", service: "sanitary", anchor: { kind: "point", levelId: "lvl-b", position: { x: 0, y: 0 } }, values: { dfu: 4 }, servedBy: "mh-1" }] });
     expect(findings(b.head)).toEqual([]);
+    const engine = new LintEngine(drainageRules);
+    const previous = b.head;
+    engine.build(previous, []);
     b.ok({ type: "edit_load_point", loadId: "deep", servedBy: "mh-2" });
     expect(findings(b.head).map((f) => [f.rule, f.elementIds])).toEqual([
       ["sewer-floor-needs-pump", ["lvl-b", "mh-2"]],
       ["sewer-floor-needs-backwater", ["lvl-b", "mh-2"]],
     ]);
+    // A source edit touches the load alone. The remote manhole must still be checked.
+    engine.advance(b.head, ["deep"]);
+    const scoped = engine.run({ box: null, documents: [], changed: ["deep"] }, { config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" }, previous });
+    expect(scoped).toEqual(findings(b.head));
+    expect(scoped.map(f => [f.ruleVersion, f.dependencyIds])).toEqual([["2", ["deep"]], ["2", ["deep"]]]);
+    const uphill = b.head;
+    b.ok({ type: "edit_load_point", loadId: "deep", servedBy: "mh-1" });
+    engine.advance(b.head, ["deep"]);
+    expect(engine.run({ box: null, documents: [], changed: ["deep"] }, { config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" }, previous: uphill })).toEqual([]);
   });
 
   it("naming SGP-1 (with a backwater valve) as the basement drains' source clears both", () => {
