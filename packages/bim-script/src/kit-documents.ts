@@ -246,6 +246,7 @@ import {
   type ScheduleFilter,
   type ScheduleSort,
   type Sheet,
+  type SheetSet,
   type SheetTableBorder,
   type SheetTableDivider,
   type SheetTableGraphics,
@@ -2423,6 +2424,74 @@ function viewTemplateIn(model: ModelState, ref: string): ViewTemplateElement {
   throw new ScriptRunError(`View template "${ref}" does not exist.`);
 }
 
+export interface SheetSetSpec {
+  /** Optional explicit sheet set element id (deterministic `ctx.id("sset")` used when omitted). */
+  readonly id?: string;
+  /** Unique display name of the sheet set (case-insensitive, e.g. `"Permit Set"`). */
+  readonly name: string;
+  /** Ordered sheet references (saved sheet IDs or sheet numbers, e.g. `["A-101", "M-101"]`); each sheet appears at most once. */
+  readonly sheets: readonly string[];
+  /** Optional short description of what the set is for (e.g. `"Permit set"`, `"Bid set"`); `null` clears it on update. */
+  readonly purpose?: string | null;
+}
+
+export interface UpdateSheetSetSpec {
+  /** New display name for the sheet set. */
+  readonly name?: string;
+  /** Replacement ordered list of sheet IDs or numbers (replaces membership and print order). */
+  readonly sheets?: readonly string[];
+  /** What the set is for, or `null` to clear it. */
+  readonly purpose?: string | null;
+}
+
+export interface SheetSetMemberSummary {
+  readonly id: string;
+  readonly number: string | null;
+  readonly title: string | null;
+}
+
+export interface SheetSetSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly purpose: string | null;
+  /** Stable sheet element IDs in exact authored print order. */
+  readonly sheetIds: readonly string[];
+  /** Member sheets in exact authored print order. */
+  readonly sheets: readonly SheetSetMemberSummary[];
+}
+
+const SHEET_SET_OPTIONS = knownOptionKeys<SheetSetSpec>({
+  id: true, name: true, sheets: true, purpose: true,
+});
+
+const UPDATE_SHEET_SET_OPTIONS = knownOptionKeys<UpdateSheetSetSpec>({
+  name: true, sheets: true, purpose: true,
+});
+
+function sheetSetIn(model: ModelState, ref: string): SheetSet {
+  const byId = model.elements[ref];
+  if (byId && byId.kind === "sheet_set" && !byId.deleted) return byId;
+  const lower = ref.trim().toLowerCase();
+  const byName = elementsOfKind(model.elements, "sheet_set").find(
+    (s) => !s.deleted && s.name.trim().toLowerCase() === lower,
+  );
+  if (byName) return byName;
+  throw new ScriptRunError(`Sheet set "${ref}" does not exist.`);
+}
+
+function resolveSheetSetMembers(ctx: ScriptContext, model: ModelState, refs: readonly string[]): string[] {
+  if (!isReadonlyArray(refs)) throw new ScriptRunError("Sheet set sheets must be a list of sheet IDs or numbers.");
+  const seen = new Set<string>();
+  const sheetIds: string[] = [];
+  for (const ref of refs) {
+    const sheet = resolveSheetElement(ctx, model, typeof ref === "string" ? ref : "", " Use a sheet ID or number.", false);
+    if (seen.has(sheet.id)) throw new ScriptRunError(`Sheet ${sheet.number} (${sheet.id}) is listed more than once in the sheet set.`);
+    seen.add(sheet.id);
+    sheetIds.push(sheet.id);
+  }
+  return sheetIds;
+}
+
 function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "description" | "viewTypes" | "locks" | "sourceLibraryId">): ViewProps {
   return {
     ...(spec.packProps ?? {}),
@@ -3546,8 +3615,8 @@ export interface BcfFindingLike {
 export interface ExportModelSpec {
   /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model or selected elements; `metadata.skipped` lists what it left out and why), `"dwg"` (DWG), `"dxf"` (DXF), `"pdf"` (single sheet, ordered sheet set, or single view review PDF), `"png"` (saved sheet or view PNG), `"csv"` (one schedule's rows, with `scope: { view }`), or `"<pack>.<name>"`. */
   readonly format?: string;
-  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (DWG/DXF at full size in model space, review PDF, saved PNG, or schedule CSV), or `{ sheet: "<id or number>" }` (DWG/DXF as a layout with a viewport to scale for each view, review PDF, or saved PNG), or an ordered list of sheet ids or numbers in `{ sheets }` (one review PDF). */
-  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
+  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (DWG/DXF at full size in model space, review PDF, saved PNG, or schedule CSV), `{ sheet: "<id or number>" }` (DWG/DXF as a layout with a viewport to scale for each view, review PDF, or saved PNG), an ordered list of sheet ids or numbers in `{ sheets }` (one review PDF), or a saved native sheet set by id or name in `{ sheetSet }` (one review PDF in saved order). */
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] } | { readonly sheetSet: string };
   /** Human-readable label shown in the tool response. */
   readonly label?: string;
   /** Optional download file name (extension appended if omitted). */
@@ -5164,6 +5233,86 @@ export const documents = {
   deleteViewTemplate(ctx: ScriptContext, templateRef: string): void {
     const viewTemplateId = onWorking(ctx, "documents.deleteViewTemplate", (m) => viewTemplateIn(m, templateRef).id);
     ctx.edit({ type: "delete_view_template", viewTemplateId });
+  },
+  /** Creates or updates a saved, named, ordered sheet set (`kind: "sheet_set"`), returning its id. Source sheets are referenced by stable ID in authored print order and are never deleted when a set changes or is removed. */
+  sheetSet(ctx: ScriptContext, spec: SheetSetSpec): string {
+    assertKnownOptions(spec, SHEET_SET_OPTIONS, "documents.sheetSet");
+    const { existing, sheetIds } = onWorking(ctx, "documents.sheetSet", (m) => {
+      let match: SheetSet | null = null;
+      if (spec.id) {
+        const byId = m.elements[spec.id];
+        if (byId && byId.kind === "sheet_set" && !byId.deleted) match = byId;
+      }
+      if (!match) {
+        const lower = spec.name.trim().toLowerCase();
+        match = elementsOfKind(m.elements, "sheet_set").find(
+          (s) => !s.deleted && s.name.trim().toLowerCase() === lower,
+        ) ?? null;
+      }
+      return { existing: match, sheetIds: resolveSheetSetMembers(ctx, m, spec.sheets) };
+    });
+    if (existing) {
+      ctx.edit({
+        type: "update_sheet_set",
+        setId: existing.id,
+        name: spec.name,
+        sheetIds,
+        ...(spec.purpose !== undefined ? { purpose: spec.purpose } : {}),
+      });
+      return existing.id;
+    }
+    const setId = spec.id ?? ctx.id("sset");
+    ctx.edit({
+      type: "create_sheet_set",
+      setId,
+      name: spec.name,
+      sheetIds,
+      ...(spec.purpose !== undefined && spec.purpose !== null ? { purpose: spec.purpose } : {}),
+    });
+    return setId;
+  },
+  /** Renames, reorders, updates members, or edits the purpose of an existing saved sheet set (by id or name), returning its id. */
+  updateSheetSet(ctx: ScriptContext, setRef: string, spec: UpdateSheetSetSpec): string {
+    assertKnownOptions(spec, UPDATE_SHEET_SET_OPTIONS, "documents.updateSheetSet");
+    const { setId, sheetIds } = onWorking(ctx, "documents.updateSheetSet", (m) => {
+      const existing = sheetSetIn(m, setRef);
+      return {
+        setId: existing.id,
+        sheetIds: spec.sheets !== undefined ? resolveSheetSetMembers(ctx, m, spec.sheets) : undefined,
+      };
+    });
+    ctx.edit({
+      type: "update_sheet_set",
+      setId,
+      ...(spec.name !== undefined ? { name: spec.name } : {}),
+      ...(sheetIds !== undefined ? { sheetIds } : {}),
+      ...(spec.purpose !== undefined ? { purpose: spec.purpose } : {}),
+    });
+    return setId;
+  },
+  /** Lists all saved sheet sets in the model with their stable ordered sheet IDs and resolved sheet numbers and titles. */
+  sheetSets(ctx: ScriptContext): readonly SheetSetSummary[] {
+    return onWorking(ctx, "documents.sheetSets", (m) =>
+      elementsOfKind(m.elements, "sheet_set")
+        .filter((s) => !s.deleted)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          purpose: s.purpose ?? null,
+          sheetIds: [...s.sheetIds],
+          sheets: s.sheetIds.map((id) => {
+            const el = m.elements[id];
+            const sheet = el?.kind === "sheet" && !el.deleted ? el : undefined;
+            return { id, number: sheet?.number ?? null, title: sheet?.title ?? null };
+          }),
+        })),
+    );
+  },
+  /** Deletes a saved sheet set (by id or name). Source sheets in the set are untouched. */
+  deleteSheetSet(ctx: ScriptContext, setRef: string): void {
+    const setId = onWorking(ctx, "documents.deleteSheetSet", (m) => sheetSetIn(m, setRef).id);
+    ctx.edit({ type: "delete_sheet_set", setId });
   },
   /** Inspects a view's effective settings (resolved through any bound `view_template`, including view range in mm, locked groups, browser group/sortOrder, and overrides). */
   viewSettings(ctx: ScriptContext, viewRef: string): ViewSettingsReport {
@@ -8227,8 +8376,8 @@ export const documents = {
     assertKnownOptions(spec, EXPORT_MODEL_OPTIONS, "documents.exportModel");
     const target = (spec.format ?? "glb").trim().toLowerCase();
     if (!target) throw new ScriptRunError('documents.exportModel requires a non-empty format such as "glb", "obj", "stl", "ifc", "dwg", or "dxf".');
-    if (target === "pdf" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("sheets" in spec.scope) && !("view" in spec.scope)))) {
-      throw new ScriptRunError('PDF requires scope: { sheet: "M-101" }, scope: { sheets: ["M-101", "A-101"] }, or scope: { view: "Floor Plan - Level 1" }.');
+    if (target === "pdf" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("sheets" in spec.scope) && !("sheetSet" in spec.scope) && !("view" in spec.scope)))) {
+      throw new ScriptRunError('PDF requires scope: { sheet: "M-101" }, scope: { sheets: ["M-101", "A-101"] }, scope: { sheetSet: "Permit Set" }, or scope: { view: "Floor Plan - Level 1" }.');
     }
     if (target === "png" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("view" in spec.scope)))) {
       throw new ScriptRunError('PNG requires scope: { sheet: "M-101" } or scope: { view: "Floor Plan - Level 1" }.');
@@ -8284,6 +8433,24 @@ export const documents = {
         if (isScheduleCsv) scheduleCsvOfView(model, v, sliceOf(ctx));
         scope = { kind: "view", viewId: v.id };
         defaultLabel = `${v.name} (${target.toUpperCase()})`;
+      } else if ("sheetSet" in rawScope) {
+        if (target !== "pdf") throw new ScriptRunError("A sheet set requires PDF format.");
+        const set = sheetSetIn(model, rawScope.sheetSet);
+        if (set.sheetIds.length === 0) {
+          throw new ScriptRunError(`Sheet set "${set.name}" has no sheets to export.`);
+        }
+        if (set.sheetIds.length > MAX_SCRIPT_PDF_SHEETS) {
+          throw new ScriptRunError(`Choose 1 to ${MAX_SCRIPT_PDF_SHEETS} sheets for a PDF set.`);
+        }
+        const sheetIds = set.sheetIds.map((sheetId) => {
+          const el = model.elements[sheetId];
+          if (!el || el.kind !== "sheet" || el.deleted) {
+            throw new ScriptRunError(`Sheet set "${set.name}" lists sheet ${sheetId}, which no longer exists.`);
+          }
+          return el.id;
+        });
+        scope = { kind: "sheets", sheetIds };
+        defaultLabel = `${set.name} (PDF)`;
       } else if ("sheets" in rawScope) {
         if (target !== "pdf") throw new ScriptRunError("A sheet set requires PDF format.");
         if (!isReadonlyArray(rawScope.sheets) || !rawScope.sheets.length || rawScope.sheets.length > MAX_SCRIPT_PDF_SHEETS) {

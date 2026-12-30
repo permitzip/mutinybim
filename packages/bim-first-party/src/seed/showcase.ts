@@ -5349,9 +5349,16 @@ function buildShowcase(modelId: string): ModelState {
       at: { x: 60, y: 63 }, width: 280, textSize: 3,
       paragraphs: [
         { runs: [{ text: "ROOF SUPPORT   /   RTU-1", bold: true }] },
-        { runs: [{ text: "Run export-sheet-set-pdf to print this roof plan and M-101 together in one PDF." }] },
+        { runs: [{ text: "Run export-sheet-set-pdf or sheet-sets to print this roof plan and M-101 together in one PDF from the saved Mechanical Review Set." }] },
         { runs: [{ text: "Run linked-roof-seats for deck height and linked-clearance for service access. Linked depths measure bounds overlap. Verify in section." }] },
       ],
+    },
+    {
+      type: "create_sheet_set",
+      setId: "sheet-set-mech-review",
+      name: "Mechanical Review Set",
+      sheetIds: ["sheet-m201", "sheet-m101"],
+      purpose: "Review set",
     },
 
     // ---- Typical Unit Load Template + Synced Load Points (#656) ----

@@ -3062,6 +3062,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set"],
   },
   {
+    name: "sheet-sets",
+    title: "Save a named ordered sheet set and print it to PDF",
+    builds: "Saves a reusable native sheet_set element in authored print order with documents.sheetSet, updates its order with documents.updateSheetSet, reads saved sets with documents.sheetSets, and exports a combined PDF from that saved set.",
+    topics: ["sheet set", "saved sheet set", "named sheet set", "ordered sheet set", "permit set", "bid set", "documents.sheetSet", "documents.sheetSets", "documents.updateSheetSet", "documents.deleteSheetSet", "export sheet set PDF"],
+  },
+  {
     name: "export-sheet-pdf",
     title: "Print a sheet to PDF",
     builds: "Save a native paper-size review PDF from Showcase M-101 or a saved sheet in your own model.",
