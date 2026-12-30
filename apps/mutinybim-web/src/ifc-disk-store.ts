@@ -246,6 +246,7 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
       category: "ifc",
       storage_backend_id: DISK_BACKEND_ID,
       committed: true,
+      audience: "all",
     };
   }
 
@@ -342,7 +343,7 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
       return true;
     },
 
-    async find(model, id, uploader) {
+    async find(model, id, _access, uploader) {
       if (!MODEL_ID_RE.test(model) || !UUID_RE.test(id)) return null;
       if (uploader) {
         const entry = pending.get(id);
@@ -355,6 +356,7 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
             category: "ifc",
             storage_backend_id: DISK_BACKEND_ID,
             committed: entry.committed,
+            audience: "all",
           };
         }
         return null;

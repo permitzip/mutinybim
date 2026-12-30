@@ -14,6 +14,7 @@ import { hostedPlans } from "./ifc-plan-backgrounds";
 import { CHILD_SHARES, execNodeWithin } from "@permitzip/bim-mcp";
 import { fragmentReader, hostedSurfaces, registeredRevisions } from "@permitzip/bim-mcp/linked-ifc";
 import type { ObjectRange, StoredObject } from "@permitzip/bim-object-store";
+import type { ModelAccess } from "./db";
 import type { WebRest } from "./db-supabase";
 import type { ManagedFiles } from "./managed-files";
 import type { HostedUploads, Upload } from "./uploads";
@@ -53,13 +54,13 @@ export interface IfcReferenceRow {
 }
 
 export interface IfcSourceStore {
-  find(model: string, id: string): Promise<Upload | null>;
+  find(model: string, id: string, access?: ModelAccess): Promise<Upload | null>;
   open(item: Pick<Upload, "id" | "model_id" | "size_bytes" | "storage_backend_id">, range?: ObjectRange): Promise<StoredObject | null>;
 }
 
 /** Minimal IFC-only upload lifecycle served by default disk storage when full Files uploads are off. */
 export interface IfcUploadStore extends IfcSourceStore {
-  find(model: string, id: string, uploader?: string): Promise<Upload | null>;
+  find(model: string, id: string, access?: ModelAccess, uploader?: string): Promise<Upload | null>;
   start(user: string, model: string, input: { readonly name: string; readonly size: number; readonly category: "ifc" }): Promise<{ readonly id: string; readonly url: string; readonly headers: Record<string, string> } | "full" | null>;
   receive(user: string, model: string, id: string, size: number, body: AsyncIterable<Uint8Array>, authorized: () => Promise<boolean>): Promise<boolean>;
   finish(user: string, item: Upload, authorized: () => Promise<boolean>): Promise<boolean>;
@@ -139,9 +140,10 @@ export function createIfcReferences(backend: IfcReferenceBackend) {
   async function list(model: string) {
     return (await backend.listRows(model)).map(r => ({ ...r.data, referenceRevision: r.revision }));
   }
-  async function convert(model: string, fileId: string, allowed: () => Promise<boolean>) {
-    const item = await backend.sources.find(model, fileId);
+  async function convert(model: string, fileId: string, allowed: () => Promise<boolean>, confirmSharedModel?: boolean) {
+    const item = await backend.sources.find(model, fileId, "edit");
     if (busy || !item || item.category !== "ifc" || item.size_bytes > MAX_IFC_BYTES) return null;
+    if (item.audience === "editors" && confirmSharedModel !== true) return null;
     busy = true;
     try {
       const folder = await mkdtemp(join(tmpdir(), "mutiny-ifc-"));
@@ -176,15 +178,19 @@ export function createIfcReferences(backend: IfcReferenceBackend) {
     plans: hostedPlans(list, backend.sources, placement),
     surfaces: hostedSurfaces(everyLink, fragmentReader({ open: (id, bytes) => backend.openFragment(id, bytes) })),
     async panel(model: string, canEdit: boolean) {
-      return { canEdit, revitModel: null, autodeskExport: null, docsImports: [],
-        references: (await list(model)).map(r => ({
-          ...r, ...sourceDownload(model, r), discipline: r.disciplines[0], source: "ifc_upload", isProjectModel: false, docsItem: null,
+      const refs = await list(model);
+      const references = await Promise.all(refs.map(async r => {
+        const version = r.versions.find(v => v.id === r.currentVersionId);
+        const allowDownload = canEdit || (version ? !!(await backend.sources.find(model, version.fileId, "view")) : false);
+        return {
+          ...r, ...(allowDownload ? sourceDownload(model, r) : {}), discipline: r.disciplines[0], source: "ifc_upload", isProjectModel: false, docsItem: null,
           versions: r.versions.map(v => ({
             ...v, status: "ready", source: "ifc_upload", error: null, placementBasis: "file_origin", reviewState: "accepted",
             alignment: "automatic", alignmentNote: null, alignmentRemedy: null, readyAt: v.createdAt,
           })),
-        })),
-      };
+        };
+      }));
+      return { canEdit, revitModel: null, autodeskExport: null, docsImports: [], references };
     },
     async isCurrentSource(model: string, item: Upload, query: URLSearchParams) {
       const reference = z.tuple([z.uuid()]).safeParse(query.getAll("referenceId"));
@@ -215,7 +221,7 @@ export function createIfcReferences(backend: IfcReferenceBackend) {
         version,
         async openSource() {
           if (!version) return null;
-          const item = await backend.sources.find(model, version.fileId);
+          const item = await backend.sources.find(model, version.fileId, "edit");
           if (!item || !item.committed || item.category !== "ifc" || item.model_id !== model || item.size_bytes !== version.bytes) return null;
           return backend.sources.open(item);
         },
@@ -251,7 +257,7 @@ export function createIfcReferences(backend: IfcReferenceBackend) {
       if (input.action === "link") {
         const versions = previous?.data.versions ?? [];
         if (versions.length >= 50) return null;
-        const file = await convert(model, input.fileId, allowed);
+        const file = await convert(model, input.fileId, allowed, input.confirmSharedModel);
         if (!file) return null;
         version = file.id;
         const suppliedBy = { name, organization: input.suppliedByName || null };

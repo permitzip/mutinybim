@@ -73,7 +73,8 @@ import type { SaveModelExportInput, SavedModelExport } from "./model-file-store"
 import type { HostedScripts } from "./script-sandbox";
 import { pdfUploads, pdfHelp, type PdfHost } from "./pdf-upload-script";
 import { placementScript, placementHelp, type PlacementHost } from "./ifc-placement-script";
-import { assistantTokenDigest, digest } from "./secrets";
+import { ReleaseRefusal, type showcaseActions } from "./showcase-actions";
+import { assistantTokenDigest, digest, digestSha512 } from "./secrets";
 import { MergeRefusal, stale } from "./hosted-pull-access";
 
 /** What a model connection can do to the side that opened it. */
@@ -113,6 +114,7 @@ export interface AssistantToolsOptions {
   readonly canPublishFilesFrom?: (modelId: string) => Promise<boolean>;
   /** Where scripts run (the sealed box on the hosted server). */
   readonly scripts: HostedScripts;
+  readonly showcase?: ReturnType<typeof showcaseActions>["run"];
   readonly ifcPlans?: HostedPlans;
   readonly ifcRegistrationEmpty?: (modelId: string) => Promise<boolean>;
   /** The revision of every linked file registered on a model. */
@@ -835,6 +837,54 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       };
     };
 
+    // Only the hosted owner can release a saved Main. Leave linked models,
+    // CLI grants and branch approval rules outside this publication boundary.
+    const release = options.showcase;
+    const showcase: BimToolHost["showcase"] = !release || cli ? undefined : async (extra, modelId, revision, request, apply, io) => {
+      const recheck = async () => {
+        if (parseBranchModelId(modelId) || isLinkedAlias(modelId) || (await accessTo(modelId))?.access !== "owner")
+          throw new ReleaseRefusal(403, "Only the model owner can manage showcases on Main.");
+        if (!await db.assistantGrantExists(grant.grantId)) throw new ReleaseRefusal(403, DISCONNECTED);
+      };
+      try {
+        await recheck();
+        const preview = await release(person, modelId, revision, request, false, recheck);
+        if (!apply || request.action === "status") return preview;
+        // A matching save or publication already exists. Reading it again
+        // after a lost response needs no second approval and cannot mutate.
+        if ((request.action === "save" && preview.id) || (request.action === "publish" && preview.link)) return preview;
+        const summary = request.action === "publish" ? "Make this walk and its included drawings public"
+          : request.action === "withdraw" ? "Disable the public walk, drawings, embed and listings"
+          : "Save a private showcase snapshot";
+        const reasons = [
+          `Main revision ${preview.revision} · ${JSON.stringify(preview.title)}`,
+          `Company: ${JSON.stringify(preview.company || "None")} · Drawing set: ${JSON.stringify(preview.fileName || "None")}`,
+          ...(preview.description ? ["Description: " + JSON.stringify(preview.description)] : []),
+          ...(preview.slug ? ["Project slug: " + JSON.stringify(preview.slug)] : []),
+        ];
+        if (request.action === "publish") reasons.unshift(
+          "Anyone with the link can open or embed this release. Confirm you have permission to publish it.",
+          `Mutiny BIM homepage: ${request.listed ? "Yes" : "No"} · Company portfolio: ${request.portfolio ? "Yes" : "No"}`,
+          `Review the snapshot: ${preview.previewUrl}`,
+        );
+        if (request.action === "withdraw") reasons.unshift("Retire this link permanently: " + String(preview.url));
+        const binding = digestSha512(canonicalJson({ grant: grant.grantId, modelId, revision, request, preview }));
+        const decision = await approvalsGate.decide(extra, {
+          tool: "bim_apply_output", projectId: HOSTED_PROJECT_ID, modelId, summary, reasons,
+          tier: "ask_every_time", previewBinding: binding,
+          outputEvidence: { baseRevision: revision, previewHash: binding, outputHash: binding },
+        }, io);
+        if (!decision.approved) throw new ReleaseRefusal(403, decision.message);
+        await recheck();
+        const current = await release(person, modelId, revision, request, false, recheck);
+        if (canonicalJson(current) !== canonicalJson(preview)) throw new ReleaseRefusal(409, "The release changed. Review a new preview.");
+        return await release(person, modelId, revision, request, true, recheck);
+      } catch (err) {
+        if (err instanceof ReleaseRefusal) throw err;
+        console.error("[mutinybim-web] showcase action failed", err);
+        throw new Error("Could not confirm the release. Check showcase status before retrying.");
+      }
+    };
     const approvalsGate: ApprovalGate = {
       mode: "elicitation",
       pinBaseRevision: true,
@@ -1208,6 +1258,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         },
       } : {}),
       ...(cli ? {} : { previews: () => keptScripts }),
+      ...(showcase ? { showcase } : {}),
       branches: branchActions,
       pullRequests: cli || !options.mergesFor ? undefined : {
         async read(modelId, selection) {

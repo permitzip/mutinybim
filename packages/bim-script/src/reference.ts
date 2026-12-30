@@ -1398,6 +1398,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("sampled-airflow"),
   },
   {
+    name: "thermal.hoodTracerBalance",
+    summary: "Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.",
+    topics: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
+    searchPhrases: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
+    signature: "hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanceResult",
+    example: kitExampleSource("hood-tracer-balance"),
+  },
+  {
     name: "thermal.importDesignDay",
     summary: "Save one external EnergyPlus design day on placed equipment. Use reads: { all: true }. Pass an unquoted two-column eplusout.csv extract with Date/Time and one KEY:Variable [unit](TimeStep) column (W, C, m3/s, %, or empty), 96 rows MM/DD HH:MM:00 ending 00:15 through 24:00. controllerId defaults to equipmentId and must own sequenceId (a step). Create a chart once using the returned data with hour and value fields. Reimport the same equipment, controller, step and seriesId to refresh in place. Use separate seriesIds for summer, winter or other variables. Keep the same EnergyPlus object, variable and units on refresh. The external run and its mapping are supplied by you. Only linked inputs and site changes since import are checked.",
     topics: ["thermal", "energyplus", "design day", "thermal.design_day", "chart", "eplusout.csv", "sequence"],
@@ -1522,6 +1530,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     topics: ["thermal", "energyplus", "weather", "epw", "climate zone", "ashrae", "station", "annual", "offline"],
     signature: "listWeatherStations(): readonly WeatherStationDescriptor[]",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const stations = thermal.listWeatherStations();\n    ctx.report("Built-in EPW stations", { count: stations.length, zones: stations.map((s) => s.climateZone) });\n  },\n});\n`,
+  },
+  {
+    name: "thermal.allocateSeatingGains",
+    summary: "Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.",
+    topics: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
+    searchPhrases: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
+    signature: "allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult",
+    example: kitExampleSource("seating-gains"),
   },
   {
     name: "thermal.siteClimate",
@@ -17344,6 +17360,40 @@ export interface CostSourceDef {
   rates(): readonly CostRate[];
 }
 export type ReaderCostSources = readonly CostSourceDef[];
+/** cost.sourceFromTable: the table's column names for each field. description and currency are optional. */
+export interface CostRateTableColumns { readonly code: string; readonly measure: string; readonly per: string; readonly rate: string; readonly description?: string; readonly currency?: string }
+/** What the code column holds: codes in one classification system, or one native selector's values. */
+export type CostRateTableTarget = { readonly system: string } | { readonly selector: "classId" | "groupKey" | "typeId" | "sizeGroup" | "systemKind" };
+export interface CostRateTableSpec {
+  readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string;
+  /** ISO 4217, like USD. Rates are read to its minor units. */
+  readonly currency: string;
+  /** ISO 8601 date, like 2027-03-01. */
+  readonly effectiveDate: string;
+  readonly visibility: { readonly kind: "party_only" } | { readonly kind: "shared_with"; readonly parties: readonly string[] };
+  readonly columns: CostRateTableColumns; readonly target: CostRateTableTarget;
+  /** Your own spellings for units, mapped to bim-units codes ({ LF: "ft", SF: "ft2" }). Nothing else is guessed. */
+  readonly unitSpellings?: Readonly<Record<string, string>>;
+  /** "comma" or "tab". Left out: tab when the header row has a tab, else comma. */
+  readonly delimiter?: "comma" | "tab";
+  /** A digest recorded earlier (sha384: or sha512: and lowercase hex). A table that doesn't match is refused. */
+  readonly digest?: string;
+}
+/** A row left out, by its row number in the table (the header is row 1), and why. */
+export interface CostRateTableRejection { readonly row: number; readonly code: string; readonly why: string }
+export interface CostRateTableReport {
+  readonly rows: number; readonly accepted: number;
+  /** Accepted rates with more decimals than the currency's minor unit, rounded half away from zero. */
+  readonly rounded: number;
+  readonly delimiter: "comma" | "tab";
+  /** sha384: of the table text, line endings made \n, a byte-order mark and trailing newlines removed. */
+  readonly digest: string;
+  readonly rejected: readonly CostRateTableRejection[];
+  /** Rows that repeat an earlier row's code, measure and rate exactly: left out, the earlier row prices. */
+  readonly repeated: readonly { readonly row: number; readonly sameAs: number }[];
+  readonly spellings: readonly { readonly from: string; readonly to: string; readonly rows: readonly number[] }[];
+}
+export interface CostRateTableImport { readonly source: CostSourceDef; readonly report: CostRateTableReport }
 /** Which rooms cost.roomWallFinishes measures. Default: every room. */
 export interface RoomWallFinishesSpec {
   readonly spaceIds?: readonly string[];
@@ -19500,6 +19550,26 @@ export interface CompileEpJsonSpec {
 /** What a space's load numbers cover: the coil (room plus outdoor air, sensible and latent) or the room's sensible load alone. */
 export type ThermalLoadBasis = "coil_with_ventilation" | "zone";
 export type DesignOutdoorAirSource = "authored" | "space_use" | "load_point" | "ashrae_default" | "ventilation_calc";
+export interface AllocateSeatingGainsSpec {
+  readonly spaceId: string;
+  readonly interval: string;
+  readonly source: string;
+  readonly people: number;
+  readonly totalWPerPerson: number;
+  readonly sensibleWPerPerson: number;
+  readonly lightingW: number;
+  readonly areas: readonly { readonly id: string; readonly people: number; readonly lightingW: number }[];
+}
+
+export interface AllocateSeatingGainsResult {
+  readonly spaceId: string;
+  readonly interval: string;
+  readonly source: string;
+  readonly areas: readonly { readonly id: string; readonly people: number; readonly sensibleW: number; readonly latentW: number; readonly lightingW: number }[];
+  readonly remaining: { readonly people: number; readonly sensibleW: number; readonly latentW: number; readonly lightingW: number };
+  readonly totalW: number;
+}
+
 export interface CompiledDesignOutdoorAir {
   readonly spaceId: string;
   readonly zoneName: string;
@@ -19809,6 +19879,38 @@ export interface CompareScenariosOptions {
   readonly defaultHeatingEfficiency?: number;
   readonly occupiedHoursPerYear?: number;
 }
+export interface HoodTracerBalanceSpec {
+  readonly hoodId: string;
+  readonly applianceId: string;
+  readonly source: string;
+  readonly basis: "gross_tracer";
+  readonly interval: string;
+  readonly durationS: number;
+  readonly emittedG: number;
+  readonly capturedG: number;
+  readonly escapedG: number;
+  readonly initialG: number;
+  readonly finalG: number;
+  readonly toleranceG: number;
+}
+
+export interface HoodTracerBalanceResult {
+  readonly hoodId: string;
+  readonly applianceId: string;
+  readonly source: string;
+  readonly interval: string;
+  readonly durationS: number;
+  readonly emittedG: number;
+  readonly capturedG: number;
+  readonly escapedG: number;
+  readonly accumulationG: number;
+  readonly residualG: number;
+  readonly toleranceG: number;
+  readonly balanced: boolean;
+  readonly captureFraction: number | null;
+  readonly review: string;
+}
+
 export interface RankReturnSitesSpec {
   readonly caseIds: readonly string[];
   readonly maxImbalanceFraction: number;
@@ -20281,6 +20383,12 @@ export interface CreateMechanicalSchematicViewResult {
   readonly name: string;
   readonly kind: MechanicalSchematicViewKind;
 }
+/** One request per layout script. Supply UUIDs from the host, with a fresh requestId for each new save. */
+export type ShowcaseRequest =
+  | { action: "status" }
+  | { action: "save"; requestId: string; title: string; description?: string; organization?: string; slug?: string; file?: string }
+  | { action: "publish"; id: string; listed: boolean; portfolio: boolean; consent: true }
+  | { action: "withdraw"; id: string; link: string };
 export type RenderingMaterialPattern = "solid" | "concrete" | "brick" | "wood" | "metal" | "glass" | "tile" | "gypsum" | "insulation" | "earth" | "stone" | "fabric" | "foliage" | "water";
 export interface RenderingMaterialTextureMaps {
   readonly albedo?: string; readonly normal?: string; readonly roughness?: string; readonly ao?: string;
@@ -21424,7 +21532,7 @@ export function referenceMarkdown(): string {
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
-    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. Only the owner can create or end links in the hosted editor.",
+    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. On hosted Main the owner can request status, save privately, publish or withdraw with `rendering.showcaseRelease(ctx, request)`. See the `showcase-release` example.",
     "",
     "## Start here: whole example scripts",
     "",

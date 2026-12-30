@@ -138,7 +138,7 @@ describe("diskIfcReferences unit boundaries", () => {
       yield new Uint8Array(10);
     })(), async () => false);
     expect(revoked).toBe(false);
-    const pendingItem = await uploads.find("m-12345678", started.id, "u-1");
+    const pendingItem = await uploads.find("m-12345678", started.id, "edit", "u-1");
     expect(pendingItem).not.toBeNull();
     expect(await uploads.finish("u-1", pendingItem!, async () => true)).toBe(false);
 
