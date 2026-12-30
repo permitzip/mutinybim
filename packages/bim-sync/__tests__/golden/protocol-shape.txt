@@ -275,6 +275,7 @@ documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_numbering_scope
 documents:sheet_pdf
+documents:sheet_sets
 documents:title_block_borders
 documents:view_markups
 documents:viewport_north_arrow_offset
@@ -492,6 +493,7 @@ documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_numbering_scope
 documents:sheet_pdf
+documents:sheet_sets
 documents:title_block_borders
 documents:view_markups
 documents:viewport_north_arrow_offset
