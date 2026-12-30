@@ -14,7 +14,7 @@ const roofShapeOf = (s: RoofShapeSpec): RoofShape =>
       : s.form === "dutch_hip" ? { form: s.form, directionDeg: s.directionDeg, rise: s.rise, gabletMm: mm(s.gabletIn, "The gablet") }
         : s.form === "arched" ? { form: s.form, directionDeg: s.directionDeg, riseMm: mm(s.height, "The arch's height"), segments: s.segments } : s;
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
-import { STAIR_TREAD_KEY, STAIR_TREAD_FROM_RUN_KEY, asRoof, roofShapeZones, type RoofShape, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
+import { STAIR_TREAD_KEY, STAIR_TREAD_FROM_RUN_KEY, asRoof, roofShapeZones, type RoofShape, roofHolesCommand, encodeRailingPath, encodeSweepPoints, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
 import { isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd, distanceToOutline, pointInOutline, segmentSpansInOutline, type SimilarSpaces } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
@@ -52,6 +52,8 @@ import {
   MATERIAL_ID_KEY,
   MATERIAL_LAYER_SET_KEY,
   OPENING_CUT_KEYS,
+  OPENING_COMBINE_KEY,
+  OPENING_PAST_TOP_KEY,
   OPENING_SHAPE_KEY,
   OPENING_SILL_KEY,
   hollowRectangleSection,
@@ -202,7 +204,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
-  hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
+  doorHandoverReview, type DoorHandoverRead, hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
 import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, hasKeySide, KEY_SIDE_KEY, KEY_SIDES, type KeySide, SLAB_TYPE_KEYS, METAL_DECK_CLASS, deckOf, deckSpanCommand, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
@@ -268,7 +270,7 @@ import { placeValueRefusal } from "./place-values";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
-export type { CurtainWallPanels, GlazingDividers, RatedOpenings, RatedOpeningsRow, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
+export type { CurtainWallPanels, DoorHandoverRead, DoorHandoverWall, GlazingDividers, RatedOpenings, RatedOpeningsRow, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
 
 export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, PassageSectionEvidence } from "./passage-evidence";
 
@@ -1911,8 +1913,12 @@ const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({ ...OPENING_KEYS, partitioni
 export interface WallOpeningSpec extends OpeningSpec {
   /** Round through-bore. Give this instead of width and height. Sill is the bottom tangent. */
   readonly diameter?: Measure;
+  /** It may run past the top of the wall: only the wall that is there is cut. Its bottom still has to be in the wall. Default false, and one that would is refused. */
+  readonly pastTop?: boolean;
+  /** A name shared with the plain openings in this wall it may run into. Each keeps its own size and mark, and the wall is cut once. */
+  readonly combine?: string;
 }
-const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({ diameter: true, ...OPENING_KEYS });
+const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({ diameter: true, pastTop: true, combine: true, ...OPENING_KEYS });
 interface SetPartHostSpec { readonly parts: string | PlacedPart | readonly (string | PlacedPart)[]; readonly onSlab: string | null; readonly curb?: Measure | null }
 /** The kit accepts a single placement result, an id, or a list mixing the two. */
 function placedPartIds(parts: SetPartHostSpec["parts"]): string[] {
@@ -3336,7 +3342,9 @@ export const building = {
     // (`elements:create_long_values`); an older model server takes 400 characters, about 30 to 40 corners.
     const sectionCorners = sweepSectionCorners(section);
     if (sectionCorners > SWEEP_SECTION_MAX_CORNERS) throw new ScriptRunError(`building.sweep: the section has ${sectionCorners} corners; give at most ${SWEEP_SECTION_MAX_CORNERS}.`);
-    const sectionText = encodeRailingPath(section);
+    const fine = encodeSweepPoints(section);
+    // An older server keeps 0.1 mm whatever it is sent, so a section that fits there only at 0.1 mm still goes.
+    const sectionText = fine.length > PARAM_TEXT_DEFAULT_MAX && !hasSliceFeature(ctx, ELEMENTS_CREATE_LONG_VALUES_FEATURE) ? encodeRailingPath(section) : fine;
     if (sectionText.length > PARAM_TEXT_DEFAULT_MAX && !hasSliceFeature(ctx, ELEMENTS_CREATE_LONG_VALUES_FEATURE)) {
       throw new ScriptRunError(`building.sweep: the model server this model is open on is an older version that takes a sweep's section as text of at most ${PARAM_TEXT_DEFAULT_MAX} characters (about 30 to 40 corners), and this section of ${sectionCorners} corners needs ${sectionText.length} characters. Try again once the server is updated, or draw the section with fewer corners.`);
     }
@@ -4747,6 +4755,31 @@ export const building = {
       return { elementId, typeId, ...elementRatings(model.elements, el, { type, name: type.name }) };
     });
   },
+  /**
+   * The door handover review: for each door, the fire rating its schedule
+   * prints, every rating the door carries, its wall's ratings next to the wall
+   * type's own, and the building code the model records, read together.
+   * `notes` says what to look at before the handover in words (a 45-minute
+   * door in a 1-hour wall, a wall that overrides its type, a schedule cell that
+   * doesn't read, no code recorded). It never works out the rating a code
+   * requires and approves nothing. Edits nothing. Needs the complete model.
+   */
+  doorHandover(ctx: ScriptContext, doorIds: string | readonly string[]): readonly DoorHandoverRead[] {
+    const helper = "building.doorHandover";
+    const input: readonly unknown[] = typeof doorIds === "string" ? [doorIds] : Array.isArray(doorIds) ? doorIds : [];
+    const ids: string[] = [];
+    const invalid = () => new ScriptRunError(`${helper}: pass a door id or a list of door ids.`);
+    for (const id of input) {
+      if (typeof id !== "string" || !id.trim()) throw invalid();
+      ids.push(id);
+    }
+    if (!ids.length) throw invalid();
+    return onCompleteWorking(ctx, helper, (model) => ids.map((id) => {
+      const read = doorHandoverReview(model, id);
+      if ("refused" in read) throw new ScriptRunError(`${helper}: ${read.refused}`);
+      return read;
+    }));
+  },
   /** Pin / lock elements (building, structure, parts, or MEP runs) so edits leave them alone. */
   lock(ctx: ScriptContext, elementIds: string | readonly string[], reason = "Pinned by script"): void {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
@@ -5016,17 +5049,22 @@ export const building = {
    * A straight run whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a penetration, not a clash,
    * and a part seated in it (a unit's wall plenum) meets no wall; one that clips its rim is still a hard clash that says the opening is too small or off-centre.
    * Cut as a beam pocket, a girder or column through it meets no wall in the structure check (`struct.member_clash`). Give `diameter` or both `width` and `height`, plus `sill`; returns its id.
+   * `pastTop: true` lets one run past the wall's top (a sleeve centred on it), and `combine` lets plain openings with the same name overlap.
    */
   wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string {
     assertKnownOptions(spec, WALL_OPENING_OPTIONS, "wallOpening");
     if (asRoof(ctx.model.get(spec.wall))) throw new Error(`${spec.wall} is a roof. Cut it with building.roofOpening.`);
+    const arranged: Values = {
+      ...(spec.pastTop === undefined ? {} : { [OPENING_PAST_TOP_KEY]: spec.pastTop }),
+      ...(spec.combine === undefined ? {} : { [OPENING_COMBINE_KEY]: spec.combine }),
+    };
     if (spec.diameter !== undefined) {
       if (spec.width !== undefined || spec.height !== undefined || !(mm(spec.diameter, "Diameter") > 0))
         throw new Error("Specify a positive diameter alone or both width and height.");
-      return opening(ctx, "opening", { ...spec, width: spec.diameter, height: spec.diameter }, { [OPENING_SHAPE_KEY]: "round" });
+      return opening(ctx, "opening", { ...spec, width: spec.diameter, height: spec.diameter }, { [OPENING_SHAPE_KEY]: "round", ...arranged });
     }
     if (spec.width === undefined || spec.height === undefined) throw new Error("A wall opening needs a width and a height.");
-    return opening(ctx, "opening", spec);
+    return opening(ctx, "opening", spec, arranged);
   },
   /**
    * A recess: a box cut part way into one face of a wall, for a cabinet or a panel set into it. `face` is left or right looking

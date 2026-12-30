@@ -55,7 +55,7 @@ import { evaluateChart } from "../charts/evaluate";
 import type { ChartReads } from "../charts/contract";
 import { chartReadsChange, chartViewPrimitives } from "../charts/view";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
-import { layoutMarkupLabels, markupBounds, markupTouchesPolygon, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
+import { layoutMarkupLabels, markupBounds, markupTouchesPolygon, markupToPrimitives, projectMarkupToPaper, type MarkupLabel } from "../annotation/markups";
 import { DOCUMENT_ZONE, GLOBAL_LEVEL, partitionOf } from "../partition";
 import { drawingCaps, withDrawingCapitals } from "../annotation/drawing-caps";
 import { organizationOf, displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
@@ -5865,11 +5865,46 @@ export function planPrintedText(model: ModelState, rawView: ViewElement, assumeT
   });
 }
 
+/** Collect review markup overlay primitives for one 2D model view, projecting stored model-mm points through `frame`. */
+export function viewMarkupPrimitives(
+  model: ModelState,
+  viewId: string,
+  frame: ViewFrame,
+  paper: Vec2,
+  opts: { readonly includeResolved?: boolean; readonly base?: SheetScene } = {},
+): Primitive[] {
+  const out: Primitive[] = [];
+  const rawItems = documentIndex(model).markupsBySheet.get(viewId) ?? [];
+  if (rawItems.length === 0) return out;
+  const toPaper = (p: Vec2) => modelToPaper(frame, p);
+  const projected = rawItems.map((item) => projectMarkupToPaper(item, toPaper));
+  const labelByItem = new Map<string, MarkupLabel>();
+  for (const label of layoutMarkupLabels(projected, paper, opts)) {
+    const anchor = label.markupIds?.[0];
+    if (anchor) labelByItem.set(anchor, label);
+  }
+  for (const item of projected) {
+    out.push(...markupToPrimitives(item, { includeResolved: opts.includeResolved, label: labelByItem.get(item.id) }));
+  }
+  return out;
+}
+
 /**
  * One view on its own, framed with a small margin (the detail editor and view
  * previews). `opts.linked3d`: linked models drawn as context in a saved 3D view.
+ * `opts.includeMarkups`: draw non-printing review markups owned by this view (default false).
  */
-export function buildViewScene(model: ModelState, viewId: string, backgrounds: readonly SheetReference[] = [], opts: { readonly linked3d?: readonly LinkedSurfaceSource[]; readonly traceSources?: boolean } = {}): { scene: SheetScene; frame: ViewFrame } {
+export function buildViewScene(
+  model: ModelState,
+  viewId: string,
+  backgrounds: readonly SheetReference[] = [],
+  opts: {
+    readonly linked3d?: readonly LinkedSurfaceSource[];
+    readonly traceSources?: boolean;
+    readonly includeMarkups?: boolean;
+    readonly includeResolvedMarkups?: boolean;
+  } = {},
+): { scene: SheetScene; frame: ViewFrame } {
   if (model.modelId && model.modelId !== modelInForce()) return withModelInForce(model.modelId, () => buildViewScene(model, viewId, backgrounds, opts));
   // The model's own add-ons draw it, as they do on a sheet: an add-on's live diagram would come out blank without them.
   const capitals = organizationOf(model).printCapitals;
@@ -5877,7 +5912,17 @@ export function buildViewScene(model: ModelState, viewId: string, backgrounds: r
   return capitals ? { ...result, scene: { ...result.scene, printCapitals: true } } : result;
 }
 
-function buildViewSceneInScope(model: ModelState, viewId: string, backgrounds: readonly SheetReference[], opts: { readonly linked3d?: readonly LinkedSurfaceSource[]; readonly traceSources?: boolean }): { scene: SheetScene; frame: ViewFrame } {
+function buildViewSceneInScope(
+  model: ModelState,
+  viewId: string,
+  backgrounds: readonly SheetReference[],
+  opts: {
+    readonly linked3d?: readonly LinkedSurfaceSource[];
+    readonly traceSources?: boolean;
+    readonly includeMarkups?: boolean;
+    readonly includeResolvedMarkups?: boolean;
+  },
+): { scene: SheetScene; frame: ViewFrame } {
   const rawView = model.elements[viewId];
   if (!rawView || rawView.kind !== "view" || rawView.deleted) throw new Error(`View ${viewId} does not exist`);
   const view = resolveViewElement(model.elements, rawView);
@@ -5897,24 +5942,31 @@ function buildViewSceneInScope(model: ModelState, viewId: string, backgrounds: r
   drawView(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks, false, opts.traceSources, missingPlanParts);
   if (unresolvedPartMarks.length > 0) sortUnresolvedPartMarks(unresolvedPartMarks);
   const broken = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
-  return {
-    scene: {
-      paper,
-      revision: model.revision,
-      primitives: inkGreyTextOnFills(prims),
-      tags,
-      dimensions: [],
-      details: [],
-      schedule: [],
-      textBlocks: blocks,
-      ...(images.length > 0 ? { images } : {}),
-      ...(unresolvedPartMarks.length > 0 ? { unresolvedPartMarks } : {}),
-      ...(missingPlanParts.length > 0 ? { missingPlanParts } : {}),
-      ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
-      ...(broken ? { crossingsBroken: true } : {}),
-    },
-    frame,
+  const baseScene: SheetScene = {
+    paper,
+    revision: model.revision,
+    primitives: inkGreyTextOnFills(prims),
+    tags,
+    dimensions: [],
+    details: [],
+    schedule: [],
+    textBlocks: blocks,
+    ...(images.length > 0 ? { images } : {}),
+    ...(unresolvedPartMarks.length > 0 ? { unresolvedPartMarks } : {}),
+    ...(missingPlanParts.length > 0 ? { missingPlanParts } : {}),
+    ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
+    ...(broken ? { crossingsBroken: true } : {}),
   };
+  if (opts.includeMarkups) {
+    const markupPrims = viewMarkupPrimitives(model, viewId, frame, paper, {
+      includeResolved: opts.includeResolvedMarkups,
+      base: baseScene,
+    });
+    if (markupPrims.length > 0) {
+      return { scene: { ...baseScene, primitives: [...baseScene.primitives, ...markupPrims] }, frame };
+    }
+  }
+  return { scene: baseScene, frame };
 }
 
 function drawSheetItems(
