@@ -47,7 +47,7 @@ import type { Space } from "../spaces/types";
 import { distanceToOutline } from "../propose/perimeter";
 import { underlayMatchesPlanView, underlayMatchesSectionView, underlayWorldGeometry } from "../spaces/underlay-plane";
 import { anchorOf } from "../model";
-import { noteDrawing, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
+import { noteDrawing, noteWordsIn, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
 import { textMaskReach } from "./printed-text";
 import { registerPlanCenters, type InlineCenters } from "../annotation/inline-codes";
 import { systemLineCode } from "../routing/service-line-code";
@@ -590,7 +590,7 @@ export function planKeyHidden(model: Pick<ModelState, "elements">, view: Pick<Vi
 
 /** An element's tone: its category's halftone where the view sets one, otherwise by the view's discipline. */
 function toneFor(model: ModelState, view: ViewElement, el: BimElement): Tone {
-  return lookTone(elementLook(model, view, el), disciplineTone(view, el));
+  return lookTone(elementLook(model, view, el), disciplineTone(model.elements, view, el));
 }
 
 /**
@@ -700,6 +700,25 @@ export function planHasModelLinework(model: ModelState, rawView: ViewElement, in
   return false;
 }
 
+/**
+ * Notes a plan, section or elevation owns and shows, but that stand wholly
+ * outside its crop, so they print nowhere. The same test the drawing makes.
+ */
+export function notesOutsideCrop(model: ModelState, rawView: ViewElement): readonly DrawingItem[] {
+  if (rawView.viewType !== "floor_plan" && rawView.viewType !== "ceiling_plan" && rawView.viewType !== "section" && rawView.viewType !== "elevation") return [];
+  const notes = (documentIndex(model).itemsByOwner.get(rawView.id) ?? []).filter((item) => item.shape === "text" && !item.deleted);
+  if (notes.length === 0) return [];
+  const view = resolveViewElement(model.elements, rawView);
+  if (view.props?.cropView === false || view.props?.annotationCrop === false) return [];
+  const p = planProbePainter(model, view);
+  const ring = boxCorners({ min: p.noteMin, max: p.noteMax }).map(p.toPaper);
+  return notes.filter((item) => {
+    if (!draftingItemShown(view, item)) return false;
+    const block = textBlockFor(noteIn2dView(model, view, item), p.toPaper, unitSystemOf(model));
+    return block !== null && block.layout.lines.some((l) => l.pieces.some((piece) => piece.text.trim() !== "")) && !noteWordsIn(block, ring);
+  });
+}
+
 /** Placed parts that actually draw in a plan view (matching discipline, category/element visibility, view range, and organization filters). */
 export function visiblePlanParts(model: ModelState, rawView: ViewElement): Map<string, PartInstance> {
   const { elements, shows } = planVisibility(model, rawView);
@@ -734,11 +753,11 @@ function planVisibility(model: ModelState, rawView: ViewElement, listed?: PlanLi
 /** Resolve phase, group, category and discipline tone once per plan traversal. */
 export function planToneResolver(model: ModelState, view: ViewElement): (el: BimElement) => "ink" | "halftone" {
   const shownAs = organizationDisplay(model, view);
-  return el => planElementTone(view, el, elementLook(model, view, el), shownAs(el).halftone);
+  return el => planElementTone(model, view, el, elementLook(model, view, el), shownAs(el).halftone);
 }
 
-function planElementTone(view: ViewElement, el: BimElement, look: ReturnType<typeof elementLook>, halftone: boolean): "ink" | "halftone" {
-  return halftone ? "halftone" : lookTone(look, disciplineTone(view, el));
+function planElementTone(model: ModelState, view: ViewElement, el: BimElement, look: ReturnType<typeof elementLook>, halftone: boolean): "ink" | "halftone" {
+  return halftone ? "halftone" : lookTone(look, disciplineTone(model.elements, view, el));
 }
 
 /** Margin around the window for the quick reject, so ducts and labels straddling the crop edge still draw (and clip). */
@@ -1183,6 +1202,15 @@ function partMarksShown(view: ViewElement): boolean {
   return generatedTagsShown(view) && categoryLook(view, "part_marks").visible;
 }
 
+/** Which parts the view marks on its own (`partMarkFilter`): the discipline test is the one that greys background trades. */
+function partMarkedIn(model: ModelState, view: ViewElement): (part: PartInstance) => boolean {
+  const { disciplines, categories } = view.props?.partMarkFilter ?? {};
+  if (!disciplines && !categories) return () => true;
+  return (part) =>
+    (!disciplines || disciplineListCovers(disciplines, partitionOf(part).discipline)) &&
+    (!categories || elementCategoryChain(model.elements, part).some((id) => categories.includes(id)));
+}
+
 function spaceLabelsShown(view: ViewElement): boolean {
   return generatedTagsShown(view) && categoryLook(view, "space_labels").visible;
 }
@@ -1310,6 +1338,7 @@ function drawPlan(
   const tagsShown = generatedTagsShown(view);
   const runsLabeled = runLabelsShown(view);
   const marksShown = partMarksShown(view);
+  const marked = partMarkedIn(model, view);
   const spacesLabeled = spaceLabelsShown(view);
   const openingTagsShown = openingMarksShown(view);
   // An element tagged in this view shows its tag, not the plan's own size label as well.
@@ -1457,7 +1486,7 @@ function drawPlan(
         textIn(p, at, text, size, anchor ?? "middle", dp.tone, style);
       const partType = model.elements[dp.el.typeId];
       const isRepetitiveDevice = partType?.kind === "part_type" && isRepetitiveDevicePartCategory(partType.definition.category);
-      const showPartMark = marksShown && partAnchorVisible(p, dp.el.position) && !taggedHere.has(dp.el.id) && !(view.props?.hideDeviceMarks === true && isRepetitiveDevice);
+      const showPartMark = marksShown && partAnchorVisible(p, dp.el.position) && !taggedHere.has(dp.el.id) && !(view.props?.hideDeviceMarks === true && isRepetitiveDevice) && marked(dp.el);
       drawPartSymbol(
         model,
         dp.el,
@@ -1560,7 +1589,7 @@ function drawPlan(
     if (el.kind !== "part") return false;
     const t = model.elements[el.typeId];
     const displayMark = autoPartMark(model, el, view.props?.typeMarkFallback);
-    if (marksShown && Boolean(displayMark) && !taggedHere.has(el.id)) return true;
+    if (marksShown && Boolean(displayMark) && !taggedHere.has(el.id) && marked(el)) return true;
     return view.props?.showClearanceOutlines !== false && t?.kind === "part_type" && (t.definition.clearances?.length ?? 0) > 0;
   });
   if (hasPartLabels) {
@@ -1605,7 +1634,7 @@ function drawPlan(
     if (excluded && !isUnderlayBelow) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    const baseTone = planElementTone(view, el, look, shown.halftone);
+    const baseTone = planElementTone(model, view, el, look, shown.halftone);
     const tone: Tone = isUnderlayBelow ? "screened" : baseTone;
     p.dash = shown.dashed ? PHASE_DASH : patternDash(look);
     const category = elementViewCategory(model.elements, el);
@@ -1880,6 +1909,7 @@ function drawPlan(
           ...(endOffs?.start ? { startDisplayOffset: endOffs.start } : {}),
           ...(endOffs?.end ? { endDisplayOffset: endOffs.end } : {}),
           ...(runLabelText ? { labelText: runLabelText } : {}),
+          ...(view.props?.runLabelMoves?.[el.id] ? { labelMove: view.props.runLabelMoves[el.id] } : {}),
           showInsulation: !runInsulationHidden(view),
           deferLabel: labels.defer,
           ...(roomNames ? { roomNames } : {}),
@@ -2273,15 +2303,16 @@ function drawPlanConnections(
   firstPartIdx: number,
 ): void {
   const marksShown = partMarksShown(view);
+  const marked = partMarkedIn(model, view);
   const symScale = view.props?.symbolScale ?? 1;
   for (const copy of typicalCopiesOf(model, shownParts.values())) {
     const look = elementLook(model, view, copy);
-    const tone = lookTone(look, disciplineTone(view, copy));
+    const tone = lookTone(look, disciplineTone(model.elements, view, copy));
     drawing(p, { elementId: copy.id });
     drawPartSymbol(model, copy, (a, b, pen) => lineIn(p, a, b, pen, tone), (at, text, size, anchor, style) => textIn(p, at, text, size, anchor ?? "middle", tone, style), look.planSymbol, display.detail, {
       scale: p.scale,
       symbolScale: symScale,
-      showMark: marksShown,
+      showMark: marksShown && marked(copy),
       typeMarkFallback: view.props?.typeMarkFallback,
       fill: (pts, grey) => {
         for (const piece of clipFillToPainter(p, pts)) {
@@ -2937,7 +2968,7 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
     const rs = resolveTextStyle(model, "space_label");
     const positioned = spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg);
     if (positioned.length === 0) continue;
-    const spaceTone = planElementTone(view, space, look, shown.halftone);
+    const spaceTone = planElementTone(model, view, space, look, shown.halftone);
     const styleObj = rs
       ? { bold: rs.bold, italic: rs.italic, fontFamily: rs.fontFamily, mask: rs.mask ?? true, color: rs.color }
       : { mask: true };
@@ -4309,6 +4340,8 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
         drawn = part;
       } else if (pass === "fill" || pass === "outline" || isAnnotationShape(item.shape) !== (pass === "annotation")) continue;
     }
+    // An item hidden by its own id is off this view, whatever its shape.
+    if (hiddenById(view.props, item.id)) continue;
     if (item.shape === "component" && !draftingItemShown(view, item)) continue;
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));
     if (!look.visible) continue;
@@ -4336,7 +4369,7 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
       if (host) {
         if (host.kind === "space" || host.kind === "room") {
           const roomLook = categoryLook(view, "rooms");
-          if (roomLook.halftone === true || disciplineTone(view, host) === "halftone") makeHalftone = true;
+          if (roomLook.halftone === true || disciplineTone(model.elements, view, host) === "halftone") makeHalftone = true;
         } else if (toneFor(model, shown, host) === "halftone") {
           makeHalftone = true;
         }
@@ -4394,7 +4427,7 @@ function keepUnclipped(p: Painter, before: Primitive, after: Primitive): Primiti
 function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null): void {
   const drawnDetail: Primitive[] = [];
   if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail, ...(profile ? { patternMm: profile.patternMm } : {}) }, item)) {
-    inkDrawingLines(drawnDetail, 0, item.lineStyle);
+    if (item.shape !== "region") inkDrawingLines(drawnDetail, 0, item.lineStyle);
     for (const prim of drawnDetail) {
       if (prim.kind === "line") {
         const clipped = clipSegment(prim.a, prim.b, window.min, window.max);
@@ -4429,7 +4462,8 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
   const cropEnabled = ctx.view?.props?.cropView !== false;
   switch (item.shape) {
     case "text": {
-      // Plans/sections require the whole note box inside the annotation crop window when annotation crop is active.
+      // Plans and sections print a note whole when any of its words are inside the annotation crop window. Its box is
+      // only where the words may wrap: a wide one run past the crop used to take the whole note off the sheet unsaid.
       // When annotationCrop is explicitly false, explicit annotations are not cropped by noteMin/noteMax.
       // Detail views keep notes whose box or leader target intersects the view window so callouts beside tight geometry crops never vanish on exit.
       const ring = boxCorners({ min: p.noteMin, max: p.noteMax }).map(p.toPaper);
@@ -4457,7 +4491,7 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
                 const leaders = [...(followed.note?.leader ? [followed.note.leader] : []), ...(followed.note?.leaders ?? [])];
                 return leaders.some((l) => inBox(p.toPaper(l.to)) || (l.elbow !== undefined && inBox(p.toPaper(l.elbow))));
               }
-            : (corners: readonly Vec2[]) => corners.every(inBox);
+            : (_corners: readonly Vec2[], block: TextBlock) => noteWordsIn(block, ring);
       const startIdx = p.prims.length;
       const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model));
       if (!drawn) break;
@@ -5892,7 +5926,7 @@ function drawSheetItems(
     if (!a) continue;
     const from = prims.length;
     if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: (q) => q, scale: 1, prims }, item)) {
-      inkDrawingLines(prims, from, item.lineStyle);
+      if (item.shape !== "region") inkDrawingLines(prims, from, item.lineStyle);
       continue;
     }
     const pen = item.lineStyle?.weight ?? "medium";
@@ -6404,6 +6438,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
   if (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") return [];
   const runsLabeled = !centersOnly && runLabelsShown(view);
   const marksShown = !centersOnly && partMarksShown(view);
+  const marked = partMarkedIn(model, view);
   const spacesShown = spaceLabelsShown(view) && categoryLook(view, "rooms").visible;
   const needCandidates = runsLabeled || marksShown || !!centersOnly;
   if (!needCandidates && !spacesShown) return [];
@@ -6433,7 +6468,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
     if (!marksShown || !partAnchorVisible(p, el.position)) return;
     const pt = model.elements[el.typeId];
     const displayMark = autoPartMark(model, el, view.props?.typeMarkFallback);
-    if (!displayMark || taggedHere.has(el.id)) return;
+    if (!displayMark || taggedHere.has(el.id) || !marked(el)) return;
     if (view.props?.hideDeviceMarks === true) {
       if (pt?.kind === "part_type" && isRepetitiveDevicePartCategory(pt.definition.category)) return;
     }
@@ -6504,6 +6539,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
           ...(endOffs?.start ? { startDisplayOffset: endOffs.start } : {}),
           ...(endOffs?.end ? { endDisplayOffset: endOffs.end } : {}),
           ...(runLabelText ? { labelText: runLabelText } : {}),
+          ...(view.props?.runLabelMoves?.[el.id] ? { labelMove: view.props.runLabelMoves[el.id] } : {}),
           takenBoxes: taken,
           ...(roomNames ? { roomNames } : {}),
           clipBounds: { min: p.min, max: p.max },

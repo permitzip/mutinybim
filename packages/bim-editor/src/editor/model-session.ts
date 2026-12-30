@@ -304,6 +304,8 @@ export function describeCommand(view: ModelState | null, command: Command): stri
       return 'starter Level 1'
     case 'undo':
       return 'undo'
+    case 'set_part_discipline':
+      return `discipline change on ${many(command.elementIds)}`
     case 'slide_branch':
       return 'branch slide'
     case 'resize_run':
@@ -312,8 +314,12 @@ export function describeCommand(view: ModelState | null, command: Command): stri
       return `${command.domain} route`
     case 'connect_runs':
       return 'connect'
+    case 'set_branch_system':
+      return `system change past ${name(command.takeoffId)}`
     case 'attach_run_face':
       return 'mount on run'
+    case 'set_run_level':
+      return `level change on ${many(command.ids)}`
     case 'join_parts':
       return 'join end to end'
     case 'disconnect_run':
