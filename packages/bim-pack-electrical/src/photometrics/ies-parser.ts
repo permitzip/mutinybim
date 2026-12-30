@@ -320,7 +320,9 @@ export function integratePhotometricLumens(web: IesPhotometricWeb): {
   // Rotating the axes preserves dΩ = sin(theta) dTheta dPhi.
   const signed = web.photometricType !== 1;
   const polarSteps = 180;
-  const azimuthSteps = web.symmetry === "axial" ? 1 : 72;
+  // A single A/B plane removes variation in latitude. Its vertical
+  // angles still span the full longitude of the front hemisphere.
+  const azimuthSteps = !signed && web.symmetry === "axial" ? 1 : 72;
   const dTheta = Math.PI / polarSteps;
   const spanDeg = signed ? 180 : 360;
   const dPhi = (signed ? Math.PI : 2 * Math.PI) / azimuthSteps;

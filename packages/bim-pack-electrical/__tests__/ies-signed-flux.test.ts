@@ -28,6 +28,21 @@ describe.each([2, 3] as const)("LM-63 signed web type %i", (type) => {
     }
   });
 
+  it("integrates the vertical profile with a single horizontal plane", () => {
+    // A linear tent from -90 to 90 degrees averages 50 cd over
+    // longitude. Integrating across all latitudes gives 100π lm.
+    const web = parseIesFile(`IESNA:LM-63-2002
+TILT=NONE
+1 -1 1 3 1 ${type} 2 1 1 0
+1 1 10
+-90 0 90
+0
+0 100 0`);
+    expect(web.totalLumens).toBeCloseTo(100 * Math.PI, 1);
+    expect(web.downwardLumens).toBeCloseTo(100 * Math.PI, 1);
+    expect(web.upwardLumens).toBe(0);
+  });
+
   it("keeps lamp ratings separate from integrated flux", () => {
     // I(h) = 100 × (1 - |h| / (π/2)) cd. The signed horizontal angle h
     // is latitude, so π × integral(I(h) cos(h) dh) = 400 lm.
