@@ -4183,6 +4183,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Creates a list schedule on sheet P-601, then replaces, patches, and removes its footer notes in one edit_schedule undo step using set_footer_notes, patch_footer_note, and remove_footer_note without resending the full schedule definition.",
     topics: ["schedule", "footer notes", "footnote", "editSchedule", "set_footer_notes", "patch_footer_note", "remove_footer_note", "condensate", "list schedule"],
   },
+  {
+    name: "scoped-sheet-packages",
+    title: "Independent sheet numbering scopes for separate drawing packages",
+    builds: "Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.",
+    topics: ["numbering scope", "sheet numbering scope", "numberingScope", "same sheet number", "duplicate sheet number", "independent packages", "drawing packages", "documents.sheet", "documents.sheets"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

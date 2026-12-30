@@ -888,6 +888,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - revisions?: { number: string; date: string; description: string }[]
 - discipline?: string
 - group?: string
+- numberingScope?: string
 - sortOrder?: number
 
 ## create_space
@@ -2145,6 +2146,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - revisionPatch?: { upsert?: { number: string; date: string; description: string }[]; remove?: string[]; replace?: { number: string; replace: {…}[] }[] }
 - discipline?: string | null
 - group?: string | null
+- numberingScope?: string | null
 - sortOrder?: number|null
 
 ## set_site_crs

@@ -8540,6 +8540,7 @@ export interface SheetSummary {
   readonly title: string;
   readonly discipline: string | null;
   readonly group: string | null;
+  readonly numberingScope: string | null;
   readonly sortOrder: number | null;
   /** The title block the sheet prints with: a library or custom title block's name, else the built-in id. */
   readonly titleBlock: string | null;

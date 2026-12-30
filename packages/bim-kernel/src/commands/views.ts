@@ -79,6 +79,7 @@ import {
   VIEWPORT_NORTH_ARROW_OFFSET_FEATURE,
   VIEWPORT_TITLE_FEATURE,
   VIEWPORT_TITLES,
+  DOCUMENTS_SHEET_NUMBERING_SCOPE_FEATURE,
   type DrawingItem,
   type SheetProps,
   type ViewProps,
@@ -171,9 +172,10 @@ const id = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 const vec2 = z.object({ x: z.number().finite(), y: z.number().finite() });
 /** Longest view name (plans, sections, schedules and static tables, drafting views), characters after trimming. */
 export { VIEW_NAME_MAX_CHARS };
-/** Longest sheet name and sheet number, characters after trimming. */
+/** Longest sheet name, sheet number, and numbering scope, characters after trimming. */
 export const SHEET_NAME_MAX_CHARS = 200;
 export const SHEET_NUMBER_MAX_CHARS = 40;
+export const SHEET_NUMBERING_SCOPE_MAX_CHARS = 80;
 const name = z.string().trim().min(1).max(VIEW_NAME_MAX_CHARS);
 const graphicsProfileIdSchema = z.string().min(1).max(80);
 const GRAPHICS_PROFILE_UNREAD = "Graphics profiles can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";
@@ -649,8 +651,15 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
       return NOTE_ABOUT_UNREAD;
     }
   }
-  if (restored.kind === "sheet" && !restored.deleted && restored.props) {
-    return titleBlockSettingsRefusal(restored.props, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
+  if (restored.kind === "sheet" && !restored.deleted) {
+    const prevProps = current?.kind === "sheet" && !current.deleted ? current.props : undefined;
+    const nextScope = restored.props?.numberingScope;
+    const prevScope = prevProps?.numberingScope;
+    if (nextScope !== prevScope && !peersReadStoredFeature(DOCUMENTS_SHEET_NUMBERING_SCOPE_FEATURE)) {
+      return "Sheet numbering scopes can't be saved yet: the model server or another open page is an older version. Try again once it is updated.";
+    }
+    if (restored.props) return titleBlockSettingsRefusal(restored.props, prevProps);
+    return null;
   }
   if ((restored.kind !== "view" && restored.kind !== "view_template") || restored.deleted) return null;
   const existing = current?.kind === restored.kind && !current.deleted ? current.props : undefined;
@@ -806,7 +815,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     number: z.string().min(1).max(40),
     title: z.string().min(1).max(200),
     viewIds: z.array(id).max(500),
-    props: z.object({ titleBlock: z.enum(TITLE_BLOCK_TYPES).optional(), titleBlockRow: titleBlockRowSchema.optional(), showAlignmentGuides: z.boolean().optional(), fields: fields.optional(), revisions: revisionsSchema.optional(), discipline: z.string().min(1).max(64).optional(), group: z.string().min(1).max(80).optional(), sortOrder: z.number().finite().optional() }).optional(),
+    props: z.object({ titleBlock: z.enum(TITLE_BLOCK_TYPES).optional(), titleBlockRow: titleBlockRowSchema.optional(), showAlignmentGuides: z.boolean().optional(), fields: fields.optional(), revisions: revisionsSchema.optional(), discipline: z.string().min(1).max(64).optional(), group: z.string().min(1).max(80).optional(), numberingScope: z.string().trim().min(1).max(SHEET_NUMBERING_SCOPE_MAX_CHARS).optional(), sortOrder: z.number().finite().optional() }).optional(),
   }),
   z.object({ ...base, kind: z.literal("viewport"), sheetId: id, viewId: id, center: vec2, size: vec2, scale, northArrow: z.boolean().optional(), northArrowOffsetMm: vec2.optional(), titleOffsetMm: vec2.optional(), titleRuleMm: z.number().finite().min(20).max(600).optional(), title: z.enum(VIEWPORT_TITLES).optional() }),
   z.object({
@@ -939,6 +948,7 @@ export const viewCommandSchemas = [
     revisions: revisionsSchema.optional(),
     discipline: z.string().trim().min(1).max(64).optional(),
     group: z.string().trim().min(1).max(80).optional(),
+    numberingScope: z.string().trim().min(1).max(SHEET_NUMBERING_SCOPE_MAX_CHARS).optional(),
     sortOrder: z.number().finite().optional(),
   }),
   z.object({
@@ -959,6 +969,7 @@ export const viewCommandSchemas = [
     revisionPatch: revisionPatchSchema.optional(),
     discipline: z.string().trim().min(1).max(64).nullable().optional(),
     group: z.string().trim().min(1).max(80).nullable().optional(),
+    numberingScope: z.string().trim().min(1).max(SHEET_NUMBERING_SCOPE_MAX_CHARS).nullable().optional(),
     sortOrder: z.number().finite().nullable().optional(),
   }),
   z.object({ type: z.literal("delete_sheet"), sheetId: id }),
@@ -1157,6 +1168,81 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
 /** Numbers and titles are case-insensitive. Element IDs remain exact. */
 export function sheetReferenceKey(value: string): string {
   return value.trim().toLowerCase();
+}
+
+/** Normalize a sheet numbering scope for uniqueness and comparison; empty/absent shares the legacy unscoped namespace. */
+export function sheetNumberingScopeKey(scope: string | null | undefined): string {
+  return (scope ?? "").trim().toLowerCase();
+}
+
+/** Trimmed numbering scope of a sheet, or null for legacy unscoped sheets. */
+export function sheetNumberingScopeOf(sheet: Pick<Sheet, "props">): string | null {
+  const trimmed = sheet.props?.numberingScope?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** Actionable description of one sheet candidate in an ambiguity or duplicate-set refusal. */
+export function formatSheetCandidate(sheet: Pick<Sheet, "id" | "number" | "props">): string {
+  const scope = sheetNumberingScopeOf(sheet);
+  return scope ? `${sheet.number} [scope "${scope}", id ${sheet.id}]` : `${sheet.number} [unscoped, id ${sheet.id}]`;
+}
+
+/** Actionable refusal message when a bare sheet reference matches multiple live sheets. */
+export function ambiguousSheetReferenceMessage(ref: string, matches: readonly Pick<Sheet, "id" | "number" | "props">[]): string {
+  const hasScoped = matches.some((sheet) => sheetNumberingScopeOf(sheet) !== null);
+  const ordered = [...matches].sort((a, b) => {
+    const sa = sheetNumberingScopeKey(a.props?.numberingScope);
+    const sb = sheetNumberingScopeKey(b.props?.numberingScope);
+    if (sa !== sb) return sa < sb ? -1 : 1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  const choices = ordered
+    .map((sheet) => (hasScoped ? formatSheetCandidate(sheet) : `${sheet.number} (${sheet.id})`))
+    .join(", ");
+  return hasScoped
+    ? `Sheet "${ref}" is ambiguous across numbering scopes. Pass an explicit sheet ID. Matches: ${choices}.`
+    : `Sheet "${ref}" is ambiguous. Pass an explicit sheet ID. Matches: ${choices}.`;
+}
+
+/**
+ * Check that a sheet set has no two distinct sheets sharing a printed sheet number.
+ * Returns an actionable refusal message, or null when every printed number in the set is unique.
+ */
+export function duplicatePrintedSheetNumberMessage(sheets: readonly Pick<Sheet, "id" | "number" | "props">[]): string | null {
+  const seen = new Map<string, Pick<Sheet, "id" | "number" | "props">>();
+  for (const sheet of sheets) {
+    const key = sheetReferenceKey(sheet.number);
+    const prior = seen.get(key);
+    if (prior && prior.id !== sheet.id) {
+      return `A sheet set cannot contain two sheets with the same printed number "${sheet.number}": ${formatSheetCandidate(prior)} and ${formatSheetCandidate(sheet)}. Select one numbering scope per set, or renumber one sheet.`;
+    }
+    seen.set(key, sheet);
+  }
+  return null;
+}
+
+const defaultSanitizeSheetFilePart = (raw: string): string => raw.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "sheet";
+
+/**
+ * File-safe stem for per-sheet exports (PDF, PNG, DWG, DXF).
+ * Unscoped sheets keep `<number>` unless another live sheet in `model` collides with the same sanitized stem;
+ * scoped sheets use `<scope>-<number>`, appending `-<id>` only if two scopes sanitize to the same token.
+ */
+export function sheetExportFileStem(
+  sheet: Pick<Sheet, "id" | "number" | "props">,
+  model?: Pick<ModelState, "elements" | "connections">,
+  sanitize: (raw: string) => string = defaultSanitizeSheetFilePart,
+): string {
+  const baseOf = (candidate: Pick<Sheet, "number" | "props">): string => {
+    const num = sanitize(candidate.number);
+    const scope = sheetNumberingScopeOf(candidate);
+    return scope ? `${sanitize(scope)}-${num}` : num;
+  };
+  const stem = baseOf(sheet);
+  if (!model) return stem;
+  const stemKey = stem.toLowerCase();
+  const collides = documentIndex(model).sheets.some((other) => other.id !== sheet.id && baseOf(other).toLowerCase() === stemKey);
+  return collides ? `${stem}-${sanitize(String(sheet.id))}` : stem;
 }
 
 // Build only for callers resolving names. A different working model has a
@@ -2885,7 +2971,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       case "create_sheet": {
         mustBeNew(model, command.sheetId);
         if (titleBlockNeedsInlineImages(command.titleBlockRow?.definition) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [command.sheetId]);
-        uniqueSheetNumber(docs(), command.number, null);
+        uniqueSheetNumber(docs(), command.number, command.numberingScope, null);
         checkSheetDiscipline(command.discipline, undefined, command.sheetId);
         const props: SheetProps = {
           ...(command.showAlignmentGuides !== undefined ? { showAlignmentGuides: command.showAlignmentGuides } : {}),
@@ -2895,6 +2981,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           ...(command.revisions && command.revisions.length > 0 ? { revisions: command.revisions } : {}),
           ...(command.discipline ? { discipline: command.discipline } : {}),
           ...(command.group ? { group: command.group } : {}),
+          ...(command.numberingScope ? { numberingScope: command.numberingScope } : {}),
           ...(command.sortOrder !== undefined ? { sortOrder: command.sortOrder } : {}),
         };
         write({ ...NEW_META, id: asElementId(command.sheetId), kind: "sheet", number: command.number, title: command.name, viewIds: [], props, partition: documentPartition(undefined, undefined) });
@@ -2903,8 +2990,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       case "set_sheet_properties": {
         const sheet = live(reader, command.sheetId, "sheet", "The sheet");
         checkSheetDiscipline(command.discipline, sheet.props?.discipline, sheet.id);
+        const nextNumber = command.number ?? sheet.number;
+        const nextScope = command.numberingScope === undefined ? sheet.props?.numberingScope : command.numberingScope ?? undefined;
+        if (command.number !== undefined || command.numberingScope !== undefined) {
+          uniqueSheetNumber(docs(), nextNumber, nextScope, sheet.id);
+        }
         if (command.number !== undefined) {
-          uniqueSheetNumber(docs(), command.number, sheet.id);
           authored.push({ elementId: sheet.id, field: F.number, value: command.number });
         }
         if (command.name !== undefined) authored.push({ elementId: sheet.id, field: F.title, value: command.name });
@@ -2941,6 +3032,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (nextRevisions !== undefined) authored.push({ elementId: sheet.id, field: F.revisions, value: canonicalJson(nextRevisions) });
         if (command.discipline !== undefined) authored.push({ elementId: sheet.id, field: F.sheetDiscipline, value: command.discipline ?? "" });
         if (command.group !== undefined) authored.push({ elementId: sheet.id, field: F.sheetGroup, value: command.group ?? "" });
+        if (command.numberingScope !== undefined) authored.push({ elementId: sheet.id, field: F.sheetNumberingScope, value: command.numberingScope ?? "" });
         if (command.sortOrder !== undefined) authored.push({ elementId: sheet.id, field: F.sheetSortOrder, value: command.sortOrder === null ? "" : String(command.sortOrder) });
         const nextFields = { ...(sheet.props?.fields ?? {}) };
         for (const [key, value] of Object.entries(command.fields ?? {})) {
@@ -2961,11 +3053,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           else nextFields[key] = patched;
           authored.push({ elementId: sheet.id, field: F.field(key), value: patched });
         }
-        const { titleBlockRow: keptRow, discipline: keptDisc, group: keptGroup, sortOrder: keptSort, ...keptProps } = sheet.props ?? {};
+        const { titleBlockRow: keptRow, discipline: keptDisc, group: keptGroup, numberingScope: keptScope, sortOrder: keptSort, ...keptProps } = sheet.props ?? {};
         const row = command.titleBlockRow === undefined ? keptRow : command.titleBlockRow ?? undefined;
         if (command.titleBlockRow && titleBlockNeedsInlineImages(command.titleBlockRow.definition) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [sheet.id]);
         const disc = command.discipline === undefined ? keptDisc : command.discipline ?? undefined;
         const grp = command.group === undefined ? keptGroup : command.group ?? undefined;
+        const scope = command.numberingScope === undefined ? keptScope : command.numberingScope ?? undefined;
         const sortOrd = command.sortOrder === undefined ? keptSort : command.sortOrder ?? undefined;
         const next: Sheet = {
           ...sheet,
@@ -2980,6 +3073,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             ...(nextRevisions !== undefined ? { revisions: nextRevisions } : {}),
             ...(disc ? { discipline: disc } : {}),
             ...(grp ? { group: grp } : {}),
+            ...(scope ? { numberingScope: scope } : {}),
             ...(sortOrd !== undefined ? { sortOrder: sortOrd } : {}),
           },
         };
@@ -3501,10 +3595,19 @@ function uniqueViewName(index: DocumentIndex, wanted: string, except: ElementId 
   if (clash) fail(`A view named "${clash.name}" already exists. Pick another name.`, [clash.id], "already_exists");
 }
 
-function uniqueSheetNumber(index: DocumentIndex, wanted: string, except: ElementId | null): void {
+function uniqueSheetNumber(index: DocumentIndex, wanted: string, scope: string | undefined, except: ElementId | null): void {
   const key = sheetReferenceKey(wanted);
-  const clash = index.sheets.find((s) => s.id !== except && sheetReferenceKey(s.number) === key);
-  if (clash) fail(`Sheet ${clash.number} already exists. Pick another number.`, [clash.id], "already_exists");
+  const scopeKey = sheetNumberingScopeKey(scope);
+  const clash = index.sheets.find(
+    (s) => s.id !== except && sheetReferenceKey(s.number) === key && sheetNumberingScopeKey(s.props?.numberingScope) === scopeKey,
+  );
+  if (clash) {
+    const clashScope = sheetNumberingScopeOf(clash);
+    const message = clashScope
+      ? `Sheet ${clash.number} already exists in numbering scope "${clashScope}". Pick another number or scope.`
+      : `Sheet ${clash.number} already exists. Pick another number.`;
+    fail(message, [clash.id], "already_exists");
+  }
 }
 
 function nextCopyName(index: DocumentIndex, original: string): string {
@@ -3546,13 +3649,36 @@ export function placementRefusal(base: ModelState, after: Pick<ModelState, "elem
   return null;
 }
 
-/** Cross-element rules after the change: where views are placed; viewports and drawing items on live owners. Reads only what changed plus the head's index. */
+/** Cross-element rules after the change: where views are placed; sheet number uniqueness within a scope; viewports and drawing items on live owners. Reads only what changed plus the head's index. */
 function documentIssue(base: ModelState, after: ModelState, touched: readonly ElementId[]): ExecuteResult | null {
   const placement = placementRefusal(base, after, touched);
   if (placement) return refusal(placement.message, placement.ids, "in_use");
   for (const elementId of touched) {
     const el = after.elements[elementId];
     if (!el || ("deleted" in el && el.deleted)) continue;
+    if (el.kind === "sheet") {
+      const before = base.elements[elementId];
+      const identityChanged =
+        !before ||
+        before.kind !== "sheet" ||
+        Boolean(before.deleted) ||
+        sheetReferenceKey(before.number) !== sheetReferenceKey(el.number) ||
+        sheetNumberingScopeKey(before.props?.numberingScope) !== sheetNumberingScopeKey(el.props?.numberingScope);
+      if (identityChanged) {
+        const key = sheetReferenceKey(el.number);
+        const scopeKey = sheetNumberingScopeKey(el.props?.numberingScope);
+        const clash = documentIndex(after).sheets.find(
+          (s) => s.id !== el.id && sheetReferenceKey(s.number) === key && sheetNumberingScopeKey(s.props?.numberingScope) === scopeKey,
+        );
+        if (clash) {
+          const clashScope = sheetNumberingScopeOf(clash);
+          const message = clashScope
+            ? `Sheet ${clash.number} already exists in numbering scope "${clashScope}". Pick another number or scope.`
+            : `Sheet ${clash.number} already exists. Pick another number.`;
+          return { ok: false, error: { code: "already_exists", message, elementIds: [clash.id] } };
+        }
+      }
+    }
     if (el.kind === "viewport") {
       const sheet = after.elements[el.sheetId];
       const view = after.elements[el.viewId];

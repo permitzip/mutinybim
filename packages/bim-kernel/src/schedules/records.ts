@@ -81,6 +81,7 @@ export const BASE_FIELDS: Readonly<Record<string, string>> = {
 export const SHEET_FIELDS: Readonly<Record<string, string>> = {
   number: "SHEET NUMBER",
   name: "SHEET NAME",
+  numbering_scope: "NUMBERING SCOPE",
   revision: "REV",
   revision_date: "REV DATE",
   revision_description: "REV DESCRIPTION",

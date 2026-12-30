@@ -36,6 +36,7 @@ export const DOCUMENT_FIELDS = {
   revisions: "doc.revisions",
   sheetDiscipline: "doc.sheetDiscipline",
   sheetGroup: "doc.sheetGroup",
+  sheetNumberingScope: "doc.sheetNumberingScope",
   sheetSortOrder: "doc.sheetSortOrder",
   prop: (key: string) => `doc.props.${key}`,
   field: (key: string) => `doc.fields.${key}`,
@@ -69,6 +70,7 @@ export function documentFieldValue(el: BimElement, field: string): AuthoredValue
       if (key === "revisions") return canonicalJson(el.props?.revisions ?? []);
       if (key === "sheetDiscipline") return el.props?.discipline ?? "";
       if (key === "sheetGroup") return el.props?.group ?? "";
+      if (key === "sheetNumberingScope") return el.props?.numberingScope ?? "";
       if (key === "sheetSortOrder") return el.props?.sortOrder !== undefined ? String(el.props.sortOrder) : "";
       if (key.startsWith("fields.")) return el.props?.fields?.[key.slice(7)] ?? "";
       return undefined;
