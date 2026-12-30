@@ -1189,7 +1189,7 @@ Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal
 conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
 ```
 
-Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
+Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
 
 <details><summary>Example script</summary>
 

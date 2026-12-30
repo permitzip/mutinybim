@@ -115,6 +115,9 @@ export default defineScript({
 const CHECKS: readonly (readonly [string, string])[] = [
   // The package can return narrower values (fixed octave centres, source and ventilation literals).
   // Every exported result must still fit the declaration a script author sees.
+  ["ScanDeviationSpec", "Same<K.ScanDeviationSpec, R.ScanDeviationSpec>"],
+  ["ScanDeviationReport", "Same<K.ScanDeviationReport, R.ScanDeviationReport>"],
+  ["WallDeviation", "Same<K.WallDeviation, R.ScanDeviationReport['walls'][number]>"],
   ["ReflectionPointMm", "Same<K.ReflectionPointMm, R.ReflectionPointMm>"],
   ["ReflectionResult", "R.ReflectionResult extends K.ReflectionResult ? true : false"],
   ["RoomResponse", "R.RoomResponse extends K.RoomResponse ? true : false"],
