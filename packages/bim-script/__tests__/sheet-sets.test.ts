@@ -162,6 +162,32 @@ describe("BIMScript native sheet sets", () => {
     expect(model.elements["sh-m101"]?.kind === "sheet" && !model.elements["sh-m101"].deleted).toBe(true);
   });
 
+  it("only matches a sheet set by name when no ID was supplied", async () => {
+    const model = applySteps(emptyModel(), [
+      { type: "create_sheet", sheetId: "plan", number: "A-101", name: "Floor plan" },
+      { type: "create_sheet", sheetId: "power", number: "E-101", name: "Power plan" },
+      { type: "create_sheet_set", setId: "original", name: "Permit", sheetIds: ["plan"] },
+    ]);
+    const save = (id?: string, name = "PERMIT") => run(defineScript({
+      kind: "layout",
+      reads: { kinds: ["sheet", "sheet_set"] },
+      parameters: {},
+      run(ctx) {
+        documents.sheetSet(ctx, { ...(id === undefined ? {} : { id }), name, sheets: ["power"] });
+      },
+    }), model);
+
+    await expect(save("different")).rejects.toThrow(/already exists/);
+    await expect(save("plan")).rejects.toThrow(/already used/);
+    for (const out of [await save(), await save("original", "Bid")]) {
+      expect(out.kind).toBe("edits");
+      if (out.kind !== "edits") return;
+      expect(out.batches.flatMap(b => b.commands)).toEqual([
+        expect.objectContaining({ type: "update_sheet_set", setId: "original", sheetIds: ["power"] }),
+      ]);
+    }
+  });
+
   it("refuses duplicates, missing sheets, empty set PDF export, and non-PDF sheetSet export", async () => {
     const model = applySteps(emptyModel(), [
       { type: "create_sheet", sheetId: "sh-1", number: "A-101", name: "Plan" },

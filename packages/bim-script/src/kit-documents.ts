@@ -2425,7 +2425,7 @@ function viewTemplateIn(model: ModelState, ref: string): ViewTemplateElement {
 }
 
 export interface SheetSetSpec {
-  /** Optional explicit sheet set element id (deterministic `ctx.id("sset")` used when omitted). */
+  /** Match only this sheet set ID when supplied. Omit it to match by name or create a new set with a generated ID. */
   readonly id?: string;
   /** Unique display name of the sheet set (case-insensitive, e.g. `"Permit Set"`). */
   readonly name: string;
@@ -5239,11 +5239,10 @@ export const documents = {
     assertKnownOptions(spec, SHEET_SET_OPTIONS, "documents.sheetSet");
     const { existing, sheetIds } = onWorking(ctx, "documents.sheetSet", (m) => {
       let match: SheetSet | null = null;
-      if (spec.id) {
+      if (spec.id !== undefined) {
         const byId = m.elements[spec.id];
         if (byId && byId.kind === "sheet_set" && !byId.deleted) match = byId;
-      }
-      if (!match) {
+      } else {
         const lower = spec.name.trim().toLowerCase();
         match = elementsOfKind(m.elements, "sheet_set").find(
           (s) => !s.deleted && s.name.trim().toLowerCase() === lower,
