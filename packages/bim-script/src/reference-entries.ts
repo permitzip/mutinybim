@@ -7925,6 +7925,13 @@ export default defineScript({
     topics: ["mechanical", "hvac", "diffuser", "grille", "air terminal", "connect diffusers", "connect_into", "duct branch", "cfm", "design airflow", "mechanical.airflow", "mep.air_terminal", "exhaust grille", "no airflow parameter", "bath exhaust", "flow propagation"],
   },
   {
+    name: "mechanical.previewAirflowChange",
+    summary: "Try new terminal flows on one routed system. Report changed duct flows, size advice and fan pressure before and after. Restore the working model even on refusal. Call setTerminalAirflow separately to stage the chosen change.",
+    signature: "previewAirflowChange(ctx: ScriptContext, spec: AirflowChangeSpec): AirflowChangeImpact",
+    example: kitExampleSource("airflow-change-impact"),
+    topics: ["airflow change impact","preview airflow change","terminal flow change","fan pressure impact","what if airflow","affected ducts","M-404"],
+  },
+  {
     name: "mechanical.setTerminalAirflow",
     summary: "Set or change design airflow on already connected air terminals without reconnecting. Give each id and nonnegative cfm once (port defaults to neck). Uses the editable airflow instance parameter or mechanical.airflow, as connectDiffusers does. Refuses fixed connector flow, non-load routed connectors, overriding connection types or attached load points, and incomplete runs before staging edits. Returns each id, cfm and upstream { segmentId, cfm } nearest the run root after all edits, or null when unrouted. Read part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog. For Mechanical terminal trees use reads.all on a complete model. Run it on the whole model, not one level or zone: a connected terminal is refused there, because the rest of its system may be on another level.",
     signature: "setTerminalAirflow(ctx: ScriptContext, spec: SetTerminalAirflowSpec): SetTerminalAirflowResult",
