@@ -10,6 +10,7 @@ import {
   bcfTopicPlans,
   bcfFindingInputsSchema,
   type BcfFindingInput,
+  type SurfaceCoverageConfirmation,
   metricSetProblem,
   acceptGhostsCommand,
   commandIssueMessage,
@@ -90,6 +91,8 @@ import {
   pngExportOptionsSchema,
   type ScriptPngExportOptions,
   type ScriptAnalysisRequest,
+  SHOWCASE_ALONE,
+  type ShowcaseRequest,
   type ScriptBranchAction,
   type ScriptDecisionImpact,
   type ScriptDetailImpact,
@@ -574,6 +577,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
   let branchAction: ScriptBranchAction | null = null;
+  const coverageConfirmations: SurfaceCoverageConfirmation[] = [];
   const BRANCH_MIXED_ERROR = "Create, switch, merge or close a branch in its own script first, then run your edit script on that branch.";
   let label = "";
   // checks.whichChanged: while a result runs on the model with or without a group, the run only reads.
@@ -588,6 +592,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const refreshCrops: (() => void)[] = [];
   const exportsList: ScriptExportRequest[] = [];
   const analysesList: ScriptAnalysisRequest[] = [];
+  const showcases: ShowcaseRequest[] = [];
   let reviewActions = false;
   let reportBytes = 2;
   let reportsCut = false;
@@ -603,7 +608,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let trial: { restore(): void; committedAt?: number } | undefined;
   const snapshot = () => {
     const model = working;
-    const queues = [steps, renders, refreshCrops, exportsList, analysesList].map(items => ({ items, length: items.length }));
+    const queues = [steps, renders, refreshCrops, exportsList, analysesList, showcases].map(items => ({ items, length: items.length }));
     // Overflow can replace earlier entries with a notice, so length alone cannot restore reports.
     const savedReports = reports.slice();
     const sets = [touched, modifiedOrDeleted, deletedModelIds, recordedInRun, reportKeys(ctx)].map(set => ({ set, saved: [...set] }));
@@ -1223,6 +1228,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const execCtx = {
         actorId: "script-runner",
         actor: { id: "script-runner", name: "Script", kind: "human" as const },
+        skipCoverageGuard: true,
         ...(authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : {}),
         ...(step.type === "undo" ? undoContext(input.slice, step.revision, n) : {}),
       };
@@ -1318,6 +1324,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   };
   bindWorking(ctx, {
     // Reuse the trial snapshot without consuming a script's open or committed undo.
+    preview(stage) {
+      const before = snapshot();
+      const savedCounter = counter;
+      try {
+        return stage();
+      } finally {
+        counter = savedCounter;
+        before.restore();
+      }
+    },
     withEdits(stage) {
       const before = snapshot();
       try {
@@ -1327,7 +1343,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw error;
       }
     },
-    model: () => working, uneditedInput: () => steps.length || types.length || without !== null ? undefined : initialModel,
+    model: () => working, uneditedInput: () => steps.length || types.length || without !== null ? undefined : initialModel, baselineModel: () => initialModel,
     comparing: () => without !== null,
     withoutElements(ids, words, read) {
       if (without !== null) throw new ScriptRunError("checks.whichChanged can't run inside another whichChanged's result.");
@@ -1371,6 +1387,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (regionMm && queuedExport) exportsList[exportIndex] = { ...queuedExport, image: { ...queuedExport.image, regionMm } };
       });
     },
+    recordShowcase(request) {
+      readsOnly("rendering.showcaseRelease");
+      if (kind !== "layout" || trial || showcases.length) throw new ScriptBuildError(SHOWCASE_ALONE);
+      showcases.push(request);
+    },
     recordBranchAction(action) {
       readsOnly("Branch actions");
       if (trial || steps.length > 0 || types.length > 0) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
@@ -1378,6 +1399,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw new ScriptBuildError("A script can emit at most one branch action per run. Create, switch, rebase, or merge a branch in separate scripts.");
       }
       branchAction = action;
+    },
+    recordCoverageConfirmation(confirmation) {
+      readsOnly("Coverage confirmations");
+      const existing = coverageConfirmations.findIndex((c) => c.targetId === confirmation.targetId);
+      if (existing >= 0) coverageConfirmations[existing] = confirmation;
+      else coverageConfirmations.push(confirmation);
     },
   });
   try {
@@ -1411,6 +1438,13 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const analysesPart = analysesList.length > 0 ? { analyses: analysesList } : {};
   const actionPart = reviewActions ? { reviewActions: true as const } : {};
   const publicNotePart = publicNote ? { publicNote } : {};
+  const showcase = showcases[0];
+  if (showcase) {
+    if (steps.length || branchAction || renders.length || exportsList.length || analysesList.length || reviewActions) {
+      throw withReports(new ScriptBuildError(SHOWCASE_ALONE), reports);
+    }
+    return { kind: "edits", label: `Showcase release · ${showcase.action}`, steps: 0, batches: [], showcase, ...report, ...publicNotePart };
+  }
   const pendingBranch = branchAction as ScriptBranchAction | null;
   if (pendingBranch !== null) {
     if (steps.length > 0 || types.length > 0) throw withReports(new ScriptBuildError(BRANCH_MIXED_ERROR), reports);
@@ -1427,6 +1461,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           ? chosen.target.toLowerCase() === "main"
             ? "Switch to Main"
             : `Switch to branch "${chosen.target}"`
+          : chosen.action === "reopen"
+            ? `Reopen branch "${chosen.target}"`
           : chosen.action === "close"
             ? `Close branch "${chosen.target}"${chosen.reason ? `: ${chosen.reason}` : ""}`
           : chosen.action === "rebase_from_main"
@@ -1435,9 +1471,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
               : "Rebase current branch from Main"
             : chosen.action === "approve_merge"
               ? `Approve and merge ${chosen.branch ? `branch "${chosen.branch}"` : "current branch"}${chosen.note ? `: ${chosen.note}` : ""}`
-              : chosen.summary
-                ? `Propose merge: ${chosen.summary}`
-                : "Propose merge for review";
+              : chosen.target
+                ? `Propose merge into "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
+                : chosen.summary
+                  ? `Propose merge: ${chosen.summary}`
+                  : "Propose merge for review";
     return {
       kind: "branch_action",
       label: (label || defaultBranchLabel).slice(0, 160),
@@ -1534,7 +1572,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     kind: "edits",
     label: words,
     steps: steps.length,
-    batches: chunkEdits(words, steps),
+    batches: chunkEdits(words, steps, coverageConfirmations),
     ...report,
     ...renderPart,
     ...exportPart,

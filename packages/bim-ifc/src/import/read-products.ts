@@ -423,7 +423,7 @@ function partClassOf(e: ReadEntity, entity: string, type: ReadEntity | undefined
   // A stair flight's riser and tread data cannot be carried by a generic part.
   if (e.args.slice(8, index).some((v) => v.kind !== "null")) return;
   const legacy = schema.startsWith("IFC2X3");
-  if (type && (!isIfcGuid(globalIdOf(type)) || !str(type.args[2])?.trim() || (legacy && entity === "IfcBuildingElementPart"))) return;
+  if (type && (!isIfcGuid(globalIdOf(type)) || (legacy && entity === "IfcBuildingElementPart"))) return;
   // In IFC2X3 most of these classes had no PredefinedType of their own; a covering, a railing and a slab did.
   const omitted = legacy && entity !== "IfcCovering" && entity !== "IfcRailing" && entity !== "IfcSlab";
   if (e.args.length !== index + (omitted ? 0 : 1)) return;
@@ -908,17 +908,21 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
           const unitless = !prop.args[3] || prop.args[3].kind === "null";
           // Add-ons can store a plain number in their field's own unit. A stated
           // measure must instead use its file unit, even for a field named in mm.
-          if (measures && key && name === UNMAPPED_PARAMETER_SET && v !== null) {
+          if (measures && key && name.startsWith(OWN_SETS) && v !== null) {
             const tokenType = nominal?.kind === "typed" ? nominal.type : null;
             const plain = tokenType === "IFCREAL" || tokenType === "IFCINTEGER";
-            if (typeof v === "number" && (!unitless || !plain)) {
-              const stated = tokenType ? unitTypeOfMeasure(tokenType) : null;
+            const stated = tokenType ? unitTypeOfMeasure(tokenType) : null;
+            // N/m by itself can also be stiffness. Let the IFC measure identify
+            // a load, then let the registry match its kind to the mapped field.
+            const load = stated === "LINEARFORCEUNIT" ? "line_load" : stated === "FORCEUNIT" ? "force" : null;
+            if (typeof v === "number" && (load || (name === UNMAPPED_PARAMETER_SET && (!unitless || !plain)))) {
               const named = refs(prop.args[3])[0];
               const consistent = unitless || (named !== undefined && (plain || enumOf(file.entities.get(named)?.args[1]) === stated));
               const resolved = consistent && (plain || stated) ? unitOf(stated, named) : null;
               const kinds = resolved && isUnitCode(resolved.unit) ? kindsOfUnit(resolved.unit) : [];
-              const si = resolved && isUnitCode(resolved.unit) ? toSI(v * resolved.scale, resolved.unit) : NaN;
-              (measures[name] ??= {})[key] = kinds.length === 1 && kinds[0] && Number.isFinite(si) ? { kind: kinds[0], value: si } : null;
+              const kind = load ?? (kinds.length === 1 ? kinds[0] : null);
+              const si = resolved && isUnitCode(resolved.unit) && (!load || keptUnitFits(stated, named, resolved.unit)) ? toSI(v * resolved.scale, resolved.unit) : NaN;
+              (measures[name] ??= {})[key] = kind && Number.isFinite(si) ? { kind, value: si } : null;
             } else if (measures[name]) delete measures[name][key];
           }
           if (opening && key && name === opening.common && key === OPENING_GLAZING_AREA && v !== null) {

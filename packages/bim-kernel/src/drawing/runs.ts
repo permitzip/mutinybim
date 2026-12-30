@@ -873,7 +873,7 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
           centerDist = search(preferred, gap, true, false, HAND_REACH_MM) ?? (inlineText(asked, lineCode, INLINE_CODE_MM, angle, gap, true, true) ? preferred : undefined);
         }
       }
-      hand.placed?.(first + index, centerDist === undefined ? "outside_crop" : centerDist === preferred ? "placed" : "nudged");
+      hand.placed?.(first + index, centerDist === undefined ? "outside_crop" : centerDist === preferred && !atEnd(index) ? "placed" : "nudged");
     }
     if (centerDist === undefined) continue;
     const halfGap = gap * scaleMmPerPaperMm / 2;

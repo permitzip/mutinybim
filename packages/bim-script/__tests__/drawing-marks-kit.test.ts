@@ -258,6 +258,26 @@ describe("a run's own labels moved in one view (#329)", () => {
     for (const id of Object.keys(before.elements)) if (id !== "plan") expect(after.elements[id]).toEqual(before.elements[id]);
   });
 
+  it("keeps labels on unread runs when moving another, and refuses incomplete print results", async () => {
+    const before = await run(await model(), (ctx) => {
+      documents.moveRunLabel(ctx, { view: "plan", run: "hw-run-s1", aside: mm(5) });
+    });
+    const partial = (body: (ctx: ScriptContext) => void) => {
+      const script = defineScript({ kind: "route", reads: { ids: ["plan", runId] }, parameters: {}, run(ctx) { body(ctx); ctx.report("done", true); } });
+      const slice = sliceModel(before, script.manifest.reads, [], serverProtocol().features);
+      expect(slice.elements["hw-run-s1"]).toBeUndefined();
+      return runScript(script, { slice, values: {}, scriptHash: "partial-move" });
+    };
+    await expect(partial((ctx) => { documents.runLabelMoves(ctx, { view: "plan" }); })).rejects.toThrow(/all: true/);
+    const out = await partial((ctx) => { documents.moveRunLabel(ctx, { view: "plan", run: runId, aside: mm(3) }); });
+    if (out.kind !== "edits") throw new Error("Expected the label move");
+    const after = apply(before, out.batches.flatMap((b) => b.commands));
+    expect(viewOf(after, "plan").props?.runLabelMoves).toEqual({
+      "hw-run-s1": { aside: { all: 5 } },
+      [runId]: { aside: { all: 3 } },
+    });
+  });
+
   it("stops at the pipe's end, and goes with the pipe when it is deleted", async () => {
     const moved = await run(await model(), (ctx) => { documents.moveRunLabel(ctx, { view: "plan", run: runId, code: mm(400) }); });
     // The plan's left edge prints at 180 mm on the sheet, so the pipe ends at 180 + 11000 / 50.

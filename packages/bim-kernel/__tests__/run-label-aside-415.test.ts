@@ -81,7 +81,9 @@ describe("a code off its pipe", () => {
   it("goes past the pipe's end, where a code in the line stops", () => {
     const base = plan(1500);
     const mid = only(read(base).codes).at;
-    expect(only(read(move(base, { "cw-s1": { code: { "0": 25 } } })).codes).at.x - mid.x).toBeLessThan(15);
+    const limited = move(base, { "cw-s1": { code: { "0": 25 } } });
+    expect(only(read(limited).codes).at.x - mid.x).toBeLessThan(15);
+    expect(states(limited)).toEqual(["nudged"]);
     const free = only(read(move(base, { "cw-s1": { code: { "0": 25 }, aside: { "0": 4 } } })).codes).at;
     expect(free.x - mid.x).toBeCloseTo(25, 6);
     expect(mid.y - free.y).toBeCloseTo(4, 6);
