@@ -10992,7 +10992,7 @@ Run it: `npm run example -- services-in-floor`, or paste it to an assistant conn
 ```ts
 /**
  * Before coring a floor: what is in it, and in the ceiling space under it. An
- * 8 in. Level 2 floor slab, a 1 in. cold water riser standing in a 4 in. sleeve
+ * 8 in. Level 2 floor slab, a capped 1 in. cold water riser standing in a 4 in. sleeve
  * hole through it, a 6 in. supply duct hung 3 in. under it, and a light on panel
  * circuit LP-1-5 in the Level 1 ceiling below.
  *
@@ -11029,7 +11029,7 @@ export default defineScript({
 
     routes.along(ctx, {
       level: l1, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: under(24), insulation: null,
-      system: { id: "services-in-floor-dcw", kind: "domestic_cold_water", name: "Domestic cold water" },
+      system: { id: "services-in-floor-dcw", kind: "domestic_cold_water", name: "Domestic cold water" }, capEnd: true,
       points: [p(4, 4), { ...p(4, 4), height: units.mm(storeyMm + 4 * 304.8) }],
     });
     // Its centreline 14 in. under the floor's top: 8 in. of slab, 3 in. clear, 3 in. to its centre.
@@ -11048,6 +11048,12 @@ export default defineScript({
     // Through the slab and 6 in. under it, where the bit breaks out.
     const core = checks.servicesIn(ctx, { floor, openingAt: p(10, 10.25), behind: inch(6), margin: inch(0) });
     const riser = checks.servicesIn(ctx, { floor, openingAt: p(4, 4) });
+    // The riser stops 4 ft above Level 2. Probe just past its end, where only the cap reaches.
+    const topMm = (named("Level 2")?.elevationMm ?? storeyMm) + 4 * 304.8;
+    const cap = checks.servicesIn(ctx, { box: {
+      min: { ...p(3.99, 3.99), z: units.mm(topMm + 2) },
+      max: { ...p(4.01, 4.01), z: units.mm(topMm + 4) },
+    }, margin: inch(0) });
     const round = { from: p(8, 8.5), to: p(12, 12.5) };
     const inFloor = checks.servicesIn(ctx, { floor, face: "top", region: round, behind: inch(6) });
     const overCeiling = checks.servicesIn(ctx, { ceiling, region: round });
@@ -11060,6 +11066,7 @@ export default defineScript({
     });
     ctx.report("This core would cut", core.items.map(row));
     ctx.report("In the riser's opening", riser.items.map(row));
+    ctx.report("Just above the riser end", cap.items.map(row));
     ctx.report("In the floor round the core, or 6 in. under it, from the top", inFloor.items.map(row));
     ctx.report("Over the ceiling under the core, from its underside", overCeiling.items.map(row));
     ctx.report("Note", core.note);
@@ -14259,6 +14266,7 @@ import { building, defineScript, equipment, parts, units, use } from "@permitzip
 export default defineScript({
   kind: "layout", reads: { all: true }, parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Place a demonstration tap on a separate floor to check the stream, splash and automatic shutoff in Walk." });
     const mm = units.mm;
     const b = parts.part("Tap demonstrator", { type: "Timed", category: "generic" });
     b.box({ length: mm(400), width: mm(350), height: mm(40) }, { base: mm(760) });
@@ -27148,7 +27156,7 @@ export default defineScript({
 
 ## List what goes through a fire-rated wall
 
-A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, and a live block that lists them on a new sheet.
+A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, the pipe compared with typed listing limits, and a live block that lists them on a new sheet.
 
 Run it: `npm run example -- rated-crossings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rated-crossings.ts`](../../packages/bim-script/examples/rated-crossings.ts).
 
@@ -27157,7 +27165,8 @@ Run it: `npm run example -- rated-crossings`, or paste it to an assistant connec
  * What goes through a fire-rated wall and floor, before and after a firestop note is typed for one of them.
  *
  * The report finds the pipes and ducts. It never says a firestop is right: you type the note, such as the tested
- * system's number from your submittal, and it lists the crossings that still have none.
+ * system's number from your submittal, and it lists the crossings that still have none. Then it compares the pipe
+ * with limits typed for that note, and again after the wall is raised to 3 hours. The limits here are made up.
  *
  * Run it: `npm run example -- rated-crossings`.
  */
@@ -27195,6 +27204,14 @@ export default defineScript({
     tell("Before");
     ctx.edit({ type: "set_element_values", elementIds: [bore], values: { [NOTE]: params.note } });
     tell("After the pipe's note is typed");
+    const listings = [{ id: params.note, source: "Made up for this example", hours: 2, hosts: ["wall" as const], runs: ["pipe" as const], materials: ["copper"], maxSize: mm(110), insulated: "no" as const, minSpace: mm(10) }];
+    const compare = (title: string) => {
+      const read = building.ratedCrossings(ctx, { hostIds: [wall], evidenceKey: NOTE, listings });
+      ctx.report(title, read.hosts.flatMap((h) => h.crossings.map((c) => ({ hours: h.hours, run: c.domain, match: c.listing?.match ?? "no note", outside: c.listing?.outside ?? [] }))));
+    };
+    compare("Against the limits typed");
+    ctx.edit({ type: "set_element_values", elementIds: [wall], values: { "arch.fire_resistance": 3 } });
+    compare("With the wall raised to 3 hours");
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "RATED CROSSINGS", discipline: "architecture" });
     documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", { x: mm(20), y: mm(20) }, { title: "SAMPLE CROSSINGS", options: { hostIds: wall, evidenceKey: NOTE } });
@@ -29065,6 +29082,47 @@ export default defineScript({
     }
     ctx.report("Demolished in, not applied", demolished);
     // After the person reviews it: if (built.command) ctx.edit(built.command);
+  },
+});
+```
+
+## Bulk field review
+
+Draws three walls and previews one acoustic rating for them and a level, without applying it. Each record left out has a row with its reason: locked, already set, or a level that has no such field.
+
+Run it: `npm run example -- bulk-parameter-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/bulk-parameter-review.ts`](../../packages/bim-script/examples/bulk-parameter-review.ts).
+
+```ts
+/** Preview one instance field (an acoustic rating) for a mixed selection, with a reason for every record left out. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+const FIELD = "architecture.acoustic_rating";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review one acoustic rating for selected walls");
+    ctx.note({ publicNote: "Preview one field on a mixed selection: eligible, locked, already set, and a level that has no such field." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = (id: string, y: number) => building.wall(ctx, { id, level, from: at(230_000, y), to: at(234_000, y), thickness: units.mm(150), height: units.mm(3000) });
+    const eligible = wall("sample-field-eligible", 0);
+    const locked = wall("sample-field-locked", 1800);
+    const already = wall("sample-field-already", 3600);
+    ctx.edit({ type: "set_element_values", elementIds: [already], values: { [FIELD]: "STC 50" } });
+    ctx.edit({ type: "create_group", groupId: "sample-field-held", name: "Sample field held" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "sample-field-held", ids: [locked] });
+    ctx.edit({ type: "lock_group", groupId: "sample-field-held", locked: true });
+
+    // The level has no acoustic rating, the locked wall can't change, and one wall already has it: each gets its reason.
+    const review = building.bulkParameterReview(ctx, { ids: [eligible, locked, already, level], field: FIELD, value: "STC 50" });
+    if (!review.ok || review.command?.elementIds.join() !== eligible || review.locked !== 1 || review.unchanged !== 1 || review.incompatible !== 1) {
+      throw new Error("The field review should allow only the eligible wall.");
+    }
+    ctx.report("Acoustic rating, not applied", review);
+    // After the person reviews it: if (review.command) ctx.edit(review.command);
   },
 });
 ```

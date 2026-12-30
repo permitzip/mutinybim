@@ -12,7 +12,7 @@ import { starterModel } from "./cli";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, type LocalHostOptions } from "./local";
 import type { ScriptToolHost } from "./host";
 import { bringsHere, localFigures } from "./local/figures";
-import { LOCAL_PROJECT_ID, LOCAL_SCHEMAS } from "./schemas";
+import { LOCAL_PROJECT_ID, LOCAL_SCHEMAS, resumeRender } from "./schemas";
 import { createBimToolServer } from "./server";
 
 /**
@@ -108,13 +108,16 @@ async function runAndWait(client: Client, args: Body): Promise<Body> {
   const first = await callCore(client, "bim_run_script", args);
   if (first.status !== "pending" || first.waiting_for !== "rendering" || first.model_id !== args.model_id ||
       typeof first.run_id !== "string" || !first.run_id.trim()) return first;
+  const receipt = resumeRender.optional().safeParse(first.resume_render);
+  if (!receipt.success || (receipt.data && receipt.data.run_id !== first.run_id)) return first;
+  const poll = receipt.data ? { ...args, resume_render: receipt.data } : args;
   for (;;) {
     await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(0, deadline - performance.now()))));
     const remaining = Math.floor(deadline - performance.now());
     if (remaining <= 0) return first;
     let next: Body;
     try {
-      next = await callCore(client, "bim_run_script", args, remaining);
+      next = await callCore(client, "bim_run_script", poll, remaining);
     } catch (error) {
       if (error instanceof McpError && (error.code === ErrorCode.RequestTimeout || error.code === ErrorCode.ConnectionClosed)) return first;
       throw error;
