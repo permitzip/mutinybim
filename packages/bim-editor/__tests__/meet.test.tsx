@@ -658,3 +658,22 @@ describe('asking your own assistant for a change', () => {
     })
   })
 })
+
+test('leaving the meeting stops a follow even if the person keeps walking in the model', async () => {
+  const r = await inMeeting('avery', 'avery', 'avery', 'blake', 'casey')
+  fireEvent.click(screen.getByRole('button', { name: /^Follow blake/ }))
+  r.event({ kind: 'gone', id: 'casey' })
+  expect(r.calls.at(-1)).toBe('follow blake')
+  r.event({ kind: 'gone', id: 'blake' })
+  expect(r.calls.at(-1)).toBe('stop')
+  expect(screen.getByTestId('meet-panel')).not.toHaveTextContent('Seeing what')
+})
+
+test('a follow requested from plan expires if the person leaves before Walk opens', async () => {
+  const r = await inMeeting('avery', 'avery', 'avery', 'blake')
+  r.set({ walking: false })
+  fireEvent.click(screen.getByRole('button', { name: /^Follow blake/ }))
+  r.event({ kind: 'gone', id: 'blake' })
+  r.set({ walking: true })
+  expect(r.calls).not.toContain('follow blake')
+})
