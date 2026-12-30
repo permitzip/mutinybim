@@ -31,7 +31,7 @@ import { PointReadsBuilder } from "./point-reads-idle";
 import { ASK_SERVER_TYPES, type AskApproval, type AskClientMessage, type AskReport, type AskServerMessage, type HeardAsks } from "./meetings/ask-agent";
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
-import { presenceSchema, type ClientMessage, type Presence, type ServerMessage } from "./protocol";
+import { presenceSchema, type ClientMessage, type Presence, type ServerMessage, type WelcomeMessage } from "./protocol";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
@@ -687,9 +687,19 @@ export class SyncClient implements SyncAdapter {
     timedWork("read a model server message", undefined, () => this.take(raw));
   }
 
+  /** A whole model from a hub in this process (`HubConnection.inProcess`), in the order it was sent among `receive`'s messages. */
+  receiveWelcome(welcome: WelcomeMessage): void {
+    this.welcomeParts = null;
+    if (!isServerMessage(welcome)) return console.error("[bim-sync] server sent an invalid welcome");
+    timedWork("read a model server message", undefined, () => this.act(welcome));
+  }
+
   private take(raw: string): void {
     const msg = this.readFrame(raw);
-    if (!msg) return;
+    if (msg) this.act(msg);
+  }
+
+  private act(msg: Exclude<ServerMessage, { type: "welcome_part" }>): void {
     switch (msg.type) {
       case "welcome": {
         // Asked for a branch: never show another model's data under its name (an older server serves Main for any id).

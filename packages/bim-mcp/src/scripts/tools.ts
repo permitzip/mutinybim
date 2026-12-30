@@ -143,7 +143,7 @@ import { exportScopeIssue, stillPreviewOf } from "./export-files";
 import { acceptingText } from "./apply-args";
 import { actionReceipt, reviewInput, withActionResult } from "./action-receipt";
 import { replayedResult, type ReplayAllowed } from "./apply-ledger";
-import { BRANCH_ARG, PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
+import { BRANCH_ARG, PROJECT_SCHEMAS, resumeRender, type CoreSchemas } from "../schemas";
 import { BRANCH_APPROVE_MERGE_APPROVAL_REASON, BRANCH_CLOSE_APPROVAL_REASON, BRANCH_MERGE_INTO_APPROVAL_REASON, BRANCH_PROPOSAL_APPROVAL_REASON, branchActionChange, editsChange, outputHash, partTypesChange, type ScriptChangeRefusal, type ScriptChangeReport, type ScriptEditChangeReport } from "./change-summary";
 import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, notePreview, previewLinesOf, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
 import { compactGovernance } from "./governance-summary";
@@ -2278,17 +2278,21 @@ type RenderReceipt = { files: readonly ScriptExportedFile[]; note?: string };
 /** The caller has resolved the script and its target again. Share only matching presentation or sheet PDF receipts. */
 async function checkedRender(
   helpers: ScriptToolHelpers, extra: unknown, target: ModelArgs, run: RunOnModel, callerId: string,
-  retry: { args: unknown; requests: readonly ScriptExportRequest[]; startedAt: number } | null,
+  retry: { args: unknown; requests: readonly ScriptExportRequest[]; startedAt: number; poll?: z.infer<typeof resumeRender> } | null,
   write: () => Promise<readonly ScriptExportedFile[]>,
 ): Promise<{ receipt: RenderReceipt; runId?: string } | { answer: ToolResult }> {
   const resume = helpers.applyResume;
   if (!retry || !resume?.scopeId || !resume.renders) return { receipt: { files: await write() } };
   const access = scriptLandingAccess(run, callerId);
+  // Rebuild the complete original identity. A named poll only reads a retained
+  // receipt. It cannot use a revision supplied by the caller to start a render.
+  const revision = retry.poll?.revision ?? run.head.revision;
   const key = createHash("sha384").update(canonicalJson({
     kind: "render", grant: resume.scopeId, access, args: retry.args, requests: retry.requests,
-    revision: run.head.revision, linked: run.linkedRevisions ?? [],
+    revision, linked: run.linkedRevisions ?? [],
   })).digest("hex");
   const answer = await resume.renders.answer({
+    ...(retry.poll ? { pendingRenderId: retry.poll.run_id } : {}),
     key, callerId, extra, modelId: target.model_id, left: callerLeft(helpers, extra), elapsedMs: Date.now() - retry.startedAt,
     stillAllowed: async original => !!original && await canReplayLanding(helpers, extra, target, original) === true,
     work: async () => {
@@ -2305,9 +2309,16 @@ async function checkedRender(
       return { ...json({ status: "reported" }), [renderReceipt]: receipt };
     },
   });
-  if (!(renderReceipt in answer)) return { answer };
   const first = answer.content[0];
-  const runId = first?.type === "text" && answerFields(first.text)?.run_id;
+  const body = first?.type === "text" ? answerFields(first.text) : null;
+  const runId = body?.run_id;
+  if (!(renderReceipt in answer)) {
+    if (body?.status !== "pending" || typeof runId !== "string") return { answer };
+    return { answer: json({
+      ...body, resume_render: { run_id: runId, revision },
+      next: "To collect this export once, repeat the same bim_run_script arguments and add the returned resume_render object. This also works after a save if the export requests still match. Without it, a changed revision starts a new export.",
+    }) };
+  }
   return { receipt: answer[renderReceipt] as RenderReceipt, ...(typeof runId === "string" ? { runId } : {}) };
 }
 
@@ -3933,9 +3944,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       title: "Run a script (preview)",
       annotations: READ_ONLY_TOOL,
       description:
-        `Preview a script ${options.runsWhere ?? SEALED_MACHINE_WORDS} without saving edits. ` +
-        "Review changes, requested clashes and planned exports. Keep script_id and apply_with for later calls. Read-only scripts can export the saved revision. If a limit stops the run, change the script or values before retrying.",
+        `Preview ${options.runsWhere ?? SEALED_MACHINE_WORDS}. No saved edits. ` +
+        "Review changes, clashes and exports. Keep script_id and apply_with. Adjust inputs after a limit.",
       inputSchema: { project_id: target.project_id, model_id: target.model_id.optional(), ...BRANCH_ARG, ...area, script: scriptArg, values: valuesArg, selection: selectionArg, selection_context: selectionContextArg, clashes: clashesArg,
+        resume_render: resumeRender.optional(),
         request: z.string().min(1).max(100).optional().describe("The id of the request this is for (wait_for_requests).") },
     },
     async (args, extra) => onceThrough("run", args, extra, async () => {
@@ -4030,6 +4042,16 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const exportRequests = action || got.output.kind === "branch_action" ? [] : (got.output.exports ?? []);
         const analysisRequests = action || got.output.kind === "branch_action" ? [] : (got.output.analyses ?? []);
         const readOnly = got.output.kind === "edits" && got.output.steps === 0;
+        const { resume_render: poll, ...renderArgs } = args;
+        // Resolve the actual export on every call, including inline sheet scripts.
+        // A different checkout cannot match the receipt, even with a copied run id.
+        const sheetPrint = !pin && !args.request && !args.selection &&
+          exportRequests.every(r => r.target === "pdf" && !r.zip && !r.render && (r.scope.kind === "sheet" || r.scope.kind === "sheets"));
+        const resumable = readOnly && args.model_id && exportRequests.length && !analysisRequests.length && !renderRequests.length &&
+          (sheetPrint || (explicit && exportRequests.every(r => r.render && !r.zip)));
+        if (poll && (!resumable || !helpers.applyResume?.scopeId || !helpers.applyResume.renders)) {
+          return json({ status: "refused", message: "This call cannot collect that render. Use the original read-only export arguments.", nothing_changed: true });
+        }
         const branchMeta = run.branchesAvailable
           ? {
               branch: run.branchRef
@@ -4139,14 +4161,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           try {
             if (!args.model_id) throw new Error("Give model_id to export a saved model.");
             const target = { project_id: args.project_id, model_id: args.model_id };
-            // Re-resolve the model and sheet ids on every call, including inline scripts. A different
-            // checkout cannot match the receipt: checkedRender keys the actual branch and revision.
-            const sheetPrint = !pin && !args.request && !args.selection &&
-              exportRequests.every(r => r.target === "pdf" && !r.zip && !r.render && (r.scope.kind === "sheet" || r.scope.kind === "sheets"));
-            const resumable = !analysisRequests.length && !renderRequests.length &&
-              (sheetPrint || (explicit && exportRequests.every(r => r.render && !r.zip)));
             const result = await checkedRender(helpers, extra, { ...target, ...(effectiveBranch ? { branch: effectiveBranch } : {}) }, run, lib.callerId,
-              resumable ? { args, requests: exportRequests, startedAt } : null, async () => {
+              resumable ? { args: renderArgs, requests: exportRequests, startedAt, ...(poll ? { poll } : {}) } : null, async () => {
                 const model = await confirmedExportModel(helpers, extra, target, run.head);
                 return writeScriptExports(helpers, extra, target, model, exportRequests, false, {
                   ...(pinnedSheet ? { pinnedSheet } : {}),
@@ -4293,6 +4309,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ],
           };
         };
+        // Never pair an old file with today's report or preview.
+        if (poll && !renderRunId) return json({ status: "refused", message: "Could not collect this render. Check the model's files before starting a new render.", nothing_changed: true });
+        if (poll && poll.revision !== run.head.revision) return withImages({
+          status: "reported", ...branchMeta, revision: poll.revision, current_revision: run.head.revision,
+          message: `File receipt for revision ${poll.revision}. The current revision is ${run.head.revision}.`, nothing_changed: true,
+        });
         const changeCounts = got.change.summary;
         const noModelChanges = Boolean(pin) && changeCounts.creates + changeCounts.edits + changeCounts.deletes === 0;
         const selectionEvidence = pin ? {
