@@ -18,6 +18,7 @@ branchesImport = branches:import
 branchesMerge = branches:merge
 branchesSessions = branches:sessions
 branchesStateBroadcast = branches:state_broadcast
+cameraPose = presence:camera_pose
 changesetPatch = changeset:patch
 constructionInstallStatus = construction:install_status
 diagramsFaultCurrent = diagrams:fault_current
@@ -37,6 +38,7 @@ documentsSheetMarkups = documents:sheet_markups
 documentsSheetPdf = documents:sheet_pdf
 documentsSheetSets = documents:sheet_sets
 documentsTitleBlockBorders = documents:title_block_borders
+documentsViewMarkups = documents:view_markups
 draftingCadStandards = drafting:cad_standards
 draftingCallouts = drafting:callouts
 draftingComponentOptions = drafting:component_options
@@ -268,6 +270,7 @@ documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
 documents:title_block_borders
+documents:view_markups
 documents:viewport_north_arrow_offset
 documents:viewport_title
 drafting:cad_standards
@@ -352,6 +355,7 @@ parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
 placement:anchors
+presence:camera_pose
 presence:walk_drive
 presence:walk_ordered_uses
 presence:walk_round
@@ -477,6 +481,7 @@ documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
 documents:title_block_borders
+documents:view_markups
 documents:viewport_north_arrow_offset
 documents:viewport_title
 drafting:cad_standards
@@ -564,6 +569,7 @@ parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
 placement:anchors
+presence:camera_pose
 presence:meetings
 presence:walk_drive
 presence:walk_ordered_uses

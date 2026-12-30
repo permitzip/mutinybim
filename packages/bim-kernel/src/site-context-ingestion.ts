@@ -153,8 +153,9 @@ export function orientedMassingBox(outline: readonly Vec2[]): OrientedMassingBox
   let best: OrientedMassingBox | null = null;
   const n = outline.length;
   for (let i = 0; i < n; i += 1) {
-    const a = outline[i]!;
-    const b = outline[(i + 1) % n]!;
+    const a = outline[i];
+    const b = outline[(i + 1) % n];
+    if (!a || !b) continue;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
@@ -215,12 +216,15 @@ function pointSegDist(p: Vec2, a: Vec2, b: Vec2): number {
 
 function simplifyOpenPolyline(pts: readonly Vec2[], tolMm: number): Vec2[] {
   if (pts.length <= 2) return [...pts];
-  const first = pts[0]!;
-  const last = pts[pts.length - 1]!;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  if (!first || !last) return [...pts];
   let maxDist = -1;
   let split = -1;
   for (let i = 1; i < pts.length - 1; i += 1) {
-    const d = pointSegDist(pts[i]!, first, last);
+    const p = pts[i];
+    if (!p) continue;
+    const d = pointSegDist(p, first, last);
     if (d > maxDist) {
       maxDist = d;
       split = i;
@@ -240,9 +244,11 @@ function simplifyClosedRing(ring: readonly Vec2[], tolMm: number): readonly Vec2
   let bestB = Math.floor(ring.length / 2);
   let bestDist = -1;
   for (let i = 0; i < ring.length; i += 1) {
-    const a = ring[i]!;
+    const a = ring[i];
+    if (!a) continue;
     for (let j = i + 1; j < ring.length; j += 1) {
-      const b = ring[j]!;
+      const b = ring[j];
+      if (!b) continue;
       const d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
       if (d > bestDist) {
         bestDist = d;

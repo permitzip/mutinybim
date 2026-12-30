@@ -891,9 +891,9 @@ export class SiteContextRenderer {
           siteMassingIds: ids,
           instancedMassingLod: true,
         };
-        for (let i = 0; i < matrices.length; i += 1) {
-          im.setMatrixAt(i, matrices[i]!);
-        }
+        matrices.forEach((m, i) => {
+          im.setMatrixAt(i, m);
+        });
         im.instanceMatrix.needsUpdate = true;
         im.computeBoundingSphere();
         this.massingGroup.add(im);
