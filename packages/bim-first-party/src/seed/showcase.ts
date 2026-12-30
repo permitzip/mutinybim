@@ -239,6 +239,7 @@ import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footin
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
 import { showcaseFireEvidencePlate } from "./showcase-fire-evidence";
 import { showcaseReferenceAreaPlate } from "./showcase-reference-area";
+import { showcaseReferenceRegionsPlate } from "./showcase-reference-regions";
 import { showcaseLoadBasisTable } from "./showcase-load-basis";
 import { showcaseUtilityBoundaryTable } from "./showcase-utility-boundary";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
@@ -376,6 +377,7 @@ import { showcaseWaterFeatures, showcaseWaterFeaturesSheet } from "./showcase-wa
 import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape";
 import { showcaseCatalogMatch } from "./showcase-catalog-match";
 import { showcaseLayerPackages } from "./showcase-layer-packages";
+import { showcaseHostReview, showcaseHostReviewSheet } from "./showcase-host-review";
 import { showcaseEgressRoutes } from "./showcase-egress-routes";
 import { showcaseRoomLayout } from "./showcase-room-layout";
 import { showcaseTileLayout } from "./showcase-tile-layout";
@@ -7094,6 +7096,9 @@ function buildShowcase(modelId: string): ModelState {
       elevationMm: Math.round(8 * FT), points: [pt(FT, 4.2 * FT), pt(FT, 7.1 * FT)],
     },
     { type: "edit_service_link", linkId: "fdr-hp1", realizedBy: ["hp1-raceway-s1"] },
+    // E-104. Declare grade on the physical spans. Leave the PVC schedule open for the service-runs example.
+    { type: "set_element_values", elementIds: ["hp1-raceway-s1"], values: { "electrical.raceway_grade": "above" } },
+    { type: "set_element_values", elementIds: ["db-1-r1c1-s1", "db-1-r1c1-s2"], values: { "electrical.raceway_grade": "below" } },
     // E-104. Only this span bears on the channel. No ports or flow are added.
     {
       type: "place_part", partId: "hp1-saddle", typeId: "showcase-saddle-type", levelId: "L1", mark: "RS-1",
@@ -9114,6 +9119,8 @@ function buildShowcase(modelId: string): ModelState {
   m = showcaseFireEvidencePlate(m, runCmds);
   // G-929: an area recorded on a linked PDF page as two outlines less a shaft (#2344).
   m = showcaseReferenceAreaPlate(m, runCmds);
+  // G-956: one PDF page with a plan and a detail at its own scale, each measured at its scale (#2344).
+  m = showcaseReferenceRegionsPlate(m, runCmds);
   // G-942's second table (#2348): the electrical load basis for receptacle R-04, a pump with an unlinked schedule pin and an excluded future line.
   m = runCmds(m, showcaseLoadBasisTable(m));
   // G-942's third table (#2348): the utility service boundary at switchboard MDP, with an unlinked service letter and estimate and no utility charge.
@@ -9886,6 +9893,9 @@ function buildShowcase(modelId: string): ModelState {
   const mountedWallCopy = showcaseMountedWallCopy(m);
   m = runCmds(m, mountedWallCopy.commands);
   m = runCmds(m, showcaseMountedWallCopySheet(m, mountedWallCopy.plan));
+  // A-1175: mounts left behind by a door, a shorter wall and a smaller pad.
+  m = runCmds(m, showcaseHostReview());
+  m = runCmds(m, showcaseHostReviewSheet(m));
   // A-1172 (#2823): editable two-bay open-shelf cabinet (CAB-1 resized 1200 -> 1500 mm, CAB-2 rotated control) with geometry-backed panel receipt.
   m = runCmds(m, showcaseOpenShelfCabinetParts());
   m = runCmds(m, showcaseOpenShelfCabinetSheet());
