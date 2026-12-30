@@ -3686,6 +3686,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("CLOSE A FINISHED BRANCH WITHOUT DELETING IT");
         expect(flat(plainSvg)).toContain("MEP TEST BRANCH (CARRIED INTO UNIFIED SET)");
         expect(plainSvg).toContain("NOTHING IS DELETED");
+        expect(plainSvg).toContain("REOPEN THE SAME BRANCH FROM MAIN");
+        expect(plainSvg).toContain("BRANCH-REOPEN");
+        expect(plainSvg).toContain("CRAH-1");
       }
       if (sh.number === "G-712") {
         const plainSvg = joined(svg);

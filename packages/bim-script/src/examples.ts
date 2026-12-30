@@ -1636,6 +1636,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "close branch", "finish branch", "abandon branch", "read-only branch", "hosted branch", "history"],
   },
   {
+    name: "branch-reopen",
+    title: "Reopen a closed branch from Main",
+    builds: 'Lists closed branch IDs. Run step "reopen" with one ID to resume editing that same branch, keeping its history and base revision. Showcase sheet G-707 uses the MEP test branch.',
+    topics: ["reopen branch", "restore closed branch", "undo branch close", "resume editing", "closed branches", "read-only branch", "branch history"],
+  },
+  {
     name: "branch-rebase-warnings",
     title: "Rebase a branch that stores an old record",
     builds: "Reports the current branch (step \"inspect\"), then (step \"rebase\") pulls its parent's latest changes with branches.rebase. A record the branch already stores that the rebase carries unchanged, such as a part type whose body names a material by display name, is kept as stored: the saved result's warnings name it instead of refusing the rebase.",
