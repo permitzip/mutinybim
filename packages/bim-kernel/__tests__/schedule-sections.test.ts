@@ -115,6 +115,9 @@ describe("a schedule split into sections", () => {
     const m = long();
     expect([...marksOn(m, "s1"), ...marksOn(m, "s2")]).toEqual(marks(1, 200));
     expect(plan(m).sections.every((s) => s.rows.to > s.rows.from)).toBe(true);
+    for (const { viewport, rows } of plan(m).sections) {
+      expect(table(m, viewport.id).before).toEqual({ itemRows: rows.from, stripedRows: rows.from });
+    }
     // The sheet lists the view once, though two of its sections are there.
     expect((m.elements.s1 as Sheet).viewIds).toEqual(["v"]);
     expect((m.elements.s2 as Sheet).viewIds).toEqual(["v"]);

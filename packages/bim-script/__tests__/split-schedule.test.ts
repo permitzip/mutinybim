@@ -56,6 +56,23 @@ it("continues a schedule by name or id, reads its sections, changes one and join
   expect(printed(joined, "s1")).toEqual(all);
 });
 
+it("joins only the requested schedule, keeping a section on the chosen sheet", async () => {
+  const m = runCmds(drains(3), [
+    { type: "create_view", viewId: "w", name: "Other drains", viewType: "schedule", props: { schedule: { category: "plumbing_fixture", columns: [{ field: "mark" }] } } },
+    { type: "add_schedule_section", viewportId: "a", viewId: "v", sheetId: "s1", topLeft: { x: 20, y: 20 } },
+    { type: "add_schedule_section", viewportId: "b", viewId: "v", sheetId: "s2", topLeft: { x: 20, y: 20 } },
+    { type: "add_schedule_section", viewportId: "c", viewId: "w", sheetId: "s1", topLeft: { x: 200, y: 20 } },
+    { type: "add_schedule_section", viewportId: "d", viewId: "w", sheetId: "s2", topLeft: { x: 200, y: 20 } },
+  ]);
+  const join = (ctx: ScriptContext) => documents.joinSchedule(ctx, "v", "b");
+  await expect(run(m, (ctx) => documents.joinSchedule(ctx, "v", "c"))).rejects.toThrow("isn't a section");
+  await expect(run(m, join, { kinds: ["sheet", "view"] })).rejects.toThrow("see all sections");
+  await expect(run(m, join, { kinds: ["sheet", "view", "viewport"] })).resolves.toMatchObject({ kind: "edits" });
+  const joined = await applied(m, join);
+  expect(documentIndex(joined).placementsByView.get("v")?.map((vp) => vp.id)).toEqual(["b"]);
+  expect(documentIndex(joined).placementsByView.get("w")).toEqual(documentIndex(m).placementsByView.get("w"));
+});
+
 it("says what to do when it can't", async () => {
   const m = drains(3);
   await expect(run(m, (ctx) => { documents.continueSchedule(ctx, "v", { sheet: "P-601", height: 1 } as never); })).rejects.toThrow("height");

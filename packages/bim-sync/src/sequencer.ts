@@ -1,4 +1,4 @@
-import { branchApprovalsOf, canonicalJson, filesNamedIn, filesToBring, INSTALL_STATUS_FEATURE, isModelSetupRecordId, modelSetupOf, resolveModelSetup, lookAddressesIn, managedRecordsChanged, meshFileNamed, privateRecordNotesDiffer, partTypeFeatureRefusal, PARTS_SAVED_SLIDER_FEATURE, planCommit, type BranchWrite, type Changeset, type ManagedRecordChange, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type StoredFileInfo, type UpgradePolicy } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, canonicalJson, filesNamedIn, filesToBring, INSTALL_STATUS_FEATURE, isModelSetupRecordId, modelSetupOf, resolveModelSetup, lookAddressesIn, managedRecordsChanged, meshFileNamed, privateRecordNotesDiffer, partTypeFeatureRefusal, PARTS_SAVED_SLIDER_FEATURE, planCommit, UNDERLAY_VECTORS_KIND, UNDERLAYS_VECTOR_RECORDS_FEATURE, type BranchWrite, type Changeset, type ManagedRecordChange, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type StoredFileInfo, type UpgradePolicy } from "@permitzip/bim-kernel";
 import { missingAddOnsMessage, type Pack } from "@permitzip/bim-kernel/packs";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { isPipelinedStore, type DecidedCommit, type PipelinedCommitStore } from "./group-commit";
@@ -78,6 +78,8 @@ type SubmissionContext = ServerCommandContext & {
   /** Only the trusted pull request handler can attest to a reviewed landing.
    * Other internal landers may also supply records for merge_branch_part. */
   readonly reviewedMerge?: true;
+  /** Server-only initialization of a brand-new proposed reversal branch (#1488): never set on Main. */
+  readonly reversalBranchInit?: true;
   /** The person does not hold the manager role: an edit touching a manager-only record is refused, whatever command made it. */
   readonly managerRequired?: true;
   /** The host projects notes out of this editor's reads. Never accept blind replacements. */
@@ -98,8 +100,11 @@ type SubmissionContext = ServerCommandContext & {
 const UNKNOWN_WRITER: UpgradePolicy = () => false;
 
 /** What kind of write this is, for the gate. */
-const writeOf = (request: CommandRequest, server: SubmissionContext): BranchWrite => (request.command.type !== "merge_branch_part" ? "direct"
-  : server.reviewedMerge && server.mergeLanding && server.recheck ? "reviewed_merge" : "unreviewed_merge");
+const writeOf = (request: CommandRequest, server: SubmissionContext): BranchWrite => (
+  request.command.type !== "merge_branch_part" || (server.reversalBranchInit && request.command.reversesRevision !== undefined)
+    ? "direct"
+    : server.reviewedMerge && server.mergeLanding && server.recheck ? "reviewed_merge" : "unreviewed_merge"
+);
 
 /** How long an edit, and its sender's later ones, wait for a file to be put beside the model. */
 const FILE_WAIT_MS = 30_000;
@@ -448,6 +453,20 @@ export class Sequencer {
           if (a === b || canonicalJson(a ?? null) === canonicalJson(b ?? null)) continue;
           if (this._upgradePolicy(INSTALL_STATUS_FEATURE)) break;
           return { ok: false, error: { code: request.command.type === "undo" ? "undo_refused" : "invalid_value", message: "This changes recorded installation progress. Update the connected apps first.", elementIds: [next.id] } };
+        }
+        if (!this._upgradePolicy(UNDERLAYS_VECTOR_RECORDS_FEATURE)) {
+          for (const next of decision.changeset.elements) {
+            if (String(next.kind) === UNDERLAY_VECTORS_KIND || (next.kind === "drawing_underlay" && next.vectorsDigest !== undefined)) {
+              return {
+                ok: false,
+                error: {
+                  code: request.command.type === "undo" ? "undo_refused" : "invalid_value",
+                  message: "This change uses separate linked-drawing vector records. Update the connected apps first.",
+                  elementIds: [next.id],
+                },
+              };
+            }
+          }
         }
       }
       // Undo restores whole records with schema upgrades suspended. Check the

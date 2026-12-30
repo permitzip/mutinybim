@@ -104,20 +104,13 @@ export function flowScheduleRows(table: ScheduleTable, heightsMm: readonly numbe
 }
 
 /** One section's table: the whole schedule's columns and headings over its own rows. */
-function sectionTable(whole: ScheduleTable, rows: ScheduleSectionRows, title: string): ScheduleTable {
+function sectionTable(whole: ScheduleTable, rows: ScheduleSectionRows, title: string, before: NonNullable<ScheduleTable["before"]>): ScheduleTable {
   const { from, to, repeats } = rows;
   const { evaluated } = whole;
   const cut = <T>(list: readonly T[], again: readonly T[]): T[] => [...again, ...list.slice(from, to)];
   const headings = repeats.map((row) => continuedHeading(whole, row));
   const rowHeights = cut(whole.rowHeights, headings.map((h) => h.height));
   const styles = evaluated.rowStyles;
-  let itemRows = 0;
-  let stripedRows = 0;
-  for (let r = 0; r < from; r++) {
-    const style = styles?.[r] ?? "item";
-    if (style === "item") itemRows++;
-    if (style === "item" || style === "child") stripedRows++;
-  }
   const { footerNoteLines, footerNotesHeight, titleSize: _whole, ...rest } = whole;
   const notes = rows.notes && footerNoteLines ? { footerNoteLines, footerNotesHeight: footerNotesHeight ?? 0 } : {};
   const { groupRows: _groups, ...printed } = evaluated;
@@ -140,7 +133,7 @@ function sectionTable(whole: ScheduleTable, rows: ScheduleSectionRows, title: st
     ...(whole.cellHrefs && whole.cellHrefs.length > 0 ? { cellHrefs: cut(whole.cellHrefs, repeats.map(() => [])) } : {}),
     ...notes,
     ...(titleWidth > titleRoom ? { titleSize: (titleSize * titleRoom) / titleWidth } : {}),
-    before: { itemRows, stripedRows },
+    before,
     size: { x: whole.size.x, y: Math.round(Math.max(25.4, height) * 100) / 100 },
   };
 }
@@ -215,6 +208,9 @@ function planSections(model: ModelState, view: ViewElement, chain: readonly View
     : flowScheduleRows(whole.table, rooms);
   const printing = flow.filter((rows) => rows.prints).length;
   const rowCount = whole.kind === "form" ? 0 : whole.table.rowHeights.length;
+  // Carry row numbering and stripes forward in one pass, even across skipped sections.
+  let itemRows = 0;
+  let stripedRows = 0;
   let nth = 0;
   const sections = chain.map((viewport, i): ScheduleSection => {
     const rows = flow[i] ?? { from: rowCount, to: rowCount, repeats: [], notes: false, prints: false };
@@ -224,7 +220,12 @@ function planSections(model: ModelState, view: ViewElement, chain: readonly View
     let paper: ScheduleV2Paper = whole;
     if (whole.kind === "list") {
       const { title } = whole.table.evaluated;
-      paper = { ...whole, table: sectionTable(whole.table, rows, nth === 1 ? title : `${title}${continuedTitle(nth, printing)}`) };
+      paper = { ...whole, table: sectionTable(whole.table, rows, nth === 1 ? title : `${title}${continuedTitle(nth, printing)}`, { itemRows, stripedRows }) };
+      for (let r = rows.from; r < rows.to; r++) {
+        const style = whole.table.evaluated.rowStyles?.[r] ?? "item";
+        if (style === "item") itemRows++;
+        if (style === "item" || style === "child") stripedRows++;
+      }
     }
     const over = paper.table.size.y - roomMm;
     return { viewport, number: i + 1, paper, rows, roomMm, overMm: over > SAME_MM ? over : 0, tooShort: false };
