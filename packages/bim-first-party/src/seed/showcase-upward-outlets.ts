@@ -41,10 +41,10 @@ export function showcaseUpwardOutletSheet(model: ModelState): readonly Command[]
     {
       type: "create_view", viewId: "view-p160-section", name: "Three outlets that face up", viewType: "section",
       crop: { min: { x: 0, y: 0 }, max: { x: 20 * FT, y: 13 * FT } },
-      props: { discipline: "plumbing", scale: 24, groupDisplay: { [GROUP]: "show" }, section: { start: pt(-2, -3), end: pt(18, -3), depthMm: 6 * FT, direction: 1 } },
+      props: { discipline: "plumbing", scale: 12, groupDisplay: { [GROUP]: "show" }, section: { start: pt(-2, -3), end: pt(18, -3), depthMm: 6 * FT, direction: 1 } },
     },
     { type: "create_sheet", sheetId: SHEET, number: "P-160", name: "OUTLETS THAT FACE UP", discipline: "plumbing", group: "Plumbing", sortOrder: 660 },
-    { type: "place_viewport", viewportId: "vp-p160-section", sheetId: SHEET, viewId: "view-p160-section", center: { x: 300, y: 330 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-p160-section", sheetId: SHEET, viewId: "view-p160-section", center: { x: 390, y: 325 }, scale: 12 },
     {
       type: "create_text_note", itemId: "note-p160-upward-outlets", ownerId: SHEET, at: { x: 45, y: 55 }, width: 520,
       paragraphs: [
