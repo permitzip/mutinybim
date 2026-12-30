@@ -204,15 +204,19 @@ it("prints the stated height in the model units on both S-543 details and preser
   const metric = run(base, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
   const opts = { projectName: "Showcase" };
   const captions = (model: ModelState) => buildSheetSceneFor(model, STRUCTURAL_GRAPHICS_SHEET, opts).primitives
-    .flatMap(p => p.kind === "text" && p.text.startsWith("T.O. PEDESTAL") ? [p.text.replace(/\s/g, " ")] : []);
-  const feet = "T.O. PEDESTAL EL. 102'-6\"";
-  const mm = "T.O. PEDESTAL EL. 31 242 mm";
-  expect(captions(base)).toEqual([feet, feet]);
-  expect(captions(metric)).toEqual([mm, mm]);
+    .flatMap(p => p.kind === "text" && /T\.O\. PEDESTAL|^EL\. |^SEE PLAN/.test(p.text) ? [p.text.replace(/\s/g, " ")] : [])
+    .sort();
+  // The profiled detail draws the datum as two rows, description over value; the plain one as a single caption.
+  const rows = (value: string) => ["T.O. PEDESTAL", value, `T.O. PEDESTAL ${value}`].sort();
+  const feet = "EL. 102'-6\"";
+  const mm = "EL. 31 242 mm";
+  expect(captions(base)).toEqual(rows(feet));
+  expect(captions(metric)).toEqual(rows(mm));
   expect(sheetProof(metric, STRUCTURAL_GRAPHICS_SHEET, opts).findings).toEqual([]);
   const dim = { kind: "spot_elevation", offsetMm: 0, textOverride: "T.O. PEDESTAL SEE PLAN" };
   const edited = run(metric, { type: "update_drawing_item", itemId: "it-s543-spot", dim });
-  expect(captions(edited).sort()).toEqual([mm, dim.textOverride].sort());
+  // The edited datum keeps the typed words; the other detail keeps its measured value.
+  expect(captions(edited)).toEqual(["T.O. PEDESTAL", "SEE PLAN", `T.O. PEDESTAL ${mm}`].sort());
   const spot = showcaseStructuralGraphics().find(c => c.type === "add_drawing_item" && c.itemId === "it-s543-spot");
   expect(attempt(metric, { ...spot, itemId: "mismatched", dim }).ok).toBe(false);
 });
