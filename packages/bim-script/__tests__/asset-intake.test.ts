@@ -95,6 +95,53 @@ describe("rendering.reviewAssetIntake", () => {
     expect(await run(25.4)).toMatchObject({ status: "review", replacement: { portsLost: ["cold"], portsAdded: ["cold"] } });
   });
 
+  it("names an unknown intake option before looking for records", async () => {
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        // Simulate an untyped script with a misspelled top-level option.
+        rendering.reviewAssetIntake(ctx, { recrods: [rec()] } as never);
+      },
+    });
+    await expect(runScript(script, {
+      slice: sliceModel(model, script.manifest.reads, [], [...SERVER_FEATURES]), values: {}, scriptHash: "intake-options",
+    })).rejects.toThrow("recrods");
+  });
+
+  it("refuses unknown options in product evidence even when required fields are supplied", async () => {
+    const rating = { name: "Test", value: "1", basis: "verified" as const, source: "Sheet" };
+    const inputs = [
+      { rights: { ...rights, permision: "unknown" } },
+      { picture: { digest: "sha256:" + "a".repeat(64), permision: "unknown" } },
+      { size: { ...size, permision: "unknown" } },
+      { ratings: [{ ...rating, permision: "unknown" }] },
+    ];
+    for (const input of inputs) await expect(review([rec(input)])).rejects.toThrow("permision");
+  });
+
+  it("gives the record limit for a null spec and rejects null records and ratings in plain words", async () => {
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) { rendering.reviewAssetIntake(ctx, null as never); },
+    });
+    await expect(runScript(script, {
+      slice: sliceModel(model, script.manifest.reads, [], [...SERVER_FEATURES]), values: {}, scriptHash: "intake-null",
+    })).rejects.toThrow("give 1 to 500 records");
+    await expect(review([null as never])).rejects.toThrow("each record needs");
+    await expect(review([rec({ ratings: [null as never] })])).rejects.toThrow("each rating needs");
+    await expect(review([rec({ ratings: {} as never })])).rejects.toThrow("ratings must be a list");
+  });
+
+  it("refuses a partial view of the placed parts", async () => {
+    const script = defineScript({
+      kind: "layout", reads: { kinds: ["part_type"] }, parameters: {},
+      run(ctx) { rendering.reviewAssetIntake(ctx, { records: [rec({ partType: B, replaces: A })] }); },
+    });
+    await expect(runScript(script, {
+      slice: sliceModel(model, script.manifest.reads, [], [...SERVER_FEATURES]), values: {}, scriptHash: "intake-partial",
+    })).rejects.toThrow("needs a complete working model");
+  });
+
   it("holds a part type that isn't here, and refuses a record it can't read", async () => {
     expect((await review([rec({ partType: "no:such@1" })])).map((r) => [r.status, r.partType])).toEqual([["hold", null]]);
     await expect(review([])).rejects.toThrow("1 to 500 records");
