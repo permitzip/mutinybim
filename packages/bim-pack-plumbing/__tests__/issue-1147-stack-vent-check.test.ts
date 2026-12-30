@@ -147,11 +147,11 @@ describe("#1147 stack-vent-check: a fixture's drain is not a stack", () => {
 });
 
 /**
- * A stack-vented stack: a sanitary stack at x = 0 from `topFt` down to the building drain 2 ft under the
- * floor, the drain leaving its foot, and (unless `ventIn` is null) a vent going on up from its top.
+ * A stack-vented stack: a sanitary stack at x = 0 from `topFt` down to the building drain `baseFt`
+ * under the floor, the drain leaving its foot, and (unless `ventIn` is null) a vent going on up from its top.
  */
-function stack(b: Builder, { stackIn, ventIn, topFt, ventTopFt = 16 }: { stackIn: number; ventIn: number | null; topFt: number; ventTopFt?: number }): void {
-  b.ok({ type: "route_run", idPrefix: "stk", levelId: "lvl-1", domain: "pipe", size: PVC(stackIn), elevationMm: topFt * FT, flow: "with_points", system: SAN, points: [{ x: 0, y: 0, elevationMm: topFt * FT }, { x: 0, y: 0, elevationMm: -2 * FT }, { x: 20 * FT, y: 0, elevationMm: -2 * FT }] });
+function stack(b: Builder, { stackIn, ventIn, topFt, baseFt = -2, ventTopFt = 16 }: { stackIn: number; ventIn: number | null; topFt: number; baseFt?: number; ventTopFt?: number }): void {
+  b.ok({ type: "route_run", idPrefix: "stk", levelId: "lvl-1", domain: "pipe", size: PVC(stackIn), elevationMm: topFt * FT, flow: "with_points", system: SAN, points: [{ x: 0, y: 0, elevationMm: topFt * FT }, { x: 0, y: 0, elevationMm: baseFt * FT }, { x: 20 * FT, y: 0, elevationMm: baseFt * FT }] });
   if (ventIn !== null) {
     b.ok({ type: "route_run", idPrefix: "sv", levelId: "lvl-1", domain: "pipe", size: PVC(ventIn), elevationMm: topFt * FT, system: VENT, points: [{ x: 0, y: 0, elevationMm: topFt * FT }, { x: 0, y: 0, elevationMm: ventTopFt * FT }] });
   }
@@ -163,10 +163,16 @@ function joinStack(b: Builder, id: string, typeId: string, def: PartTypeDefiniti
   b.ok({ type: "route_run", idPrefix: `${id}-br`, levelId: "lvl-1", domain: "pipe", size: PVC(at.branchIn), elevationMm: at.joinFt * FT, system: SAN, from: { kind: "part", partId: id, connectorId: "waste" }, points: [{ x: at.x * FT, y: at.y * FT, elevationMm: at.joinFt * FT }, { x: 0, y: 0, elevationMm: at.joinFt * FT }], to: { kind: "run_branch", segmentId: "stk-s1" } });
 }
 
-/** Three unvented fixtures on Level 1 draining into a 2" stack that goes on up full size: 2 + 2 + 1 = 5 DFU. */
+/**
+ * Three unvented fixtures across three branch intervals (>= 8 ft apart) draining into a 2" stack
+ * that goes on up full size: 2 + 2 + 1 = 5 DFU total (> 4 DFU), with <= 2 DFU per branch interval
+ * so IPC Table 913.4's per-branch-interval column stays clear and isolates the total-DFU check (#1182).
+ * `ks-1` sits near the top of the stack (no upper-story drainage above it) so circuit-vent checks on
+ * `ks-1`'s branch stay focused on pipe size.
+ */
 function overloadedTwoInchStack(ventMethod?: string): OneStoreyBuilding {
   const b = new OneStoreyBuilding();
-  stack(b, { stackIn: 2, ventIn: 2, topFt: 6 });
+  stack(b, { stackIn: 2, ventIn: 2, topFt: 6, baseFt: -18 });
   const sink = fixtureType("Kitchen Sink", 2, 1.5);
   const tagged: PartTypeDefinition = ventMethod === undefined ? sink : {
     ...sink,
@@ -174,8 +180,8 @@ function overloadedTwoInchStack(ventMethod?: string): OneStoreyBuilding {
     typeValues: { ...sink.typeValues, vent_method: ventMethod },
   };
   joinStack(b, "ks-1", "pt-ks", tagged, { levelId: "lvl-1", x: 0, y: 4, offsetFt: 3, joinFt: 2, branchIn: 1.5 });
-  joinStack(b, "ks-2", "pt-ks", null, { levelId: "lvl-1", x: 0, y: -4, offsetFt: 3, joinFt: 1.5, branchIn: 1.5 });
-  joinStack(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-1", x: -4, y: 0, offsetFt: 2.5, joinFt: 1, branchIn: 1.5 });
+  joinStack(b, "ks-2", "pt-ks2", sink, { levelId: "lvl-1", x: 0, y: -4, offsetFt: -6, joinFt: -7, branchIn: 1.5 });
+  joinStack(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { levelId: "lvl-1", x: -4, y: 0, offsetFt: -15, joinFt: -16, branchIn: 1.5 });
   return b;
 }
 
