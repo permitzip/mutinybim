@@ -2770,6 +2770,13 @@ export default defineScript({
     topics: ["metal deck", "steel deck", "bare deck", "roof deck", "canopy", "1.5B", "3PLN", "Vulcraft", "gauge", "span direction", "load path", "struct.metal_deck", "structure"],
   },
   {
+    name: "structural.steelJoist",
+    summary: "Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.joist_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.",
+    topics: ["open web steel joist", "joist girder", "SJI", "bar joist", "OWSJ", "steel roof joist", "joist loads", "panel point load", "coordination envelope", "steel joists"],
+    signature: "steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string",
+    example: kitExampleSource("open-web-steel-joists"),
+  },
+  {
     name: "structural.metalDeckChecks",
     summary: "Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span. Each result is `ok`, `over` or `not_checked` with the reason; a missing value or source is `not_checked`, never a pass. Wind uplift and diaphragm shear are never checked. Include beams and slabs in the script's reads.",
     signature: "metalDeckChecks(ctx: ScriptContext, deckIds?: string | readonly string[]): MetalDeckCheck[]",

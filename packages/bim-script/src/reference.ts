@@ -6595,6 +6595,21 @@ export interface SpecReferenceCensusReport {
   };
   readonly rows: readonly SpecCensusRow[]; readonly reasons: readonly string[];
 }
+export interface SteelJoistSpec {
+  readonly role: "joist" | "girder";
+  readonly level: string;
+  readonly from: PlanPoint;
+  readonly to: PlanPoint;
+  readonly mark: string;
+  readonly width: Measure;
+  readonly depth: Measure;
+  /** Uniform line loads for a joist, forces per panel point for a girder. */
+  readonly totalLoad: Measure;
+  readonly liveLoad: Measure;
+  readonly startOffset?: Measure;
+  readonly endOffset?: Measure;
+  readonly id?: string;
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface ZoneCeilingAssemblySpec { readonly zoneId: string; readonly expected?: { readonly modelId: string; readonly revision: number } }
 export interface ZoneAssemblySource { readonly id: string; readonly version: number; readonly kind: string }

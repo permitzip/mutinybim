@@ -1339,6 +1339,7 @@ structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): s
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
 structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]
 structural.steelHeader :: steelHeader(input: SteelHeaderInput): SteelHeaderResult
+structural.steelJoist :: steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
 structural.steelMember :: steelMember(input: CfsMemberInput): SteelMemberResult
 structural.steelPrescriptive :: steelPrescriptive(input: SteelPrescriptiveInput): SteelPrescriptiveResult
 structural.steelProductCheck :: steelProductCheck(product: SteelProduct): SteelPublishedRow[]
