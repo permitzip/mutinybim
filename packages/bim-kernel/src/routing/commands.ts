@@ -23,6 +23,7 @@ import {
   hostHalfWidth,
   hostedPoints,
   isPlumbLeg,
+  isPlumbRiserSegment,
   isVertical,
   len3,
   linkAt,
@@ -30,6 +31,7 @@ import {
   p3,
   partConnector,
   portInfo,
+  riserHalfWidth,
   round3,
   segmentAxis,
   sub3,
@@ -780,12 +782,16 @@ function onRiserCentre(model: ModelState, cmd: RouteRunCommand): RouteRunCommand
     const host = model.elements[asElementId(ep.segmentId)];
     const at = points[i];
     const beyond = points[next];
-    if (host?.kind !== "run_segment" || !at || !beyond || Math.hypot(host.end.x - host.start.x, host.end.y - host.start.y) > 1e-6) continue;
+    if (host?.kind !== "run_segment" || !at || !beyond || !isPlumbRiserSegment(host)) continue;
     const off = { x: at.x - host.start.x, y: at.y - host.start.y };
     const out = { x: beyond.x - at.x, y: beyond.y - at.y };
     const distance = Math.hypot(off.x, off.y);
     const length = Math.hypot(out.x, out.y);
-    if (distance <= tol || length <= tol || distance > bodyReachMm(host.size) + tol) continue;
+    if (distance <= tol || length <= tol) continue;
+    const reach = hasSides(host.size)
+      ? riserHalfWidth(host.size, p3(out.x / length, out.y / length, 0), segmentWidthAxis(model.elements, host))
+      : bodyReachMm(host.size);
+    if (distance > reach + tol) continue;
     if (Math.abs(off.x * out.y - off.y * out.x) / length > tol || off.x * out.x + off.y * out.y < 0) continue;
     points = points.map((p, j) => (j === i ? { ...p, x: host.start.x, y: host.start.y } : p));
   }

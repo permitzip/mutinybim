@@ -30,10 +30,10 @@ export function showcaseStackTieInSheet(model: ModelState): readonly Command[] {
     {
       type: "create_view", viewId: "view-p159-section", name: "Three branches into one stack", viewType: "section",
       crop: { min: { x: 0, y: 0 }, max: { x: 14 * FT, y: 13 * FT } },
-      props: { discipline: "plumbing", scale: 24, groupDisplay: { [GROUP]: "show" }, section: { start: pt(-2 * FT, -3), end: pt(12 * FT, -3), depthMm: 6 * FT, direction: 1 } },
+      props: { discipline: "plumbing", scale: 12, groupDisplay: { [GROUP]: "show" }, section: { start: pt(-2 * FT, -3), end: pt(12 * FT, -3), depthMm: 6 * FT, direction: 1 } },
     },
     { type: "create_sheet", sheetId: SHEET, number: "P-159", name: "BRANCHES INTO A STACK", discipline: "plumbing", group: "Plumbing", sortOrder: 659 },
-    { type: "place_viewport", viewportId: "vp-p159-section", sheetId: SHEET, viewId: "view-p159-section", center: { x: 260, y: 330 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-p159-section", sheetId: SHEET, viewId: "view-p159-section", center: { x: 386, y: 320 }, scale: 12 },
     {
       type: "create_text_note", itemId: "note-p159-stack-tie-ins", ownerId: SHEET, at: { x: 45, y: 55 }, width: 520,
       paragraphs: [
