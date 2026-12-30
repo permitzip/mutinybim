@@ -1,4 +1,4 @@
-import { withoutPointsOnEdges, type ImportIndexedMesh, type Vec2 } from "@permitzip/bim-kernel";
+import { convexHullCcw, pointSegmentDistanceMm, signedClosedTriangleMeshVolumeM3, withoutPointsOnEdges, type ImportIndexedMesh, type Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * Straight stair flights and flat landings read from closed triangulated meshes
@@ -70,58 +70,12 @@ interface UpTri {
 const dot2 = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
 const minus2 = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
 
-function key3(x: number, y: number, z: number): string {
-  return `${Math.round(x / SNAP_MM)},${Math.round(y / SNAP_MM)},${Math.round(z / SNAP_MM)}`;
-}
-
 function key2(p: Vec2, step = SNAP_MM): string {
   return `${Math.round(p.x / step)},${Math.round(p.y / step)}`;
 }
 
-function edgeKey(a: string, b: string): string {
-  return a < b ? `${a}|${b}` : `${b}|${a}`;
-}
-
-function isClosedTriangleMesh(mesh: ImportIndexedMesh): boolean {
-  const { positionsMm: pos, indices } = mesh;
-  const counts = new Map<string, number>();
-  for (let t = 0; t < indices.length; t += 3) {
-    const i0 = indices[t] as number;
-    const i1 = indices[t + 1] as number;
-    const i2 = indices[t + 2] as number;
-    const k0 = key3(pos[3 * i0] as number, pos[3 * i0 + 1] as number, pos[3 * i0 + 2] as number);
-    const k1 = key3(pos[3 * i1] as number, pos[3 * i1 + 1] as number, pos[3 * i1 + 2] as number);
-    const k2 = key3(pos[3 * i2] as number, pos[3 * i2 + 1] as number, pos[3 * i2 + 2] as number);
-    for (const [a, b] of [[k0, k1], [k1, k2], [k2, k0]] as const) {
-      if (a === b) continue;
-      const k = edgeKey(a, b);
-      counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
-  }
-  if (counts.size === 0) return false;
-  for (const c of counts.values()) if (c !== 2) return false;
-  return true;
-}
-
-function convexHull(points: readonly Vec2[]): Vec2[] {
-  const q = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
-  if (q.length < 3) return q;
-  const cross = (o: Vec2, a: Vec2, b: Vec2): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const half = (pts: readonly Vec2[]): Vec2[] => {
-    const out: Vec2[] = [];
-    for (const v of pts) {
-      while (out.length >= 2 && cross(out[out.length - 2] as Vec2, out[out.length - 1] as Vec2, v) <= 0) out.pop();
-      out.push(v);
-    }
-    return out;
-  };
-  const lower = half(q);
-  const upper = half([...q].reverse());
-  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
-}
-
 function narrowestWidth(points: readonly Vec2[]): number {
-  const h = convexHull(points);
+  const h = convexHullCcw(points);
   if (h.length < 3) return 0;
   let best = Infinity;
   for (let i = 0; i < h.length; i++) {
@@ -143,21 +97,13 @@ function narrowestWidth(points: readonly Vec2[]): number {
   return Number.isFinite(best) ? best : 0;
 }
 
-function pointToSegmentDist(p: Vec2, a: Vec2, b: Vec2): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
-  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
-}
-
 function trianglesTouch(t1: UpTri, t2: UpTri): boolean {
   if (t1.maxX + T_JUNCTION_MM < t2.minX || t2.maxX + T_JUNCTION_MM < t1.minX
     || t1.maxY + T_JUNCTION_MM < t2.minY || t2.maxY + T_JUNCTION_MM < t1.minY) return false;
   const e1: readonly (readonly [Vec2, Vec2])[] = [[t1.a, t1.b], [t1.b, t1.c], [t1.c, t1.a]];
   const e2: readonly (readonly [Vec2, Vec2])[] = [[t2.a, t2.b], [t2.b, t2.c], [t2.c, t2.a]];
-  for (const p of [t1.a, t1.b, t1.c]) for (const [a, b] of e2) if (pointToSegmentDist(p, a, b) <= T_JUNCTION_MM) return true;
-  for (const p of [t2.a, t2.b, t2.c]) for (const [a, b] of e1) if (pointToSegmentDist(p, a, b) <= T_JUNCTION_MM) return true;
+  for (const p of [t1.a, t1.b, t1.c]) for (const [a, b] of e2) if (pointSegmentDistanceMm(p, a, b) <= T_JUNCTION_MM) return true;
+  for (const p of [t2.a, t2.b, t2.c]) for (const [a, b] of e1) if (pointSegmentDistanceMm(p, a, b) <= T_JUNCTION_MM) return true;
   return false;
 }
 
@@ -295,34 +241,10 @@ export function readStairMeshTreads(meshes: readonly ImportIndexedMesh[]): Stair
       if (z > zMax) zMax = z;
     }
     if (m.closed === false) return { kind: "invalid", reason: "its shape is an open mesh" };
-    if (m.closed === undefined && !isClosedTriangleMesh(m)) return { kind: "invalid", reason: "its shape is an open mesh" };
-
-    // Signed volume shifted to the first vertex keeps precision under survey offsets
-    // and normalises inward-wound shells so upward tread faces always point +Z.
-    const oIdx = indices[0] as number;
-    const ox = pos[3 * oIdx] as number;
-    const oy = pos[3 * oIdx + 1] as number;
-    const oz = pos[3 * oIdx + 2] as number;
-    let vol6 = 0;
-    for (let t = 0; t < indices.length; t += 3) {
-      const i0 = indices[t] as number;
-      const i1 = indices[t + 1] as number;
-      const i2 = indices[t + 2] as number;
-      const ax = (pos[3 * i0] as number) - ox;
-      const ay = (pos[3 * i0 + 1] as number) - oy;
-      const az = (pos[3 * i0 + 2] as number) - oz;
-      const bx = (pos[3 * i1] as number) - ox;
-      const by = (pos[3 * i1 + 1] as number) - oy;
-      const bz = (pos[3 * i1 + 2] as number) - oz;
-      const cx = (pos[3 * i2] as number) - ox;
-      const cy = (pos[3 * i2 + 1] as number) - oy;
-      const cz = (pos[3 * i2 + 2] as number) - oz;
-      vol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
-    }
-    if (!Number.isFinite(vol6) || Math.abs(vol6) < 1e-3) {
-      return { kind: "invalid", reason: "its shape has no solid volume" };
-    }
-    const orient = vol6 < 0 ? -1 : 1;
+    const volume = signedClosedTriangleMeshVolumeM3(pos, indices, true);
+    if (volume === undefined) return { kind: "invalid", reason: "its shape is an open mesh" };
+    if (Math.abs(volume) < 1e-3 / 6e9) return { kind: "invalid", reason: "its shape has no solid volume" };
+    const orient = volume < 0 ? -1 : 1;
 
     for (let t = 0; t < indices.length; t += 3) {
       const i0 = indices[t] as number;

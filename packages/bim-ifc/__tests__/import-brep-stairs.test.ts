@@ -248,10 +248,11 @@ describe("IFC import: faceted-brep stairs and landings (#926)", () => {
     expect(Math.hypot(nosStair.end.x - nosStair.start.x, nosStair.end.y - nosStair.start.y)).toBeCloseTo(1000, 1);
   });
 
-  it("converts an IFC4 closed IfcTriangulatedFaceSet straight flight", () => {
+  it.each([false, true])("verifies a claimed closed IFC4 stair mesh, missing side triangle = %s", (missingSide) => {
     const f = IfcText.start();
     f.storey("Level 1", 0);
     const tris = triangulateFaces(monolithicFlightFaces(3, 250, 180, 0, 1000));
+    if (missingSide) tris.shift();
     const coords: P3[] = [];
     const idxMap = new Map<string, number>();
     const idx = (p: P3): number => {
@@ -269,6 +270,11 @@ describe("IFC import: faceted-brep stairs and landings (#926)", () => {
     f.product("Level 1", "IFCSTAIR", "TFS stair", [0, 0, 0], f.body([tfs], "Body", "Tessellation"), ".STRAIGHT_RUN_STAIR.");
 
     const { stairs, linked } = importArch(f.text());
+    if (missingSide) {
+      expect(stairs).toHaveLength(0);
+      expect(linked).toEqual(["its shape is an open mesh"]);
+      return;
+    }
     expect(linked).toEqual([]);
     expect(stairs[0]).toMatchObject({ start: { x: 0, y: 500 }, end: { x: 750, y: 500 }, widthMm: 1000, risers: 4 });
   });
