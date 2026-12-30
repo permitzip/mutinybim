@@ -17753,6 +17753,13 @@ export default defineScript({
       contactFromMm: hit?.clearBeforeMm ?? null, touchingByMm: hit?.touchesByMm ?? null,
       clearToMm: turn.clearBeforeMm, firstContact: turn.firstContact, unresolvedCount: turn.unresolved.length,
     });
+    // The fire truck route on the site plan is a study line. Show its
+    // coverage separately from the physical pallet that stops TRUCK-A.
+    const route = turn.coverage.find((row) => row.id === "fl-swept-fire");
+    if (route) ctx.report("Fire apparatus route on the site plan", {
+      id: route.id, grade: route.grade, reason: route.reason,
+      unresolved: turn.unresolved.includes(route.id),
+    });
     if (parked && parkedCoverage) ctx.report("PLAY-1, parked round assembly on G-441", {
       part: parked.mark, grade: parkedCoverage.grade, reason: parkedCoverage.reason,
       unresolved: forklift.unresolved.includes(parked.id),
@@ -22957,6 +22964,144 @@ export default defineScript({
 });
 ```
 
+## As-built element differences with recorded reasons and live feedback log schedule
+
+Compares a baseline design snapshot against an as-built state with documents.asBuiltDifferences (classifying moved and resized elements, joining field-verify answers, and reporting "no recorded reason" on unexplained changes) and places a live status-filtered feedback log schedule on a sheet with documents.feedbackLogSchedule.
+
+Run it: `npm run example -- as-built-differences`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/as-built-differences.ts`](../../packages/bim-script/examples/as-built-differences.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * As-built element differences with recorded reasons and a live status-filtered
+ * feedback log schedule (#2261).
+ *
+ * Models two design-record walls and then applies as-built site changes:
+ * - Wall `asbuilt-wall-1` shifts 600 mm north with a linked field-verify
+ *   question and answer explaining the site shift.
+ * - Wall `asbuilt-wall-2` thickens from 150 mm to 200 mm with no linked
+ *   recorded reason — so `documents.asBuiltDifferences` explicitly reports
+ *   `hasRecordedReason: false` and `reasonSummary: "no recorded reason"`.
+ * - An open follow-up RFI is recorded on `asbuilt-wall-2`, and a live
+ *   status-filtered feedback log schedule (`documents.feedbackLogSchedule`) is
+ *   placed on sheet G-964 showing only `open` records while a second query
+ *   reads `answered` records.
+ *
+ * Across saved versions on a versioned model server, declare
+ * `reads.asBuiltDifferences` (`{ from: "Design Record", to: "As-Built" }`)
+ * and call `documents.asBuiltDifferences(ctx)` with no edits required.
+ *
+ * Run locally with `npm run example -- as-built-differences`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const X0 = 1150;
+const x0Mm = Math.round(units.in_(ft(X0), "mm"));
+const x1Mm = Math.round(units.in_(ft(X0 + 20), "mm"));
+const y2Mm = Math.round(units.in_(ft(15), "mm"));
+const hMm = Math.round(units.in_(ft(10), "mm"));
+const at = (xFt: number, yFt: number) => ({ x: ft(X0 + xFt), y: ft(yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Compare as-built differences with recorded reasons and place a live feedback log schedule");
+    ctx.note({ publicNote: "Classify moved and resized as-built elements with recorded reasons and place a status-filtered live feedback log schedule." });
+
+    const level = building.level(ctx, { id: "asbuilt-level-1", name: "As-Built Sample Level", elevation: ft(0) });
+    const w1 = building.wall(ctx, { id: "asbuilt-wall-1", level, from: at(0, 0), to: at(20, 0), thickness: mm(150), height: ft(10) });
+    const w2 = building.wall(ctx, { id: "asbuilt-wall-2", level, from: at(0, 15), to: at(20, 15), thickness: mm(150), height: ft(10) });
+
+    // Baseline design-record snapshot before field changes.
+    const baseline = {
+      elements: {
+        [level]: { id: level, kind: "level", name: "As-Built Sample Level", elevationMm: 0 },
+        [w1]: { id: w1, kind: "wall", levelId: level, wallType: "generic", start: { x: x0Mm, y: 0 }, end: { x: x1Mm, y: 0 }, thickness: 150, height: hMm },
+        [w2]: { id: w2, kind: "wall", levelId: level, wallType: "generic", start: { x: x0Mm, y: y2Mm }, end: { x: x1Mm, y: y2Mm }, thickness: 150, height: hMm },
+      },
+    };
+
+    // 1. W-1 shifted 600 mm north with a recorded field-verify question & answer.
+    ctx.edit({
+      type: "move_wall",
+      wallId: w1,
+      delta: { x: 0, y: 600 },
+    });
+    const fv = documents.addQuestion(ctx, {
+      id: "asbuilt-fv-1",
+      type: "field_verify",
+      number: "FV-1",
+      askOf: "Contractor",
+      text: "Existing column footing prevented placing W-1 on grid; shifted 600 mm north.",
+      elementIds: [w1],
+    });
+    ctx.edit({
+      type: "answer_question",
+      questionId: fv,
+      answer: "Verified on site and accepted for as-built record.",
+      at: "2026-12-10T14:00:00.000Z",
+    });
+
+    // 2. W-2 thickened from 150 mm to 200 mm with NO recorded reason.
+    ctx.edit({
+      type: "set_element_thickness",
+      elementIds: [w2],
+      thicknessMm: 200,
+    });
+
+    // Compare baseline against current as-built working state.
+    const diff = documents.asBuiltDifferences(ctx, {
+      baseline: baseline as never,
+      elementIds: [w1, w2],
+    });
+    ctx.report("As-built differences", {
+      counts: diff.counts,
+      rows: diff.differences.map((d) => ({
+        elementId: d.elementId,
+        categories: d.categories,
+        planarMm: d.movement?.planarMm ?? null,
+        resize: d.resize ? `${d.resize.before} -> ${d.resize.after}` : null,
+        hasRecordedReason: d.hasRecordedReason,
+        reasonSummary: d.reasonSummary,
+      })),
+    });
+
+    // Record an open RFI for the unexplained resize, then place a live status-filtered feedback log schedule on G-964.
+    documents.addQuestion(ctx, {
+      id: "asbuilt-rfi-open",
+      number: "RFI-ASBUILT-1",
+      askOf: "Structural",
+      text: "Confirm why wall asbuilt-wall-2 was built at 200 mm thickness instead of 150 mm.",
+      elementIds: [w2],
+    });
+
+    const sheet = documents.sheet(ctx, { id: "sheet-asbuilt-feedback", number: "G-964", name: "AS-BUILT FEEDBACK LOG" });
+    const openLog = documents.feedbackLogSchedule(ctx, {
+      statuses: ["open"],
+      elementIds: [w1, w2],
+      title: "OPEN AS-BUILT FEEDBACK LOG",
+      sheet,
+      at: { x: mm(20), y: mm(25) },
+      maxWidth: mm(320),
+    });
+    const answeredLog = documents.feedbackLogSchedule(ctx, {
+      statuses: ["answered"],
+      elementIds: [w1, w2],
+    });
+    ctx.report("Feedback log schedules", {
+      openCount: openLog.total,
+      openItems: openLog.entries.map((e) => `${e.label} (${e.status})`),
+      answeredCount: answeredLog.total,
+      answeredItems: answeredLog.entries.map((e) => `${e.label} (${e.status})`),
+      placedItemId: openLog.itemId,
+    });
+  },
+});
+```
+
 ## Check rule settings
 
 Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
@@ -24805,6 +24950,562 @@ export default defineScript({
       noRoute: routes.routes.filter((r) => r.status !== "reached").map((r) => ({ fixture: r.from, status: r.status, why: r.message })),
     });
     ctx.report("Door clearance findings", doorFindings.map((f) => f.message));
+  },
+});
+```
+
+## Mechanical equipment in a plant room, laid out round constraints and checked with technicalRoomFit
+
+A 6.4 m by 4.6 m plant room with an inswing 1000 mm service door and a structural column. Reads the room's constraints (building.roomConstraints), places an air handler (inlet, front service clearance, top headroom) and a pump skid clear of the door swing, clear path and column, verifies plan fit and equipment removal through the door against a tight comparison alcove with documents.technicalRoomFit, then runs post-layout checks (building.roomConstraints again, checks.clashes, building.pathOfTravel, checks.doorClearance) and reports pass/fail before approval. A layout check, not a code determination.
+
+Run it: `npm run example -- assistant-plant-room-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/assistant-plant-room-layout.ts`](../../packages/bim-script/examples/assistant-plant-room-layout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Mechanical equipment in a plant room, laid out the way an assistant should: read the room's constraints
+ * first, place equipment round door swings, clear paths and columns with room for service access, verify
+ * plan fit and equipment removal with `documents.technicalRoomFit`, then run post-layout clash and
+ * circulation checks so the person sees pass/fail evidence before approving.
+ *
+ * The setup builds a 6.4 m by 4.6 m plant room with an inward-swinging 1000 mm service door D-1 in the
+ * south wall and a structural column C-1 in the north-east corner, plus a compact alternate region
+ * PR-1-TIGHT for the plan-fit comparison. In a real model, skip the setup and pass the person's room
+ * (`space: "PR-1"`, or the selected space) and equipment types.
+ *
+ * 1. `building.roomConstraints` reads the room outline, door swing and clear path, existing column
+ *    obstruction and keep-clear zones.
+ * 2. An air-handling unit (`AHU-1`, with duct inlet `in`, 900 mm front `service` clearance and 600 mm top
+ *    `headroom` clearance) and a pump skid (`P-1`, with 750 mm front `service` clearance) are placed along
+ *    the north wall facing south toward the service aisle, skipping any spot that meets an obstruction,
+ *    a keep-clear zone or another unit's service zone.
+ * 3. `documents.technicalRoomFit` checks `AHU-1` (footprint, `in` inlet, `service` and `headroom`
+ *    clearances, and its removal path through door D-1) in the laid-out plant room `PR-1` against a tight
+ *    comparison alcove `PR-1-TIGHT`.
+ * 4. Post-layout checks: `building.roomConstraints` again (nothing in the door's keep-clear zones and
+ *    nothing standing in any equipment's own clearance zone), `checks.clashes` on the level,
+ *    `building.pathOfTravel` (36 in. route from the front of each unit's service zone to D-1), and
+ *    `checks.doorClearance`.
+ *
+ * A layout check, not a code determination or rigging sign-off. The equipment types are synthetic samples.
+ * Run it: `npm run example -- assistant-plant-room-layout`, or paste it to an assistant connected to MutinyBIM.
+ */
+import { building, checks, defineScript, documents, equipment, parts, units, type PlanPoint } from "@permitzip/bim-script";
+
+const mm = units.mm;
+// Clear of anything else in the model.
+const X = 680_000;
+const Y = 300_000;
+const at = (x: number, y: number) => ({ x: mm(X + x), y: mm(Y + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+/** A plan point back in the room's own millimetres. */
+const local = (p: PlanPoint) => ({ x: units.in_(p.x, "mm") - X, y: units.in_(p.y, "mm") - Y });
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+const boxOf = (outline: readonly PlanPoint[], grow = 0): Box => {
+  const pts = outline.map(local);
+  return {
+    x0: Math.min(...pts.map((p) => p.x)) - grow, y0: Math.min(...pts.map((p) => p.y)) - grow,
+    x1: Math.max(...pts.map((p) => p.x)) + grow, y1: Math.max(...pts.map((p) => p.y)) + grow,
+  };
+};
+const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+const WALL_GAP = 150;
+const SIDE_GAP = 400;
+const OFF_OBSTRUCTIONS = 300;
+const STEP = 100;
+
+export default defineScript({
+  kind: "layout",
+  // Room constraints, technicalRoomFit aisle checks, clashes and routes read every element on the level.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Plant room equipment laid out round room constraints and checked for fit and removal");
+    ctx.note({
+      publicNote: "Read the plant room's constraints, place mechanical equipment round door swings and obstructions, check plan fit and removal with documents.technicalRoomFit, and run clash and path-of-travel checks.",
+    });
+
+    // --- Setup: a plant room and synthetic equipment types. Skip this in a real model. ---
+    const level = building.level(ctx, { name: "Plant room layout sample", elevation: mm(0) });
+    // Walls on their centrelines, 200 mm thick: south (1), east (2), north (3), west (4).
+    const walls = building.walls(ctx, { level, points: rect(0, 0, 6400, 4600), closed: true, thickness: mm(200), height: mm(3400) });
+    // 1000 mm inward-swinging service door in the south wall, west jamb hinged ("start"), swings left (into the room).
+    const doorId = building.door(ctx, {
+      wall: walls.element(1), along: mm(1600), width: mm(1000), height: mm(2100), mark: "D-1", swing: "inward",
+    });
+    building.column(ctx, { level, at: at(5850, 4050), width: mm(500), depth: mm(500), height: mm(3400), mark: "C-1" });
+    const space = building.space(ctx, { level, number: "PR-1", name: "Plant room", outline: rect(100, 100, 6300, 4500), use: "storage" });
+    // A shallower alternate region to prove technicalRoomFit catches a pinched service clearance and removal path.
+    const tightRegion = building.space(ctx, {
+      level, number: "PR-1-TIGHT", name: "Tight plant alcove", outline: rect(100, 2900, 6300, 4500), use: "storage",
+    });
+
+    const ahuDef = parts.part("Sample air handler", { type: "Plant room sample", category: "mechanical_equipment" });
+    // Local +x is front: at rotationDeg -90, front faces south (-y) toward the service aisle and door.
+    ahuDef.box({ length: mm(800), width: mm(1200), height: mm(1100) });
+    ahuDef.connector("front", { id: "in", label: "Return inlet", shape: "rect", width: mm(400), height: mm(250), domain: "duct", systemKind: "return_air" });
+    ahuDef.clearance({ id: "service", name: "AHU service access", purpose: "service_access", face: "front", depth: mm(900) });
+    ahuDef.clearance({ id: "headroom", name: "AHU top headroom", purpose: "service_access", face: "top", depth: mm(600) });
+
+    const pumpDef = parts.part("Sample pump skid", { type: "Plant room sample", category: "mechanical_equipment" });
+    pumpDef.box({ length: mm(500), width: mm(900), height: mm(700) });
+    pumpDef.connector("front", { id: "in", label: "Suction inlet", shape: "round", diameter: mm(100), domain: "pipe", systemKind: "chilled_water_supply" });
+    pumpDef.clearance({ id: "service", name: "Pump service access", purpose: "service_access", face: "front", depth: mm(750) });
+
+    const ahuTypeId = ctx.id("plant-ahu");
+    const pumpTypeId = ctx.id("plant-pump");
+    ctx.edit({
+      type: "save_part_types",
+      label: "Sample plant room equipment types",
+      types: [
+        { typeId: ahuTypeId, definition: ahuDef.build() },
+        { typeId: pumpTypeId, definition: pumpDef.build() },
+      ],
+    });
+
+    // --- 1. Read the plant room's constraints before placing anything. ---
+    const room = building.roomConstraints(ctx, { space });
+    const blocked: Box[] = [
+      ...room.obstructions.flatMap((o) => o.outlines.map((outline) => boxOf(outline, OFF_OBSTRUCTIONS))),
+      ...room.keepOut.map((k) => boxOf(k.outline)),
+    ];
+    const inside = boxOf(room.outline);
+    const northWall = inside.y1;
+
+    // --- 2. Place equipment along the north wall facing south (-90 deg), keeping footprint + service clear. ---
+    const plan = [
+      { mark: "AHU-1", typeId: ahuTypeId, depth: 800, width: 1200, service: 900 },
+      { mark: "P-1", typeId: pumpTypeId, depth: 500, width: 900, service: 750 },
+    ] as const;
+
+    const placed: {
+      readonly id: string;
+      readonly mark: string;
+      readonly center: PlanPoint;
+      readonly serviceFront: PlanPoint;
+    }[] = [];
+    let nextX = inside.x0 + SIDE_GAP;
+    for (const item of plan) {
+      let x0 = nextX;
+      const yTop = northWall - WALL_GAP;
+      const candidate = (x: number): Box => ({
+        x0: x,
+        y0: yTop - item.depth - item.service,
+        x1: x + item.width,
+        y1: yTop,
+      });
+      while (x0 + item.width <= inside.x1 - SIDE_GAP && blocked.some((b) => meets(candidate(x0), b))) {
+        x0 += STEP;
+      }
+      if (x0 + item.width > inside.x1 - SIDE_GAP) {
+        throw new Error(`No clear spot along the north wall for ${item.mark}`);
+      }
+      const cx = x0 + item.width / 2;
+      const cy = yTop - item.depth / 2;
+      const part = equipment.place(ctx, {
+        level, type: item.typeId, at: at(cx, cy), height: mm(0), rotationDeg: -90, mark: item.mark,
+      });
+      const reserve = candidate(x0);
+      blocked.push({ x0: reserve.x0 - SIDE_GAP, y0: reserve.y0, x1: reserve.x1 + SIDE_GAP, y1: reserve.y1 });
+      placed.push({
+        id: part.id,
+        mark: item.mark,
+        center: at(cx, cy),
+        // Where a technician stands to reach the unit: the outer edge of its front service clearance.
+        serviceFront: at(cx, yTop - item.depth - item.service - 100),
+      });
+      nextX = x0 + item.width + SIDE_GAP;
+    }
+
+    const ahu = placed[0]!;
+    const ahuLocal = local(ahu.center);
+    // --- 3. Check plan fit and removal path for AHU-1 via documents.technicalRoomFit. ---
+    const basisSheet = documents.sheet(ctx, { number: "M-299", name: "Plant room layout fit basis", titleBlock: "ansi_b_mutinybim" });
+    const leaf = { doorId, hinge: "start" as const, swingsTo: "left" as const };
+    // Pull south from AHU-1 into the open service aisle, align with D-1 (x = 1600), and exit to the door's inside face (y = 100).
+    const removalPath = [at(ahuLocal.x, ahuLocal.y), at(ahuLocal.x, 1900), at(1600, 1900), at(1600, 100)];
+    const fit = documents.technicalRoomFit(ctx, {
+      equipmentId: ahu.id,
+      drawingBasisIds: [basisSheet],
+      inletIds: ["in"],
+      clearanceIds: ["service", "headroom"],
+      variants: [
+        { name: "Laid-out plant room (PR-1)", regionId: space, removal: { ...leaf, path: removalPath } },
+        { name: "Tight comparison alcove (PR-1-TIGHT)", regionId: tightRegion, removal: { ...leaf, path: [at(ahuLocal.x, ahuLocal.y), at(1600, 100)] } },
+      ],
+    });
+    const laidOutFit = fit.variants[0]!;
+    const plantRoomFitPasses = laidOutFit.footprint.status === "inside_plan"
+      && laidOutFit.inlets.every((i) => i.status === "inside_plan")
+      && laidOutFit.clearances.every((c) => c.status === "inside_plan")
+      && laidOutFit.removal?.status === "clear";
+
+    // --- 4. Post-layout checks: roomConstraints, clashes, pathOfTravel, doorClearance. ---
+    const after = building.roomConstraints(ctx, { space });
+    const placedIds = new Set(placed.map((p) => p.id));
+    const inDoorZones = after.keepOut
+      .filter((k) => k.source !== "part_clearance" && k.standing.some((id) => placedIds.has(id)))
+      .map((k) => k.label);
+    const serviceZones = after.keepOut.filter((k) => k.source === "part_clearance" && placedIds.has(k.of));
+    const blockedService = serviceZones
+      .filter((k) => k.standing.length > 0)
+      .map((k) => ({ zone: k.label, standing: k.standing }));
+    const clearancesClear = after.complete && inDoorZones.length === 0
+      && new Set(serviceZones.map((k) => k.of)).size === placed.length
+      && blockedService.length === 0;
+
+    const clashFindings = checks.clashes(ctx, { level });
+    const clashErrors = clashFindings.filter((f) => f.severity === "error");
+
+    const routes = building.pathOfTravel(ctx, {
+      level,
+      from: placed.map((p) => ({ label: p.mark, at: p.serviceFront })),
+      to: room.doors.map((d) => d.id),
+      width: units.in(36),
+      doorWidth: units.in(32),
+    });
+    const everyRouteClear = routes.summary.reached === placed.length && routes.routes.every((r) => r.clear);
+    const doorFindings = checks.doorClearance(ctx, { level });
+
+    ctx.report("Room constraints read", {
+      room: `${room.number} ${room.name}`,
+      doors: room.doors.map((d) => `${d.mark}: ${d.swing}`),
+      obstructions: room.obstructions.map((o) => `${o.label} (${o.kind})`),
+      keepOut: room.keepOut.map((k) => k.label),
+      complete: room.complete,
+    });
+    ctx.report("Equipment placed", placed.map((p) => ({ mark: p.mark, id: p.id })));
+    ctx.report(`Technical room fit passes for PR-1: ${plantRoomFitPasses ? "yes" : "no"}`, {
+      variants: fit.variants.map((v) => ({
+        option: v.name,
+        footprint: v.footprint.status,
+        inlets: v.inlets.map((i) => ({ id: i.id, status: i.status })),
+        clearances: v.clearances.map((c) => ({ id: c.id, status: c.status })),
+        removal: v.removal ? { status: v.removal.status, doorWideEnough: v.removal.doorWideEnough, blockedBy: v.removal.blockedBy, reasons: v.removal.reasons } : null,
+      })),
+      notChecked: fit.notChecked,
+    });
+    ctx.report(`Every equipment clearance stays empty: ${clearancesClear ? "yes" : "no"}`, {
+      zones: serviceZones.map((k) => k.label),
+      blockedService,
+      inDoorZones,
+    });
+    ctx.report(`Every equipment service front has a 36 in. route to D-1: ${everyRouteClear ? "yes" : "no"}`, {
+      equipment: placed.length,
+      reached: routes.summary.reached,
+      longest: routes.summary.longest,
+      noRoute: routes.routes.filter((r) => r.status !== "reached").map((r) => ({ equipment: r.from, status: r.status, why: r.message })),
+    });
+    ctx.report(`Level clash check clean: ${clashErrors.length === 0 ? "yes" : "no"}`, {
+      totalFindings: clashFindings.length,
+      errors: clashErrors.map((f) => f.message),
+      doorClearanceFindings: doorFindings.map((f) => f.message),
+    });
+  },
+});
+```
+
+## Compare two layout parameter sets and design options side by side (no blended score)
+
+A conditioned 10 m by 7 m studio room with windows, an inswing door and a column. Reads building.roomConstraints once, compares standard vs generous workstation spacing parameter sets separately per metric, places the chosen parameter set and runs post-layout verification (building.pathOfTravel, building.roomConstraints, checks.doorClearance, checks.clashes), checks the space program with documents.measureDesignOption, and compares glazing options side by side on energy, quantities and first cost via checks.compareOptions with per-metric rankings, explicit notCompared reasons and no blended score.
+
+Run it: `npm run example -- assistant-layout-compare`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/assistant-layout-compare.ts`](../../packages/bim-script/examples/assistant-layout-compare.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Compare two layout parameter sets side by side — standard vs generous workstation spacing — and compare
+ * two specification options on the same model revision with `checks.compareOptions` and
+ * `documents.measureDesignOption`, reporting each metric separately with no blended score.
+ *
+ * 1. Builds a conditioned 10 m by 7 m studio room (`ST-1`) with exterior walls, roof, three windows, an
+ *    inswing door `D-1`, and a structural column `C-1`.
+ * 2. Reads `building.roomConstraints` once and evaluates two layout parameter sets (`standard` vs
+ *    `generous` aisle width, wall setback, chair zone and obstruction clearance) against the same
+ *    room constraints without inventing a composite score.
+ * 3. Places the chosen parameter set (`parameters.layout`, default `"standard"`) and runs post-layout
+ *    verification (`building.pathOfTravel`, `building.roomConstraints`, `checks.doorClearance`,
+ *    `checks.clashes`).
+ * 4. Calls `documents.measureDesignOption` to check the studio against a typed space-program area brief,
+ *    and calls `checks.compareOptions` to compare baseline double glazing against two `ScenarioOverlay`
+ *    alternatives (triple glazing and unpriced specialty glazing) on energy, quantities and first cost
+ *    from one model revision — ranked per metric with explicit `notCompared` reasons and no blended score.
+ *
+ * A layout comparison and check, not a code determination or cost guarantee.
+ * Run it: `npm run example -- assistant-layout-compare`, or paste it to an assistant connected to MutinyBIM.
+ */
+import {
+  building, checks, defineScript, documents, units,
+  type CostSourceDef, type DesignOptionBrief, type PlanPoint, type ScenarioOverlay,
+} from "@permitzip/bim-script";
+
+const mm = units.mm;
+// Clear of anything else in the model.
+const X = 700_000;
+const Y = 300_000;
+const at = (x: number, y: number) => ({ x: mm(X + x), y: mm(Y + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const local = (p: PlanPoint) => ({ x: units.in_(p.x, "mm") - X, y: units.in_(p.y, "mm") - Y });
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+const boxOf = (outline: readonly PlanPoint[], grow = 0): Box => {
+  const pts = outline.map(local);
+  return {
+    x0: Math.min(...pts.map((p) => p.x)) - grow, y0: Math.min(...pts.map((p) => p.y)) - grow,
+    x1: Math.max(...pts.map((p) => p.x)) + grow, y1: Math.max(...pts.map((p) => p.y)) + grow,
+  };
+};
+const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+interface LayoutParameterSet {
+  readonly id: "standard" | "generous";
+  readonly label: string;
+  readonly deskWidthMm: number;
+  readonly deskDepthMm: number;
+  readonly deskGapMm: number;
+  readonly chairZoneMm: number;
+  readonly aisleMm: number;
+  readonly fromWallMm: number;
+  readonly offObstructionsMm: number;
+}
+
+const LAYOUT_SETS: readonly LayoutParameterSet[] = [
+  {
+    id: "standard", label: "Standard workstation spacing",
+    deskWidthMm: 1500, deskDepthMm: 750, deskGapMm: 100, chairZoneMm: 750,
+    aisleMm: 1050, fromWallMm: 800, offObstructionsMm: 350,
+  },
+  {
+    id: "generous", label: "Generous circulation spacing",
+    deskWidthMm: 1500, deskDepthMm: 750, deskGapMm: 250, chairZoneMm: 950,
+    aisleMm: 1400, fromWallMm: 1050, offObstructionsMm: 600,
+  },
+];
+
+interface PlannedSeat {
+  readonly label: string;
+  readonly deskCenter: PlanPoint;
+  readonly seatPoint: PlanPoint;
+}
+
+function planDesks(
+  outline: readonly PlanPoint[],
+  obstructions: readonly (readonly PlanPoint[])[],
+  keepOut: readonly (readonly PlanPoint[])[],
+  set: LayoutParameterSet,
+): PlannedSeat[] {
+  const blocked = [
+    ...obstructions.map((o) => boxOf(o, set.offObstructionsMm)),
+    ...keepOut.map((k) => boxOf(k)),
+  ];
+  const inside = boxOf(outline, -set.fromWallMm);
+  const stationDepth = set.deskDepthMm + set.chairZoneMm;
+  const seats: PlannedSeat[] = [];
+  for (let y0 = inside.y0; y0 + stationDepth <= inside.y1; y0 += stationDepth + set.aisleMm) {
+    for (let x0 = inside.x0; x0 + set.deskWidthMm <= inside.x1; x0 += set.deskWidthMm + set.deskGapMm) {
+      const spot: Box = { x0, y0, x1: x0 + set.deskWidthMm, y1: y0 + stationDepth };
+      if (blocked.some((b) => meets(spot, b))) continue;
+      seats.push({
+        label: `Desk ${seats.length + 1}`,
+        deskCenter: at(x0 + set.deskWidthMm / 2, y0 + set.chairZoneMm + set.deskDepthMm / 2),
+        seatPoint: at(x0 + set.deskWidthMm / 2, y0 + set.chairZoneMm / 2),
+      });
+    }
+  }
+  return seats;
+}
+
+const DOUBLE = "alc-window-double";
+const TRIPLE = "alc-window-triple";
+const SPECIAL = "alc-window-special";
+
+/** Made-up script-local unit rates (never stored). Intentionally omits SPECIAL so cost reports "not compared". */
+const priceBook: CostSourceDef = {
+  id: "alc-estimate",
+  party: { kind: "owner", id: "owner-1", label: "Owner" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  visibility: { kind: "party_only" },
+  rates: () =>
+    ([[DOUBLE, 85_000], [TRIPLE, 125_000]] as const).map(([typeId, minor]) => ({
+      typeId,
+      unitRate: { minor, currency: "USD" },
+      measure: "qto.count",
+      per: "ea",
+      provenance: { ownedBy: { party: "owner-1" }, source: "alc-estimate", date: "2026-12-01" },
+    })),
+};
+
+const envelopeOptions: readonly ScenarioOverlay[] = [
+  { scenario: { id: "triple", label: "Triple glazing package", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] },
+  { scenario: { id: "special", label: "Unpriced specialty glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    layout: {
+      type: "choice",
+      label: "Layout parameter set to place",
+      choices: [
+        { value: "standard", label: "Standard workstation spacing" },
+        { value: "generous", label: "Generous circulation spacing" },
+      ],
+      default: "standard",
+    },
+  },
+  run(ctx, values) {
+    const chosenId = values.layout === "generous" ? "generous" : "standard";
+    const chosen = LAYOUT_SETS.find((s) => s.id === chosenId)!;
+    ctx.label(`Compare layout parameter sets side by side (placing ${chosen.id})`);
+    ctx.note({
+      publicNote: `Evaluate standard vs generous layout parameter sets against room constraints, place ${chosen.id}, verify routes and clearances, and compare design options per metric with checks.compareOptions (no blended score).`,
+    });
+
+    // --- Setup: conditioned studio room with exterior walls, roof, windows, door and column. ---
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    for (const [typeId, name, u, shgc] of [
+      [DOUBLE, "Double glazed studio window", 2.8, 0.4],
+      [TRIPLE, "Triple glazed studio window", 1.0, 0.25],
+      [SPECIAL, "Specialty studio window", 0.8, 0.2],
+    ] as const) {
+      ctx.edit({
+        type: "create_element_type",
+        typeId,
+        name,
+        forKinds: ["opening"],
+        values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc },
+      });
+    }
+
+    const level = building.level(ctx, { name: "Layout compare sample", elevation: mm(0) });
+    const shell = rect(0, 0, 10000, 7000);
+    const slab = building.floor(ctx, { level, points: shell, thickness: mm(150) });
+    const walls = building.walls(ctx, {
+      level, points: shell, closed: true, thickness: mm(278), height: mm(3000),
+      values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true },
+    });
+    building.roof(ctx, {
+      level, form: "flat", baseOffset: mm(3000), points: shell,
+      values: { "material.layer_set": "architecture.roof_standing_seam_r30" },
+    });
+    building.door(ctx, { wall: walls.element(4), along: mm(3500), width: units.in(36), height: units.in(84), mark: "D-1", swing: "inward" });
+    for (const along of [2000, 5000, 8000]) {
+      building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), typeId: DOUBLE });
+    }
+    building.column(ctx, { level, at: at(5000, 3500), width: mm(400), depth: mm(400), height: mm(3000), mark: "C-1" });
+    const space = building.space(ctx, {
+      level, number: "ST-1", name: "Studio", outline: rect(139, 139, 9861, 6861), use: "office_space",
+    });
+
+    // --- 1. Compare both layout parameter sets against the same roomConstraints read. ---
+    const room = building.roomConstraints(ctx, { space });
+    const obsOutlines = room.obstructions.flatMap((o) => o.outlines);
+    const keepOutlines = room.keepOut.map((k) => k.outline);
+    const roomAreaM2 = units.in_(room.area, "m2");
+
+    const layoutComparison = LAYOUT_SETS.map((set) => {
+      const seats = planDesks(room.outline, obsOutlines, keepOutlines, set);
+      const deskAreaM2 = (seats.length * set.deskWidthMm * set.deskDepthMm) / 1e6;
+      return {
+        option: set.id,
+        label: set.label,
+        stations: seats.length,
+        aisleMm: set.aisleMm,
+        chairZoneMm: set.chairZoneMm,
+        fromWallMm: set.fromWallMm,
+        offObstructionsMm: set.offObstructionsMm,
+        deskFootprintPct: Number(((deskAreaM2 / roomAreaM2) * 100).toFixed(1)),
+        placedInPreview: set.id === chosen.id,
+        seats,
+      };
+    });
+
+    // --- 2. Place the chosen layout parameter set and verify it. ---
+    const selectedPlan = layoutComparison.find((row) => row.option === chosen.id)!;
+    for (const seat of selectedPlan.seats) {
+      building.furniture(ctx, {
+        level, at: seat.deskCenter, width: mm(chosen.deskWidthMm), depth: mm(chosen.deskDepthMm), height: mm(740), label: seat.label,
+      });
+    }
+
+    const after = building.roomConstraints(ctx, { space });
+    const deskIds = new Set(after.obstructions.filter((o) => o.label.startsWith("Desk ")).map((o) => o.id));
+    const inKeepOut = after.keepOut.filter((k) => k.standing.some((id) => deskIds.has(id))).map((k) => k.label);
+    const routes = building.pathOfTravel(ctx, {
+      level,
+      from: selectedPlan.seats.map((s) => ({ label: s.label, at: s.seatPoint })),
+      to: room.doors.map((d) => d.id),
+      width: units.in(36),
+      doorWidth: units.in(32),
+    });
+    const everySeatClear = selectedPlan.seats.length > 0 && routes.summary.reached === selectedPlan.seats.length && routes.routes.every((r) => r.clear);
+    const doorFindings = checks.doorClearance(ctx, { level });
+    const clashFindings = checks.clashes(ctx, { level });
+    const clashErrors = clashFindings.filter((f) => f.severity === "error");
+
+    // --- 3. Measure native area brief (documents.measureDesignOption) and compare options (checks.compareOptions). ---
+    const brief: DesignOptionBrief = {
+      title: "Studio layout area brief",
+      sources: ["Synthetic studio layout comparison"],
+      envelopeId: slab,
+      levelIds: [level],
+      program: [
+        { id: space, label: "Studio floor", minimumArea: units.of("area", 55, "m2"), priority: "required", retainOutline: true },
+      ],
+    };
+    const areaEvidence = documents.measureDesignOption(ctx, brief);
+    const optionTable = checks.compareOptions(ctx, { options: envelopeOptions, cost: { source: priceBook } });
+    const usd = (minor: number) => `$${(minor / 100).toLocaleString("en-US")}`;
+
+    ctx.report("Layout parameter sets compared (no blended score)", {
+      room: `${room.number} ${room.name}`,
+      roomAreaM2: Number(roomAreaM2.toFixed(2)),
+      rankingNote: "Metrics are reported separately per parameter set; there is no blended score.",
+      sets: layoutComparison.map(({ seats: _seats, ...summary }) => summary),
+      rankedBy: {
+        mostStations: [...layoutComparison].sort((a, b) => b.stations - a.stations).map((r) => r.option),
+        widestAisle: [...layoutComparison].sort((a, b) => b.aisleMm - a.aisleMm).map((r) => r.option),
+      },
+    });
+    ctx.report(`Placed layout (${chosen.id}) verified: ${everySeatClear && inKeepOut.length === 0 && clashErrors.length === 0 ? "yes" : "no"}`, {
+      placedStations: selectedPlan.seats.length,
+      reachedExit: routes.summary.reached,
+      longestRoute: routes.summary.longest,
+      inKeepOut,
+      doorClearanceFindings: doorFindings.map((f) => f.message),
+      clashErrors: clashErrors.map((f) => f.message),
+    });
+    ctx.report("Design options compared via checks.compareOptions (no blended score)", {
+      basis: optionTable.basis,
+      rows: [optionTable.baseline, ...optionTable.rows].map((r) => ({
+        option: r.label,
+        euiKbtuFt2: r.energy ? Number(r.energy.siteEuiKbtuPerFt2Yr.toFixed(2)) : "not compared",
+        annualEnergyCost: r.energy ? `$${Math.round(r.energy.annualEnergyCostUsd)}` : "not compared",
+        firstCost: r.cost ? usd(r.cost.totalMinor) : "not compared",
+        costDelta: r.cost ? usd(r.cost.deltaMinor) : "not compared",
+        changed: r.changedIds.length,
+        notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
+      })),
+      rankedBy: optionTable.rankedBy,
+      areaBrief: areaEvidence.status === "measured"
+        ? {
+          status: areaEvidence.status,
+          title: areaEvidence.title,
+          program: areaEvidence.program.map((p) => ({
+            id: p.id,
+            label: p.label,
+            status: p.status,
+            areaM2: p.shape ? Number(units.in_(p.shape.area, "m2").toFixed(2)) : null,
+          })),
+        }
+        : { status: areaEvidence.status, reason: areaEvidence.reason },
+    });
   },
 });
 ```
@@ -42256,6 +42957,98 @@ export default defineScript({
       savedSlope: was.saved.slope,
       gradedSlope: now.saved.slope,
       message: regrade.message,
+    });
+  },
+});
+```
+
+## Add a new surveyed site pipe from CAD and join it to an open end
+
+Lays an existing 8" PVC site water main and links a 3D DXF survey revision containing a new surveyed extension on layer W-NEW. civil.addCadSurveyPipe places the new pipe copying size, material, service/system and OD from the existing water pipe, records start and end inverts, and leaves both ends unconnected. civil.joinCadSurveyPipe then joins its matching collinear start end to the existing main's open end via connect_runs.
+
+Run it: `npm run example -- cad-survey-add-join-pipe`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cad-survey-add-join-pipe.ts`](../../packages/bim-script/examples/cad-survey-add-join-pipe.ts).
+
+```ts
+/**
+ * Add a new surveyed site pipe from a revised CAD utility drawing (left unconnected), then join it
+ * to one named open end of an existing site pipe when both ends already meet, face each other, and
+ * match in service/system and size. All edits go through the normal script preview and approval.
+ * All geometry is synthetic.
+ *
+ * Run: npm run example -- cad-survey-add-join-pipe
+ */
+import { building, civil, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const m = units.m;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "mep_system", "drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Add a new surveyed water pipe and join it to the existing open end");
+    ctx.note({ publicNote: "Place the new surveyed water pipe from layer W-NEW (unconnected), then join its start to the existing water main's open end. Preview it, then apply." });
+
+    const level = building.level(ctx, { name: "Survey datum", elevation: m(0) });
+    const existingRun = routes.along(ctx, {
+      id: "water-existing",
+      level,
+      domain: "pipe",
+      size: routes.pipe(units.in(8), "pvc"),
+      system: { id: "site-water", kind: "civil.water", name: "Site Water" },
+      height: m(-1.2),
+      points: [{ x: m(0), y: m(0) }, { x: m(10), y: m(0) }],
+    });
+    const existingPipe = existingRun.segment(1);
+
+    // Linked 3D DXF revision with a new surveyed 8" water main extension on layer W-NEW,
+    // meeting the existing pipe's open end at (10 m, 0 m, -1.2 m centerline).
+    const survey = documents.linkCad(ctx, {
+      id: "cad-water-survey-rev-b",
+      name: "water-survey-rev-b.dxf",
+      format: "dxf",
+      cadUnit: "m",
+      host: { kind: "level", level },
+      vectors: {
+        cadUnit: "m" as const,
+        layers: [{ name: "W-NEW", color: "#2563eb" }],
+        segments: [],
+        segments3d: [[10, 0, -1.2, 22, 0, -1.2, 0] as const],
+        bounds: { minX: 10, minY: 0, maxX: 22, maxY: 0, minZ: -1.5, maxZ: -1.0 },
+      },
+    });
+
+    // Step 2: Add the surveyed pipe copying size, material, service/system and OD from the existing water pipe.
+    // Both ends start unconnected; start and end inverts are recorded from the survey.
+    const added = civil.addCadSurveyPipe(ctx, {
+      id: "water-survey-new-1",
+      underlay: survey,
+      unit: "m",
+      layer: "W-NEW",
+      z: "centerline",
+      templateSegment: existingPipe,
+    });
+
+    // Step 3: Join the new pipe's open start end to the existing water main's open end.
+    const joined = civil.joinCadSurveyPipe(ctx, {
+      from: { segment: added.segmentId, end: "start" },
+      to: { segment: existingPipe, end: "end" },
+    });
+
+    ctx.report("Surveyed water pipe added and joined", {
+      existingPipe,
+      newPipe: added.segmentId,
+      addedConnectedInitially: added.connected,
+      invertsMm: added.invertsMm,
+      outerDiameterMm: added.template.outerDiameterMm,
+      planLengthMm: added.planLengthMm,
+      joined: {
+        from: joined.from,
+        to: joined.to,
+        gapMm: joined.gapMm,
+        angleOffDeg: joined.angleOffDeg,
+        connected: joined.connected,
+      },
     });
   },
 });

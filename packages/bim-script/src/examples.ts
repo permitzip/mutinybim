@@ -864,6 +864,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["gate", "compare gates", "design record", "as built", "as-built", "frozen stage", "estimate versus actual", "quantities by basis", "traceability"],
   },
   {
+    name: "as-built-differences",
+    title: "As-built element differences with recorded reasons and live feedback log schedule",
+    builds: "Compares a baseline design snapshot against an as-built state with documents.asBuiltDifferences (classifying moved and resized elements, joining field-verify answers, and reporting \"no recorded reason\" on unexplained changes) and places a live status-filtered feedback log schedule on a sheet with documents.feedbackLogSchedule.",
+    topics: ["as-built", "as-built differences", "field changes", "moved", "resized", "retyped", "no recorded reason", "feedback log", "feedback log schedule", "status filter", "documents.asBuiltDifferences", "documents.feedbackLogSchedule", "field verify"],
+  },
+  {
     name: "check-rule-settings",
     title: "Check rule settings",
     builds: "Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.",
@@ -1063,6 +1069,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fixtures in a washroom, laid out round the room's constraints",
     builds: "A 6 m by 3.6 m washroom with an inswing door, a high window and a pipe riser column. Reads the room's constraints (building.roomConstraints), then places three wall-hung water closets and two lavatories along the wet wall, each 15 in. from its centre to a side wall or the next fixture and with its clear floor in front (24 in. and 30 in.), skipping spots that meet the door's swing or the riser. Checks the result for the preview: no fixture in the door's keep-clear zones, nothing standing in any fixture's clear floor, a 36 in. route from in front of every fixture to the door (building.pathOfTravel), and the door's clear floor (checks.doorClearance). A layout check, not a code determination.",
     topics: ["layout suggestion", "assistant layout", "washroom layout", "restroom layout", "toilet room", "plumbing fixtures", "fixture layout", "water closet", "lavatory", "clear floor space", "fixture spacing", "room constraints", "keep clear", "door swing", "path of travel"],
+  },
+  {
+    name: "assistant-plant-room-layout",
+    title: "Mechanical equipment in a plant room, laid out round constraints and checked with technicalRoomFit",
+    builds: "A 6.4 m by 4.6 m plant room with an inswing 1000 mm service door and a structural column. Reads the room's constraints (building.roomConstraints), places an air handler (inlet, front service clearance, top headroom) and a pump skid clear of the door swing, clear path and column, verifies plan fit and equipment removal through the door against a tight comparison alcove with documents.technicalRoomFit, then runs post-layout checks (building.roomConstraints again, checks.clashes, building.pathOfTravel, checks.doorClearance) and reports pass/fail before approval. A layout check, not a code determination.",
+    topics: ["layout suggestion", "assistant layout", "plant room layout", "mechanical room layout", "equipment layout", "technical room fit", "service clearance", "headroom", "equipment removal", "room constraints", "clashes", "path of travel", "door clearance", "checks to run after layout"],
+  },
+  {
+    name: "assistant-layout-compare",
+    title: "Compare two layout parameter sets and design options side by side (no blended score)",
+    builds: "A conditioned 10 m by 7 m studio room with windows, an inswing door and a column. Reads building.roomConstraints once, compares standard vs generous workstation spacing parameter sets separately per metric, places the chosen parameter set and runs post-layout verification (building.pathOfTravel, building.roomConstraints, checks.doorClearance, checks.clashes), checks the space program with documents.measureDesignOption, and compares glazing options side by side on energy, quantities and first cost via checks.compareOptions with per-metric rankings, explicit notCompared reasons and no blended score.",
+    topics: ["layout suggestion", "assistant layout", "compare two layouts", "compare layouts", "layout options", "layout parameters", "spacing options", "design options", "checks.compareOptions", "documents.measureDesignOption", "no blended score", "room constraints", "path of travel"],
   },
   {
     name: "audience-issue-review",
@@ -2598,6 +2616,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Re-grade a sewer to a revised utility survey",
     builds: "Lays an 8\" sanitary pipe and links two DXF survey revisions; the second re-shoots it 40 mm lower downstream, drawn the other way. civil.regradeToCadSurvey holds the upstream end, which still matches, and grades the pipe with routes.slope so its downstream invert lands on the survey; plan position is kept. Reviews the pipe against the survey before and after.",
     topics: ["civil.regradeToCadSurvey", "civil.reviewCadUtilityRevision", "routes.slope", "re-grade", "regrade", "utility survey", "survey revision", "dxf", "invert", "sewer"],
+  },
+  {
+    name: "cad-survey-add-join-pipe",
+    title: "Add a new surveyed site pipe from CAD and join it to an open end",
+    builds: "Lays an existing 8\" PVC site water main and links a 3D DXF survey revision containing a new surveyed extension on layer W-NEW. civil.addCadSurveyPipe places the new pipe copying size, material, service/system and OD from the existing water pipe, records start and end inverts, and leaves both ends unconnected. civil.joinCadSurveyPipe then joins its matching collinear start end to the existing main's open end via connect_runs.",
+    topics: ["civil.addCadSurveyPipe", "civil.joinCadSurveyPipe", "connect_runs", "utility survey", "survey revision", "new pipe", "join pipe", "open end", "dxf", "water", "invert"],
   },
   {
     name: "terrain-wall-contact",
