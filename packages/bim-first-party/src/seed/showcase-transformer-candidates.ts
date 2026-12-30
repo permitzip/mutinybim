@@ -4,7 +4,7 @@ import { transformerCandidatesRead, type CandidateCheck, type TransformerCompari
 import { FIRE_EVIDENCE_SHEET } from "./showcase-fire-evidence";
 
 /**
- * G-942: engineering handoffs, third table: library transformers compared with what LP-1 needs (the script kit's
+ * G-942: engineering handoffs, fourth table: library transformers compared with what LP-1 needs (the script kit's
  * `electrical.transformerCandidates`, example `transformer-candidates`). The rows are the read itself, run on the seeded
  * model; `showcase-transformer-candidates.test.ts` in the script kit fails when the sheet and the example disagree.
  */
@@ -39,7 +39,7 @@ export function transformerCandidateRows(report: Pick<TransformerComparison, "ca
   }));
 }
 
-/** G-942's transformer table, read on the saved model. Run after `showcaseLoadBasisTable`. */
+/** G-942's transformer table, read on the saved model. Run after `showcaseUtilityBoundaryTable`. */
 export function showcaseTransformerCandidates(model: ModelState): readonly Command[] {
   const report = transformerCandidatesRead(model, TRANSFORMER_CANDIDATES_INPUT);
   if ("refused" in report) throw new Error(`G-942 can't compare transformers: ${report.refused}`);
@@ -62,6 +62,6 @@ export function showcaseTransformerCandidates(model: ModelState): readonly Comma
         },
       },
     },
-    { type: "place_viewport", viewportId: "vp-g942-transformers", sheetId: FIRE_EVIDENCE_SHEET, viewId: TRANSFORMER_CANDIDATES_TABLE, center: { x: 290, y: 505 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g942-transformers", sheetId: FIRE_EVIDENCE_SHEET, viewId: TRANSFORMER_CANDIDATES_TABLE, center: { x: 290, y: 566 }, title: "none" },
   ] as Command[];
 }

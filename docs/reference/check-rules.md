@@ -123,6 +123,7 @@ Built in.
 | `envelope-missing-space-height` | info | 1 | `default`, `coordination`, `issue` | none | A space has no ceiling or slab-to-slab height and no building story above it to infer vertical bounds |
 | `envelope-missing-thermal-data` | warning | 2 | `default`, `coordination`, `issue` | none | An exterior wall, ground/top slab, or exterior opening is missing typed thermal assembly data |
 | `envelope-opening-geometry` | error | 1 | `default`, `coordination`, `issue` | none | A hosted opening extends outside its host wall bounds or overlaps a sibling opening on the same wall |
+| `envelope-opening-past-top` | warning | 1 | `default`, `coordination`, `issue` | none | An intentional opening cuts through the top edge of a wall |
 | `envelope-missing-thermal-zone` | info | 1 | `default`, `coordination`, `issue` | none | A space is unassigned to any thermal zone or lacks a pinned SpaceUseRef inside a thermal zone |
 | `wall-junction-target` | warning | 2 | `default`, `coordination`, `issue` | none | A wall's explicitly bound top target is missing |
 | `wall-junction-coverage` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A wall's bound roof stops short of the wall in plan |
@@ -165,6 +166,7 @@ Built in.
 | `linked-detail-stale` | warning | 1 | `default`, `documents`, `issue` | none | A drafting or detail view whose linked elements or systems changed or were deleted |
 | `annotation-lost-anchor` | warning | 1 | `default`, `documents`, `issue` | none | A dimension that stopped following its element, a tag in a section or elevation that shows none of it, a note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a note standing outside its view's crop |
 | `annotation-leader-unresolved` | error | 1 | `default`, `documents`, `issue` | none | A note leader in a plan, section, elevation or detail whose element or drawing item was deleted, or that the view can't place |
+| `note-about-missing-element` | warning | 1 | `default`, `documents`, `issue` | none | A text note that names an element that was deleted |
 | `question-anchor-gone` | warning | 1 | `default`, `documents`, `issue` | none | A question or assumption pinned to elements that were deleted |
 | `typicals-over-contract` | warning | 1 | `default`, `documents`, `issue` | none | More typical types than the contract covers |
 
@@ -304,8 +306,8 @@ Built in.
 | `load-unserved` | info | 1 | `default`, `issue` | none | A load typed before it is drawn that names no source (panel, meter, heater, unit) yet |
 | `load-status-mismatch` | warning | 1 | `default`, `issue` | none | A load whose drawing disagrees with its source, or whose source, space or fixture was deleted |
 | `equipment-requirements-drift` | warning | 1 | `default`, `issue` | [`numericRelativeTolerance`](#equipment-requirements-drift), [`numericAbsoluteTolerance`](#equipment-requirements-drift), [`loadParameterKeys`](#equipment-requirements-drift) | Equipment whose placement, connected services, load coverage, or parameters drifted from its requirements baseline |
-| `sewer-floor-needs-pump` | error | 1 | `default`, `issue` | none | A floor with drains below what can reach the sewer by gravity, with no sewage pump |
-| `sewer-floor-needs-backwater` | warning | 1 | `default`, `issue` | none | A floor with drains below the next upstream manhole cover, with no backwater valve |
+| `sewer-floor-needs-pump` | error | 2 | `default`, `issue` | none | A floor with drains below what can reach the sewer by gravity, with no sewage pump |
+| `sewer-floor-needs-backwater` | warning | 2 | `default`, `issue` | none | A floor with drains below the next upstream manhole cover, with no backwater valve |
 | `sewer-floor-through-backwater` | info | 1 | `default`, `issue` | none | A floor above the manhole cover that drains through a backwater valve |
 | `building-drain-over-capacity` | error | 1 | `default`, `issue` | none | More fixture units reach the sewer than the building drain carries at its size and slope |
 | `sewer-elevation-unverified` | info | 1 | `default`, `issue` | none | A sewer invert or rim taken as assumed or to be field verified, with no question asking for it |

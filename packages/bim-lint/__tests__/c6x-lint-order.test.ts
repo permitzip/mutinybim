@@ -101,6 +101,7 @@ const ADDED_ENVELOPE = [
   "envelope-missing-space-height",
   "envelope-missing-thermal-data",
   "envelope-opening-geometry",
+  "envelope-opening-past-top",
   "envelope-missing-thermal-zone",
 ];
 
@@ -184,6 +185,10 @@ const LOST_ANCHOR: Row = [
   "annotation-lost-anchor", "warning", "documents", 1, undefined,
   "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, a note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a note standing outside its view's crop",
 ];
+const NOTE_ABOUT_MISSING: Row = [
+  "note-about-missing-element", "warning", "documents", 1, undefined,
+  "A text note that names an element that was deleted",
+];
 const PARALLEL_SUPPLY: Row = [
   "parallel-supply-flow", "warning", "systems", 2, undefined,
   "Stored pipe flow counts from one source on a shared supply header",
@@ -194,7 +199,7 @@ const WATER_DROP: Row = [
 ];
 const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => {
   if (row[0] === "stale-print-before-issue") return [WATER_DROP, row];
-  if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR];
+  if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR, NOTE_ABOUT_MISSING];
   if (row[0] === "system-without-terminals") return [row, PARALLEL_SUPPLY];
   return [row];
 });
@@ -243,6 +248,9 @@ describe("c6x-lint-order", () => {
       if (row[0] === "no-host") return [row[0], row[1], row[2], 4, ["ceiling", "organization"], "A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height"];
       if (row[0] === "floating-equipment") return [row[0], row[1], row[2], 9, ["space"], row[5]];
       if (row[0] === "buried-equipment") return [row[0], row[1], row[2], 4, row[4], row[5]];
+      // Source edits recheck remote sewers. Only the two missing-protection checks changed which loads qualify.
+      if (row[0] === "sewer-floor-needs-pump" || row[0] === "sewer-floor-needs-backwater") return [row[0], row[1], row[2], 2, ["load_point"], row[5]];
+      if (row[0] === "sewer-floor-through-backwater") return [row[0], row[1], row[2], row[3], ["load_point"], row[5]];
       // Product impedance can now resolve previously unknown secondary fault current.
       if (row[0] === "aic-below-available") return [row[0], row[1], row[2], 2, row[4], row[5]];
       if (row[0] === "zero-flow-terminal" || row[0] === "view-shows-nothing" || row[0] === "viewport-off-sheet") return [row[0], row[1], row[2], 2, row[4], row[5]];

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-/** G-942's third table shows what the transformer-candidates example reads on the Showcase (#229). */
+/** G-942's fourth table shows what the transformer-candidates example reads on the Showcase (#229). */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { TRANSFORMER_CANDIDATES_TABLE, transformerCandidateRows } from "@permitzip/bim-first-party/seed";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";

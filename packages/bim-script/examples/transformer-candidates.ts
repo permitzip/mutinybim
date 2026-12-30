@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Transformer candidates for a board (Showcase sheet G-942, third table). Read-only: nothing is edited.
+ * Transformer candidates for a board (Showcase sheet G-942, fourth table). Read-only: nothing is edited.
  *
  * Compares the 45, 75 and 112.5 kVA transformers in the parts library with what LP-1 needs, fed from MDP: demand,
  * voltage, phases, full-load amps, and the fault current at the secondary where a product gives its %Z. It picks
