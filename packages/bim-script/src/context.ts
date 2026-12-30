@@ -1318,6 +1318,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   };
   bindWorking(ctx, {
     // Reuse the trial snapshot without consuming a script's open or committed undo.
+    preview(stage) {
+      const before = snapshot();
+      const savedCounter = counter;
+      try {
+        return stage();
+      } finally {
+        counter = savedCounter;
+        before.restore();
+      }
+    },
     withEdits(stage) {
       const before = snapshot();
       try {
