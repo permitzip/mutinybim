@@ -7131,10 +7131,15 @@ export const documents = {
    * it refuses a replacement of another kind, or one that a tag's own view doesn't show. `tags` moves only those.
    */
   retargetTags(ctx: ScriptContext, spec: RetargetTagsSpec): readonly RetargetedTagReport[] {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptRunError("documents.retargetTags takes { from, to, tags? }.");
     assertKnownOptions(spec, RETARGET_TAGS_OPTIONS, "documents.retargetTags");
-    const from = typeof spec.from === "string" ? [spec.from] : spec.from;
-    if (from.length === 0) throw new ScriptRunError("documents.retargetTags needs the element being replaced in `from`.");
-    const plan = onCompleteWorking(ctx, "documents.retargetTags", (m) => planTagRetarget(m, { from, to: spec.to, ...(spec.tags ? { tagIds: spec.tags } : {}) }), "documents.retargetTags moves the tags in every view, so it needs reads: { all: true }.");
+    const { from: source, to, tags } = spec;
+    const from = typeof source === "string" ? [source] : source;
+    const idGiven = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+    if (!Array.isArray(from) || from.length === 0 || !from.every(idGiven)) throw new ScriptRunError("documents.retargetTags needs the element being replaced in `from`.");
+    if (!idGiven(to)) throw new ScriptRunError("documents.retargetTags needs a replacement element id in `to`.");
+    if (tags !== undefined && (!Array.isArray(tags) || !tags.every(idGiven))) throw new ScriptRunError("documents.retargetTags takes a list of tag ids in `tags`. Leave it out to move all tags.");
+    const plan = onCompleteWorking(ctx, "documents.retargetTags", (m) => planTagRetarget(m, { from, to, ...(tags !== undefined ? { tagIds: tags } : {}) }), "documents.retargetTags moves the tags in every view, so it needs reads: { all: true }.");
     if ("refusal" in plan) throw new ScriptRunError(`documents.retargetTags: ${plan.refusal}`);
     for (const { id, tag } of plan.tags) ctx.edit({ type: "update_drawing_item", itemId: id, tag });
     return plan.tags.map(({ id, ownerId, viewName, fromId, printed, prints }) => ({ tagId: id, viewId: ownerId, view: viewName, from: fromId, printed, prints }));

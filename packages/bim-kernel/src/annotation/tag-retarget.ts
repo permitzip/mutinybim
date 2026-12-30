@@ -1,7 +1,7 @@
 import { documentIndex } from "../commands/views";
 import { resolveViewElement } from "../documents";
 import { elementsDrawnInView } from "../drawing/element-in-crop";
-import { leftOutOfDisciplineView } from "../drawing/view-visibility";
+import { view3dShows } from "../drawing/views";
 import { isLiveElement } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState, type ViewElement } from "../types";
 import { tagLeaderTarget, tagLines, tagStyleCategoryOf, type TagSpec } from "./annotations";
@@ -23,16 +23,17 @@ export type TagRetargetPlan = { readonly refusal: string } | { readonly tags: re
 const words = (value: string) => value.replaceAll("_", " ");
 /** Two elements a tag can stand in for one another on: the same kind, and the same tag category. */
 function mismatch(model: ModelState, from: BimElement, to: BimElement): string | null {
-  const name = (el: BimElement) => words(tagStyleCategoryOf(model, el) ?? el.kind);
+  // A shared style is not a shared run domain. Conduit can use the same tag style as duct.
+  const name = (el: BimElement) => el.kind === "run_segment" || el.kind === "run_fitting" ? el.domain : words(tagStyleCategoryOf(model, el) ?? el.kind);
   const what = (el: BimElement) => (name(el) === words(el.kind) ? name(el) : `${name(el)} (${words(el.kind)})`);
   return from.kind === to.kind && name(from) === name(to) ? null : `${from.id} is a ${what(from)} and ${to.id} is a ${what(to)}`;
 }
 
-/** Whether a plan, section or elevation draws both, so a tag that pointed at something still does. A 3D view or a sheet settles it another way. */
-function losesTarget(model: ModelState, view: ViewElement, from: BimElement, to: BimElement): boolean {
-  if (view.viewType === "three_d") return false;
-  const drawn = new Set<string>(elementsDrawnInView(model, view, new Set([from.id, to.id])).filter((el) => !leftOutOfDisciplineView(view, el, model.elements)).map((el) => el.id));
-  return drawn.has(from.id) && !drawn.has(to.id);
+/** Use the replacement's visibility even if the old host has already left the view. */
+function showsTarget(model: ModelState, view: ViewElement, to: BimElement): boolean {
+  if (view.viewType === "three_d") return view3dShows(model, view)(to);
+  // The shared crop query applies discipline exclusions to plans and keeps section context.
+  return elementsDrawnInView(model, view, new Set([to.id])).length > 0;
 }
 
 /**
@@ -49,6 +50,7 @@ export function planTagRetarget(model: ModelState, move: { readonly from: readon
   const index = documentIndex(model);
   const only = move.tagIds ? new Set(move.tagIds) : null;
   const found = new Set<string>();
+  const checkedViews = new Set<string>();
   const tags: RetargetedTag[] = [];
   for (const id of new Set(move.from)) {
     const from = model.elements[asElementId(id)];
@@ -64,9 +66,10 @@ export function planTagRetarget(model: ModelState, move: { readonly from: readon
       const plain: TagSpec = { ...item.tag, elementId: to.id };
       let tag = plain;
       if (view) {
-        if (losesTarget(model, view, from, to)) {
+        if (!checkedViews.has(view.id) && !showsTarget(model, view, to)) {
           return { refusal: `"${view.name}" doesn't show ${to.id}, so tag ${item.id} there would point at nothing. Pick a replacement that view shows, or leave that tag out with \`tags\`.` };
         }
+        checkedViews.add(view.id);
         if (item.tag.anchorT !== undefined) {
           const dot = tagLeaderTarget(model, view, item.tag, item.points[0]);
           const ends = [0, 1].map((anchorT) => tagLeaderTarget(model, view, { ...plain, anchorT }, item.points[0]));

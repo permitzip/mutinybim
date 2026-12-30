@@ -62,6 +62,22 @@ it("refuses another trade, a misspelled option and a partial read, moving nothin
   await expect(run(m, { kinds: ["run_segment"] }, (ctx) => { documents.retargetTags(ctx, { from: "old-s1", to: "new-s1" }); })).rejects.toThrow("reads: { all: true }");
 });
 
+it("refuses a malformed tag filter instead of moving all tags", async () => {
+  const m = await drawn();
+  const spec = { from: "old-s1", to: "new-s1" };
+  for (const tags of [null, false, "", 0, "one", [42]]) {
+    await expect(run(m, { all: true }, (ctx) => { documents.retargetTags(ctx, { ...spec, tags } as never); })).rejects.toThrow("list of tag ids");
+  }
+  await expect(run(m, { all: true }, (ctx) => { documents.retargetTags(ctx, { ...spec, from: null } as never); })).rejects.toThrow("element being replaced");
+  await expect(run(m, { all: true }, (ctx) => { documents.retargetTags(ctx, { ...spec, to: [] } as never); })).rejects.toThrow("replacement element id");
+  const next = await applied(m, (ctx) => {
+    expect(documents.retargetTags(ctx, { ...spec, tags: [] })).toEqual([]);
+    expect(documents.retargetTags(ctx, { ...spec, tags: [tagsOf(m)[0]!.id] })).toHaveLength(1);
+  });
+  expect(tagsOf(next).filter((t) => t.tag?.elementId === "old-s1")).toHaveLength(1);
+  expect(tagsOf(next).filter((t) => t.tag?.elementId === "new-s1")).toHaveLength(1);
+});
+
 it("runs the example", async () => {
   const out = await runScript(example, { slice: { ...sliceModel(baseModel(), example.manifest.reads), features }, values: { shiftFt: 3 }, scriptHash: "tags-378-example" });
   if (out.kind !== "edits") throw new Error(JSON.stringify(out));

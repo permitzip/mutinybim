@@ -4,7 +4,7 @@
  * A collector's tag went with it when the collector was replaced (#378). The tag moves to the pipe the caller names
  * and keeps everything else, or the whole move is refused.
  */
-import { documentIndex, planTagRetarget, validateModel, type Command, type DrawingItem, type TagSpec } from "../src";
+import { documentIndex, elementsDrawnInView, planTagRetarget, validateModel, type Command, type DrawingItem, type TagSpec } from "../src";
 import { K15Model } from "./k15-fixtures";
 
 const FT = 304.8;
@@ -99,6 +99,52 @@ describe("moving a replaced element's tags to its replacement (#378)", () => {
     const plan = planTagRetarget(m.head, { from: ["old-s1"], to: "new-s1" });
     expect(plan).toEqual({ refusal: expect.stringContaining("\"plan-b\" doesn't show new-s1, so tag t-b there would point at nothing") });
     expect(move(m, { from: ["old-s1"], to: "new-s1", tagIds: ["t-a"] })).toHaveLength(1);
+  });
+
+  it("refuses a cropped replacement even when the original left the crop too", () => {
+    const m = building();
+    m.ok({ type: "set_view_crop", viewId: "plan-b", crop: { min: at(-5, 2), max: at(45, 20) } } as Command);
+    expect(move(m, { from: ["old-s1"], to: "other-s1", tagIds: ["t-b"] })).toHaveLength(1);
+    expect(planTagRetarget(m.head, { from: ["old-s1"], to: "new-s1" })).toEqual({ refusal: expect.stringContaining("doesn't show new-s1, so tag t-b") });
+  });
+
+  it("refuses a replacement outside a locked 3D view's box", () => {
+    const m = building();
+    m.ok({
+      type: "create_3d_view", viewId: "detail", name: "Collector detail", projection: "orthographic",
+      camera: { eye: { ...at(20, 0), z: 200 * FT }, target: { ...at(20, 0), z: 9 * FT }, up: { x: 0, y: 1, z: 0 }, fovDeg: 45, orthoHeightMm: 30000 },
+      cropBox: { center: { ...at(20, 0), z: 7 * FT }, halfSize: { ...at(25, 5), z: 7 * FT }, rotationDeg: 0 },
+    } as Command);
+    m.ok({ type: "set_view_properties", viewId: "detail", props: { locked: true } } as Command);
+    m.ok({ type: "add_drawing_item", itemId: "t-3d", ownerId: "detail", shape: "tag", points: [at(0, 2)], tag: { elementId: "old-s1", template: "pipe_size", leader: true } });
+    expect(move(m, { from: ["old-s1"], to: "new-s1" })).toHaveLength(3);
+    expect(planTagRetarget(m.head, { from: ["old-s1"], to: "other-s1" })).toEqual({ refusal: expect.stringContaining("doesn't show other-s1, so tag t-3d") });
+  });
+
+  it("refuses to retarget a duct tag to conduit despite a shared style category", () => {
+    const m = building();
+    m.ok({ type: "route_run", idPrefix: "feed", levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 19.05, conduitType: "emt" }, elevationMm: 3000, system: { id: "power", kind: "power" }, points: [at(0, 10), at(25, 10)] });
+    m.ok({ type: "add_drawing_item", itemId: "t-air", ownerId: "plan-a", shape: "tag", points: [at(5, 16)], tag: { elementId: "duct-s1", template: "duct_size", leader: true } });
+    expect(planTagRetarget(m.head, { from: ["duct-s1"], to: "feed-s1" })).toEqual({ refusal: expect.stringContaining("feed-s1 is a conduit") });
+  });
+
+  it("keeps a different discipline's visible pipe in a section until its crop excludes it", () => {
+    const m = building();
+    m.ok({ type: "route_run", levelId: "lvl-1", domain: "pipe", system: { id: "sys-cw", kind: "domestic_cold_water", name: "Cold water" }, elevationMm: 9 * FT, idPrefix: "cw", size: pvc(4), points: [at(0, -3), at(40, -3)] });
+    // At x = 20 ft, the cut crosses both axes at 9 ft up: old at station 10 ft and CW at 7 ft.
+    m.ok({
+      type: "create_view", viewId: "sec", name: "Mechanical section", viewType: "section",
+      crop: { min: at(0, 0), max: at(25, 15) },
+      props: { scale: 48, discipline: "mechanical", section: { start: at(20, -10), end: at(20, 15), direction: 1, depthMm: 2 * FT } },
+    });
+    m.ok({ type: "add_drawing_item", itemId: "t-sec", ownerId: "sec", shape: "tag", points: [at(12, 11)], tag: { elementId: "old-s1", template: "pipe_size", leader: true } });
+    const view = m.el("sec");
+    if (view.kind !== "view") throw new Error("Missing section");
+    expect(elementsDrawnInView(m.head, view, new Set(["cw-s1"])).map(el => el.id)).toEqual(["cw-s1"]);
+    const spec = { from: ["old-s1"], to: "cw-s1", tagIds: ["t-sec"] };
+    expect(move(m, spec).map(t => t.tag.elementId)).toEqual(["cw-s1"]);
+    m.ok({ type: "set_view_crop", viewId: "sec", crop: { min: at(9, 0), max: at(25, 15) } });
+    expect(planTagRetarget(m.head, spec)).toEqual({ refusal: expect.stringContaining("doesn't show cw-s1, so tag t-sec") });
   });
 
   it("refuses a replacement of a discipline the tag's plan leaves out", () => {
