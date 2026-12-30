@@ -351,9 +351,9 @@ test("covers are private by default, pinned, versioned and revoked with both lis
 }, 60_000);
 
 test("a company can delegate listed covers to viewers and revoke permission during generation", async () => {
-  const owner = await signUp("Publisher");
+  const owner = await signUp("Curator");
   const member = await signUp("Designer");
-  await app.db.confirmEmail(owner.id, "publisher@example.test");
+  await app.db.confirmEmail(owner.id, "curator@example.test");
   await app.db.confirmEmail(member.id, "designer@example.test");
   const actor = await app.db.userById(member.id);
   const created = await form("/models", { name: "House", start: "blank" }, owner.cookie);
