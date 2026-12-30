@@ -2939,7 +2939,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const headers = { "cache-control": "no-store" };
       const mode = approvalPlanMode(url.searchParams.get("view"));
       const wantsJson = method === "POST" && (req.headers.accept ?? "").includes("application/json");
-      const notFound = () => wantsJson ? json(res, 404, { error: hidden }) : html(res, 404, messagePage(config, user, "Not found", hidden, { href: "/approvals", label: "Approvals" }), headers);
+      // Pruned and inaccessible links must give the same advice without disclosing a request.
+      const unavailablePage = () => html(res, 404, messagePage(config, user, "Request unavailable",
+        "This link may have expired or you may lack access. Check Approvals for the current request. If it’s missing, ask for a new link.",
+        { href: "/approvals", label: "Approvals" }), headers);
+      const notFound = () => wantsJson ? json(res, 404, { error: hidden }) : unavailablePage();
       if (method === "GET" || method === "POST") {
         const pending = await approvals.get(user.id, id);
         if (!pending) {
@@ -2961,7 +2965,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             const detail = submission
               ? await options.approvalProvider.act(login.target, id, submission)
               : await options.approvalProvider.read(login.target, id);
-            if (!detail) return html(res, 404, messagePage(config, user, "Request unavailable", "This request is unavailable in your current sign-in.", { href: "/approvals", label: "Approvals" }), headers);
+            if (!detail) return unavailablePage();
             const checked = parseHostedApprovalDetail(detail, id);
             const { model, review } = checked;
             await login.recheck();
