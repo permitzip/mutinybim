@@ -3,7 +3,8 @@ import { lengthText, pitchText, surfaceFaceRow, unitSystemOf, type BimElement, t
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print } from "../calc-words";
-import { evidenceOf, selectedProduct } from "./cfs-catalog";
+import { selectedProduct } from "./cfs-catalog";
+import { productEvidence } from "./cfs-product-check";
 import { sheetClauses } from "./cfs-edition";
 import { cfsDeckFasteners } from "./cfs-deck-fasteners";
 import { braceSpacing, cfsDeckDrawing, cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
@@ -140,7 +141,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
   const say = (mm: number) => lengthText(mm, units);
   const state = !read.complete ? "INCOMPLETE" : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every member and item settled" : read.engineering === "none" ? "strength not checked" : "strength not fully checked";
   const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS, GEOMETRY OR EDITIONS" : "not accepted";
-  const made = (designation: string) => { const x = selectedProduct(s.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${print(evidenceOf(x))})` : print(designation); };
+  const made = (designation: string) => { const x = selectedProduct(s.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${print(productEvidence(x))})` : print(designation); };
   const braced = (b: NonNullable<typeof d>["bracing"]) => { const side = (v: number | "held" | undefined) => (v === undefined ? "none" : v === "held" ? "held" : braceSpacing(v, units)); return b ? `top flange ${side(b.topIn)}, bottom ${side(b.bottomIn)}: ${print(b.source)}` : "none counted"; };
   const cuts = s.trusses ? [] : cfsDeckCutList(read.members);
   const cutHeaders = ["Section", "Use", "Length", "Slope", ...(cuts.some((c) => c.skewDeg !== undefined) ? ["End skew"] : []), "Pieces"];
