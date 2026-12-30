@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isLiveElement, levelOf, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { doorLandingOf } from "./door-clearance-rule";
-import { layoutBodiesClash, readRoomLayout, type LayoutBody, type LayoutClashKind, type LayoutPiece, type RoomLayoutReader } from "./room-layout";
+import { layoutBodiesClash, readRoomLayout, validLayoutSize, type LayoutBody, type LayoutClashKind, type LayoutPiece, type RoomLayoutReader } from "./room-layout";
 
 /**
  * Places for stated items in one room (#262). Tries places at a set step, keeps the ones `checkRoomLayout` calls clear,
@@ -155,13 +155,14 @@ const together = (a: Spot, b: Spot, touchMm?: number): boolean =>
   !layoutBodiesClash(a.body, b.body, touchMm) && !layoutBodiesClash(a.zone, b.body, touchMm) && !layoutBodiesClash(b.zone, a.body, touchMm);
 
 function wrong(query: LayoutProposalQuery): string | null {
-  if (!/^[\w.-]+$/.test(query.name)) return "Give the layout a name of letters, digits, dots, dashes or underscores.";
+  if (typeof query.name !== "string" || !/^[\w.-]+$/.test(query.name)) return "Give the layout a name of letters, digits, dots, dashes or underscores.";
   if (!(query.stepMm >= 25 && query.stepMm <= 2000)) return "The step between places must be from 25 mm to 2000 mm (about 1 in to 6 ft).";
   if (query.items.length === 0) return "Give at least one item.";
   if (new Set(query.items.map((i) => i.key)).size !== query.items.length) return "Two items have the same key. Give each its own, or raise its count.";
   for (const i of query.items) {
-    if (!/^[\w.-]+$/.test(i.key)) return `"${i.key}" isn't a usable item key. Use letters, digits, dots, dashes or underscores.`;
+    if (typeof i.key !== "string" || !/^[\w.-]+$/.test(i.key)) return `"${i.key}" isn't a usable item key. Use letters, digits, dots, dashes or underscores.`;
     if (!Number.isInteger(i.count) || i.count < 1) return `${i.label}: count must be a whole number, 1 or more.`;
+    if (!validLayoutSize(i)) return `${i.label}: give a width and depth over 100 mm (about 4 in), a height above 0 and a base at or above the floor.`;
     if (![i.clearFrontMm, i.clearSideMm].every((v) => Number.isFinite(v) && v >= 0)) return `${i.label}: a clear distance can't be negative.`;
     if (i.place !== "wall" && i.place !== "open") return `${i.label}: place is "wall" or "open".`;
   }
@@ -214,8 +215,10 @@ export function proposeRoomLayout(model: ModelState, query: LayoutProposalQuery)
     const body = own.pieces[0], zone = open.pieces[0];
     // Its own body is read as a body of the level when it is left out of the pieces.
     const inZone = (zone?.clashes ?? []).filter((c) => zoneBlocks(c.kind) && c.with !== spot.body.id);
+    const uncertain = new Set([...own.unread, ...open.unread, ...(body?.unsure ?? []), ...(zone?.unsure ?? [])]);
     if (body?.status === "clash") problems.push({ id: spot.body.id, why: `it runs into ${body.clashes.map((c) => c.label).join(", ")}` });
     else if (inZone.length) problems.push({ id: spot.body.id, why: `its clear floor has ${inZone.map((c) => c.label).join(", ")} in it` });
+    else if (uncertain.size) problems.push({ id: spot.body.id, why: `its body or clear floor could not be checked against ${[...uncertain].join(", ")}` });
   }
   if (problems.length) return done("kept_piece_problem", kept.spots.map((k) => shown(k.item, k.spot, "kept")), []);
 

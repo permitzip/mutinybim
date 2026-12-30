@@ -139,6 +139,12 @@ export interface RoomLayoutReader {
   examine(checked: readonly LayoutBody[], pieces: readonly LayoutBody[]): Examined | Refused;
 }
 
+/** Reject invalid sizes before searching, even if no candidate position exists. */
+export function validLayoutSize(piece: Pick<LayoutPiece, "widthMm" | "depthMm" | "heightMm" | "baseMm">): boolean {
+  return [piece.widthMm, piece.depthMm, piece.heightMm, piece.baseMm].every(Number.isFinite)
+    && Math.min(piece.widthMm, piece.depthMm) > 2 * MOST_TOUCH_MM && piece.heightMm > 0 && piece.baseMm >= 0;
+}
+
 /** Whether two bodies share floor and height, past the touch allowance. */
 export const layoutBodiesClash = (a: LayoutBody, b: LayoutBody, touchMm = DEFAULT_TOUCH_MM): boolean => meets(a, b) && shared(a.footprint, b, touchMm) > 1;
 
@@ -205,8 +211,7 @@ export function readRoomLayout(model: ModelState, query: Omit<RoomLayoutQuery, "
   standing.sort((a, b) => (a.id < b.id ? -1 : 1));
 
   const tryPiece = (piece: LayoutPiece): LayoutBody | Refused => {
-    const numbers = [piece.at.x, piece.at.y, piece.widthMm, piece.depthMm, piece.heightMm, piece.baseMm, piece.rotationDeg];
-    if (!numbers.every(Number.isFinite) || Math.min(piece.widthMm, piece.depthMm) <= 2 * MOST_TOUCH_MM || piece.heightMm <= 0 || piece.baseMm < 0) {
+    if (![piece.at.x, piece.at.y, piece.rotationDeg].every(Number.isFinite) || !validLayoutSize(piece)) {
       return { refused: `${piece.label}: give a place, a width and depth over 100 mm (about 4 in), a height above 0 and a base at or above the floor.` };
     }
     if (left.elements[piece.id] !== undefined) return { refused: `${piece.id} is already in the model. Choose another id, or list it in setAside if you are replacing it.` };

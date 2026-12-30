@@ -108,7 +108,7 @@ function itemOf(spec: LayoutItemSpec): LayoutItem {
   assertKnownOptions(spec, ITEM_OPTIONS, "proposeLayout.items");
   const label = spec.label ?? spec.key, say = (what: string): string => `the ${what} of ${label}`;
   return {
-    key: String(spec.key), label, count: spec.count, place: spec.place,
+    key: spec.key, label, count: spec.count, place: spec.place,
     widthMm: mm(spec.width, say("width")), depthMm: mm(spec.depth, say("depth")), heightMm: mm(spec.height, say("height")), baseMm: orZero(spec.baseOffset, say("base")),
     clearFrontMm: orZero(spec.clearFront, say("clear front")), clearSideMm: orZero(spec.clearSides, say("clear sides")),
   };
@@ -123,7 +123,7 @@ export function proposeLayout(ctx: ScriptContext, spec: LayoutProposalSpec): Lay
   return onCompleteWorking(ctx, HELPER, (model) => {
     const spaceId = spaceIdOf(model, spec.space, HELPER);
     const got = proposeRoomLayout(model, {
-      spaceId, name: String(spec.name), items, stepMm, ...(spec.also ? { also: spec.also } : {}), ...(spec.setAside ? { setAside: spec.setAside } : {}),
+      spaceId, name: spec.name, items, stepMm, ...(spec.also ? { also: spec.also } : {}), ...(spec.setAside ? { setAside: spec.setAside } : {}),
       ...(approachMm === undefined ? {} : { approachMm }), ...(touchMm === undefined ? {} : { touchMm }),
     });
     if ("refused" in got) throw new ScriptRunError(`${HELPER}: ${got.refused}`);

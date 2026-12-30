@@ -3,7 +3,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { findImpactedSheets, partDefinition, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { checkRoomLayout, ROOM_LAYOUT_SHEET, ROOM_LAYOUT_SHEET_ID, type LayoutPiece, type RoomLayoutCheck } from "../src";
+import { checkRoomLayout, proposeRoomLayout, ROOM_LAYOUT_SHEET, ROOM_LAYOUT_SHEET_ID, type LayoutPiece, type RoomLayoutCheck } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -97,6 +97,20 @@ describe("checkRoomLayout", () => {
     const moved = read(2000, 20_500);
     expect(moved.unread).toContain("survey");
     expect(moved.pieces[0]?.status).toBe("unknown");
+  });
+
+  it("rechecks the kept desk and its clear floor against a hidden survey", () => {
+    const surface = (id: string, role: "existing" | "proposed", y: number, elevationMm: number) => ({
+      type: "civil.build_grading_surface", id, name: id, role, linearUnit: "m", levelId: "G", featureLineIds: [],
+      spotPoints: [2000, 3200].flatMap((xMm) => [y, y + 400].map((yMm) => ({ xMm, yMm, elevationMm }))),
+    });
+    const read = (y: number) => proposeRoomLayout(office(
+      { type: "create_element", kind: "component", elementId: "plan-desk-1", levelId: "G", category: "furniture", label: "Desk",
+        placement: { kind: "point", position: { x: 2500, y: 2000 } }, size: { widthMm: 1600, depthMm: 800, heightMm: 740 } },
+      surface("survey", "existing", y, 20_500), surface("proposal", "proposed", y, 19_000),
+    ), { spaceId: "R", name: "plan", stepMm: 500, items: [{ key: "desk", label: "Desk", count: 1, widthMm: 1600, depthMm: 800, heightMm: 740, baseMm: 0, place: "open", clearFrontMm: 800, clearSideMm: 0 }] });
+    expect(read(3400)).toMatchObject({ status: "found", pieces: [{ state: "kept" }] });
+    for (const y of [1800, 2600]) expect(read(y)).toMatchObject({ status: "kept_piece_problem", problems: [{ id: "plan-desk-1", why: expect.stringContaining("survey") }] });
   });
 
   it("calls a desk flush in a corner clear", () => {

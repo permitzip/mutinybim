@@ -147,6 +147,22 @@ describe("building.proposeLayout", () => {
     await expect(propose(await room(), spec(more))).rejects.toThrow(words);
   });
 
+  it("requires a real layout name before generating furniture ids", async () => {
+    await expect(propose(await room(), spec({ name: undefined as never }))).rejects.toThrow("name of letters");
+  });
+
+  it("requires a real item key before generating furniture ids", async () => {
+    await expect(propose(await room(), spec({ items: [{ ...desk, key: undefined as never }] }))).rejects.toThrow("item key");
+  });
+
+  it("checks the item height even when no wall is wide enough to try it", async () => {
+    await expect(propose(await room(), spec({ items: [{ ...desk, width: mm(4500), height: mm(0) }] }))).rejects.toThrow("height above 0");
+  });
+
+  it("refuses an open layout grid above the place limit", async () => {
+    await expect(propose(await room(), spec({ step: mm(25), items: [{ ...desk, place: "open" }] }))).rejects.toThrow("more than 20000 places");
+  });
+
   it("tries thousands of places in a few seconds", async () => {
     const model = await room(), start = performance.now();
     const { got } = await propose(model, spec({ step: mm(50), items: [{ ...desk, place: "open" }] }));
