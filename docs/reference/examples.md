@@ -11281,8 +11281,10 @@ export default defineScript({
     const east = lav("demo-dwv-lav-e", 610, -20, 0, "DR-L1");
     const west = lav("demo-dwv-lav-w", -610, 20, 180, "DR-L2");
     const arm = { ...base, size: pvc(1.25), height: units.ft(-1), trunk: riser.segment(1), points: [pt(R.x, R.y)] };
-    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", to: routes.atConnector(east.id, "w") });
-    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
+    // One vertical-inlet trap at each tailpiece. The arm reaches the stack directly.
+    const trap = { family: "dwv.fixture_p_trap", params: { seal_mm: 63.5 } };
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", fittings: { drain_turn_vh: trap }, to: routes.atConnector(east.id, "w") });
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_turn_vh: trap, drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
     // One fitting on the riser, with an opening (branch, branch_2) on each side; the venting rules see both lavatories on it.
     const double = routes.hostedOn(ctx, riser.segment(1)).find((f) => f.double) ?? null;
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
@@ -32441,7 +32443,7 @@ export default defineScript({
     ctx.edit({ type: "create_service_link", linkId, sourceId: panel.id, positions: [1], members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 20 } });
     // A design choice for the example. Check the actual voltage drop separately.
     const result = electrical.setBranchWire(ctx, { linkId, phaseSize: "10", necEdition: "2020" });
-    ctx.report("20 A branch with #10 copper and #10 equipment ground", result);
+    ctx.report("20 A branch with #10 copper phase, neutral and equipment ground", result);
     ctx.label("Upsize branch wire and equipment ground for voltage drop");
   },
 });
