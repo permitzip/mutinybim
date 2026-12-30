@@ -90,3 +90,4 @@ export {
   type SavedOperationStatus,
   type SavedOperationStepResult,
 } from "./saved-operations";
+export { STRUCTURAL_PART_RULE } from "./rules/packs/structural-parts";
