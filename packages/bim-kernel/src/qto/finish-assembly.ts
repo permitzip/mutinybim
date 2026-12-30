@@ -8,6 +8,7 @@
  * its installed quantity and no package count. Whatever can't be measured is listed, never counted as zero.
  */
 import { isLiveElement } from "../store";
+import { completeSum } from "../math/complete-sum";
 import { slabIsSloped } from "../placement/slab-top";
 import { measuredPlanRings } from "../placement/plan-rings";
 import { ceilingSlope } from "../ceilings/read";
@@ -215,6 +216,13 @@ function check(assignments: readonly FinishAssignment[]): void {
   }
 }
 
+/** Repeated faces can accumulate enough error to buy another package at an exact multiple. */
+function total(values: readonly number[], component: string): number {
+  const sum = completeSum(values);
+  if (sum === null) throw new RangeError(`The quantity of ${component} is too large to add up.`);
+  return sum;
+}
+
 /** Throws a `RangeError` saying which input is wrong. */
 export function finishAssemblyTakeoff(elements: Elements, assignments: readonly FinishAssignment[]): FinishAssemblyTakeoff {
   check(assignments);
@@ -228,7 +236,7 @@ export function finishAssemblyTakeoff(elements: Elements, assignments: readonly 
         if (typeof q === "string") notMeasured.push({ recipeId: recipe.id, component: line.component, elementId, reason: q });
         else each.push({ elementId, quantity: q * (line.times ?? 1) });
       }
-      lines.push({ recipeId: recipe.id, revision: recipe.revision, component: line.component, unit: UNIT[line.driver.kind], installed: each.reduce((sum, e) => sum + e.quantity, 0), elements: each, line });
+      lines.push({ recipeId: recipe.id, revision: recipe.revision, component: line.component, unit: UNIT[line.driver.kind], installed: total(each.map((e) => e.quantity), line.component), elements: each, line });
     }
   }
   const byComponent = new Map<string, typeof lines>();
@@ -240,7 +248,7 @@ export function finishAssemblyTakeoff(elements: Elements, assignments: readonly 
   const purchases = [...byComponent].flatMap(([component, mine]): FinishPurchase[] => {
     const [first] = mine;
     if (!first) return [];
-    const installed = mine.reduce((sum, l) => sum + l.installed, 0);
+    const installed = total(mine.map((l) => l.installed), component);
     const waste = installed * first.line.wasteRatio;
     const covers = first.line.coversPerPackage ?? null;
     const packages = covers === null ? null : wholePackages((installed + waste) / covers);
