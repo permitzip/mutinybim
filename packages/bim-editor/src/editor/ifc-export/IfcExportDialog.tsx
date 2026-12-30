@@ -12,7 +12,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle }
 import { Label } from '../../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Spinner } from '../../ui/spinner'
-import { elementsOfKind, type ModelState, type ViewType } from '@permitzip/bim-kernel'
+import { elementsOfKind, isLiveElement, type ModelState, type ViewType } from '@permitzip/bim-kernel'
 import type { EditorIfcExportScope } from '@permitzip/bim-editor-host'
 import type { IfcExportView } from '../../contracts/building-model/ifc-export-contract'
 import { useEditorHost } from '@permitzip/bim-editor/host'
@@ -177,7 +177,7 @@ function ModelExports({ projectId, modelId, pendingEdits, readSavedModel, projec
   const currentSaved = inBrowser ? (readSavedModel?.() ?? null) : null
   const hasSource = !inBrowser || Boolean(modelId && currentSaved?.modelId === modelId)
   const levelOptions = useMemo(
-    () => (currentSaved ? elementsOfKind(currentSaved.elements, 'level').filter((l) => Number.isFinite(l.elevationMm)).sort((a, b) => a.elevationMm - b.elevationMm) : []),
+    () => (currentSaved ? elementsOfKind(currentSaved.elements, 'level').filter((l) => isLiveElement(l) && Number.isFinite(l.elevationMm)).sort((a, b) => a.elevationMm - b.elevationMm) : []),
     [currentSaved],
   )
   const viewOptions = useMemo(

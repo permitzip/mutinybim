@@ -241,13 +241,15 @@ describe('IFC file worker', () => {
 describe('IfcExportDialog on a host that writes in the browser', () => {
   function dialog(readSavedModel: () => ModelState | null) {
     const host = createLocalEditorHost({ authorityUrl: AUTHORITY, ifcExport: createBrowserIfcExport({ byName: 'Sam' }) })
-    return render(
+    const bound = () => (
       <EditorHostProvider host={host}>
         <TooltipProvider>
           <IfcExportDialog projectId="p" modelId="ifc-browser" pendingEdits={0} readSavedModel={readSavedModel} projectName="Clinic" onClose={jest.fn()} />
         </TooltipProvider>
-      </EditorHostProvider>,
+      </EditorHostProvider>
     )
+    const { rerender } = render(bound())
+    return () => rerender(bound())
   }
 
   it('opens and closes Export IFC through the drawing request and sends the saved project details', async () => {
@@ -303,24 +305,38 @@ describe('IfcExportDialog on a host that writes in the browser', () => {
 
   it('blocks an export when the selected view is removed and lets the user choose a new scope', async () => {
     let model = savedModel()
-    const host = createLocalEditorHost({ authorityUrl: AUTHORITY, ifcExport: createBrowserIfcExport() })
-    const bound = () => (
-      <EditorHostProvider host={host}>
-        <TooltipProvider>
-          <IfcExportDialog projectId="p" modelId="ifc-browser" pendingEdits={0} readSavedModel={() => model} projectName="Clinic" onClose={jest.fn()} />
-        </TooltipProvider>
-      </EditorHostProvider>
-    )
-    const { rerender } = render(bound())
+    const refresh = dialog(() => model)
     await screen.findByText('No IFC exports yet')
     fireEvent.keyDown(screen.getByTestId('ifc-export-scope'), { key: 'ArrowDown' })
     fireEvent.click(await screen.findByRole('option', { name: 'One view' }))
     expect(await screen.findByTestId('ifc-export-view')).toHaveTextContent('Level 1 Plan')
     model = run(model, { type: 'delete_view', viewId: 'v-plan' })
-    rerender(bound())
+    refresh()
     expect(screen.getByTestId('ifc-export-start')).toBeDisabled()
     fireEvent.keyDown(screen.getByTestId('ifc-export-scope'), { key: 'ArrowDown' })
     fireEvent.click(await screen.findByRole('option', { name: 'Whole model' }))
+    expect(screen.getByTestId('ifc-export-start')).toBeEnabled()
+  })
+
+  it('drops a deleted storey from the picker and requires an explicit replacement', async () => {
+    let model = run(savedModel(), { type: 'create_level', levelId: 'L2', name: 'Level 2', elevationMm: 3000 })
+    const refresh = dialog(() => model)
+    await screen.findByText('No IFC exports yet')
+    fireEvent.keyDown(screen.getByTestId('ifc-export-scope'), { key: 'ArrowDown' })
+    fireEvent.click(await screen.findByRole('option', { name: 'One level' }))
+    expect(await screen.findByTestId('ifc-export-level')).toHaveTextContent('Level 1')
+    const level = model.elements.L1
+    if (level?.kind !== 'level') throw new Error('Expected Level 1')
+    const removed = { ...level, deleted: true }
+    model = { ...model, elements: { ...model.elements, L1: removed }, revision: (model.revision + 1) as Revision }
+    refresh()
+    expect(screen.getByTestId('ifc-export-start')).toBeDisabled()
+    expect(screen.getByTestId('ifc-export-level')).toHaveTextContent('Choose a level')
+    fireEvent.keyDown(screen.getByTestId('ifc-export-level'), { key: 'ArrowDown' })
+    const replacement = await screen.findByRole('option', { name: 'Level 2' })
+    expect(screen.queryByRole('option', { name: 'Level 1' })).not.toBeInTheDocument()
+    fireEvent.click(replacement)
+    expect(screen.getByTestId('ifc-export-level')).toHaveTextContent('Level 2')
     expect(screen.getByTestId('ifc-export-start')).toBeEnabled()
   })
 
