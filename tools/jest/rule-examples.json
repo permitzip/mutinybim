@@ -131,6 +131,7 @@
   ],
   "packages/bim-lint/__tests__/j9-connector-rules.test.ts": [
     "connector-end-type-mismatch",
+    "connector-misplaced",
     "connector-service-mismatch",
     "connector-shape-size-mismatch",
     "connector-touching-not-joined"
