@@ -20575,6 +20575,40 @@ export interface SubmittalLineReviewInput {
   readonly cover?: { readonly summary?: string; readonly lines?: readonly SubmittalCoverLine[] };
   readonly selection?: { readonly partIds?: readonly string[]; readonly typeIds?: readonly string[] };
   readonly catalog?: PinnedComponentCatalog; readonly condition?: ComponentConditions;
+  /** Optional pinned page digests (prefer sha384 or sha512) to track and group byte-identical pages. */
+  readonly pages?: readonly SubmittalPagePin[];
+}
+export type SubmittalPageRole = "cover" | "bill" | "datasheet" | "certificate" | "drawing" | "other";
+export type SubmittalPageChange = "added" | "removed" | "changed" | "unchanged";
+/** One page of a submittal package pinned by its content digest (prefer sha384:<96 hex> or sha512:<128 hex>; legacy sha256:<64 hex> also accepted). */
+export interface SubmittalPagePin { readonly page: number; readonly digest: string; readonly documentId?: string; readonly label?: string; readonly role?: SubmittalPageRole; }
+export interface SubmittalPinnedPage { readonly documentId: string | null; readonly page: number; readonly digest: string; readonly label: string | null; readonly role: SubmittalPageRole | null; }
+export interface SubmittalPageLocation { readonly documentId: string | null; readonly page: number; readonly label: string | null; readonly role: SubmittalPageRole | null; }
+/** Two or more pages within one package that share the exact same content digest. */
+export interface SubmittalIdenticalPageGroup { readonly digest: string; readonly count: number; readonly pages: readonly SubmittalPageLocation[]; }
+export interface SubmittalPageIndex {
+  readonly pages: readonly SubmittalPinnedPage[];
+  readonly identicalGroups: readonly SubmittalIdenticalPageGroup[];
+  readonly totals: { readonly pages: number; readonly uniqueDigests: number; readonly duplicatePages: number; readonly identicalGroups: number };
+}
+export interface SubmittalRevisionPageLocation extends SubmittalPageLocation { readonly side: "previous" | "current"; }
+/** Two or more pages across or within two revisions sharing the exact same content digest. */
+export interface SubmittalRevisionIdenticalPageGroup {
+  readonly digest: string; readonly count: number; readonly spansRevisions: boolean; readonly duplicatedWithinRevision: boolean;
+  readonly pages: readonly SubmittalRevisionPageLocation[];
+}
+export interface SubmittalPageDelta {
+  readonly documentId: string | null; readonly page: number; readonly label: string | null; readonly role: SubmittalPageRole | null;
+  readonly change: SubmittalPageChange; readonly previousDigest: string | null; readonly currentDigest: string | null; readonly reusedFromPrevious: boolean;
+}
+export interface SubmittalPageComparison {
+  readonly pages: readonly SubmittalPageDelta[];
+  readonly identicalGroups: readonly SubmittalRevisionIdenticalPageGroup[];
+  readonly totals: {
+    readonly previousPages: number; readonly currentPages: number; readonly added: number; readonly removed: number; readonly changed: number; readonly unchanged: number;
+    readonly reusedFromPrevious: number; readonly uniqueDigestsPrevious: number; readonly uniqueDigestsCurrent: number;
+    readonly duplicatePagesWithinPrevious: number; readonly duplicatePagesWithinCurrent: number; readonly identicalGroups: number;
+  };
 }
 export type SubmittalLineRating = "meets" | "does_not_meet" | "outside_tested_range" | "no_rating" | "not_checked";
 /** The line's rating at the design condition. need and rated are in the metric's own unit; catalogStatus is the catalog's own word when it gives no comparable rating. */
@@ -20601,15 +20635,18 @@ export interface SubmittalLineReview {
   readonly coverSummary: string | null;
   readonly selection: { readonly partIds: readonly string[]; readonly typeIds: readonly string[]; readonly from: "submittal" | "script" };
   readonly lines: readonly SubmittalLineReviewRow[]; readonly selectionNotInBill: readonly SubmittalSelectionNotInBill[]; readonly coverDisagrees: readonly SubmittalCoverDisagreement[];
+  /** Present when optional \`pages\` are given: pinned pages and byte-identical page groups. */
+  readonly pageDigests?: SubmittalPageIndex;
   readonly totals: { readonly lines: number; readonly matchesSelection: number; readonly notInSelection: number; readonly selectionNotInBill: number; readonly meets: number; readonly doesNotMeet: number; readonly outsideTestedRange: number; readonly noRating: number; readonly notChecked: number; readonly coverDisagrees: number };
   readonly limits: readonly string[];
 }
 /** documents.compareSubmittalRevisions: one document of a package and the dates its issuer says it is valid between (YYYY-MM-DD, both ends inclusive). */
 export interface SubmittalDocumentDates { readonly id: string; readonly label?: string; readonly validFrom?: string; readonly validUntil?: string; }
-/** One revision's package: the submittal record, its revision label (absent: the record's own), the bill lines, an optional cover and its documents. */
+/** One revision's package: the submittal record, its revision label (absent: the record's own), the bill lines, an optional cover, its documents and optional pinned page digests. */
 export interface SubmittalRevisionSide {
   readonly submittalId: string; readonly revision?: string; readonly lines: readonly SubmittalBillLine[];
   readonly cover?: { readonly summary?: string; readonly lines?: readonly SubmittalCoverLine[] }; readonly documents?: readonly SubmittalDocumentDates[];
+  readonly pages?: readonly SubmittalPagePin[];
 }
 /** documents.compareSubmittalRevisions input (#2346). One selection, catalog and condition for both revisions; selection defaults to what the current record is offered for. */
 export interface SubmittalRevisionCompareInput {
@@ -20620,6 +20657,7 @@ export interface SubmittalRevisionCompareInput {
 export type SubmittalLineChange = "added" | "removed" | "changed" | "unchanged";
 export type SubmittalChangeEffect = "improves" | "worsens" | "mixed" | "neutral";
 export type SubmittalDocumentStatus = "valid" | "expired" | "not_yet_valid" | "no_dates";
+export type SubmittalDocumentValidityTransition = "renewed" | "expired" | "became_not_yet_valid" | "dates_added" | "dates_cleared" | "unchanged" | "added" | "removed";
 export interface SubmittalLineFieldChange { readonly field: "partIds" | "typeId" | "variantId" | "quantity" | "need"; readonly previous: string; readonly current: string; }
 /** How a line stands on one revision. */
 export interface SubmittalLineStanding { readonly selection: "matches_selection" | "not_in_selection"; readonly rating: SubmittalLineRating; readonly words: string; }
@@ -20629,8 +20667,8 @@ export interface SubmittalLineDelta {
   readonly effect: SubmittalChangeEffect; readonly meaning: readonly string[];
 }
 export interface SubmittalDocumentReading { readonly validFrom: string | null; readonly validUntil: string | null; readonly atReviewDate: SubmittalDocumentStatus; }
-export interface SubmittalDocumentDelta { readonly id: string; readonly label: string; readonly change: SubmittalLineChange; readonly previous: SubmittalDocumentReading | null; readonly current: SubmittalDocumentReading | null; }
-/** documents.compareSubmittalRevisions: two revisions of one submittal, line by line, and document dates at the review date. Reads only. */
+export interface SubmittalDocumentDelta { readonly id: string; readonly label: string; readonly change: SubmittalLineChange; readonly validityTransition: SubmittalDocumentValidityTransition; readonly previous: SubmittalDocumentReading | null; readonly current: SubmittalDocumentReading | null; }
+/** documents.compareSubmittalRevisions: two revisions of one submittal, line by line, document dates at the review date, and optional page digest comparison. Reads only. */
 export interface SubmittalRevisionComparison {
   readonly previous: { readonly submittalId: string; readonly revision: string }; readonly current: { readonly submittalId: string; readonly revision: string };
   readonly link: "same_record" | "supersedes"; readonly reviewDate: string;
@@ -20639,6 +20677,8 @@ export interface SubmittalRevisionComparison {
   readonly nowBilled: readonly SubmittalSelectionNotInBill[]; readonly noLongerBilled: readonly SubmittalSelectionNotInBill[];
   readonly coverDisagrees: { readonly previous: number; readonly current: number };
   readonly documents: readonly SubmittalDocumentDelta[];
+  /** Present when either revision supplies optional \`pages\`: page slot deltas and byte-identical page groups. */
+  readonly pageDigests?: SubmittalPageComparison;
   readonly reviews: { readonly previous: SubmittalLineReview; readonly current: SubmittalLineReview };
   readonly totals: { readonly added: number; readonly removed: number; readonly changed: number; readonly unchanged: number; readonly improves: number; readonly worsens: number; readonly nowBilled: number; readonly noLongerBilled: number; readonly documentsNotValid: number };
   readonly limits: readonly string[];

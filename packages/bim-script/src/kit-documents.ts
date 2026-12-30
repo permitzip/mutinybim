@@ -7,7 +7,7 @@ import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type D
 import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
-import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
+import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalPagePin, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -3108,11 +3108,21 @@ function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
 }
 const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
 const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
-const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true });
+const LINE_REVIEW_OPTIONS = knownOptionKeys<SubmittalLineReviewInput>({ submittalId: true, lines: true, cover: true, selection: true, catalog: true, condition: true, pages: true });
 const LINE_OPTIONS = knownOptionKeys<SubmittalLineReviewInput["lines"][number]>({ id: true, label: true, partIds: true, typeId: true, variantId: true, quantity: true, need: true });
+const PAGE_PIN_OPTIONS = knownOptionKeys<SubmittalPagePin>({ page: true, digest: true, documentId: true, label: true, role: true });
 const REVISION_COMPARE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput>({ previous: true, current: true, reviewDate: true, selection: true, catalog: true, condition: true });
-const REVISION_SIDE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput["previous"]>({ submittalId: true, revision: true, lines: true, cover: true, documents: true });
+const REVISION_SIDE_OPTIONS = knownOptionKeys<SubmittalRevisionCompareInput["previous"]>({ submittalId: true, revision: true, lines: true, cover: true, documents: true, pages: true });
 const REVISION_DOCUMENT_OPTIONS = knownOptionKeys<NonNullable<SubmittalRevisionCompareInput["previous"]["documents"]>[number]>({ id: true, label: true, validFrom: true, validUntil: true });
+
+function validatePagePins(pages: unknown, where: string): void {
+  if (pages === undefined) return;
+  if (!Array.isArray(pages)) throw new ScriptRunError(`${where}: pages must be a list of pinned pages.`);
+  for (const entry of pages) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw new ScriptRunError(`${where}: each page is an object.`);
+    assertKnownOptions(entry, PAGE_PIN_OPTIONS, `${where} page`);
+  }
+}
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
@@ -6407,6 +6417,7 @@ export const documents = {
       if (typeof line !== "object" || line === null || Array.isArray(line)) throw new ScriptRunError(`${helper}: each line is an object.`);
       assertKnownOptions(line, LINE_OPTIONS, `${helper} line`);
     }
+    validatePagePins(spec.pages, helper);
     const input = structuredClone(spec);
     return onCompleteWorking(ctx, helper, (model) => {
       try {
@@ -6436,7 +6447,7 @@ export const documents = {
       const side: unknown = spec[which];
       if (typeof side !== "object" || side === null || Array.isArray(side)) throw new ScriptRunError(`${helper} takes ${which}: { submittalId, revision, lines, cover, documents }.`);
       assertKnownOptions(side, REVISION_SIDE_OPTIONS, `${helper} ${which}`);
-      const { lines, documents } = side as SubmittalRevisionCompareInput["previous"];
+      const { lines, documents, pages } = side as SubmittalRevisionCompareInput["previous"];
       if (!Array.isArray(lines)) throw new ScriptRunError(`${helper}: ${which}.lines is a list of bill lines.`);
       for (const line of lines) {
         if (typeof line !== "object" || line === null || Array.isArray(line)) throw new ScriptRunError(`${helper}: each ${which} line is an object.`);
@@ -6449,6 +6460,7 @@ export const documents = {
           assertKnownOptions(doc, REVISION_DOCUMENT_OPTIONS, `${helper} ${which} document`);
         }
       }
+      validatePagePins(pages, `${helper} ${which}`);
     }
     const input = structuredClone(spec);
     return onCompleteWorking(ctx, helper, (model) => {

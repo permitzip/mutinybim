@@ -431,9 +431,24 @@ describe("examples: every showcase script runs through the core tools", () => {
       ["1", "unchanged", "neutral"], ["2", "changed", "improves"], ["3", "removed", "improves"],
     ]);
     expect(report["Documents on the review date"]).toEqual([
-      { id: "datasheet", change: "changed", previous: "expired", current: "valid" },
-      { id: "certificate", change: "added", previous: null, current: "not_yet_valid" },
+      { id: "datasheet", change: "changed", transition: "renewed", previous: "expired", current: "valid" },
+      { id: "certificate", change: "added", transition: "added", previous: null, current: "not_yet_valid" },
     ]);
+    expect(report["Page digests"]).toEqual({
+      previousPages: 3,
+      currentPages: 4,
+      added: 2,
+      removed: 1,
+      changed: 1,
+      unchanged: 1,
+      reusedFromPrevious: 2,
+      uniqueDigestsPrevious: 3,
+      uniqueDigestsCurrent: 3,
+      duplicatePagesWithinPrevious: 0,
+      duplicatePagesWithinCurrent: 1,
+      identicalGroups: 1,
+    });
+    expect(report["Identical page groups"]).toHaveLength(1);
   }, 120_000);
 
   // #2326: the preview's after is what routes.slope with the same options writes; the drainage end holds.
