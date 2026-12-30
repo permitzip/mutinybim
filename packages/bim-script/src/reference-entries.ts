@@ -4545,6 +4545,13 @@ export default defineScript({
     topics: ["update tag", "reassign tag", "tag style", "see detail", "leader anchor", "retarget tag"],
   },
   {
+    name: "documents.retargetTags",
+    summary: "Keeps the tags on something you replace: points every tag on `from`, in every view, at `to`, and keeps each tag's place, style, hand-set words and leader. Call it after drawing the replacement and before `routes.deleteRun` or any other delete, because a deleted element's tags go with it. Refuses, moving none, when `to` is another kind of element or a tag's view doesn't show it. Returns what each tag printed and prints now. `tags` moves only those. Needs reads: { all: true }.",
+    signature: "retargetTags(ctx: ScriptContext, spec: { from: string | readonly string[]; to: string; tags?: readonly string[] }): readonly { tagId: string; viewId: string; view: string; from: string; printed: readonly string[]; prints: readonly string[] }[]",
+    example: layout(`${WALLS}\n${PLAN}\n    const tag = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });\n    ctx.report("Moved", documents.retargetTags(ctx, { from: walls.element(1), to: walls.element(3), tags: [tag] }));`),
+    topics: ["keep tag", "replace collector", "replace pipe", "retarget tag", "reassign tag", "move tag to new element", "lost tag", "deleted tag"],
+  },
+  {
     name: "documents.assignTagStyle",
     summary: "Batch-assigns (or clears with `null`) a named Tag Style across one or many existing tags in a single script.",
     signature: "assignTagStyle(ctx: ScriptContext, tagIds: string | readonly string[], styleId: string | null): number",

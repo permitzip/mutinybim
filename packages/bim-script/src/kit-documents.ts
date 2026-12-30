@@ -164,6 +164,7 @@ import {
   boundSnapshots,
   ruleCitationLabel,
   perpendicularTagMove,
+  planTagRetarget,
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
@@ -3665,6 +3666,26 @@ function requireConflictQuestions(ctx: ScriptContext): void {
   }
 }
 
+export interface RetargetTagsSpec {
+  /** The element or elements being replaced, still in the model. */
+  readonly from: string | readonly string[];
+  /** The element that replaces them. */
+  readonly to: string;
+  /** Only these tags. Absent: every tag on `from`. */
+  readonly tags?: readonly string[];
+}
+const RETARGET_TAGS_OPTIONS = knownOptionKeys<RetargetTagsSpec>({ from: true, to: true, tags: true });
+
+/** A tag `documents.retargetTags` moved, with the lines it printed before and prints now. */
+export interface RetargetedTagReport {
+  readonly tagId: string;
+  readonly viewId: string;
+  readonly view: string;
+  readonly from: string;
+  readonly printed: readonly string[];
+  readonly prints: readonly string[];
+}
+
 export const documents = {
   /** The Files page's next issue per sheet. Null when the host does not supply issued sets. */
   issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null {
@@ -7101,6 +7122,22 @@ export const documents = {
       documents.updateTag(ctx, id, { styleId });
     }
     return ids.length;
+  },
+  /**
+   * Keeps the tags on something you replace: points every tag on `from`, in every view, at `to`, and leaves the rest
+   * of each tag as it is (view, place, style, words set by hand, leader). Do it after drawing the replacement and
+   * before deleting the old element, because a deleted element's tags go with it. A leader dot placed along a run
+   * lands at the nearest place on the new one. Name the replacement: nothing is matched up for you. All or none:
+   * it refuses a replacement of another kind, or one that a tag's own view doesn't show. `tags` moves only those.
+   */
+  retargetTags(ctx: ScriptContext, spec: RetargetTagsSpec): readonly RetargetedTagReport[] {
+    assertKnownOptions(spec, RETARGET_TAGS_OPTIONS, "documents.retargetTags");
+    const from = typeof spec.from === "string" ? [spec.from] : spec.from;
+    if (from.length === 0) throw new ScriptRunError("documents.retargetTags needs the element being replaced in `from`.");
+    const plan = onCompleteWorking(ctx, "documents.retargetTags", (m) => planTagRetarget(m, { from, to: spec.to, ...(spec.tags ? { tagIds: spec.tags } : {}) }), "documents.retargetTags moves the tags in every view, so it needs reads: { all: true }.");
+    if ("refusal" in plan) throw new ScriptRunError(`documents.retargetTags: ${plan.refusal}`);
+    for (const { id, tag } of plan.tags) ctx.edit({ type: "update_drawing_item", itemId: id, tag });
+    return plan.tags.map(({ id, ownerId, viewName, fromId, printed, prints }) => ({ tagId: id, viewId: ownerId, view: viewName, from: fromId, printed, prints }));
   },
   /** With perpendicular, move the head onto a rectangular part's face normal and draw a single straight leader. */
   moveTag(ctx: ScriptContext, tagId: string, at: { readonly x: Measure; readonly y: Measure }, opts?: { readonly leader?: boolean; readonly perpendicular?: boolean }): void {

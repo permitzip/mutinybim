@@ -3323,6 +3323,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
   },
   {
+    name: "keep-tags-on-replacement",
+    title: "Replace a collector and keep its tags",
+    builds: "Tags a condensate collector, draws a larger one beside it, points the tags at the new one with documents.retargetTags, then deletes the old collector. The tag keeps its place, look and leader and prints the new size.",
+    topics: ["keep tag", "replace pipe", "replace collector", "retarget tag", "lost tag", "deleted tag"],
+  },
+  {
     name: "perpendicular-tag",
     title: "Snap a straight tag leader perpendicular to a cabinet face",
     builds: "Move a cabinet tag onto the normal through the middle of its right face, removing a 6 mm offset without drawing a guide.",

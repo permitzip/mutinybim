@@ -2059,6 +2059,7 @@ describe("createShowcaseDemoModel", () => {
       "P-146",
       "P-147",
       "P-151",
+      "P-155",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2998,6 +2999,10 @@ describe("createShowcaseDemoModel", () => {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("45°");
       } else if (sh.number === "P-118") {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("CW-118");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-155") {
+        // Two short plans and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p155-keep-tags")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-116") {
         // Three short mains and their note: a sparse sheet on purpose.
