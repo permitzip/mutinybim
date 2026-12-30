@@ -4,7 +4,7 @@
  * from this read; when the Showcase changes, rerun with
  * RECORD_HIDDEN_SERVICES=1 npx jest packages/bim-script/__tests__/services-in.test.ts
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel, showcaseInUnits, HIDDEN_SERVICES_REGION, HIDDEN_SERVICES_SHEET, HIDDEN_SERVICES_WALL, RECORDED_HIDDEN_SERVICES, RECORDED_HIDDEN_SERVICES_NOT_CHECKED, type HiddenServiceRow } from "@permitzip/bim-first-party/seed";
@@ -59,6 +59,49 @@ it("lists a pipe through the wall with its system, what it carries, its size and
     expect(mm(found.items[0]!.gap)).toBe(0);
     expect(found.zone).toMatchObject({ kind: "wall", wallId: s.wall, face: "left" });
     expect(found.note).toMatch(/never says one is off/);
+  });
+});
+
+it.each(["sanitary", "domestic_cold_water"] as const)("includes a hosted %s tee even when its port sits at its center", async (kind) => {
+  await run(empty(), (ctx) => {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const system = { id: "riser", kind, name: "Riser" };
+    const at = (x: number) => ({ x: ft(x), y: ft(0) });
+    const spec = { level, system, domain: "pipe", insulation: null } as const;
+    const material = kind === "sanitary" ? "pvc" : "copper";
+    const trunk = routes.along(ctx, { ...spec, size: routes.pipe(inch(2), material), height: ft(0),
+      points: [at(0), { ...at(0), height: ft(8) }] }).segment(1);
+    routes.branch(ctx, { ...spec, trunk, size: routes.pipe(inch(1.5), material), height: ft(4), points: [at(0), at(4)] });
+    const tee = ctx.model.ofKind("run_fitting").find(f => f.host?.segmentId === trunk);
+    if (!tee) throw new Error("The tee was not made");
+    expect(tee.ports[0]?.position).toEqual(tee.position);
+    const cut = (x: number) => checks.servicesIn(ctx, { margin: inch(0), box: {
+      min: { x: inch(x - 2), y: inch(-2), z: inch(42) }, max: { x: inch(x + 2), y: inch(2), z: inch(54) },
+    } });
+    expect(ids(cut(0).items)).toContain(tee.id);
+    expect(ids(cut(-10).items)).not.toContain(tee.id);
+    if (kind === "sanitary") {
+      // The rear of the 2 in. PVC hub (2.66 in. OD) projects past the 2.375 in. pipe.
+      const hub = checks.servicesIn(ctx, { margin: inch(0), box: {
+        min: { x: inch(-1.5), y: inch(-1), z: inch(43) }, max: { x: inch(-1.22), y: inch(1), z: inch(53) },
+      } });
+      expect(ids(hub.items)).toEqual([tee.id]);
+    }
+  });
+});
+
+it("reports a centered tee with a missing host as unchecked", async () => {
+  const position = { x: 0, y: 0, z: 0 };
+  const tee = {
+    kind: "run_fitting", id: asElementId("tee"), version: 1, authoredRev: {}, levelId: asElementId("L1"),
+    label: "Sanitary tee", family: "dwv.sanitary_tee", fittingType: "wye", domain: "pipe", systemId: asElementId("drain"),
+    position, host: { segmentId: asElementId("missing"), s: 100, side: 1 },
+    ports: [{ id: "branch", position, direction: { x: 1, y: 0, z: 0 }, size: { shape: "pipe", nominalMm: 38.1, material: "pvc" } }],
+  } as const;
+  await run({ ...empty(), elements: { tee } }, (ctx) => {
+    const found = checks.servicesIn(ctx, { box: { min: { x: ft(-1), y: ft(-1), z: ft(-1) }, max: { x: ft(1), y: ft(1), z: ft(1) } } });
+    expect(found.items).toEqual([]);
+    expect(found.notChecked).toEqual([expect.objectContaining({ id: "tee", element: "run_fitting" })]);
   });
 });
 
@@ -249,16 +292,20 @@ it("matches the Showcase G-950 table: the read on the finished Showcase", async 
     notChecked = found.notChecked.map((n) => ({ id: n.id, reason: n.reason }));
   });
   if (process.env.RECORD_HIDDEN_SERVICES === "1") {
+    const recorded = readFileSync(RECORDING, "utf8");
+    const floor = recorded.indexOf("export const RECORDED_FLOOR_CEILING_SERVICES");
+    if (floor < 0) throw new Error("Missing G-954 recording");
     writeFileSync(RECORDING, [
       "// SPDX-License-Identifier: Apache-2.0",
       "// Recorded from checks.servicesIn on the Showcase by packages/bim-script/__tests__/services-in.test.ts. Don't edit it by hand.",
-      'import type { HiddenServiceRow } from "./showcase-hidden-services";',
+      'import type { FloorCeilingServiceRow, HiddenServiceRow } from "./showcase-hidden-services";',
       "",
       `export const RECORDED_HIDDEN_SERVICES: readonly HiddenServiceRow[] = ${JSON.stringify(rows, null, 2)};`,
       "",
       "/** Services near the cut whose bodies couldn't be read, so the read couldn't say whether the cut meets them. */",
       `export const RECORDED_HIDDEN_SERVICES_NOT_CHECKED: readonly { readonly id: string; readonly reason: string }[] = ${JSON.stringify(notChecked, null, 2)};`,
       "",
+      recorded.slice(floor),
     ].join("\n"));
   }
   expect(rows.length).toBeGreaterThan(0);

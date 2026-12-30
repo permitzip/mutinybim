@@ -340,8 +340,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "opening")).toHaveLength(1);
     const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
     expect(report["This opening would cut"]).toEqual([expect.objectContaining({ kind: "conduit", carries: "Power", circuits: ["LP-1-3"] })]);
-    const wall = report["Inside the wall, or within 4 in. of it, from the north face"] as { kind: string; circuits: string[] }[];
-    expect(wall.map((i) => i.kind).sort()).toEqual(["conduit", "duct", "electrical_device", "pipe"]);
+    const wall = report["Inside the wall, or within 4 in. of it, from the north face"] as { id: string; kind: string; circuits: string[] }[];
+    expect(wall.map((i) => i.kind).sort()).toEqual(["conduit", "duct", "electrical_device", "pipe", "pipe", "pipe"]);
+    const [tee] = ofKind(result.model, "run_fitting");
+    expect(tee).toMatchObject({ label: "Reducing tee" });
+    expect(wall.map((item) => item.id)).toContain(tee?.id);
     expect(wall.find((i) => i.kind === "electrical_device")?.circuits).toEqual(["LP-1-3"]);
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
