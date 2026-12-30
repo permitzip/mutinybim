@@ -50,10 +50,10 @@ test('a crowded southern rim keeps the last initials clear without moving the of
   }))
   const viewer = { onWalkMap: (publish: (frame: WalkMapFrame) => void) => { publish({ at, others, heading: 0, plan: null }) } } as unknown as ModelViewer3D
   render(<WalkMap viewer={viewer} />)
-  const pins = screen.getAllByTestId('walk-map-peer')
+  const pins = screen.getAllByTestId('walk-map-pin')
   expect(pins).toHaveLength(4)
-  const last = pins.at(-1)
-  const leader = last?.querySelector('line')
+  const last = screen.getAllByTestId('walk-map-peer').at(-1)
+  const leader = pins.at(-1)?.querySelector('line')
   expect(last?.querySelector('title')).toHaveTextContent('Jo Lee (guest)')
   expect(last?.querySelector('text')).toHaveTextContent('JL')
   expect(last?.querySelector('path')).toHaveAttribute('transform', 'rotate(180)')
@@ -67,5 +67,28 @@ test('a crowded southern rim keeps the last initials clear without moving the of
   for (const pin of pins.slice(0, -1)) {
     const line = pin.querySelector('line')
     expect(Math.hypot(x - Number(line?.getAttribute('x2')), y - Number(line?.getAttribute('y2')))).toBeGreaterThanOrEqual(26)
+  }
+})
+
+test.each([false, true])('a second pin cannot cover the first initials at the same plan position (guest first %s)', guestFirst => {
+  const at = { x: 0, y: 0, z: 0 }
+  const plan = { name: 'Ground', elevationMm: 0, bounds: { minX: -20000, minY: -20000, maxX: 20000, maxY: 20000 }, rooms: [], walls: [], floors: [] }
+  const shared = { x: 5500, y: 0, z: 0 }
+  const guest = { name: 'Maya (guest)', guest: true, connection: 'a', at: shared, floor: plan }
+  const peer = { name: 'Robin Lee', connection: 'b', at: { ...shared, z: 3000 }, floor: { ...plan, name: 'Upper', elevationMm: 3000 } }
+  const others = guestFirst ? [guest, peer] : [peer, guest]
+  const viewer = { onWalkMap: (publish: (frame: WalkMapFrame) => void) => { publish({ at, others, heading: 0, plan }) } } as unknown as ModelViewer3D
+  render(<WalkMap viewer={viewer} />)
+  const svg = screen.getByRole('img')
+  const labels = screen.getAllByTestId('walk-map-peer').map(el => el.querySelector('text')!)
+  expect(labels.map(el => el.textContent)).toEqual(guestFirst ? ['M', 'RL↑'] : ['RL↑', 'M'])
+  const pins = svg.querySelectorAll('circle[cx][cy]')
+  expect(pins).toHaveLength(2)
+  const lines = svg.querySelectorAll('line')
+  expect(lines).toHaveLength(2)
+  expect(lines[1]?.getAttribute('x2')).not.toBe(lines[0]?.getAttribute('x2'))
+  // SVG paints later siblings on top. Neither the shared pin nor its leader may cross the earlier text.
+  for (const mark of [...pins, ...lines]) {
+    expect(mark.compareDocumentPosition(labels[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   }
 })

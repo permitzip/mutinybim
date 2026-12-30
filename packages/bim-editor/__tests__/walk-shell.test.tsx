@@ -349,7 +349,7 @@ test.each([true, false])('the map follows the walk in the guest and editor shell
   act(() => update({ at, plan, heading: 45, others: [peer] }))
   expect(screen.getByTestId('walk-map-you')).toHaveAttribute('transform', 'translate(0 0) rotate(45)')
   expect(screen.getByTestId('walk-map-peer')).toHaveTextContent('BL↑')
-  expect(screen.getByTestId('walk-map-peer').querySelector('line')).not.toHaveAttribute('x2', '0')
+  expect(screen.getByTestId('walk-map-pin').querySelector('line')).not.toHaveAttribute('x2', '0')
   const transform = () => screen.getByTestId('walk-map-plan').getAttribute('transform')
   const start = transform()
   const next = { x: 8000, y: 9000, z: 0 }

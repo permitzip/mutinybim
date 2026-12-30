@@ -77,6 +77,15 @@ function MapDrawing({ frame, view, room }: {
   const { x, y, scale, project } = view
   const self = project(at)
   const taken = [self]
+  const markers = others.map(peer => {
+    const p = project(peer.at)
+    const factor = Math.max(1, Math.hypot(p.x, p.y) / 91)
+    const pin = { x: p.x / factor, y: p.y / factor }
+    const label = labelAt(pin, taken)
+    taken.push(label)
+    const title = peer.name + (peer.floor ? ' · ' + peer.floor.name : '')
+    return { peer, pin, label, title, direction: factor > 1 ? Math.atan2(p.x, -p.y) * 180 / Math.PI : null }
+  })
   const facing = `translate(${self.x} ${self.y}) rotate(${heading})`
   return (
     <svg viewBox="-120 -120 240 240" className="block w-full rounded-full shadow-lg" role="img" aria-label={`Walk map, ${plan?.name ?? 'no floor plan'}. Project north up. Arrow shows your position. ${others.map(p => p.name + (p.floor ? ' on ' + p.floor.name : '')).join(', ')}`}>
@@ -99,22 +108,23 @@ function MapDrawing({ frame, view, room }: {
         <circle r="60" fill={`url(#${id}look)`} clipPath={`url(#${id}cone)`} />
         <clipPath id={id + 'cone'}><path d="M0 0L-52 -60H52Z" /></clipPath>
       </g>
-      {others.map(({ at: point, connection, name, floor, guest }) => {
+      {/* Draw every pin and leader first. A later pin can share the exact position of earlier initials. */}
+      {markers.map(({ peer, pin, label, title }) => (
+        <g key={peer.connection} data-testid="walk-map-pin" aria-hidden="true">
+          <title>{title}</title>
+          <line x1={pin.x} y1={pin.y} x2={label.x} y2={label.y} stroke={LIGHT} strokeWidth="1.5" />
+          <circle cx={pin.x} cy={pin.y} r="3" fill={LIGHT} stroke={INK} />
+        </g>
+      ))}
+      {markers.map(({ peer: { connection, name, floor, guest }, label, title, direction }) => {
         // WalkLine appends this qualifier. Keep it in the title and screen reader text.
         const labelName = guest ? name.replace(/ \(guest\)$/, '') : name
-        const p = project(point)
-        const factor = Math.max(1, Math.hypot(p.x, p.y) / 91)
-        const pin = { x: p.x / factor, y: p.y / factor }
-        const label = labelAt(pin, taken)
-        taken.push(label)
         const level = plan && floor && plan.elevationMm !== floor.elevationMm ? (floor.elevationMm > plan.elevationMm ? '↑' : '↓') : ''
         return (
           <g key={connection} data-testid="walk-map-peer">
-            <title>{name}{floor && ' · ' + floor.name}</title>
-            <line x1={pin.x} y1={pin.y} x2={label.x} y2={label.y} stroke={LIGHT} strokeWidth="1.5" />
-            <circle cx={pin.x} cy={pin.y} r="3" fill={LIGHT} stroke={INK} />
+            <title>{title}</title>
             <g transform={`translate(${label.x} ${label.y})`}>
-              {factor > 1 && <path d="M-6 -10L0 -18L6 -10Z" fill={LIGHT} transform={`rotate(${Math.atan2(p.x, -p.y) * 180 / Math.PI})`} />}
+              {direction !== null && <path d="M-6 -10L0 -18L6 -10Z" fill={LIGHT} transform={`rotate(${direction})`} />}
               <circle r="12.5" fill={LIGHT} stroke={INK} strokeWidth="2" strokeDasharray={guest ? "4 3" : undefined} />
               <text y="3.5" textAnchor="middle" fontWeight="800" fontSize={level ? 9 : 11} fill={INK}>{initials(labelName)}{level}</text>
             </g>
