@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, FileDropzone, Input, Progress, Separator } from "@permitzip/bim-ui";
+import { canOpenPdf } from "./pdf-file";
 import { formatBytes } from "./model-files";
 import { acceptUploads, categories, mediaType, type Upload, type Usage } from "./uploads";
 
@@ -119,6 +120,7 @@ export function UploadCard({ items, usage, model, writable, page }: {
                   {restricted ? "Owner and editors only" : "All model readers"}
                 </Badge>
                 <span className="text-xs text-(--mutiny-muted)">{amount(item.size_bytes)}</span>
+                {canOpenPdf(item.category, item.name, item.size_bytes) && <Button asChild size="sm" variant="outline"><a href={`/m/${model}?pdf=${item.id}`}>Open PDF</a></Button>}
                 <Button asChild size="sm" variant="outline"><a download href={href + "?download"}>Download</a></Button>
               </div>
               {writable && <details data-audience-change={item.id} data-audience-model={model} className="text-xs text-(--mutiny-muted)">

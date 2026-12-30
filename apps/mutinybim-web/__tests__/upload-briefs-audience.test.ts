@@ -313,12 +313,16 @@ test("plain-text briefs and editor-only audience are enforced across browser HTT
 
   const viewerHtml = await (await get(`/models/${modelId}/files`, viewer)).text();
   expect(viewerHtml).toContain("control-shared.pdf");
+  expect(viewerHtml).toContain(`/m/${modelId}?pdf=${controlId}`);
+  expect(viewerHtml).not.toContain(restrictedPdfId);
   expect(viewerHtml).not.toContain("restricted-plan.pdf");
   expect(viewerHtml).not.toContain("scope-brief.txt");
 
   const editorHtml = await (await get(`/models/${modelId}/files`, editor)).text();
   expect(editorHtml).toContain("control-shared.pdf");
   expect(editorHtml).toContain("restricted-plan.pdf");
+  expect(editorHtml).toContain(`/m/${modelId}?pdf=${restrictedPdfId}`);
+  expect(editorHtml).not.toContain(`?pdf=${briefId}`);
   expect(editorHtml).toContain("scope-brief.txt");
   expect(editorHtml).toContain("Owner and editors only");
 
