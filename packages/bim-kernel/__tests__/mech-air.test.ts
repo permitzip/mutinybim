@@ -201,7 +201,7 @@ describe("a run that crosses levels (bug log #14)", () => {
     const m = rooftopJob();
     m.ok({ type: "route_run", idPrefix: "t1", levelId: "lvl-1", domain: "duct", size: TRUNK, elevationMm: 11 * FT, system: SA, points: [{ x: 5 * FT, y: 10 * FT }, { x: 25 * FT, y: 10 * FT }] });
     const trunk = m.runs("t1-")[0];
-    const branch = { type: "route_run", idPrefix: "b1", levelId: "lvl-roof", domain: "duct", size: { shape: "round", diameter: 8 * IN }, elevationMm: -3 * FT, system: SA, points: [{ x: 10 * FT, y: 10 * FT }, { x: 10 * FT, y: 15 * FT }], from: { kind: "run_branch", segmentId: trunk?.id ?? "" } } as const;
+    const branch = { type: "route_run", idPrefix: "b1", levelId: "lvl-roof", domain: "duct", size: { shape: "round", diameter: 8 * IN }, elevationMm: -3 * FT, system: SA, points: [{ x: 10 * FT, y: 10 * FT }, { x: 10 * FT, y: 15 * FT }], from: { kind: "run_branch", segmentId: trunk?.id ?? "" } } satisfies Command;
     // Roof is 14 ft above Level 1. Only a -3 ft offset meets the 11 ft trunk.
     const before = m.head;
     expect(m.refused({ ...branch, elevationMm: -3 * FT + IN })).toMatch(/sideways at its height/);
