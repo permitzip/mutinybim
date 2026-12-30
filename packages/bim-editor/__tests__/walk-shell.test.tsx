@@ -160,6 +160,25 @@ test('the game and the meeting share one column, the game first, so neither lies
   expect(Array.from(column.children)).toEqual([first])
 })
 
+test('a new connection starts a fresh shared walk even before the old controls unmount', () => {
+  const stop = jest.fn()
+  const shareWalk = jest.fn(() => stop)
+  const viewer = { shareWalk } as unknown as ModelViewer3D
+  const sender = { publishPresence: nothing, meet: () => true, servesMeetings: () => true }
+  let line = sender
+  const walks = new WalkLine({ viewer: () => viewer, line: () => line, me: () => 'ana' })
+  const old = walks.shareWalk(jest.fn())
+  walks.dropped()
+  expect(stop).toHaveBeenCalledTimes(1)
+  line = { ...sender }
+  const current = walks.shareWalk(jest.fn())
+  expect(shareWalk).toHaveBeenCalledTimes(2)
+  old?.()
+  expect(stop).toHaveBeenCalledTimes(1)
+  current?.()
+  expect(stop).toHaveBeenCalledTimes(2)
+})
+
 test("the 3D view is told who came in by a guest link, this page's own person too", () => {
   const updateWalker = jest.fn()
   const shareWalk = jest.fn(() => nothing)
