@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { canonicalJson } from "../canonical";
 import { ELEMENT_CORE_KINDS, isCoreElement } from "../elements/feature";
+import { stationAxisMoved } from "../geometry";
 import { anchorOfElement, anchorSources } from "../placement/anchor";
 import { elementsOfKind, isLiveElement, recordsOfKinds } from "../store";
 import { asElementId, type BimElement, type ElementId, type ElementKind, type Level, type ModelState } from "../types";
@@ -113,6 +114,19 @@ function hostGeometryChanged(before: BimElement, after: BimElement | undefined):
   }
 }
 
+/** Joined walls may slide their far end while every opening stays put. The join check separately verifies each cut still fits. */
+function changesOpeningHost(before: BimElement, after: BimElement | undefined): boolean {
+  if (before.kind !== "wall" || !isLiveElement(after) || after.kind !== "wall") return true;
+  if (stationAxisMoved(before, after) || before.thickness !== after.thickness || before.height !== after.height
+    || before.partition?.level !== after.partition?.level || before.bodyProfile !== after.bodyProfile) return true;
+  const a = before.placement;
+  const b = after.placement;
+  if (a === b) return false;
+  // A moved endpoint must not mask a simultaneous elevation, slope or alignment change.
+  return a?.kind !== "line" || b?.kind !== "line" || a.startOffsetMm !== a.endOffsetMm
+    || canonicalJson({ ...a, end: b.end }) !== canonicalJson(b);
+}
+
 function systemChanged(before: BimElement, after: BimElement | undefined): boolean {
   if (before.kind !== "mep_system") return false;
   if (!after || after.kind !== "mep_system") return true;
@@ -173,6 +187,7 @@ export function discoverIndirectWrites(
   const changedLevels = new Map<string, Level>();
   const changedSystems = new Set<string>();
   const changedHosts = new Set<string>();
+  const changedOpeningHosts = new Set<string>();
 
   for (const id of touchedIds) {
     const before = base.elements[id];
@@ -198,6 +213,7 @@ export function discoverIndirectWrites(
     }
     if (HOST_CAPABLE_KINDS.has(before.kind) && hostGeometryChanged(before, after)) {
       changedHosts.add(id);
+      if (changesOpeningHost(before, after)) changedOpeningHosts.add(id);
     }
   }
 
@@ -268,7 +284,7 @@ export function discoverIndirectWrites(
   if (changedHosts.size > 0) {
     for (const opening of elementsOfKind(base.elements, "opening")) {
       if (!isLiveElement(opening) || touched.has(opening.id)) continue;
-      if (changedHosts.has(opening.hostId)) {
+      if (changedOpeningHosts.has(opening.hostId)) {
         add(opening.id, asElementId(opening.hostId), "host", `is hosted in modified element ${opening.hostId}`);
       }
     }

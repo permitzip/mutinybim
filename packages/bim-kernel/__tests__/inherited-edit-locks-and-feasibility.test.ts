@@ -83,6 +83,18 @@ function baseModel(): ModelState {
 }
 
 describe("indirect writes to locked instances (#886)", () => {
+  test("editing a shared part_type is refused when an instance of that type is organization-locked", () => {
+    const locked = must(baseModel(), { type: "set_element_locks", ids: ["unit-locked"], locked: true } as Command);
+    const res = exec(locked, { type: "set_parameters", id: "test:unit-box@1", scope: "type", values: { rated_flow: 600 } });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe("locked");
+      expect(res.error.elementIds).toContain("unit-locked");
+      expect(res.error.elementIds).toContain("test:unit-box@1");
+      expect(res.error.message).toMatch(/indirectly modify/i);
+    }
+  });
+
   test("editing a shared element_type is refused when an instance of that type is element-locked", () => {
     let m = baseModel();
     m = must(m, {

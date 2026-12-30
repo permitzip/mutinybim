@@ -51,10 +51,6 @@ function checkLocks(base: Readonly<Record<string, BimElement>>, working: Readonl
   }
   for (const indirect of discoverIndirectWrites({ elements: base }, working, touchedIds)) {
     const before = base[indirect.protectedElementId];
-    if (!before) continue;
-    // Wall/slab move commands own hosted-opening lock semantics (keeping locked
-    // openings stationary or refusing with wall-disjoin instructions).
-    if (indirect.via === "host" && before.kind === "opening" && working[indirect.triggerElementId]) continue;
     if (!refusingElementLock(before, undefined)) continue;
     if (changingLocks?.has(indirect.protectedElementId)) continue;
     const why = lockedRefusal(before);
