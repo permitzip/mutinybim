@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
+import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
 import { scheduleExclusions, takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
@@ -171,6 +172,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   CEILING_CROSSINGS_GROUP,
   WALL_RECESS_GROUP,
   EQUIPMENT_AIR_GROUP,
+  EMERGENCY_SOURCE_PORTS.groupId,
   HUNG_PANELS_GROUP,
   POWERED_ROOM_GROUP,
   SEAM_REVIEW_GROUP,

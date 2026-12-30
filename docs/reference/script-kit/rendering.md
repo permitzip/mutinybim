@@ -20,6 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.attachVisualAsset`](#renderingattachvisualasset): Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact.
 - [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"`, exact eye/target camera coordinates, and optional persisted lighting/atmosphere (lightingPreset, localTimeHours, dayOfYear, exposureOffset, or full ViewAtmosphere).
 - [`rendering.showcaseSnapshot`](#renderingshowcasesnapshot): Prepare the read-only walk for a showcase release from the whole working model.
+- [`rendering.walkMap`](#renderingwalkmap): Read the floor plan on the Walk minimap at a foot elevation above project zero.
 - [`rendering.walkthroughPreset`](#renderingwalkthroughpreset): Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
 - [`rendering.exportGlbSummary`](#renderingexportglbsummary): Builds a kernel glTF 2.0 binary (.glb) mesh scene for the model, level, or element subset and returns byte/node/material/triangle counts and optional capped base64.
 - [`rendering.visualAssets`](#renderingvisualassets): Lists registered 3D visual assets from every trade with compact details.
@@ -36,7 +37,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.flythroughs`](#renderingflythroughs): Lists the model's saved presentation flythroughs with their video length, shots (label, caption, time, hold, camera), title cards and soundtrack.
 - [`rendering.setMaterialUv`](#renderingsetmaterialuv): Sets or clears per-element texture UV scale, offset, and rotation overrides (`material.uv_*`) to align brick courses, tile joints, or wood grain in 3D rendering.
 - [`rendering.importSiteBuildingsGeoJson`](#renderingimportsitebuildingsgeojson): Ingests a WGS84 GeoJSON FeatureCollection of up to 2,000 surrounding building footprints (`maxFootprints`, default 250) into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags, anchoring to `site.location` + `trueNorthDeg`, and automatically simplifying distant footprints (`lod`, default on above 256 buildings) while distant massing batches into GPU InstancedMesh in 3D.
-- [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Import a WGS84 DEM as a Civil grading surface.
+- [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface.
 - [`rendering.setSiteImageryGeoBounds`](#renderingsetsiteimagerygeobounds): Anchors a georeferenced aerial/ortho photo to the site (`site.visualContext.imageryDrape`): it drapes on the grading surface/terrain in 3D, draws under a floor plan's linework where `documents.setView(ctx, plan, { siteImagery: { opacityPct, halftone } })` switches it on, and prints on that plan's sheets with its credit line.
 - [`rendering.addSurfaceDecal`](#renderingaddsurfacedecal): Places or updates a projected 3D surface decal (signage, artwork, striping, or pavement marking) on `site.visualContext.decals`.
 - [`rendering.removeSurfaceDecal`](#renderingremovesurfacedecal): Removes a projected 3D surface decal by id from `site.visualContext.decals`.
@@ -692,6 +693,41 @@ export default defineScript({
 
 </details>
 
+## rendering.walkMap
+
+Read the floor plan on the Walk minimap at a foot elevation above project zero. Returns slab and room outlines, wall segments with door gaps and bounds in project millimetres (x east, y north), or null without plan geometry. Needs reads: { all: true }. Only the live viewer adds your heading and other walkers’ initials during a meeting.
+
+```ts
+walkMap(ctx: ScriptContext, elevation: Measure): RenderingWalkMap | null
+```
+
+Topics: minimap, mini map, walk map, walk mode, floor plan, building map, walk together, meeting map, walkthrough, location, wayfinding
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Inspect the floor plan shown in the corner during Walk. Run with npm run example -- walk-map --showcase. */
+import { defineScript, rendering, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    height: { type: "number", default: 0, label: "Elevation at your feet above project zero (m)" },
+  },
+  run(ctx, { height }) {
+    const plan = rendering.walkMap(ctx, units.m(height));
+    ctx.report("Walk map", plan ? {
+      floor: plan.name, elevationMm: plan.elevationMm, boundsMm: plan.bounds,
+      slabs: plan.floors.length, rooms: plan.rooms.length, wallRuns: plan.walls.length,
+    } : "No floor plan in this model.");
+  },
+});
+```
+
+</details>
+
 ## rendering.walkthroughPreset
 
 Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Set id to "guest-start" to choose the camera for new hosted guest links. Saving the view grants no access. For Walk together, give each person a separate saved view using opposite startOffset distances [east, north]. Check for obstacles. Each person opts into live avatars in Walk on the same branch. For a checkpoint game, course takes 2 to 32 labeled offsets from the room interior point, a radius (0.2–5 m, default 0.8) and an optional NPC guide (0.1–8 m/s, default 1.4). Check that straight segments are clear. Each player starts fresh on entering Walk. guide.avatar is a part type it wears (PartBuilder.avatar, or a built-in one). Optional walkProfile is the walker's body: probe bands above the floor (samples can miss thin obstacles), maxStep, ledge, radius, walk, sprint, crouch and ladder speeds, jumpSpeed and gravity as distances per second, and abilities (fly, sprint, jump, climb, changeSpeed), each on unless set to false. What it leaves out is a standing adult's. walkProfile.startBehind: true starts the walk seen from behind the walker, false from their eyes. Left out, it starts the way that person last chose. Either way they can switch with 2. walkProfile.wear sets the crew: who people look like when they chose no avatar, such as ["people.construction-woman", "people.construction-man", "people.vest-man"], which the host offers, or your own avatar part types. Each person keeps one of them, guests too, and a choice they made wins. Left out, it is the host's own, people in work clothes; [] is the plain person. On their own these two leave eye height to what each person wears; anything else in walkProfile fixes it. A `discipline` draws the other disciplines see-through, but whoever walks sees all of them solid. To keep some see-through in the walk too, ask for it: `documents.setView(ctx, view, { categoryOverrides: { duct: { halftone: true } } })`.
@@ -1209,15 +1245,15 @@ export default defineScript({
 
 ## rendering.importSiteDemGrid
 
-Import a WGS84 DEM as a Civil grading surface. A complete demSource grid keeps every point, source resolution and sample spacing. Open-Elevation stays at 7 by 7. The opt-in Copernicus GLO-30 DSM targets 30 m with 7 to 61 samples per axis. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.
+Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface. A complete demSource grid keeps every point, source resolution, sample spacing and full credit; mosaics deduplicate shared seam posts (finer spacing wins on overlap) up to 4,096 points. Tagged tiles must cover their rectangular extent without gaps. Keep live, synthetic and untagged grids separate. Open-Elevation stays at 7 by 7 (49 coords). Copernicus GLO-30 (BIM_DEM_SOURCE=copernicus-glo30) scales adaptively from 7 to 61 samples per axis targeting 30 m spacing across site extent. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.
 
 ```ts
-importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid, opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
+importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid | readonly DemElevationGrid[], opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }
 ```
 
-Topics: rendering, site, context, dem, terrain, elevation, tin, grading
+Topics: rendering, site, context, dem, terrain, elevation, tin, grading, tiles, copernicus
 
-Search phrases: site elevation grid, live DEM, terrain grid spacing, import terrain, open elevation, sample existing ground, DEM resolution, ridge profile, SRTM terrain
+Search phrases: site elevation grid, live DEM, terrain grid spacing, import terrain, open elevation, sample existing ground, DEM resolution, ridge profile, SRTM terrain, tiled DEM, adaptive elevation grid, multi-tile terrain, copernicus DEM, existing ground TIN
 
 <details><summary>Example script</summary>
 

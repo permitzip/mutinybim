@@ -79,7 +79,8 @@ import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
 import type { LargeModelFile } from "./model-file-size";
 import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
-import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
 import { permissions } from "./organization-permissions";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
@@ -183,6 +184,8 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly approvalWaitMs?: number;
   /** How long an assistant's bim_apply_output works before it answers pending (tests shorten it; default from bim-mcp). */
   readonly applyAnswerMs?: number;
+  /** On a restart, how long tool calls about to end may still answer for themselves (tests shorten it). */
+  readonly restartGraceMs?: number;
   /** Where assistants' scripts run (tests pass a runner on this computer); default from the config. */
   readonly scripts?: HostedScripts;
   /** The key linked-host passes are kept under (tests); default MUTINYBIM_WEB_LINK_KEY. null: linked hosts off. */
@@ -416,6 +419,14 @@ function safeReturn(value: string | null | undefined, fallback = "/models"): str
  * posts, so the same-site check would refuse them.
  */
 const TOKEN_PAGE = { "referrer-policy": "strict-origin" } as const;
+
+/**
+ * #2390: a saved version's summary. Not kept by the browser or any cache, not
+ * indexed, and its address never leaves this site in a Referer header.
+ * "same-origin" rather than "no-referrer" so the page's own Log out form keeps
+ * its Origin header (see TOKEN_PAGE).
+ */
+const SAVED_VERSION_PAGE = { "cache-control": "private, no-store", "referrer-policy": "same-origin", "x-robots-tag": "noindex, nofollow" } as const;
 
 /** An error's code or name, for logs that must not repeat its message. */
 function errorCode(err: unknown): string {
@@ -2510,6 +2521,45 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         flash: { kind: "ok", text: removed ? `Removed ${removed.display_name}’s personal share. ${remaining}` : "There was no personal share to remove." } }));
     }
 
+    // #2390: a read-only summary of one saved version, for someone the model is already shared with.
+    const savedVersionRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/saved-versions\/([A-Za-z0-9_-]{1,100})\/(0|[1-9][0-9]{0,15})\/([A-Za-z0-9_-]{5,64})$/);
+    if (user && method === "GET" && savedVersionRoute?.[1] && savedVersionRoute[2] && savedVersionRoute[3] && savedVersionRoute[4]) {
+      const [, modelId, versionId, revisionText, last] = savedVersionRoute;
+      const revision = Number(revisionText);
+      const forOwner = last === "share";
+      const pinned = { modelId, versionId, revision };
+      const missing = () => html(res, 404, messagePage(config, user, "Saved version unavailable",
+        "That saved version, or the share it was sent for, isn't available to this account.", { href: "/models", label: "Back to my models" }), SAVED_VERSION_PAGE);
+      if (!forOwner && !SHARE_MARKER.test(last)) return missing();
+      // The address names a share; it never grants one. Ask again after the slow read, so a share removed meanwhile counts.
+      const allowedModel = async (): Promise<ModelRow | null> => {
+        const found = await db.accessTo(user.id, modelId);
+        if (!found) return null;
+        if (forOwner) return found.access === "owner" ? found.model : null;
+        const share = (await db.sharesOf(modelId)).find((row) => row.user_id === user.id);
+        return share?.grant_id && savedVersionPath(pinned, share.grant_id) === pathname ? found.model : null;
+      };
+      if (!await allowedModel() || !models.savedVersionSummary) return missing();
+      let read;
+      try {
+        read = await models.savedVersionSummary(modelId, versionId, revision);
+      } catch (problem) {
+        if (!(problem instanceof SavedSummaryUnavailable)) throw problem;
+        if (!await allowedModel()) return missing();
+        return html(res, 409, messagePage(config, user, "Saved version unavailable", problem.message,
+          { href: "/models", label: "Back to my models" }), SAVED_VERSION_PAGE);
+      }
+      if (!read || !findSavedVersion([read.version], modelId, versionId, revision) || read.summary.revision !== revision) return missing();
+      const shares = forOwner ? (await db.sharesOf(modelId)).filter((share) => share.grant_id) : [];
+      // Ownership can change while reading the recipient list. Recheck before returning any names or links.
+      const model = await allowedModel();
+      if (!model) return missing();
+      if (!forOwner) return html(res, 200, savedVersionPage(config, user, model, read.version, read.summary), SAVED_VERSION_PAGE);
+      return html(res, 200, savedVersionSharePage(config, user, model, read.version, shares.map((share) => ({
+        name: share.display_name, email: share.email, link: new URL(savedVersionPath(read.version, share.grant_id), config.origin).href,
+      }))), SAVED_VERSION_PAGE);
+    }
+
     // A model's stored files (#30): anyone who can open the model can list and download them, view-only included.
     const copyAccessRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/copy-access(?:\/([A-Za-z0-9_-]{1,64}))?$/);
     if (user && copyAccessRoute?.[1]) {
@@ -2585,6 +2635,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       let formOutcome: Awaited<ReturnType<typeof parseIssuedSheetFormPost>> | undefined;
       if (sheetShareFormRoute) {
+        if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email address before managing issued sheet links.");
         if (access === "view") throw new Refusal(403, "Only model owners and editors can manage issued sheet links.");
         formOutcome = await parseIssuedSheetFormPost(
           issuedSheetShareDeps,
@@ -2600,7 +2651,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         fileStore.describe(files),
         uploads?.list(model.id, page),
         uploads?.usage(user.id),
-        access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
+        user.email_confirmed_at && access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
       ]);
       const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
@@ -3368,7 +3419,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           branchReview = { version, id: detail.id, review, model: target, actions: detail.actions };
         } catch { return unavailable(); }
       }
-      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
+      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), canShareSavedVersions: pageAccess === "owner" && !!models.savedVersionSummary, accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
       const opening = branchReview && {
         title: branchReview.review.title, project: branchReview.review.project,
         mainRevision: branchReview.review.mainRevision, copyRevision: branchReview.model.revision,
@@ -3668,6 +3719,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
   }
 
+  /** The last text checked for each audience, until this turn ends: a change goes to everybody watching as one text. */
+  const checked = new Map<boolean, { readonly data: string; readonly out: string }>();
+  function readableOnce(data: string, privateNotes: boolean): string {
+    const last = checked.get(privateNotes);
+    if (last?.data === data) return last.out;
+    const out = timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, privateNotes));
+    // Only what had to be changed is worth keeping. Text that passes as it is costs one look.
+    if (out !== data) {
+      if (checked.size === 0) setImmediate(() => checked.clear());
+      checked.set(privateNotes, { data, out });
+    }
+    return out;
+  }
+
   /**
    * One connection to the model server, for a person: the first hello names
    * the model, the person's access to it is checked, and the connection
@@ -3687,14 +3752,17 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const seesPrivateNotes = () => entry?.access === "owner";
     // A view or edit grant does not include internal notes. Apply the same
     // rule to a complete welcome before the hub slices it into opaque text.
-    const readable = (data: string) => timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, seesPrivateNotes()));
+    const readable = (data: string) => readableOnce(data, seesPrivateNotes());
+    const handOver = endpoint.welcome?.bind(endpoint);
     let conn: HubConnection = {
       id: randomUUID(),
       filterBeforeSplit: readable,
+      filtersByField: true,
       send(data: string) {
         if (entry?.active === false) return;
         endpoint.send(readable(data));
       },
+      ...(handOver ? { inProcess: { privateNotes: seesPrivateNotes, receive: (welcome) => { if (entry?.active !== false) handOver(welcome); } } } : {}),
       waitingBytes: () => endpoint.waitingBytes?.() ?? 0,
       yieldAfterWalkJoin: endpoint.yieldAfterWalkJoin,
     };
@@ -3867,6 +3935,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ...(figures ? { figures } : {}),
     ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
     ...(options.applyAnswerMs !== undefined ? { applyAnswerMs: options.applyAnswerMs } : {}),
+    ...(options.restartGraceMs !== undefined ? { restartGraceMs: options.restartGraceMs } : {}),
   });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
@@ -3983,6 +4052,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     guestLinks.close();
     for (const client of [...wss.clients, ...guestSockets.clients]) client.terminate();
+    // A tool call cut off here would reach its assistant as an empty answer.
+    await assistantTools.answerWaiting();
     // Disconnect streams before draining their handlers.
     server.closeAllConnections();
     try {

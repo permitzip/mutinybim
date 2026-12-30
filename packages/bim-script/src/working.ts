@@ -1,7 +1,7 @@
 import { segmentsKeepingStoredFlow, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptContext } from "./context";
-import type { ScriptBranchAction, ScriptRenderRequest } from "./output";
+import type { ScriptBranchAction, ScriptExportRequest, ScriptRenderRequest } from "./output";
 import { runFlowReadIssue, ScriptReadError, type ModelSlice } from "./slice";
 
 /**
@@ -21,7 +21,7 @@ interface Working {
   readonly features?: ReadonlySet<string>;
   readonly slice?: ModelSlice;
   readonly queuedRenderCount?: () => number;
-  readonly queueAutoCrop?: (request: ScriptRenderRequest, crop: () => ScriptRenderRequest["regionMm"]) => void;
+  readonly queueAutoCrop?: (request: ScriptRenderRequest, crop: () => ScriptRenderRequest["regionMm"], savedExport?: ScriptExportRequest) => void;
   readonly recordBranchAction?: (action: ScriptBranchAction) => void;
   /**
    * Runs `read` on the working model with `ids` deleted (as the kernel deletes
@@ -86,10 +86,15 @@ export function queueWorkingRender(
   ctx: ScriptContext,
   request: ScriptRenderRequest,
   crop?: (model: ModelState) => ScriptRenderRequest["regionMm"],
+  savedExport?: ScriptExportRequest,
 ): void {
   const w = WORKING.get(ctx);
-  if (!request.regionMm || !crop || !w?.queueAutoCrop) return ctx.render(request);
-  w.queueAutoCrop(request, () => runInWorkingScope(w, () => crop(w.model())));
+  if (!request.regionMm || !crop || !w?.queueAutoCrop) {
+    ctx.render(request);
+    if (savedExport) ctx.export(savedExport);
+    return;
+  }
+  w.queueAutoCrop(request, () => runInWorkingScope(w, () => crop(w.model())), savedExport);
 }
 
 /** Stage a multi-command kit edit synchronously. A caught refusal must leave none of its commands in the preview. */

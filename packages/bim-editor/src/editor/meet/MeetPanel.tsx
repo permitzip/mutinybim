@@ -99,6 +99,7 @@ export default function MeetPanel({ meet, room, link, invite, assistant, open, o
       </div>
       <ul className="flex flex-col gap-0.5" data-testid="meet-people">
         {state.people.map((p) => {
+          const name = shownName(p)
           const me = p.id === state.you
           const muted = me ? state.muted : p.muted
           const following = meet.following === p.id
@@ -109,17 +110,17 @@ export default function MeetPanel({ meet, room, link, invite, assistant, open, o
                 {muted ? <MicOff /> : <Mic />}
               </span>
               <span className="min-w-0 flex-1 truncate">
-                {shownName(p)}
+                {name}
                 <span className="text-muted-foreground">{me ? ' (you)' : ''}{p.id === state.host ? ' · Host' : ''}</span>
               </span>
               {!me && (
-                <IconButton label={following ? `Stop following ${p.name}` : `Follow ${p.name}: see what they see until you move`} pressed={following}
+                <IconButton label={following ? `Stop following ${name}` : `Follow ${name}: see what they see until you move`} pressed={following}
                   onClick={() => (following ? meet.stopFollowing() : meet.follow(p.id))}>
                   {following ? <EyeOff /> : <Eye />}
                 </IconButton>
               )}
-              {!me && hosting && !p.muted && <IconButton label={`Mute ${p.name}`} onClick={() => room.act({ kind: 'mute', id: p.id })}><MicOff /></IconButton>}
-              {!me && hosting && <IconButton label={`Take ${p.name} out of the meeting`} onClick={() => { if (room.act({ kind: 'remove', id: p.id }) && p.guest) guestRemoved(invite) }}><UserX /></IconButton>}
+              {!me && hosting && !p.muted && <IconButton label={`Mute ${name}`} onClick={() => room.act({ kind: 'mute', id: p.id })}><MicOff /></IconButton>}
+              {!me && hosting && <IconButton label={`Take ${name} out of the meeting`} onClick={() => { if (room.act({ kind: 'remove', id: p.id }) && p.guest) guestRemoved(invite) }}><UserX /></IconButton>}
             </li>
           )
         })}

@@ -68,3 +68,4 @@ export { tracerFramePeaks, tracerPassageCells, tracerPassagesKeys, type TracerPa
 export * from "./velocity-playback";
 export * from "./measured-energy";
 export * from "./measured-energy-sheet";
+export * from "./energy-performance";

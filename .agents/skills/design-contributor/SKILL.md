@@ -32,6 +32,11 @@ equipment views at print scale. Preserve evidence and unresolved items with
 the design. Reuse the checks across projects. Get dimensions, clearances,
 scope and exceptions from the current job.
 
+**Review refrigerant line lengths** before comparing a route with an
+equipment limit and after rerouting it. Follow the [line length checks](references/line-lengths.md)
+for each circuit. Trace the actual connections, account for each bend and
+keep installed measurements separate from design estimates.
+
 **Check a suspected gap.** Confirm the intended behavior and installed version.
 Check permissions, view settings, model data and the available commands and
 examples in `bim_script_reference`. For example, if a door disappears, inspect

@@ -1,5 +1,6 @@
 'use client'
 
+import { EnergyReportButton } from './ventilation/EnergyReportButton'
 import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
 import { confirmedExportSource } from './export-3d/saved-export-source'
@@ -2963,11 +2964,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setPendingDelete({ ids: [...ids], title: `these ${ids.length} elements`, plan: session.planDelete(ids) })
   }, [])
 
-  const confirmDelete = useCallback((policy: 'refuse' | 'disconnect' | 'cascade') => {
+  const confirmDelete = useCallback((policy: 'refuse' | 'disconnect' | 'cascade', ids?: readonly string[]) => {
     const target = pendingDelete
     setPendingDelete(null)
     if (!target) return
-    const refused = sessionRef.current?.deleteElements(target.ids, policy) ?? null
+    const refused = sessionRef.current?.deleteElements(ids ?? target.ids, policy) ?? null
     if (refused) toast.error(refused)
   }, [pendingDelete])
 
@@ -4533,7 +4534,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   })
 
   const sheetPager = useSheetPager(index?.sheets, openSheet, openItem)
-  const documentTabs = <>{sheetPager?.controls}<DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} /></>
+  const documentTabs = <><ModelFromStore store={modelStore}>{shown => <EnergyReportButton model={shown} projectName={projectName} />}</ModelFromStore>{sheetPager?.controls}<DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} /></>
 
   const documents = showBranches ? (
         <ModelFromStore store={modelStore}>
