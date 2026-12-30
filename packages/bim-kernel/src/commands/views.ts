@@ -18,8 +18,8 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles, isBuiltInGraphicStyle, newViewGraphicsProfile } from "../drawing/graphics-profile";
-import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, LEADER_ROUTING_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles, newViewGraphicsProfile, isBuiltInGraphicStyle} from "../drawing/graphics-profile";
+import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE} from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
@@ -58,11 +58,15 @@ import {
   VIEW_3D_ANNOTATIONS_FEATURE,
   VIEW_CUT_FILL_FEATURE,
   VIEW_EMBEDDED_BEYOND_FEATURE,
+  VIEW_PART_MARK_FILTER_FEATURE,
   VIEW_TYPE_MARK_FALLBACK_FEATURE,
+  VIEW_HIDE_UNPLACED_MARKS_FEATURE,
+  VIEW_RUN_LABEL_MOVES_FEATURE,
   VIEW_GRID_HEADS_FEATURE,
   VIEW_MARKER_LEVEL_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
   VIEW_HALFTONE_ELEMENTS_FEATURE,
+  VIEW_HATCHED_ELEMENTS_FEATURE,
   VIEW_PROFILE_FEATURE,
   PROFILE_BAND_ELEVATION_FEATURE,
   VIEW_PLACEMENTS_FEATURE,
@@ -119,11 +123,11 @@ import { viewRotationDeg } from "../drawing/north";
 import { normalizeWorkingAngleDeg } from "../work-frame";
 import { noteLabel, richTextNoteSchema, type NoteLeader } from "../annotation/rich-text";
 import { detachNoteReferences, leadersOf, noteHasRefs, resolveReference } from "../annotation/anchor-resolution";
-import { NOTE_FIELDS, checkLeaderRouting, executeTextNoteCommand, isTextNoteCommand, noteFieldValue, textNoteCommandSchemas } from "../annotation/text-note-commands";
+import { NOTE_ABOUT_UNREAD, NOTE_FIELDS, aboutElementIdsSchema, checkLeaderRouting, executeTextNoteCommand, isTextNoteCommand, normalizeAboutElementIds, noteFieldValue, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, isDocument, propValue } from "../document-fields";
 import { ANCHORS, angularDimensionProblem, canFollowAnchor, BOX_EDGE_ANCHORS, dimensionPoints, dimensionPointRange, dimSpecNeedsTextPeers, dimSpecSchema, dimTextMovesProblem, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type AnchorRef, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
-import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
+import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_REGION_COLOUR_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
 import { carryClassIndexes } from "../registry/recognition";
 import { carryRevision } from "../revision-carry";
@@ -429,6 +433,8 @@ const MAX_CATEGORY_OVERRIDES = 500;
 const siteImagerySchema = z.object({ show: z.boolean(), opacityPct: z.number().finite().min(10).max(100).optional(), halftone: z.boolean().optional() }).strict();
 
 /** How a plan prints its grid heads: automatic jogging on or off, and heads placed by hand (paper mm from the grid line, within the sheet's reach). */
+const partMarkFilterSchema = z.strictObject({ disciplines: z.array(disciplineSchema).min(1).max(20).optional(), categories: z.array(categoryIdSchema).min(1).max(40).optional() })
+  .refine((f) => f.disciplines !== undefined || f.categories !== undefined, "Give disciplines, categories or both. To mark every part, clear the filter");
 const gridHeadsSchema = z
   .object({
     auto: z.boolean().optional(),
@@ -465,12 +471,17 @@ const viewPropsPatchObject = z
     hiddenElementIds: viewVisibilityFields.hiddenElementIds,
     /** Elements drawn halftone in this view only; [] clears the list. */
     halftoneElementIds: viewVisibilityFields.halftoneElementIds,
+    /** Elements whose seen faces this view hatches; [] clears the list. */
+    hatchedElementIds: viewVisibilityFields.hatchedElementIds,
     /** null: forget where a placed detail came from. */
     detailSource: detailSourceSchema.nullable(),
     showClearanceOutlines: z.boolean(),
     showClearanceLabels: z.boolean(),
     hideDeviceMarks: z.boolean(),
+    /** null: mark every part again. */
+    partMarkFilter: partMarkFilterSchema.nullable(),
     typeMarkFallback: z.boolean(),
+    hideUnplacedMarks: z.boolean(),
     /** Grid head jogging and hand-placed heads; `null` returns to automatic jogging. Offsets are paper mm from the grid line. */
     gridHeads: gridHeadsSchema.nullable(),
     hiddenDraftingCategories: z.array(z.enum(DRAFTING_CATEGORIES)).max(DRAFTING_CATEGORIES.length),
@@ -487,6 +498,10 @@ const viewPropsPatchObject = z
     /** Plans: emit a combined multi-line callout tag listing each stacked single-line run's service code, size, and elevation. */
     stackedRunCallout: z.boolean(),
     gridHeadOffsetsMm: z.record(id, z.number().finite().min(-50).max(50)).refine((o) => Object.keys(o).length <= 512, "Offset at most 512 grid heads in a view."),
+    /** Plans: a run's own labels moved in this view, paper mm, by run id. Replaces the whole setting; {} puts them all back. */
+    runLabelMoves: z
+      .record(id, z.object({ code: z.record(z.string().regex(/^(all|0|[1-9]\d{0,3})$/, 'a code\'s place from the run\'s start ("0"), or "all"'), z.number().finite().min(-500).max(500)).optional(), size: z.object({ x: z.number().finite().min(-500).max(500), y: z.number().finite().min(-500).max(500) }).strict().optional() }).strict())
+      .refine((o) => Object.keys(o).length <= 512, "Move the labels of at most 512 runs in a view."),
     showReferenceDisciplines: z.array(z.string().min(1).max(64)).max(20),
     /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors (0.5–3.0). */
     symbolScale: z.number().finite().min(0.5).max(3),
@@ -587,7 +602,10 @@ function checkGridHeadsPatch(gridHeads: unknown, viewId: string): void {
 
 const CUT_FILL_UNREAD = "Cut fills by material can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
+const PART_MARK_FILTER_UNREAD = "A part mark filter can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const TYPE_MARK_FALLBACK_UNREAD = "Turning off the type mark fallback can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+const HIDE_UNPLACED_MARKS_UNREAD = "Hiding unplaced section and elevation marks can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+const RUN_LABEL_MOVES_UNREAD = "A moved run label can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const EMBEDDED_BEYOND_UNREAD = "Embedded parts past the cut can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
 const SURFACE_COLORS_UNREAD = "Color or gray surfaces can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
@@ -619,6 +637,18 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
       return "Line colours can't be saved yet. The model server or another open page is an older version. Leave the colour off or update it first.";
     }
   }
+  if (restored.kind === "drawing_item" && !restored.deleted && restored.fill?.colour) {
+    const previous = current?.kind === "drawing_item" && !current.deleted ? current.fill?.colour : undefined;
+    if (restored.fill.colour !== previous && !peersReadStoredFeature(DRAFTING_REGION_COLOUR_FEATURE)) {
+      return "Region fill colours can't be saved yet. The model server or another open page is an older version. Leave the colour off or update it first.";
+    }
+  }
+  if (restored.kind === "drawing_item" && !restored.deleted && restored.aboutElementIds?.length && !peersReadStoredFeature(NOTE_ABOUT_ELEMENTS_FEATURE)) {
+    const previous = current?.kind === "drawing_item" && !current.deleted ? current.aboutElementIds : undefined;
+    if (canonicalJson(restored.aboutElementIds) !== canonicalJson(previous ?? [])) {
+      return NOTE_ABOUT_UNREAD;
+    }
+  }
   if (restored.kind === "sheet" && !restored.deleted && restored.props) {
     return titleBlockSettingsRefusal(restored.props, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
   }
@@ -628,6 +658,11 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   if (greyed?.length && !peersReadStoredFeature(VIEW_HALFTONE_ELEMENTS_FEATURE)) {
     const previous = (existing as ViewProps | undefined)?.halftoneElementIds;
     if (canonicalJson(greyed) !== canonicalJson(previous ?? [])) return HALFTONE_IDS_UNREAD;
+  }
+  const hatched = (restored.props as ViewProps | undefined)?.hatchedElementIds;
+  if (hatched?.length && !peersReadStoredFeature(VIEW_HATCHED_ELEMENTS_FEATURE)) {
+    const previous = (existing as ViewProps | undefined)?.hatchedElementIds;
+    if (canonicalJson(hatched) !== canonicalJson(previous ?? [])) return HATCHED_IDS_UNREAD;
   }
   // The stored write also covers duplication and undo. An older peer may
   // keep measured cells in place but cannot receive a new or changed one.
@@ -671,7 +706,10 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
     if (!existing?.gridHeads || canonicalJson(existing.gridHeads) !== canonicalJson(restored.props.gridHeads)) return GRID_HEADS_UNREAD;
   }
   if (restored.props?.cutFill !== undefined && restored.props.cutFill !== existing?.cutFill && !peersReadStoredFeature(VIEW_CUT_FILL_FEATURE)) return CUT_FILL_UNREAD;
+  if (restored.props?.partMarkFilter !== undefined && canonicalJson(restored.props.partMarkFilter) !== canonicalJson(existing?.partMarkFilter ?? null) && !peersReadStoredFeature(VIEW_PART_MARK_FILTER_FEATURE)) return PART_MARK_FILTER_UNREAD;
   if (restored.props?.typeMarkFallback !== undefined && restored.props.typeMarkFallback !== existing?.typeMarkFallback && !peersReadStoredFeature(VIEW_TYPE_MARK_FALLBACK_FEATURE)) return TYPE_MARK_FALLBACK_UNREAD;
+  if (restored.props?.hideUnplacedMarks !== undefined && restored.props.hideUnplacedMarks !== existing?.hideUnplacedMarks && !peersReadStoredFeature(VIEW_HIDE_UNPLACED_MARKS_FEATURE)) return HIDE_UNPLACED_MARKS_UNREAD;
+  if (restored.props?.runLabelMoves !== undefined && !peersReadStoredFeature(VIEW_RUN_LABEL_MOVES_FEATURE) && canonicalJson(existing?.runLabelMoves ?? null) !== canonicalJson(restored.props.runLabelMoves)) return RUN_LABEL_MOVES_UNREAD;
   if (restored.props?.embeddedBeyond !== undefined && restored.props.embeddedBeyond !== existing?.embeddedBeyond && !peersReadStoredFeature(VIEW_EMBEDDED_BEYOND_FEATURE)) return EMBEDDED_BEYOND_UNREAD;
   if (restored.props?.surfaceColors !== undefined && restored.props.surfaceColors !== existing?.surfaceColors && !peersReadStoredFeature(VIEW_SURFACE_COLORS_FEATURE)) return SURFACE_COLORS_UNREAD;
   if (restored.props?.graphicsProfile !== undefined && !peersReadStoredFeature(DRAFTING_GRAPHICS_PROFILE_FEATURE) && existing?.graphicsProfile !== restored.props.graphicsProfile) return GRAPHICS_PROFILE_UNREAD;
@@ -706,7 +744,10 @@ function checkColumnAlign(next: ScheduleDefinitionV2 | null | undefined, stored:
 function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readonly<Record<string, unknown>> | undefined, viewId: string): void {
   checkGridHeadsPatch(patch?.gridHeads, viewId);
   if (patch?.cutFill !== undefined && !peerReads(VIEW_CUT_FILL_FEATURE)) fail(CUT_FILL_UNREAD, [viewId]);
+  if (patch?.partMarkFilter != null && !peerReads(VIEW_PART_MARK_FILTER_FEATURE)) fail(PART_MARK_FILTER_UNREAD, [viewId]);
   if (patch?.typeMarkFallback !== undefined && !peerReads(VIEW_TYPE_MARK_FALLBACK_FEATURE)) fail(TYPE_MARK_FALLBACK_UNREAD, [viewId]);
+  if (patch?.hideUnplacedMarks !== undefined && !peerReads(VIEW_HIDE_UNPLACED_MARKS_FEATURE)) fail(HIDE_UNPLACED_MARKS_UNREAD, [viewId]);
+  if (patch?.runLabelMoves !== undefined && !peerReads(VIEW_RUN_LABEL_MOVES_FEATURE)) fail(RUN_LABEL_MOVES_UNREAD, [viewId]);
   if (patch?.embeddedBeyond !== undefined && !peerReads(VIEW_EMBEDDED_BEYOND_FEATURE)) fail(EMBEDDED_BEYOND_UNREAD, [viewId]);
   if (patch?.surfaceColors !== undefined && !peerReads(VIEW_SURFACE_COLORS_FEATURE)) fail(SURFACE_COLORS_UNREAD, [viewId]);
   for (const [key, value] of Object.entries(patch ?? {})) {
@@ -747,7 +788,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     viewType: z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "schedule", "detail", "profile", "chart"]),
     cropMin: vec2,
     cropMax: vec2,
-    props: viewPropsPatchObject.extend({ level: z.string().min(1).max(40), markerLevelId: id, detailSource: detailSourceSchema, discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), viewTemplateId: id.transform(asElementId), graphicStyleSetId: id, graphicsProfile: graphicsProfileIdSchema, cropPolygon: z.array(vec2).min(3).max(200).readonly(), linkedElementIds: z.array(id.transform(asElementId)).max(500).readonly(), linkedSystemIds: z.array(id.transform(asElementId)).max(200).readonly(), lastReviewedRevision: z.number().int().min(0), atmosphere: viewAtmosphereSchema, flythrough: flythroughSchema, siteImagery: siteImagerySchema, gridHeads: gridHeadsSchema, ...view3dPropsShape }).partial().optional(),
+    props: viewPropsPatchObject.extend({ level: z.string().min(1).max(40), markerLevelId: id, partMarkFilter: partMarkFilterSchema, detailSource: detailSourceSchema, discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), viewTemplateId: id.transform(asElementId), graphicStyleSetId: id, graphicsProfile: graphicsProfileIdSchema, cropPolygon: z.array(vec2).min(3).max(200).readonly(), linkedElementIds: z.array(id.transform(asElementId)).max(500).readonly(), linkedSystemIds: z.array(id.transform(asElementId)).max(200).readonly(), lastReviewedRevision: z.number().int().min(0), atmosphere: viewAtmosphereSchema, flythrough: flythroughSchema, siteImagery: siteImagerySchema, gridHeads: gridHeadsSchema, ...view3dPropsShape }).partial().optional(),
   }),
   z.object({
     ...base,
@@ -756,7 +797,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     description: z.string().max(400).optional(),
     viewTypes: z.array(z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "detail", "schedule", "profile", "chart"])).max(9).optional(),
     locks: z.array(z.enum(VIEW_TEMPLATE_LOCK_KEYS)).max(VIEW_TEMPLATE_LOCK_KEYS.length),
-    props: viewPropsPatchObject.extend({ level: z.string().min(1).max(40), markerLevelId: id, detailSource: detailSourceSchema, discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), graphicStyleSetId: id, graphicsProfile: graphicsProfileIdSchema, atmosphere: viewAtmosphereSchema, siteImagery: siteImagerySchema, gridHeads: gridHeadsSchema }).partial(),
+    props: viewPropsPatchObject.extend({ level: z.string().min(1).max(40), markerLevelId: id, partMarkFilter: partMarkFilterSchema, detailSource: detailSourceSchema, discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), graphicStyleSetId: id, graphicsProfile: graphicsProfileIdSchema, atmosphere: viewAtmosphereSchema, siteImagery: siteImagerySchema, gridHeads: gridHeadsSchema }).partial(),
     sourceLibraryId: z.string().min(1).max(200).optional(),
   }),
   z.object({
@@ -778,6 +819,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     lengthLabel: lengthLabelSchema.optional(),
     textSize: z.number().positive().max(50).optional(),
     note: richTextNoteSchema.optional(),
+    aboutElementIds: aboutElementIdsSchema.optional(),
     dim: dimSpecSchema.optional(),
     tag: tagSpecSchema.optional(),
     callout: calloutSpecSchema.optional(),
@@ -959,6 +1001,8 @@ export const viewCommandSchemas = [
     pinned: z.boolean().optional(),
     /** Figures (shape "figure", sheets only): a live chart or a picture in the frame the two points span. */
     figure: sheetFigureSchema.optional(),
+    /** Elements a text note speaks for (shape "text" only, up to 50). Draws nothing; lint warns if any is deleted. */
+    aboutElementIds: aboutElementIdsSchema.optional(),
   }),
   z.object({
     type: z.literal("update_drawing_item"),
@@ -988,6 +1032,8 @@ export const viewCommandSchemas = [
     pinned: z.boolean().optional(),
     /** Replace a figure's chart or picture. */
     figure: sheetFigureSchema.optional(),
+    /** Replace the elements a text note speaks for (shape "text" only, up to 50), or null / [] to clear the list. */
+    aboutElementIds: aboutElementIdsSchema.nullable().optional(),
   }),
   z.object({
     type: z.literal("copy_drawing_items"),
@@ -1044,6 +1090,8 @@ export interface DocumentIndex {
   readonly itemsByOwner: ReadonlyMap<string, readonly DrawingItem[]>;
   /** Tag annotations (`shape === "tag"`) indexed by their target `tag.elementId`, for O(1) delete cleanup. */
   readonly tagsByElement: ReadonlyMap<string, readonly DrawingItem[]>;
+  /** Notes are readers, not owned tags: deleting a target leaves its notes in place. */
+  readonly noteIdsByElement: ReadonlyMap<string, ReadonlySet<string>>;
   /** Non-printing review markups (`shape === "markup"`) grouped by sheet id, separate from CAD drawing items. */
   readonly markupsBySheet: ReadonlyMap<string, readonly DrawingItem[]>;
 }
@@ -1065,6 +1113,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
   const placementsByView = new Map<string, Viewport[]>();
   const itemsByOwner = new Map<string, DrawingItem[]>();
   const tagsByElement = new Map<string, DrawingItem[]>();
+  const noteIdsByElement = new Map<string, Set<string>>();
   const markupsBySheet = new Map<string, DrawingItem[]>();
   for (const el of partitionMembers(model, (p) => p.zone === DOCUMENT_ZONE)) {
     switch (el.kind) {
@@ -1088,6 +1137,11 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
           else {
             pushTo(itemsByOwner, el.ownerId, el);
             if (el.shape === "tag" && el.tag?.elementId) pushTo(tagsByElement, el.tag.elementId, el);
+            if (el.shape === "text" && el.aboutElementIds) for (const target of el.aboutElementIds) {
+              const notes = noteIdsByElement.get(target) ?? new Set<string>();
+              notes.add(el.id);
+              noteIdsByElement.set(target, notes);
+            }
           }
         }
         break;
@@ -1095,7 +1149,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
         break;
     }
   }
-  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, markupsBySheet };
+  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, noteIdsByElement, markupsBySheet };
   indexes.set(model.elements, built);
   return built;
 }
@@ -1195,6 +1249,7 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
   const placementsByView = new Map(prev.placementsByView);
   const itemsByOwner = new Map(prev.itemsByOwner);
   const tagsByElement = new Map(prev.tagsByElement);
+  const noteIdsByElement = new Map(prev.noteIdsByElement);
   const markupsBySheet = new Map(prev.markupsBySheet);
   for (const elementId of changedIds) {
     const before = from[elementId];
@@ -1281,6 +1336,17 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       if (b) return;
       bucket.set(ownerId, [...list, a]);
     }
+    const oldTargets = beforeLive && b?.shape === "text" ? b.aboutElementIds : undefined;
+    const newTargets = afterLive && a?.shape === "text" ? a.aboutElementIds : undefined;
+    if (oldTargets !== newTargets) {
+      for (const target of oldTargets ?? []) {
+        const notes = new Set(noteIdsByElement.get(target));
+        notes.delete(elementId);
+        if (notes.size) noteIdsByElement.set(target, notes);
+        else noteIdsByElement.delete(target);
+      }
+      for (const target of newTargets ?? []) noteIdsByElement.set(target, new Set(noteIdsByElement.get(target)).add(elementId));
+    }
     const bTarget = beforeLive && b?.shape === "tag" ? b.tag?.elementId : undefined;
     const aTarget = afterLive && a?.shape === "tag" ? a.tag?.elementId : undefined;
     if (bTarget && bTarget !== aTarget) setOrDrop(tagsByElement, bTarget, withoutId(tagsByElement.get(bTarget) ?? [], elementId));
@@ -1295,7 +1361,7 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       }
     }
   }
-  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, markupsBySheet });
+  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, noteIdsByElement, markupsBySheet });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -1353,7 +1419,7 @@ function replacedScheduleKinds(current: ViewProps | undefined, patch: z.infer<ty
 
 /** Patch fields replace; `discipline: null` clears the discipline (everything prints in ink). `diagramHints` merges into `diagram.hints`. */
 function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPropsPatch>): ViewProps {
-  const { level, markerLevelId, gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, graphicStyleSetId, graphicsProfile, categoryOverrides, cropPolygon, hiddenElementIds, halftoneElementIds, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, ...rest } = patch;
+  const { level, markerLevelId, gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, graphicStyleSetId, graphicsProfile, categoryOverrides, cropPolygon, runLabelMoves, hiddenElementIds, halftoneElementIds, hatchedElementIds, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, partMarkFilter, ...rest } = patch;
   let merged: ViewProps = { ...current, ...rest };
   if (level !== undefined) {
     const { level: _old, ...without } = merged;
@@ -1442,6 +1508,10 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     const { detailSource: _oldSource, ...withoutSource } = merged;
     merged = detailSource === null ? withoutSource : { ...withoutSource, detailSource };
   }
+  if (runLabelMoves !== undefined) {
+    const { runLabelMoves: _oldMoves, ...withoutMoves } = merged;
+    merged = Object.keys(runLabelMoves).length === 0 ? withoutMoves : { ...withoutMoves, runLabelMoves };
+  }
   if (hiddenElementIds !== undefined) {
     const { hiddenElementIds: _oldHidden, ...withoutHidden } = merged;
     const deduped = [...new Set(hiddenElementIds)];
@@ -1451,6 +1521,11 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     const { halftoneElementIds: _oldHalftone, ...withoutHalftone } = merged;
     const deduped = [...new Set(halftoneElementIds)];
     merged = deduped.length === 0 ? withoutHalftone : { ...withoutHalftone, halftoneElementIds: deduped };
+  }
+  if (hatchedElementIds !== undefined) {
+    const { hatchedElementIds: _oldHatched, ...withoutHatched } = merged;
+    const deduped = [...new Set(hatchedElementIds)];
+    merged = deduped.length === 0 ? withoutHatched : { ...withoutHatched, hatchedElementIds: deduped };
   }
   if (linkedElementIds !== undefined) {
     const { linkedElementIds: _oldLinked, ...withoutLinked } = merged;
@@ -1487,7 +1562,7 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     const { [key]: _replaced, ...without } = merged;
     merged = without;
   }
-  for (const [key, value] of [["viewBottomMm", viewBottomMm], ["viewTopMm", viewTopMm], ["viewTopRef", viewTopRef], ["viewTemplateId", viewTemplateId], ["browserGroup", browserGroup], ["sortOrder", sortOrder], ["graphicStyleSetId", graphicStyleSetId], ["graphicsProfile", graphicsProfile]] as const) {
+  for (const [key, value] of [["viewBottomMm", viewBottomMm], ["viewTopMm", viewTopMm], ["viewTopRef", viewTopRef], ["viewTemplateId", viewTemplateId], ["browserGroup", browserGroup], ["sortOrder", sortOrder], ["graphicStyleSetId", graphicStyleSetId], ["graphicsProfile", graphicsProfile], ["partMarkFilter", partMarkFilter]] as const) {
     if (value === undefined) continue;
     const { [key]: _old, ...without } = merged;
     merged = value === null ? without : { ...without, [key]: key === "viewTemplateId" ? asElementId(String(value)) : value };
@@ -1692,6 +1767,20 @@ function refuseArcGridHeads(model: Pick<ModelState, "elements">, props: { readon
   }
 }
 
+/** A label moves with the run it names, on a view that prints it. */
+function refuseRunLabelMoves(model: Pick<ModelState, "elements">, viewType: ViewElement["viewType"], moves: ViewProps["runLabelMoves"], stored: ViewProps["runLabelMoves"], viewId: string): void {
+  if (!moves || Object.keys(moves).length === 0) return;
+  if (viewType !== "floor_plan" && viewType !== "ceiling_plan") fail("Only a floor or ceiling plan prints a run's own labels, so there is none to move here.", [viewId], "wrong_kind");
+  for (const [id, move] of Object.entries(moves)) {
+    const el = model.elements[id];
+    // One kept from a run deleted since does nothing, and must not stop the next label from moving.
+    if (!el && stored?.[id]) continue;
+    if (!el) fail(`${id} isn't in this model, so it has no label to move.`, [viewId], "element_not_found");
+    if (el.kind !== "run_segment") fail(`${id} isn't a straight run, so it prints no label of its own to move.`, [id], "wrong_kind");
+    if (!move.size && Object.keys(move.code ?? {}).length === 0) fail(`Say how far to move ${id}'s label, or leave it out to put it back.`, [id]);
+  }
+}
+
 function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId: string, units: UnitSystem): void {
   if ((viewType === "floor_plan" || viewType === "ceiling_plan") && !props.level) fail("A plan needs a level. Pick the level it shows.", [viewId]);
   if (viewType === "section" || viewType === "elevation") {
@@ -1735,6 +1824,7 @@ function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId:
   if (props.detailSource !== undefined && !peerReads(DETAIL_SOURCE_FEATURE)) fail("Where a placed detail came from can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (props.hiddenElementIds && props.hiddenElementIds.length > 0 && !peerReads(VIEW_HIDDEN_ELEMENTS_FEATURE)) fail("Hiding individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (props.halftoneElementIds && props.halftoneElementIds.length > 0 && !peerReads(VIEW_HALFTONE_ELEMENTS_FEATURE)) fail(HALFTONE_IDS_UNREAD, [viewId]);
+  if (props.hatchedElementIds && props.hatchedElementIds.length > 0 && !peerReads(VIEW_HATCHED_ELEMENTS_FEATURE)) fail(HATCHED_IDS_UNREAD, [viewId]);
   if (hidesLinkedElements(props.references) && !peerReads(VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE)) fail(LINKED_HIDDEN_ELEMENTS_UNREAD, [viewId]);
   if ((props.viewTopRef !== undefined || props.browserGroup !== undefined || props.sortOrder !== undefined) && !peerReads(VIEW_RANGE_AND_BROWSER_FEATURE)) {
     fail("Level-relative view range and browser view organization can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
@@ -1999,6 +2089,7 @@ function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "com
   }
   if (shape === "batt" && !fields.batt) fail("Insulation needs its thickness.", [itemId]);
   if (fields.fill && shape !== "region") fail("Only a region takes a fill.", [itemId]);
+  if (fields.fill?.masking && fields.fill.colour !== undefined) fail("A masking region is always white and cannot take a fill colour.", [itemId]);
   if (fields.fill && regionFillNeedsCadStandards(fields.fill) && !peerReads(DRAFTING_CAD_STANDARDS_FEATURE)) {
     fail("Halftone/screened region hatches and extended hatch patterns can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [itemId]);
   }
@@ -2297,10 +2388,15 @@ function checkFollowedNoteWrites(working: Readonly<Record<string, BimElement>>, 
   if (decidingUndo()) return;
   const refsRead = peerReads(NOTE_LEADER_REFS_FEATURE);
   const routesRead = peerReads(LEADER_ROUTING_FEATURE);
-  if (refsRead && routesRead) return;
+  const aboutRead = peerReads(NOTE_ABOUT_ELEMENTS_FEATURE);
+  if (refsRead && routesRead && aboutRead) return;
   for (const id of touched) {
     const el = working[id];
-    if (el?.kind !== "drawing_item" || el.deleted || !el.note) continue;
+    if (el?.kind !== "drawing_item" || el.deleted) continue;
+    if (!aboutRead && el.aboutElementIds && el.aboutElementIds.length > 0) {
+      fail(NOTE_ABOUT_UNREAD, [id]);
+    }
+    if (!el.note) continue;
     if (!refsRead && noteHasRefs(el.note)) {
       fail("This note's leader follows a drawing item or element, and an open copy or the model server is an older version that would drop what the leader follows when it saves the note. Detach the leader on purpose (detach_drawing_item_references) or edit the note once every copy is updated.", [id]);
     }
@@ -2538,6 +2634,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkProps(command.viewType, props, command.viewId, unitSystemOf(model));
         checkGraphicStyleSetChange(model, undefined, props.graphicStyleSetId, command.viewId);
         refuseArcGridHeads(model, command.props);
+        refuseRunLabelMoves(model, command.viewType, command.props?.runLabelMoves, undefined, command.viewId);
         checkGraphicsProfileChange(undefined, props.graphicsProfile, command.viewType, command.viewId);
         if (props.viewTemplateId) checkProps(command.viewType, bakeResolvedTemplateProps(model.elements, { viewType: command.viewType, props }), command.viewId, unitSystemOf(model));
         uniqueViewName(docs(), command.name, null);
@@ -2600,6 +2697,11 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           write({ ...vp, deleted: true });
           authored.push({ elementId: vp.id, field: F.deleted, value: "true" });
         }
+        for (const item of docs().markupsBySheet.get(view.id) ?? []) {
+          reader.find(item.id);
+          write({ ...item, deleted: true });
+          authored.push({ elementId: item.id, field: F.deleted, value: "true" });
+        }
         unplace(view.id);
         write({ ...view, deleted: true });
         authored.push({ elementId: view.id, field: F.deleted, value: "true" });
@@ -2638,6 +2740,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         // Checks the resulting value, so one baked in from a detached template is gated like a typed one.
         checkGraphicStyleSetChange(model, view.props?.graphicStyleSetId, props.graphicStyleSetId, view.id);
         refuseArcGridHeads(model, command.props);
+        refuseRunLabelMoves(model, view.viewType, command.props.runLabelMoves, view.props?.runLabelMoves, view.id);
         checkGraphicsProfileChange(view.props?.graphicsProfile, props.graphicsProfile, view.viewType, view.id);
         if (props.viewTemplateId) checkProps(view.viewType, bakeResolvedTemplateProps(model.elements, { viewType: view.viewType, props }), view.id, unitSystemOf(model));
         // A view that stays locked keeps its picture. Its scale is free: its annotation is paper-sized at any scale.
@@ -2654,7 +2757,15 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           cropMin = roundVec(command.crop.min);
           cropMax = roundVec(command.crop.max);
           authored.push({ elementId: view.id, field: F.crop, value: canonicalJson({ min: cropMin, max: cropMax }) });
-        } else if ((view.viewType === "section" || view.viewType === "elevation") && command.props.section) {
+        } else if (
+          (view.viewType === "section" || view.viewType === "elevation") &&
+          command.props.section &&
+          (!view.props?.section ||
+            view.props.section.start.x !== command.props.section.start.x ||
+            view.props.section.start.y !== command.props.section.start.y ||
+            view.props.section.end.x !== command.props.section.end.x ||
+            view.props.section.end.y !== command.props.section.end.y)
+        ) {
           // A moved cut line re-crops along its new length and keeps its heights.
           cropMin = { x: 0, y: view.cropMin.y };
           cropMax = { x: round(distance(command.props.section.start, command.props.section.end)), y: view.cropMax.y };
@@ -3108,6 +3219,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         }
         if (command.dim && command.shape !== "dimension") fail("Only a dimension takes a dimension spec.", [command.itemId]);
         if (command.tag && command.shape !== "tag") fail("Only a tag takes a tag spec.", [command.itemId]);
+        if (command.aboutElementIds !== undefined && command.shape !== "text") fail("Only a text note can name the elements it is about.", [command.itemId]);
         if (command.shape === "figure" && (!onSheet || !command.figure)) fail(onSheet ? "A figure needs its chart or picture." : "Charts and pictures go on a sheet.", [command.ownerId], onSheet ? "invalid_value" : "wrong_kind");
         if (command.figure && command.shape !== "figure") fail("Only a figure takes a chart or picture.", [command.itemId]);
         if (figureNeedsInlineImages(command.figure) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [command.itemId]);
@@ -3124,6 +3236,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkTagStored(command.itemId, command.tag);
         checkDimStored(command.itemId, command.dim);
         refuseUngatedCallouts(command.itemId, command.category);
+        const aboutElementIds = normalizeAboutElementIds(reader, command.aboutElementIds, command.itemId);
         write({
           ...NEW_META,
           id: asElementId(command.itemId),
@@ -3134,6 +3247,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           ...(command.text ? { text: command.text } : {}),
           ...(command.lengthLabel ? { lengthLabel: command.lengthLabel } : {}),
           ...(command.textSize ? { textSize: command.textSize } : {}),
+          ...(aboutElementIds.length > 0 ? { aboutElementIds } : {}),
           ...(command.dim ? { dim: command.dim } : {}),
           ...(command.tag ? { tag: command.tag } : {}),
           ...(command.callout ? { callout: command.callout } : {}),
@@ -3152,6 +3266,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (item.note && wantsTextChange) fail("This note has formatting. Change its text with edit_text_note.", [item.id]);
         if (command.dim && item.shape !== "dimension") fail("Only a dimension takes a dimension spec.", [item.id]);
         if (command.tag && item.shape !== "tag") fail("Only a tag takes a tag spec.", [item.id]);
+        if (command.aboutElementIds !== undefined && item.shape !== "text") fail("Only a text note can name the elements it is about.", [item.id]);
         if (command.figure && item.shape !== "figure") fail("Only a figure takes a chart or picture.", [item.id]);
         if (figureNeedsInlineImages(command.figure) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [item.id]);
         if (wantsTextChange && item.shape === "field_block") fail("A live block's words come from its template. Change them with edit_field_block.", [item.id]);
@@ -3187,13 +3302,16 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkTagStored(item.id, command.tag);
         checkDimStored(item.id, command.dim);
         refuseUngatedCallouts(item.id, command.category);
+        const nextAbout = command.aboutElementIds !== undefined ? normalizeAboutElementIds(reader, command.aboutElementIds, item.id) : item.aboutElementIds;
         const { detailGroup: _group, ...kept } = item;
         const { pinned: _pin, ...base } = command.detailGroup === null ? kept : item;
         checkGraphicStyleRef(reader.model, item.shape, command.styleRef, item.styleRef, item.id);
+        const { aboutElementIds: _oldAbout, ...baseForMerge } = command.pinned === false ? base : command.detailGroup === null ? kept : item;
         const mergedWithRef: DrawingItem = {
-          ...(command.pinned === false ? base : command.detailGroup === null ? kept : item),
+          ...baseForMerge,
           points,
           ...(text ? { text } : {}),
+          ...(nextAbout && nextAbout.length > 0 ? { aboutElementIds: nextAbout } : {}),
           ...(dim ? { dim } : {}),
           ...(tag ? { tag } : {}),
           ...(callout ? { callout } : {}),
@@ -3216,6 +3334,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.tag) authored.push({ elementId: item.id, field: F.tag, value: canonicalJson(command.tag) });
         if (command.callout) authored.push({ elementId: item.id, field: F.callout, value: canonicalJson(command.callout) });
         if (command.figure) authored.push({ elementId: item.id, field: F.figure, value: canonicalJson(command.figure) });
+        if (command.aboutElementIds !== undefined) authored.push({ elementId: item.id, field: F.aboutElementIds, value: canonicalJson(merged.aboutElementIds ?? []) });
         break;
       }
       case "copy_drawing_items": {
@@ -3465,3 +3584,4 @@ function refusal(message: string, ids: readonly ElementId[], code: "invalid_valu
 }
 
 const HALFTONE_IDS_UNREAD = "Greying individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";
+const HATCHED_IDS_UNREAD = "Hatching individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";

@@ -230,6 +230,82 @@ function bendBody(f: RunFitting, rf: ResolvedFitting): FittingBody {
   };
 }
 
+/** A trapped turn is selected explicitly. An inline accessory has no ports and keeps its own reader. */
+function trappedTurnPorts(f: RunFitting) {
+  const inlet = f.ports.find(p => p.direction.z > 0.999999 && Math.hypot(p.direction.x, p.direction.y) < 1e-6);
+  const outlet = f.ports.find(p => p !== inlet);
+  if (!inlet || !outlet || f.ports.length !== 2 || inlet.size.shape !== "pipe" || outlet.size.shape !== "pipe"
+    || inlet.size.nominalMm !== outlet.size.nominalMm || inlet.size.material !== outlet.size.material
+    || outlet.direction.z > 1e-8 || Math.abs(outlet.direction.z) > 0.1) return null;
+  return { inlet, outlet, size: inlet.size };
+}
+
+export function trappedTurnIssue(f: RunFitting, family: FittingFamily): string | null {
+  if (family.pipe?.form !== "trap" || f.fittingType === "accessory") return null;
+  return trappedTurnPorts(f) ? null : "A trapped turn needs a vertical inlet above the turn and a matching arm leaving level or falling toward the drain.";
+}
+
+/**
+ * The virtual intersection of the tailpiece and pitched arm stays put.
+ * Measure the seal between the invert at the crest and the crown at
+ * the bottom of the return. A tangent arc beyond the crest matches
+ * the actual arm pitch. All dimensions are coordination allowances.
+ */
+function trappedTurnBody(f: RunFitting, rf: ResolvedFitting): FittingBody {
+  const ports = trappedTurnPorts(f);
+  if (!ports) return emptyPipeBody(f, rf.family);
+  const { inlet, outlet, size } = ports;
+  const { odMm: od, idMm: bore } = pipeDims(size);
+  const u = unit3(outlet.direction);
+  const axis = unit3(p3(u.x, u.y, 0));
+  const pitch = Math.asin(-u.z);
+  const r = 0.95 * od;
+  const q = 0.75 * od;
+  const length = (2 * r + q * (1 + Math.sin(pitch))) / Math.cos(pitch);
+  const shoulder = length * u.z - q * Math.cos(pitch);
+  const low = shoulder + q - bore - num(rf.params, "seal_mm", 63.5);
+  const at = (x: number, z: number) => add3(f.position, add3(scale3(axis, x), scale3(Z, z)));
+  const inletLength = ownTakeout(rf.params) ?? od;
+  const start = at(0, inletLength);
+  const end = add3(f.position, scale3(u, length));
+  const collar = (face: RunPoint, out: RunPoint): Tube => {
+    const hub = hubOf(rf.params);
+    const far = add3(face, scale3(out, od * hub.len));
+    const outer = od * hub.od;
+    // Cover both annular shoulders, leaving the connecting pipe bore clear.
+    return { rings: [ring(face, out, od), ring(face, out, outer), ring(far, out, outer), ring(far, out, od)], faceted: true };
+  };
+  const points = [start], tangents = [neg3(Z)];
+  const arc = (x: number, z: number, radius: number, sign: number, angle: number) => {
+    points.push(at(x - radius, z));
+    tangents.push(scale3(Z, sign));
+    const steps = Math.ceil(angle * 24 / Math.PI);
+    for (let i = 1; i <= steps; i++) {
+      const a = angle * i / steps;
+      points.push(at(x - radius * Math.cos(a), z + sign * radius * Math.sin(a)));
+      tangents.push(add3(scale3(axis, Math.sin(a)), scale3(Z, sign * Math.cos(a))));
+    }
+  };
+  arc(r, low + r, r, -1, Math.PI);
+  arc(2 * r + q, shoulder, q, 1, Math.PI / 2);
+  if (pitch > 1e-8) {
+    points.push(end);
+    tangents.push(u);
+  }
+  return {
+    family: rf.family,
+    tubes: [{ rings: smoothTubeRings(points, tangents, od), faceted: false },
+      collar(start, Z), collar(end, u)],
+    plates: [],
+    faces: {
+      [inlet.id]: { center: start, normal: inlet.direction, size },
+      [outlet.id]: { center: end, normal: outlet.direction, size: outlet.size },
+    },
+    takeoffs: { [inlet.id]: inletLength, [outlet.id]: length },
+    outletCrest: { alongMm: length - q * pitch, riseMm: shoulder + q, invertRiseMm: shoulder + q - bore / 2 },
+  };
+}
+
 function hostOf(elements: Elements, f: RunFitting): RunSegment | null {
   const h = f.host ? elements[f.host.segmentId] : undefined;
   return h?.kind === "run_segment" ? h : null;
@@ -435,8 +511,9 @@ export function pipeFittingBody(elements: Elements, f: RunFitting, rf: ResolvedF
       return reducerBody(elements, f, rf);
     case "cap":
       return capBody(f, rf);
-    case "inline":
     case "trap":
+      return f.fittingType === "accessory" ? inlineBody(elements, f, rf) : trappedTurnBody(f, rf);
+    case "inline":
     case "drip_leg":
       return inlineBody(elements, f, rf);
     default:

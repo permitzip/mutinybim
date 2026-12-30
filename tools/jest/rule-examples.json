@@ -98,6 +98,9 @@
     "open-run-end",
     "outside-building"
   ],
+  "packages/bim-lint/__tests__/cast-in-274.test.ts": [
+    "cast-in-host"
+  ],
   "packages/bim-lint/__tests__/ceiling-crossings.test.ts": [
     "ceiling-no-opening",
     "ceiling-riser-opening"
@@ -142,6 +145,9 @@
     "load-status-mismatch",
     "load-unserved",
     "load-voltage-mismatch"
+  ],
+  "packages/bim-lint/__tests__/note-about-elements-2732.test.ts": [
+    "note-about-missing-element"
   ],
   "packages/bim-lint/__tests__/off-linked-drawing.test.ts": [
     "off-linked-drawing"
@@ -210,6 +216,9 @@
   "packages/bim-lint/__tests__/wall-floor-junctions.test.ts": [
     "wall-floor-junction-clearance",
     "wall-top-slab-clearance"
+  ],
+  "packages/bim-lint/__tests__/wall-head-sleeve-286.test.ts": [
+    "envelope-opening-past-top"
   ],
   "packages/bim-lint/__tests__/wall-junctions.test.ts": [
     "wall-junction-base-target",
