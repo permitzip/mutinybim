@@ -1363,6 +1363,7 @@ thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOver
 thermal.compareMeasured :: compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
 thermal.compareScenarios :: compareScenarios(ctx: ScriptContext, scenarios: readonly ScenarioOverlay[], opts?: CompareScenariosOptions): ScenarioComparisonReport
 thermal.compileEpJson :: compileEpJson(ctx: ScriptContext, spec?: CompileEpJsonSpec): CompileEpJsonResult
+thermal.diffuserJets :: diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult
 thermal.encodeTracerRuns :: encodeTracerRuns(values: readonly number[]): string
 thermal.energyPerformance :: energyPerformance(ctx: ScriptContext, options?: EnergyPerformanceOptions): EnergyPerformance
 thermal.envelopeCodeLimits :: envelopeCodeLimits(spec: { readonly codeBasis: EnvelopeCodeBasis; readonly climateZone: string; readonly occupancy?: EnvelopeOccupancy }): EnvelopeCodeLimitSet
