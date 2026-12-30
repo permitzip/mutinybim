@@ -12,6 +12,7 @@ import {
   type PhotometricDistribution,
   type PhotometricSymmetry,
 } from "@permitzip/bim-kernel";
+import { ELECTRICAL_MATERIAL } from "../materials";
 import { placedLuminaire, type PlacedLuminaire } from "./calc";
 import { sampleCandela } from "./ies-parser";
 import { isOnEmergencyCircuit, photometricCatalogFor } from "./parameters";
@@ -62,7 +63,7 @@ interface LocalFixtureBox {
 function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lum: PlacedLuminaire): LocalFixtureBox | null {
   const prims = placedGeometry(type, part);
 
-  const boxes: Array<{ minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; isCylinderZ: boolean }> = [];
+  const boxes: Array<{ minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; isCylinderZ: boolean; diffuser: boolean }> = [];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const pr of prims) {
     let bx0: number, bx1: number, by0: number, by1: number, bz0: number, bz1: number;
@@ -98,7 +99,8 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
       bz0 = pr.z;
       bz1 = pr.z + pr.height;
     }
-    boxes.push({ minX: bx0, maxX: bx1, minY: by0, maxY: by1, minZ: bz0, maxZ: bz1, isCylinderZ });
+    const diffuser = pr.material === ELECTRICAL_MATERIAL.luminaireDiffuser;
+    boxes.push({ minX: bx0, maxX: bx1, minY: by0, maxY: by1, minZ: bz0, maxZ: bz1, isCylinderZ, diffuser });
     if (bx0 < minX) minX = bx0;
     if (bx1 > maxX) maxX = bx1;
     if (by0 < minY) minY = by0;
@@ -113,7 +115,7 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
   // - For floor-hosted site light poles, pick the TOP luminaire head (highest maxZ) so the lens hugs the 18 ft shoebox head, not the concrete footing!
   // - For pathway bollards, pick the top cylinder and place the optical emitter collar just below the cap (~120 mm down from maxZ).
   // - For wall sconces, pick the projecting luminaire body (largest maxY projection off the wall) so the lens hugs the sconce bottom, not the thin backplate.
-  // - For ceiling/pendant fixtures, pick the lowest Z primitive (e.g., troffer's lens, downlight bezel, or linear pendant bar).
+  // - For ceiling/pendant fixtures, prefer the lower diffuser, even behind a bezel or louvers.
   let lensPrim = first;
   let lensZMm: number;
   if (lum.mountKind === "pole") {
@@ -128,10 +130,18 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
     lensPrim = pool.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), pool[0] ?? first);
     lensZMm = lensPrim.minZ - 2;
   } else {
-    // A lens lies level with the frame round it, so of the pieces at the bottom it is the largest, never a bar of the frame.
     const footprint = (b: (typeof boxes)[number]) => (b.maxX - b.minX) * (b.maxY - b.minY);
-    lensPrim = boxes.filter((b) => b.minZ - minZ < 1).reduce((best, cur) => (footprint(cur) > footprint(best) ? cur : best));
-    lensZMm = minZ - 4;
+    // A pendant can also have an uplight. Only use a diffuser on the lower half.
+    let lens: typeof first | undefined;
+    for (const b of boxes) {
+      if (!b.diffuser || b.minZ > (minZ + maxZ) / 2) continue;
+      if (!lens || b.minZ < lens.minZ || (b.minZ === lens.minZ && footprint(b) > footprint(lens))) lens = b;
+    }
+    lensPrim = lens ?? boxes.filter((b) => b.minZ - minZ < 1).reduce((best, cur) => (footprint(cur) > footprint(best) ? cur : best));
+    // Keep a recessed face just clear of its lens but behind the trim. Flush
+    // lenses and unmarked fixtures keep the existing 4 mm stand-off.
+    const recess = lens ? lens.minZ - minZ : 0;
+    lensZMm = recess > 0 ? lensPrim.minZ - Math.min(0.25, recess / 2) : minZ - 4;
   }
 
   // Just inside the lens, so a dark lens shows no lit rim round it.
