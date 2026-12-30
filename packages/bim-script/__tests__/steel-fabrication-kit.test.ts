@@ -59,7 +59,7 @@ describe("shear plate fabrication files from a script", () => {
   it("queues one file and returns the checked report", async () => {
     const r = await request({ fileName: "for the shop.zip", label: "B1" });
     expect(r.error).toBeUndefined();
-    expect(r.output).toMatchObject({ exports: [{ target: "struct.shear_plate_fabrication", fileName: "for-the-shop.zip", label: "NOT FOR FABRICATION: B1", options: { plateHeight: 228.6, boltRows: 3, holeDiameter: 20.6375 } }] });
+    expect(r.output).toMatchObject({ exports: [{ target: "struct.shear_plate_fabrication", fileName: "NOT-FOR-FABRICATION_for-the-shop.zip", label: "NOT FOR FABRICATION: B1", options: { plateHeight: 228.6, boltRows: 3, holeDiameter: 20.6375 } }] });
     expect(r.after).toMatchObject({ status: "NOT FOR FABRICATION", bolts: { count: 6 }, pieces: [{ provisionalMark: "TEMP-b1", lengthMm: 5823.458 }, { provisionalMark: "TEMP-p1", quantity: 2 }] });
     expect(r.after?.files).toHaveLength(6);
   });

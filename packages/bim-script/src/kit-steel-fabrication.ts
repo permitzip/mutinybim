@@ -58,6 +58,12 @@ const BOLT_KEYS = knownOptionKeys<ShearPlateFabricationSpec["bolts"]>({ diameter
 const WELD_KEYS = knownOptionKeys<ShearPlateFabricationSpec["weld"]>({ type: true, size: true });
 const CALL = "structural.exportShearPlateFabrication", TARGET = "struct.shear_plate_fabrication";
 
+/** The host saves a file under the script's name for it, so that name has to carry the warning whatever the script asks for. */
+const zipName = (asked: string | undefined, other: string): string => {
+  const stem = (asked ?? "").replace(/\.zip$/i, "").replace(/^NOT[-_ ]FOR[-_ ]FABRICATION/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[._-]+|[.-]+$/g, "");
+  return `NOT-FOR-FABRICATION_${stem || other}.zip`;
+};
+
 export function exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlateFabricationSpec): ShearPlateFabricationReport {
   assertKnownOptions(spec, SPEC_KEYS, CALL);
   const { plate, bolts, weld, plateSide } = spec;
@@ -85,7 +91,7 @@ export function exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlate
   const request: ScriptExportRequest = {
     target: TARGET, scope: { kind: "elements", ids: [spec.beam, spec.startColumn, spec.endColumn] }, options: input,
     label: `NOT FOR FABRICATION: ${spec.label?.trim() || "shear plate files"}`.slice(0, 160),
-    fileName: `${(spec.fileName ?? "NOT-FOR-FABRICATION_shear-plates").replace(/\.zip$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "") || "shear-plates"}.zip`,
+    fileName: zipName(spec.fileName, "shear-plates"),
   };
   ctx.export(request);
   return report;
