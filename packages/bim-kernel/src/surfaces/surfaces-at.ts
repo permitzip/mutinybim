@@ -72,6 +72,15 @@ export function linkedBodyBounds({ box, straight }: Pick<LinkedSurfaceElement, "
   ];
 }
 
+/** A system of a linked file, as the file states it. */
+export interface LinkedSystem {
+  readonly name?: string;
+  /** Its `IfcDistributionSystem` predefined type. NOTDEFINED and USERDEFINED say nothing and are left out. */
+  readonly predefinedType?: string;
+  /** The author's or exporter's own word for its kind. */
+  readonly objectType?: string;
+}
+
 /** A linked model's element as the host indexes it (bim-lint `LinkedElement` fits as is). */
 export interface LinkedSurfaceElement {
   readonly globalId: string;
@@ -97,6 +106,14 @@ export interface LinkedSurfaceElement {
   readonly number?: string;
   /** The occurrence's type as the file names it (an IfcWallType's Name). */
   readonly typeName?: string;
+  /** Its type's class (`IFCPUMPTYPE`), where that isn't only its own class again. */
+  readonly typeClass?: string;
+  /** Its predefined type, its own or else its type's. NOTDEFINED and USERDEFINED say nothing and are left out. */
+  readonly predefinedType?: string;
+  /** The systems the file puts it in, as the file calls them. */
+  readonly systems?: readonly LinkedSystem[];
+  /** The systems Revit's own properties put it in, for when `systems` don't tell. */
+  readonly revitSystems?: readonly LinkedSystem[];
   /** IsExternal from the element's common property set (its own, else its type's). */
   readonly isExternal?: boolean;
   /** ThermalTransmittance as the file states it, W/(m²·K), the unit IFC gives the measure. */
@@ -130,7 +147,7 @@ export interface LinkedSurfaceSource {
   /**
    * What identifies this content of the linked model (the file's content id
    * or the reference's revision). Given, the surface grid is kept per
-   * (model, revision), so a source re-read for every ask (a fresh object with
+   * (model, placement, revision), so a source re-read for every ask (a fresh object with
    * the same content) is gridded once; absent, per source object.
    */
   readonly revision?: string;
@@ -215,9 +232,10 @@ const MAX_REVISIONS = 16;
 function linkedFaceGrid(source: LinkedSurfaceSource): OutlineGrid<LinkedFace> {
   const hit = facesBySource.get(source);
   if (hit) return hit;
+  // Placements of the same file revision can have different world coordinates.
   // The label is in every answer's source, so a renamed reference is a different grid.
   // Partial reads of the same revision can contain different equal-size subsets.
-  const revisionKey = source.revision === undefined || source.partlyRead ? null : `${source.modelId}\u0000${source.revision}\u0000${source.label}\u0000${source.elements.length}`;
+  const revisionKey = source.revision === undefined || source.partlyRead ? null : `${source.modelId}\u0000${source.linkId ?? ""}\u0000${source.revision}\u0000${source.label}\u0000${source.elements.length}`;
   if (revisionKey !== null) {
     const known = facesByRevision.get(revisionKey);
     if (known) {

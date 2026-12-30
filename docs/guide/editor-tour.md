@@ -147,6 +147,38 @@ Open **Shell Crossings, 3D** to check the joint from another angle.
 
 [Section in light mode](images/soffit-section-light.png) · [Dark mode](images/soffit-section-dark.png) · [3D view](images/soffit-roof-3d.png)
 
+## Finding your way in Walk
+
+The round map in the lower right follows you. Project north stays at the
+top. The arrow points the way you face, and the map highlights the room
+you’re in when the floor has room outlines.
+
+- Use **Zoom in** and **Zoom out** to see a doorway or more of the floor.
+- Choose **Fit building** for an overview. On a large site, the map uses
+  the floor slab beneath you. Keep zooming out to see the whole site.
+  **Follow my position** returns to the nearby view.
+- Look for the initials of people sharing the walk. A pointer at the rim
+  shows the direction of someone outside the map. An up or down arrow
+  beside their initials means they’re on another floor.
+
+Press **H** to hide or restore the Walk controls. The map stays visible and keeps your zoom level.
+
+<img alt="Walk with the control panel hidden and the zoomed map still visible at lower right" src="images/walk-map-hidden-controls.png" width="720">
+
+[See the map below the meeting panel in a narrow window](images/walk-map-narrow.png)
+
+## Looking inside a wall, floor or ceiling
+
+In **Walk**, aim at the surface and hold **3**. A round opening 1.2 m
+across follows your aim. Release **3** to close it. Other people on the
+walk can see the opening. It leaves the saved model unchanged.
+
+To try it, open **See inside** in Showcase and face the framed
+partition shown on G-461. Only modeled objects appear. Check conditions
+on site before cutting.
+
+<img alt="Framing, pipe and conduit visible through the round opening in the Showcase partition" src="images/walk-cutaway.png" width="720">
+
 ## Opening doors in Walk
 
 In first-person **Walk**, face a door within 2.4 m and press **E** when
@@ -162,6 +194,22 @@ doors, doors without a defined motion and linked IFC doors stay still.
   <source media="(prefers-color-scheme: dark)" srcset="images/walk-doors-dark.png">
   <img alt="A pair of open doors in Walk with the E shortcut at the bottom of the view" src="images/walk-doors-light.png" width="720">
 </picture>
+
+## Measuring and taking photos in Walk
+
+1. Aim the center dot at a model surface and press **5** or choose **Measure**.
+2. Move or turn to aim at the other surface. Press **5** again or choose **Set end**.
+3. Read **Length** for the straight line between the points, **Horizontal**
+   for the distance in plan, or **Height** for the difference in elevation.
+   For a floor and ceiling, use **Height** even when the points are offset.
+4. Press **4** or choose **Photo** to download a PNG. Press **5** to clear
+   the measurement.
+
+You can take a photo with or without a measurement. The photo includes
+an open cutaway and any completed measurement. It stays on your device.
+Verify critical dimensions on site.
+
+<img alt="A downloaded Walk photo with two marked points and three distances in project units" src="images/walk-photo.png" width="720">
 
 ## Levels
 
@@ -338,6 +386,15 @@ drag its grips to re-wrap), **Tag**, **Keynote**, **Callout**, **Tag all**,
   sheets** to restyle the title under every view on every sheet. The scale line under it follows, and
   **Arrange views** leaves room for a larger title.
 
+### Reading crowded grids in section
+
+In a section or elevation, follow each slanted leader from its bubble
+to the vertical grid line. That line marks the grid's true location.
+The four close grids on [Showcase sheet S-530](images/section-grid-heads.png)
+show how the bubbles spread apart while grids 41 and 42 stay straight.
+If the bubbles cannot all fit in one row, widen the crop or choose a
+larger drawing scale.
+
 ## Sheets
 
 Make a sheet with **Sheets › New sheet** or **+ › New sheet**, then drag
@@ -362,6 +419,24 @@ The **Sheets** tab has:
   coordination software.
 
 **Print set…** and **Issue set…** are also under **Sheets** in the sidebar.
+
+### Share title block values across sheets
+
+Open **Sheets › Sheet › Project info** after adding a title block that asks
+for project fields. Enter a value such as **Drawing package** once. Each
+sheet using that field shows the same value unless it has its own override.
+Clear the override to use the shared value again.
+
+[Project information in light mode](images/project-fields-light.png) · [Dark mode](images/project-fields-dark.png)
+
+A title block can show different content in the same panel on different
+sheets. The assigned discipline controls the panel. If the discipline is
+empty, the template can use a sheet number prefix such as **A** in **A-101**.
+An assigned discipline with no matching panel keeps the base artwork.
+
+A sheet keeps its saved copy of the layout. To adopt a newer copy of the
+same library item, open the sheet properties, choose **Use library revision**
+with the new number, check the revision table and save.
 
 ## Download a linked IFC
 
@@ -451,7 +526,9 @@ These are the keys the tooltips name.
 | `B` | Box select |
 | `S` | Split a run |
 | `F` | Fit everything in view |
-| `5` | Orthographic on or off (3D) |
+| `5` | Orthographic on or off in 3D outside Walk |
+| `4` | Save a photo in Walk |
+| `5` | Mark a measurement point or clear the result in Walk |
 | `E` | Open or close a nearby door in first-person Walk |
 | `]` / `[` | Rise / drop 1 ft while routing |
 | `O` | Offset around, while routing |

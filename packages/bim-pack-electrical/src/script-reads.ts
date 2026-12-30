@@ -3,7 +3,7 @@ import { branchWireSettingsCommand, branchWireSettingsSchema, readBranchWireSett
 import { branchWireForVoltageDrop } from "./circuiting/branch-wire";
 import { electricalLinkDesign } from "./catalog/feeder-types";
 import { deviceSupplyLink, SUPPLY_FROM_HOST_KEY } from "./connections/host-supply";
-import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necCite, necDwellingOptionalProfile, necEdition, noTablesForCode, notTheRecordedCode, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition } from "@permitzip/bim-calc";
+import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necCite, necDwellingOptionalProfile, necDwellingStandardProfile, necEdition, noTablesForCode, notTheRecordedCode, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition } from "@permitzip/bim-calc";
 import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, elementsOfKind, linkAdapterId, linkServing, serviceLinkName, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
@@ -13,6 +13,7 @@ import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { loadClasses } from "./catalog/load-classes";
 import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
 import { proposeFeederType } from "./calc/feeder-type";
+import { transformerCandidates } from "./calc/transformer-candidates";
 import { electricalCheck, nodesBelow } from "./connections/check";
 import { ElectricalLoadEngine, hasIncompleteLoad, missingLoadText, type ElectricalNodeReport, vaPerAmp } from "./connections/engine";
 import { deviceLoad, distributionEquipment } from "./connections/panel";
@@ -30,7 +31,7 @@ import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
 import { exportRadianceScene } from "./photometrics/radiance-export";
 import { DaylightStudyError, evaluateDaylightStudy } from "./photometrics/daylight-study";
 import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
-import { loadScenarioScopeProblem, loadScenarios, loadScenariosSchema, scenarioPanelId } from "./load-scenarios";
+import { LOAD_SCENARIO_KINDS, loadScenarioScopeProblem, loadScenarios, loadScenariosSchema, scenarioPanelId } from "./load-scenarios";
 import { readRacewayProduct } from "./conduit/manufactured";
 import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitInternalAreas, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
 
@@ -65,10 +66,10 @@ const noPanel = (elements: Elements, key: string) => ({ refused: `No panel "${ke
 const edition = z.enum(NEC_EDITIONS).optional().describe("NEC edition for demand factors; absent: model code_of_record.electrical, else jurisdiction adoption, else connected load only. Without a verified NEC basis, the default is connected loads. A reasoned panel profile is shown as an advisory comparison.");
 
 const occupancy = z.enum(NEC_LIGHTING_OCCUPANCIES as [LightingOccupancy, ...LightingOccupancy[]]).optional().describe("Occupancy for the general lighting demand table; absent: all other occupancies (100%).");
-const method = z.enum(NEC_DEMAND_METHODS).optional().describe("standard (default): Article 220 Part III by load class. dwelling_optional: the optional method for one dwelling unit (not compared with the code book; every result says so).");
+const method = z.enum(NEC_DEMAND_METHODS).optional().describe("standard (default): Article 220 Part III by load class. dwelling_standard: Article 220 Part III dwelling method (220.52-220.55; unverified, every result says so). dwelling_optional: optional method for one dwelling unit (220.82; unverified, every result says so).");
 
 const profile = z.union([z.string().min(1).max(80), z.record(z.string(), z.unknown())]).optional().describe("A demand profile to calculate under instead of a registered method: the name of one saved in the model (a demand_profile catalog record), or the profile itself: a whole profile (schema 2: loadUnit VA, lines, citations), or one derived from a registered profile ({ id, label, version, base: \"nec-2023\", overrides: [{ line, rule, reason }] }). Checked before use; refused in words when it can't be evaluated. See bim_script_reference({ topic: \"demand profiles\" }).");
-const facts = z.record(z.string().regex(DEMAND_FACT_NAME).max(DEMAND_PROFILE_LIMITS.key), z.number().nonnegative()).optional().describe("Facts about the node that the profile declares, each in the profile's unit for it: { floor_area: 250, small_appliance_circuits: 3 }. Only with a profile, or with method dwelling_optional.");
+const facts = z.record(z.string().regex(DEMAND_FACT_NAME).max(DEMAND_PROFILE_LIMITS.key), z.number().nonnegative()).optional().describe("Facts about the node that the profile declares, each in the profile's unit for it: { floor_area: 250, small_appliance_circuits: 3 }. Only with a profile, or with method dwelling_standard or dwelling_optional.");
 
 /** Which rule set of the resolved edition a read runs under: a registered one by occupancy and method, or a profile given with the read. */
 export interface ElectricalDemandChoice {
@@ -98,7 +99,8 @@ function rulesForChoice(model: Pick<ModelState, "elements">, nec: NecEdition, ch
     return electricalRulesForProfile(nec, entry.profile, { ...given, ...(entry.facts ? { savedFacts: entry.facts } : {}), project: saved.filter((e) => e !== entry).map((e) => e.profile) });
   }
   if (!given.facts) return necRulesFor(nec, choice);
-  if (choice.method !== "dwelling_optional") throw new DemandProfileError("The standard method reads no facts. Use method \"dwelling_optional\", or give a profile that declares the facts it reads.");
+  if (choice.method === "dwelling_standard") return profileElectricalRules(nec, necDwellingStandardProfile(nec), given);
+  if (choice.method !== "dwelling_optional") throw new DemandProfileError("The standard method reads no facts. Use method \"dwelling_standard\" or \"dwelling_optional\", or give a profile that declares the facts it reads.");
   return profileElectricalRules(nec, necDwellingOptionalProfile(nec), given);
 }
 
@@ -496,6 +498,38 @@ function feederRead(model: ModelState, input: unknown) {
   };
 }
 
+const TRANSFORMER_INPUT = z.object({
+  panel: z.string().min(1).max(200).describe("The board to feed, or a transformer already placed, by id or name."),
+  source: z.string().min(1).max(200).optional().describe("The board it would be fed from, by id or name. Absent: the primary voltage and the fault current aren't checked."),
+  type_ids: z.array(z.string().min(1).max(200)).max(50).optional().describe("Part types to compare: ids in the model or library ids. Absent: every transformer type in the model."),
+  nec_edition: edition, occupancy, method, profile, facts,
+}).strict();
+
+/** `electrical.transformer_candidates`: the types compared with one board's need, or why they can't be. */
+export function transformerCandidatesRead(model: ModelState, input: unknown, scope?: PackReadScope) {
+  const parsed = TRANSFORMER_INPUT.safeParse(input);
+  if (!parsed.success) return issuesIn(parsed.error);
+  const { data } = parsed;
+  const needed = [...LOAD_SCENARIO_KINDS, "level", "room", "space", "zone", "determination", "view"] as const;
+  const missing = scope ? needed.filter(kind => !scope.holdsAll(kind)) : [];
+  if (missing.length) return { refused: `A transformer comparison needs the complete load inventory and code record. Include all ${missing.join(", ")} records in the read.` };
+  const target = scenarioPanelId(model, data.panel, "the comparison");
+  if ("refused" in target) return target;
+  const source = data.source === undefined ? undefined : scenarioPanelId(model, data.source, "the comparison");
+  if (source && "refused" in source) return source;
+  const panelId = target.id, sourceId = source?.id;
+  const r = resolveModelElectricalRules(model, data.nec_edition, demandChoice(data));
+  if ("refused" in r) return r;
+  // The demand has to rest on a named edition: connected load alone would be a different question.
+  if (!r.edition) return { refused: "Say which NEC edition the project is under (2020 or 2023), or record code_of_record.electrical or jurisdiction on the model." };
+  const { report, refused } = electricalNodeSizingReport(model, panelId, new ElectricalLoadEngine(r.rules), followNodes(data));
+  if (refused) return { refused, ...(report?.demand.sizingHold ? { sizingHold: report.demand.sizingHold } : {}) };
+  if (!report) return { refused: `${data.panel} has no load report.` };
+  const out = transformerCandidates(model, panelId, report, { ...(data.type_ids ? { typeIds: data.type_ids } : {}), ...(sourceId ? { sourceId } : {}) });
+  if ("refused" in out) return out;
+  return { ...out, rules: { id: report.rules.id, label: report.rules.label, placeholder: report.rules.placeholder }, ...(r.note ? { note: r.note } : {}) };
+}
+
 const RADIANCE_EXPORT_INPUT = z
   .object({
     skyModel: z.enum(["cie_overcast", "cie_clear", "cie_intermediate"]).optional(),
@@ -797,6 +831,7 @@ export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.rebalance_plan", label: "Phase moves that balance a panel", run: rebalanceRead },
   { id: "electrical.circuit_template_plan", label: "A room template's circuits for the units given", run: templateRead },
   { id: "electrical.feeder_proposal", label: "The feeder a panel's demand load needs", run: feederRead },
+  { id: "electrical.transformer_candidates", label: "Transformer types compared with a board's demand, voltage and phases: loading, full-load amps, %Z and secondary fault current; picks none", run: transformerCandidatesRead },
   { id: "electrical.supply_path", label: "Positive modeled path from a named distribution source to selected loads; single-path radial connectivity only", run: modeledSupplyPaths },
   { id: "electrical.outage", label: "What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why", run: outageRead },
   { id: "electrical.standby", label: "Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches", run: standbyRead },

@@ -11,6 +11,7 @@ import type { ScriptOutput } from "./output";
  */
 
 export type NativeFirstWarningCode =
+  | "hand_drawn_legend"
   | "hand_drawn_schematic"
   | "hand_drawn_schedule_or_table";
 
@@ -54,20 +55,26 @@ function firstMatchingLine(lines: readonly string[], re: RegExp): number {
   return idx >= 0 ? idx + 1 : 1;
 }
 
-/** Only direct calls through a named kit import count. Keep source offsets for
+/** Resolve named kit imports and their direct const aliases. Keep source offsets for
  * diagnostics and leave the title/command heuristics on the original text. */
 function aliasedNativeCalls(source: string): string {
-  if (!/\bas\b/.test(source)) return "";
+  if (!/\bas\b|\bconst\b/.test(source) || !/\b(?:documents|cost)\b/.test(source)) return "";
   const { code, strings } = scriptSourceParts(source);
-  const aliases = new Map<string, string>();
+  const imports = new Map<string, string>();
   for (const match of code.matchAll(/\bimport\s*\{([^{}]*)\}\s*from\s*["']/g)) {
     if (strings.get(match.index + match[0].length - 1) !== SCRIPT_KIT_MODULE) continue;
     for (const item of (match[1] ?? "").split(",")) {
-      const binding = /^\s*(documents|cost)\s+as\s+([\w$]+)\s*$/.exec(item);
-      if (binding?.[1] && binding[2]) aliases.set(binding[2], binding[1]);
+      const binding = /^\s*(documents|cost)(?:\s+as\s+([\w$]+))?\s*$/.exec(item);
+      if (binding?.[1]) imports.set(binding[2] ?? binding[1], binding[1]);
     }
   }
-  if (!aliases.size) return "";
+  if (!imports.size) return "";
+  const aliases = new Map(imports);
+  // Require the entire initializer to be a kit namespace, never a property or expression.
+  for (const binding of code.matchAll(/\bconst\s+([\w$]+)\s*=\s*([\w$]+)\s*(?=[;,}])/g)) {
+    const namespace = imports.get(binding[2] ?? "");
+    if (namespace && binding[1]) aliases.set(binding[1], namespace);
+  }
   const calls: string[] = [];
   for (const call of code.matchAll(/(?<![.\w$])([a-zA-Z_$][\w$]*)\s*\.\s*([\w$]+)\s*\(/g)) {
     const namespace = aliases.get(call[1] ?? "");
@@ -136,7 +143,12 @@ interface Point2 {
   readonly y: number;
 }
 
+// Recognize a stand-alone heading, including a numbered section. A reference
+// in prose ("see legend on sheet ...") doesn't identify a hand-drawn key.
+const LEGEND_HEADING = /^(?:\d+\s*[/.:–-]\s*)?(?:(?!(?:see|refer\s+to|consult)\s)(?:[\w-]+\s+){0,3}legend|symbols?\s+(?:and|&)\s+abbreviations|symbol key|plan graphics)$/i;
+
 interface OwnerDrawingStats {
+  legendHeading?: boolean;
   primitiveCount: number;
   gridLineOrRectCount: number;
   textPositions: Point2[];
@@ -254,6 +266,7 @@ export function nativeFirstOutputWarnings(output: ScriptOutput): NativeFirstWarn
         const points = rawPoints.map(readPoint).filter((p): p is Point2 => p !== null);
         if (shape === "text") {
           if (points[0]) owner.textPositions.push(points[0]);
+          if (typeof rec.text === "string" && LEGEND_HEADING.test(rec.text.trim())) owner.legendHeading = true;
         } else if (shape === "line" || shape === "polyline") {
           owner.primitiveCount += 1;
           if (isAxisAlignedSegment(points)) owner.gridLineOrRectCount += 1;
@@ -273,6 +286,10 @@ export function nativeFirstOutputWarnings(output: ScriptOutput): NativeFirstWarn
         const owner = statsFor(rec.ownerId);
         const pt = readPoint(rec.at);
         if (pt) owner.textPositions.push(pt);
+        if (step.type === "create_text_note") {
+          const title = step.paragraphs[0]?.runs.map(r => r.text).join("").trim();
+          if (title && LEGEND_HEADING.test(title)) owner.legendHeading = true;
+        }
       }
     }
   }
@@ -280,6 +297,7 @@ export function nativeFirstOutputWarnings(output: ScriptOutput): NativeFirstWarn
   const out: NativeFirstWarning[] = [];
   let warnedSchematic = false;
   let warnedTable = false;
+  let warnedLegend = false;
 
   for (const [ownerId, stats] of statsByOwner) {
     if (!warnedSchematic) {
@@ -300,6 +318,20 @@ export function nativeFirstOutputWarnings(output: ScriptOutput): NativeFirstWarn
       }
     }
 
+    // A symbol key is usually one column. An unrelated schedule or block
+    // anywhere in this script must not silence the owner-local signal.
+    if (stats.legendHeading && stats.primitiveCount >= 3 && stats.textPositions.length >= 4) {
+      if (!warnedLegend) {
+        warnedLegend = true;
+        out.push({
+          line: 0,
+          rule: "native_first",
+          code: "hand_drawn_legend",
+          message: `Possible manually drawn legend on ${ownerId}. Check documents.placeLegend or documents.updateLegend for live system lines and part symbols. Explain any unsupported symbols before using a fallback.`,
+        });
+      }
+      continue;
+    }
     if (!warnedTable && !hasNativeScheduleOrBlock) {
       // Parallel lines with a single row of labels also occur in parking and equipment plans.
       // A named schedule can have just one column. Otherwise look for both rows and columns.
