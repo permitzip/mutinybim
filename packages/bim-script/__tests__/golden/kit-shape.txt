@@ -1125,6 +1125,7 @@ routes.placeHanger :: placeHanger(ctx: ScriptContext, spec: { segment: string; a
 routes.planLRoute :: planLRoute(from: { x: Measure; y: Measure }, to: { x: Measure; y: Measure }, opts?: { startDir?: { x: number; y: number }; endDir?: { x: number; y: number }; workFrameDeg?: number; minLeg?: Measure }): readonly { x: Measure; y: Measure }[] | null
 routes.proposeSpools :: proposeSpools(ctx: ScriptContext, segmentIds: readonly string[], options?: ProposeSpoolsOptions): SpoolProposal
 routes.reachableFrom :: reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability
+routes.reconnectBranch :: reconnectBranch(ctx: ScriptContext, spec: { branch: string; into: string; height?: Measure; end?: "start" | "end"; id?: string }): ReconnectedBranch
 routes.rect :: rect(width: Measure, height: Measure): RunSize
 routes.removeBranch :: removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: "disconnect" | "cascade"; openEnds?: "refuse" | "cap" | "leave"; keepTakeoff?: boolean }): { removedIds: readonly string[]; openPorts: readonly { elementId: string; port: string }[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
 routes.resize :: resize(ctx: ScriptContext, opts: ResizeRunsOptions): void

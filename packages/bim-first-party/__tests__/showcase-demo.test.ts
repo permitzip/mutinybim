@@ -2064,6 +2064,7 @@ describe("createShowcaseDemoModel", () => {
       "P-147",
       "P-151",
       "P-155",
+      "P-156",
       "P-501",
       "Q-001",
       "Q-005",
@@ -3020,6 +3021,9 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-155") {
         // Two short plans and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p155-keep-tags")).toBe(true);
+      } else if (sh.number === "P-156") {
+        // Three pairs of stacks in section and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p156-reconnect-branch")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-116") {
         // Three short mains and their note: a sparse sheet on purpose.
