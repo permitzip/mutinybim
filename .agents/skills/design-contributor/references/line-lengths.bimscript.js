@@ -23,6 +23,9 @@ export default defineScript({
     if (system?.kind !== "mep_system" || system.systemKind !== "refrigerant") return stop("Select a refrigerant line.");
     const members = [], ends = [], open = [];
     const seen = new Set();
+    const turns = new Map();
+    const delta = (a, b) => ({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z });
+    const cornerZ = (segment, point) => ctx.model.find(segment.levelId)?.elevationMm + point.z;
     const isEnd = link => !link || ctx.model.find(link.elementId)?.kind === "part";
     let leg = first;
     let entry = isEnd(leg.links.start) ? "start" : "end";
@@ -63,6 +66,14 @@ export default defineScript({
       if (back?.elementId !== leg.id || back.port !== exit || next?.kind !== "run_segment" ||
           (to.port !== "start" && to.port !== "end") || next.links[to.port]?.elementId !== bend.id ||
           next.links[to.port]?.port !== out.id) return stop("Check both links at the elbow.", bend.id);
+      // The fitting angle can be nominal. Measure the actual 3D turn in traversal order.
+      const here = leg[exit], there = next[to.port];
+      const gap = Math.hypot(here.x - there.x, here.y - there.y, cornerZ(leg, here) - cornerZ(next, there));
+      if (!Number.isFinite(gap) || gap > 1e-6) return stop("Verify that the straight axes meet at a common corner.", bend.id);
+      const a = delta(leg[entry], here);
+      const b = delta(there, next[to.port === "start" ? "end" : "start"]);
+      const cross = Math.hypot(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+      turns.set(bend.id, Math.atan2(cross, a.x * b.x + a.y * b.y + a.z * b.z));
       members.push(bend.id);
       entry = to.port;
       leg = next;
@@ -85,14 +96,17 @@ export default defineScript({
       let setbackM = 0;
       if (i + 1 < members.length) {
         const bend = rows.get(members[i + 1]);
-        const angle = bend?.turnDegrees;
-        if (!v.fieldBends || !(radiusM > 0) || !Number.isFinite(radiusM) || !Number.isFinite(angle) || angle <= 0 || angle >= 180)
+        const nominalDegrees = bend?.turnDegrees;
+        const radians = turns.get(members[i + 1]);
+        if (!v.fieldBends || !(radiusM > 0) || !Number.isFinite(radiusM) ||
+            !Number.isFinite(nominalDegrees) || nominalDegrees <= 0 || nominalDegrees >= 180 ||
+            !Number.isFinite(radians) || radians <= 0 || radians >= Math.PI)
           return stop("Verify a common field bend radius and the change of direction at each turn.", members[i + 1]);
-        const radians = angle * Math.PI / 180;
+        const angle = radians * 180 / Math.PI;
         setbackM = radiusM * Math.tan(radians / 2);
         const arcM = radiusM * radians;
         deductionM += 2 * setbackM - arcM;
-        bends.push({ id: bend.id, angle, setbackM, arcM });
+        bends.push({ id: bend.id, angle, nominalDegrees, setbackM, arcM });
       }
       if (length.value < previousM + setbackM - 1e-9) return stop("Bend setbacks overlap on this leg. Move a turn and recheck.", id);
       previousM = setbackM;

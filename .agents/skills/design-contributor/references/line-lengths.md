@@ -45,7 +45,12 @@ details below instead of assuming one radius.
    deliberately open study ends in `expectedOpen`.
 3. Check each segment's 3D `axisLength` in metres and each fitting's
    `turnDegrees`. The review lists members by ID. Use the links to identify
-   the legs on either side of a bend. Verify the installed detail separately.
+   the legs on either side of a bend. An elbow's nominal turn can differ
+   from the angle between the two axes. The script reports the fitting's
+   `nominalDegrees` and uses the actual 3D change of direction (`angle` in
+   degrees) for both setbacks and arc length. It withholds the total when
+   the legs do not meet at a common corner in model space.
+   Verify the installed detail separately.
    A modelled elbow alone cannot identify a continuous field bend.
 
 ## Estimate a continuous bend
