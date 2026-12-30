@@ -2,6 +2,8 @@
 import { defineCalc } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { RESIDENTIAL_PACK_ID } from "../ids";
+import { deckGravity } from "./gravity";
+import { resolveResidentialThresholds } from "../provisions/thresholds";
 import { round2, round4 } from "../shared";
 
 export const DECK_FOOTING_CALC_ID = "residential.deck_footing_sizing" as const;
@@ -17,11 +19,13 @@ const DECK_FOOTING_NOTICE =
  */
 export const deckFootingSizingInput = z.strictObject({
   tributary_area_ft2: z.number().positive(),
-  dead_load_psf: z.number().nonnegative().default(10),
-  live_load_psf: z.number().positive().default(40),
+  dead_load_psf: z.number().nonnegative().optional(),
+  live_load_psf: z.number().positive().optional(),
   snow_load_psf: z.number().nonnegative().optional(),
   soil_bearing_psf: z.number().positive(),
-  frost_depth_in: z.number().positive(),
+  frost_depth_in: z.number().nonnegative(),
+  min_round_diameter_in: z.number().positive().optional().describe("Applicable minimum for the round footing from the adopted table and post bearing."),
+  min_square_side_in: z.number().positive().optional().describe("Applicable minimum for the square footing from the adopted table and post bearing."),
   pier_above_grade_in: z.number().nonnegative().default(0),
   concrete_waste_pct: z.number().min(0).max(50).default(0),
   bag_yield_ft3: z.number().positive().default(0.6),
@@ -58,28 +62,32 @@ export interface DeckFootingSizingDetail {
 
 export const DECK_FOOTING_SIZING_CALC = defineCalc({
   id: DECK_FOOTING_CALC_ID,
-  version: "1.0.0",
+  version: "1.1.0",
   domain: RESIDENTIAL_PACK_ID,
   title: "Deck & porch pier footing sizing (statics screening)",
   summary:
     "Computes axial post load, required circular and square footing bearing area, minimum whole-inch circular pier diameter, and concrete volume (ft³, yd³, and 80-lb bags) from stated allowable soil bearing pressure and depth. No code footing tables are embedded; verify local amendments for permit work.",
   codeFamily: null,
   needsModel: false,
+  readsGivenModel: true,
+  modelKinds: ["determination"],
   input: deckFootingSizingInput,
   example: DECK_FOOTING_SIZING_EXAMPLE,
-  run(raw) {
+  run(raw, ctx) {
     const input = deckFootingSizingInput.parse(raw);
-    const governingLiveOrSnowPsf = Math.max(input.live_load_psf, input.snow_load_psf ?? 0);
-    const totalLoadPsf = input.dead_load_psf + governingLiveOrSnowPsf;
+    const limits = resolveResidentialThresholds(ctx.model);
+    const dead = input.dead_load_psf ?? limits.deckLedger.defaultDeadLoadPsf;
+    const { governingLiveOrSnowPsf, totalLoadPsf } = deckGravity(input.live_load_psf ?? limits.deckLedger.defaultLiveLoadPsf, dead, input.snow_load_psf);
+    const floor = limits.deckFooting;
     const axialPostLoadLbf = input.tributary_area_ft2 * totalLoadPsf;
     const requiredAreaFt2 = axialPostLoadLbf / input.soil_bearing_psf;
     const exactCircularDiameterIn = round2(Math.sqrt((4 * requiredAreaFt2 * 144) / Math.PI));
-    const minCircularDiameterIn = Math.max(1, Math.ceil(Math.sqrt((4 * requiredAreaFt2 * 144) / Math.PI)));
+    const minCircularDiameterIn = Math.ceil(Math.max(floor.roundIn, input.min_round_diameter_in ?? 0, Math.sqrt((4 * requiredAreaFt2 * 144) / Math.PI)));
     const providedCircularAreaFt2 = round4((Math.PI * (minCircularDiameterIn / 2) ** 2) / 144);
-    const minSquareSideIn = Math.max(1, Math.ceil(Math.sqrt(requiredAreaFt2 * 144)));
+    const minSquareSideIn = Math.ceil(Math.max(floor.squareIn, input.min_square_side_in ?? 0, Math.sqrt(requiredAreaFt2 * 144)));
     const bearingUtilization = round4(requiredAreaFt2 / providedCircularAreaFt2);
 
-    const pierHeightIn = round2(input.frost_depth_in + input.pier_above_grade_in);
+    const pierHeightIn = round2(Math.max(floor.depthIn, input.frost_depth_in) + input.pier_above_grade_in);
     const radiusFt = minCircularDiameterIn / 24;
     const heightFt = pierHeightIn / 12;
     const rawVolumeFt3 = Math.PI * radiusFt * radiusFt * heightFt;
@@ -93,7 +101,7 @@ export const DECK_FOOTING_SIZING_CALC = defineCalc({
       source: "method" as const,
       code: "Simple tributary bearing statics",
       edition: "screening",
-      clause: "IRC R507.3 screening (no embedded tables)",
+      clause: "IRC Table R507.3.1 and R507.3.2–3",
       detail: DECK_FOOTING_NOTICE,
       text: `Tributary load P = A_trib × (D + max(L, S)) divided by stated allowable soil bearing pressure — ${DECK_FOOTING_NOTICE}`,
     };
@@ -130,7 +138,7 @@ export const DECK_FOOTING_SIZING_CALC = defineCalc({
       steps: [
         {
           label: "Axial post load",
-          detail: `P = ${input.tributary_area_ft2} ft² × (${input.dead_load_psf} + ${governingLiveOrSnowPsf}) psf = ${axialPostLoadLbf} lbf.`,
+          detail: `P = ${input.tributary_area_ft2} ft² × (${dead} + ${governingLiveOrSnowPsf}) psf = ${axialPostLoadLbf} lbf.`,
           cite: [cite],
         },
         {
@@ -145,6 +153,11 @@ export const DECK_FOOTING_SIZING_CALC = defineCalc({
         },
       ],
       issues: [
+        {
+          severity: "warning" as const,
+          message: `The table starts at ${floor.roundIn} in. round and ${floor.squareIn} in. square. Check the applicable R507.3.1 row, plain concrete thickness and full post bearing. Enter larger minima where required. Minimum embedment ${floor.depthIn} in. below undisturbed ground. ${input.snow_load_psf === undefined ? "Ground snow load not checked." : ""} ${limits.notice}`,
+          cite: [cite],
+        },
         {
           severity: "info" as const,
           message: `Pier self-weight is omitted from screening bearing area. ${DECK_FOOTING_NOTICE}`,

@@ -377,6 +377,25 @@ export const RESIDENTIAL_PARAMETER_SETS: readonly PackParameterSet[] = [
         description: "Whether glazing carries safety glazing certification in addition to tempered/laminated flags.",
       },
       {
+        key: RESIDENTIAL_PARAM.glazingApproach,
+        label: "Glazing near circulation",
+        classes: OPENING_CLASSES, valueType: "choice", choices: ["stair", "ramp", "intermediate_landing", "bottom_landing_arc"],
+        group: "Residential code",
+        description: "Use bottom_landing_arc only in the forward arc less than 180 degrees from the bottom tread nosing. Verify protective rail and guard exceptions separately.",
+      },
+      {
+        key: RESIDENTIAL_PARAM.glazingApproachHeightMm,
+        label: "Glass above walking surface",
+        classes: OPENING_CLASSES, valueType: "quantity", kind: "length", unit: "mm", group: "Residential code",
+        description: "Height of the exposed lower glass edge above the adjacent walking plane or landing.",
+      },
+      {
+        key: RESIDENTIAL_PARAM.glazingApproachDistanceMm,
+        label: "Glass horizontal distance",
+        classes: OPENING_CLASSES, valueType: "quantity", kind: "length", unit: "mm", group: "Residential code",
+        description: "Horizontal distance to the adjacent walking surface, or radius from the bottom nosing for a bottom landing.",
+      },
+      {
         key: RESIDENTIAL_PARAM.nearWetSurface,
         label: "Adjacent to wet surface",
         classes: OPENING_CLASSES,

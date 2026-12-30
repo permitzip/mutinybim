@@ -575,3 +575,31 @@ it("asks no safety glazing of a demolished window, or of one in a demolished wal
   expect(found(side, { ...win, ...DEMOLISHED })).toEqual([]);
   expect(found({ ...side, ...DEMOLISHED }, win)).toEqual([]);
 });
+
+it("uses ground snow when it governs ledger gravity and keeps the lateral check explicit", () => {
+  const ledger = runPackCalc(basePackSet, { calc: RESIDENTIAL_CALC.deckLedgerPrescriptive,
+    inputs: { deck_joist_span_ft: 10, fastener_capacity_lbf: 625, snow_load_psf: 70 } });
+  if (!ledger.ok) throw new Error("no result");
+  expect(ledger.run.detail).toMatchObject({ governingLiveOrSnowPsf: 70, ledgerLineLoadPlf: 400, designSpacingIn: 18 });
+  expect(ledger.run.steps.some((s) => s.label.includes("R507.9.2"))).toBe(true);
+});
+
+it("checks the measured local walking plane and bottom nosing arc independently of the wall sill", () => {
+  const host = wall("front", 0, 0, 12 * FT, 0);
+  const check = (role: string, height: number, distance?: number) => {
+    const w = opening("pane", host, "window", 5 * FT, 16 * IN, 24 * IN, 48 * IN, {
+      [RESIDENTIAL_PARAM.glazingApproach]: role,
+      [RESIDENTIAL_PARAM.glazingApproachHeightMm]: height * IN,
+      ...(distance === undefined ? {} : { [RESIDENTIAL_PARAM.glazingApproachDistanceMm]: distance * IN }),
+    });
+    return lintOf(modelOf([LEVEL, host, w]), RESIDENTIAL_LINT.safetyGlazing);
+  };
+  for (const role of ["stair", "ramp", "intermediate_landing"]) {
+    expect(check(role, 35, 35)[0]?.message).toContain("R308.4.6");
+    expect(check(role, 36, 35)).toEqual([]);
+    expect(check(role, 35, 36)).toEqual([]);
+  }
+  expect(check("bottom_landing_arc", 35, 60)[0]?.message).toContain("R308.4.7");
+  expect(check("bottom_landing_arc", 35, 61)).toEqual([]);
+  expect(check("bottom_landing_arc", 35)[0]?.message).toContain("not checked");
+});

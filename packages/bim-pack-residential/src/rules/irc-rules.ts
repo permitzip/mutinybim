@@ -5,6 +5,7 @@ import type { RuleDef } from "@permitzip/bim-pack/runtime";
 import {
   liveOpeningWorldPoint,
   nearestDoorDistanceMm,
+  readStringValue,
   openingsServingRoom,
   readBooleanValue,
   readNumberValue,
@@ -134,7 +135,7 @@ export const EGRESS_WINDOW_RULE: RuleDef = {
 
 export const SAFETY_GLAZING_RULE: RuleDef = {
   id: RESIDENTIAL_LINT.safetyGlazing,
-  version: 3,
+  version: 4,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Glazing in hazardous residential location lacks safety glazing (IRC R308.4 screening)",
@@ -181,17 +182,33 @@ export const SAFETY_GLAZING_RULE: RuleDef = {
       triggers.push(`wet-zone glazing below ${safetyGlazing.wetHeightIn} in. (${lengthText(wetBottomMm, units)}, R308.4.5)`);
     }
 
-    if (triggers.length === 0) return;
+    // A wall sill is measured from its own level, which need not be the
+    // walking plane along a stair or ramp. Require the local measurements.
+    const approach = readStringValue(elements, el, RESIDENTIAL_PARAM.glazingApproach);
+    let review = "";
+    if (approach) {
+      const height = readNumberValue(elements, el, RESIDENTIAL_PARAM.glazingApproachHeightMm);
+      const offset = readNumberValue(elements, el, RESIDENTIAL_PARAM.glazingApproachDistanceMm);
+      const { heightIn, offsetIn, arcIn } = thresholds.stairGlass;
+      const bottom = approach === "bottom_landing_arc";
+      const cite = bottom ? "R308.4.7" : "R308.4.6";
+      if (height === undefined || offset === undefined || offset < 0) {
+        review = `${cite} not checked. Enter glass height above the walking surface and horizontal distance.`;
+      } else if (inches(height) < heightIn - 1e-6 && (bottom ? inches(offset) <= arcIn + 1e-6 : inches(offset) < offsetIn - 1e-6)) {
+        review = `Review safety glazing by the ${approach.replaceAll("_", " ")} (${cite}). Verify any protective ${bottom ? "guard and glass clearance" : "rail"} exception.`;
+      }
+    }
+    if (triggers.length === 0 && !review) return;
     const host = elements[el.hostId];
     const pt = host?.kind === "wall" ? liveOpeningWorldPoint(host, el) : el.position;
     const name = el.mark ? `${el.openingType} ${el.mark}` : `${el.openingType} ${el.id}`;
     emitFinding(ctx, el, {
       rule: RESIDENTIAL_LINT.safetyGlazing,
-      severity: "error",
+      severity: triggers.length ? "error" : "warning",
       elementIds: [el.id, ...(host ? [host.id] : [])],
       at: pt,
       aboveLevelMm: sillMm,
-      message: `${name} lacks safety glazing (${ARCH_SHARED_PARAM.glazingTempered}, ${ARCH_SHARED_PARAM.glazingLaminated}, or ${RESIDENTIAL_PARAM.safetyGlazingLabeled}) for ${triggers.join("; ")} under ${thresholds.provisionLabel}. ${thresholds.notice}`,
+      message: !triggers.length ? `${name}: ${review}` : `${name} lacks safety glazing (${ARCH_SHARED_PARAM.glazingTempered}, ${ARCH_SHARED_PARAM.glazingLaminated}, or ${RESIDENTIAL_PARAM.safetyGlazingLabeled}) for ${triggers.join("; ")} under ${thresholds.provisionLabel}. ${review} ${thresholds.notice}`,
     });
   },
 };

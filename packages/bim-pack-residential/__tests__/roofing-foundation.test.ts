@@ -608,3 +608,11 @@ it("splits eave and valley runs at a retained skylight, not at a demolished one"
   expect(measure(butterfly, false)).toMatchObject({ edgesMm: { valleyMm: 5000 }, valleyFlashingSticks: 2 });
   expect(measure(butterfly, true)).toMatchObject({ edgesMm: { valleyMm: 6000 }, valleyFlashingSticks: 1 });
 });
+
+it("flags missing anchor dimensions for foundation walls only", () => {
+  const check = (values: Record<string, string | number>) => runPackLint(modelOf([LEVEL,
+    wallElement("stem", { x: 0, y: 0 }, { x: 12 * FT, y: 0 }, values)]), packSet).filter((f) => f.rule === ROOF_FOUNDATION_LINT.sillAnchorSpacing);
+  expect(check({})).toEqual([]);
+  expect(check({ [ROOF_FOUNDATION_PARAM.foundationSpaceKind]: "basement" })[0]?.message).toContain("not checked");
+  expect(check({ [ROOF_FOUNDATION_PARAM.sillAnchorSpacingMm]: 5 * FT })[0]?.message).toContain("end offset not checked");
+});

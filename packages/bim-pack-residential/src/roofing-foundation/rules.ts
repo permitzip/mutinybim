@@ -12,6 +12,7 @@ import {
 } from "./parameters";
 import {
   crawlspaceVentilation,
+  isFoundationWall,
   IRC_MAX_SILL_ANCHOR_END_OFFSET_MM,
   IRC_MAX_SILL_ANCHOR_SPACING_MM,
   readFoundationSpaceKind,
@@ -75,7 +76,7 @@ export const CRAWLSPACE_VENTILATION_RULE: RuleDef = {
 
 export const SILL_ANCHOR_SPACING_RULE: RuleDef = {
   id: ROOF_FOUNDATION_LINT.sillAnchorSpacing,
-  version: 1,
+  version: 2,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Foundation sill anchor bolt spacing or end offset exceeds IRC R403.1.6 screening limit",
@@ -87,7 +88,10 @@ export const SILL_ANCHOR_SPACING_RULE: RuleDef = {
     const elements = ctx.model.elements;
     const spacingMm = readNumberValue(elements, el, ROOF_FOUNDATION_PARAM.sillAnchorSpacingMm);
     const endOffsetMm = readNumberValue(elements, el, ROOF_FOUNDATION_PARAM.sillAnchorEndOffsetMm);
-    if (spacingMm === undefined && endOffsetMm === undefined) return;
+    if (!isFoundationWall(elements, el)) return;
+    const missing = [];
+    if (spacingMm === undefined || spacingMm <= 0) missing.push("anchor spacing");
+    if (endOffsetMm === undefined || endOffsetMm <= 0) missing.push("end offset");
 
     const units = unitSystemOf(ctx.model);
     const issues: string[] = [];
@@ -101,15 +105,17 @@ export const SILL_ANCHOR_SPACING_RULE: RuleDef = {
         `sill anchor end offset ${lengthText(endOffsetMm, units)} exceeds maximum ${lengthText(IRC_MAX_SILL_ANCHOR_END_OFFSET_MM, units)} from ends/corners`,
       );
     }
-    if (issues.length === 0) return;
+    const exceeded = issues.length > 0;
+    if (missing.length) issues.push(`${missing.join(" and ")} not checked. Enter dimensions or verify an alternative anchorage`);
+    if (!issues.length) return;
 
     emitFinding(ctx, el, {
       rule: ROOF_FOUNDATION_LINT.sillAnchorSpacing,
-      severity: "error",
+      severity: exceeded ? "error" : "warning",
       elementIds: [el.id],
       at: { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 },
       aboveLevelMm: wallBaseAtMm(el, wallLengthMm(el) / 2) + el.height,
-      message: `Foundation wall ${el.id} violates IRC R403.1.6 screening: ${issues.join("; ")}. ${ROOF_FOUNDATION_VERIFY_NOTICE}`,
+      message: `Foundation wall ${el.id} IRC R403.1.6 screening: ${issues.join("; ")}. ${ROOF_FOUNDATION_VERIFY_NOTICE}`,
     });
   },
 };

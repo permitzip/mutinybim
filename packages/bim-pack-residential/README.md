@@ -81,9 +81,26 @@ The calculation IDs use the prefix `residential.` followed by
 `drywall_and_paint_order`, `crawlspace_ventilation_r408`,
 `energy_ua_tradeoff` or `modeling_scope_advisor`.
 
-The ledger check verifies spacing and, when length is supplied, total
-fastener capacity over the full loaded ledger. Footing sizing uses the
-unrounded required area. The UA calculation compares Σ(U × area) plus
+Enter site ground snow in `snow_load_psf` for both deck calculations.
+Each adds dead load to the greater of live and ground snow loads.
+A 10 ft simple span with 10 psf dead and 40 psf live gives 250 plf at
+the ledger. With 70 psf ground snow it gives 400 plf. Verify the lateral
+load path separately under R507.9.2. Footing sizing applies minimums
+to unrounded bearing dimensions before calculating concrete. Check the
+applicable Table R507.3.1 row, post bearing and plain concrete thickness.
+Supply any larger minimums in `min_round_diameter_in` and
+`min_square_side_in` and check local frost protection.
+
+For R302.1, set `residential.sprinklered_dwelling` only where the dwelling
+qualifies for the sprinklered table. Mark guards on flights with
+`residential.guard_location` and measure above the stair nosings.
+For R308.4.6 and R308.4.7, set `residential.glazing_approach` with
+`residential.glazing_approach_height_mm` and
+`residential.glazing_approach_distance_mm`. Use the adjacent walking
+surface or, at the bottom landing, the arc from the bottom tread nosing.
+Verify protective rail and guard exceptions separately.
+
+The UA calculation compares Σ(U × area) plus
 Σ(F × perimeter) with the reference envelope. Its detail reports UA
 in Btu/(h·°F). The calc unit registry has no single conductance code.
 The numeric outputs therefore pair heat flow in `Btu/h` with

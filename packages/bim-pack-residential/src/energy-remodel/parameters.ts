@@ -26,6 +26,8 @@ export const ENERGY_REMODEL_PARAM = {
   slabHeated: "residential.slab_heated",
   occupancyScope: "residential.occupancy_scope",
 
+  sprinkleredDwelling: "residential.sprinklered_dwelling",
+  guardLocation: "residential.guard_location",
   fireSeparationDistanceMm: "residential.fire_separation_distance_mm",
   eaveProjectionMm: "residential.eave_projection_mm",
   garageSeparationGypsumMm: "residential.garage_separation_gypsum_mm",
@@ -105,6 +107,23 @@ export const ENERGY_REMODEL_PARAMETER_SETS: readonly PackParameterSet[] = [
         choices: [...OCCUPANCY_SCOPES],
         group: "Residential code",
         description: "Opt-in scope separating IRC dwelling checks from accessory garages and IBC commercial elements.",
+      },
+      {
+        key: ENERGY_REMODEL_PARAM.sprinkleredDwelling,
+        label: "Dwelling sprinklered throughout",
+        classes: WALL_CLASSES,
+        valueType: "boolean",
+        group: "Fire separation",
+        description: "Use Table R302.1(2) only for a dwelling protected throughout by a qualifying automatic sprinkler system. Applies to this wall.",
+      },
+      {
+        key: ENERGY_REMODEL_PARAM.guardLocation,
+        label: "Guard location",
+        classes: ["arch.railing"],
+        valueType: "choice",
+        choices: ["level", "open_stair", "open_stair_handrail"],
+        group: "Residential code",
+        description: "Open stair is the side of a flight measured vertically from its nosings. Use level for landings. Select open_stair_handrail when the guard top is the handrail.",
       },
       {
         key: ENERGY_REMODEL_PARAM.fireSeparationDistanceMm,

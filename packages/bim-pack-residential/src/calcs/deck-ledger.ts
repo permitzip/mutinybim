@@ -3,6 +3,7 @@ import { defineCalc } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { RESIDENTIAL_CALC, RESIDENTIAL_PACK_ID } from "../ids";
 import { resolveResidentialThresholds } from "../provisions/thresholds";
+import { deckGravity } from "../decks/gravity";
 import { round2 } from "../shared";
 
 /**
@@ -17,6 +18,7 @@ export const deckLedgerInput = z.strictObject({
   fastener_capacity_lbf: z.number().positive(),
   fastener_label: z.string().min(1).max(80).default("stated fastener"),
   live_load_psf: z.number().positive().optional(),
+  snow_load_psf: z.number().nonnegative().optional().describe("Ground snow load for the site, psf (IRC R507.1)."),
   dead_load_psf: z.number().nonnegative().optional(),
   max_joist_span_ft: z.number().positive().optional(),
   max_fastener_spacing_in: z.number().positive().optional(),
@@ -41,6 +43,8 @@ export const DECK_LEDGER_EXAMPLE: z.input<typeof deckLedgerInput> = {
 
 export interface DeckLedgerDetail {
   readonly status: "pass" | "fail";
+  readonly governingLiveOrSnowPsf: number;
+  readonly totalLoadPsf: number;
   readonly tributaryWidthFt: number;
   readonly ledgerLineLoadPlf: number;
   readonly requiredSpacingIn: number;
@@ -58,7 +62,7 @@ export interface DeckLedgerDetail {
 
 export const DECK_LEDGER_CALC = defineCalc({
   id: RESIDENTIAL_CALC.deckLedgerPrescriptive,
-  version: "2.1.0",
+  version: "2.2.0",
   domain: RESIDENTIAL_PACK_ID,
   title: "Wood deck ledger reaction & fastener spacing (stated capacity)",
   summary:
@@ -75,7 +79,7 @@ export const DECK_LEDGER_CALC = defineCalc({
     const thresholds = resolveResidentialThresholds(ctx.model);
     const livePsf = input.live_load_psf ?? thresholds.deckLedger.defaultLiveLoadPsf;
     const deadPsf = input.dead_load_psf ?? thresholds.deckLedger.defaultDeadLoadPsf;
-    const totalPsf = livePsf + deadPsf;
+    const { governingLiveOrSnowPsf, totalLoadPsf: totalPsf } = deckGravity(livePsf, deadPsf, input.snow_load_psf);
 
     const tributaryWidthFt = input.deck_joist_span_ft / 2;
     const linePlf = totalPsf * tributaryWidthFt;
@@ -164,7 +168,7 @@ export const DECK_LEDGER_CALC = defineCalc({
 
     return {
       values: [
-        { key: "status", label: "Screening status", value: status, unit: null, cite: [cite] },
+        { key: "status", label: "Vertical fastener check only", value: status, unit: null, cite: [cite] },
         { key: "ledger_line_load", label: "Ledger tributary line load", value: ledgerLineLoadPlf, unit: "plf" as const, cite: [cite] },
         { key: "required_spacing", label: "Max spacing from stated capacity", value: requiredSpacingIn, unit: "in" as const, cite: [cite] },
         { key: "design_spacing", label: "Whole-inch spacing limit", value: designSpacingIn, unit: "in" as const, cite: [cite] },
@@ -175,8 +179,14 @@ export const DECK_LEDGER_CALC = defineCalc({
       ],
       steps: [
         {
-          label: "Tributary line load",
-          detail: `w = (${livePsf} + ${deadPsf}) psf × (${input.deck_joist_span_ft} / 2) ft = ${ledgerLineLoadPlf} plf.`,
+          label: "Separate lateral load path (IRC R507.9.2)",
+          detail: "Vertical shear does not establish lateral restraint. Verify the lateral connection to the primary structure or a load path to ground." +
+            (input.snow_load_psf === undefined ? " Ground snow load not checked. Enter the site value before using this spacing." : ""),
+          cite: [{ ...cite, clause: "R507.9.2" }],
+        },
+        {
+          label: "Tributary line load (IRC R507.1)",
+          detail: `w = (max(${livePsf} live, ${input.snow_load_psf ?? "unstated"} ground snow) + ${deadPsf} dead) psf × (${input.deck_joist_span_ft} / 2) ft = ${ledgerLineLoadPlf} plf.`,
           cite: [cite],
         },
         {
@@ -188,6 +198,8 @@ export const DECK_LEDGER_CALC = defineCalc({
       issues,
       detail: {
         status,
+        governingLiveOrSnowPsf,
+        totalLoadPsf: totalPsf,
         tributaryWidthFt,
         ledgerLineLoadPlf,
         requiredSpacingIn,

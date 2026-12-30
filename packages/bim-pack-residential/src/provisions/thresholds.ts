@@ -29,6 +29,27 @@ export interface ResidentialThresholds {
     readonly minLightPct: number;
     readonly minVentPct: number;
   };
+  readonly deckFooting: {
+    readonly roundIn: number;
+    readonly squareIn: number;
+    readonly depthIn: number;
+  };
+  readonly separation: {
+    readonly wallIn: number;
+    readonly sprinkleredIn: number;
+    readonly openingIn: number;
+    readonly areaPct: number;
+  };
+  readonly guard: {
+    readonly levelIn: number;
+    readonly stairIn: number;
+    readonly handrailMaxIn: number;
+  };
+  readonly stairGlass: {
+    readonly heightIn: number;
+    readonly offsetIn: number;
+    readonly arcIn: number;
+  };
   readonly deckLedger: {
     readonly defaultLiveLoadPsf: number;
     readonly defaultDeadLoadPsf: number;
@@ -77,6 +98,27 @@ function resolve(packSet: PackSet, model: Model | null): ResidentialThresholds {
     habitable: {
       minLightPct: limit("habitable_min_light_pct"),
       minVentPct: limit("habitable_min_vent_pct"),
+    },
+    deckFooting: {
+      roundIn: limit("deck_footing_round_in"),
+      squareIn: limit("deck_footing_square_in"),
+      depthIn: limit("deck_footing_depth_in"),
+    },
+    separation: {
+      wallIn: limit("separation_wall_in"),
+      sprinkleredIn: limit("separation_sprinklered_in"),
+      openingIn: limit("separation_opening_in"),
+      areaPct: limit("separation_area_pct"),
+    },
+    guard: {
+      levelIn: limit("guard_level_in"),
+      stairIn: limit("guard_stair_in"),
+      handrailMaxIn: limit("guard_handrail_max_in"),
+    },
+    stairGlass: {
+      heightIn: limit("stair_glass_height_in"),
+      offsetIn: limit("stair_glass_offset_in"),
+      arcIn: limit("stair_glass_arc_in"),
     },
     deckLedger: {
       defaultLiveLoadPsf: limit("deck_default_live_load_psf"),

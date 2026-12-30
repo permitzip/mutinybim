@@ -28,10 +28,15 @@ import {
   retained,
   stands,
   wallUnitAxes,
+  wallLengthMm,
+  wallGrossAreaMm2,
+  wallFaceAreaMm2,
+  openingSpanOf,
   type Elements,
 } from "../geometry";
 import { ARCH_RAILING_KIND, ARCH_ROOF_KIND, ARCH_SHARED_PARAM, ARCH_STAIR_KIND, RESIDENTIAL_PACK_ID, RESIDENTIAL_PARAM } from "../ids";
-import { emitFinding, isSleepingRoom } from "../shared";
+import { resolveResidentialThresholds } from "../provisions/thresholds";
+import { emitFinding, IN_MM, isSleepingRoom } from "../shared";
 import { stairMetrics } from "../stairs";
 import {
   ENERGY_REMODEL_LINT,
@@ -50,8 +55,6 @@ const GARAGE_HABITABLE_ABOVE_GYPSUM_MM = 15.875; // 5/8 in. Type X
 const GARAGE_DOOR_MIN_MINUTES = 20;
 
 /** IRC R302.1 screening distances (mm). */
-const FIRE_SEP_FIVE_FT_MM = 1524;
-const FIRE_SEP_THREE_FT_MM = 914.4;
 const FIRE_SEP_TWO_FT_MM = 609.6;
 
 /** IRC R311.7 & R312.1 screening dimensions (mm). */
@@ -59,7 +62,6 @@ const IRC_MAX_RISER_MM = 196.85; // 7.75 in.
 const IRC_MIN_TREAD_MM = 254; // 10 in.
 const IRC_MIN_STAIR_WIDTH_MM = 914.4; // 36 in.
 const IRC_MIN_HEADROOM_MM = 2032; // 80 in.
-const IRC_MIN_GUARD_HEIGHT_MM = 914.4; // 36 in.
 
 /** What still stands once demolition is done. */
 interface IrcExtraIndex {
@@ -275,13 +277,13 @@ export const GARAGE_DWELLING_SEPARATION_RULE: RuleDef = {
  */
 export const PROPERTY_LINE_SEPARATION_RULE: RuleDef = {
   id: ENERGY_REMODEL_LINT.propertyLineSeparation,
-  version: 1,
+  version: 2,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Exterior wall close to property line fails fire-separation screening (IRC R302.1)",
   scope: "element",
   kinds: ["wall"],
-  reads: ["wall", "opening", "level", "element_type"],
+  reads: ["wall", "opening", "level", "element_type", "determination"],
   run(ctx, el) {
     if (el.kind !== "wall") return;
     const elements = ctx.model.elements;
@@ -290,7 +292,13 @@ export const PROPERTY_LINE_SEPARATION_RULE: RuleDef = {
     if (readBooleanValue(elements, el, ARCH_SHARED_PARAM.isExternal) === false) return;
 
     const distMm = readNumberValue(elements, el, ENERGY_REMODEL_PARAM.fireSeparationDistanceMm);
-    if (distMm === undefined || distMm >= FIRE_SEP_FIVE_FT_MM - 0.5) return;
+    if (distMm === undefined) return;
+    const sprinklered = readBooleanValue(elements, el, ENERGY_REMODEL_PARAM.sprinkleredDwelling) === true;
+    const limits = resolveResidentialThresholds(ctx.model).separation;
+    const unrestrictedMm = (sprinklered ? limits.sprinkleredIn : limits.wallIn) * IN_MM;
+    const noOpeningMm = limits.openingIn * IN_MM;
+    const projectionMm = readNumberValue(elements, el, ENERGY_REMODEL_PARAM.eaveProjectionMm) ?? 0;
+    if (distMm >= Math.max(unrestrictedMm, noOpeningMm) - 1e-6 && distMm - projectionMm >= FIRE_SEP_TWO_FT_MM - 1e-6) return;
 
     const units = unitSystemOf(ctx.model);
     const mid = { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
@@ -298,27 +306,35 @@ export const PROPERTY_LINE_SEPARATION_RULE: RuleDef = {
     const affectedIds: string[] = [el.id];
 
     const ratingHr = ratingOf(elements, el, "fire_resistance") ?? undefined;
-    if (ratingHr === undefined || ratingHr < 1 - 1e-4) {
+    if (distMm < unrestrictedMm - 1e-6 && (ratingHr === undefined || ratingHr < 1 - 1e-4)) {
       issues.push(
-        `requires at least a 1-hr fire-resistance rating (< ${lengthText(FIRE_SEP_FIVE_FT_MM, units)}; stated: ${ratingHr !== undefined ? `${ratingHr} hr` : "unstated"})`,
+        `requires at least a 1-hr fire-resistance rating (< ${lengthText(unrestrictedMm, units)}; stated: ${ratingHr !== undefined ? `${ratingHr} hr` : "unstated"})`,
       );
     }
 
-    const projectionMm = readNumberValue(elements, el, ENERGY_REMODEL_PARAM.eaveProjectionMm);
-    if (projectionMm !== undefined && projectionMm > 0.5) {
-      if (distMm < FIRE_SEP_TWO_FT_MM - 0.5 || distMm - projectionMm < FIRE_SEP_TWO_FT_MM - 0.5) {
+    if (projectionMm > 0) {
+      if (distMm - projectionMm < FIRE_SEP_TWO_FT_MM - 1e-6) {
         issues.push(
           `eave projection (${lengthText(projectionMm, units)}) extends closer than ${lengthText(FIRE_SEP_TWO_FT_MM, units)} to the property line`,
         );
       }
     }
 
-    if (distMm < FIRE_SEP_THREE_FT_MM - 0.5) {
-      const openings = ircIndexOf(elements).openingsByHost.get(el.id) ?? [];
+    const openings = ircIndexOf(elements).openingsByHost.get(el.id) ?? [];
+    if (distMm < noOpeningMm - 1e-6) {
       if (openings.length > 0) {
         const names = openings.map((o) => o.mark || o.id).join(", ");
-        affectedIds.push(...openings.map((o) => o.id));
-        issues.push(`openings are prohibited at < ${lengthText(FIRE_SEP_THREE_FT_MM, units)}: ${names}`);
+        for (const op of openings) affectedIds.push(op.id);
+        issues.push(`openings are prohibited at < ${lengthText(noOpeningMm, units)}: ${names}`);
+      }
+    } else if (!sprinklered && distMm < unrestrictedMm - 1e-6 && openings.length) {
+      // An opening is its actual cut. Clip to the sloping profile and count overlaps once.
+      const gross = wallGrossAreaMm2(el);
+      const net = wallFaceAreaMm2(el, 0, wallLengthMm(el), openings.map((op) => openingSpanOf(elements, op)));
+      const pct = gross > 0 ? 100 * (gross - net) / gross : NaN;
+      if (!Number.isFinite(pct) || pct > limits.areaPct + 1e-8) {
+        for (const op of openings) affectedIds.push(op.id);
+        issues.push(Number.isFinite(pct) ? `openings cover ${pct.toFixed(2)}% of the wall, over the ${limits.areaPct}% maximum (Table R302.1(1))` : "opening percentage not checked: missing wall area");
       }
     }
 
@@ -428,13 +444,13 @@ function findOverheadClearanceMm(
  */
 export const IRC_STAIR_AND_GUARD_RULE: RuleDef = {
   id: ENERGY_REMODEL_LINT.ircStairAndGuard,
-  version: 1,
+  version: 2,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Residential IRC stair geometry or guard height defect (R311.7 / R312.1)",
   scope: "element",
   kinds: [ARCH_STAIR_KIND, ARCH_RAILING_KIND],
-  reads: [ARCH_STAIR_KIND, ARCH_RAILING_KIND, "level", "slab", ARCH_ROOF_KIND, "element_type"],
+  reads: [ARCH_STAIR_KIND, ARCH_RAILING_KIND, "level", "slab", ARCH_ROOF_KIND, "element_type", "determination"],
   run(ctx, el) {
     const elements = ctx.model.elements;
     if (!stands(elements, el)) return;
@@ -444,13 +460,20 @@ export const IRC_STAIR_AND_GUARD_RULE: RuleDef = {
     const railing = asRailing(el);
     if (railing) {
       const { heightMm } = railingSpec(railing, elements);
-      if (heightMm < IRC_MIN_GUARD_HEIGHT_MM - 0.25) {
+      const role = readStringValue(elements, el, ENERGY_REMODEL_PARAM.guardLocation);
+      const limits = resolveResidentialThresholds(ctx.model).guard;
+      const onFlight = role === "open_stair" || role === "open_stair_handrail";
+      const min = (onFlight ? limits.stairIn : limits.levelIn) * IN_MM;
+      const tooTall = role === "open_stair_handrail" && heightMm > limits.handrailMaxIn * IN_MM + 1e-6;
+      if (heightMm < min - 1e-6 || tooTall) {
         emitFinding(ctx, el, {
           rule: ENERGY_REMODEL_LINT.ircStairAndGuard,
           severity: "error",
           elementIds: [el.id],
           at: railing.start,
-          message: `Residential guard ${el.id} height ${lengthText(heightMm, units)} is below IRC R312.1 minimum ${lengthText(IRC_MIN_GUARD_HEIGHT_MM, units)}.`,
+          message: tooTall
+            ? `Residential guard ${el.id} also serves as a handrail and exceeds ${limits.handrailMaxIn} in. above the nosings (IRC R312.1.2).`
+            : `Residential guard ${el.id} height ${lengthText(heightMm, units)} is below IRC R312.1 minimum ${lengthText(min, units)}${onFlight ? " above the stair nosings" : ""}.`,
         });
       }
       return;

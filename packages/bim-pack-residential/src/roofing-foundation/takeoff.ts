@@ -636,7 +636,7 @@ function countWallCorners(walls: readonly Wall[]): number {
   return count;
 }
 
-function isFoundationWall(elements: Elements, wall: Wall): boolean {
+export function isFoundationWall(elements: Elements, wall: Wall): boolean {
   const spaceKind = readFoundationSpaceKind(elements, wall);
   if (spaceKind === "crawlspace" || spaceKind === "basement" || spaceKind === "slab_on_grade") return true;
   return (

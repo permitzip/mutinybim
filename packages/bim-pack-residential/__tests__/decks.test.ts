@@ -766,3 +766,18 @@ it("frames a freestanding deck square to its square sides, not along its skewed 
     lengthsIn: deck?.joists.pieces.flatMap((p) => Array.from({ length: p.count }, () => Math.round((p.lengthMm / IN) * 100) / 100)),
   });
 });
+
+it("applies footing minimums before ordering concrete, including the adopted row when given", () => {
+  const size = (extra: Record<string, number>) => {
+    const result = runPackCalc(packSet, { calc: DECK_FOOTING_CALC_ID, inputs: { tributary_area_ft2: 5, soil_bearing_psf: 3000, frost_depth_in: 0, ...extra } });
+    if (!result.ok) throw new Error("missing footing");
+    return result.run.detail;
+  };
+  expect(size({})).toMatchObject({ minSquareSideIn: 7, minCircularDiameterIn: 8, pierHeightIn: 12 });
+  expect(size({ min_round_diameter_in: 12, min_square_side_in: 10 })).toMatchObject({ minSquareSideIn: 10, minCircularDiameterIn: 12, concreteVolumeFt3: 0.79 });
+});
+
+it("requests the missing grade rather than clearing a wood deck", () => {
+  const unknown = deckSlab("unknown", 10 * FT, 10 * FT);
+  expect(lintOf([LEVEL_DECK, unknown]).find((f) => f.rule === DECK_LINT.guardRequired)?.message).toContain("not checked");
+});

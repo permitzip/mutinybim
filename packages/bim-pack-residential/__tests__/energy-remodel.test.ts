@@ -944,3 +944,32 @@ it("lets the energy code of record decide the energy amendment, before the resid
   // With no separate instrument, the record's own words still name the code.
   expect(chosen(["energy", "IECC 2018", "2018"])).toEqual([base, expect.stringContaining("records IECC 2018,")]);
 });
+
+it("uses the opening union on the profiled wall and distinguishes sprinkler protection at 3 to 5 feet", () => {
+  const e = ENERGY_REMODEL_PARAM;
+  const at = (distance: number, protectedHome: boolean, width: number) => {
+    const host = wall("wall", 0, 0, 10 * FT, 0, { heightMm: 8 * FT, values: {
+      [e.fireSeparationDistanceMm]: distance * FT, [e.sprinkleredDwelling]: protectedHome, "arch.fire_resistance": 1,
+    } });
+    const win = opening("win", host, "window", 5 * FT, width, 4 * FT);
+    return findingsOf(ENERGY_REMODEL_LINT.propertyLineSeparation, [LV1, host, win, { ...win, id: asElementId("same") }]);
+  };
+  expect(at(3, false, 5 * FT)).toEqual([]);
+  expect(at(4, false, 5 * FT + 1)[0]?.message).toContain("25%");
+  expect(at(5, false, 6 * FT)).toEqual([]);
+  expect(at(3, true, 6 * FT)).toEqual([]);
+  expect(at(2.99, true, FT)[0]?.message).toContain("prohibited");
+  const plain = wall("plain", 0, 0, 10 * FT, 0, { values: { [e.fireSeparationDistanceMm]: 3 * FT, [e.sprinkleredDwelling]: true } });
+  expect(findingsOf(ENERGY_REMODEL_LINT.propertyLineSeparation, [LV1, plain])).toEqual([]);
+});
+
+it("distinguishes a flight guard, a landing guard and a guard used as a stair handrail", () => {
+  const check = (role: string, h: number) => findingsOf(ENERGY_REMODEL_LINT.ircStairAndGuard, [LV1, railing("rail", h * IN, {
+    [ENERGY_REMODEL_PARAM.occupancyScope]: "irc_dwelling", [ENERGY_REMODEL_PARAM.guardLocation]: role,
+  })]);
+  expect(check("open_stair", 34)).toEqual([]);
+  expect(check("open_stair", 33)).toHaveLength(1);
+  expect(check("level", 34)).toHaveLength(1);
+  expect(check("open_stair_handrail", 38)).toEqual([]);
+  expect(check("open_stair_handrail", 39)).toHaveLength(1);
+});

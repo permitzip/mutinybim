@@ -5,6 +5,7 @@ import { asStair } from "@permitzip/bim-pack-architecture";
 import { readBooleanValue, readNumberValue, readStringValue, retained, ringCenter, subtractIntervals, wallLengthMm, type Elements, type Interval } from "../geometry";
 import { ARCH_RAILING_KIND, ARCH_STAIR_KIND, RESIDENTIAL_PACK_ID } from "../ids";
 import { emitFinding, IN_MM } from "../shared";
+import { resolveResidentialThresholds } from "../provisions/thresholds";
 import { DECK_PARAM } from "./parameters";
 import { deckIndexOf, resolveStairMetrics, slabElevationMm, stairContacts } from "./takeoff";
 
@@ -15,7 +16,6 @@ export const DECK_LINT = {
 } as const;
 
 const GUARD_DROP_THRESHOLD_MM = 30 * IN_MM; // 762 mm
-const GUARD_MIN_HEIGHT_MM = 36 * IN_MM; // 914.4 mm
 const MAX_RISER_MM = 7.75 * IN_MM; // 196.85 mm
 const MIN_TREAD_MM = 10 * IN_MM; // 254 mm
 const DEFAULT_COMPOSITE_SPAN_MM = 12 * IN_MM; // 304.8 mm
@@ -55,21 +55,29 @@ function slabAttachment(elements: Elements, slab: Slab): "ledger" | "freestandin
 
 export const DECK_GUARD_REQUIRED_RULE: RuleDef = {
   id: DECK_LINT.guardRequired,
-  version: 1,
+  version: 2,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Wood deck over 30 in. above grade lacks compliant perimeter guardrails (IRC R312.1 screening)",
   scope: "element",
   kinds: ["slab"],
-  reads: [ARCH_RAILING_KIND, ARCH_STAIR_KIND, "slab", "wall", "level", "element_type"],
+  reads: [ARCH_RAILING_KIND, ARCH_STAIR_KIND, "slab", "wall", "level", "element_type", "determination"],
   run(ctx, el) {
     if (el.kind !== "slab" || !retained(el)) return;
     const elements = ctx.model.elements;
     if (readBooleanValue(elements, el, DECK_PARAM.isWoodDeck) !== true) return;
     const heightMm = readNumberValue(elements, el, DECK_PARAM.deckHeightAboveGradeMm);
-    if (heightMm === undefined || heightMm <= GUARD_DROP_THRESHOLD_MM + 0.5) return;
+    if (heightMm === undefined || heightMm < 0) {
+      emitFinding(ctx, el, {
+        rule: DECK_LINT.guardRequired, severity: "warning", elementIds: [el.id], at: ringCenter(el.outline),
+        message: `Deck ${el.id} guard not checked. Enter the greatest drop to grade or floor within 36 in. of the open edge (IRC R312.1.1).`,
+      });
+      return;
+    }
+    if (heightMm <= GUARD_DROP_THRESHOLD_MM + 1e-6) return;
     if (el.outline.length < 3) return;
 
+    const guardMinHeightMm = resolveResidentialThresholds(ctx.model).guard.levelIn * IN_MM;
     const index = deckIndexOf(elements);
     const units = unitSystemOf(ctx.model);
     const attachment = slabAttachment(elements, el);
@@ -91,7 +99,7 @@ export const DECK_GUARD_REQUIRED_RULE: RuleDef = {
       const pointAt = (t: number) => ({ x: a.x + t * u.x, y: a.y + t * u.y });
       const protects = (at: Vec2, base: number, top: number, maxBaseGap = UNGUARDED_GAP_TOL_MM) => {
         const z = slabElevationMm(elements, el, at);
-        return z !== null && base <= z + maxBaseGap && top + 0.5 >= z + GUARD_MIN_HEIGHT_MM;
+        return z !== null && base <= z + maxBaseGap && top + 0.5 >= z + guardMinHeightMm;
       };
       for (const r of index.railings) {
         const level = levelElevationOf(elements, r.levelId);
@@ -152,14 +160,14 @@ export const DECK_GUARD_REQUIRED_RULE: RuleDef = {
 
     if (missingLenMm <= UNGUARDED_GAP_TOL_MM) return;
     const shortNote = shortRailingIds.size > 0
-      ? ` Undersized railings (< ${lengthText(GUARD_MIN_HEIGHT_MM, units)}): ${[...shortRailingIds].sort().join(", ")}.`
+      ? ` Undersized railings (< ${lengthText(guardMinHeightMm, units)}): ${[...shortRailingIds].sort().join(", ")}.`
       : "";
     emitFinding(ctx, el, {
       rule: DECK_LINT.guardRequired,
       severity: "error",
       elementIds: [el.id, ...[...shortRailingIds].sort()],
       at: ringCenter(el.outline),
-      message: `Deck ${el.id} is ${lengthText(heightMm, units)} above grade (> ${lengthText(GUARD_DROP_THRESHOLD_MM, units)}) and lacks ${lengthText(GUARD_MIN_HEIGHT_MM, units)} minimum guard coverage along ${lengthText(missingLenMm, units)} (edge ${badEdges.join(", ")}).${shortNote} ${VERIFY_NOTICE}`,
+      message: `Deck ${el.id} is ${lengthText(heightMm, units)} above grade (> ${lengthText(GUARD_DROP_THRESHOLD_MM, units)}) and lacks ${lengthText(guardMinHeightMm, units)} minimum guard coverage along ${lengthText(missingLenMm, units)} (edge ${badEdges.join(", ")}).${shortNote} ${VERIFY_NOTICE}`,
     });
   },
 };
