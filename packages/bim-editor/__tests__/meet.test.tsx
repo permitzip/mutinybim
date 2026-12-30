@@ -174,6 +174,18 @@ test('H puts the panel away with the walk controls and the header still shows th
   expect(r.sent).toHaveLength(1)
 })
 
+test('Enter on a disclosure, custom button or nested icon leaves meeting chat closed', async () => {
+  await inMeeting('blake', 'avery', 'avery', 'blake')
+  hidePanel()
+  const controls = render(<><details><summary>Options</summary></details><div role="button" tabIndex={0}>Action</div><button><svg data-testid="icon" /></button></>)
+  for (const target of [controls.getByText('Options'), controls.getByText('Action'), controls.getByTestId('icon')]) {
+    expect(fireEvent.keyDown(target, { code: 'Enter' })).toBe(true)
+    expect(screen.queryByTestId('meet-panel')).toBeNull()
+  }
+  fireEvent.keyDown(document.body, { code: 'Enter' })
+  expect(screen.getByLabelText('Message everyone in the meeting')).toBeInTheDocument()
+})
+
 test('Enter opens chat only while walking, sends to everyone, and leaves keys typed there alone', async () => {
   const r = await inMeeting('blake', 'avery', 'avery', 'blake')
   r.set({ walking: false })

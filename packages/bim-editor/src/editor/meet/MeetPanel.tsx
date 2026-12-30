@@ -73,7 +73,7 @@ export default function MeetPanel({ meet, room, link, invite, assistant, open, o
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typingInField(e.target)) return
       if (e.code === `Key${WALK_LETTERS.microphone}`) void room.toggleMic()
-      else if (e.code === 'Enter' && !hidden && !(e.target instanceof HTMLElement && e.target.closest('button, a[href]'))) openChat()
+      else if (e.code === 'Enter' && !hidden && !(e.target instanceof Element && e.target.closest('button, a[href], summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="switch"]'))) openChat()
       else if (e.key === '/' && !hidden && askFrom) openAsk()
       else return
       e.preventDefault()
