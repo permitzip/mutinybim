@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ModelState } from "../../types";
-import { add3, len3, scale3, segmentAxis } from "../geometry";
+import { add3, dot3, len3, scale3, segmentAxis, sub3 } from "../geometry";
 import { isFaceConnection } from "../topology";
 import type { RunPoint, RunSegment } from "../types";
-import { ringPoint, segmentRings, type FittingMesh, type Ring } from "./geometry";
+import { fittingBody, ringPoint, segmentRings, type FittingMesh, type Ring } from "./geometry";
 
 const QUARTER = Math.PI / 2;
 const EPS = 1e-8;
@@ -20,6 +20,7 @@ interface Opening {
   along: number;
   across: number;
   round: boolean;
+  oval?: Ring;
 }
 
 /** Half the arc removed, in ringPoint's parameter. Project the connector
@@ -27,7 +28,13 @@ interface Opening {
 function angle(profile: Ring, opening: Opening, s: number): number {
   const { face, along, across, round } = opening;
   const offset = Math.abs(s - opening.s);
-  const span = round ? offset >= along - EPS ? 0 : Math.sqrt(along * along - offset * offset) : across;
+  let span = across;
+  if (round || opening.oval) {
+    // The straight middle of a flat oval has full height. Its ends follow
+    // semicircles centered one radius in from the extremes.
+    const u = Math.max(0, offset - (along - across));
+    span = offset >= along - EPS ? 0 : Math.sqrt(Math.max(0, (across - u) * (across + u)));
+  }
   const depth = len3(face % 2 ? profile.b : profile.a);
   const half = len3(face % 2 ? profile.a : profile.b);
   if (profile.shape === "rect") return Math.atan(Math.min(1, span / half));
@@ -50,7 +57,7 @@ interface Section {
  * The straight skin between fitting faces, with the connected ports cut out.
  * Coordinates follow fittingMesh (mm above the level unless lifted). No
  * guessed wall gauge, clearance or transition. Null keeps the normal fast
- * path, including for conventional takeoffs with their own fitting body.
+ * path, including for takeoffs without a matched seat.
  */
 export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegment,
   options: { profile?: Ring; radialSegments?: number; floorMm?: number; splitCreases?: boolean } = {}): FittingMesh | null {
@@ -58,11 +65,18 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
   const holes: Opening[] = [];
   for (const id of seg.branches) {
     const tap = elements[id];
-    if (tap?.kind !== "run_fitting" || tap.host?.segmentId !== seg.id || !isFaceConnection(elements, tap)) continue;
+    if (tap?.kind !== "run_fitting" || tap.host?.segmentId !== seg.id) continue;
     const { face, s, side } = tap.host;
     const [port] = tap.ports;
     if (!port) continue;
     const { size } = port;
+    if (!isFaceConnection(elements, tap)) {
+      if (options.profile || face || seg.size.shape !== "oval" || size.shape !== "oval") continue;
+      const rim = fittingBody(elements, tap).tubes[0]?.rings[0];
+      if (!rim?.saddle || rim.shape !== "oval") continue;
+      holes.push({ face: side === 1 ? 0 : 2, s, along: len3(rim.a), across: len3(rim.b), round: false, oval: rim });
+      continue;
+    }
     if (size.shape !== "rect" && size.shape !== "round") continue;
     const width = size.shape === "rect" ? size.width : size.diameter;
     const height = size.shape === "rect" ? size.height : size.diameter;
@@ -83,6 +97,16 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
   // Sweep stations in order, considering only ports crossing this strip.
   const stops = new Set([first, last]);
   for (const hole of holes) {
+    if (hole.oval) {
+      // Sample exactly the same polar angles as the collar loft. Its upper
+      // and lower edges share stations along the main.
+      for (let i = 0; i <= 2 * count; i++) {
+        const rim = hole.oval;
+        const s = hole.s + dot3(sub3(ringPoint(rim, i * QUARTER / count), rim.center), axis);
+        if (s > first && s < last) stops.add(s);
+      }
+      continue;
+    }
     const n = hole.round ? 2 * count : 1;
     for (let i = 0; i <= n; i++) {
       const s = hole.s - hole.along * Math.cos(Math.PI * i / n);

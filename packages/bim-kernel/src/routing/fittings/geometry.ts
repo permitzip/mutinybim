@@ -798,14 +798,25 @@ function bullheadVanes(
  * skirt to the cylinder. A straight collar needs only the curved edge.
  * Never clamp a rim which overhangs the host into an apparently valid fit. */
 function seatedRim(host: RunSegment, rim: Ring, normal: RunPoint, flared: boolean): Ring[] {
-  if (host.size.shape !== "round" || rim.shape !== "round") return [rim];
   const axis = segmentAxis(host);
   if (Math.abs(dot3(axis, normal)) > 1e-7) return [rim];
   const across = unit3(cross3(axis, normal));
-  const radius = host.size.diameter / 2;
   const offset = dot3(sub3(rim.center, host.start), across);
-  if (Math.abs(offset) + len3(rim.a) > radius + 1e-7) return [rim];
-  const seat = { ...rim, saddle: { radius, normal, across, origin: host.start } };
+  let origin = host.start;
+  let radius: number;
+  if (host.size.shape === "round" && rim.shape === "round") {
+    radius = host.size.diameter / 2;
+  } else if (host.size.shape === "oval" && rim.shape === "oval" && !flared) {
+    // A horizontal flat oval has a half cylinder on each flank. Project
+    // onto the cylinder on the connected side, not the host centreline.
+    const section = flatOvalSection(host.size.width / 2, host.size.height / 2);
+    if (!section.wide || axis.z !== 0 || normal.z !== 0 || Math.abs(offset) > 1e-7 ||
+      len3(rim.a) < len3(rim.b) || Math.abs(dot3(unit3(rim.a), axis)) < 1 - 1e-7) return [rim];
+    origin = add3(origin, scale3(normal, section.halfStraight));
+    radius = section.radius;
+  } else return [rim];
+  if (Math.abs(offset) + ringReach(rim, across) > radius + 1e-7) return [rim];
+  const seat = { ...rim, saddle: { radius, normal, across, origin } };
   return flared ? [seat, rim] : [seat];
 }
 
