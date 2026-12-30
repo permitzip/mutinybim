@@ -30,6 +30,10 @@ export interface RuleContext {
   readonly readIssue?: (element: BimElement) => string | undefined;
   /** An absent record can be outside a partial read rather than deleted. */
   readonly mayBeUnread?: (id: string) => boolean;
+  /** True when the run is over an incomplete/partial model slice. */
+  readonly partial?: boolean;
+  /** Elements whose solid bodies could not be read when indexing this model. */
+  readonly unreadBodies?: ReadonlyMap<string, unknown>;
   /** Linked inputs in scope for this run. Empty when include_linked is false. */
   readonly linked: readonly LinkedModelIndex[];
   /** Set when `linked` is known not to be all there is, so a rule that finds nothing there can say so. */
