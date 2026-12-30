@@ -13,6 +13,8 @@ import { cliGrant } from "./cli-grant";
 import { requestedPlanReview, returnedPlanReview } from "./approval-feedback";
 import { ApprovalPlanView, type ApprovalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, outdatedWords, type ApprovalStanding } from "./approval-plan";
+import { approvalProvenance } from "./approval-provenance";
+import { ApprovalProvenanceCard } from "./approval-provenance-card";
 import { Alert, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalPicture, approvalTitle, hasPullPicture, type PendingApproval } from "./assistant-approvals";
@@ -1792,6 +1794,7 @@ export function approvalPage(config: WebConfig, user: UserRow, item: PendingAppr
   const outdated = item.state === "waiting" && standing ? outdatedWords(standing) : undefined;
   const saved = savedByNewer(item.landing);
   const review = item.kind === "retry" ? approvalPlanEvidence(item.landing) : undefined;
+  const provenance = item.kind === "retry" ? approvalProvenance(item.landing) : undefined;
   const canReturn = !outdated && item.state === "waiting" && Boolean(requestedPlanReview(item.landing));
   // A linked alias only opens through the host's listing. The local editor cannot resolve it.
   const linked = isLinkedAlias(item.modelId);
@@ -1832,6 +1835,7 @@ export function approvalPage(config: WebConfig, user: UserRow, item: PendingAppr
       ) : read.before.length > 0 ? <ApprovalWords lines={read.before} label={read.block ? "What the assistant sent" : "Exactly what changes"} /> : null}
       {read.block ? <ConsequencesCard block={read.block} /> : null}
       {read.after.length > 0 ? <ApprovalWords lines={read.after} label="Also" /> : null}
+      {provenance ? <ApprovalProvenanceCard provenance={provenance} /> : null}
       {picture && <CardContent>
         <figure className="overflow-auto">
           <img className="max-w-full" src={picture.dataUrl} alt={picture.alt} />

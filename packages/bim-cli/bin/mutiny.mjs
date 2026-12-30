@@ -5,7 +5,7 @@
 // sealed runner for other people's scripts.
 import { randomUUID } from "node:crypto";
 import { constants, openAsBlob } from "node:fs";
-import { access, link, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, appendFile, link, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -86,6 +86,11 @@ const io = {
     } finally {
       await rm(temp, { force: true });
     }
+  },
+  appendFile: async (file, bytes) => {
+    const dest = path.resolve(file);
+    await mkdir(path.dirname(dest), { recursive: true });
+    await appendFile(dest, bytes, { flush: true });
   },
   stdout: (text) => process.stdout.write(`${text}\n`),
   stderr: (text) => process.stderr.write(`${text}\n`),
