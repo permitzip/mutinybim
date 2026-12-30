@@ -3916,13 +3916,13 @@ export default defineScript({
 
 ## documents.setCrop3d
 
-Changes a saved 3D view's crop box in model coordinates. `cropBox` sets it exactly, as opposite corners `{ min, max }` or `{ center, halfSize, rotationDeg }`; heights are from the project's zero. `fitElements` or `fitRegion` fits it, grown out to nearby levels and grid lines; `fitModel: true` sets it back to the whole model. `cropView` and `showCropBox` turn the crop and its outline on or off. The camera stays put: follow with `documents.setCamera3d(ctx, view, { lookFrom })` to aim at the new box. A locked view is refused. On a plan, section or detail use `documents.setCrop`.
+Changes a saved 3D view's crop box in model coordinates. `cropBox` sets it exactly, as opposite corners `{ min, max }` or `{ center, halfSize, rotationDeg }`; heights are from the project's zero. `fitElements` or `fitRegion` fits it, grown out to nearby levels and grid lines; `fitModel: true` sets it back to the whole model. `cropView` and `showCropBox` turn the crop and its outline on or off. The camera stays put: follow with `documents.setCamera3d(ctx, view, { lookFrom })` to aim at the new box. Pictures, sheets and `rendering.renderStill` draw only what the box reaches, so a small box is also the way to draw one area of a large model, sooner and at a larger size. A locked view is refused. On a plan, section or detail use `documents.setCrop`.
 
 ```ts
 setCrop3d(ctx: ScriptContext, view: string, spec: Crop3dSpec): void
 ```
 
-Topics: 3d crop box, crop 3d view, section box, model coordinates, crop to region, crop height, clip 3d view, fit elements, reset crop, set_3d_crop_box, 3d view
+Topics: 3d crop box, crop 3d view, section box, model coordinates, crop to region, crop height, clip 3d view, fit elements, reset crop, set_3d_crop_box, 3d view, render one area, 3d view times out
 
 <details><summary>Example script</summary>
 
