@@ -13866,7 +13866,7 @@ export interface DuctSizeComparison {
   readonly systemId: string;
   readonly cfm: number;
   readonly criteria: DuctSizeProposal["criteria"];
-  readonly basis: DuctSizingBasis & { readonly notCovered: readonly string[] };
+  readonly basis: Omit<DuctSizingBasis, "material"> & { readonly material: DuctSizingSource | "segment"; readonly notCovered: readonly string[] };
   readonly method: string;
   readonly drawn: DuctSizeCheck;
   readonly alternative: DuctSizeCheck;
