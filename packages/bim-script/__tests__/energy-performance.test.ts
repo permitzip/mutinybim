@@ -57,3 +57,18 @@ it("sums a dynamic hourly run into calendar months and refuses a missing interva
   hours.splice(77, 1);
   await expect(read([header, ...hours].join("\n"))).rejects.toThrow(/January|12 months/);
 });
+
+it("will not price a partial fuel year when one facility reports only power", async () => {
+  await expect(read(csv.replace("NaturalGas:Facility [kWh]", "NaturalGas:Facility [W]"))).rejects.toThrow(/energy units/);
+  await expect(read(csv.replace("Electricity:Facility [kWh]", "Electricity:Facility [kW]"))).rejects.toThrow(/energy units/);
+  await expect(read(csv.replace("NaturalGas:Facility [kWh]", "Propane:Facility [MW]"))).rejects.toThrow(/energy units/);
+});
+
+it("uses the measured energy once when demand for that fuel is also present", async () => {
+  const withPower = csv.replace("Date/Time,", "Date/Time,Electricity:Facility [kW](Monthly),").replaceAll(",10,5,3", ",50,10,5,3");
+  expect(await read(withPower)).toMatchObject({ totalSiteKwh: 180, annualCostUsd: 19.26, siteEuiKwhPerM2Yr: 1.8 });
+});
+
+it("applies the meter file limit to UTF-8 bytes, including multibyte whitespace", async () => {
+  await expect(read(csv + "\n" + "\u3000".repeat(5_600_000))).rejects.toThrow(/up to 16 MB/);
+});

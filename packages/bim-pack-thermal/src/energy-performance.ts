@@ -19,7 +19,9 @@ export function energyPerformance(report: ScenarioComparisonReport, option?: Sce
   const imported = meterCsv !== undefined;
   if (imported) {
     const csv = meterFile.safeParse(meterCsv);
-    if (!csv.success || option) throw new Error("Provide one EnergyPlus meter CSV up to 16 MB, without a design option.");
+    if (!csv.success || option || new TextEncoder().encode(csv.data).byteLength > ENERGY_METER_LIMIT) {
+      throw new Error("Provide one EnergyPlus meter CSV up to 16 MB, without a design option.");
+    }
     annual = parseAnnualEnergyResults({ meterCsv: csv.data }, entry.conditionedAreaM2, { requireElectricGasYear: true });
   }
   const split = annual.monthlyByFuelKwh;

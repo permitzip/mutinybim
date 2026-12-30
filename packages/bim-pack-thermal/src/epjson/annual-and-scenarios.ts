@@ -876,7 +876,8 @@ export function parseAnnualEnergyResults(
     if (headerLine !== undefined && lines.length >= 2) {
       // Exclude power before selecting a column so a later energy reading
       // for the same facility stays eligible and keeps its original CSV index.
-      const headers = splitCsvLine(headerLine).map((header) => {
+      const rawHeaders = splitCsvLine(headerLine);
+      const headers = rawHeaders.map((header) => {
         if (!/:facility\s*\[\s*(?:k|m|g)?w\s*\]/i.test(header)) return header;
         warnings.push(`Skipped ${header} because it reports power. Supply meter energy in J or kWh.`);
         return "";
@@ -934,7 +935,11 @@ export function parseAnnualEnergyResults(
       const year = intervals?.monthEnds ?? calendarMeterRows(lines, monthlyMeters);
       if (options.requireElectricGasYear) {
         const seen = new Set<string>();
-        for (const h of headers) {
+        for (const h of rawHeaders) {
+          // A supplemental power column is harmless only if the same fuel also supplies energy.
+          if (/:facility\s*\[\s*(?:k|m|g)?w\s*\]/i.test(h) &&
+              ((elecIdx >= 0 && /^electricity:facility\b/i.test(h)) ||
+               (gasIdx >= 0 && /^(?:natural)?gas:facility\b/i.test(h)))) continue;
           if (!/:facility\b/i.test(h)) continue;
           const match = /^(electricity|(?:natural)?gas):facility\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]\s*\((monthly|hourly|daily|timestep)\)$/i.exec(h);
           if (!match) throw new Error("Use electricity and natural gas facility meters with energy units and a reporting interval.");
