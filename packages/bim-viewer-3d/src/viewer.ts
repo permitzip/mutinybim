@@ -3764,7 +3764,7 @@ export class ModelViewer3D {
       });
 
       const maxTextures = this.renderer.capabilities?.maxTextures ?? 16;
-      const siteScale = this.depthProfile.mode === "site-scale";
+      const siteScale = this.depthProfile?.mode === "site-scale";
       const csmCfg = mod.resolveCsmConfig({
         enabled: style.shadows?.csm !== false && this.shadowsEnabled && cfg.sunShadows && cfg.sunIntensity > 0.05,
         cascades: style.shadows?.csmCascades,
@@ -3773,7 +3773,7 @@ export class ModelViewer3D {
         isPerspective: this.projection === "perspective",
         maxTextures,
         siteScale,
-        siteRadiusM: this.depthProfile.sceneRadiusM,
+        siteRadiusM: this.depthProfile?.sceneRadiusM ?? 0,
       });
 
       let csmActive = false;
