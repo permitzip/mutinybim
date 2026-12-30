@@ -9709,11 +9709,11 @@ export default defineScript({
   },
   {
     name: "rendering.showcaseRelease",
-    summary: "On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it. Use one request per layout script. Save with a fresh requestId UUID (reuse for retries), title and optional description, organization UUID, project slug and same-revision PDF file id. Publish with the release id and explicit consent. Set listed for the Mutiny homepage and portfolio for the credited company feed independently. Both false still makes a public embed. Withdraw with the release id and current public link UUID. Preview saves nothing. Apply only after checking the release, drawings and destinations. See the showcase-release example for each step.",
+    summary: "On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it. Use one request per layout script. Save with a fresh requestId UUID (reuse for retries), title and optional description, organization UUID, project slug and same-revision PDF file id. Set a cover with action cover, id, link (null for private) and coverVersion from status. Use source render with a same-revision PNG file id from covers, or auto without a file. Public covers require consent set to true. Publish with the release id and explicit consent. Set listed for the Mutiny homepage and portfolio for the credited company feed independently. Both false still makes a public embed. Withdraw with the release id and current public link UUID. Preview saves nothing. Apply only after checking the release, drawings and destinations. See the showcase-release example for each step.",
     signature: "showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void",
     example: layout(`    rendering.showcaseRelease(ctx, { action: "status" });`, "{}"),
     topics: ["publish showcase", "unpublish showcase", "withdraw release", "embed code", "company portfolio", "save private snapshot", "make public", "release status", "walkthrough", "homepage", "iframe", "drawings", "public link"],
-    searchPhrases: ["list on homepage", "show on homepage", "feature on homepage"],
+    searchPhrases: ["list on homepage", "show on homepage", "feature on homepage", "showcase cover", "cover image", "showcase thumbnail", "showcase poster"],
   },
   {
     name: "rendering.showcaseSnapshot",

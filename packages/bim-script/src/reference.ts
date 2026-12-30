@@ -21602,6 +21602,7 @@ export type ShowcaseRequest =
   | { action: "status" }
   | { action: "save"; requestId: string; title: string; description?: string; organization?: string; slug?: string; file?: string }
   | { action: "publish"; id: string; listed: boolean; portfolio: boolean; consent: true }
+  | { action: "cover"; id: string; link: string | null; coverVersion: string; source: "auto" | "render"; file?: string; consent?: true }
   | { action: "withdraw"; id: string; link: string };
 export type RenderingMaterialPattern = "solid" | "concrete" | "brick" | "wood" | "metal" | "glass" | "tile" | "gypsum" | "insulation" | "earth" | "stone" | "fabric" | "foliage" | "water";
 export interface RenderingMaterialTextureMaps {
@@ -22887,7 +22888,7 @@ export function referenceMarkdown(): string {
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
-    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. On hosted Main the owner can request status, save privately, publish or withdraw with `rendering.showcaseRelease(ctx, request)`. See the `showcase-release` example.",
+    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. On hosted Main the owner can request status, save privately, set a cover image, publish or withdraw with `rendering.showcaseRelease(ctx, request)`. See the `showcase-release` example.",
     "",
     "## Start here: whole example scripts",
     "",
