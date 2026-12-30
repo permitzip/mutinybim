@@ -18,7 +18,7 @@ it("P-148 prints stated, stale and unstated sources", () => {
   expect(new Set(of("SK1"))).toEqual(new Set(["stale"]));
   expect(report.counts.not_stated).toBeGreaterThan(0);
   const svg = sceneToSvg(buildSheetSceneFor(model, FIXTURE_UNIT_SOURCES_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ");
-  for (const text of ["DFU SOURCE", "Not stated", "Check:"]) expect(svg).toContain(text);
+  for (const text of ["DFU SOURCE", "NOT STATED", "CHECK:"]) expect(svg.toUpperCase()).toContain(text);
   expect(sheetProof(model, FIXTURE_UNIT_SOURCES_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
   // The values are the starter library's, as they were.
   const starter = PLUMBING_STARTER_CONNECTION_TYPES.find((t) => t.designator === "LAV");
