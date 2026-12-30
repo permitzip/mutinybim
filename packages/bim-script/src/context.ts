@@ -1258,7 +1258,9 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           serverReads(DOCUMENTS_SHEET_NUMBERING_SCOPE_FEATURE) && liveSheetById(working, conflict)
           ? " To reuse a printed number across packages, give each package a distinct numberingScope on its sheets. Groups and sheet sets do not change numbering."
           : "";
-        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${notOffered(step) ?? result.error.message}${scopeHint}${missingTradesWords(input.slice)}`), result.error, site);
+        // Adding a trade cannot resolve an existing ID or number.
+        const hint = result.error.code === "already_exists" ? scopeHint : missingTradesWords(input.slice);
+        throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${notOffered(step) ?? result.error.message}${hint}`), result.error, site);
       }
       if (step.type === "undo") {
         // What the undo puts back, by id (#1335): restored elements keep their original ids.

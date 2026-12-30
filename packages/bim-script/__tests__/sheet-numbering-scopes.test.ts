@@ -70,9 +70,9 @@ describe("script kit sheet numbering scopes (#4238)", () => {
       },
     });
     const preview = (features: readonly string[]) => runScript(unscopedScript, {
-      slice: sliceModel(base, unscopedScript.manifest.reads, [], features), values: {}, scriptHash: "repro-unscoped",
+      slice: { ...sliceModel(base, unscopedScript.manifest.reads, [], features), addOns: [] }, values: {}, scriptHash: "repro-unscoped",
     });
-    await expect(preview(FEATURES)).rejects.toThrow(/Sheet X1 already exists.*numberingScope.*group.*sheet set/i);
+    await expect(preview(FEATURES)).rejects.toThrow(/Sheet X1 already exists.*numberingScope.*group.*sheet sets do not change numbering\.$/i);
     // Older servers only support the original remedy.
     await expect(preview([])).rejects.toThrow(/Sheet X1 already exists\. Pick another number\.$/);
 
