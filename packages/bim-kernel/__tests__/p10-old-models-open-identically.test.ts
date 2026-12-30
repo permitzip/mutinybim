@@ -36,7 +36,7 @@ import {
   type RunSize,
 } from "@permitzip/bim-kernel";
 import { BUILTIN_PIPE_TYPES, pipeTypeFittings, pipeTypeMismatch, pipeTypeSummary } from "@permitzip/bim-pack-plumbing";
-import { pipeReadings, type PipeReading } from "./fixtures/p10-pipe-readings";
+import { expectedPipeReadings, pipeReadings, type PipeReading } from "./fixtures/p10-pipe-readings";
 
 interface Fixture {
   readonly scenario: string;
@@ -92,7 +92,8 @@ describe("p10-old-models-open-identically", () => {
   it.each(FIXTURES.map((f) => [f.scenario, f] as const))("%s: every pipe and fitting reads as round 9 read it, element by element", (_name, fx) => {
     const now = pipeReadings(fx.head);
     expect(Object.keys(now.elements)).toEqual(Object.keys(fx.expected.elements));
-    for (const [id, want] of Object.entries(fx.expected.elements)) expect({ id, ...now.elements[id] }).toEqual({ id, ...want });
+    const expectedElements = expectedPipeReadings(fx.scenario, fx.head, fx.expected.elements);
+    for (const [id, want] of Object.entries(expectedElements)) expect({ id, ...now.elements[id] }).toEqual({ id, ...want });
     // The 28 level 3-inch ABS drains still fail, but IPC Table 704.1
     // corrected the stated minimum. Keep the historical recordings intact.
     const old = '3" abs dwv_sch40 drains need at least 1/4" per ft';
