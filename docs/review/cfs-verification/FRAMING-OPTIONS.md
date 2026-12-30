@@ -3,7 +3,7 @@
 What the program does to find lighter framing for one wall, floor or roof, what was
 there before, and what was checked. Written 2026-12-30 by one coding agent. The
 decisions are [CFS-P5-01 to -11](../../structural-decisions/steel-verification.md#lighter-framing).
-The owner approved CFS-P5-05, -06 and -09 on 2026-12-30, and the rest are proposed. #144, separate verification, is open for all of it.
+The owner has approved all of them, -11 as work deferred. #144, separate verification, is open for all of it.
 
 It adds no strength equation. A choice is framed and checked by the code that
 frames and checks the wall, floor or roof itself.
@@ -153,7 +153,8 @@ model each time they print.
 
 ## Not done
 
-- One wall, floor or roof at a time. Reactions are reported before and after, and
+- One wall, floor or roof at a time. Sets chosen together, and the same stud sizes through a
+  building, are for Phase 6 to evaluate (CFS-P5-11). Reactions are reported before and after, and
   what is underneath isn't checked. The lightest floor can need a heavier wall.
 - Loads are taken as stated. A floor's load per area includes whatever was allowed for
   the framing's own weight, and isn't lowered for lighter framing.
@@ -161,7 +162,7 @@ model each time they print.
   it is right. The gap at a stud's end is taken as the project's tolerance, and stays.
 - A confirmation of supply is taken as stated. The program doesn't read the quote.
 - A connection's strength is asked about even where the framing has no such joint.
-- Nothing is priced. Weight, pieces, cuts, sections, screws and waste stay separate.
+- Nothing is priced, until there are reliable prices to use. Weight, pieces, cuts, sections, screws and waste stay separate.
 - Waste packs the longest pieces first into the stock lengths listed, with no saw
   cut. It is an estimate.
 - Doors, windows, walls and supports never move. Joists turn only to the directions listed.
