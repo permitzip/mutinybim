@@ -655,6 +655,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "painted-trampoline", title: "A detailed part with everything on it painted", builds: "A gym trampoline as closely modelled as its shop drawing: a bent tube frame, sleeves, bolts and feet, 72 coil springs, a stitched mat with a drawn badge, a vinyl pad with welded seams and a rating plate. Its finishes are its own, drawn as data in the script. A second one gets a red pad with parts.paint. Step onto the mat in a walk to bounce.", topics: ["texture", "paint", "painting", "material", "finish", "logo", "label", "detailed part", "high detail", "photorealistic", "game", "trampoline", "spring", "walk", "interaction", "parts.paint", "PartBuilder.material"] },
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
+  { name: "showcase-release", title: "Publish or withdraw a showcase release",
+    builds: "Inspect hosted releases as the model owner. Save a private walk with an optional drawing set, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
+    topics: ["rendering.showcaseRelease", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
@@ -1313,8 +1316,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "room-layout", title: "Try furniture in a room before placing it", builds: "A 5 m by 4 m office with a door and a column. Three pieces that don't fit are tried, moved and placed, and a live block on a new sheet lists them.", topics: ["furniture layout", "furniture preview", "furnishing", "collision", "door swing", "live block", "A-1154"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
-  { name: "space-adjacency", title: "Check which rooms connect against a brief", builds: "Three sample rooms in a row with a door in one shared wall and only a window in the other, checked for two required links and one prohibited link. With showcase on, it checks the Level 1 rooms on A-1165 and edits nothing.", topics: ["adjacency", "room relationships", "required adjacency", "prohibited adjacency", "shared wall", "door between rooms", "brief", "A-1165"] },
-  { name: "room-program", title: "Compare rooms with a brief's counts and areas", builds: "Four sample rooms, one with no use set, compared with a brief of offices and a meeting room by count and area per room. With showcase on, it compares the Level 1 rooms on A-1165 and edits nothing.", topics: ["room program", "space program", "brief", "room counts", "target area", "space use", "A-1165"] },
+  { name: "space-adjacency", title: "Check which rooms connect directly or through a corridor", builds: "Four sample rooms in a row (Reception, Corridor, Office, Store) checked for direct links, a 1-hop corridor link (`required_via_one`), and a prohibited link. With showcase on, it checks the Level 1 rooms on A-1165 (including 1-hop through Design Studio) and edits nothing.", topics: ["adjacency", "room relationships", "required adjacency", "prohibited adjacency", "corridor adjacency", "intermediate space", "shared wall", "door between rooms", "room separator", "brief", "A-1165"] },
+  { name: "room-program", title: "Compare rooms with a brief from a schedule or pasted table", builds: "Four sample rooms, one with no use set, compared with a brief stored in a model static schedule table (and with showcase on, a pasted CSV brief against the Level 1 rooms on A-1165, editing nothing).", topics: ["room program", "space program", "brief", "brief from schedule", "brief from csv", "pasted table", "room counts", "target area", "space use", "A-1165"] },
   { name: "ffe-schedule", title: "FF&E schedule from furniture types", builds: "Two rooms and three furniture types carrying FF&E values (tag, vendor, item code, finish, fabric, vendor size), a read with quantities and inferred rooms that counts a missing item code, and a live FF&E schedule on sheet A-1161.", topics: ["FF&E", "furniture schedule", "vendor", "item code", "finish", "fabric", "interiors", "A-1161"] },
   { name: "furniture-list", title: "Check a furniture schedule and a supplier's list against the model", builds: "A meeting room with a table, chairs, two cabinets and a furniture schedule. The check finds a missing chair, a doubled chair and a cabinet with no mark, then passes once they are fixed.", topics: ["furniture schedule", "casework schedule", "FF&E", "furniture count", "duplicate furniture", "live block", "A-1158"] },
   { name: "submittal-coverage", title: "Check a submittal log against the design: what has a submittal, what doesn't, what is still open", builds: "Two fan coils, a pump and an exhaust fan, and a submittal with two revisions. The read finds the exhaust fan with no submittal, a resent fan coil pending again, a sent-back fan coil the resubmittal dropped, and an item naming a deleted type.", topics: ["submittal", "submittal log", "submittal coverage", "not submitted", "pending review", "resubmittal", "revise and resubmit", "construction admin", "M-154"] },
@@ -1359,6 +1362,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check an estimate's own arithmetic",
     builds: "Checks a synthetic bill of quantities before it is pinned: a transposed quantity × rate, a negative line not marked as a deduction, a subtotal passed as a line and a printed subtotal off by a typo. Reports only.",
     topics: ["estimate", "bill of quantities", "arithmetic", "subtotal", "deduction", "cost"],
+  },
+  {
+    name: "rate-table-pricing",
+    title: "Price with a pasted table of unit rates",
+    builds: "Reads an invented CSV table of unit rates into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, the table pinned by its digest. Then prices the model with it and lists the codes it has no rate for. Writes nothing.",
+    topics: ["cost", "unit rates", "price list", "rate table", "CSV", "spreadsheet", "import", "estimate", "price book"],
   },
   {
     name: "reconcile-check-report",
@@ -2961,6 +2970,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["internal gains", "people", "lights", "equipment", "server room", "always on", "occupancy schedule", "operating schedule", "design day", "peak cooling load", "EnergyPlus", "thermal.roomGainSchedule"],
   },
   {
+    name: "hood-tracer-balance", title: "Audit hood tracer capture and spill over one interval", fixture: "showcase",
+    builds: "Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.",
+    topics: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
+  },
+  {
     name: "room-heat-gains",
     title: "Heat of a room's people, lights and equipment",
     fixture: "showcase",
@@ -2979,6 +2993,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "On Showcase, types a sample cooling load for the operations center, then saves a quick estimate for it and the rooms RTU-1 serves (mechanical.designDayLoads with apply). The typed load stays and keptLoads says why. With replace_saved on, the estimate takes its place (replaceSavedLoads).",
     topics: ["load_point", "saved load", "keep load", "overwrite", "replace EnergyPlus load", "typed load", "quick estimate", "design day", "EnergyPlus", "M-301", "mechanical.designDayLoads"],
+  },
+  {
+    name: "seating-gains", title: "Allocate one room load across occupied seating areas", fixture: "showcase",
+    builds: "Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.",
+    topics: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
   },
   {
     name: "load-assumptions",
