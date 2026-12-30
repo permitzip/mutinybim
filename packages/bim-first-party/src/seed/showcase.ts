@@ -512,6 +512,7 @@ import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-sym
 import { showcaseOwnSectionMembers, showcaseOwnSectionSheet } from "./showcase-own-sections";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
+import { showcaseStructuralPartClashes } from "./showcase-structural-part-clashes";
 import { EXCLUDE_ANCHORAGE, showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
 import { showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
 import { EXCLUDE_PAD_STUDIES, showcasePadFootingDesign, showcasePadFootingMembers, showcasePadFootingSheet } from "./showcase-pad-footing";
@@ -9775,6 +9776,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTypicalDetailSheet(m));
   // S-508 (#1513): a post standing on a beam, named in a warning, beside posts on posts and on footings.
   m = runCmds(m, showcasePostOnBeam());
+  // S-544 (#386): a tendon through a tie rod, found by the structural part check, beside a cage in the pier it names.
+  m = runCmds(m, showcaseStructuralPartClashes());
   // S-535: rafters on a stud wall's double plates, carried through them by the stud under each end.
   m = runCmds(m, showcaseRafterPlates());
   // S-509: the compact structural annotation (beam keys, reference TOS, moment ends, column and footing annotations).

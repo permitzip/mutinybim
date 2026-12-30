@@ -17,7 +17,7 @@ import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
 import { clashDelta, type ClashDelta } from "./merge-clash-comparison";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
-import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, STRUCTURAL_PART_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
@@ -141,7 +141,7 @@ export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResul
  * the wall, and any other linked element it meets, still is.
  */
 
-export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure", "door_clearance", "drawings", "duplicates", "nearby_family"] as const;
+export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure", "door_clearance", "drawings", "duplicates", "nearby_family", "structural_parts"] as const;
 export type ClashType = (typeof CLASH_TYPES)[number];
 
 /** An absent stair has no marker. */
@@ -236,12 +236,14 @@ const WALL_ATTACHMENT_RULES = ["wall-junction-target", "wall-junction-coverage",
 
 // These reviews run only when requested by clash type or by the rule ID
 // returned in a finding. Keep them out of ordinary coordination runs.
-const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, layerThicknessRule, sweepWallRule];
+const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, STRUCTURAL_PART_RULE, layerThicknessRule, sweepWallRule];
 const reviewsNamed = (only: readonly string[] | null | undefined) => REVIEWS_ON_REQUEST.filter((rule) => only?.includes(rule.id));
 
 const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   duplicates: ["duplicate-footprint", DUPLICATE_PIPE_RULE.id],
   nearby_family: [NEARBY_FAMILY_RULE.id],
+  // On request: drawn hardware can overlap on purpose. A cast-in piece that comes out of its host is the same question.
+  structural_parts: [STRUCTURAL_PART_RULE.id, "cast-in-host"],
   hard: ["clash-hard"],
   self: ["clash-self"],
   soft: ["clash-soft"],
@@ -267,7 +269,7 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1
 export interface ClashCheckSpec {
   /** "coordination" (default: hard and soft clashes, clearances), "default", "documents" or "issue". */
   readonly ruleset?: Ruleset;
-  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure": member against member, precast bearing and beam ends on nothing; "door_clearance": Beams, MEP and components in a door's swing or landing; "drawings": walls and columns off a linked CAD or vector PDF drawing; "duplicates": slabs, same-category parts or matching straight walls on one footprint and same-service pipes run twice; "nearby_family": same-level parts of one family under 1 m apart). */
+  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure": member against member, precast bearing and beam ends on nothing; "door_clearance": Beams, MEP and components in a door's swing or landing; "drawings": walls and columns off a linked CAD or vector PDF drawing; "duplicates": slabs, same-category parts or matching straight walls on one footprint and same-service pipes run twice; "nearby_family": same-level parts of one family under 1 m apart; "structural_parts": tendons, tie rods, bars and other structural parts against each other and against beams, columns and footings). */
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
   readonly minSeverity?: Severity;
@@ -598,7 +600,7 @@ export function listCheckRules(model: Pick<ModelState, "elements">, spec: CheckR
 /** `ruleParams` as the session layer of rule settings: every rule named, every parameter declared and in range. */
 function sessionRuleParams(params: RawClashReportOptions["ruleParams"]): Record<string, { readonly params: Readonly<Record<string, RuleParamValue>> }> | undefined {
   if (params === undefined) return undefined;
-  const rules = new Map(activeLintRules().map((r) => [r.id, r]));
+  const rules = new Map([...activeLintRules(), ...REVIEWS_ON_REQUEST].map((r) => [r.id, r]));
   const out: Record<string, { readonly params: Readonly<Record<string, RuleParamValue>> }> = {};
   for (const [id, values] of Object.entries(params)) {
     const rule = rules.get(id);
@@ -1008,7 +1010,8 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
   const allowed = allowedRules(options.types);
   const asked = askedElements(model, options, touchedIds);
   const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  return rulesFor([...activeLintRules(), ...reviewsNamed(options.onlyRules)], effectiveLintConfig(model, config)).flatMap((rule) => {
+  const reviews = REVIEWS_ON_REQUEST.filter((rule) => (allowed ? allowed.has(rule.id) : options.onlyRules?.includes(rule.id)));
+  return rulesFor([...activeLintRules(), ...reviews], effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
     const skipped = ruleNotChecked(rule, model, asked);

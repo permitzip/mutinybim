@@ -2081,6 +2081,7 @@ describe("createShowcaseDemoModel", () => {
       "S-541",
       "S-542",
       "S-543",
+      "S-544",
       "S-601",
       "S-602",
       "S-603",
@@ -2933,6 +2934,10 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["ONE RING", "100 psig", "20 SCFM", "35 SCFM", drawingCaps("idle"), drawingCaps("p146-air")]) expect(printed).toContain(text);
         expect(JSON.stringify(model.elements["note-p146"])).toContain("plumbing.compressedAirLoop on system p146-air");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p146")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "S-544") {
+        // Five synthetic parts and one note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s544")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-147") {
         // A few runs, the parts on them and one note: a sparse sheet on purpose.
