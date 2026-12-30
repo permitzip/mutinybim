@@ -9467,6 +9467,20 @@ const authoredRecipes = defineRecipes([
     topics: ["drain", "slope", "sanitary", "storm", "site storm", "site sewer", "pumped", "force main", "sump pump", "connect fixtures to drain"],
   },
   {
+    name: "Join unequal drains",
+    task: "pipe routing",
+    example: kitExampleSource("unequal-drain-sizes"),
+    summary: "A drain can grow on its way down, never shrink (IPC 704.2). A 1½ in. drain joins a 3 in. one as it is. A 3 in. drain joins a 1½ in. pipe only after that pipe is made 3 in. from the join down.",
+    steps: [
+      "Work out which way it falls first: the end that feeds the other is upstream.",
+      "Smaller into larger: routes.along with `to: { kind: \"run_branch\", segmentId }` into the side of the larger pipe, or go straight on down from the end of a drop at the larger size; the router places the reducer and then the bend. Leave the height it asks for.",
+      "Larger into smaller: routes.resize the smaller pipe from just above the join down (`from`), then route into the resized piece the same way. Resize every piece below it too, or the next reducer is refused.",
+      "The refusal \"can't get smaller in the direction of flow\" is the rule, not a routing limit. Vents and pressure pipe don't have it.",
+    ],
+    uses: ["routes.resize", "routes.along"],
+    topics: ["unequal drains", "reducer", "3 inch to 1-1/2 inch", "larger downstream", "drain can't get smaller", "make the branch smaller", "IPC 704.2", "branch larger than trunk", "increaser"],
+  },
+  {
     name: "Grade a vent header back to its stack",
     task: "pipe routing",
     example: kitExampleSource("vent-header-slope"),
