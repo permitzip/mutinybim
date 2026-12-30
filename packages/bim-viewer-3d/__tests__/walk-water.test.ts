@@ -128,3 +128,21 @@ test("a rising jet has no splash or fixed end cap", () => {
   expect(layout(mesh).firstDrop).toBe(mesh.geometry.getAttribute("position").count);
   water.dispose();
 });
+
+test("a low splash stays above the contact plane even when the drop is wider than its rise", () => {
+  const fixture = walkWaterSchema.parse({ ...jet, fromMm: [0, 0, 0], toMm: [80, 0, 0], flightSeconds: 0.04 });
+  const scene = new THREE.Group();
+  const water = new RunningWater(fixture, new THREE.Matrix4().makeRotationX(-Math.PI / 2), scene);
+  try {
+    // 196.2 mm/s downward at arrival. At 28% rebound, the first drop peaks after 5.6 ms.
+    water.step(0.0056);
+    const mesh = scene.children[0] as THREE.Mesh;
+    const { firstDrop } = layout(mesh);
+    const positions = mesh.geometry.getAttribute("position");
+    const heights = Array.from({ length: positions.count - firstDrop }, (_, i) => positions.getZ(firstDrop + i));
+    expect(Math.max(...heights)).toBeGreaterThan(0.1);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(-0.000001);
+  } finally {
+    water.dispose();
+  }
+});

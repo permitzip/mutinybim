@@ -143,7 +143,7 @@ export class RunningWater {
       const u = (this.elapsed / period + offset) % 1;
       const reach = speed * u * period;
       const rise = 4905 * period * period * u * (1 - u);
-      const radius = Math.min(1.32, this.jet.diameterMm * 0.16) * Math.sin(Math.PI * u);
+      const radius = Math.min(rise, Math.min(1.32, this.jet.diameterMm * 0.16) * Math.sin(Math.PI * u));
       for (const [a, b, c] of DROP) {
         positions.setXYZ(k,
           x + direction.x * reach + this.up.x * rise + a * radius,
