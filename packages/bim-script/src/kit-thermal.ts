@@ -84,6 +84,7 @@ import {
   type EpJsonSplitRoom,
   type EnvelopeCodeBasis,
   type EnvelopeCodeLimitSet,
+  rankReturnSites, type RankReturnSitesSpec, type RankReturnSitesResult,
   type EnvelopeOccupancy,
   type HvacTopologyOptions,
   type ResolvedSiteClimate,
@@ -522,6 +523,8 @@ export interface WeatherStationDescriptor {
   readonly latitudeDeg: number;
   readonly longitudeDeg: number;
 }
+
+export type { RankReturnSitesSpec, RankReturnSitesResult };
 
 export interface ApplyScenarioResult {
   readonly scenarioId: string;
@@ -1216,6 +1219,11 @@ export const thermal = {
    */
   siteClimate(ctx: ScriptContext): ResolvedSiteClimate {
     return onWorking(ctx, "thermal.siteClimate", (model) => resolveSiteClimate(model));
+  },
+
+  /** Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles. */
+  rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult {
+    return rankReturnSites(spec);
   },
 
   /**

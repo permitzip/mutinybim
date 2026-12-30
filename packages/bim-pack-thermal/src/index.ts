@@ -43,6 +43,7 @@ export * from "./solver/room-airflow";
 export * from "./solver/unit-peak";
 export * from "./load-record";
 export * from "./saved-loads";
+export * from "./airflow/return-sites";
 export * from "./writeback";
 export * from "./unit-air-record";
 export * from "./annual-comfort";

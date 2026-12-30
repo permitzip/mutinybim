@@ -27,6 +27,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.setTracerVolume`](#thermalsettracervolume): Run OpenFOAM separately or use another external CFD solver.
 - [`thermal.setVelocitySlice`](#thermalsetvelocityslice): Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets.
 - [`thermal.verifyEquipmentCutSheet`](#thermalverifyequipmentcutsheet): Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).
+- [`thermal.rankReturnSites`](#thermalrankreturnsites): Compare steady-state tracer removal effectiveness across return grille options.
 - [`thermal.listWeatherStations`](#thermallistweatherstations): Return the 8 built-in offline ASHRAE 169 climate-zone EPW starter weather station descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`, `longitudeDeg`).
 - [`thermal.siteClimate`](#thermalsiteclimate): The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning).
 - [`thermal.envelopeCodeLimits`](#thermalenvelopecodelimits): The prescriptive envelope limits a code basis gives for a climate zone: `codeBasis: "iecc_2021"` reads IECC 2021 Table C402.1.4 (walls by mass / metal building / metal-framed / wood-framed and other, roofs, floors, slab F-factor, doors), Table C402.4 (fenestration U and SHGC) and C402.4.1 (30 % WWR, 40 % with daylight controls in zones 0 to 6), in the `group_r` or `all_other` column, with the C402.1.3 R-value words; `"ashrae_90_1_2019"` gives the 90.1 nonresidential row in the same shape. `clauses` names the tables.
@@ -1770,6 +1771,42 @@ export default defineScript({
   run(ctx) {
     const check = thermal.verifyEquipmentCutSheet(ctx, "showcase:dc-chiller-air@1");
     ctx.report("Cut-sheet verification", { ok: check.ok, curvesEvaluated: check.curvesEvaluated, summary: check.summary });
+  },
+});
+```
+
+</details>
+
+## thermal.rankReturnSites
+
+Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles.
+
+```ts
+rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult
+```
+
+Topics: return grille placement, return sites, contaminant removal
+
+Search phrases: return grille placement, return sites, contaminant removal
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Tracer comparison", thermal.rankReturnSites({
+      caseIds: ["summer"], maxImbalanceFraction: 0.01, minimumEffectiveness: 0.8,
+      sites: [{ id: "north", xyzMm: [2000, 4500, 2600], blockers: [], cases: {
+        summer: { runId: "north-1", supplyM3s: 0.25, supplyPpm: 400, occupiedPpm: 800, outlets: [{ flowM3s: 0.25, ppm: 900 }] },
+      } }],
+    }));
   },
 });
 ```
