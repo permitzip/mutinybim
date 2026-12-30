@@ -29,10 +29,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.previewParameterDefinitions`](#partspreviewparameterdefinitions): Preview the parameter definitions in one portable parts/<id>.json library item (up to 262144 text characters) against an existing project part type with the exact same key.
 - [`parts.systemKinds`](#partssystemkinds): Lists the exact registered `systemKind` IDs accepted by connectors, routes, and part validation (`"supply_air"`, `"domestic_cold_water"`, `"compressed_air"`, `"vacuum"`, `"process_water"`, `"other"`, …), optionally filtered by connector domain (`"duct"`, `"pipe"`, `"electrical"`).
 - [`parts.starterTypes`](#partsstartertypes): Check the reference legend, schedule and plan before selecting a symbol.
+- [`parts.addConnectors`](#partsaddconnectors): Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power.
 - [`parts.refreshBuiltins`](#partsrefreshbuiltins): Upgrades stale built-in part types already pinned in an existing model to the latest library symbols and missing wall hosting (`mode: "symbols"`, default) or full definitions (`mode: "full"`) as one atomic edit, leaving placed parts and custom types untouched.
 - [`parts.connectorAt`](#partsconnectorat): Reads one connector of a placed part in model terms: its centre (`x`, `y` in plan, `z` above the part's level, `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg` (null facing up or down), its `size` (and, for a rectangular opening, the unit `widthAxis` its width lies along as placed), `domain`, `systemKind`, what it is `joinedTo`, and the part's placement (`part.base` is the base height above the level).
 - [`parts.connectorFit`](#partsconnectorfit): Checks that one named connector on a placed part lands on another connector or a run end and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are.
 - [`parts.placement`](#partsplacement): Reads where a placed part stands: `x`, `y` (insertion point in plan), `base` (its base height above its level: `equipment.place`'s `height`, stored as `offsetMm`), `levelId`, `levelElevation`, `baseElevation` above project zero, `rotationDeg` counter-clockwise from east, `typeId` and `mark`.
+- [`parts.solids`](#partssolids): Derives exact local-frame dimensions (`length`, `width`, `thickness`, `size`, `center`, `faceAreaM2`, `volumeM3`), pairwise interior `overlaps`, and thickness-grouped area totals (`byThickness`) directly from a placed part's resolved rectangular join solids (never copied stored parameters or conservative bounds).
 - [`parts.hosting`](#partshosting): Reads what a part type in the model mounts on as drawn. `mode` is `free`, `wall_face`, `ceiling`, `floor`, `suspended` (hung on rods or cables, such as a pendant), `ceiling_space` (above the ceiling, such as a VAV box or an inline fan) or null. `from` tells you which source supplied it.
 - [`parts.setConnectorDisposition`](#partssetconnectordisposition): Marks one connector on a placed part as intentionally open (`open_as_designed`, `capped`, or `future`) with an optional reason.
 
@@ -58,7 +60,9 @@ Topics: warranty, maintenance, expected life, asset register, handover, part typ
  * with no model yet. It adds a switchboard and a transformer fed from it by a
  * served-from feeder. It stores each type's warranty, expected life and
  * maintenance tasks as type values, gives the pump its own start date, then
- * reads the register and makes a live schedule of it.
+ * reads the register, makes a live schedule of it and lays the same rows out
+ * as a handover workbook's sheets (COBie-shaped Type, Component, System, Job
+ * and Gaps), which `mutiny export asset-register` writes as an .xlsx file.
  *
  * Each value says where it came from: `type` (the part type), `instance` (the
  * unit itself), `inferred` (the space found by location, the system read from
@@ -144,6 +148,12 @@ export default defineScript({
 
     const view = documents.assetRegisterSchedule(ctx, { name: "Plant room P-01 asset register", spaces: [plant] });
     ctx.report("Schedule", view);
+
+    // The same rows as a handover workbook's sheets, COBie-shaped. `mutiny export asset-register` writes them as .xlsx.
+    const handover = schedule.assetHandover(ctx, { spaces: [plant] });
+    ctx.report("Handover workbook rows per sheet", handover.counts);
+    const gaps = handover.sheets.find((s) => s.name === "Gaps");
+    ctx.report("Handover gaps", gaps?.rows.map((row) => row.join(" | ")) ?? []);
   },
 });
 ```
@@ -172,7 +182,9 @@ Topics: warranty, warranty start, asset register, handover, instance value
  * with no model yet. It adds a switchboard and a transformer fed from it by a
  * served-from feeder. It stores each type's warranty, expected life and
  * maintenance tasks as type values, gives the pump its own start date, then
- * reads the register and makes a live schedule of it.
+ * reads the register, makes a live schedule of it and lays the same rows out
+ * as a handover workbook's sheets (COBie-shaped Type, Component, System, Job
+ * and Gaps), which `mutiny export asset-register` writes as an .xlsx file.
  *
  * Each value says where it came from: `type` (the part type), `instance` (the
  * unit itself), `inferred` (the space found by location, the system read from
@@ -258,6 +270,12 @@ export default defineScript({
 
     const view = documents.assetRegisterSchedule(ctx, { name: "Plant room P-01 asset register", spaces: [plant] });
     ctx.report("Schedule", view);
+
+    // The same rows as a handover workbook's sheets, COBie-shaped. `mutiny export asset-register` writes them as .xlsx.
+    const handover = schedule.assetHandover(ctx, { spaces: [plant] });
+    ctx.report("Handover workbook rows per sheet", handover.counts);
+    const gaps = handover.sheets.find((s) => s.name === "Gaps");
+    ctx.report("Handover gaps", gaps?.rows.map((row) => row.join(" | ")) ?? []);
   },
 });
 ```
@@ -639,9 +657,10 @@ export default defineScript({
     const latent = own.reduce((sum, s) => sum + Number(s.coolingLatentBtuh) - part(s, "ventilationLatentBtuh"), 0);
 
     // 4. The selection, at the site's design conditions. It passes only when the published tables cover the coil's real entering air.
+    // Saving the load uses the reheat setpoint on RTU-C1. The room humidity limit is a separate check.
     const selection = mechanical.selectUnit(ctx, {
       unit: unit.id,
-      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: rh_limit, maxRelativeHumiditySource: "example value", humiditySetpointPct: reheat_setpoint },
+      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: rh_limit, maxRelativeHumiditySource: "example value" },
       outdoorAir: 250,
       roomLoad: { sensible, latent },
       fan: { watts: 900, position: "blow_through", stageWatts: [{ stage: 1, watts: 350 }] },
@@ -1187,6 +1206,68 @@ export default defineScript({
 
 </details>
 
+## parts.addConnectors
+
+Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power. Name the type by id, family and type name, or a placed part's id or mark. Its geometry, values and existing ports stay as they are, and each part already placed gets the new ports where it stands, turned with it, so a route can start or end on them. Positions and facing are in the part's own frame, as `PartBuilder.connectorAt` takes them; take them from the manufacturer's drawing. Refused: a port id the type already has, two alike in one call, or a port the model can't store. For a library type an old model holds without its ports, use `parts.refreshBuiltins(ctx, { mode: "full" })`.
+
+```ts
+addConnectors(ctx: ScriptContext, partTypeRef: string, connectors: readonly ConnectorAtSpec[]): { readonly typeId: string; readonly connectors: readonly string[] }
+```
+
+Topics: add connector, missing connector, port, roof drain, storm outlet, water heater, hot water outlet, cold water inlet, only power, connector
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- roof-drain-and-scupper
+ * A roof drain type drawn without a storm outlet gets one, then a leader. Overflow leaves through the parapet by a
+ * scupper into an outside leader, and by a nozzle at the end of an indoor one. The opening size, the overflow's
+ * height above the drain and the flashing aren't checked.
+ */
+import { building, defineScript, equipment, parts, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const DRAIN = "example.roof-drain";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Give a roof drain its storm outlet and send overflow through the parapet." });
+    const level = building.level(ctx, { name: "Roof drainage study", elevation: ft(440), buildingStory: false });
+    const storm = { id: "study-storm", kind: "storm", name: "Storm (study)" } as const;
+    const overflow = { id: "study-overflow", kind: "storm", name: "Overflow storm (study)" } as const;
+    const leader = { level, domain: "pipe", size: routes.pipe(inch(4), "cast_iron") } as const;
+
+    const body = parts.part("Sample roof drain", { category: "plumbing_fixture", type: "4 in., no outlet drawn" });
+    body.box({ length: inch(12), width: inch(12), height: inch(4) });
+    ctx.edit({ type: "save_part_types", label: "Sample roof drain", types: [{ typeId: DRAIN, definition: body.build() }] });
+    const drain = equipment.place(ctx, { level, type: DRAIN, at: { x: ft(10), y: ft(12) }, rotationDeg: 30, mark: "RD-S1" });
+    const ports = parts.addConnectors(ctx, DRAIN, [
+      { id: "out", label: "Storm outlet", domain: "pipe", systemKind: "storm", shape: "round", diameter: inch(4), at: [mm(0), mm(0), mm(0)], facing: "bottom", flowDirection: "out" },
+    ]);
+    routes.along(ctx, { ...leader, system: storm, from: drain.connector("out"), height: ft(-3), points: [{ x: ft(10), y: ft(12) }, { x: ft(30), y: ft(12) }] });
+
+    const parapet = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(40), y: ft(0) }, thickness: inch(10), height: inch(42) });
+    const outside = { x: ft(10), y: ft(-10) };
+    const scupper = plumbing.placeRoofScupper(ctx, { level, wall: parapet, along: ft(10), outside, height: inch(6), mark: "OS-S1" });
+    const head = -(5 + 4) / 12;
+    routes.along(ctx, { ...leader, system: overflow, from: scupper.leader, height: ft(-8), points: [{ x: ft(10), y: ft(head) }, { x: ft(16), y: ft(head) }] });
+    const nozzle = plumbing.placeRoofScupper(ctx, { level, wall: parapet, along: ft(28), outside, kind: "nozzle", height: inch(20), mark: "DN-S1" });
+    routes.along(ctx, { ...leader, system: overflow, to: nozzle.leader, points: [{ x: ft(28), y: ft(8) }, { x: ft(28), y: ft(5 / 12) }] });
+
+    ctx.report("Roof drainage", { drainPorts: ports.connectors, scupper: scupper.id, nozzle: nozzle.id });
+    ctx.label("Roof drain outlet and overflow through the parapet");
+  },
+});
+```
+
+</details>
+
 ## parts.refreshBuiltins
 
 Upgrades stale built-in part types already pinned in an existing model to the latest library symbols and missing wall hosting (`mode: "symbols"`, default) or full definitions (`mode: "full"`) as one atomic edit, leaving placed parts and custom types untouched.
@@ -1408,6 +1489,159 @@ export default defineScript({
     const at = parts.placement(ctx, unit.id);
     ctx.report("RTU-1 base above level, ft", units.in_(at.base, "ft"));
     ctx.report("RTU-1 rotation", at.rotationDeg);
+  },
+});
+```
+
+</details>
+
+## parts.solids
+
+Derives exact local-frame dimensions (`length`, `width`, `thickness`, `size`, `center`, `faceAreaM2`, `volumeM3`), pairwise interior `overlaps`, and thickness-grouped area totals (`byThickness`) directly from a placed part's resolved rectangular join solids (never copied stored parameters or conservative bounds). Any cut, curved, holed or non-rectangular solid stays in `unassessed` with its reason. Stays invariant under world-space rotation (example `open-shelf-cabinet`).
+
+```ts
+solids(ctx: ScriptContext, partId: string): PartSolidsRead
+```
+
+Topics: part solids, panel list, cut list, board dimensions, resolved solids, cabinet panels, panel receipt, stock area, open-shelf cabinet, joinery, local dimensions, solid overlaps
+
+Search phrases: panel list for a cabinet, resolved solid dimensions of a part, geometry-backed panel receipt, board cut list from part, open-shelf cabinet
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Editable open-shelf cabinet with a geometry-backed panel receipt.
+ *
+ * Places two copies of the built-in parametric two-bay open-shelf cabinet
+ * (`builtin:open-shelf-cabinet@1`, ten named rectangular board solids S1, S2,
+ * T1, B1, D1, F1–F4, K1): CAB-1 (editable) and CAB-2 (rotated 30° control).
+ * Resizes CAB-1's width from 1200 mm to 1500 mm through `set_parameters`
+ * (`scope: "instance"`), leaving CAB-2 untouched.
+ *
+ * `parts.solids` derives every board's length, width, thickness and stock-area
+ * total independently from the resolved solid geometry in each cabinet's local
+ * frame, verifies zero pairwise solid overlaps, and stays invariant when a
+ * cabinet is rotated in plan. Places native plan, front elevation and locked
+ * isometric views alongside the geometry-backed panel receipt on one sheet.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- open-shelf-cabinet`.
+ */
+import { building, defineScript, documents, drafting, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Keep the example clear of the Showcase campus.
+const originMm = { x: 1_210_000, y: 1_210_000 };
+const at = (x: number, y: number) => ({ x: mm(originMm.x + x), y: mm(originMm.y + y) });
+
+function formatPanelTable(label: string, receipt: ReturnType<typeof parts.solids>): string {
+  const rows = receipt.solids.map((s) => {
+    const l = s.length ? Math.round(units.in_(s.length, "mm") * 10) / 10 : 0;
+    const w = s.width ? Math.round(units.in_(s.width, "mm") * 10) / 10 : 0;
+    const t = s.thickness ? Math.round(units.in_(s.thickness, "mm") * 10) / 10 : 0;
+    return `${s.id}  ${l} x ${w} x ${t} mm  (${(s.faceAreaM2 ?? 0).toFixed(6)} m2)`;
+  });
+  const totals = receipt.byThickness
+    .map((g) => `${Math.round(units.in_(g.thickness, "mm"))} mm stock: ${g.count} boards, ${g.areaM2.toFixed(6)} m2`)
+    .join("; ");
+  return [
+    `${label} (${receipt.mark}, ${receipt.solids.length} boards, ${receipt.overlaps.length} overlaps)`,
+    ...rows,
+    `Totals (before kerf/nesting): ${totals}`,
+  ].join("\n");
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "view", "sheet", "viewport"] },
+  parameters: {
+    widthMm: { type: "number", label: "Resized CAB-1 width (mm)", min: 60, max: 3000, default: 1500 },
+  },
+  run(ctx, { widthMm }) {
+    const level = building.level(ctx, { name: "Cabinet shop level", elevation: mm(0) });
+    const typeId = "builtin:open-shelf-cabinet@1";
+
+    const cab1 = equipment.place(ctx, { level, type: typeId, at: at(0, 0), mark: "CAB-1" });
+    const cab2 = equipment.place(ctx, { level, type: typeId, at: at(0, 2600), rotationDeg: 30, mark: "CAB-2" });
+
+    const before = parts.solids(ctx, cab1.id);
+    ctx.edit({ type: "set_parameters", id: cab1.id, scope: "instance", values: { width: widthMm } });
+    const after = parts.solids(ctx, cab1.id);
+    const control = parts.solids(ctx, cab2.id);
+
+    // Native plan, front elevation (looking at +x front face from east toward west) and locked isometric.
+    const plan = documents.planView(ctx, {
+      level,
+      name: "Example open-shelf cabinets — Plan",
+      discipline: "architecture",
+      scale: 20,
+      crop: { from: at(-800, -1200), to: at(800, 3800) },
+    });
+    const elevation = documents.elevationView(ctx, {
+      name: "Example CAB-1 — Front elevation",
+      from: at(900, -1200),
+      to: at(900, 1200),
+      direction: 1,
+      depth: mm(1600),
+      crop: { from: { x: mm(0), y: mm(-100) }, to: { x: mm(2400), y: mm(1200) } },
+      scale: 20,
+    });
+    const iso = documents.view3d(ctx, {
+      name: "Example CAB-1 — Locked isometric",
+      lookFrom: "south_east",
+      projection: "orthographic",
+      cropBox: { center: { ...at(0, 0), z: mm(450) }, halfSize: { x: mm(600), y: mm(1000), z: mm(600) } },
+    });
+    documents.setView(ctx, iso, { scale: 20, locked: true });
+
+    const sheet = documents.sheet(ctx, { number: "A-915", name: "Open-shelf cabinet & panel receipt" });
+    documents.place(ctx, sheet, plan, { x: mm(190), y: mm(220) }, 20);
+    documents.place(ctx, sheet, elevation, { x: mm(430), y: mm(210) }, 20);
+    documents.place(ctx, sheet, iso, { x: mm(660), y: mm(210) }, 20);
+
+    drafting.note(ctx, {
+      view: sheet,
+      at: { x: mm(80), y: mm(395) },
+      width: mm(300),
+      text: formatPanelTable("BEFORE RESIZE (1200 mm, snapshot)", before),
+    });
+    const panels = documents.formSchedule(ctx, { kind: "architecture.cabinet_panels", element: cab1.id, name: "CAB-1 — Current boards" });
+    documents.place(ctx, sheet, panels, { x: mm(555), y: mm(449) });
+    documents.renderSheet(ctx, sheet, { label: "Open-shelf cabinet plan, elevation, locked isometric and panel receipt", maxPx: 1600 });
+
+    ctx.report("CAB-1 panel receipt", {
+      partId: cab1.id,
+      before: {
+        boards: before.solids.map((s) => ({
+          id: s.id,
+          l: s.length ? units.in_(s.length, "mm") : null,
+          w: s.width ? units.in_(s.width, "mm") : null,
+          t: s.thickness ? units.in_(s.thickness, "mm") : null,
+        })),
+        byThickness: before.byThickness.map((g) => ({ thicknessMm: units.in_(g.thickness, "mm"), count: g.count, areaM2: g.areaM2 })),
+        overlaps: before.overlaps.length,
+      },
+      after: {
+        boards: after.solids.map((s) => ({
+          id: s.id,
+          l: s.length ? units.in_(s.length, "mm") : null,
+          w: s.width ? units.in_(s.width, "mm") : null,
+          t: s.thickness ? units.in_(s.thickness, "mm") : null,
+        })),
+        byThickness: after.byThickness.map((g) => ({ thicknessMm: units.in_(g.thickness, "mm"), count: g.count, areaM2: g.areaM2 })),
+        overlaps: after.overlaps.length,
+      },
+      controlUntouched: {
+        partId: cab2.id,
+        rotationDeg: control.rotationDeg,
+        byThickness: control.byThickness.map((g) => ({ thicknessMm: units.in_(g.thickness, "mm"), count: g.count, areaM2: g.areaM2 })),
+        overlaps: control.overlaps.length,
+      },
+    });
+    ctx.note({ publicNote: `Placed two open-shelf cabinets (CAB-1 resized to ${widthMm} mm, CAB-2 rotated 30° control) with geometry-backed panel receipts on sheet A-915.` });
+    ctx.label(`Open-shelf cabinet: resize CAB-1 to ${widthMm} mm and check panel receipt`);
   },
 });
 ```

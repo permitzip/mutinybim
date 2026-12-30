@@ -6,13 +6,14 @@ import {
   documentIndex,
   viewPlacement,
   evaluateSchedule,
+  frameForViewport,
   linkedDetailStaleness,
   normalizeLevelName,
   planHasModelLinework,
   scheduleEmptyRow,
   sheetPaper,
   sheetProof,
-  tagsWithoutLeaderEnd,
+  notesOutsideCrop, tagsWithoutLeaderEnd,
   view3dShows,
   viewLevelNames,
   withSheetFieldValues,
@@ -20,7 +21,6 @@ import {
   type ModelState,
   type Sheet,
   type ViewElement,
-  type Viewport,
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { p3 } from "../../geometry/convex";
@@ -198,7 +198,7 @@ export const documentRules: readonly RuleDef[] = [
   },
   {
     id: "viewport-off-sheet",
-    version: 1,
+    version: 2,
     pack: "documents",
     severity: "warning",
     title: "A viewport outside the paper, or two viewports overlapping",
@@ -208,25 +208,35 @@ export const documentRules: readonly RuleDef[] = [
       if (el.kind !== "sheet" || el.deleted) return;
       const paper = sheetPaper(el);
       const vps = (documentIndex(ctx.model).viewportsBySheet.get(el.id) ?? []).filter((v) => !v.deleted);
-      const rect = (v: Viewport) => ({ x0: v.center.x - v.size.x / 2, y0: v.center.y - v.size.y / 2, x1: v.center.x + v.size.x / 2, y1: v.center.y + v.size.y / 2 });
-      const viewName = (v: Viewport) => {
-        const view = ctx.model.elements[v.viewId];
-        return view?.kind === "view" ? view.name : v.viewId;
-      };
+      // A live list grows from its top left. Its stored centre and size still
+      // describe the day it was placed. Measure each schedule once per sheet.
+      const boxes = [];
       for (const v of vps) {
-        const r = rect(v);
-        if (r.x0 < -1 || r.y0 < -1 || r.x1 > paper.x + 1 || r.y1 > paper.y + 1) {
-          ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, v.id], at: noAt(), message: clip(`${viewName(v)} hangs off sheet ${el.number}'s paper`), fix: { tool: "bim_edit_viewport", hint: "move or crop it onto the sheet" } });
+        const view = ctx.model.elements[v.viewId];
+        const name = view?.kind === "view" ? view.name : v.viewId;
+        try {
+          const { center, size } = view?.kind === "view" && !view.deleted && view.viewType === "schedule"
+            ? frameForViewport(ctx.model, v, view) : v;
+          const r = { id: v.id, name, x0: center.x - size.x / 2, y0: center.y - size.y / 2, x1: center.x + size.x / 2, y1: center.y + size.y / 2 };
+          boxes.push(r);
+          // A completely off-paper schedule is pulled back for printing. Still flag
+          // its stored placement for repair, but use the printed box for overlaps.
+          const rescued = Math.abs(r.x0 - (v.center.x - v.size.x / 2)) > 1 || Math.abs(r.y0 - (v.center.y - v.size.y / 2)) > 1;
+          if (rescued || r.x0 < -1 || r.y0 < -1 || r.x1 > paper.x + 1 || r.y1 > paper.y + 1) {
+            ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, v.id], at: noAt(), message: clip(`${name} hangs off sheet ${el.number}'s paper`), fix: { tool: "bim_edit_viewport", hint: "move or crop it onto the sheet" } });
+          }
+        } catch (err) {
+          emitNotChecked(ctx, "viewport-off-sheet", v.id, `Viewport ${name} on sheet ${el.number} not checked`, err);
         }
       }
-      for (let i = 0; i < vps.length; i++) {
-        for (let j = i + 1; j < vps.length; j++) {
-          const a = rect(vps[i] as Viewport);
-          const b = rect(vps[j] as Viewport);
+      for (const [i, a] of boxes.entries()) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const b = boxes[j];
+          if (!b) continue;
           const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
           const oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
           if (ox > 1 && oy > 1) {
-            ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, (vps[i] as Viewport).id, (vps[j] as Viewport).id], at: noAt(), message: clip(`${viewName(vps[i] as Viewport)} and ${viewName(vps[j] as Viewport)} overlap on sheet ${el.number}`), fix: { tool: "bim_auto_layout_sheet", hint: "lay the sheet out again" } });
+            ctx.emit({ rule: "viewport-off-sheet", severity: "warning", elementIds: [el.id, a.id, b.id], at: noAt(), message: clip(`${a.name} and ${b.name} overlap on sheet ${el.number}`), fix: { tool: "bim_auto_layout_sheet", hint: "lay the sheet out again" } });
           }
         }
       }
@@ -309,7 +319,7 @@ export const documentRules: readonly RuleDef[] = [
     version: 1,
     pack: "documents",
     severity: "warning",
-    title: "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, or a note, tag or dimension on a 3D view whose element was deleted or is not drawn there",
+    title: "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, a note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a note standing outside its view's crop",
     scope: "document",
     kinds: ["view"],
     run: (ctx, el: BimElement) => {
@@ -336,6 +346,16 @@ export const documentRules: readonly RuleDef[] = [
               fix: { tool: "bim_run_script", hint: "check what the dimension should measure, then delete it and add it again on points the elements have" },
             });
           }
+        }
+        for (const item of notesOutsideCrop(ctx.model, el)) {
+          ctx.emit({
+            rule: "annotation-lost-anchor",
+            severity: "warning",
+            elementIds: [item.id, el.id],
+            at: noAt(),
+            message: clip(`A note on ${el.name} does not print: it stands outside the view's crop`),
+            fix: { tool: "bim_run_script", hint: "move the note inside the crop, widen the crop, or let notes reach past it with annotationCrop" },
+          });
         }
         for (const item of tagsWithoutLeaderEnd(ctx.model, el)) {
           const target = item.tag && ctx.model.elements[item.tag.elementId];

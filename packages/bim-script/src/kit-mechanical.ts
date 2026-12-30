@@ -1,3 +1,4 @@
+import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { moistAirInputKJPerKg } from "./moist-air-input";
 import { DAMPER_LABELS, roundDamperType, type DamperKind } from "@permitzip/bim-library";
 import {
@@ -11,12 +12,11 @@ import {
   kindValue,
   insertPartOnRun,
   insulationLabel,
-  len3,
-  lengthText,
   loadPointsOfPart,
   MARK_MAX_LENGTH,
   parameterUnitForKind,
   paramsOfDims,
+  paramValue,
   partConnectionTypeLoad,
   partConnectionTypeName,
   partNode,
@@ -31,7 +31,6 @@ import {
   siteBarometricPressurePa,
   siteOf,
   storedField,
-  sub3,
   unitSystemOf,
   upstreamPath,
   upstreamRunSegments,
@@ -49,7 +48,6 @@ import {
   type RunSize,
   type SheetTableGraphics,
   type SystemKind,
-  type UnitSystem,
 } from "@permitzip/bim-kernel";
 import type { ProvisionSet, ProvisionSetInput, RunResult } from "@permitzip/bim-calc";
 import {
@@ -61,6 +59,7 @@ import {
   SPACE_GAIN_PARAM,
   designHumidity,
   selectionBasisParam,
+  unitSelectionTarget,
   compareNativeDesignDayRuns,
   thermalLoadBag,
   roomLoadIsSaved,
@@ -130,29 +129,6 @@ function resolveDuctSystem(model: ModelState, ref: string): MepSystem {
   );
   if (byName) return byName;
   throw new ScriptRunError(`No duct system "${ref}" found in the working model. Route a duct on that system first or pass its system id.`);
-}
-
-function resolveStationMm(
-  seg: RunSegment,
-  spec: { readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number },
-  what: string,
-  units: UnitSystem,
-): number {
-  const totalMm = len3(sub3(seg.end, seg.start));
-  if (spec.at !== undefined) return lengthMm(spec.at, `${what} station (at)`);
-  if (spec.fromEnd !== undefined) {
-    const dist = lengthMm(spec.fromEnd, `${what} offset from end (fromEnd)`);
-    const station = Math.round((totalMm - dist) * 1000) / 1000;
-    if (!(station > 0 && station < totalMm)) {
-      throw new ScriptRunError(`${what} fromEnd (${lengthText(dist, units)}) falls outside segment ${seg.id} (length ${lengthText(totalMm, units)}).`);
-    }
-    return station;
-  }
-  const frac = spec.fraction ?? 0.5;
-  if (!(Number.isFinite(frac) && frac > 0 && frac < 1)) {
-    throw new ScriptRunError(`${what} fraction must be strictly between 0 and 1 (got ${frac}).`);
-  }
-  return Math.round(totalMm * frac * 1000) / 1000;
 }
 
 function sameRunSize(a: RunSize, b: RunSize): boolean {
@@ -283,6 +259,20 @@ export interface SizeDuctsSpec {
   readonly idPrefix?: string;
 }
 
+/** Where a sizing input came from: this call, the system's own design, another system of the same kind (a lookup by `systemKind`), or a general value nobody chose for this project. */
+export type DuctSizingSource = "given" | "system" | "same_kind_system" | "typical";
+
+/** What a duct size rests on. */
+export interface DuctSizingBasis {
+  readonly method: "equal_friction_with_velocity_limit";
+  readonly criteria: { readonly frictionInPer100Ft: DuctSizingSource; readonly maxVelocityFpm: DuctSizingSource; readonly maxAspectRatio: DuctSizingSource };
+  readonly airflow: "given" | "carried";
+  /** `typical`: galvanized duct, and air at 20 °C and sea level. */
+  readonly material: DuctSizingSource;
+  readonly temperature: DuctSizingSource;
+  readonly altitude: DuctSizingSource;
+}
+
 export interface DuctSizeProposal {
   readonly segmentId: string | null;
   readonly cfm: number;
@@ -299,6 +289,9 @@ export interface DuctSizeProposal {
   readonly heightHeld: boolean | null;
   /** Why the depth was not held, when it was not. */
   readonly note?: string;
+  /** The criteria the size meets. */
+  readonly criteria: { readonly frictionInPer100Ft: number; readonly maxVelocityFpm: number; readonly maxAspectRatio: number };
+  readonly basis: DuctSizingBasis;
 }
 
 export interface SizeDuctsResult {
@@ -306,6 +299,8 @@ export interface SizeDuctsResult {
   readonly applied: boolean;
   readonly appliedCount: number;
   readonly segments: readonly DuctSizeProposal[];
+  /** What these sizes leave out, in words to pass on. */
+  readonly notCovered: readonly string[];
   /** Segments not sized or not resized, and why. With `apply: true` the run's report also lists them. */
   readonly skipped: readonly { readonly segmentId: string; readonly reason: string }[];
 }
@@ -338,6 +333,7 @@ export interface AirBalanceResult {
     /** External static pressure for a connected fan. Without a fan this is null. Read totalPa and issues for the provisional path loss. */
     readonly requiredEspInWc: number | null;
     readonly totalPa: number | null;
+    /** Includes the load point label when the path ends at a future terminal on a duct. */
     readonly criticalEnd: string | null;
     /** The critical path from the fan to its end, one step per duct, fitting and part that adds to it. */
     readonly criticalPath: readonly AirPressureStep[];
@@ -450,8 +446,8 @@ export interface PlaceDamperSpec {
 }
 
 export interface PlaceMechanicalAccessorySpec {
-  /** Straight duct or pipe segment id. */
-  readonly segment: string;
+  /** The straight duct or pipe piece: its segment id (`route.segment(n)`), or the route's handle or id when the run has one straight piece. Runs drawn earlier in the script count. */
+  readonly segment: RunPieceRef;
   /** Inline part type id (inserted via `insertPartOnRun`), or omit when passing a pipe fitting `family`. */
   readonly typeId?: string;
   /** Optional part type definition if `typeId` is not yet in the model or built-in library. */
@@ -594,7 +590,7 @@ export interface UnitSelectionSpec {
     readonly maxRelativeHumidityPct?: number;
     /** Where that limit comes from, printed beside it: "owner's questionnaire", or "assumed". */
     readonly maxRelativeHumiditySource?: string;
-    /** Humidity that calls for the unit's subcooling or hot gas reheat. Default: `maxRelativeHumidityPct`, else `relativeHumidityPct`. */
+    /** Humidity that calls for subcooling or hot gas reheat. When saving, an omitted value uses the unit's existing setpoint if present. Otherwise it defaults to `maxRelativeHumidityPct`, else `relativeHumidityPct`. */
     readonly humiditySetpointPct?: number;
     /** Change in the room's own sensible load per °F it warms, Btu/h per °F. It only sizes the temperature drift (default 0). */
     readonly uaBtuhPerF?: number;
@@ -810,6 +806,7 @@ export interface VentilationMultiZoneSpec {
 }
 
 export interface VentilationMultiZoneResult {
+  /** False when the calculation refused to run or `issues` has an error. Warnings leave it true. */
   readonly ok: boolean;
   readonly ev: number | null;
   readonly xs: number | null;
@@ -1608,6 +1605,17 @@ export const mechanical = {
     const holdHeightMm = spec.holdHeight !== undefined ? lengthMm(spec.holdHeight, "Duct holdHeight") : undefined;
     // A script can pass null from a read. Only an actual override can skip the flow check.
     const explicitCfm = spec.cfm ?? undefined;
+    // Said once for the whole result rather than on every duct.
+    const sourcesOf = (ans: Record<string, unknown>) => {
+      const { notCovered: left, ...sources } = ans.basis as DuctSizingBasis & { readonly notCovered: readonly string[] };
+      return { left, sources };
+    };
+    // The read is always given the CFM, so say here whether that came from the caller or from the duct.
+    const basisOf = (ans: Record<string, unknown>) => ({
+      criteria: ans.criteria as DuctSizeProposal["criteria"],
+      basis: { ...sourcesOf(ans).sources, airflow: explicitCfm === undefined ? "carried" as const : "given" as const },
+    });
+    let notCovered: readonly string[] = [];
 
     const target = onWorking(ctx, "mechanical.sizeDucts", (m) => {
       const sys = spec.system ? resolveDuctSystem(m, spec.system) : null;
@@ -1661,8 +1669,10 @@ export const mechanical = {
             velocityFpm: typeof pick?.velocityFpm === "number" ? pick.velocityFpm : null,
             frictionInPer100Ft: typeof pick?.frictionInPer100Ft === "number" ? pick.frictionInPer100Ft : null,
             ...holdOf(ans),
+            ...basisOf(ans),
           },
         ],
+        notCovered: sourcesOf(ans).left,
         skipped: [],
       };
     }
@@ -1682,6 +1692,8 @@ export const mechanical = {
       holdHeight: number | null;
       heightHeld: boolean | null;
       note?: string;
+      criteria: DuctSizeProposal["criteria"];
+      basis: DuctSizingBasis;
     }> = [];
     const skipped: Array<{ readonly segmentId: string; readonly reason: string }> = [];
     const prefix = spec.idPrefix ?? ctx.id("dsize");
@@ -1718,6 +1730,7 @@ export const mechanical = {
         skipped.push({ segmentId: segId, reason: "No duct size returned." });
         continue;
       }
+      notCovered = sourcesOf(ans).left;
       const changed = !sameRunSize(segInfo.size, suggested);
       proposals.push({
         segmentId: segId,
@@ -1730,6 +1743,7 @@ export const mechanical = {
         velocityFpm: typeof pick?.velocityFpm === "number" ? pick.velocityFpm : null,
         frictionInPer100Ft: typeof pick?.frictionInPer100Ft === "number" ? pick.frictionInPer100Ft : null,
         ...holdOf(ans),
+        ...basisOf(ans),
       });
     }
 
@@ -1863,6 +1877,7 @@ export const mechanical = {
       applied: appliedCount > 0,
       appliedCount,
       segments: proposals,
+      notCovered,
       skipped,
     };
   },
@@ -2073,10 +2088,7 @@ export const mechanical = {
    */
   placeAccessory(ctx: ScriptContext, spec: PlaceMechanicalAccessorySpec): PlaceMechanicalAccessoryResult {
     const resolved = onWorking(ctx, "mechanical.placeAccessory", (m) => {
-      const seg = m.elements[spec.segment];
-      if (seg?.kind !== "run_segment") {
-        throw new ScriptRunError(`"${spec.segment}" is not a straight run segment in the working model.`);
-      }
+      const seg = runPiece(ctx, m, spec.segment, "mechanical.placeAccessory");
       const atMm = resolveStationMm(seg, spec, "mechanical.placeAccessory", unitSystemOf(m));
 
       if (spec.family && !spec.typeId) {
@@ -2500,29 +2512,36 @@ export const mechanical = {
       fan_w: spec.fan.watts,
       fan_position: spec.fan.position,
     } satisfies Partial<Record<SelectionBasisKey, number | string>>;
-    const setpoint = spec.room.humiditySetpointPct;
+    // The schematic reads the placed unit's control setting when it solves the saved load again.
+    const { unit, saveToUnit } = spec;
+    const override = spec.room.humiditySetpointPct;
+    const found = saveToUnit
+      ? onWorking(ctx, "mechanical.selectUnit:unit", (m) => {
+          const part = unitSelectionTarget(m, unit);
+          if (typeof part === "string" || part.kind !== "part") return null;
+          const type = m.elements[part.typeId];
+          if (type?.kind !== "part_type") return null;
+          const stored = paramValue(type.definition, part.values, DEHUMIDIFICATION_SETPOINT_PARAM);
+          return { id: part.id, params: new Set(type.definition.instanceParams.map((p) => p.name)), setpoint: typeof stored === "number" ? stored : undefined };
+        })
+      : null;
+    const setpoint = override ?? found?.setpoint;
     const res = ctx.calc({
       calc: "mech.unit_selection",
-      inputs: { unit: spec.unit, ...cooling, ...(setpoint !== undefined ? { humidity_setpoint_pct: setpoint } : {}), ...(spec.fan.stageWatts ? { stage_fan_w: spec.fan.stageWatts } : {}), ...(spec.tablePressure ? { table_pressure: spec.tablePressure } : {}), ...(heating ? { heating } : {}) },
+      inputs: { unit, ...cooling, ...(setpoint !== undefined ? { humidity_setpoint_pct: setpoint } : {}), ...(spec.fan.stageWatts ? { stage_fan_w: spec.fan.stageWatts } : {}), ...(spec.tablePressure ? { table_pressure: spec.tablePressure } : {}), ...(heating ? { heating } : {}) },
     });
     const detail = res.ok ? res.run.detail : null;
     if (!isSelectionDetail(detail)) {
       const summary = res.ok ? (res.run.issues[0]?.message ?? "The selection check returned nothing.") : res.reason;
       return { ok: false, verdict: "not_verified", summary, source: null, checks: [], states: [], stages: [], balance: null, dehumidification: null, heating: null, issues: [summary] };
     }
-    if (spec.saveToUnit) {
-      const found = onWorking(ctx, "mechanical.selectUnit:unit", (m) => {
-        const own = m.elements[spec.unit];
-        const part = own?.kind === "part" ? own : elementsOfKind(m.elements, "part").find((p) => p.mark === spec.unit);
-        const type = part ? m.elements[part.typeId] : undefined;
-        return part && type?.kind === "part_type" ? { id: part.id, params: new Set(type.definition.instanceParams.map((p) => p.name)) } : null;
-      });
-      if (!found) throw new ScriptRunError(`mechanical.selectUnit: saveToUnit needs a placed unit; "${spec.unit}" is not one.`);
+    if (saveToUnit) {
+      if (!found) throw new ScriptRunError(`mechanical.selectUnit: saveToUnit needs a placed unit; "${unit}" is not one.`);
       // Every value is written, an unused one cleared, so none is left from an earlier load.
       const values: Record<string, number | string | null> = Object.fromEntries(SELECTION_BASIS_PARAM_DEFS.map((d) => [d.name, null]));
       for (const [key, v] of Object.entries(cooling)) values[selectionBasisParam(key as SelectionBasisKey)] = typeof v === "number" ? Math.round(v * 1000) / 1000 : v;
-      if (setpoint !== undefined && found.params.has(DEHUMIDIFICATION_SETPOINT_PARAM)) values[DEHUMIDIFICATION_SETPOINT_PARAM] = setpoint;
-      if (!found.params.has(selectionBasisParam("room_db_f"))) throw new ScriptRunError(`mechanical.selectUnit: the type of "${spec.unit}" can't keep a design load. Save the type again with PartBuilder.coolingCapacityTables.`);
+      if (override !== undefined && found.params.has(DEHUMIDIFICATION_SETPOINT_PARAM)) values[DEHUMIDIFICATION_SETPOINT_PARAM] = override;
+      if (!found.params.has(selectionBasisParam("room_db_f"))) throw new ScriptRunError(`mechanical.selectUnit: the type of "${unit}" can't keep a design load. Save the type again with PartBuilder.coolingCapacityTables.`);
       ctx.edit({ type: "set_parameters", id: found.id, scope: "instance", values });
     }
     return { ok: true, ...detail };
@@ -2718,7 +2737,8 @@ export const mechanical = {
     const warm = asRecord(asRecord(detailRec?.unitCheck)?.heating);
     const number = (v: unknown): number | null => (typeof v === "number" ? v : null);
     return {
-      ok: true,
+      // A run that finished can still have rejected its inputs. Warnings leave the result usable.
+      ok: !res.run.issues.some((i) => i.severity === "error"),
       ev: typeof val("ev") === "number" ? (val("ev") as number) : null,
       xs: typeof val("xs") === "number" ? (val("xs") as number) : null,
       vouCfm: typeof val("vou_cfm") === "number" ? (val("vou_cfm") as number) : null,
