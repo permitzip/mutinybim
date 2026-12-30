@@ -14,7 +14,8 @@ export function showcaseRunInsulationRuns(): readonly Command[] {
   const run = { type: "route_run" as const, levelId: "L1", domain: "duct" as const, system, elevationMm: 10 * FT };
   return [
     { ...run, idPrefix: "m410-trunk", size: { shape: "rect", width: 24 * IN, height: 12 * IN }, insulation: { kind: "liner", thicknessMm: IN, material: "Duct liner" }, points: [at(0, 12), at(30, 12)] },
-    { ...run, idPrefix: "m410-round", size: { shape: "round", diameter: 10 * IN }, insulation: { kind: "wrap", thicknessMm: 2 * IN, material: "Duct wrap" }, points: [at(0, 6), at(20, 6), at(20, 0)] },
+    // Keep the 1.5D bend radius with a continuous surface for the insulation shell in IFC.
+    { ...run, idPrefix: "m410-round", fittings: { elbow_round: { family: "duct.elbow.round_smooth" } }, size: { shape: "round", diameter: 10 * IN }, insulation: { kind: "wrap", thicknessMm: 2 * IN, material: "Duct wrap" }, points: [at(0, 6), at(20, 6), at(20, 0)] },
     { ...run, idPrefix: "m410-bare", size: { shape: "rect", width: 10 * IN, height: 8 * IN }, insulation: null, points: [at(24, 6), at(32, 6)] },
   ];
 }
