@@ -9,8 +9,8 @@ import { showcaseTable } from "./showcase-table";
  */
 export const WET_AREAS = { sheetId: "sheet-a1183", groupId: "group-a1183", viewId: "view-a1183-plan", blockId: "calc-a1183-wet", tableId: "note-a1183-about", zones: ["a1183-shower-1", "a1183-shower-2"], heightMm: 2000, source: "Showcase brief" } as const;
 const { sheetId, groupId, viewId, blockId, tableId, zones, heightMm, source } = WET_AREAS;
-/** Beside the office of A-1177. */
-const at = (x: number, y: number) => ({ x: 460_000 + x, y: 560_000 + y });
+/** West of A-1097, clear of the pavilion and its surrounding space. */
+const at = (x: number, y: number) => ({ x: 450_000 + x, y: 560_000 + y });
 const T = 125;
 
 const layers = (id: string, name: string, list: readonly (readonly [string, number, string])[]): Command => ({
@@ -32,7 +32,7 @@ function shower(n: 1 | 2, x: number, north: string): readonly Command[] {
     ...wall(`${id}-west`, at(x - T / 2, -1000), at(x - T / 2, 1000), "a1183_wet"),
     { type: "create_element", kind: "slab", elementId: `${id}-floor`, levelId: "L1", size: { thicknessMm: 101 }, placement: { kind: "area", outline: outline(x, -1000, x + 2200, 1000) } },
     { type: "set_element_values", elementIds: [`${id}-floor`], values: { "material.layer_set": "project.a1183_floor" } },
-    { type: "create_zone", zoneId, name: `Shower ${n}`, purpose: "code_clearance", outline: { levelId: "L1", outline: outline(x, 0, x + 1500, 1000) } },
+    { type: "create_zone", zoneId, name: `Shower ${n}`, purpose: "code_clearance", outline: { levelId: "L1", outline: outline(x, 0, x + 1500, 1000), topMm: heightMm } },
   ];
 }
 

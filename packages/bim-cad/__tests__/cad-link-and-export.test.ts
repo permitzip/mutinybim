@@ -547,12 +547,17 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && el.groupId === "group-a1111-storefront")
       .map((wall) => wall.id).sort()).toEqual([...storefrontWalls].sort());
-    for (const id of [...eastWalls, ...storefrontWalls]) {
+    // A-1183's two open showers have their own pairs of walls east of the survey.
+    const showerWalls = ["a1183-1-north", "a1183-1-west", "a1183-2-north", "a1183-2-west"];
+    expect(Object.values(showcase.elements)
+      .filter((el) => el.kind === "wall" && el.groupId === "group-a1183")
+      .map((wall) => wall.id).sort()).toEqual(showerWalls);
+    for (const id of [...eastWalls, ...storefrontWalls, ...showerWalls]) {
       const wall = showcase.elements[id];
       if (wall?.kind !== "wall") throw new Error(`Missing off-campus wall ${id}`);
       expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     }
-    offCampus.push(...eastWalls, ...storefrontWalls);
+    offCampus.push(...eastWalls, ...storefrontWalls, ...showerWalls);
     // These isolated studies sit east of the campus DWG, including the G-058 device host. Check each wall’s actual location before counting it.
     for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 5], ["group-a1108-wall-type-thickness", 6], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1], ["group-a208-recesses", 3]] as const) {
       const exampleWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
