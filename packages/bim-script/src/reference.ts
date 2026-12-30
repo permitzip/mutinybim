@@ -2333,7 +2333,10 @@ const KIT_OPTIONS = new Map<string, readonly string[]>();
 export function kitOptions(entry: KitEntry): readonly string[] {
   const cached = KIT_OPTIONS.get(entry.name);
   if (cached) return cached;
-  const out = [...new Set(parameterTypes(entry.signature).flatMap((t) => fieldsOfType(t)))];
+  // A field captured from sharedTypes can be a slice of the entire stripped
+  // prelude. Cache just the names so dropping preludeTypes releases that text.
+  const fields = parameterTypes(entry.signature).flatMap((t) => fieldsOfType(t));
+  const out = [...new Set(fields)].map((name) => name.split("").join(""));
   KIT_OPTIONS.set(entry.name, out);
   return out;
 }
