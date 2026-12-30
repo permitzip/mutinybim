@@ -303,6 +303,18 @@ un("15% more bending in floor joists", "cfs-deck-design.ts", "S240-20 B2.2.1", "
   ];
   for (const [what, e, i, w, x] of stiff) add({ ...same, c: `Web stiffener, ${what}, nominal, kip`, f: "cfs-stiffener.ts", e: e.startsWith("S240") ? e : `${S100} ${e}`, i, w, g: V(x), tol: "1%", why: "The two scripts round the stiffener's corners a little differently", ls: x.mode, d: "PASS" });
 }
+{
+  // CFS-P4-02: a header's end on one jack, with a cripple just nearer than 1.5 webs of it and just farther.
+  const W = j("connections.json").headerEnds, H = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-built-up.ts")), s = "case";
+  const x = shape("800S162-54"), base = { designation: "800S162-54", fyKsi: 50, fuKsi: 65, materialSource: s, combination: s, loadSource: s, detail: s, spanFt: 5, uniformPlf: 100, bearingIn: 1.625 };
+  const lim = "Same agent wrote both. No test of a header beside a jack was found";
+  add({ c: "Header 800S162-54: clear distance where a cripple stops pressing across a jack, in", f: "cfs-strength.ts pressesAcross", e: `${S100} G5`, i: "1.5 times the flat web", r: "connections.py", t: "Same-agent separate script", w: W.clearIn, g: st.NEAR_WEBS * (x.depthIn - 2 * (x.radiusIn + x.thicknessIn)), tol: "1e-6", why: "Same equation", ls: "none (geometry)", d: "PASS", lim });
+  for (const assembly of ["box", "back_to_back"] as const) for (const method of ["ASD", "LRFD"] as const) for (const [side, clearIn] of [["near", W.clearIn - 0.01], ["far", W.clearIn + 0.01]] as const) {
+    const got = H.checkCfsHeader(H.cfsHeaderSchema.parse({ ...base, assembly, method, concentrated: { loadLb: 100, lengthIn: 1.625, clearIn } })).checks.find((c: any) => c.key === "end").capacity;
+    add({ c: `Header of two 800S162-54, ${assembly.replaceAll("_", " ")}, end on a jack, cripple ${side === "near" ? "nearer" : "farther"} than 1.5 webs, ${method}, lb`, f: "cfs-built-up.ts checkCfsHeader", e: `${S100} G5, Table ${assembly === "box" ? "G5-2" : "G5-1"}`, i: "Fy 50 ksi, 1.625 in on one jack", r: "connections.py", t: "Same-agent separate script", w: W[assembly][side][method.toLowerCase()], g: got, tol: "0.1%", why: "Same equation", ls: "web crippling", d: "PASS", lim: assembly === "box" || side === "far" ? lim : `${lim}. Table G5-1 gives this case for loose flanges only, CFS-P4-03` });
+  }
+}
+un("A back-to-back header's end pressed from both sides, with its flanges fastened", "cfs-strength.ts webCrippling", `${S100} G5, Table G5-1`, "OPEN DIFFERENCE", "The table has no row for it. The loose row is used, CFS-P4-03");
 un("Braces between back-to-back pairs; restraint by bridging against twist and moving at once", "cfs-bracing.ts", `${S100} C2.2.1`, "UNSUPPORTED", "The force rule is for a load off the shear center of a single C-section, CFS-P4-01");
 un("Transverse stiffeners for shear, and holes under a load on both flanges", "cfs-stiffener.ts, cfs-strength.ts", `${S100} G2.2, G4, G6`, "UNSUPPORTED", "Refused or not offered, CFS-P4-03 and -04");
 un("L-shaped headers", "-", "S240-15 and -20 B3.3.3 to B3.3.5", "UNSUPPORTED", "CFS-P4-09");

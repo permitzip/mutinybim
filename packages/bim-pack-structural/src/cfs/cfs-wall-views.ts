@@ -105,7 +105,7 @@ export function cfsWallSheet(model: ModelState, request: CalcSheetBuildRequest):
   const d = read.settings.design;
   const say = (mm: number) => lengthText(mm, units);
   const state = !read.complete ? "INCOMPLETE" : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every member and item settled" : "strength not fully checked";
-  const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS, GEOMETRY OR EDITIONS" : "not accepted";
+  const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? read.findings.some((f) => f.code === "choice-corrected") ? "ACCEPTED BEFORE A HEADER STRENGTH WAS CORRECTED: CHECK IT AGAIN" : "ACCEPTED FOR OTHER LOADS, GEOMETRY OR EDITIONS" : "not accepted";
   const screws = cfsFasteners(read);
   const made = (designation: string) => { const x = selectedProduct(read.settings.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${print(productEvidence(x))})` : print(designation); };
   return {

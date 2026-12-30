@@ -39,13 +39,15 @@ def summed(web, flange, lip, t, r, n=4000):
     return dict(A=length * t, back=x + t / 2, Iy=t * sum(b[0] * (b[1] - x) ** 2 for b in bits))
 
 
-# Eq. G5-1. (C, CR, CN, Ch, safety, resistance) for flanges fastened to the support, single webs, then two back to back.
+# Eq. G5-1. (C, CR, CN, Ch, safety, resistance) for flanges fastened to the support, single webs.
 G5 = {"end1": (4, .14, .35, .02, 1.75, .85), "in1": (13, .23, .14, .01, 1.65, .90), "end2": (7.5, .08, .12, .048, 1.75, .85), "in2": (20, .10, .08, .031, 1.75, .85),
       "loose": (4, .14, .35, .02, 1.85, .80)}
+# Two webs back to back at a member's end, per web: a load on one flange, then on both (the second is given for loose flanges only).
+PAIR = {"pair1": (10, .14, .28, .001, 2, .75), "pair2": (15.5, .09, .08, .04, 2, .75)}
 
 
 def crippling(s, fy, n, case):
-    c, cr, cn, ch, _o, _p = G5[case]
+    c, cr, cn, ch, _o, _p = {**G5, **PAIR}[case]
     return c * s["t"] ** 2 * fy * (1 - cr * sqrt(s["R"] / s["t"])) * (1 + cn * sqrt(n / s["t"])) * (1 - ch * sqrt(s["h"] / s["t"]))
 
 
@@ -125,6 +127,15 @@ def rupture(width, t, fu, d, n, steps=0, along=0, gauge=1):
     return fu * net * (1 if steps else min(1, .9 + .1 * d * n / width))
 
 
+def header_ends(s, fy, n):
+    """What the end of a two-web header can hold, lb, with the nearest load across 1.5 webs clear or more (far) and less (near)."""
+    def lb(case):
+        c = {**G5, **PAIR}[case]
+        v = 2000 * crippling(s, fy, n, case)
+        return dict(asd=v / c[4], lrfd=v * c[5])
+    return dict(clearIn=1.5 * s["h"], box=dict(far=lb("end1"), near=lb("end2")), back_to_back=dict(far=lb("pair1"), near=lb("pair2")))
+
+
 def main():
     big, small, joist = section("1000S200-97"), section("362S162-43"), section("800S162-54")
     # 350S162-97 cut as a stiffener: its flats are stout enough to yield at 33 ksi, 1.28 and 0.42 times the root of E / Fy.
@@ -144,6 +155,7 @@ def main():
         thin=dict(interior=thin(joist, 50, 1.5, "in2", small, 33), end=thin(joist, 50, 1.5, "end2", small, 33), half=thin(joist, 50, 1.5, "end2", small, 33, False)),
         full=dict(interior=full(big, 50, False, post, 33, 9.5), end=full(big, 50, True, post, 33, 9.5), tall=full(big, 50, True, post, 33, 90),
                   tallInterior=full(big, 50, False, post, 33, 90)),
+        headerEnds=header_ends(joist, 50, 1.625),
         clip=clip(big, 50, 1.5, 1.5, .0566, 33),
         rupture=dict(row=rupture(2, .0451, 65, .19, 2), stepped=rupture(3, .0451, 65, .19, 3, 2, .75, .75), wide=rupture(6, .0346, 45, .164, 2)),
     )

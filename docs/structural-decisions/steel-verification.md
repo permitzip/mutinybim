@@ -124,14 +124,15 @@ lists every check with its clause, factors and tests. The numbers were worked ou
 second time by the same agent in `connections.py`; web crippling of pairs was also
 run in AISIS100.cs.
 
-**Decide first: CFS-P4-02.** It lowers the strength of assembled box headers
-where a cripple stud stands beside a jack.
+**CFS-P4-02 is approved, by the owner, on 2026-12-30.** It lowers the strength of a
+header where a cripple stud stands beside a jack. CFS-P4-11 is settled for those
+headers as the owner asked. The rest are proposed.
 
 | ID | Status | Decision | Why, and what was rejected | Consequence and limits | Reopen when | Issue |
 | --- | --- | --- | --- | --- | --- | --- |
 | CFS-P4-01 | Built. Proposed | A brace counts from its stated strength, connection, anchorage and, for a column, stiffness. S100 C2.2.1 and C2.3, S240 B2.6, B3.4.1 and B4.5 give what each has to hold | A drawn strap had been enough to shorten an unbraced length. Rejected: closing every floor and roof that has no brace strengths, which would reopen every accepted one | `struct.cfs_bracing` leaves anything not stated open. A floor or roof lists the force its braces must hold as a finding, and checks it once `bracing.holds` is given. Pairs get no force from C2.2.1, which is for a single C off its shear center | The owner wants floors and roofs left open until it is stated | #144 |
-| CFS-P4-02 | Built. **Proposed, changes results** | A bearing with a load on the other flange within 1.5 webs of it is S100 G5's case of loads on both flanges. In a wall's box header, that is a cripple stud beside a jack | G5 defines the case by distance, with nothing about headers. S240's box header rule sends web crippling to S100 for a single web, and its own increase is for a load away from the ends. Rejected: keeping the one-flange case, which S100 doesn't allow at that distance, and moving the cripples, which is the engineer's | In a survey of 300 made-up walls, 150 of 600 header rows go from ok to over, and 72 walls from open to over. How often a real wall would isn't known. An end of a box of two 800S162-54 drops from 1,337 to 894 lb. S-631's went from 0.72 to 1.07 over its wider opening, so that sheet's headers are now 800S162-68, and so are two of the script examples', for the same reason. The survey has no back-to-back headers; they take Table G5-1's rows, by CFS-P4-03. A header by itself with no `clearIn` is taken as farther, and says so | A test of box headers beside a jack, or a reading by the committee | #144 |
-| CFS-P4-03 | Built. Proposed | Two webs back to back use Table G5-1's own rows for loads on both flanges | They took the single web's. The table gives these rows for flanges not fastened to the support, and they serve fastened ones, which are never weaker. A web with a hole there is refused: G6 has loads on one flange only | Agrees with AISIS100.cs for six sections at two bearings, by both methods | - | #144 |
+| CFS-P4-02 | **Approved 2026-12-30, done. Changes results** | A bearing with a load on the other flange less than 1.5 webs from it is S100 G5's case of loads on both flanges. In a wall's header, that is a cripple stud beside a jack. The lower strength stays where the bearings and the loads meet that, and nowhere else | G5 defines the case by the clear distance between bearings on opposite flanges, with nothing about headers. S240's box header rule sends web crippling to S100 for a single web, and its own increase is for a load away from the ends. Rejected: keeping the one-flange case, which S100 doesn't allow at that distance, and moving the cripples, which is the engineer's | [Where it applies](#where-cfs-p4-02-applies), with its limits. The end of two 800S162-54 on one jack, by ASD: box 1,337 to 894 lb, back to back 3,279 to 1,682 lb. In a survey of 300 made-up walls with box headers, 150 of 600 header rows go from ok to over, and 72 walls from open to over. How often a real wall would isn't known. S-631's went from 0.72 to 1.07 over its wider opening, so that sheet's headers are now 800S162-68, and so are two of the script examples', for the same reason | A test of headers beside a jack, or a reading by the committee | #144 |
+| CFS-P4-03 | Built. Proposed, **with its reason corrected** | Two webs back to back use Table G5-1's own rows for loads on both flanges | They took the single web's. The table gives these rows for flanges not fastened to the support, and none for fastened ones, so they serve both here. An earlier note said fastening never weakens a web. Table G5-2 says otherwise for single webs: the fastened end of an 800S162-54 pressed from both sides holds 0.78 kip on 1-5/8 in, the loose one 0.86. Alternative: two single webs, which gives 894 lb where this gives 1,682 (ASD, two 800S162-54) | Agrees with AISIS100.cs for six sections at two bearings, by both methods. That checks the arithmetic, not which row serves a fastened header. A web with a hole there is refused: G6 has loads on one flange only | The owner prefers the single web's number, or a test | #144 |
 | CFS-P4-04 | Built. Proposed | Bearing stiffeners by S100 F5.1 and F5.2 and S240 B2.5.1. The best rule that covers it counts, never less than the bare web | Rejected: F5.3, which takes tests. H3's bending with web crippling is left off where a stiffener counts, since it is for a bare web | Outside a rule's range the stiffener isn't counted and the result says why | A stiffener outside the range is wanted | #144 |
 | CFS-P4-05 | Built. Proposed | A load at one place on a span has its web checked under it, and with bending there | Only the supports were. How it bears is stated as `bearingIn`; left out, the check stays open. Rejected: assuming a width | A floor's girders get it for stated points. Loads a deck spreads aren't checked for it | - | #144 |
 | CFS-P4-06 | Built. Proposed | Tension with bending both ways, S100 H1.1 | The clause covers it and both strengths were there | Was reported as unsupported | - | #144 |
@@ -139,7 +140,38 @@ where a cripple stud stands beside a jack.
 | CFS-P4-08 | Built. Proposed. Replaces CFS-P1-17 | A stud end in track is refused outside the range S240's tables were tested in: track leg, track yield and screw size, and slip track's screws and end distance | The limits are the same in 2015 and 2020. What isn't stated is named in the note. Rejected: refusing what isn't stated, which would reopen every wall | A 2-1/2 in track leg passed under 2015 and doesn't now. No wall of the 300 in the survey changed for it. Items (d) and (e), a stud not screwed to both legs, are in | The owner wants unstated details left open | #144, #271 |
 | CFS-P4-09 | Proposed | Leave out L-shaped headers, welds, bolts, shear stiffeners, F5.3 and sheathing on one face of a curtain wall | Each has its own test range, and nothing in the model draws one. They take a stated strength where one applies, and are refused elsewhere | Named in [the list](../review/cfs-verification/CAPABILITIES.md#missing-and-why) | Someone needs one | #127, #148 |
 | CFS-P4-10 | Built. Proposed | What a connector stands on names the calculation this program has for that concrete, masonry or wood, and takes its ratio, combination and source | Rejected: running it unasked. Edge distances, reinforcement and grouping aren't in the framing | Open until given. A ratio over 1 fails the connector | An anchor in the model carries enough to run it | #148 |
-| CFS-P4-11 | Unresolved | An accepted wall, floor or roof stays "current" when a later version of this program corrects a check | An acceptance is tied to the design's inputs, not to the program's version. Marking all of them stale at each release would teach people to click through it | After an update, open each accepted steel wall: the drawing prints the new result beside the old acceptance, and one that fails reads OVER STRENGTH. **Look at walls with assembled box headers first.** | The owner chooses to tie acceptances to a calculation version | #144 |
+| CFS-P4-11 | **Settled 2026-12-30 for CFS-P4-02, as the owner asked.** Otherwise unresolved | An accepted wall whose header reads lower by CFS-P4-02 goes out of date, and says why: `choice-corrected`. [Which walls, and how to find them](#accepted-walls-that-cfs-p4-02-reaches) | An acceptance is tied to the design's inputs, not to the program's version. For these headers the inputs now include the case they fall in, so no other acceptance moves. Rejected: marking every wall at each release, which would teach people to click through it | Accepting the wall again clears it. Checked with acceptances recorded by the version before this one: 12 of 12 affected walls went out of date, and 12 of 12 others didn't. Any other correction still leaves an acceptance "current": the drawing prints the new result beside it, and one that fails reads OVER STRENGTH | The owner chooses to tie acceptances to a calculation version | #144 |
+
+### Where CFS-P4-02 applies
+
+| Condition | What the program does |
+| --- | --- |
+| Distance | Clear, along the header, from the near edge of the closest cripple to the inside edge of the jacks. Less than 1.5 flat webs is both flanges. At 1.5 or more it is one flange, as before. For an 800S162-54 the flat web is 7.72 in, so the line is 11.58 in |
+| Where they bear | The jacks from the header's end to the opening's edge, on the bottom flange. Each cripple on the top flange, as wide as the stud's flange. Both are read from the wall, so moving the opening works it out again. The spread of load through the track isn't counted, which leaves the distance as long as it can be |
+| Direction | Load down through the cripples and up from the jacks. A header with no load along it isn't in this case, and nor is uplift, which pulls it off its jacks |
+| Header | Two lipped C-sections, as a box, back to back or checked one by one, with flanges fastened above and below and no hole over the jack. For a box from 43 mil and 5-1/2 in deep, fastened is also the lower of the table's two answers. Where the flanges aren't fastened, a 33 mil box up to 6 in deep, or one 3-1/2 or 3-5/8 in deep, can hold up to 14% less than shown |
+| Not told | `struct.cfs_header` and `struct.cfs_member` by themselves know no wall. With no `clearIn` they take the load as farther, and say so |
+| Not looked at | A header with no cripples takes its load as even along it. Joists that land on the track right over such a header, near a jack, aren't put in this case. State them with `struct.cfs_header` and `clearIn` |
+
+### Accepted walls that CFS-P4-02 reaches
+
+A steel wall is reached if it was accepted before 2026-12-30, has a load along a
+header, and has a cripple less than 1.5 webs clear of a jack at that opening. Its
+new number may still pass.
+
+- The wall reads as accepted for something out of date, its sheet prints ACCEPTED
+  BEFORE A HEADER STRENGTH WAS CORRECTED: CHECK IT AGAIN, and the finding names
+  the openings. The model checks show it as a warning.
+- Check those headers again with the new strength. Change what fails, then accept the
+  wall again. Nothing accepts it by itself.
+- To list them in a model, run a script that reads `structural.steelWalls(ctx)` and
+  keeps those with a `choice-corrected` finding.
+- No wall in the Showcase or the seeds was accepted. The examples accept theirs as they
+  run. Models kept elsewhere were not looked at: each says so when it is next opened
+  in this version.
+- A sheet already issued, a PDF or a saved copy does not change. Look at those
+  separately.
+- An acceptance recorded as "despite" something open goes out of date the same way.
 
 ## What is left for someone other than the author
 

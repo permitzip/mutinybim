@@ -73,7 +73,7 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 
 | Capability | What there is, and its tests | Status | Limits |
 | --- | --- | --- | --- |
-| Stable parts, saving, staleness, acceptance | `cfs-wall-acceptance`, `cfs-recompute` | Complete | A change to geometry, loads, products or edition makes an acceptance stale |
+| Stable parts, saving, staleness, acceptance | `cfs-wall-acceptance`, `cfs-recompute`, `cfs-wall-systems` | Complete | A change to geometry, loads, products or edition makes an acceptance stale. So does the corrected header strength, on the walls it reaches only (`choice-corrected`). Other corrections to the program don't |
 | Wood and steel on one host | `wall-material.ts`; `showcase-steel-framing-s631` | Complete | The second set is refused |
 | Plans, sections, 3D, schedules, cut lists, screws, waste | S-631, S-634 to S-638, S-640 and S-656 | Complete | No shop drawings and no machine files. A valley plate's and the deck's own screws are not counted |
 | Services | Punchouts in studs and floor joists, and passages, are read with services; `cfs-wall-model`, `cfs-deck-punchouts`, S-635 | Complete | A pipe that is not at a punchout is reported. Rafters, headers, trimmers and girders are taken without holes. No hole is cut or reinforced for a service |

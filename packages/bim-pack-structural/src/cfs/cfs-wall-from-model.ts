@@ -12,7 +12,7 @@ import { designationKey } from "./cfs-section";
 import { cautionFinding } from "./cfs-check";
 import { cfsCodes, editionMarks, type CfsEditions } from "./cfs-edition";
 import { designCfsWall, type CfsCoverage, type CfsDesignRow, type CfsOpenItem, type CfsWallDesignRead } from "./cfs-wall-design";
-import type { CfsPanel } from "./cfs-wall-systems";
+import { headersPressedAcross, type CfsPanel } from "./cfs-wall-systems";
 import { frameCfsWall, type CfsBox, type CfsServicePassage, type CfsWallMember } from "./cfs-wall-members";
 import { cfsWallFramingIndex, drawnSection, isCfsWall, readCfsWallSettings, trialCfsWallSettings, type CfsWallSettings, type CfsWallSettingsInput } from "./cfs-wall-settings";
 
@@ -125,7 +125,10 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
   const members = result.members.map((m) => ({ ...m, id: framingMemberId(el.id, m.key) }));
 
   // Everything the members, their loads and what they stand between are worked out from, and the editions.
-  const digest = inputDigest([settings.layout, { ...settings.design, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, settings.fasteners, length, heightMm, baseMm, wall.thickness, openings, joins.start, joins.end, joins.tees, code.ok ? code.record.edition : code.state, ...(settings.systems ? [settings.systems] : []), ...(seismicReason ? ["no S400"] : []), ...editionMarks(editions), ...unavailable]);
+  const basis = [settings.layout, { ...settings.design, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, settings.fasteners, length, heightMm, baseMm, wall.thickness, openings, joins.start, joins.end, joins.tees, code.ok ? code.record.edition : code.state, ...(settings.systems ? [settings.systems] : []), ...(seismicReason ? ["no S400"] : []), ...editionMarks(editions), ...unavailable];
+  // Until 2026-12-30 these headers read stronger at a jack (CFS-P4-02). Said here, an acceptance from before then goes out of date, and no other does.
+  const pressed = headersPressedAcross(settings, result.members, openings);
+  const digest = inputDigest([...basis, ...(pressed.length ? ["G5 both flanges"] : [])]);
   const codeReason = code.ok ? null : code.reason;
   const from = [result.members, openings, result.rowsMm, codeReason, seismicReason, length, heightMm, editions];
   const before = trial ? undefined : designs.get(el);
@@ -135,7 +138,9 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
   for (const key of designed.orphans) findings.push({ code: "orphan-member", severity: "warning", subject: key, message: `The steel design names member ${key}, which this wall no longer has.` });
   const accepted = settings.design?.acceptedFor;
   const choice = !accepted ? "none" : accepted === digest ? "current" : "stale";
-  if (choice === "stale") findings.push({ code: "choice-stale", severity: "warning", message: `The steel sizes of wall ${wall.id} were accepted for other loads, geometry or editions. Check them again.` });
+  const corrected = choice === "stale" && pressed.length > 0 && accepted === inputDigest(basis);
+  if (corrected) findings.push({ code: "choice-corrected", severity: "warning", message: `Accepted before a header strength was corrected. Check the steel headers at ${pressed.join(", ")} again and accept wall ${wall.id} again. A cripple stands within 1.5 webs of a jack there, and the two squeeze the header's web between them (S100 G5), so it holds less than it showed.` });
+  else if (choice === "stale") findings.push({ code: "choice-stale", severity: "warning", message: `The steel sizes of wall ${wall.id} were accepted for other loads, geometry or editions. Check them again.` });
   const framed = isComplete(findings);
   for (const row of design) {
     if (row.status === "over") findings.push({ code: "design-over", severity: "error", subject: row.target, message: `${row.target} (${row.designation}) is over its strength: ${row.why}.` });

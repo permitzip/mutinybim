@@ -8,6 +8,7 @@ import { CheckList, type CfsCheck } from "./cfs-check";
 import { cfsFramingEditionSchema, framingEdition, underEdition, type CfsEditions } from "./cfs-edition";
 import { cfsMemberSchema, checkCfsMember } from "./cfs-member";
 import { designationKey } from "./cfs-section";
+import { pressesAcross } from "./cfs-strength";
 import { cfsShearWallSchema, checkCfsShearWall } from "./cfs-shear-wall";
 import { cfsStrapWallSchema, checkCfsStrapWall } from "./cfs-strap-wall";
 import { bendTrack, cfsUpliftSchema, checkCfsTrack, checkCfsUplift, envelope, flangesNetAreaIn2, trackRuns, IN_LINE_IN } from "./cfs-track";
@@ -114,6 +115,16 @@ const steelOf = (products: readonly CfsProduct[], d: CfsWallDesign, designation:
 export function clearOfJacks(header: CfsWallMember, cripples: readonly CfsWallMember[], openingMm: number): number {
   const jack = (header.lengthMm - openingMm) / 2;
   return Math.min(...cripples.map((c) => Math.min(c.u0 - (header.u0 + jack), header.u1 - jack - c.u1))) / IN;
+}
+
+/** The openings whose loaded header has a cripple within 1.5 webs of a jack, so that the two press on one piece of its web (S100 G5). */
+export function headersPressedAcross(settings: CfsWallSettings, members: readonly CfsWallMember[], openings: readonly FramingOpeningInput[]): string[] {
+  return openings.filter((o) => {
+    const header = members.find((m) => m.openingId === o.id && m.role === "header");
+    const cripples = members.filter((m) => m.openingId === o.id && m.key.includes("-cripple-t"));
+    const section = header && sectionFor(settings.products, header.designation);
+    return !!header && !!section?.ok && cripples.length > 0 && (settings.design?.headerPlf[o.id] ?? settings.design?.headerPlf["*"] ?? 0) > 0 && pressesAcross(section.shape, clearOfJacks(header, cripples, o.widthMm));
+  }).map((o) => o.mark || o.id);
 }
 
 export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
