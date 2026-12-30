@@ -158,6 +158,17 @@ describe("IFC 4.3 export for operational site-safety zones (#1541)", () => {
     expect(text(walkwayTime.args[6])).toBe("2027-04-01T17:00:00Z");
   });
 
+  it("keeps a one-day restriction active through the final day in IFC", () => {
+    const model = run(buildModel(), [{
+      type: "set_element_values",
+      elementIds: ["zone-walkway"],
+      values: { [SITE_ZONE_FROM_KEY]: "2027-04-01", [SITE_ZONE_TO_KEY]: "2027-04-01" },
+    }]);
+    const file = readStep(exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP }).text);
+    const tasks = [...file.entities.values()].filter((e) => e.type === "IFCTASKTIME");
+    expect(tasks.map((e) => e.args.slice(4, 7).map(text))).toContainEqual(["P1D", "2027-04-01T00:00:00Z", "2027-04-02T00:00:00Z"]);
+  });
+
   it("reuses the 4D construction stage IfcTask when include4d is enabled", () => {
     const m = buildModel();
     const out = exportIfc({ model: m, project: PROJECT, timeStamp: TIME_STAMP, include4d: true });

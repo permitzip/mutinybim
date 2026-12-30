@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, ZONE_BOUNDS_FEATURE, asRevision, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ZONE_BOUNDS_FEATURE, asRevision, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { checks, civil, defineScript, dryRunScript, sliceModel, units } from "../src";
 import example from "../examples/site-safety-zone-moves";
@@ -12,10 +12,36 @@ function emptyModel(): ModelState {
 }
 
 describe("site-safety-zone-moves script helpers (#1541)", () => {
+  it("does not report clearance when the script might be missing a zone", async () => {
+    const level = executeCommand(emptyModel(), { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+    if (!level.ok) throw new Error(level.error.message);
+    const zone = withUpgradePolicy(() => true, () => executeCommand(level.model, {
+      type: "create_zone", zoneId: "hazard", name: "Work area", purpose: "firm:site_safety",
+      outline: { levelId: "L1", outline: [{ x: 0, y: 0 }, { x: 2000, y: 0 }, { x: 0, y: 2000 }] },
+    }));
+    if (!zone.ok) throw new Error(zone.error.message);
+    const partial = defineScript({
+      kind: "layout",
+      reads: { levels: true },
+      parameters: {},
+      async run(ctx) {
+        await checks.safetyZones(ctx, {
+          subject: { category: "people" },
+          motion: { kind: "standing", level: "L1", at: { x: units.m(0), y: units.m(0) } },
+        });
+      },
+    });
+    await expect(dryRunScript(partial, {
+      slice: sliceModel(zone.model, { levels: true }, [], FEATURES),
+      values: {},
+      scriptHash: "missing-zones",
+    })).rejects.toThrow(/reads: \{ all: true \}/);
+  });
+
   it("runs the site-safety-zone-moves example end to end and reports expected breaches, permits, and clearances", async () => {
     const model = emptyModel();
     const dry = await dryRunScript(example, {
-      slice: sliceModel(model, READS, [], FEATURES),
+      slice: sliceModel(model, { all: true }, [], FEATURES),
       values: {},
       scriptHash: "site-safety-zone-moves",
     });

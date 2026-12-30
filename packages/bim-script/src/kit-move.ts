@@ -6,7 +6,7 @@ import { refuseExtraUnit } from "./length-option";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { replayField } from "./replay-field";
-import { onCompleteWorking, onUneditedInput, onWorking, ScriptBuildError } from "./working";
+import { onCompleteWorking, onUneditedInput, ScriptBuildError } from "./working";
 
 export type SlideCheckSpec = Omit<StraightMove, "fromMm" | "toMm"> & { from: Measure; to: Measure };
 /** A hinged part: angles about an axis through a pivot, both in the part's own frame. Without a pivot it turns about its insertion point. */
@@ -783,5 +783,5 @@ export async function safetyZonesCheck(ctx: ScriptContext, spec: SafetyZoneCheck
   };
 
   const { checkSafetyZoneMove } = await import("@permitzip/bim-moves");
-  return onWorking(ctx, "checks.safetyZones", (model) => checkSafetyZoneMove(model, req));
+  return onCompleteWorking(ctx, "checks.safetyZones", (model) => checkSafetyZoneMove(model, req));
 }

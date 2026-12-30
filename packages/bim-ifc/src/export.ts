@@ -177,7 +177,7 @@ import { measureOf, UnitSet } from "./units";
 import { StyledMaterialWriter } from "./material-style";
 import { ClassificationWriter } from "./classification-export";
 import { MaterialLayerWriter, flatLayerPlace, wallLayerPlace, type LayerPlace } from "./material-layers";
-import { writeWorkSchedule, type IfcWorkScheduleReport } from "./work-schedule";
+import { ifcTaskWindow, writeWorkSchedule, type IfcWorkScheduleReport } from "./work-schedule";
 
 /**
  * Kernel model → IFC 4.3 ADD2 (KERNEL-FOUNDATION §4.3).
@@ -3557,23 +3557,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
 
   // ---------------------------------------------------------------- site-safety zone time windows as IfcTask / IfcTaskTime (#1541)
   if (schema === IFC_SCHEMA && pass === undefined && safetyZonesWritten.length > 0) {
-    const safetyIfcDateTime = (raw: string): string => {
-      const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(raw);
-      if (!m?.[1]) return "1970-01-01T00:00:00";
-      const time = m[2] ? `${m[2]}:${m[3] ?? "00"}` : "00:00:00";
-      return `${m[1]}T${time}${m[4] ?? ""}`;
-    };
-    const safetyIfcDuration = (from: string | undefined, to: string | undefined, startMs: number, endMs: number): string | null => {
-      if (from === undefined || to === undefined || !Number.isFinite(startMs) || !Number.isFinite(endMs)) return null;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
-        const days = Math.max(0, Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000));
-        return `P${days}D`;
-      }
-      const secs = Math.max(0, Math.round((endMs - startMs) / 1000));
-      return `PT${secs}S`;
-    };
     for (const sz of safetyZonesWritten) {
-      const { from, to, startMs, endMs, stage } = sz.policy.window;
+      const { from, to, stage } = sz.policy.window;
       if (from === undefined && to === undefined && stage === undefined) continue;
       const existingTask = stage ? stageTaskRefs.get(stage.id) : undefined;
       if (existingTask) {
@@ -3581,9 +3566,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         tally("IfcRelAssignsToProcess");
         continue;
       }
-      const start = from !== undefined ? safetyIfcDateTime(from) : null;
-      const finish = to !== undefined ? safetyIfcDateTime(to) : null;
-      const duration = safetyIfcDuration(from, to, startMs, endMs);
+      const { start, finish, duration } = ifcTaskWindow(sz.policy.window);
       const timeRef = g.add("IFCTASKTIME", [
         $, $, $, en("ELAPSEDTIME"), opt(duration), opt(start), opt(finish),
         $, $, $, $, $, $, $, $, $, $, $, $, $,

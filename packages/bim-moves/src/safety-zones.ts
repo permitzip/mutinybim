@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   containsPoint,
+  triangulateSimplePolygon,
   readSafetyZones,
   resolveSafetyZonePolicy,
   resolveSafetyZoneQueryWindow,
@@ -21,8 +22,9 @@ import { aabbOfPoints, aabbOverlap, loftConvex, p3, type Convex, type P3 } from 
 import { legsOf } from "./drive-path";
 import { byCodePoint, moveScene, slideLine, type StraightMove } from "./moves";
 import { turnLine, type TurnMove } from "./move-turn";
-import type { VehicleMove, VehiclePiece } from "./move-vehicle";
+import { invalidVehicleInput, undrivable, type VehicleMove, type VehiclePiece } from "./move-vehicle";
 import { slideContactInterval } from "./slide-contact";
+import { unmoved } from "./rigid-move";
 import { sweepTurn } from "./turn-contact";
 
 /** Standing or stationary presence at a point on a level (e.g. a worker or parked plant). */
@@ -127,74 +129,23 @@ const EPS = 1e-6;
 const DEFAULT_PERSON_RADIUS_MM = 300;
 const DEFAULT_HEIGHT_MM = 1800;
 
-function cross2(a: Vec2, b: Vec2, c: Vec2): number {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-
-function pointInTriangle(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
-  const c1 = cross2(a, b, p);
-  const c2 = cross2(b, c, p);
-  const c3 = cross2(c, a, p);
-  return c1 >= -EPS && c2 >= -EPS && c3 >= -EPS;
-}
-
-/** Ear-clipping triangulation of a simple counter-clockwise 2D polygon ring. */
-function triangulateRing(ring: readonly Vec2[]): readonly (readonly [Vec2, Vec2, Vec2])[] {
-  // Remove collinear consecutive vertices first.
-  const pts: Vec2[] = [];
-  for (let i = 0; i < ring.length; i++) {
-    const prev = ring[(i - 1 + ring.length) % ring.length];
-    const curr = ring[i];
-    const next = ring[(i + 1) % ring.length];
-    if (!prev || !curr || !next) continue;
-    if (Math.hypot(curr.x - prev.x, curr.y - prev.y) < EPS) continue;
-    if (Math.abs(cross2(prev, curr, next)) > EPS) pts.push(curr);
-  }
-  if (pts.length < 3) return [];
-  const tris: [Vec2, Vec2, Vec2][] = [];
-  const work = [...pts];
-  let guard = work.length * work.length + 16;
-  while (work.length > 3 && guard-- > 0) {
-    let clipped = false;
-    for (let i = 0; i < work.length; i++) {
-      const prev = work[(i - 1 + work.length) % work.length];
-      const curr = work[i];
-      const next = work[(i + 1) % work.length];
-      if (!prev || !curr || !next) continue;
-      if (cross2(prev, curr, next) <= EPS) continue;
-      let containsOther = false;
-      for (let j = 0; j < work.length; j++) {
-        if (j === i || j === (i - 1 + work.length) % work.length || j === (i + 1) % work.length) continue;
-        const other = work[j];
-        if (other && pointInTriangle(other, prev, curr, next)) {
-          containsOther = true;
-          break;
-        }
-      }
-      if (!containsOther) {
-        tris.push([prev, curr, next]);
-        work.splice(i, 1);
-        clipped = true;
-        break;
-      }
-    }
-    if (!clipped) break;
-  }
-  const [w0, w1, w2] = work;
-  if (work.length === 3 && w0 && w1 && w2 && Math.abs(cross2(w0, w1, w2)) > EPS) {
-    tris.push([w0, w1, w2]);
-  }
-  return tris;
-}
-
 /** Extrude a safety zone's polygons into exact convex 3D prisms for continuous swept-contact tests. */
-function zonePrisms(zone: SafetyZoneRecord, openTopFallbackMm: number): Convex[] {
+function zonePrisms(zone: SafetyZoneRecord, openTopFallbackMm: number, skipped: string[]): Convex[] {
   const z0 = zone.bottomMm;
   const z1 = zone.topMm !== null ? zone.topMm : Math.max(z0 + 1000, openTopFallbackMm);
-  if (!(z1 > z0)) return [];
+  if (!(z1 > z0)) {
+    skipped.push(zone.id + ": no usable height.");
+    return [];
+  }
   const out: Convex[] = [];
   for (const ring of zone.polygons) {
-    for (const [a, b, c] of triangulateRing(ring)) {
+    // Keep the actual corners and reject partial caps, as the kernel's prism mesh does.
+    const triangles = triangulateSimplePolygon(ring, true);
+    if (triangles.length !== ring.length - 2 || !triangles.length) {
+      skipped.push(zone.id + ": the outline could not be triangulated completely.");
+      continue;
+    }
+    for (const [a, b, c] of triangles) {
       out.push(loftConvex(
         [p3(a.x, a.y, z0), p3(b.x, b.y, z0), p3(c.x, c.y, z0)],
         [p3(a.x, a.y, z1), p3(b.x, b.y, z1), p3(c.x, c.y, z1)],
@@ -381,13 +332,19 @@ function translateSolid(c: Convex, dir: P3, s: number): Convex {
   return { ...c, points: c.points.map((p) => p3(p.x + s * dir.x, p.y + s * dir.y, p.z + s * dir.z)) };
 }
 
-function rotatePointZ(p: P3, pivot: P3, deg: number): P3 {
-  const rad = (deg * Math.PI) / 180;
-  const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  const dx = p.x - pivot.x;
-  const dy = p.y - pivot.y;
-  return p3(pivot.x + c * dx - s * dy, pivot.y + s * dx + c * dy, p.z);
+/** A forward sweep brackets first contact. Its upper bound is not the end of
+ * contact. Sweep back from the destination to find the final occupied pose. */
+function turningContact(solid: Convex, zone: Convex, pivot: P3, axis: P3, start: number, end: number, unresolved: (reason: string) => void) {
+  const first = sweepTurn(solid, zone, pivot, axis, start, end, 0);
+  if (first.state === "not-proven") unresolved(first.reason);
+  if (first.state !== "blocked") return null;
+  const last = sweepTurn(solid, zone, pivot, axis, end, start, 0);
+  if (last.state !== "blocked") unresolved(last.state === "not-proven" ? last.reason : "unconfirmed final contact");
+  return {
+    enterDeg: first.atDeg,
+    exitDeg: last.state === "blocked" ? last.atDeg : undefined,
+    atMm: unmoved(pivot).turned(pivot, axis, first.atDeg).point(solidCentroid(solid)),
+  };
 }
 
 function vehiclePiecePrism(piece: VehiclePiece, pose: { x: number; y: number; headingDeg: number }, floorMm: number): Convex {
@@ -489,6 +446,20 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
   };
 
   const { motion } = request;
+  const unresolved = (id: string) => (reason: string) => {
+    const message = id + ": " + reason;
+    if (!skipped.includes(message)) skipped.push(message);
+  };
+  if (motion.kind === "standing" || motion.kind === "path") {
+    const radius = motion.radiusMm ?? 0;
+    const height = motion.heightMm ?? DEFAULT_HEIGHT_MM;
+    const base = motion.kind === "standing" ? motion.at.zMm : motion.bottomMm;
+    const points = motion.kind === "standing" ? [motion.at] : motion.points;
+    if (!Number.isFinite(base ?? 0) || !Number.isFinite(radius) || radius < 0 || !Number.isFinite(height) || height <= 0 ||
+        points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+      return empty("not-proven", [...skipped, "Use finite positions, nonnegative radius and positive height."]);
+    }
+  }
 
   if (motion.kind === "standing") {
     const level = model.elements[motion.levelId];
@@ -520,7 +491,10 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
   } else if (motion.kind === "path") {
     const level = model.elements[motion.levelId];
     if (level?.kind !== "level") return empty("not-proven", [...skipped, `Level "${motion.levelId}" was not found.`]);
-    if (motion.points.length < 2) return empty("not-proven", [...skipped, "A path motion requires at least 2 waypoints."]);
+    if (!motion.points.some((point, i, points) => {
+      const previous = points[i - 1];
+      return previous && Math.hypot(point.x - previous.x, point.y - previous.y) > EPS;
+    })) return empty("not-proven", [...skipped, "A path needs at least two distinct waypoints."]);
     const radiusMm = motion.radiusMm ?? (request.subject.category === "people" ? DEFAULT_PERSON_RADIUS_MM : 0);
     const z0 = level.elevationMm + (motion.bottomMm ?? 0);
     const z1 = z0 + (motion.heightMm ?? DEFAULT_HEIGHT_MM);
@@ -560,18 +534,18 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
       const resolved = resolveSafetyZonePolicy(zone.rules, request.subject);
       if (!resolved) continue;
       checkedZones.push(zone.id);
-      const prisms = zonePrisms(zone, sweptBox.max.z + 1000);
-      let best: { enterMm: number; exitMm: number; atMm: P3 } | null = null;
+      const prisms = zonePrisms(zone, sweptBox.max.z + 1000, skipped);
+      let best: { enterMm: number; atMm: P3 } | null = null;
+      let last = 0;
       for (const zp of prisms) {
         if (!aabbOverlap(aabbOfPoints(zp.points), sweptBox)) continue;
         for (const solid of startSolids) {
           const span = slideContactInterval(solid, zp, delta, length);
           if (!span) continue;
+          last = Math.max(last, span[1]);
           if (!best || span[0] < best.enterMm) {
             const c = solidCentroid(translateSolid(solid, delta, span[0]));
-            best = { enterMm: span[0], exitMm: span[1], atMm: c };
-          } else {
-            best.exitMm = Math.max(best.exitMm, span[1]);
+            best = { enterMm: span[0], atMm: c };
           }
         }
       }
@@ -579,7 +553,7 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
         recordOutcome(zone, {
           zoneId: zone.id,
           enterMm: Math.round(best.enterMm * 1000) / 1000,
-          exitMm: Math.round(best.exitMm * 1000) / 1000,
+          exitMm: Math.round(last * 1000) / 1000,
           atMm: { x: Math.round(best.atMm.x * 1000) / 1000, y: Math.round(best.atMm.y * 1000) / 1000, z: Math.round(best.atMm.z * 1000) / 1000 },
         }, resolved);
       }
@@ -591,7 +565,11 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
     if (!line || !Number.isFinite(motion.fromDeg) || !Number.isFinite(motion.toDeg) || scene.moving.grade === "unknown" || scene.moving.pieces.length === 0) {
       return empty("not-proven", [...skipped, `Moving part "${motion.partId}" could not be resolved for turn/slew check.`]);
     }
-    const maxZ = Math.max(...scene.moving.pieces.flatMap((c) => c.points.map((p) => p.z)));
+    // A horizontal or tilted hinge can lift a part above its starting bounds.
+    let maxZ = line.pivot.z;
+    for (const solid of scene.moving.pieces) for (const p of solid.points) {
+      maxZ = Math.max(maxZ, line.pivot.z + Math.hypot(p.x - line.pivot.x, p.y - line.pivot.y, p.z - line.pivot.z));
+    }
     const activities: readonly SafetyZoneActivity[] = ["slewing", "moving", ...extraTriggers];
     const progress = (deg: number) => Math.abs(deg - motion.fromDeg);
 
@@ -600,25 +578,23 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
       const resolved = resolveSafetyZonePolicy(zone.rules, request.subject);
       if (!resolved) continue;
       checkedZones.push(zone.id);
-      const prisms = zonePrisms(zone, maxZ + 1000);
-      let best: { enterDeg: number; exitDeg: number; atMm: P3 } | null = null;
+      const prisms = zonePrisms(zone, maxZ + 1000, skipped);
+      let best: ReturnType<typeof turningContact> = null;
+      let last: number | undefined;
+      const unresolvedTurn = unresolved(zone.id);
       for (const zp of prisms) {
         for (const solid of scene.moving.pieces) {
-          const hit = sweepTurn(solid, zp, line.pivot, line.axis, motion.fromDeg, motion.toDeg, 0);
-          if (hit.state !== "blocked") continue;
-          const enterDeg = progress(hit.loDeg) <= progress(hit.hiDeg) ? hit.loDeg : hit.hiDeg;
-          const exitDeg = progress(hit.loDeg) <= progress(hit.hiDeg) ? hit.hiDeg : hit.loDeg;
-          if (!best || progress(enterDeg) < progress(best.enterDeg)) {
-            const c = rotatePointZ(solidCentroid(solid), line.pivot, hit.atDeg);
-            best = { enterDeg, exitDeg, atMm: c };
-          }
+          const hit = turningContact(solid, zp, line.pivot, line.axis, motion.fromDeg, motion.toDeg, unresolvedTurn);
+          if (!hit) continue;
+          if (!best || progress(hit.enterDeg) < progress(best.enterDeg)) best = hit;
+          if (hit.exitDeg !== undefined && (last === undefined || progress(hit.exitDeg) > progress(last))) last = hit.exitDeg;
         }
       }
       if (best) {
         recordOutcome(zone, {
           zoneId: zone.id,
           enterDeg: Math.round(best.enterDeg * 1000) / 1000,
-          exitDeg: Math.round(best.exitDeg * 1000) / 1000,
+          ...(last !== undefined ? { exitDeg: Math.round(last * 1000) / 1000 } : {}),
           atMm: { x: Math.round(best.atMm.x * 1000) / 1000, y: Math.round(best.atMm.y * 1000) / 1000, z: Math.round(best.atMm.z * 1000) / 1000 },
         }, resolved);
       }
@@ -626,10 +602,9 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
   } else if (motion.kind === "vehicle") {
     const level = model.elements[motion.levelId];
     if (level?.kind !== "level") return empty("not-proven", [...skipped, `Level "${motion.levelId}" was not found.`]);
-    if (!motion.vehicle.pieces.length || !motion.segments.length) {
-      return empty("not-proven", [...skipped, "Vehicle move needs at least one piece and one segment."]);
-    }
     const floorMm = level.elevationMm;
+    const invalid = invalidVehicleInput(motion, floorMm) ?? undrivable(motion)?.detail;
+    if (invalid) return empty("not-proven", [...skipped, invalid]);
     const maxZ = floorMm + Math.max(...motion.vehicle.pieces.map((p) => p.z[1]));
     const legs = legsOf(motion.start, motion.segments);
 
@@ -644,8 +619,10 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
       });
       if (!anyActive) continue;
       checkedZones.push(zone.id);
-      const prisms = zonePrisms(zone, maxZ + 1000);
-      let best: { piece: string; enterMm: number; exitMm: number; atMm: P3 } | null = null;
+      const prisms = zonePrisms(zone, maxZ + 1000, skipped);
+      let best: { piece: string; enterMm: number; atMm: P3 } | null = null;
+      let last: number | undefined;
+      const unresolvedTurn = unresolved(zone.id);
 
       for (const leg of legs) {
         const rev = leg.segment.kind === "straight" ? leg.segment.lengthMm < 0 : leg.segment.deg < 0;
@@ -671,26 +648,22 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
               const span = slideContactInterval(solid, zp, delta, absLen);
               if (!span) continue;
               const enterMm = leg.fromMm + span[0];
-              const exitMm = leg.fromMm + span[1];
+              last = Math.max(last ?? 0, leg.fromMm + span[1]);
               if (!best || enterMm < best.enterMm) {
                 const c = solidCentroid(translateSolid(solid, delta, span[0]));
-                best = { piece: piece.id, enterMm, exitMm, atMm: c };
+                best = { piece: piece.id, enterMm, atMm: c };
               }
             } else {
               const r = leg.segment.radiusMm;
               const sideSign = leg.segment.side === "left" ? 1 : -1;
               const pivot = p3(pose.x - sin * r * sideSign, pose.y + cos * r * sideSign, floorMm);
               const signedDeg = leg.segment.side === "left" ? leg.segment.deg : -leg.segment.deg;
-              const hit = sweepTurn(solid, zp, pivot, p3(0, 0, 1), 0, signedDeg, 0);
-              if (hit.state !== "blocked") continue;
-              const loDeg = Math.min(Math.abs(hit.loDeg), Math.abs(hit.hiDeg));
-              const hiDeg = Math.max(Math.abs(hit.loDeg), Math.abs(hit.hiDeg));
-              const enterMm = leg.fromMm + (loDeg * Math.PI * r) / 180;
-              const exitMm = leg.fromMm + (hiDeg * Math.PI * r) / 180;
-              if (!best || enterMm < best.enterMm) {
-                const c = rotatePointZ(solidCentroid(solid), pivot, hit.atDeg);
-                best = { piece: piece.id, enterMm, exitMm, atMm: c };
-              }
+              const hit = turningContact(solid, zp, pivot, p3(0, 0, 1), 0, signedDeg, unresolvedTurn);
+              if (!hit) continue;
+              const travel = (deg: number) => leg.fromMm + Math.abs(deg) * Math.PI * r / 180;
+              const enterMm = travel(hit.enterDeg);
+              if (hit.exitDeg !== undefined) last = Math.max(last ?? 0, travel(hit.exitDeg));
+              if (!best || enterMm < best.enterMm) best = { piece: piece.id, enterMm, atMm: hit.atMm };
             }
           }
         }
@@ -701,7 +674,7 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
           zoneId: zone.id,
           piece: best.piece,
           enterMm: Math.round(best.enterMm * 1000) / 1000,
-          exitMm: Math.round(best.exitMm * 1000) / 1000,
+          ...(last !== undefined ? { exitMm: Math.round(last * 1000) / 1000 } : {}),
           atMm: { x: Math.round(best.atMm.x * 1000) / 1000, y: Math.round(best.atMm.y * 1000) / 1000, z: Math.round(best.atMm.z * 1000) / 1000 },
         }, resolved);
       }
@@ -715,6 +688,6 @@ export function checkSafetyZoneMove(model: ModelState, request: SafetyZoneCheckR
   permitted.sort((a, b) => byCodePoint(a.zoneId, b.zoneId));
 
   const state: SafetyZoneCheckAnswer["state"] =
-    breaches.length > 0 ? "breached" : warnings.length > 0 ? "warn" : "clear";
+    breaches.length > 0 ? "breached" : skipped.length > 0 ? "not-proven" : warnings.length > 0 ? "warn" : "clear";
   return { state, breaches, warnings, permitted, checkedZones, skipped, basis };
 }

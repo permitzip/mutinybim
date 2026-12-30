@@ -89,6 +89,23 @@ function dayTime(date: string): string {
   return `${date}T00:00:00`;
 }
 
+/** A date-only safety window includes its final day. Express the finish as
+ * the following midnight so that a single-day task lasts a full day. Keep
+ * timestamp bounds at the exact instant used by the kernel's move check. */
+export function ifcTaskWindow(window: { readonly from?: string; readonly to?: string; readonly startMs: number; readonly endMs: number }) {
+  const { from, to, startMs, endMs } = window;
+  const startsOnDay = from !== undefined && isPlannedDate(from);
+  const endsOnDay = to !== undefined && isPlannedDate(to);
+  const finishMs = endsOnDay ? endMs + 1 : endMs;
+  const instant = (ms: number) => Number.isFinite(ms) ? new Date(ms).toISOString().replace(".000Z", "Z") : null;
+  const start = instant(startMs);
+  const finish = instant(finishMs);
+  const duration = !start || !finish ? null : startsOnDay && endsOnDay
+    ? isoDays((finishMs - startMs) / DAY_MS)
+    : `PT${(finishMs - startMs) / 1000}S`;
+  return { start, finish, duration };
+}
+
 /** The export's time stamp as an IfcDateTime (seconds, the zone kept when it says one). */
 export function ifcDateTime(timeStamp: string): string {
   const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?)?/.exec(timeStamp);

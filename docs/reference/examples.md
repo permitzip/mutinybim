@@ -52344,7 +52344,7 @@ const m = units.m;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["zone", "space", "part", "part_type", "construction_stage"] },
+  reads: { all: true },
   parameters: {},
   async run(ctx) {
     const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: m(0) });

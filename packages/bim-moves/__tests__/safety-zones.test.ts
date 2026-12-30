@@ -59,6 +59,19 @@ describe("site-safety zones checked against moves (#1541)", () => {
       } as Command,
     ]);
 
+    const broken = run(m, [{
+      type: "set_element_values",
+      elementIds: ["zone-excavator-tail-swing"],
+      values: { [SITE_ZONE_STAGE_KEY]: "missing-stage" },
+    } as Command]);
+    const missingStage = checkSafetyZoneMove(broken, {
+      subject: { category: "people" },
+      motion: { kind: "standing", levelId: "L1", at: { x: 12_100, y: 10_000 } },
+      activeTriggers: ["slewing"],
+    });
+    expect(missingStage.state).toBe("not-proven");
+    expect(missingStage.skipped[0]).toContain("missing-stage");
+
     // 1. General worker at 2.10 m from slew centre during the dig while slewing -> BREACHED
     const breach = checkSafetyZoneMove(m, {
       subject: { category: "people" },
@@ -172,6 +185,16 @@ describe("site-safety zones checked against moves (#1541)", () => {
       pieces: [{ id: "body", x: [-1200, 4600] as const, y: [-1250, 1250] as const, z: [300, 3000] as const }],
     };
 
+    const impossible = checkSafetyZoneMove(m, {
+      subject: { category: "machines" },
+      motion: {
+        kind: "vehicle", levelId: "L1", vehicle,
+        start: { x: 27_000, y: 11_000, headingDeg: 0 },
+        segments: [{ kind: "arc", side: "left", radiusMm: 1, deg: -90 }],
+      },
+    });
+    expect(impossible.state).toBe("not-proven");
+
     // Reversing from x = 27 m back 8 m: rear bumper starts at 25.8 m and hits x = 23 m at 2800 mm travel
     const reversing = checkSafetyZoneMove(m, {
       subject: { category: "machines" },
@@ -273,6 +296,17 @@ describe("site-safety zones checked against moves (#1541)", () => {
       activeTriggers: ["reversing"],
     }).state).toBe("clear");
 
+    for (const points of [
+      [{ x: 4500, y: 500 }, { x: 4500, y: 500 }],
+      [{ x: 0, y: 0 }, { x: NaN, y: 500 }],
+    ]) {
+      const invalid = checkSafetyZoneMove(m, {
+        subject: { category: "people" },
+        motion: { kind: "path", levelId: "L1", points },
+      });
+      expect(invalid.state).toBe("not-proven");
+    }
+
     // Worker walking from (4500, 4500) straight down into the bottom arm (4500, 500) -> BREACHED at y = 2300 mm (2200 mm travel with 300 mm body radius)
     const walk = checkSafetyZoneMove(m, {
       subject: { category: "people" },
@@ -360,5 +394,13 @@ describe("site-safety zones checked against moves (#1541)", () => {
     expect(slew.breaches[0]!.zoneId).toBe("zone-wall-pinch");
     expect(slew.breaches[0]!.witness.enterDeg).toBeGreaterThan(20);
     expect(slew.breaches[0]!.witness.enterDeg).toBeLessThan(70);
+    // At 90° the arm is still inside. The end of the first contact bracket is not its exit.
+    expect(slew.breaches[0]!.witness.exitDeg).toBeCloseTo(90, 3);
+    const unresolved = checkSafetyZoneMove(m, {
+      subject: { category: "machines" },
+      motion: { kind: "turn", partId: "part-excavator", localAxis: [0, 0, 1], fromDeg: 0, toDeg: 500_000 },
+    });
+    expect(unresolved.state).toBe("not-proven");
+    expect(unresolved.skipped).toHaveLength(1);
   });
 });

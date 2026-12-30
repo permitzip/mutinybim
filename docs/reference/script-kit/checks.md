@@ -703,7 +703,7 @@ export default defineScript({
 
 ## checks.safetyZones
 
-Checks a move (steered vehicle, straight slide, turn/slew, or polyline path) or a standing position against live operational site-safety zones (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, `reversing_path`) created with `civil.createSafetyZone`. Only zones whose active time window (`from`/`to` or linked 4D `stage`) overlaps `when` and whose trigger (`always`, `moving`, `slewing`, `reversing`) matches the motion's intrinsic activity or `activeTriggers` are evaluated. Audience rules resolve specific named roles (such as `signaller`) before broad categories (`people`, `machines`), so a `signaller: permit` rule permits a signaller inside a zone that excludes `people`. Returns `state` (`clear`, `warn`, `breached`, `not-proven`), `breaches` (`exclude`, severity `error`), `warnings` (`warn`, severity `warning`), `permitted` (`permit`), `checkedZones` and `skipped`. Every breach cites the zone as the witness with its active window, subject, matched rule, and exact breach coordinates/travel or angle. Read-only. See `site-safety-zone-moves`.
+Checks a move (steered vehicle, straight slide, turn/slew, or polyline path) or a standing position against live operational site-safety zones (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, `reversing_path`) created with `civil.createSafetyZone`. Only zones whose active time window (`from`/`to` or linked 4D `stage`) overlaps `when` and whose trigger (`always`, `moving`, `slewing`, `reversing`) matches the motion's intrinsic activity or `activeTriggers` are evaluated. Audience rules resolve specific named roles (such as `signaller`) before broad categories (`people`, `machines`), so a `signaller: permit` rule permits a signaller inside a zone that excludes `people`. Returns `state` (`clear`, `warn`, `breached`, `not-proven`), `breaches` (`exclude`, severity `error`), `warnings` (`warn`, severity `warning`), `permitted` (`permit`), `checkedZones` and `skipped`. Every breach names the zone, time window, subject and rule. The witness locates the subject or moving piece at contact. Entry and exit bound all contacts and can include gaps. Use `reads: { all: true }` without a spatial filter so the check sees every zone. Incomplete checks return `not-proven` unless a breach is already known. Read-only. See `site-safety-zone-moves`.
 
 ```ts
 safetyZones(ctx: ScriptContext, spec: SafetyZoneCheckSpec): Promise<SafetyZoneCheckAnswer>
@@ -719,7 +719,7 @@ Search phrases: check move against safety zone, excavator tail swing breach, rev
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["zone", "space", "part", "part_type", "construction_stage"] },
+  reads: { all: true },
   parameters: {},
   async run(ctx) {
     const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.m(0) });
