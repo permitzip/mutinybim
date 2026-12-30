@@ -4,6 +4,7 @@
  * `@permitzip/bim-pack`, `@permitzip/bim-units`, zod and the kernel's
  * published subpaths.
  */
+export { steelJoistProperties } from "./steel-joist";
 export { STRUCTURAL_PACK, STRUCT_PACK_ID, STRUCT_PACK_VERSION, COLUMN_ON_BEAM_RULE, BEAM_SECTION_UNRESOLVED_RULE, FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE } from "./pack";
 export { ADDON_UI } from "./ui";
 export { STRUCTURAL_GRAPHIC_STYLES, STRUCTURAL_GRAPHICS_PROFILE, STRUCTURAL_GRAPHICS_PROFILE_ID } from "./graphics-profile";
@@ -100,6 +101,76 @@ export { DIAPHRAGM_SHEAR_NUMBER_KEYS, DIAPHRAGM_SHEAR_SHEET, DIAPHRAGM_SHEAR_SHE
 export { SHEAR_WALL_INPUTS_NOTE, SHEAR_WALL_SCOPE_NOTE, SHEAR_WALL_UNIT_SHEAR_CALC, SHEAR_WALL_UNIT_SHEAR_CALC_ID, SHEAR_WALL_UNIT_SHEAR_CALC_VERSION, SHEAR_WALL_UNIT_SHEAR_EXAMPLE, runShearWallUnitShear, shearWallUnitShear, shearWallUnitShearInputSchema, type ShearWallSegmentResult, type ShearWallUnitShearInput, type ShearWallUnitShearResult } from "./shear-wall-unit-shear";
 export { SHEAR_WALL_UNIT_SHEAR_REFERENCES } from "./shear-wall-unit-shear-references";
 export { SHEAR_WALL_SOURCED_KEYS, SHEAR_WALL_UNIT_SHEAR_SHEET, SHEAR_WALL_UNIT_SHEAR_SHEET_ID, shearWallUnitShearInputsFromOptions, shearWallUnitShearSheetSpec } from "./shear-wall-unit-shear-sheet";
+export {
+  GEO_BEARING_CAPACITY_CALC,
+  GEO_BEARING_CAPACITY_CALC_ID,
+  GEO_BEARING_CAPACITY_CALC_VERSION,
+  GEO_BEARING_CAPACITY_EXAMPLE,
+  GEO_BEARING_CAPACITY_INPUTS_NOTE,
+  WATER_UNIT_WEIGHT_PCF,
+  geoBearingCapacity,
+  geoBearingCapacityInputSchema,
+  runGeoBearingCapacity,
+  type BearingCapacityMethod,
+  type GeoBearingCapacityInput,
+  type GeoBearingCapacityResult,
+} from "./geo-bearing-capacity";
+export {
+  GEO_CONSOLIDATION_SETTLEMENT_CALC,
+  GEO_CONSOLIDATION_SETTLEMENT_CALC_ID,
+  GEO_CONSOLIDATION_SETTLEMENT_CALC_VERSION,
+  GEO_CONSOLIDATION_SETTLEMENT_EXAMPLE,
+  GEO_CONSOLIDATION_SETTLEMENT_INPUTS_NOTE,
+  boussinesqCenterFactor,
+  consolidationLayerSchema,
+  geoConsolidationSettlement,
+  geoConsolidationSettlementInputSchema,
+  runGeoConsolidationSettlement,
+  verticalStressIncrease,
+  type ConsolidationRegime,
+  type GeoConsolidationLayerResult,
+  type GeoConsolidationSettlementInput,
+  type GeoConsolidationSettlementResult,
+  type StressDistributionMethod,
+} from "./geo-consolidation-settlement";
+export {
+  GEO_IMMEDIATE_SETTLEMENT_CALC,
+  GEO_IMMEDIATE_SETTLEMENT_CALC_ID,
+  GEO_IMMEDIATE_SETTLEMENT_CALC_VERSION,
+  GEO_IMMEDIATE_SETTLEMENT_EXAMPLE,
+  GEO_IMMEDIATE_SETTLEMENT_INPUTS_NOTE,
+  elasticInfluenceFactor,
+  geoImmediateSettlement,
+  geoImmediateSettlementInputSchema,
+  runGeoImmediateSettlement,
+  type FootingRigidity,
+  type GeoImmediateSettlementInput,
+  type GeoImmediateSettlementResult,
+} from "./geo-immediate-settlement";
+export {
+  GEO_BEARING_CAPACITY_REFERENCES,
+  GEO_CONSOLIDATION_SETTLEMENT_REFERENCES,
+  GEO_IMMEDIATE_SETTLEMENT_REFERENCES,
+} from "./geo-calcs-references";
+export {
+  GEO_BEARING_CAPACITY_PLAIN_KEYS,
+  GEO_BEARING_CAPACITY_SHEET,
+  GEO_BEARING_CAPACITY_SHEET_ID,
+  GEO_BEARING_CAPACITY_SOURCED_KEYS,
+  GEO_CONSOLIDATION_SETTLEMENT_SHEET,
+  GEO_CONSOLIDATION_SETTLEMENT_SHEET_ID,
+  GEO_IMMEDIATE_SETTLEMENT_PLAIN_KEYS,
+  GEO_IMMEDIATE_SETTLEMENT_SHEET,
+  GEO_IMMEDIATE_SETTLEMENT_SHEET_ID,
+  GEO_IMMEDIATE_SETTLEMENT_SOURCED_KEYS,
+  geoBearingCapacityInputsFromOptions,
+  geoBearingCapacitySheetSpec,
+  geoConsolidationSettlementInputsFromOptions,
+  geoConsolidationSettlementSheetOptions,
+  geoConsolidationSettlementSheetSpec,
+  geoImmediateSettlementInputsFromOptions,
+  geoImmediateSettlementSheetSpec,
+} from "./geo-calcs-sheet";
 export { W_BEAM_STRENGTH_CALC, W_BEAM_STRENGTH_CALC_ID, W_BEAM_STRENGTH_CALC_VERSION, W_BEAM_STRENGTH_MODEL_CALC, W_BEAM_STRENGTH_MODEL_CALC_ID, W_BEAM_STRENGTH_MODEL_CALC_VERSION, runWBeamStrength, runWBeamStrengthOnModel, wBeamStrengthInputSchema, wBeamStrengthModelInputSchema, type WBeamStrengthInput, type WBeamStrengthModelInput, type WBeamStrengthResult, type WBeamStrengthStatus, type WBeamStrengthOutcome, type WBeamFlexureState } from "./w-beam-strength";
 export { W_BEAM_DESIGN_CALC, W_BEAM_DESIGN_CALC_ID, W_BEAM_DESIGN_CALC_VERSION, runWBeamDesign, wBeamDesignInputSchema, type WBeamDesignInput, type WBeamDesignResult, type WBeamCandidateResult, type WBeamCandidateStatus, type WBeamCandidateEvaluation } from "./w-beam-design";
 export { SET_W_BEAM_SECTION_COMMAND, SET_W_BEAM_SECTION_COMMAND_DEF, setWBeamSectionCommandSchema, W_BEAM_SIZING_STATE_KEY, W_BEAM_SIZING_SECTION_KEY, W_BEAM_SIZING_RUN_KEY, W_BEAM_SIZING_CATALOGUE_KEY, W_BEAM_SIZING_REASON_KEY } from "./w-beam-sizing";
