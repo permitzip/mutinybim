@@ -25,6 +25,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`attach_record_evidence`](#attach_record_evidence) | kernel |
 | [`attach_run_face`](#attach_run_face) | kernel |
 | [`auto_connect_runs`](#auto_connect_runs) | kernel |
+| [`calibrate_reference_region`](#calibrate_reference_region) | kernel |
 | [`calibrate_underlay`](#calibrate_underlay) | kernel |
 | [`change_elevation`](#change_elevation) | kernel |
 | [`civil.bucket_cut`](#civilbucket_cut) | add-on |
@@ -451,6 +452,18 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - a: { elementId: string; port: string }
 - b: { elementId: string; port: string }
 - idPrefix: string
+
+## calibrate_reference_region
+
+- underlayId: string
+- regionId: string
+- name: string
+- expectedDigest: string
+- pageSize: { x: number; y: number }
+- rect: { min: { x: number; y: number }; max: { x: number; y: number } }
+- a: { x: number; y: number }
+- b: { x: number; y: number }
+- distanceMm: number
 
 ## calibrate_underlay
 
