@@ -292,6 +292,13 @@ export type ScriptBranchAction =
       readonly resolutions?: readonly ScriptBranchMergeIntoResolution[];
       readonly includeIds?: readonly string[];
       readonly closeSource?: boolean;
+    }
+  /** #1488: preview or start a reviewed reversal branch for a specific historical merge revision on Main. */
+  | {
+      readonly action: "reverse_merge";
+      readonly revision: number;
+      readonly name?: string;
+      readonly summary?: string;
     };
 
 /** A request to the authenticated host. No scene data or authority comes from the script. */
@@ -614,6 +621,14 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       resolutions: mergeIntoResolutionsInputSchema.optional(),
       includeIds: mergeIncludeIdsSchema.optional(),
       closeSource: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("reverse_merge"),
+      revision: z.number().int().min(1),
+      name: branchLabelText.optional(),
+      summary: branchSummaryText,
     })
     .strict(),
   z

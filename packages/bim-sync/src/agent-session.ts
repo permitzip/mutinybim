@@ -260,6 +260,11 @@ export class AgentSession {
     return this.client.mergeIntoAvailable();
   }
 
+  /** #1488: the server previews and starts reviewed reversal branches for Main merges. */
+  reverseMergeAvailable(): boolean {
+    return this.client.reverseMergeAvailable();
+  }
+
   coverageAvailable(): boolean {
     return this.client.coverageAvailable();
   }

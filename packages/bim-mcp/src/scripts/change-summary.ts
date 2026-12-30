@@ -79,6 +79,8 @@ export const BRANCH_PROPOSAL_APPROVAL_REASON = "Saving a proposal requires appro
 
 /** #850: approving and landing a hosted branch merge into Main or its parent always asks a person. */
 export const BRANCH_APPROVE_MERGE_APPROVAL_REASON = "Approving and merging a hosted branch into Main (or its parent branch) changes the target line and requires explicit human approval every time.";
+/** #1488: starting a proposed reversal branch asks a person first; Main remains unchanged until the proposal passes review. */
+export const BRANCH_REVERSE_MERGE_APPROVAL_REASON = "Starting a proposed reversal branch from a historical merge requires approval. Main stays unchanged until the reversal proposal passes review.";
 
 export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>): ScriptChangeReport {
   const summary: ScriptChangeSummary = { creates: 0, edits: 0, deletes: 0, crossSystem: false, touchesSignoffs: false, insidePreviewedScope: true };
@@ -89,6 +91,8 @@ export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch
       ? { tier: "ask_every_time", reasons: [BRANCH_PROPOSAL_APPROVAL_REASON] }
       : output.branchAction.action === "approve_merge"
         ? { tier: "ask_every_time", reasons: [BRANCH_APPROVE_MERGE_APPROVAL_REASON] }
+      : output.branchAction.action === "reverse_merge"
+        ? { tier: "ask_every_time", reasons: [BRANCH_REVERSE_MERGE_APPROVAL_REASON] }
       : output.branchAction.action === "close"
         ? { tier: "ask_every_time", reasons: [BRANCH_CLOSE_APPROVAL_REASON] }
         : output.branchAction.action === "merge_into"
