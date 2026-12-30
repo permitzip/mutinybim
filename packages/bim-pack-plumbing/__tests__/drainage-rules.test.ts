@@ -49,6 +49,20 @@ describe("drainage lint pack", () => {
     expect(pumpFinding?.fix?.tool).toBe("bim_edit_load_point");
   });
 
+  it("checks the basement against its own sewer and flags both risks when reassigned uphill", () => {
+    const b = new DrainageBuilding();
+    b.manhole({ invertFt: -12, rimFt: -11, confidence: "verified" }, "mh-1", "MH-1");
+    b.manhole({ invertFt: -8.5, rimFt: -2, confidence: "verified" }, "mh-2", "MH-2");
+    b.drains("upper", "lvl-1", 1, 2, "mh-2");
+    b.ok({ type: "create_load", loads: [{ id: "deep", service: "sanitary", anchor: { kind: "point", levelId: "lvl-b", position: { x: 0, y: 0 } }, values: { dfu: 4 }, servedBy: "mh-1" }] });
+    expect(findings(b.head)).toEqual([]);
+    b.ok({ type: "edit_load_point", loadId: "deep", servedBy: "mh-2" });
+    expect(findings(b.head).map((f) => [f.rule, f.elementIds])).toEqual([
+      ["sewer-floor-needs-pump", ["lvl-b", "mh-2"]],
+      ["sewer-floor-needs-backwater", ["lvl-b", "mh-2"]],
+    ]);
+  });
+
   it("naming SGP-1 (with a backwater valve) as the basement drains' source clears both", () => {
     const b = new DrainageBuilding();
     b.manhole({ invertFt: -8.5, rimFt: -2, confidence: "verified" });
