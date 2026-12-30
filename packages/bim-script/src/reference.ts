@@ -1393,6 +1393,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("tracer-slice"),
   },
   {
+    name: "thermal.setTracerPassages",
+    summary: "Attach OpenFOAM duct cells or other solver samples inside round ducts, pipes or hoses to a timed tracer volume. Use reads: { all: true } and the same run ID, frame seconds and concentration reference as thermal.setTracerVolume. Give a method, model inputs to watch, and up to 32 uniquely named routes with up to 4096 cells total. Give each sampled cylinder a model centre in mm, nonzero axial direction, length and diameter in mm. Each frame uses thermal.encodeTracerRuns on a flat list of the volume's band codes in route then cell order, at most 256000 encoded characters total. Leave uncomputed regions out. The 3D viewer does not invent samples, connect gaps or change the printed plane.",
+    topics: ["thermal", "CFD", "ducts", "tracer transport", "passages"],
+    searchPhrases: ["tracer passages", "duct tracer", "hose playback", "exhaust plume and duct", "duct contaminant", "openfoam duct cells", "round passage samples", "exhaust hose tracer"],
+    signature: "setTracerPassages(ctx: ScriptContext, viewId: string, spec: { runId: string, method: string, watchedIds: string[], routes: { label: string, cells: { centerMm: [number, number, number], axis: [number, number, number], diameterMm: number, lengthMm: number }[] }[], frames: { seconds: number, bands: string }[] }): void",
+    example: kitExampleSource("tracer-volume"),
+  },
+  {
     name: "thermal.setTracerVolume",
     summary: "Run OpenFOAM separately or use another external CFD solver. With reads: { all: true }, attach the 3D concentration bands once to an existing thermal.setTracerSlice playback with the same runId. Give absolute first cell centre and spacing in mm. Index from zero along +X fastest, then +Y, then +Z. Use full grid indices for sourceCell and outletCells in playback outlet order. Use thermal.encodeTracerRuns on the full mask (1 air, 0 solid) and separately on each frame of air cells only, in playback time order. Code 0 is below 0.0001 C/Cref. Codes 1 through 7 start at 0.0001, 0.001, 0.01, 0.05, 0.2, 1 and 5. Match the plan's sampled centres, masks and bands. Supply the full solved field at each time. The outlet amounts come from the recorded integrals. Optional downstream stations report separately solved cumulative fractions passing world points in model mm. Give the method, watched equipment and route IDs, and unique station labels. Use zero-based upstream outlet indices once across stations. Passed mass cannot exceed the connected outlet totals. Never add downstream totals to room removal. Limits are 256 cells per axis, 131072 cells per grid, 8000000 across frames and 256000 encoded characters in total.",
     topics: ["thermal", "CFD", "3D concentration field", "volumetric playback", "contaminant transport", "exhaust"],
@@ -3011,7 +3019,10 @@ export interface PlanVisibilityElement {
   readonly id: string;
   readonly kind: string;
   readonly mark: string | null;
+  /** The discipline it is stored under. */
   readonly discipline: string;
+  /** The disciplines whose plans draw it in ink: the stored one, then for a part stored under "general" those the IFC class its type names belongs to. "all" is every discipline's. */
+  readonly drawnFor: readonly string[];
   readonly drawn: boolean;
   /** halftone is another discipline's work printed as reference; ink the view's own. Null when not drawn. */
   readonly tone: "ink" | "halftone" | null;
@@ -10994,7 +11005,7 @@ export interface DraftTurnSpec { angleDeg: number; bendRadius: Measure; extensio
 export interface DraftRepeatSpec { count: number; spacing: Measure; directionDeg: number }
 export interface DraftPathSpec extends DraftAppearance { view: string; points: readonly PlanPoint[]; closed?: boolean; bendRadius?: Measure | readonly Measure[]; width?: Measure; startTurn?: DraftTurnSpec; endTurn?: DraftTurnSpec; cornerTails?: { vertex: number; angleDeg: number; extension: Measure; separation?: Measure }; repeat?: DraftRepeatSpec; group?: string; id?: string }
 export interface DraftDistributeSpec extends DraftAppearance { view: string; path: readonly PlanPoint[]; diameter: Measure; count?: number; spacing?: Measure; align?: "start" | "center" | "end"; sides?: number; group?: string; id?: string }
-export interface DraftRegionBelowSpec extends DraftAppearance { view: string; path: readonly PlanPoint[]; depth: Measure; hatch?: HatchPattern; boundary?: boolean; group?: string; id?: string }
+export interface DraftRegionBelowSpec extends DraftAppearance { view: string; path: readonly PlanPoint[]; depth: Measure; hatch?: HatchPattern; fillColour?: string; boundary?: boolean; group?: string; id?: string }
 export interface DraftElevationMarkerSpec extends DraftAppearance { view: string; at: PlanPoint; elevation?: Measure; level?: string; label?: string; glyph: "triangle" | "target"; side?: "left" | "right"; lineLength?: Measure; size: Measure; textHeight: Measure; group?: string; id?: string }
 export interface DraftPlaced { readonly group: string; readonly items: readonly string[] }
 export interface DraftGroupInfo { readonly group: string; readonly items: number; readonly kinds: Readonly<Record<string, number>>; readonly min: { readonly x: Measure; readonly y: Measure }; readonly max: { readonly x: Measure; readonly y: Measure } }
@@ -12385,6 +12396,15 @@ export interface RacewayCostComparison {
   }[];
 }
 
+/** Additional phase-size wires on a single assigned conduit span. */
+export interface ExtraConductor {
+  readonly segmentId: string;
+  readonly role: "traveler" | "switched_hot" | "spare";
+  readonly count: number;
+  /** Number carrying current simultaneously, in addition to the base circuit. */
+  readonly currentCarrying: number;
+}
+
 export type ConduitReview = {
   readonly segmentId: string;
   readonly linkIds: readonly string[];
@@ -12395,7 +12415,11 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
+  readonly conduitType: "emt" | "fmc";
+  /** Links using a complete feeder type set with explicit neutralCount: 0. */
+  readonly phaseOnlyLinkIds: readonly string[];
   readonly conductors: number;
+  readonly extraConductors: readonly (ExtraConductor & { readonly linkId: string })[];
   readonly areaIn2: number;
   readonly allowedIn2: number;
   readonly usedPct: number;
@@ -13401,11 +13425,13 @@ export interface SizeDuctsSpec {
   readonly idPrefix?: string;
 }
 export interface SizeDuctsResult {
-  /** applied: at least one segment was resized. An apply can be partial: compare appliedCount with the changed segments, and read skipped. */
-  readonly systemId: string | null; readonly applied: boolean; readonly appliedCount: number;
-  /** holdHeight: the depth held, mm (null: none). heightHeld false: no width at that depth meets the criteria, so suggested is the least sheet metal at any depth; note says so. */
-  readonly segments: readonly { readonly segmentId: string | null; readonly cfm: number; readonly shape: "rect" | "round"; readonly current: RunSize | null; readonly suggested: RunSize; readonly changed: boolean; readonly applied: boolean; readonly velocityFpm: number | null; readonly frictionInPer100Ft: number | null; readonly holdHeight: number | null; readonly heightHeld: boolean | null; readonly note?: string }[];
-  /** Segments not sized or not resized, and why. With apply, the run's report lists them too. */
+  readonly systemId: string | null;
+  readonly applied: boolean;
+  readonly appliedCount: number;
+  readonly segments: readonly DuctSizeProposal[];
+  /** What these sizes leave out, in words to pass on. */
+  readonly notCovered: readonly string[];
+  /** Segments not sized or not resized, and why. With \`apply: true\` the run's report also lists them. */
   readonly skipped: readonly { readonly segmentId: string; readonly reason: string }[];
 }
 export interface AirBalanceSpec { readonly scope?: "model" | "level" | "zone"; readonly level?: string; readonly zoneId?: string; readonly system?: string }
@@ -19981,7 +20007,38 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface DuctSizeProposal {
+  readonly segmentId: string | null;
+  readonly cfm: number;
+  readonly shape: "rect" | "round";
+  readonly current: RunSize | null;
+  readonly suggested: RunSize;
+  readonly changed: boolean;
+  readonly applied: boolean;
+  readonly velocityFpm: number | null;
+  readonly frictionInPer100Ft: number | null;
+  /** Rectangular: the depth the sizing held (\`holdHeight\`, else the segment's own), mm; \`null\` when none was held. */
+  readonly holdHeight: number | null;
+  /** Whether \`suggested\` is at \`holdHeight\`. \`false\`: no width at that depth meets the criteria, so \`suggested\` is the least sheet metal at any depth (see \`note\`). \`null\` when no depth was held. */
+  readonly heightHeld: boolean | null;
+  /** Why the depth was not held, when it was not. */
+  readonly note?: string;
+  /** The criteria the size meets. */
+  readonly criteria: { readonly frictionInPer100Ft: number; readonly maxVelocityFpm: number; readonly maxAspectRatio: number };
+  readonly basis: DuctSizingBasis;
+}
+/** What a duct size rests on. */
+export interface DuctSizingBasis {
+  readonly method: "equal_friction_with_velocity_limit";
+  readonly criteria: { readonly frictionInPer100Ft: DuctSizingSource; readonly maxVelocityFpm: DuctSizingSource; readonly maxAspectRatio: DuctSizingSource };
+  readonly airflow: "given" | "carried";
+  /** \`typical\`: galvanized duct, and air at 20 °C and sea level. */
+  readonly material: DuctSizingSource;
+  readonly temperature: DuctSizingSource;
+  readonly altitude: DuctSizingSource;
+}
+/** Where a sizing input came from: this call, the system's own design, another system of the same kind (a lookup by \`systemKind\`), or a general value nobody chose for this project. */
+export type DuctSizingSource = "given" | "system" | "same_kind_system" | "typical";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
@@ -20100,7 +20157,7 @@ export function referenceMarkdown(): string {
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
-    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Only the owner can create or end links in the hosted editor.",
+    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. Only the owner can create or end links in the hosted editor.",
     "",
     "## Start here: whole example scripts",
     "",
