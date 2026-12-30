@@ -124,6 +124,10 @@ it.each(["builtin:cabinet-exhaust-390@1", "builtin:inline-fan-10@1"])("draws and
   b.ok({ type: "set_element_values", elementIds: ["fan"], values: { "electrical.switch_leg": "A" } });
   plan(b, { style: "arcs" });
   const m = b.head;
+  const controls = lightingControlsDiagramGraph(m.elements, diagramHintsSchema.parse({}));
+  expect(controls.reads).toContain("fan");
+  expect(controls.roots.flatMap(root => [root, ...root.children]).find(node => node.id === "zone:a")?.lines)
+    .not.toContainEqual({ text: "LOAD: NO LOADS" });
   const graph = new EffectGraph(effectReads(ELECTRICAL_EFFECTS, m.elements));
   const handle = graph.handle("sw");
   if (!handle) throw new Error("No switch handle");
@@ -138,6 +142,7 @@ it.each(["builtin:cabinet-exhaust-390@1", "builtin:inline-fan-10@1"])("draws and
   expect(picked.filter(j => j.kind === "switch_leg").map(j => [j.a, j.b])).toEqual([["sw", "fan"]]);
   b.ok({ type: "set_element_values", elementIds: ["fan"], values: { "electrical.control_emergency_mode": "unswitched" } });
   const next = b.head;
+  expect(lightingControlsDiagramGraph(next.elements, diagramHintsSchema.parse({})).reads).not.toContain("fan");
   expect(deriveCircuitGraphics(next, view(next), visiblePlanParts(next, view(next)), SCALE).map(g => g.kind)).toEqual(["circuit"]);
 }));
 
