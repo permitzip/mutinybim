@@ -1188,7 +1188,7 @@ Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal
 conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
 ```
 
-Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
+Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, short EMT, nipple, ordinaryScreen, ordinary fill, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
 
 <details><summary>Example script</summary>
 
@@ -1199,7 +1199,7 @@ import { defineScript, electrical } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "service_link", "service_catalog", "determination"] },
+  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "run_fitting", "part", "service_link", "service_catalog", "determination"] },
   parameters: {
     segmentId: { type: "text", label: "Conduit segment id", default: "hp1-raceway-s1", maxLength: 200 },
   },
@@ -1211,6 +1211,11 @@ export default defineScript({
     const review = electrical.conduitReview(ctx, segmentId);
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
+    // Short EMT can still show the ordinary comparison. Confirm full length
+    // and nipple eligibility separately before deciding fill or adjustment.
+    if (review.status === "unverified" && review.ordinaryScreen) {
+      ctx.report("Ordinary fill and adjustment without exceptions", review.ordinaryScreen);
+    }
   },
 });
 ```

@@ -125,12 +125,15 @@ function adjacentLeg(elements: Elements, leg: RunSegment, side: "start" | "end",
 /** Credit straight pieces only, with both bend cutbacks removed. Each leg
  * must already carry the same assignments. Never infer missing conductors. */
 function continuousEmt(elements: Elements, assignments: ReturnType<typeof serviceLinksByRun>) {
-  const verified = new Map<string, boolean>();
+  // A valid short chain can support an ordinary comparison. An unresolved
+  // connection, assignment or cutback cannot establish even that basis.
+  type LengthProof = "long" | "short" | false;
+  const verified = new Map<string, LengthProof>();
   return (first: RunSegment, links: readonly ServiceLink[]) => {
     const cached = verified.get(first.id);
     if (cached !== undefined) return cached;
     const pending = new Set([first]);
-    function check() {
+    function check(): LengthProof {
       let straightMm = 0;
       let ends = 0;
       for (const leg of pending) {
@@ -150,7 +153,8 @@ function continuousEmt(elements: Elements, assignments: ReturnType<typeof servic
           else pending.add(next);
         }
       }
-      return ends === 2 && straightMm > SHORT_MM;
+      if (ends !== 2) return false;
+      return straightMm > SHORT_MM ? "long" : "short";
     }
     const ok = check();
     for (const leg of pending) verified.set(leg.id, ok);
@@ -167,7 +171,7 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
   const { elements } = model;
   const assignments = serviceLinksByRun(elements);
   const extrasByLink = new Map<ServiceLink, ReturnType<typeof extraInventory>>();
-  const partOfLongRun = continuousEmt(elements, assignments);
+  const lengthProof = continuousEmt(elements, assignments);
   const nec = recordedNec(elements);
   const outsideNec = modelCodeOutsideNec(model);
   return (segmentId: string) => {
@@ -196,7 +200,8 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
     if (lengthMm <= SHORT_MM && conduitType !== "emt") {
       return unknown("For segments up to 24 inches, check possible nipple exceptions separately.");
     }
-    if (lengthMm <= SHORT_MM && !partOfLongRun(segment, links)) {
+    const proof = lengthMm <= SHORT_MM ? lengthProof(segment, links) : "long";
+    if (!proof) {
       return unknown("Cannot confirm more than 24 inches of continuous EMT. Check the bends, assignments and possible nipple exceptions.");
     }
     const conductors: FillConductor[] = [];
@@ -223,6 +228,23 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
           extraConductors.push({ linkId: link.id, ...extra });
         }
       }
+    }
+    // NEC Ch. 9 Table 1 Note 4 and 310.15(C)(1) exceptions require separate
+    // review. A short length alone establishes neither eligibility nor a violation.
+    if (proof === "short") {
+      const ordinary = installedConduitFill(nec, "emt", trade.metric, conductors);
+      if (ordinary.status === "unverified") return unknown(ordinary.reason);
+      const { status, ...fill } = ordinary;
+      const reason = `Ordinary fill uses ${fill.areaIn2.toFixed(4)} in² against ${fill.allowedIn2.toFixed(4)} in². ` +
+        "Straight EMT totals at most 24 inches. Check full length and nipple eligibility. No exception applied.";
+      return {
+        ...unknown(reason),
+        ordinaryScreen: {
+          ...fill, inventory: conductors, phaseOnlyLinkIds, extraConductors, exceptionApplied: false,
+          comparison: status === "within_limit" ? "within_ordinary_limit" : "above_ordinary_limit",
+          adjustment: carryingScreen(nec, carrying, unresolvedNeutralLinkIds, extraConductors),
+        },
+      } as const;
     }
     const result = installedConduitFill(nec, conduitType, trade.metric, conductors);
     if (result.status === "unverified") return { ...unknown(result.reason), conduitType };
