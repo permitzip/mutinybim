@@ -362,6 +362,9 @@ export interface ViewSiteImagery {
 /** Peers that store and resolve reusable first-class view templates (`view_template` elements & `ViewProps.viewTemplateId`). */
 export const VIEW_TEMPLATES_FEATURE = "views:templates";
 
+/** Peers that store and synchronize native named, ordered sheet sets (`sheet_set` elements and `create_sheet_set` / `update_sheet_set` / `delete_sheet_set`). */
+export const DOCUMENTS_SHEET_SETS_FEATURE = "documents:sheet_sets";
+
 /** Which parts a plan marks on its own (`ViewProps.partMarkFilter`). A list left out doesn't filter; given both, a part must be on each. */
 export interface PartMarkFilter {
   /** Disciplines marked. A parent takes in its children (Fire protection its fire alarm), as the view's own discipline does. */
