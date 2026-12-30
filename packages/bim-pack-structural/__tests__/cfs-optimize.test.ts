@@ -23,7 +23,7 @@ describe("choosing", () => {
   it("passes over lighter studs that fail in bearing for a heavier one that passes", async () => {
     const r = await compare(await steelWall({}, WIND), "SW", WALL);
     const best = r.candidates[0]!;
-    expect([r.outcome, best.label, best.standing]).toEqual(["change", "600S162-43, at 24 in, track 600T125-43", "feasible"]);
+    expect([r.outcome, best.label, best.standing]).toEqual(["change", '600S162-43, at 24", track 600T125-43', "feasible"]);
     expect(r.recommended).toBe(best.id);
     const lighter = r.candidates.filter((c) => c.amounts.weightLb! < best.amounts.weightLb!);
     expect(lighter).toHaveLength(2);
@@ -36,7 +36,7 @@ describe("choosing", () => {
   it("weighs every member it lays out, and only once each", async () => {
     const m = await steelWall();
     const r = await compare(m, "SW", { studs: ["600S162-54"], spacingsMm: [MM(16)] });
-    const c = by(r, "600S162-54, at 16 in");
+    const c = by(r, '600S162-54, at 16"');
     const read = cfsWallOf(m.elements, m.elements.SW!)!;
     // The same framing as the model's: its members by gross section area and 490 lb per cubic foot.
     const area: Record<string, number> = { "600S162-54": 0.556, "600T125-54": 0.491, "800S162-54": 0.67, "150U050-54": 0.13 };
@@ -52,13 +52,13 @@ describe("choosing", () => {
     const wall = await compare(await steelWall({}, WIND), "SW", { studs: ["600S162-33", "600S162-43", "600S162-54"], spacingsMm: [MM(12), MM(16), MM(24)], carries: CARRIES, ...all });
     expect(wall.searched).toMatchObject({ made: 9, exhaustive: true });
     for (const c of wall.candidates) {
-      const [, mil, at] = /^600S162-(\d\d), at (\d\d) in/.exec(c.label)!;
+      const [, mil, at] = /^600S162-(\d\d), at (\d\d)"/.exec(c.label)!;
       const drawn = await steelWall({ stud: `600S162-${mil}`, track: `600T125-${mil}`, spacingMm: MM(Number(at)) }, { ...WIND, studAxialLb: (100 * Number(at)) / 16 });
       expect([c.label, flat(c)]).toEqual([c.label, flat((await compare(drawn, "SW", { studs: [`600S162-${mil}`] })).current)]);
     }
     const floor = await compare(await steelFloor(), "SF", { ...FLOOR, ...all });
     for (const c of floor.candidates) {
-      const [, mil, at] = /^1000S162-(\d\d), at (\d\d) in/.exec(c.label)!;
+      const [, mil, at] = /^1000S162-(\d\d), at (\d\d)"/.exec(c.label)!;
       const drawn = await steelFloor({}, { joist: `1000S162-${mil}`, rim: `1000T200-${mil}`, spacingMm: MM(Number(at)) });
       expect([c.label, flat(c)]).toEqual([c.label, flat((await compare(drawn, "SF", { joists: [`1000S162-${mil}`] })).current)]);
     }
@@ -99,9 +99,9 @@ describe("choosing", () => {
     const load = { studAxialLb: 1200 };
     const ewm = await compare(await steelWall({}, load), "SW", q);
     const dsm = await compare(await steelWall({}, { ...load, directStrength: {} }), "SW", q);
-    expect([ewm.strengthMethod, ewm.candidates[0]!.label.slice(0, 20)]).toEqual(["Effective Width Method", "600S162-33, at 24 in"]);
-    expect([dsm.strengthMethod, dsm.candidates[0]!.label.slice(0, 20)]).toEqual(["Direct Strength Method", "600S162-33, at 16 in"]);
-    expect(by(dsm, "600S162-33, at 24 in")).toMatchObject({ standing: "failed", governs: { check: "Compression with bending" } });
+    expect([ewm.strengthMethod, ewm.candidates[0]!.label.slice(0, 18)]).toEqual(["Effective Width Method", '600S162-33, at 24"']);
+    expect([dsm.strengthMethod, dsm.candidates[0]!.label.slice(0, 18)]).toEqual(["Direct Strength Method", '600S162-33, at 16"']);
+    expect(by(dsm, '600S162-33, at 24"')).toMatchObject({ standing: "failed", governs: { check: "Compression with bending" } });
     const lrfd = await compare(await steelWall({}, { method: "LRFD", studAxialLb: 1700, transversePsf: 24 }), "SW", q);
     expect([lrfd.method, lrfd.current.governs!.target, ewm.method, ewm.current.governs!.target]).toEqual(["LRFD", "Kings at D1", "ASD", "Header at D1"]);
   });
@@ -110,10 +110,10 @@ describe("choosing", () => {
     const r = await compare(await steelFloor(), "SF", FLOOR);
     expect(r).toMatchObject({ outcome: "keep", recommended: null, current: { standing: "feasible" } });
     // 24 in apart each joist carries half as much again: bending governs, and 68 mil isn't enough either.
-    const [at16, at24] = [by(r, "1000S162-54, at 16 in"), by(r, "1000S162-54, at 24 in")];
+    const [at16, at24] = [by(r, '1000S162-54, at 16"'), by(r, '1000S162-54, at 24"')];
     expect(at16.standing).toBe("feasible");
     expect(at24).toMatchObject({ standing: "failed", governs: { target: "Joists", check: "Bending that compresses the top flange" } });
-    expect(by(r, "1000S162-68, at 24 in").standing).toBe("failed");
+    expect(by(r, '1000S162-68, at 24"').standing).toBe("failed");
   });
 
   it("says that nothing passes, and what stops it", async () => {
@@ -128,14 +128,14 @@ describe("choosing", () => {
     const r = await compare(await steelWall({}, { studAxialLb: 1200 }), "SW", { ...WALL, closePercent: 50 });
     expect(r.close.length).toBeGreaterThan(0);
     expect(r.close[0]!.heavierLb).toBeGreaterThan(0);
-    expect(r.close[0]!.differs.join("; ")).toMatch(/at 16 in; \d+ more pieces; worst ratio/);
+    expect(r.close[0]!.differs.join("; ")).toMatch(/at 16"; \d+ more pieces; worst ratio/);
   });
 });
 
 describe("what governs", () => {
   it("lets deflection rule out a floor that is strong enough", async () => {
     const r = await compare(await steelFloor({ patternPsf: 25, service: { steadyPsf: 0, patternPsf: 25, spanOver: 720, source: S } }), "SF", FLOOR);
-    expect(by(r, "1000S162-68, at 24 in")).toMatchObject({ standing: "failed", governs: { target: "Joists", check: "Deflection" }, reasons: [expect.stringMatching(/^Joists: deflection at 1\.\d\d$/)] });
+    expect(by(r, '1000S162-68, at 24"')).toMatchObject({ standing: "failed", governs: { target: "Joists", check: "Deflection" }, reasons: [expect.stringMatching(/^Joists: deflection at 1\.\d\d$/)] });
   });
 
   it("lets a connection rule it out", async () => {
@@ -159,12 +159,12 @@ describe("what the engineer stated for the framing as it is", () => {
   it("moves a stud's load with the spacing only on the engineer's word", async () => {
     const m = await steelWall({}, { studAxialLb: 900 });
     const q = { spacingsMm: [MM(16), MM(24)], carries: CARRIES };
-    const wide = by(await compare(m, "SW", q), "at 24 in");
+    const wide = by(await compare(m, "SW", q), 'at 24"');
     const p = await ask(m, (ctx) => structural.previewSteelFraming(ctx, "SW", wide.id, q));
-    expect(p.settings).toEqual(expect.arrayContaining([{ what: "Spacing", from: "at 16 in", to: "at 24 in" }, { what: "Stated load on each stud", from: "900 lb", to: "1350 lb" }]));
+    expect(p.settings).toEqual(expect.arrayContaining([{ what: "Spacing", from: 'at 16"', to: 'at 24"' }, { what: "Stated load on each stud", from: "900 lb", to: "1350 lb" }]));
     expect(p.reactions).toEqual([{ at: "each common stud", beforeLb: 900, afterLb: 1350, upliftBeforeLb: 0, upliftAfterLb: 0 }]);
     const { studLoad: _, ...rest } = CARRIES;
-    const silent = by(await compare(m, "SW", { ...q, carries: rest }), "at 24 in");
+    const silent = by(await compare(m, "SW", { ...q, carries: rest }), 'at 24"');
     expect([silent.standing, silent.reasons.join(" ")]).toEqual(["incomplete", expect.stringMatching(/carries.studLoad/)]);
     // The older list takes the load up too, and never says that a new spacing fits.
     const old = await ask(m, (ctx) => structural.steelWallOptions(ctx, "SW", [{ name: "as is" }, { name: "wide", spacingMm: MM(24) }]));
@@ -189,7 +189,7 @@ describe("what the engineer stated for the framing as it is", () => {
     const m = await steelFloor({ members: { J3: { points: [{ atMm: 2000, loadLb: 100 }], source: S } } });
     const named = cfsDeckOf(m.elements, m.elements.SF!)!.settings.design!.members;
     expect(Object.keys(named)).toEqual(["J3"]);
-    expect(by(await compare(m, "SF", { spacingsMm: [MM(12)], carries: CARRIES }), "at 12 in").reasons.join(" ")).toMatch(/J3 by name/);
+    expect(by(await compare(m, "SF", { spacingsMm: [MM(12)], carries: CARRIES }), 'at 12"').reasons.join(" ")).toMatch(/J3 by name/);
   });
 });
 
@@ -262,7 +262,7 @@ describe("roofs", () => {
     const m = await roof(settled);
     const q = { rafters: { from: "generic" as const }, spacingsMm: [MM(16), MM(24)], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries: CARRIES };
     const r = await compare(m, "SR", q);
-    expect([r.outcome, r.candidates[0]!.label]).toEqual(["change", "800S162-43, at 24 in, ridge 1000S250-97"]);
+    expect([r.outcome, r.candidates[0]!.label]).toEqual(["change", '800S162-43, at 24", ridge 1000S250-97']);
     // The lightest ridge fails where it sits on its posts.
     expect(r.candidates.filter((c) => c.label.endsWith("1200S250-68") && c.standing === "failed")).not.toHaveLength(0);
     const p = await ask(m, (ctx) => structural.previewSteelFraming(ctx, "RF", r.recommended!, q, ));
@@ -371,8 +371,8 @@ describe("on a sheet and in a guest's copy", () => {
     const next = await edit(m, (ctx) => { structural.applySteelFraming(ctx, "SW", { id: r.recommended!, basis: r.basis, search: WALL, keep: true }); });
     const [choices, why, looked] = sheet(next).sections!;
     const rows = (choices as unknown as { rows: string[][] }).rows;
-    expect(rows.find((x) => x[0]!.startsWith("AS FIRST DRAWN"))).toEqual([expect.stringContaining("600S162-54, at 16 in"), expect.stringMatching(/ lb$/), expect.any(String), expect.any(String), expect.any(String), "PASSES"]);
-    expect(rows.find((x) => x[0]!.startsWith("IN THE MODEL"))![0]).toContain("600S162-43, at 24 in");
+    expect(rows.find((x) => x[0]!.startsWith("AS FIRST DRAWN"))).toEqual([expect.stringContaining('600S162-54, at 16"'), expect.stringMatching(/ lb$/), expect.any(String), expect.any(String), expect.any(String), "PASSES"]);
+    expect(rows.find((x) => x[0]!.startsWith("IN THE MODEL"))![0]).toContain('600S162-43, at 24"');
     expect((why as unknown as { rows: string[][] }).rows.every((x) => /reaction on the web/i.test(x[1]!))).toBe(true);
     expect(JSON.stringify(looked)).toMatch(/Now, against first drawn.*less steel/);
     // A set with no search says so rather than print an empty table.

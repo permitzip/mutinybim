@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
+import { fineLengthText, lengthText, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { inputDigest } from "../json-parts";
 import { canRoll, selectedProduct, type CfsRollFormer } from "./cfs-catalog";
 import type { CfsCheck } from "./cfs-check";
@@ -135,7 +135,7 @@ function amountsOf(r: FramingRead): CfsAmounts {
 }
 
 /** Pieces packed longest first into one stock length for each section, whichever length wastes least. */
-export function stockWaste(members: readonly { readonly role: string; readonly designation: string; readonly lengthMm: number }[], stockMm: readonly number[]): CfsWaste {
+export function stockWaste(members: readonly { readonly role: string; readonly designation: string; readonly lengthMm: number }[], stockMm: readonly number[], units?: UnitSystem): CfsWaste {
   const by = new Map<string, number[]>();
   for (const m of members) if (m.role !== "strap") by.set(m.designation, [...(by.get(m.designation) ?? []), m.lengthMm]);
   let [bought, used] = [0, 0];
@@ -147,7 +147,7 @@ export function stockWaste(members: readonly { readonly role: string; readonly d
       for (const p of pieces) { const i = left.findIndex((x) => x >= p - 1e-6); if (i < 0) left.push(s - p); else left[i] = (left[i] ?? 0) - p; }
       return left.length * s;
     }).sort((a, b) => a - b)[0];
-    if (best === undefined) return { percent: null, boughtMm: null, why: `${designation} has a piece ${Math.round(longest)} mm long, longer than any stock length given` };
+    if (best === undefined) return { percent: null, boughtMm: null, why: `${designation} has a piece ${lengthText(longest, units)} long, longer than any stock length given` };
     bought += best;
     used += pieces.reduce((n, p) => n + p, 0);
   }
@@ -183,14 +183,15 @@ function sectionsOf(r: FramingRead, settings: CfsFramingInput | CfsFramingSettin
   return { list, no, open };
 }
 
-const inch = (mm: number, units?: UnitSystem) => (units === "metric" ? `${Math.round(mm)} mm` : `${+(mm / 25.4).toFixed(2)} in`);
+/** A spacing as the trade says it: 16", not 1'-4". */
+const spacingText = (mm: number, units?: UnitSystem) => (units === "metric" ? lengthText(mm, units) : fineLengthText(mm, units));
 /** A choice as it is read: "Spacing 24 in". */
-const reads = (key: string, v: CfsChange[string], units?: UnitSystem) => (key === "spacingMm" ? `at ${inch(Number(v), units)}` : key === "directionDeg" ? `running ${v} deg` : key === "continuous" ? (v ? "continuous" : "cut at each support") : /^(stud|joist|rafter)$/.test(key) ? choiceKey(v) : `${choiceName(key).toLowerCase()} ${choiceKey(v).replace(/_/g, " ")}`);
+const reads = (key: string, v: CfsChange[string], units?: UnitSystem) => (key === "spacingMm" ? `at ${spacingText(Number(v), units)}` : key === "directionDeg" ? `running ${v} deg` : key === "continuous" ? (v ? "continuous" : "cut at each support") : /^(stud|joist|rafter)$/.test(key) ? choiceKey(v) : `${choiceName(key).toLowerCase()} ${choiceKey(v).replace(/_/g, " ")}`);
 const labelOf = (change: CfsChange, units?: UnitSystem) => Object.entries(change).map(([k, v]) => reads(k, v, units)).join(", ");
 
 function judge(r: FramingRead, made: Pick<CfsMade, "unproven" | "carried"> & { readonly input: CfsFramingInput | CfsFramingSettings }, change: CfsChange, q: CfsSearch, s: CfsFramingSettings, units: UnitSystem | undefined, checked: boolean, asItIs = false): CfsFramingCandidate {
   const used = sectionsOf(r, made.input, machineOf(s, q), !!q.require?.verifiedProducts);
-  const base = { id: asItIs ? "current" : candidateId(change), change, label: labelOf(change, units), amounts: amountsOf(r), waste: q.stockLengthsMm ? stockWaste(r.members, q.stockLengthsMm) : null, governs: governing(r), sections: used.list, carried: made.carried };
+  const base = { id: asItIs ? "current" : candidateId(change), change, label: labelOf(change, units), amounts: amountsOf(r), waste: q.stockLengthsMm ? stockWaste(r.members, q.stockLengthsMm, units) : null, governs: governing(r), sections: used.list, carried: made.carried };
   const as = (standing: CfsStanding, reasons: readonly string[]): CfsFramingCandidate => ({ ...base, standing, reasons: [...new Set(reasons)] });
   if (!r.complete) return as("unsupported", r.findings.filter((f) => f.severity === "error" || f.incomplete).map((f) => f.message).slice(0, 4));
   const over = checked ? r.rows.filter((x) => x.status === "over").map((x) => `${x.target}: ${x.why.replace(/ at Infinity\b/g, " past where it buckles")}`) : [];
@@ -379,7 +380,7 @@ export function previewCfsFraming(elements: Elements, el: BimElement, input: Cfs
   const first = asItStands(s, Object.keys(change));
   const before = judge(now, { unproven: [], carried: [], input: s }, first, q, s, units, true, true);
   const [old, next] = [new Map(now.members.map((m) => [m.key, m])), new Map(after.members.map((m) => [m.key, m]))];
-  const size = (m: { readonly designation: string; readonly lengthMm: number }) => `${m.designation}, ${inch(m.lengthMm, units)}`;
+  const size = (m: { readonly designation: string; readonly lengthMm: number }) => `${m.designation}, ${lengthText(m.lengthMm, units)}`;
   const own = (m: FramingRead["members"][number]) => ({ key: m.key, role: m.role, designation: m.designation, lengthMm: m.lengthMm });
   const changed = [...next.values()].flatMap((m) => { const o = old.get(m.key); return o && (o.designation !== m.designation || Math.abs(o.lengthMm - m.lengthMm) > 0.5) ? [{ key: m.key, role: m.role, from: size(o), to: size(m) }] : []; });
   const added = [...next.values()].filter((m) => !old.has(m.key)).map(own);
