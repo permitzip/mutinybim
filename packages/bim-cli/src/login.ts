@@ -3,6 +3,7 @@ import { fork, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { fileCredentialStore, type CredentialStore } from "./credential-store";
 
 export const hosted = "https://app.mutinybim.com";
 
@@ -161,7 +162,34 @@ async function osKeychain(account: string, operation: "get" | "delete" | "set", 
   return closed[0] === 0 ? result : undefined;
 }
 
-export async function credential(origin: string, action: string, scope: string, show: (url: string) => void, keychain = osKeychain) {
+async function defaultKeychain(account: string, operation: "get" | "delete" | "set", value?: string): Promise<string | null | undefined> {
+  const fallback = fileCredentialStore();
+  if (process.env.MUTINYBIM_CREDENTIALS_STORE === "file") {
+    return fallback(account, operation, value);
+  }
+  if (operation === "get") {
+    const fromOs = await osKeychain(account, "get");
+    if (typeof fromOs === "string") return fromOs;
+    const fromFile = await fallback(account, "get");
+    if (typeof fromFile === "string") return fromFile;
+    if (fromOs === null) return null;
+    // OS keychain unavailable (e.g. headless Linux): allow restricted 0600 file store if usable.
+    return fromFile;
+  }
+  if (operation === "set") {
+    const savedOs = await osKeychain(account, "set", value);
+    if (savedOs !== undefined) {
+      await fallback(account, "delete").catch(() => undefined);
+      return savedOs;
+    }
+    return fallback(account, "set", value);
+  }
+  const removedOs = await osKeychain(account, "delete");
+  const removedFile = await fallback(account, "delete");
+  return removedOs !== undefined || removedFile !== undefined ? null : undefined;
+}
+
+export async function credential(origin: string, action: string, scope: string, show: (url: string) => void, keychain: CredentialStore = defaultKeychain) {
   const token = process.env.MUTINYBIM_TOKEN;
   if (token !== undefined) {
     if (scope === "native:member") return failure("login", "Standalone sessions require a personal login. Unset MUTINYBIM_TOKEN.");

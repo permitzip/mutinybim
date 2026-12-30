@@ -70,7 +70,7 @@ import type { SaveModelExportInput, SavedModelExport } from "./model-file-store"
 import type { HostedScripts } from "./script-sandbox";
 import { pdfUploads, pdfHelp, type PdfHost } from "./pdf-upload-script";
 import { placementScript, placementHelp, type PlacementHost } from "./ifc-placement-script";
-import { digest } from "./secrets";
+import { assistantTokenDigest, digest } from "./secrets";
 import { MergeRefusal, stale } from "./hosted-pull-access";
 
 /** What a model connection can do to the side that opened it. */
@@ -1397,6 +1397,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (closing) throw new Error("The server is restarting. Please reconnect.");
         const given = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : null;
         if (cli) {
+          if (Date.parse(grant.accessExpiresAt) <= Date.now() || !(await db.assistantGrantExists(grant.grantId))) {
+            return { isError: true, content: [{ type: "text", text: "This CLI login expired or was revoked. Sign in again." }] };
+          }
           if (!given || !permitsTool(cli, name, given) || !await accessToCopy(person.id, String(given.model_id), cli.kind === "branch")) {
             return { isError: true, content: [{ type: "text", text: "Outside the access granted to this CLI." }] };
           }
@@ -1665,7 +1668,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           const id = url.searchParams.get("model");
           const allowed = () => id && (!cli.target || cli.target === id) && accessToCopy(user.id, id, cli.kind === "branch");
           const head = id && await allowed() ? await options.modelHead?.(id) : null;
-          if (!head || !await allowed() || !await db.assistantGrantExists(signed.grantId)) return (sendJson(res, 403, { error: "Model unavailable." }), true);
+          if (!head || !await allowed() || Date.parse(signed.accessExpiresAt) <= Date.now() || !await db.assistantGrantExists(signed.grantId)) return (sendJson(res, 403, { error: "Model unavailable." }), true);
           res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(withoutInternalNotesOnWire(JSON.stringify(head)));
           return true;
@@ -1718,7 +1721,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           return true;
         }
         const token = form.get("token");
-        const ended = token ? await db.revokeAssistantToken(digest(token)) : null;
+        const ended = token
+          ? ((await db.revokeAssistantToken(assistantTokenDigest(token))) ?? (await db.revokeAssistantToken(digest(token))))
+          : null;
         if (ended) endGrant(ended);
         sendJson(res, 200, {});
         return true;
