@@ -24,6 +24,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   BUILT_IN_WEATHER_STATIONS,
+  ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid,
   mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
   motorHeatBalance, type MotorHeatBalanceSpec, type MotorHeatBalanceResult,
@@ -39,6 +40,7 @@ import {
   GAINS_ALWAYS_ON,
   occupiedAirSpeed, type OccupiedAirSpeedSpec, type OccupiedAirSpeedResult,
   RETURN_AIR_PATH_PARAM,
+  hoodTracerBalance, type HoodTracerBalanceSpec, type HoodTracerBalanceResult,
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
   rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
@@ -48,6 +50,7 @@ import {
   STAGED_UNIT_CHART_ID,
   RunInputRefusal,
   UNIT_VENTILATION_CHART_ID,
+  allocateSeatingGains, type AllocateSeatingGainsSpec, type AllocateSeatingGainsResult,
   buildApplyScenarioCommands,
   compareScenarios, energyPerformance, type EnergyPerformance,
   compileModelToEpJson,
@@ -571,6 +574,10 @@ const rankThermostatsKeys = {
 };
 const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
+export type { HoodTracerBalanceSpec, HoodTracerBalanceResult };
+const hoodTracerBalanceKeys = knownOptionKeys<HoodTracerBalanceSpec>({
+  hoodId: true, applianceId: true, source: true, basis: true, interval: true, durationS: true, emittedG: true, capturedG: true, escapedG: true, initialG: true, finalG: true, toleranceG: true,
+});
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const rankSupplyLayoutsKeys = {
   input: knownOptionKeys<RankSupplyLayoutsSpec>({ maxSpeedMps: true, toleranceK: true, probes: true, layouts: true }),
@@ -586,6 +593,11 @@ const rankSupplyLayoutsKeys = {
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
 const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
+export type { AllocateSeatingGainsSpec, AllocateSeatingGainsResult };
+const allocateSeatingGainsKeys = knownOptionKeys<AllocateSeatingGainsSpec>({
+  spaceId: true, interval: true, source: true, people: true, totalWPerPerson: true, sensibleWPerPerson: true, lightingW: true, areas: true,
+});
+const seatingAreaKeys = knownOptionKeys<AllocateSeatingGainsSpec["areas"][number]>({ id: true, people: true, lightingW: true });
 const planSensorCoverageKeys = {
   input: knownOptionKeys<PlanSensorCoverageSpec>({
     maxPpmError: true, maxRhPointError: true, runIds: true, targets: true, sites: true,
@@ -818,13 +830,16 @@ export const thermal = {
         !Number.isInteger(substeps) || substeps < 1 || substeps > 1000) {
       return { refused: "Specify a room, thermal case, positive cell size, start index 0–1439, 1–48 intervals and 1–1000 substeps." };
     }
-    const { mesh, refused } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: 50000 });
+    if (ctx.model.find(spaceId)?.kind !== "space") {
+      return { refused: "Select a sealed rectangular space in this model and supply its space ID." };
+    }
+    const { mesh, refused } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
     if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
     const { originM, dimensionsM } = mesh;
     // Report the largest grid in the host's 4-layer / 6-layer comparison.
-    const counts = mesh.counts.map(n => n + 12);
-    const cells = counts.reduce((a,b) => a*b, 1);
-    if (cells > 50000) return { refused: "The wall refinement exceeds 50,000 cells. Review the proposed spacing." };
+    const grid = roomExchangeGrid(dimensionsM, mesh.counts, 6);
+    if ("refused" in grid) return grid;
+    const { counts, cells } = grid;
     return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps },
       revision: ctx.model.revision, originM, dimensionsM, counts, cells,
       review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
@@ -1226,6 +1241,12 @@ export const thermal = {
     ctx.edit(command);
   },
 
+  /** Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result. */
+  hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanceResult {
+    assertKnownOptions(spec, hoodTracerBalanceKeys, "thermal.hoodTracerBalance");
+    return hoodTracerBalance(spec);
+  },
+
   /**
    * Import one external EnergyPlus design day. Give an unquoted two-column
    * extract of eplusout.csv, Date/Time and one KEY:Variable [unit](TimeStep)
@@ -1443,6 +1464,15 @@ export const thermal = {
    * descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`,
    * `longitudeDeg`).
    */
+  /** Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals. */
+  allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult {
+    assertKnownOptions(spec, allocateSeatingGainsKeys, "thermal.allocateSeatingGains");
+    if (Array.isArray(spec.areas) && spec.areas.length <= 256) {
+      for (const area of spec.areas) if (area) assertKnownOptions(area, seatingAreaKeys, "thermal.allocateSeatingGains.areas");
+    }
+    return allocateSeatingGains(spec);
+  },
+
   /**
    * The site's climate zone and where it came from: authored, the pinned
    * built-in weather station, the nearest built-in reference station to the

@@ -1,7 +1,7 @@
 import { segmentsKeepingStoredFlow, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptContext } from "./context";
-import type { ScriptBranchAction, ScriptExportRequest, ScriptRenderRequest } from "./output";
+import type { ShowcaseRequest, ScriptBranchAction, ScriptExportRequest, ScriptRenderRequest } from "./output";
 import { runFlowReadIssue, ScriptReadError, type ModelSlice } from "./slice";
 
 /**
@@ -23,6 +23,7 @@ interface Working {
   readonly slice?: ModelSlice;
   readonly queuedRenderCount?: () => number;
   readonly queueAutoCrop?: (request: ScriptRenderRequest, crop: () => ScriptRenderRequest["regionMm"], savedExport?: ScriptExportRequest) => void;
+  readonly recordShowcase?: (request: ShowcaseRequest) => void;
   readonly recordBranchAction?: (action: ScriptBranchAction) => void;
   /**
    * Runs `read` on the working model with `ids` deleted (as the kernel deletes
@@ -201,6 +202,13 @@ export function workingSlice(ctx: ScriptContext, helper: string): ModelSlice | u
   const w = WORKING.get(ctx);
   if (!w) throw new KitContextError(helper);
   return w.slice;
+}
+
+/** Keep the request in this run, outside all model edits. */
+export function recordShowcase(ctx: ScriptContext, request: ShowcaseRequest): void {
+  const w = WORKING.get(ctx);
+  if (!w?.recordShowcase) throw new KitContextError("rendering.showcaseRelease");
+  w.recordShowcase(request);
 }
 
 /** Records a hosted branch lifecycle action on the running script context. */

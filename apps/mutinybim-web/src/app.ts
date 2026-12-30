@@ -6,7 +6,9 @@
  * One Node process, no framework; see README.md.
  */
 import { mainDrawing } from "./model-file-store";
-import { canRepresent, drawing, draftFields, freezeWalk, Showcases } from "./showcases";
+import { drawing, Showcases } from "./showcases";
+import { ReleaseRefusal, showcaseActions } from "./showcase-actions";
+import { showcaseRequestSchema } from "@permitzip/bim-script";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
 import { byteRange, mediaType, uploadInput } from "./uploads";
@@ -550,6 +552,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const summaryOf = async (modelId: string) => models.summaryOf ? models.summaryOf(modelId) : summarize(await models.head(modelId));
   const revisionOf = async (baseModelId: string, modelId: string) => models.revisionOf
     ? models.revisionOf(baseModelId, modelId) : (await models.headFor(baseModelId, modelId))?.revision ?? null;
+  const releaseActions = showcaseActions({ origin: config.origin, db, models, revisionOf, fileStore, meshFiles,
+    releases: showcases, allowSave: (id) => releaseWrites.allow(id) });
   const canReviewPlan = async (personId: string, modelId: string): Promise<boolean> => {
     const baseId = baseModelOf(modelId);
     const found = await db.accessTo(personId, baseId);
@@ -2398,55 +2402,32 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const releaseRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/releases$/);
     if (releaseRoute?.[1] && (method === "GET" || method === "POST")) {
       if (!user) throw new Refusal(401, "Sign in to manage releases.");
-      const model = await ownModel(user, releaseRoute[1]);
-      if (model.is_template) throw new Refusal(404, NOT_YOURS);
-      const items = showcases.mine(model.id, user.id);
+      const modelId = releaseRoute[1];
       if (method === "GET") {
-        const revision = await reviewRevision(user, model.id, null);
-        const files = [];
-        for (const file of await db.files.of(model.id)) {
-          if (drawing(file, model.id, revision) && await mainDrawing(fileStore, file)) files.push(file);
-        }
-        const groups = (await db.organizations.read(user.id, model.id)).groups.filter(canRepresent);
+        const { model, revision, files, groups, items } = await releaseActions.options(user, modelId);
         return html(res, 200, releasesPage(config, user, model, revision, files, groups, items));
       }
       if (req.headers.origin !== config.origin) throw new Refusal(403, "Open releases in this app.");
       const form = await readForm(req);
       const action = form.get("action");
+      const id = form.get("id");
       const stale = new Refusal(409, "The snapshot or access changed. Reload releases and check again.");
-      if (action === "save") {
-        if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email first.");
-        if (!releaseWrites.allow(user.id)) throw new Refusal(429, "Wait a minute before saving another snapshot.");
-        const input = draftFields.safeParse({
-          title: form.get("title"), description: form.get("description"), organization: form.get("organization"),
-          slug: form.get("slug"), revision: Number(form.get("revision") ?? -1), file: form.get("file"),
-        });
-        if (!input.success) throw new Refusal(400, "Check the release title, description and project slug.");
-        const fields = input.data;
-        const group = fields.organization ? (await db.organizations.read(user.id, model.id)).groups.find(g =>
-          g.id === fields.organization && canRepresent(g)) : null;
-        if (fields.organization && !group) throw stale;
-        const file = fields.file ? await db.files.byId(fields.file) : null;
-        if (fields.file && (!file || !drawing(file, model.id, fields.revision) || !await mainDrawing(fileStore, file))) throw stale;
-        const source = await models.head(model.id);
-        if (source.revision !== fields.revision) throw stale;
-        const walk = await freezeWalk(source, meshFiles);
-        if (!walk) throw new Refusal(422, "Some shapes are missing or this walk exceeds the snapshot size limit.");
-        if (!await models.confirmSavedRevision(model.id, fields.revision)) throw stale;
-        await ownModel(user, model.id);
-        if (!showcases.save(model.id, user.id, { ...fields, company: group?.name ?? "", fileName: file?.name ?? "",
-          fileHash: file?.sha256 ?? "", omissions: walk.omissions }, walk)) {
-          throw new Refusal(409, "Snapshot storage is full. Remove an old snapshot and try again.");
-        }
+      if (action === "discard") {
+        await releaseActions.owner(user, modelId);
+        const item = showcases.mine(modelId, user.id).find(r => r.id === id);
+        if (!item || !showcases.discard(item)) throw stale;
       } else {
-        const item = items.find(r => r.id === form.get("id"));
-        if (!item) throw stale;
-        if (action === "publish") {
-          if (form.get("consent") !== "yes" || item.link || !await showcases.authorized(item)) throw stale;
-          if (!showcases.publish(item, form.get("listed") === "yes", form.get("portfolio") === "yes")) throw stale;
-        } else if (action === "withdraw") {
-          if (!item.link || item.link !== form.get("link") || !showcases.withdraw(item)) throw stale;
-        } else if (action !== "discard" || !showcases.discard(item)) throw stale;
+        const request = showcaseRequestSchema.safeParse(action === "save" ? {
+          action, requestId: form.get("requestId") ?? randomUUID(), title: form.get("title"), description: form.get("description"),
+          organization: form.get("organization") || undefined, slug: form.get("slug"), file: form.get("file") || undefined,
+        } : action === "publish" ? {
+          action, id, consent: form.get("consent") === "yes", listed: form.get("listed") === "yes", portfolio: form.get("portfolio") === "yes",
+        } : { action, id, link: form.get("link") });
+        if (!request.success) {
+          if (action === "save") throw new Refusal(400, "Check the release title, description and project slug.");
+          throw stale;
+        }
+        await releaseActions.run(user, modelId, Number(form.get("revision") ?? -1), request.data, true, async () => {});
       }
       return redirect(res, pathname);
     }
@@ -3483,7 +3464,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const answered = startRequest(req);
     track(requestWithSession(req, res).finally(answered).catch(async (err: unknown) => {
       if (err instanceof ModelsBusy) err = new Refusal(503, err.message);
-      if (err instanceof Refusal) {
+      if (err instanceof Refusal || err instanceof ReleaseRefusal) {
         const user = await sessionUser(req).catch(() => null);
         if ((req.url ?? "").startsWith("/api/")) return json(res, err.status, { error: err.words });
         return html(res, err.status, messagePage(config, user, err.status === 404 ? "Not found" : "That didn't work", err.words, { href: user ? "/models" : "/", label: user ? "Back to my models" : "Home" }));
@@ -3923,6 +3904,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     canEditCopy: async (personId, modelId, access) => models.copyAdmission(baseModelOf(modelId), modelId, personId, access !== "view"),
     keepCopyExportBasis: (modelId, revision) => models.keepExactCopyRevision(baseModelOf(modelId), modelId, revision),
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
+    showcase: releaseActions.run,
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     bearerExportDownloads: !options.withVerifiedSession,
     describeFiles: fileStore.describe,
