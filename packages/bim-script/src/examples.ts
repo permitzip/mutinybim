@@ -1283,7 +1283,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "supplier-submittal", title: "Check one supplier submittal's lines against the selected parts and the catalog ratings", builds: "Two air handlers and a pump, a submittal offered for the air handlers, and a small synthetic rating catalog. The read finds one line that matches and meets its need, one whose design condition is outside its tested range, one line for a pump nobody selected, and a cover that names a different variant from the bill.", topics: ["submittal", "supplier", "bill of materials", "catalog variant", "component ratings", "design condition", "tested range", "construction admin", "M-156"] },
   { name: "submittal-revisions", title: "Compare two revisions of one supplier submittal line by line", builds: "Two air handlers and a pump, revision 0 of a submittal and a revision 1 record that supersedes it, and a small synthetic rating catalog. The read finds one line unchanged, one whose new variant now meets its need, a removed line that was not in the selection, an expired datasheet replaced by a valid one, and a certificate not yet valid on the review date.", topics: ["submittal", "resubmittal", "revision", "supplier", "bill of materials", "catalog variant", "validity date", "construction admin", "M-157"] },
   { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
-  { name: "rated-crossings", title: "List what goes through a fire-rated wall", builds: "A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, and a live block that lists them on a new sheet.", topics: ["firestop", "rated penetration", "through penetration", "fire wall", "pipe through wall", "duct through wall", "live block", "A-1147"] },
+  { name: "rated-crossings", title: "List what goes through a fire-rated wall", builds: "A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, the pipe compared with typed listing limits, and a live block that lists them on a new sheet.", topics: ["firestop", "rated penetration", "through penetration", "fire wall", "pipe through wall", "duct through wall", "live block", "A-1147"] },
   { name: "service-penetrations", title: "Coordinate pipe and riser penetrations through walls and floor slabs", builds: "One room with a door and a Level 2 slab, three 1 in. copper pipes (through the wall, through the door, and a riser through the slab), a penetration schedule before and after cutting wall and floor openings with building.penetration, and clash checks showing the wall and floor clear while the door crossing remains a hard clash.", topics: ["service penetration", "penetration schedule", "pipe through wall", "riser through floor", "pipe through door", "building.penetration", "building.penetrations", "wall opening", "floor opening", "clash-hard", "coordination"] },
   { name: "sun-hours", title: "Count the direct sun on a terrace before and after a wall goes up", builds: "A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.", topics: ["sun hours", "shadow study", "shade", "solar access", "terrace", "live block", "A-1158"] },
   {
@@ -1479,6 +1479,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bulk phase review",
     builds: "Draws three walls and previews Built in and then Demolished in for them and a level, without applying either. Each record left out has a row with its reason: locked, already set, out of phase order, or a level that has no phase.",
     topics: ["phase", "built in", "demolished in", "selection", "bulk edit", "lock", "phase order"],
+  },
+  {
+    name: "bulk-parameter-review",
+    title: "Bulk field review",
+    builds: "Draws three walls and previews one acoustic rating for them and a level, without applying it. Each record left out has a row with its reason: locked, already set, or a level that has no such field.",
+    topics: ["instance field", "parameter", "selection", "bulk edit", "lock", "acoustic rating"],
   },
   {
     name: "zone-ceiling-evidence",
@@ -1952,6 +1958,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fire-alarm loads, voltage drop and battery",
     builds: "Checks a sample alarm panel battery and DC voltage drop, then adds an unrated detector. Missing current leaves the final panel load unknown. No listing or code check.",
     topics: ["fire alarm", "fire-alarm power", "standby current", "alarm current", "voltage drop", "DC", "battery", "amp-hours", "NAC", "SLC", "fire_alarm.loads", "fire_alarm.voltage_drop", "fire_alarm.battery", "add-on read"],
+  },
+  {
+    name: "emergency-source-route",
+    title: "Conduit from a generator through a transfer switch to a transformer",
+    builds: "Places a generator, a transfer switch and a transformer, the last two turned a quarter. Conduit runs from the generator's output to the emergency side, and from the load side to the transformer's primary. Each run is recorded as a circuit and every connection is read back.",
+    topics: ["generator", "transfer switch", "ats", "transformer", "secondary", "load side", "emergency power", "fire pump feed", "conduit", "source ports", "E-162"],
   },
   {
     name: "standby-sources",
