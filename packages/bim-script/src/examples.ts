@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "network-400-230v", title: "400/230 V three-phase network and loads",
+    builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
+    topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
   { name: "note-about-elements", title: "Name the elements a text note is about",
     builds: "Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.",
     topics: ["text note", "note", "about", "aboutElementIds", "note about elements", "note-about-missing-element", "deleted element", "drafting.note", "drafting.editNote", "annotation", "documents check"] },
@@ -128,6 +131,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-load-criteria-simple-beam", title: "Use one saved criterion in a simple-beam calculation", fixture: "showcase",
     builds: "After a person or agent explicitly requests a check, reads one saved floor-live criterion and a straight Showcase beam, supplies an explicit synthetic tributary width and simple-support assertion, and calls the existing struct.simple_beam calc. It does not assign model loads, apply a combination, include self-weight, or mutate the model.",
     topics: ["structural", "load criteria", "simple beam", "floor live load", "ASCE 7", "tributary width", "agent initiated", "ctx.calc", "read only"] },
+  { name: "structural-reaction-bounds-handover", title: "Carry simple-beam reaction bounds into Moves loaded handover", fixture: "showcase",
+    builds: "Computes outward-rounded simple-beam support reaction bounds in newtons for mirrored 185 mm and 555 mm loads on a synthetic 740 mm span (exact heavy reaction 2,700 N) and feeds them directly into checks.loadedHandover at 2,699 N (short), 2,700 N (not_proven) and 2,701 N (met), replaying each receipt against its exact request. Synthetic statics and declared holder capacity only; changes nothing.",
+    topics: ["structural", "simple beam", "reaction bounds", "outward interval", "loaded handover", "moves", "mirror symmetry", "unit conversion", "enclosure", "loadN", "structural.simpleBeamReactionBounds", "checks.loadedHandover", "read only"] },
   { name: "pad-footing-assembly", title: "Design a pad footing, base plate and anchor rods together",
     builds: "From synthetic engineer-supplied reactions, soil and materials, auto-designs a pad footing, its bottom bars, a W10X33 base plate and four F1554 anchor rods in one struct.pad_footing_assembly run, writes the footing and a base plate assembly to the model, cuts the footing thinner by hand, shows the stored design is stale, and rechecks the geometry as it stands with the same calc in check mode.",
     topics: ["structural", "pad footing", "spread footing", "base plate", "anchor rods", "ACI 318-19", "AISC Design Guide 1", "auto design", "check", "recheck", "stale", "override", "structural.padFootingAssembly", "structural.applyPadFootingAssembly", "ctx.calc"] },
@@ -456,6 +462,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "plan-read-rooms", title: "Walls and rooms from a linked vector PDF plan",
     builds: "Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.",
     topics: ["vector PDF", "PDF plan", "readPlan", "read walls from PDF", "rooms from labels", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "grid controls", "underlay", "linked drawing", "spaceInWalls", "takeoff from drawing", "redraw walls"] },
+  { name: "opening-from-cad", title: "A wall opening from one line of a linked DXF",
+    builds: "Links a synthetic architect's plan in millimetres on its own level, models the wall, and places one unfilled opening from the single line on layer A-OPENING with documents.openingFromCad: the line gives the width and centre, the script gives the height and sill. A wall face line on A-WALL and one chord of an arc on A-OPENING are refused with their reasons, and nothing is placed for them. Showcase A-1263 shows the same opening.",
+    topics: ["DXF", "DWG", "linked drawing", "underlay", "opening from drawing", "wall opening", "opening layer", "A-OPENING", "openingFromCad", "unfilled opening", "line ends", "arc", "polyline", "A-1263"] },
   { name: "pcf-linework", title: "Straight pipes read from a PCF piping file, nothing placed",
     builds: "Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.",
     topics: ["PCF", "piping component file", "Isogen", "pcfLinework", "pipe", "piping", "reference linework", "centreline", "nominal bore", "units", "elbow skipped", "not read", "linked drawing", "underlay frame", "coordination"] },
@@ -1060,6 +1069,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["IFC4", "interchange", "equipment", "air terminal", "air handler", "ports", "supply air", "IFC handoff", "save an air handler to IFC", "export a diffuser to IFC", "ifc-interchange-equipment"],
   },
   {
+    name: "ifc-interchange-tray-busway",
+    title: "Cable tray and busway with their bends in an IFC4 file",
+    builds: "A synthetic open data cable tray and an enclosed busway coordination envelope, each turning one registered 90° bend on its own system. Queues the bounded IFC4 export after approval.",
+    topics: ["IFC4", "interchange", "cable tray", "busway", "busbar", "bend", "data tray", "IfcCableCarrierSegment", "IfcCableSegment", "export a cable tray to IFC4", "export busway to IFC4", "ifc-interchange-tray-busway"],
+  },
+  {
     name: "ifc-interchange-architecture",
     title: "Native and IFC interchange witness",
     builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",
@@ -1332,6 +1347,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "area deductions", "net area", "shaft", "outlines"],
   },
   {
+    name: "reference-region-scale",
+    title: "A detail at its own scale on a PDF page (G-956)",
+    builds: "Reads the named regions of the Showcase's synthetic plan-and-detail page and records shaft S1's width inside Detail 3 at the detail's own scale, not the page's. A measurement across the detail's edge would be refused. The measurement stays pending and the model's quantities are unchanged.",
+    fixture: "showcase",
+    topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
+  },
+  {
     name: "fire-evidence",
     title: "Fire evidence for a handoff",
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
@@ -1463,6 +1485,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["zone", "ceiling", "room", "type", "assembly", "provenance"],
   },
   {
+    name: "host-review",
+    title: "Find mounts left behind by an edit",
+    builds: "Hangs two boxes on a wall and stands one on a slab, then cuts a door behind the first and cuts the slab back from under the third. Reports each before and after. Nothing is moved.",
+    topics: ["building.hostReview", "stale host", "wall mounted", "opening behind device", "slab cut back", "A-1175"],
+  },
+  {
     name: "hosted-finish",
     title: "Review a room-hosted finish under a saved slab",
     builds: "Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.",
@@ -1485,6 +1513,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Markup notes",
     builds: "Draws a sheet with three hand-drawn review marks, finds the strokes that have no note with markups.list, writes one with markups.setNote and queues a check-set image where every mark prints its note beside it.",
     topics: ["markups", "markup note", "check set", "redline", "review", "print note", "sheets"],
+  },
+  {
+    name: "view-markups",
+    title: "Review markups on a model view",
+    builds: "Creates a floor plan view, adds marker and highlighter review strokes directly on the view in model coordinates with markups.addOnView, lists them with markups.viewsWithMarkups and markups.listView, yellow-lines one addressed, and queues a view PNG with markups overlaid via markups.renderView.",
+    topics: ["markups", "view markups", "model view markups", "floor plan markup", "enlarged plan markup", "redline view", "markups.addOnView", "markups.listView", "markups.viewsWithMarkups", "markups.renderView"],
   },
   {
     name: "wall-gap-review",
@@ -1736,6 +1770,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "drain slope", "minimum slope", "704.1", "3 inch drain", "sanitary"],
   },
   {
+    name: "drainage-angles",
+    title: "Fewer bends into a drain",
+    builds: "Synthetic 2 in. drains that join a 4 in. trunk straight into a wye and through one bend, a 60° turn off a 45° leg, and the list of ways in the fittings allow, with a refusal where none does.",
+    topics: ["plumbing", "drainage angles", "wye", "fewer bends", "takeoff angle", "branchOptions"],
+  },
+  {
     name: "unequal-drain-sizes",
     title: "Drains of different sizes",
     builds: "A synthetic 1½ in. drain made 3 in. before a 3 in. drain joins it, and a 1½ in. drop that grows through a reducer into a 3 in. drain.",
@@ -1797,7 +1837,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "raceway-adjustment",
     title: "Check assigned EMT fill and current-carrying conductors",
     fixture: "showcase",
-    builds: "Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.",
+    builds: "Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Compare installed ampacity to link trips at example temperatures when neutral duty is known. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.",
     topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
   },
   {
@@ -2026,7 +2066,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "service-runs",
     title: "Service runs",
-    builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
+    builds: "Read, clear or restore HP-1's feeder assignment. Declare below-grade PVC Schedule 40 on E-104 duct bank way R1C1 independently of any assignment.",
     fixture: "showcase",
     topics: ["feeder", "service link", "conduit", "raceway", "assign", "clear", "realizedBy"],
   },

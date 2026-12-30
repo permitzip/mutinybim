@@ -1,5 +1,6 @@
 import { asElementId, fineLengthText, linksOf, resolveFitting, serviceLinksByRun, unitSystemOf, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
+import { conduitLabel } from "../calc/nec";
 import { conduitFillReader, conduitFillReadIssue, hasExtraConductors } from "../calc/modeled-fill";
 import { undersizedBendMessage } from "../conduit/fittings";
 import { conduitProduct, conduitSizeIssue, racewayBendCodeCitation, racewayMinBendRadiusMm, type ConduitBendMethod } from "../conduit/products";
@@ -177,7 +178,7 @@ export const conduitRules: readonly RuleDef[] = [
       if (!result.linkIds.length || result.status === "within_limit") return;
       const message = result.status === "unverified"
         ? `Fill unverified. ${result.reason}`
-        : `${result.conduit.tradeSize} in ${result.conduitType.toUpperCase()} uses ${result.areaIn2.toFixed(4)} in², limit ${result.allowedIn2.toFixed(4)} in² (${result.fillPercent}%). NEC ${result.edition} Ch. 9 Tables 1, 4, 5.`;
+        : `${result.conduit.tradeSize} in ${conduitLabel(result.conduitType)} uses ${result.areaIn2.toFixed(4)} in², limit ${result.allowedIn2.toFixed(4)} in² (${result.fillPercent}%). NEC ${result.edition} Ch. 9 Tables 1, 4, 5.`;
       ctx.emit({
         rule: "conduit-fill", severity: "warning", elementIds: [el.id], dependencyIds: result.linkIds,
         at: runPointAt(ctx, el), message: clip(message),
@@ -207,6 +208,7 @@ export const conduitRules: readonly RuleDef[] = [
       ctx.emit({
         rule: "conduit-ampacity-adjustment", severity: "warning", elementIds: [el.id], dependencyIds: result.linkIds,
         at: runPointAt(ctx, el), message: clip(`${summary} ${screen.cite.text}. Check exceptions, ambient and terminals.`),
+        ...(screen.status === "screen" ? { fix: { tool: "bim_run_script", hint: "Compare installed wires to each trip with electrical.conduitReview(ctx, segmentId, { ambientC, terminalC })." } } : {}),
       });
     },
   },

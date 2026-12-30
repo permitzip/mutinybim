@@ -1,11 +1,15 @@
 import { tracePath, type PathTrace } from "./kit-trace-path";
 import { setSystemProduct } from "./kit-bill-of-materials";
+import { branchOptions, type BranchOptions, type BranchOptionsSpec } from "./kit-branch-options";
+export type { BranchOption, BranchOptions, BranchOptionsSpec } from "./kit-branch-options";
 export type { PathTrace, PathPiece } from "./kit-trace-path";
 export type { AnchorFlag, AnchorPoint, AnchorPointSet, UnhostedAnchor } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import {
   asElementId,
+  spiralSeamProblem,
+  spiralSeamValues,
   catalogKey,
   collectBranchElements,
   collectRiserElements,
@@ -77,6 +81,15 @@ import { clearSpools, makeSpools, proposeSpools, spoolNumbers, spoolTakeoff } fr
 
 type RouteRun = Extract<Command, { type: "route_run" }>;
 type Endpoint = NonNullable<RouteRun["from"]>;
+
+export interface SpiralSeamSpec {
+  readonly pitch: Measure;
+  readonly width: Measure;
+  readonly rise: Measure;
+  readonly seatClearance: Measure;
+  readonly phase?: Measure;
+}
+const SPIRAL_KEYS = knownOptionKeys<SpiralSeamSpec>({ pitch: true, width: true, rise: true, seatClearance: true, phase: true });
 
 export interface RoutePoint {
   readonly x: Measure;
@@ -688,6 +701,19 @@ export const routes = {
    */
   reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability {
     return onWorking(ctx, "routes.reachableFrom", (model) => runReachability(model, options));
+  },
+  /** Fold the visible surface of a level flat oval duct. Null restores the smooth shell. */
+  setSpiralSeam(ctx: ScriptContext, segmentId: string, spec: SpiralSeamSpec | null): void {
+    if (spec !== null) assertKnownOptions(spec, SPIRAL_KEYS, "routes.setSpiralSeam");
+    const run = ctx.model.get(segmentId);
+    if (run.kind !== "run_segment" || run.domain !== "duct") throw new ScriptRunError("routes.setSpiralSeam: choose one duct segment.");
+    const seam = spec && {
+      pitch: mm(spec.pitch, "pitch"), width: mm(spec.width, "width"), rise: mm(spec.rise, "rise"),
+      seat: mm(spec.seatClearance, "seatClearance"), phase: spec.phase === undefined ? 0 : mm(spec.phase, "phase"),
+    };
+    const problem = seam && spiralSeamProblem(run, seam);
+    if (problem) throw new ScriptRunError("routes.setSpiralSeam: " + problem);
+    ctx.edit({ type: "set_element_values", elementIds: [segmentId], values: spiralSeamValues(seam) });
   },
   /** Declare the segment a placed saddle, hanger or rack supports. Null clears it. */
   setSupport(ctx: ScriptContext, partId: string, segmentId: string | null): void {
@@ -1508,6 +1534,18 @@ export const routes = {
    */
   legalAngles(spec: RunAngleConstraintsInput): LegalRunAngles {
     return legalRunAngles(spec);
+  },
+
+  /**
+   * The ways a pipe can join a trunk from a point: straight into a 45° wye or a
+   * square takeoff, or with one elbow, fewest bends first, with points ready
+   * for `routes.branch`. Only angles a branch fitting and an elbow are made at
+   * are offered; `refused` says why each other takeoff has no route. It reads
+   * the plan only. The fall, the fittings' lengths and clashes are checked when
+   * the branch is routed.
+   */
+  branchOptions(ctx: ScriptContext, spec: BranchOptionsSpec): BranchOptions {
+    return branchOptions(ctx, spec, mm);
   },
 
   /**

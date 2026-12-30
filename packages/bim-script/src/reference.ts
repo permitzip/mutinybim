@@ -80,6 +80,13 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("structural-load-criteria-simple-beam"),
   },
   {
+    name: "structural.simpleBeamReactionBounds",
+    summary: "Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities. Accounts for unit conversion to coherent SI, equilibrium arithmetic and load accumulation so both the exact real reaction and the companion unrounded scalar lie inside `[lo, hi]`. Pass `startReactionN` or `endReactionN` directly into `checks.loadedHandover`'s `loadN` interval so mirrored beams never disagree at equality (straddling yields `not_proven`, never a guessed epsilon or display rounding). Synthetic service-level statics only; no load factors, combinations, equipment ratings or approval claims. Read only.",
+    topics: ["structural", "simple beam", "reaction bounds", "reaction interval", "outward interval", "enclosure", "provenance", "loaded handover", "loadN", "mirror symmetry", "unit conversion", "statics", "checks.loadedHandover", "read only"],
+    signature: "simpleBeamReactionBounds(input: SimpleBeamReactionBoundsInput): SimpleBeamReactionBoundsResult",
+    example: kitExampleSource("structural-reaction-bounds-handover"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -439,8 +446,22 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("steel-stud-framing"),
   },
   {
+    name: "structural.steelSection",
+    summary: "Area, weight, inertia, section modulus, principal axes, shear center, J and Cw of any section bent from one sheet: C, Z, hat, angle, strip, a path of your own, open or closed, a trade designation, or two equal C-sections joined. Bends are round. outline is its cross-section in inches, for building.beam. It works out the shape and checks no strength: checks says which strength checks take it. A Z, hat or angle has none here.",
+    topics: ["Z purlin", "girt", "hat channel", "angle", "section properties", "shear center", "warping constant", "torsion constant", "structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
+    signature: "steelSection(input: SteelSectionInput): SteelSectionResult",
+    example: kitExampleSource("steel-stud-framing"),
+  },
+  {
+    name: "structural.steelProductCheck",
+    summary: "Compare the properties a maker prints for a product with what its stated sizes give, to catch a thickness or size copied from the wrong row. The printed figures are yours to enter from the maker's document, with the edition of S100 they were worked to. An effective modulus is compared only when that is S100-16. No printed figure enters a strength check. Agreement doesn't verify the product: only a person who compared the document or measured the steel can say that.",
+    topics: ["product data", "submittal", "manufacturer", "published properties", "structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
+    signature: "steelProductCheck(product: SteelProduct): SteelPublishedRow[]",
+    example: kitExampleSource("steel-stud-framing"),
+  },
+  {
     name: "structural.steelSections",
-    summary: "Try a stated list of sections on one steel member: the lightest that fits first, and why each other one doesn't. A section nobody verified as available is marked. It chooses none.",
+    summary: "Try a stated list of sections on one steel member: the lightest that fits first, and why each other one doesn't. A candidate can carry a maker's product, whose own sizes and strength are then checked, and rollFormer rejects what the machine can't roll. A section nobody verified as available is marked. It chooses none.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "steelSections(input: SteelSectionsInput): SteelSectionOption[]",
     example: kitExampleSource("steel-stud-framing"),
@@ -3290,6 +3311,51 @@ export interface StructuralSimpleBeamFromCriteriaResult {
   };
   readonly calculation: RunResult;
 }
+export type SimpleBeamLengthUnit = "m" | "mm" | "cm" | "km" | "in" | "ft" | "yd" | "mi" | "ftUS";
+export type SimpleBeamForceUnit = "N" | "kN" | "lbf" | "kip";
+export type SimpleBeamLineLoadUnit = "N/m" | "kN/m" | "plf" | "klf";
+export type SimpleBeamReactionEnd = "start" | "end";
+export interface AuthoredLength { readonly value: number; readonly unit: SimpleBeamLengthUnit }
+export interface AuthoredForce { readonly value: number; readonly unit: SimpleBeamForceUnit }
+export interface AuthoredLineLoad { readonly value: number; readonly unit: SimpleBeamLineLoadUnit }
+export interface BoundedPointLoad { readonly load: AuthoredForce; readonly at: AuthoredLength; readonly label?: string }
+export interface BoundedPartialLoad { readonly load: AuthoredLineLoad; readonly from: AuthoredLength; readonly to: AuthoredLength }
+export interface SimpleBeamReactionBoundsInput {
+  readonly span: AuthoredLength;
+  readonly uniform: AuthoredLineLoad;
+  readonly pointLoads?: readonly BoundedPointLoad[];
+  readonly partialLoads?: readonly BoundedPartialLoad[];
+}
+export interface SimpleBeamReactionBound {
+  readonly end: SimpleBeamReactionEnd;
+  readonly boundsN: readonly [number, number];
+  readonly scalarN: number;
+  readonly widthN: number;
+}
+export interface SimpleBeamReactionBoundsProvenance {
+  readonly schema: "mutiny.structural.simple_beam_reaction_bounds/1";
+  readonly calcId: "struct.simple_beam";
+  readonly calcVersion: "2.3.0";
+  readonly method: "outward_interval_ieee754_binary64";
+  readonly inputAssumption: "exact_authored_ieee754_values_in_declared_units";
+  readonly accountsFor: readonly ["unit_conversion_to_si", "equilibrium_arithmetic", "load_superposition_accumulation"];
+  readonly limits: readonly string[];
+  readonly units: {
+    readonly span: SimpleBeamLengthUnit;
+    readonly uniform: SimpleBeamLineLoadUnit;
+    readonly pointLoadForces: readonly SimpleBeamForceUnit[];
+    readonly pointLoadPositions: readonly SimpleBeamLengthUnit[];
+    readonly partialLoadRates: readonly SimpleBeamLineLoadUnit[];
+    readonly partialLoadBounds: readonly SimpleBeamLengthUnit[];
+  };
+}
+export interface SimpleBeamReactionBoundsResult {
+  readonly start: SimpleBeamReactionBound;
+  readonly end: SimpleBeamReactionBound;
+  readonly startReactionN: readonly [number, number];
+  readonly endReactionN: readonly [number, number];
+  readonly provenance: SimpleBeamReactionBoundsProvenance;
+}
 /** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
 export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }
 /** The \`struct.pad_footing_assembly\` input. imperial: plan sizes and depths in ft, other lengths in., forces kip, moments kip·ft, soil psf, f'c and fy psi, steel ksi, unit weights pcf. si: m, mm, kN, kN·m, kPa, MPa, kN/m³. In auto mode a value given is a lock. */
@@ -4446,7 +4512,7 @@ export interface SteelWallSpec {
     readonly separately?: Readonly<Partial<Record<SteelSeparateItem, string>>>;
   };
   /** selected: this is the product to be bought, so the wall is drawn, checked and weighed as it. */
-  readonly products?: readonly { readonly designation: string; readonly maker: string; readonly productId?: string; readonly fyKsi: number; readonly fuKsi?: number; readonly selected?: boolean; readonly coating?: string; readonly source: string; readonly revision?: string; readonly status: "verified" | "unverified"; /** What stands behind verified: its maker's current document was read, or the steel or machine was measured, and where that is recorded. */ readonly checked?: { readonly how: "document" | "measured"; readonly record: string; readonly on: string }; readonly dimensions?: { readonly webIn?: number; readonly flangeIn?: number; readonly lipIn?: number; readonly radiusIn?: number; readonly thicknessIn?: number } }[];
+  readonly products?: readonly { readonly designation: string; readonly maker: string; readonly productId?: string; readonly fyKsi: number; readonly fuKsi?: number; readonly selected?: boolean; readonly coating?: string; readonly source: string; readonly revision?: string; readonly status: "verified" | "unverified"; /** What stands behind verified: its maker's current document was read, or the steel or machine was measured, and where that is recorded. */ readonly checked?: { readonly how: "document" | "measured"; readonly record: string; readonly on: string }; /** What the maker prints for it, compared with what its sizes give. A difference has to be settled before the framing is accepted. */ readonly published?: SteelPublished; readonly dimensions?: { readonly webIn?: number; readonly flangeIn?: number; readonly lipIn?: number; readonly radiusIn?: number; readonly thicknessIn?: number } }[];
   readonly rollFormer?: SteelRollFormer;
   /** Screws and board to count. A count, not a connection check. */
   readonly fasteners?: {
@@ -4493,6 +4559,31 @@ export type SteelEnd =
   | { readonly kind: "bearing"; readonly lengthIn: number } | { readonly kind: "connector"; readonly source: string };
 export interface SteelRollFormer { readonly machine: string; readonly kinds: readonly ("stud" | "track" | "channel")[]; /** Webs as a range or a list; leave out what the maker doesn't say. */ readonly depthsIn?: readonly [number, number]; readonly websIn?: readonly number[]; readonly flangesIn?: readonly number[]; readonly flangeRangeIn?: readonly [number, number]; readonly lipIn?: number; readonly mils?: readonly number[]; readonly thicknessIn?: readonly [number, number]; readonly maxFyKsi?: number; readonly source: string; readonly revision?: string; readonly status: "verified" | "unverified"; readonly checked?: { readonly how: "document" | "measured"; readonly record: string; readonly on: string } }
 export type SteelProduct = NonNullable<SteelWallSpec["products"]>[number];
+/** As the maker's table gives them; one is enough. xoIn is a length. sxeIn3 is effective, at the product's yield strength with a solid web. edition is the S100 the table says it was worked to. */
+export interface SteelPublished { readonly areaIn2?: number; readonly weightLbPerFt?: number; readonly ixIn4?: number; readonly sxIn3?: number; readonly rxIn?: number; readonly iyIn4?: number; readonly ryIn?: number; readonly jIn4?: number; readonly cwIn6?: number; readonly xoIn?: number; readonly sxeIn3?: number; readonly edition: "S100-07" | "S100-12" | "S100-16" | "S100-24" | "not_stated"; readonly source: string }
+export interface SteelPublishedRow { readonly key: string; readonly label: string; readonly unit: string; readonly published: number; readonly calculated: number | null; /** published / calculated - 1. */ readonly difference: number | null; readonly tolerance: number; readonly status: "agrees" | "differs" | "not_compared"; readonly why?: string }
+interface SteelSheetSize { readonly thicknessIn: number; /** Inside bend radius. */ readonly radiusIn: number; readonly source: string }
+export type SteelNamedSection = { readonly kind: "designation"; readonly designation: string; readonly dimensions?: SteelProduct["dimensions"] & { readonly source: string } } | (SteelSheetSize & { readonly kind: "c"; readonly webIn: number; readonly flangeIn: number; readonly topFlangeIn?: number; readonly lipIn?: number });
+/** Sizes out to out, in inches. */
+export type SteelSectionInput = SteelNamedSection
+  | (SteelSheetSize & { readonly kind: "z"; readonly webIn: number; readonly flangeIn: number; readonly topFlangeIn?: number; readonly lipIn?: number; /** How far a lip turns from its flange, 30 to 90. */ readonly lipAngleDeg?: number })
+  | (SteelSheetSize & { readonly kind: "hat"; readonly depthIn: number; readonly topIn: number; readonly brimIn: number; /** 90 is upright. */ readonly webAngleDeg?: number })
+  | (SteelSheetSize & { readonly kind: "angle"; readonly legsIn: readonly [number, number]; readonly lipIn?: number })
+  | (SteelSheetSize & { readonly kind: "strip"; readonly widthIn: number })
+  /** Where the middles of the flats would meet if the bends were square. */
+  | (SteelSheetSize & { readonly kind: "path"; readonly points: readonly { readonly x: number; readonly y: number }[]; readonly closed?: boolean })
+  | { readonly kind: "pair"; readonly of: SteelNamedSection; readonly arrangement: "back_to_back" | "toe_to_toe" };
+export interface SteelSectionResult {
+  readonly kind: SteelSectionInput["kind"]; readonly name: string; readonly thicknessIn: number; readonly boxIn: { readonly width: number; readonly depth: number }; readonly symmetry: "both" | "one" | "point" | "none";
+  readonly properties: {
+    readonly areaIn2: number; readonly weightLbPerFt: number; readonly ixIn4: number; readonly iyIn4: number; readonly ixyIn4: number; /** The lesser of the two faces'. */ readonly sxIn3: number; readonly syIn3: number; readonly rxIn: number; readonly ryIn: number;
+    /** Greatest and least inertia, and the turn of the greatest's axis from x, counterclockwise. */ readonly i1In4: number; readonly i2In4: number; readonly axisDeg: number; readonly rMinIn: number;
+    /** From the box's left bottom corner. */ readonly centroidIn: { readonly x: number; readonly y: number }; /** From the centroid. */ readonly shearCenterIn: { readonly x: number; readonly y: number }; readonly roIn: number; readonly jIn4: number; /** Null for two sections toe to toe. */ readonly cwIn6: number | null;
+  };
+  readonly flats: readonly { readonly widthIn: number; readonly overThickness: number }[];
+  /** The steel's outline, its box's left bottom corner at 0,0. Null for a closed section or a pair. */ readonly outline: readonly { readonly x: number; readonly y: number }[] | null;
+  /** Which strength checks take it. */ readonly checks: string; readonly notes: readonly string[];
+}
 export type SteelSeparateItem = "connections" | "anchorage" | "top_track" | "opening_track" | "header_ends" | "uplift" | "lateral";
 export interface SteelCheck { readonly key: string; readonly label: string; readonly status: "ok" | "over" | "not_checked" | "unsupported"; readonly demand: number | null; readonly capacity: number | null; readonly unit: "lbf" | "lbf.ft" | "lbf/in" | "in" | "psf" | "Hz" | "1"; readonly ratio: number | null; readonly clause: string; readonly how: string; /** What to compare before relying on the number. It changes no strength, ratio or status. */ readonly caution?: string }
 export interface SteelWallInfo {
@@ -4707,8 +4798,8 @@ export interface CfsMemberInput {
   readonly sheathing?: { readonly fastenerSpacingIn: number; readonly maxAxialLb: number; readonly source: string; readonly bare?: { readonly axialLb: number; readonly uniformPlf: number; readonly source: string } };
 }
 export interface SteelMemberResult { readonly designation: string; readonly passes: boolean; readonly complete: boolean; readonly worst: number | null; readonly checks: readonly SteelCheck[]; readonly external: readonly string[] }
-export interface SteelSectionsInput { readonly member: Omit<CfsMemberInput, "designation" | "dimensions">; readonly candidates: readonly { readonly designation: string; readonly availability?: "verified" | "unverified"; readonly source?: string; readonly fyKsi?: number }[]; readonly verifiedOnly?: boolean }
-export interface SteelSectionOption { readonly designation: string; readonly weightLbPerFt: number | null; readonly worst: number | null; readonly governs: string | null; readonly verdict: "fits" | "rejected"; readonly reason: string; /** What to compare before relying on it. */ readonly caution?: string }
+export interface SteelSectionsInput { readonly member: Omit<CfsMemberInput, "designation" | "dimensions">; readonly candidates: readonly { readonly designation: string; readonly availability?: "verified" | "unverified"; readonly source?: string; readonly fyKsi?: number; /** A maker's product of this designation, in place of availability, source and fyKsi: its own sizes, strength and status are used. */ readonly product?: SteelProduct }[]; readonly verifiedOnly?: boolean; /** Rejects what this machine can't roll. */ readonly rollFormer?: SteelRollFormer }
+export interface SteelSectionOption { readonly designation: string; readonly product?: string; /** How far the product's record can be relied on. */ readonly evidence?: string; readonly rolling?: { readonly answer: "can" | "cannot" | "unverified" | "unknown"; readonly reasons: readonly string[] }; readonly weightLbPerFt: number | null; readonly worst: number | null; readonly governs: string | null; readonly verdict: "fits" | "rejected"; readonly reason: string; /** What to compare before relying on it. */ readonly caution?: string }
 export interface SteelScrewInput {
   /** The sheet under the screw head, and the far one. */
   readonly head: { readonly thicknessIn: number; readonly fyKsi?: number; readonly fuKsi: number }; readonly far: { readonly thicknessIn: number; readonly fyKsi?: number; readonly fuKsi: number };
@@ -6052,6 +6143,19 @@ export interface ReferenceMeasurementReading {
   readonly gross: Measure | null; readonly deducted: Measure | null;
   readonly outlines: number; readonly deductions: number;
   readonly review: "pending" | "accepted" | "omitted"; readonly reviewNote: string | null;
+  /** The named region it was measured in, at that region's scale. Null when the page's scale applied. */
+  readonly region: { readonly id: string; readonly name: string; readonly mmPerUnit: number } | null;
+}
+/** One named region of a linked PDF page at its own scale (documents.referenceRegions). */
+export interface ReferenceRegionReading {
+  readonly id: string; readonly name: string;
+  /** Page units, y up. */
+  readonly rect: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+  /** Model mm per page unit inside it: pass it as expectedMmPerUnit to measure inside the region. */
+  readonly mmPerUnit: number;
+  /** The paper scale it works out to, such as "1:20". */
+  readonly scale: string;
+  readonly distanceMm: number;
 }
 export interface AssemblyFireEvidenceItem {
   readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
@@ -7855,6 +7959,7 @@ export interface RouteSelectionReview {
   readonly issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[];
   readonly unassessed: readonly string[];
 }
+export interface SpiralSeamSpec { readonly pitch: Measure; readonly width: Measure; readonly rise: Measure; readonly seatClearance: Measure; readonly phase?: Measure; }
 /** For a hot water return tee use routes.branch with the return system and the hot supply trunk. */
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
@@ -8194,6 +8299,7 @@ export interface CropBoxSpec {
   headExt?: Measure; tailExt?: Measure; splitGap?: boolean;
 }
 export interface PlanViewSpec {
+  hideUnplacedMarks?: boolean;
   level: string; name: string; discipline?: string; scale?: number; cutHeight?: Measure;
   viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited"; viewBottom?: Measure; viewDepth?: Measure;
   /** By discipline, "Plumbing / Domestic Water" nests under the matching Plumbing heading. */
@@ -8232,6 +8338,7 @@ export interface CeilingViewSpec extends PlanViewSpec {
 }
 type ViewLinkDisplay = NonNullable<Extract<EditCommand, { type: "create_3d_view" }>["references"]>[string];
 export interface ViewChanges {
+  hideUnplacedMarks?: boolean; showInDisciplines?: readonly string[] | null;
   level?: null; markerLevelId?: string | null;
   /** Replace grid bubble offsets in this plan by grid ID. Signed paper lengths up to 50 mm. Positive is right looking from start to end. Pass {} to reset. */
   gridHeadOffsets?: Readonly<Record<string, Measure>>;
@@ -8321,6 +8428,7 @@ export interface DetachViewTemplateOptions {
   readonly reset?: boolean;
 }
 export interface ViewTemplateSpec {
+  hideUnplacedMarks?: boolean;
   id?: string; name: string; description?: string;
   viewTypes?: readonly ("floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "detail" | "schedule" | "profile" | "chart")[];
   locks: readonly ViewTemplateLockKey[];
@@ -8519,6 +8627,7 @@ export interface DaylightAnalysisSpec extends Omit<PhotometricsRunSpec, "dayligh
   skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number; sunAzimuthDeg?: number;
   sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
+export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
@@ -11758,6 +11867,18 @@ export interface UnderlayControlReview {
     readonly residualMm?: number;
   }[];
 }
+/** One line of a linked DXF or DWG, given by its two ends in drawing units, placed as an unfilled wall opening. */
+export interface OpeningFromCadSpec {
+  readonly underlay: string;
+  readonly line: { readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number } };
+  readonly wall: string;
+  readonly openingLayers: readonly string[];
+  readonly height: Measure; readonly sill: Measure;
+  readonly tolerance?: Measure; readonly id?: string; readonly mark?: string;
+}
+export type OpeningFromCadResult =
+  | { readonly status: "staged"; readonly openingId: string; readonly wall: string; readonly layer: string; readonly along: Measure; readonly width: Measure }
+  | { readonly status: "not_placed"; readonly reason: string };
 /** A change from the exemplar that a script must allow before a copy counts. Moving a mark always counts. */
 export type VectorMarkTransform = "quarter_turn" | "uniform_scale" | "mirror";
 export interface VectorMarkReviewSpec {
@@ -12059,6 +12180,35 @@ export interface AddSheetMarkupSpec {
   readonly closed?: boolean; readonly smartShape?: MarkupSmartShape;
   readonly status?: MarkupStatus; readonly author?: string; readonly note?: string;
 }
+export interface MarkedViewSummary {
+  readonly viewId: string; readonly name: string; readonly viewType: string; readonly level?: string; readonly scale: number;
+  readonly openCount: number; readonly addressedCount: number; readonly resolvedCount: number; readonly totalCount: number;
+  readonly markupIds: readonly string[];
+  readonly modelBoundsFt: { readonly min: { readonly xFt: number; readonly yFt: number }; readonly max: { readonly xFt: number; readonly yFt: number } } | null;
+}
+export interface ViewMarkupSummary {
+  readonly id: string; readonly viewId: string; readonly viewName: string; readonly viewType: string; readonly level?: string; readonly scale: number;
+  readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;
+  readonly smartShape?: MarkupSmartShape; readonly author?: string; readonly createdAt?: string;
+  readonly addressedNote?: string; readonly addressedColor?: string; readonly note?: string;
+  readonly markupKind?: string; readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
+  readonly pointCount: number;
+  readonly modelBoundsFt: { readonly min: { readonly xFt: number; readonly yFt: number }; readonly max: { readonly xFt: number; readonly yFt: number } } | null;
+  readonly modelPointsFt: readonly { readonly xFt: number; readonly yFt: number }[];
+}
+export interface AddViewMarkupSpec {
+  readonly id?: string; readonly points: readonly PaperPointInput[];
+  readonly tool?: MarkupTool; readonly color?: string; readonly widthMm?: number; readonly opacity?: number;
+  readonly smartShape?: MarkupSmartShape; readonly status?: MarkupStatus; readonly author?: string;
+  readonly note?: string; readonly markupKind?: string;
+  readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
+}
+export interface RenderViewMarkupOptions {
+  readonly label?: string; readonly focusMarkupIds?: readonly string[]; readonly focusStatus?: MarkupStatus | "all";
+  readonly padModelMm?: number; readonly includeMarkups?: boolean; readonly includeResolvedMarkups?: boolean;
+  readonly monochromeSheet?: boolean; readonly highlightIds?: readonly string[];
+  readonly dpi?: number; readonly maxPx?: number; readonly longEdgePx?: number;
+}
 export type MarkupRevisionStatus = "proposed" | "accepted" | "dismissed";
 /** A change attached to a markup: what it does, and the script or commands that make it. */
 export interface MarkupRevisionSpec {
@@ -12110,6 +12260,29 @@ export interface RunAngleConstraintsInput {
   /** Optional working-angle frame in degrees (rotates legal plan headings into the building's rotated axes). */
   readonly workFrameDeg?: number;
 }
+/** What routes.branchOptions needs: a trunk, a point, and the branch pipe's size. */
+export interface BranchOptionsSpec {
+  readonly trunk: string;
+  readonly from: { readonly x: Measure; readonly y: Measure };
+  readonly size: RunSize;
+  /** The way the pipe already heads at \`from\`, degrees counter-clockwise from east. */
+  readonly headingDeg?: number;
+  /** The piece before an elbow, and the shortest piece after it. 12" when left out. */
+  readonly leg?: Measure;
+}
+/** One way in. Pass angleDeg and points to routes.branch. */
+export interface BranchOption {
+  readonly angleDeg: 45 | 90;
+  readonly fitting: string;
+  readonly turnDeg: number | null;
+  readonly bends: number;
+  readonly points: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly length: Measure;
+}
+export interface BranchOptions {
+  readonly options: readonly BranchOption[];
+  readonly refused: readonly { readonly angleDeg: number; readonly fitting: string; readonly reason: string }[];
+}
 /** The plan headings and elbow turns a run may take, in degrees. The step and turn lists are empty when any angle goes. */
 export interface LegalRunAngles {
   readonly allowsAnyAngle: boolean; readonly arbitraryHeadings?: true; readonly turnAnglesDeg: readonly number[]; readonly planStepsDeg: readonly number[];
@@ -12148,6 +12321,7 @@ export interface ViewTemplateSummary {
 }
 /** A view's settings after its view template. null: not set. Heights in mm. */
 export interface ViewSettingsReport {
+  readonly hideUnplacedMarks: boolean; readonly showInDisciplines: readonly string[] | null;
   readonly id: string; readonly name: string; readonly viewType: ViewKind;
   readonly viewTemplateId: string | null; readonly viewTemplateName: string | null; readonly lockedGroups: readonly ViewTemplateLockKey[];
   readonly level: string | null; readonly discipline: string | null; readonly scale: number | null;
@@ -12487,6 +12661,27 @@ export type ConduitAdjustment = {
   readonly maximumCount: { readonly currentCarrying: number; readonly factor: number };
 });
 
+/** Common conditions for every assigned set. Use the lowest applicable terminal rating. */
+export type ConduitThermal = { readonly ambientC: number; readonly terminalC: 60 | 75 };
+
+export type ConduitAmpacity = ConduitThermal & {
+  readonly scope: string;
+  readonly currentCarrying: number;
+  readonly links: readonly ({
+    readonly linkId: string; readonly status: "unverified"; readonly reason: string;
+  } | {
+    readonly linkId: string; readonly status: "meets_trip" | "review_trip";
+    readonly breakerA: number; readonly material: "copper" | "aluminum";
+    readonly paths: readonly {
+      readonly role: "phase" | "neutral"; readonly size: string; readonly insulation: string;
+      readonly baseA: number; readonly ambientFactor: number; readonly adjustmentFactor: number;
+      readonly correctedA: number; readonly terminalLimitA: number; readonly allowableA: number;
+      readonly deficitA: number; readonly protected: boolean; readonly reason: string;
+      readonly citations: readonly string[];
+    }[];
+  })[];
+};
+
 export type ConduitReview = {
   readonly segmentId: string;
   readonly linkIds: readonly string[];
@@ -12513,7 +12708,9 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
-  readonly conduitType: "emt" | "fmc";
+  /** Only when thermal conditions are supplied and the carrying count is resolved. */
+  readonly ampacity?: ConduitAmpacity;
+  readonly conduitType: "emt" | "fmc" | "pvc40" | "pvc80";
   /** Links using a complete feeder type set with explicit neutralCount: 0. */
   readonly phaseOnlyLinkIds: readonly string[];
   readonly conductors: number;
@@ -12546,6 +12743,12 @@ export interface BranchWireReview {
   /** Estimated voltage drop in percent, or null when unavailable. */
   readonly dropPct: number | null;
   readonly issues: readonly string[];
+}
+
+/** Segment-wide declarations. Omit a field to keep it, pass null to clear it. */
+export interface RacewayInstallation {
+  readonly grade?: "above" | "below" | null;
+  readonly pvcSchedule?: "40" | "80" | null;
 }
 
 /** Breaker minimum, table ground and the complete manual conductors for electrical.setBranchWire. */
@@ -20088,6 +20291,38 @@ export interface SiteVisualContext {
       readonly rotationDeg?: number; readonly scale?: number;
     }[];
   }[];
+}
+export interface HostReviewSpec {
+  /** Only these placed parts. Left out: every placed part that names a host. */
+  readonly parts?: readonly string[];
+}
+export interface HostReview {
+  readonly counts: Readonly<Record<HostReviewStatus, number>>;
+  /** Everything that isn't sound, worst first. */
+  readonly items: readonly HostReviewItem[];
+  readonly soundIds: readonly string[];
+}
+/**
+ * \`detached\`: the host is gone, or there is none of it where the part is. \`out_of_place\`: the part is off its host or sunk
+ * into it. \`look\`: it sits on its host, partly over an opening. \`linked_not_read\`: the host is in a linked file.
+ */
+export type HostReviewStatus = "detached" | "out_of_place" | "look" | "linked_not_read" | "sound";
+export interface HostReviewItem {
+  readonly partId: string;
+  readonly mark: string;
+  readonly hostKind: "slab" | "linked" | "wall_face" | "element" | "part" | "point_component" | "linked_wall_face";
+  /** Null for a linked host. */
+  readonly hostId: string | null;
+  readonly host: string;
+  readonly status: HostReviewStatus;
+  readonly reason:
+    | "host_gone" | "host_cannot_support" | "over_opening" | "off_slab"
+    | "past_wall_end" | "above_wall_top" | "below_wall_base" | "in_wall_opening"
+    | "off_host" | "sunk_into_host" | "partly_over_opening" | "linked_host" | null;
+  /** How far off, mm, where the reason is a distance. */
+  readonly byMm: number | null;
+  /** The opening cut where the part is mounted, for \`in_wall_opening\`. */
+  readonly openingId: string | null;
 }
 export interface DuctSizeProposal {
   readonly segmentId: string | null;

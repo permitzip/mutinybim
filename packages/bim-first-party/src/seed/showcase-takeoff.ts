@@ -4,6 +4,7 @@ import { METAL_DECK_GROUP } from "./showcase-metal-deck";
 import { scheduleExclusions, takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
+import { DRAINAGE_ANGLES_GROUP } from "./showcase-drainage-angles";
 import { UNEQUAL_DRAINS_GROUP } from "./showcase-unequal-drains";
 import { PIPE_PLAN_HEADINGS_GROUP } from "./showcase-pipe-plan-headings";
 import { CSV_FILL_GROUP } from "./showcase-csv-fill";
@@ -161,6 +162,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   WALL_DEVICE_TRIAL_GROUP,
   PONDING_GROUP,
   PIPE_PLAN_HEADINGS_GROUP,
+  DRAINAGE_ANGLES_GROUP,
   UNEQUAL_DRAINS_GROUP,
   CSV_FILL_GROUP,
   DEFAULT_CROP_GROUP,
