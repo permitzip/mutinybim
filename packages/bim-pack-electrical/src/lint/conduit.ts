@@ -1,4 +1,4 @@
-import { fineLengthText, resolveFitting, unitSystemOf, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { fineLengthText, linksOf, resolveFitting, unitSystemOf, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { conduitFillReader, conduitFillReadIssue } from "../calc/modeled-fill";
 import { undersizedBendMessage } from "../conduit/fittings";
@@ -19,7 +19,43 @@ function numericParam(params: Readonly<Record<string, number | string>> | undefi
   return null;
 }
 
-const fillReaders = new WeakMap<RuleContext, ReturnType<typeof conduitFillReader>>();
+// A changed bend or leg can affect a short leg outside the edit box.
+// Follow the actual run links only. Never fan out through a panel or box.
+const connectedLegs: NonNullable<RuleDef["readersOf"]> = function* ({ model }, changed) {
+  const pending = new Set(changed);
+  for (const id of changed) {
+    const part = model[id];
+    if (part?.kind === "part") for (const [, link] of linksOf(part)) pending.add(link.elementId);
+  }
+  for (const id of pending) {
+    const el = model[id];
+    if ((el?.kind !== "run_segment" && el?.kind !== "run_fitting") || el.domain !== "conduit") continue;
+    if (el.kind === "run_segment") yield el;
+    for (const [, link] of linksOf(el)) pending.add(link.elementId);
+  }
+};
+
+type FillReader = ReturnType<typeof conduitFillReader>;
+const fillReaders = new WeakMap<RuleContext, FillReader>();
+
+// One assignment index and one result per visited span, shared by both rules
+// for this lint pass only. A reassignment creates a fresh context.
+function assignedConduit(ctx: RuleContext, segmentId: string) {
+  let read = fillReaders.get(ctx);
+  if (!read) {
+    const reader = conduitFillReader(ctx.model);
+    const results = new Map<string, ReturnType<FillReader>>();
+    read = (id) => {
+      const cached = results.get(id);
+      if (cached) return cached;
+      const result = reader(id);
+      results.set(id, result);
+      return result;
+    };
+    fillReaders.set(ctx, read);
+  }
+  return read(segmentId);
+}
 
 /**
  * Conduit and Type SER/SEU service-entrance cable lint rules:
@@ -29,6 +65,7 @@ const fillReaders = new WeakMap<RuleContext, ReturnType<typeof conduitFillReader
  * - `conduit-size-unlisted` (warning): flags conduit/SE cable segments using an
  *   unlisted trade size for their product type.
  * - `conduit-fill` (warning): overfilled or unverifiable assigned segments.
+ * - `conduit-ampacity-adjustment` (warning): review grouped conductors and neutral duty.
  */
 export const conduitRules: readonly RuleDef[] = [
   {
@@ -119,24 +156,46 @@ export const conduitRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment"],
     reads: ["service_link", "service_catalog", "determination"],
+    readersOf: connectedLegs,
     partialModelReadIssue: (_model, scope) => conduitFillReadIssue(scope),
     run(ctx, el) {
       if (el.kind !== "run_segment" || el.domain !== "conduit") return;
-      let read = fillReaders.get(ctx);
-      if (!read) {
-        read = conduitFillReader(ctx.model);
-        fillReaders.set(ctx, read);
-      }
-      const result = read(el.id);
+      const result = assignedConduit(ctx, el.id);
       // A spare, unassigned raceway has no claimed inventory. Its explicit
       // read still reports unverified rather than zero occupancy.
       if (!result.linkIds.length || result.status === "within_limit") return;
       const message = result.status === "unverified"
         ? `Fill unverified. ${result.reason}`
-        : `${result.conduit.tradeSize} in EMT uses ${result.areaIn2.toFixed(4)} in², limit ${result.allowedIn2.toFixed(4)} in² (${result.fillPercent}%). NEC ${result.edition} Ch. 9 Tables 1, 4, 5.`;
+        : `${result.conduit.tradeSize} in ${result.conduitType.toUpperCase()} uses ${result.areaIn2.toFixed(4)} in², limit ${result.allowedIn2.toFixed(4)} in² (${result.fillPercent}%). NEC ${result.edition} Ch. 9 Tables 1, 4, 5.`;
       ctx.emit({
         rule: "conduit-fill", severity: "warning", elementIds: [el.id], dependencyIds: result.linkIds,
         at: runPointAt(ctx, el), message: clip(message),
+      });
+    },
+  },
+  {
+    id: "conduit-ampacity-adjustment",
+    version: 1,
+    pack: "electrical",
+    severity: "warning",
+    title: "Assigned conduit needs conductor adjustment or neutral review",
+    scope: "element",
+    kinds: ["run_segment"],
+    reads: ["service_link", "service_catalog", "determination"],
+    readersOf: connectedLegs,
+    partialModelReadIssue: (_model, scope) => conduitFillReadIssue(scope),
+    run(ctx, el) {
+      if (el.kind !== "run_segment" || el.domain !== "conduit") return;
+      const result = assignedConduit(ctx, el.id);
+      const screen = result.adjustment;
+      // conduit-fill already flags incomplete assigned inventories.
+      if (screen.status === "unverified" || screen.factor === 1) return;
+      const summary = screen.status === "neutral_review"
+        ? `Review neutral duty (310.15(E)). Possible counts ${screen.minimumCount.currentCarrying} to ${screen.maximumCount.currentCarrying}.`
+        : `${screen.currentCarrying} current-carrying conductors at simultaneous use. Review ${Math.round(screen.factor * 100)}% adjustment.`;
+      ctx.emit({
+        rule: "conduit-ampacity-adjustment", severity: "warning", elementIds: [el.id], dependencyIds: result.linkIds,
+        at: runPointAt(ctx, el), message: clip(`${summary} ${screen.cite.text}. Check exceptions, ambient and terminals.`),
       });
     },
   },

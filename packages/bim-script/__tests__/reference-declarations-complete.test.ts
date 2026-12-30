@@ -115,6 +115,9 @@ export default defineScript({
 const CHECKS: readonly (readonly [string, string])[] = [
   // The package can return narrower values (fixed octave centres, source and ventilation literals).
   // Every exported result must still fit the declaration a script author sees.
+  ["ScanDeviationSpec", "Same<K.ScanDeviationSpec, R.ScanDeviationSpec>"],
+  ["ScanDeviationReport", "Same<K.ScanDeviationReport, R.ScanDeviationReport>"],
+  ["WallDeviation", "Same<K.WallDeviation, R.ScanDeviationReport['walls'][number]>"],
   ["ReflectionPointMm", "Same<K.ReflectionPointMm, R.ReflectionPointMm>"],
   ["ReflectionResult", "R.ReflectionResult extends K.ReflectionResult ? true : false"],
   ["RoomResponse", "R.RoomResponse extends K.RoomResponse ? true : false"],
@@ -155,6 +158,13 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["CivilImportLandXmlPipeNetworksSpec", "Same<K.CivilImportLandXmlPipeNetworksSpec, R.CivilImportLandXmlPipeNetworksSpec>"],
   ["HandoffAreaBasis", "Same<K.HandoffAreaBasis, G.HandoffAreaBasis>"],
   ["RunAngleConstraintsInput", "Same<K.RunAngleConstraintsInput, G.RunAngleConstraintsInput>"],
+  ["DraftingCategory", "SameUnion<K.DraftingCategory, G.DraftingCategory>"],
+  ["CivilSanitaryHydraulicsSpec", "Same<K.CivilSanitaryHydraulicsSpec, R.CivilSanitaryHydraulicsSpec>"],
+  ["PricingBaseline", "Same<K.PricingBaseline, R.PricingBaseline>"],
+  ["PricingBaselineElement", 'Same<K.PricingBaseline["elements"][string], R.PricingBaseline["elements"][string]>'],
+  ["AuditPricingIntegrityOptions", 'Same<Omit<K.AuditPricingIntegrityOptions, "sources">, Omit<R.AuditPricingIntegrityOptions, "sources">>'],
+  ["CostRate", "Same<K.CostRate, G.CostRate>"],
+  ["PricingIntegrityAudit", "Same<K.PricingIntegrityAudit, R.PricingIntegrityAudit>"],
   ["LegalRunAngles", "Same<K.LegalRunAngles, G.LegalRunAngles>"],
   ["ViewTemplateSummary", "Same<K.ViewTemplateSummary, R.ViewTemplateSummary>"],
   ["viewTemplates", "Same<K.ViewTemplateSummary, ReturnType<typeof R.documents.viewTemplates>[number]>"],
@@ -168,6 +178,9 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["LinkedDetailElementRef", "Same<K.LinkedDetailElementRef, G.LinkedDetailElementRef>"],
   ["SheetLayoutInspection", "Same<K.SheetLayoutInspection, R.SheetLayoutInspection>"],
   ["ScriptExportEvidence", 'Same<Pick<K.ScriptExportRequest, "recordEvidenceIds">, Pick<R.ScriptExportRequest, "recordEvidenceIds">>'],
+  ["ScriptExportOptions", 'Same<Pick<K.ScriptExportRequest, "options">, Pick<R.ScriptExportRequest, "options">>'],
+  ["CivilExportLandXmlFileSpec", "Same<K.CivilExportLandXmlFileSpec, NonNullable<Parameters<typeof R.civil.exportLandXmlFile>[1]>>"],
+  ["RadianceExportFileSpec", "Same<K.RadianceExportFileSpec, NonNullable<Parameters<typeof R.electrical.exportRadianceFile>[1]>>"],
   ["ExportModelSpec", "Same<K.ExportModelSpec, NonNullable<Parameters<typeof R.documents.exportModel>[1]>>"],
   ["SheetLayoutItemBox", "Same<K.SheetLayoutItemBox, R.SheetLayoutItemBox>"],
   ["InsertDisconnectSpec", "Same<K.InsertDisconnectSpec, R.InsertDisconnectSpec>"],

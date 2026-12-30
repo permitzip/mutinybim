@@ -2,6 +2,7 @@ import { ifgcEdition } from "@permitzip/bim-calc";
 import {
   connectionTypeOfLoadPoint,
   elementsOfKind,
+  isPlaced,
   lengthText,
   loadAnchorOf,
   paramValue,
@@ -359,6 +360,8 @@ function greaseWasteHitAt(els: Elements, targetId: ElementId, targetPort?: strin
 
 // ------------------------------------------------------------------ VTR vs outdoor air intake / operable opening (IPC 903.5)
 
+const VTR_CLEARANCE_VERSION = 2;
+
 function isVtrPart(els: Elements, part: PartInstance): boolean {
   const def = partDef(els, part);
   if (!def) return false;
@@ -388,7 +391,8 @@ function intakeTargetsInModel(ctx: RuleContext, vtrId: ElementId): IntakeTarget[
   const targets: IntakeTarget[] = [];
 
   for (const part of elementsOfKind(els, "part")) {
-    if (part.id === vtrId || isVtrPart(els, part)) continue;
+    // A planned part has no place yet: its position is a placeholder.
+    if (part.id === vtrId || !isPlaced(part) || isVtrPart(els, part)) continue;
     const type = els[part.typeId];
     if (type?.kind !== "part_type") continue;
     const def = type.definition;
@@ -928,12 +932,14 @@ export const ventLayoutRules: readonly RuleDef[] = [
   ventLayoutRule({ id: "fixture-drain-vertical-before-vent", severity: "error", fixTool: "bim_run_script", title: "Fixture drain drops vertically before any vent connection, so the trap can siphon (IPC 909.2 / 1002.1)" }),
   ventLayoutRule({ id: "wet-vent-order", severity: "error", fixTool: "bim_run_script", title: "More than one wet-vented fixture drain upstream of the dry-vented fixture drain connection on a horizontal wet vent (IPC 912.2.1)" }),
   ventLayoutRule({ id: "wet-vent-connections", severity: "error", fixTool: "bim_run_script", title: "Horizontal wet vent takes a fixture outside the bathroom group or its floor, or two fixture drains through one connection (IPC 912.1)" }),
-  ventLayoutRule({ id: "dry-vent-rise", severity: "error", fixTool: "bim_run_script", title: "Dry vent turns level or joins other vent piping less than 6 in. above the flood level rim of the highest fixture served (IPC 905.4 / 905.5)" }),
+  ventLayoutRule({ id: "dry-vent-rise", version: 2, severity: "error", fixTool: "bim_run_script", title: "Dry vent turns level or joins other vent piping less than 6 in. above the flood level rim of the highest fixture served (IPC 905.4 / 905.5)" }),
+  ventLayoutRule({ id: "dry-vent-rise-review", severity: "warning", fixTool: "bim_run_script", title: "Dry vent rise needs review because the fixture gives no flood level rim or height (IPC 905.4 / 905.5)" }),
   ventLayoutRule({ id: "vent-drain-back", severity: "warning", fixTool: "bim_run_script", title: "Vent pipe that cannot drain back to a drain by gravity, or is joined to no drain (IPC 905.2)" }),
   ventLayoutRule({ id: "air-admittance-valve-check", version: 2, severity: "error", fixTool: "bim_run_script", title: "Air admittance valve off its fixtures' floor, off a horizontal branch, too low, on too long a vent, or with no vent to the open air in the system (IPC 918.3.1 / 918.4 / 918.7). Its listing (918.1), access and ventilation (918.5) and prohibited locations (918.8) are for review: the model does not show them" }),
   ventLayoutRule({ id: "vent-roof-terminal", version: 3, severity: "error", fixTool: "bim_run_script", title: "Declared vent terminal at or below the modeled or linked roof (IPC 903, vent terminals). Check the required extension and distances from openings separately" }),
   ventLayoutRule({ id: "vent-roof-review", version: 2, severity: "warning", fixTool: "bim_run_script", title: "Open vent pipe at or below the modeled or linked roof, or no roof over a declared vent terminal or only a linked roof's bounds (IPC 903, vent terminals). Check the intended outlet and roof geometry" }),
-  ventLayoutRule({ id: "vent-header-sizing", severity: "error", fixTool: "bim_resize_run", title: "Vent header smaller than the summed fixture units of its stacks and the longest developed length need (IPC 904.5 / Table 906.1)" }),
+  ventLayoutRule({ id: "vent-header-sizing", version: 2, severity: "error", fixTool: "bim_resize_run", title: "Vent header smaller than the summed fixture units of its stacks and the longest developed length need (IPC 904.5 / Table 906.1)" }),
+  ventLayoutRule({ id: "vent-header-review", severity: "warning", fixTool: "bim_run_script", title: "Vent header sizing needs review because the outlet path or table limit is uncertain (IPC 904.5 / Table 906.1)" }),
   ventLayoutRule({ id: "common-vent", severity: "error", fixTool: "bim_run_script", title: "A short-pattern double sanitary tee may serve back-to-back water closets only if a project exception allows both horizontal developed lengths (IPC 706.3)" }),
 ];
 
@@ -1198,7 +1204,7 @@ export const plumbingCodeRules: readonly RuleDef[] = [
   },
   {
     id: "vtr-air-intake-clearance",
-    version: 1,
+    version: VTR_CLEARANCE_VERSION,
     pack: "systems",
     severity: "error",
     title: "Vent roof termination (VTR) within 10 ft horizontally and less than 3 ft above an outdoor air intake, RTU or operable opening (IPC 903.5)",
@@ -1206,7 +1212,7 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     kinds: ["part"],
     reads: ["part", "opening"],
     run: (ctx, el) => {
-      if (el.kind !== "part") return;
+      if (el.kind !== "part" || !isPlaced(el)) return;
       const els = ctx.model.elements;
       if (!isVtrPart(els, el)) return;
       const def = partDef(els, el);
@@ -1229,12 +1235,13 @@ export const plumbingCodeRules: readonly RuleDef[] = [
         const vertDesc = aboveMm >= 0 ? `only ${len(ctx, aboveMm)} above it` : `${len(ctx, -aboveMm)} below it`;
         ctx.emit({
           rule: "vtr-air-intake-clearance",
+          ruleVersion: String(VTR_CLEARANCE_VERSION),
           severity: "error",
           elementIds: target.linked ? [el.id] : [el.id, target.id],
           ...(target.linked ? { linked: [target.linked] } : {}),
           at: atElement(ctx, el),
           message: clip(`${partName(els, el.id)} is ${len(ctx, horizMm)} horizontally from ${target.label} and ${vertDesc}; keep VTR >= ${atLeast(ctx, horizLimitMm)} away or >= ${atLeast(ctx, vertLimitMm)} above (${rules.codeBasis} / IPC 903.5)`),
-          fix: { tool: "bim_move_part", hint: `relocate the VTR at least ${atLeast(ctx, horizLimitMm)} horizontally from the intake/opening, or extend it at least ${atLeast(ctx, vertLimitMm)} above` },
+          fix: { tool: "bim_move_elements", hint: `relocate the VTR at least ${atLeast(ctx, horizLimitMm)} horizontally from the intake/opening, or extend it at least ${atLeast(ctx, vertLimitMm)} above` },
         });
       }
     },
