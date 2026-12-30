@@ -353,9 +353,15 @@ class GloveMaterial extends THREE.MeshStandardMaterial {
       .replace("#include <common>", `#include <common>\n${GLOVE_PARS}\nattribute vec4 finish;\nattribute vec2 glove;\nuniform vec2 inFront;`)
       .replace("#include <project_vertex>", `#include <project_vertex>
 	// Into the nearest twentieth of the depth there is, so a post beside a walker doesn't slice a resting hand.
+#ifdef USE_REVERSED_DEPTH_BUFFER
+	gl_Position.z = mix( gl_Position.z, 0.05 * gl_Position.z + 0.95 * gl_Position.w, finish.w < 0.0 ? inFront.x : inFront.y );
+	// An arm that comes nearer than the view can see is still whole.
+	gl_Position.z = min( gl_Position.z, 0.999 * gl_Position.w );
+#else
 	gl_Position.z = mix( gl_Position.z, 0.05 * gl_Position.z - 0.95 * gl_Position.w, finish.w < 0.0 ? inFront.x : inFront.y );
 	// An arm that comes nearer than the view can see is still whole.
-	gl_Position.z = max( gl_Position.z, - 0.999 * gl_Position.w );`)
+	gl_Position.z = max( gl_Position.z, - 0.999 * gl_Position.w );
+#endif`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
 	vec3 drawnSide = vec3( finish.w, 1.0, 1.0 );
 	vDrawn = position * drawnSide;

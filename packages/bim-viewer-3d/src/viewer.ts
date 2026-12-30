@@ -62,7 +62,18 @@ import { NearFiles, type FileHost, type FilePart } from "./near-files";
 import type { VisualAssetDecoderConfig, VisualAssetManager, VisualFiles } from "./visual-assets";
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
 import { drawAtTrueDepth, roundsCoarsely, tieOffset } from "./depth-ties";
-import { CLOSEST_NEAR_M, drawWithNearLimit } from "./near-limit";
+import {
+  applyReversedDepthMode,
+  CLOSEST_NEAR_M,
+  DEFAULT_FAR_M,
+  drawWithNearLimit,
+  resolveDepthProfile,
+  siteVisualContextRadiusM,
+  supportsReversedDepthBuffer,
+  type DepthProfile,
+  type DepthProfileMode,
+} from "./near-limit";
+export type { DepthProfile, DepthProfileMode };
 import { getDeviceBudgets, updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec3Tuple } from "./coords";
@@ -527,6 +538,16 @@ export class ModelViewer3D {
   private renderQuality: "draft" | "standard" | "high" = "standard";
   private readonly deviceBudgets: DeviceResourceBudgets;
   private readonly coarseCorners: boolean;
+  private depthProfile: DepthProfile = {
+    mode: "standard",
+    reversedDepth: false,
+    floatDepthTexture: false,
+    farM: DEFAULT_FAR_M,
+    sceneRadiusM: 0,
+  };
+  private nativeExtentRadiusM = 0;
+  private siteContextExtentRadiusM = 0;
+  private referenceExtentRadiusM = 0;
   private studioEnv: THREE.Texture | null = null;
   /** Lazily loaded physical sky + post-process / progressive studio render backends (`realistic` style). */
   private realisticStyle: RenderStyleDef | null = null;
@@ -1067,6 +1088,7 @@ export class ModelViewer3D {
     this.onContextRestoredHandler = () => {
       this.contextLost = false;
       if (!this.disposed) {
+        this.syncDepthProfile();
         this.invalidateShadows();
         this.syncAnimationLoop();
       }
@@ -1171,7 +1193,7 @@ export class ModelViewer3D {
     this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.tufts.group, this.nearFiles.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
-    this.perspective = new THREE.PerspectiveCamera(45, width / height, CLOSEST_NEAR_M, 3000);
+    this.perspective = new THREE.PerspectiveCamera(45, width / height, CLOSEST_NEAR_M, DEFAULT_FAR_M);
     this.perspective.position.set(40, 30, 40);
     this.ortho = new THREE.OrthographicCamera(-50, 50, 50, -50, -1000, 1000);
     // A parallel view has no "behind the eye": the near plane sits far back so orbiting close never clips the model.
@@ -2086,15 +2108,28 @@ export class ModelViewer3D {
     const solids = settled(leaves ? bodies : withCrowns(bodies, view.elements), this.solidsById);
     const unchangedTints = this.tints && !this.hiddenElements.size && sameDrawSolids(this.lastSolids, solids);
     this.lastSolids = solids;
-    // Keep the ground shadow catcher cleanly below the lowest foundation slab in any model.
-    if (this.groundShadowPlane && solids.length > 0) {
-      let lowestY = Infinity;
-      for (const s of solids) {
-        const y = s.center[1] - s.size[1] / 2;
-        if (y < lowestY) lowestY = y;
-      }
-      if (Number.isFinite(lowestY)) this.groundShadowPlane.position.y = lowestY - 0.015;
+    // Keep the ground shadow catcher cleanly below the lowest foundation slab in any model,
+    // and track float64 scene/site-context extent for the site-scale depth profile.
+    let lowestY = Infinity;
+    let maxExtentSq = 0;
+    for (const s of solids) {
+      const hx = s.size[0] * 0.5;
+      const hy = s.size[1] * 0.5;
+      const hz = s.size[2] * 0.5;
+      const y = s.center[1] - hy;
+      if (y < lowestY) lowestY = y;
+      const fx = Math.abs(s.center[0]) + hx;
+      const fy = Math.abs(s.center[1]) + hy;
+      const fz = Math.abs(s.center[2]) + hz;
+      const d2 = fx * fx + fy * fy + fz * fz;
+      if (d2 > maxExtentSq) maxExtentSq = d2;
     }
+    if (this.groundShadowPlane && solids.length > 0 && Number.isFinite(lowestY)) {
+      this.groundShadowPlane.position.y = lowestY - 0.015;
+    }
+    this.nativeExtentRadiusM = Math.sqrt(maxExtentSq);
+    this.siteContextExtentRadiusM = siteVisualContextRadiusM(siteOf(view).visualContext);
+    this.syncDepthProfile();
     this.solidsById = new Map();
     for (const s of solids) {
       const list = this.solidsById.get(s.elementId);
@@ -3729,6 +3764,7 @@ export class ModelViewer3D {
       });
 
       const maxTextures = this.renderer.capabilities?.maxTextures ?? 16;
+      const siteScale = this.depthProfile.mode === "site-scale";
       const csmCfg = mod.resolveCsmConfig({
         enabled: style.shadows?.csm !== false && this.shadowsEnabled && cfg.sunShadows && cfg.sunIntensity > 0.05,
         cascades: style.shadows?.csmCascades,
@@ -3736,6 +3772,8 @@ export class ModelViewer3D {
         quality: this.renderQuality,
         isPerspective: this.projection === "perspective",
         maxTextures,
+        siteScale,
+        siteRadiusM: this.depthProfile.sceneRadiusM,
       });
 
       let csmActive = false;
@@ -3755,6 +3793,7 @@ export class ModelViewer3D {
           maxFarM: csmCfg.maxFarM,
           shadowMapSize: csmCfg.shadowMapSize,
           enabled: true,
+          siteScale,
           replacesLights: this.sunLight ? [this.sunLight] : [],
         });
         // The cascades carry the sun: no re-apply may give the single sun its shadow back.
@@ -6386,8 +6425,81 @@ export class ModelViewer3D {
    * drawn). Moves the orbit point only; the camera stays where it is. Also
    * sizes the zoom floor to the model.
    */
+  /** Active depth profile (`"standard"` for ordinary buildings, `"site-scale"` for kilometre-scale sites). */
+  getDepthProfile(): DepthProfile {
+    return this.depthProfile;
+  }
+
+  /**
+   * Synchronize camera far planes and hardware reversed-Z depth mode with the combined float64
+   * extent of authored geometry, site context, and linked references. Ordinary building models
+   * (radius <= 1.5 km) stay in `"standard"` mode with zero WebGL state or shader changes.
+   */
+  private syncDepthProfile(): void {
+    const prev = this.depthProfile;
+    const sceneRadiusM = Math.max(
+      this.nativeExtentRadiusM,
+      this.siteContextExtentRadiusM,
+      this.referenceExtentRadiusM,
+    );
+    const next = resolveDepthProfile({
+      sceneRadiusM,
+      supportsReversedDepth: supportsReversedDepthBuffer(this.renderer),
+      baseFarM: DEFAULT_FAR_M,
+    });
+    this.depthProfile = next;
+
+    if (this.perspective.far !== next.farM) {
+      this.perspective.far = next.farM;
+      this.perspective.updateProjectionMatrix();
+    }
+    const orthoHalfDepth = Math.max(5000, next.farM);
+    if (this.orthoView.far !== orthoHalfDepth || this.orthoView.near !== -orthoHalfDepth) {
+      this.orthoView.near = -orthoHalfDepth;
+      this.orthoView.far = orthoHalfDepth;
+      this.orthoView.updateProjectionMatrix();
+    }
+
+    const reversedChanged = applyReversedDepthMode(
+      this.renderer,
+      [this.perspective, this.ortho, this.orthoView],
+      next.reversedDepth,
+    );
+    const modeChanged = prev.mode !== next.mode || Math.abs(prev.farM - next.farM) > 1e-6;
+
+    if (reversedChanged) {
+      // Three.js sets shadow.map.depthTexture.compareFunction only when allocating a shadow map.
+      // Dispose the sun's map so the next render creates it with the matching compare direction.
+      if (this.sunLight?.shadow?.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+      this.invalidateShadows();
+      this.renderDirty = true;
+    }
+
+    if (reversedChanged || modeChanged) {
+      this.renderDirty = true;
+    }
+
+    if ((reversedChanged || modeChanged) && this.mode === "3d" && this.visualStyle === "realistic") {
+      this.syncRealisticPipeline();
+    }
+  }
+
   private async refreshOrbitFallback() {
     if (this.disposed) return;
+    const refBox = await this.referencesBox();
+    if (this.disposed) return;
+    if (!refBox.isEmpty()) {
+      const fx = Math.max(Math.abs(refBox.min.x), Math.abs(refBox.max.x));
+      const fy = Math.max(Math.abs(refBox.min.y), Math.abs(refBox.max.y));
+      const fz = Math.max(Math.abs(refBox.min.z), Math.abs(refBox.max.z));
+      this.referenceExtentRadiusM = Math.hypot(fx, fy, fz);
+    } else {
+      this.referenceExtentRadiusM = 0;
+    }
+    this.syncDepthProfile();
     const box = await this.sceneBox();
     if (this.disposed) return;
     this.zoomFloor = zoomFloorFor(box);
@@ -7391,7 +7503,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
-  "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "onWalkInside", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
+  "getRenderQuality", "getLightingPreset", "getAtmosphere", "getDepthProfile", "syncDepthProfile", "litBy", "walkLight", "onWalkLightChange", "onWalkInside", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
   "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "isCameraAerial", "floorBelow",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
