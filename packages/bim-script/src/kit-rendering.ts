@@ -679,15 +679,15 @@ function walkMap(ctx: ScriptContext, elevation: Measure) {
 }
 
 export interface RenderingKit {
+  /** Propose creating or revoking a project booking link. */
+  meetingLink(request: MeetingRequest): void;
   /** Default whole-building entry and facing point in plan millimetres. Requires reads: { all: true }. */
   walkStart(place?: number): ReturnType<typeof walkStart>;
   /** The same plan Walk shows at this elevation. Requires reads: { all: true }. */
   walkMap(elevation: Measure): ReturnType<typeof walkMap>;
   /** Build a private snapshot for inspection. No host permissions are changed. */
   showcaseSnapshot(): ReturnType<typeof prepareShowcase>;
-  /** Propose creating or revoking a project booking link. */
-  meetingLink(request: MeetingRequest): void;
-  /** Ask the authenticated host for status or propose one release change, including a cover from a saved render. */
+  /** Ask the authenticated host for status or propose one release change, including automatic covers for authorized company listings. */
   showcaseRelease(request: ShowcaseRequest): void;
   /** Lists registered `kernel.material` entries including full PBR & texture metadata. */
   materials(filter?: MaterialFilter): readonly RenderingMaterialInfo[];
