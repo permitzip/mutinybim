@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, pointInPolygon, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { convexStripSpan, lengthText, pointInPolygon, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { postSeats } from "../wood-framing/post-seats";
 import type { FindingSeverity, FramingFinding } from "../wood-framing/wall-framing-members";
 import type { FloorStock } from "../wood-floor/floor-framing-members";
@@ -273,26 +273,6 @@ export function isConvex(poly: readonly Vec2[]): boolean {
   return sign !== 0;
 }
 
-/** The stretch of the line a + s·dir (s from 0 to L) inside a convex polygon, or null. */
-function segmentIn(poly: readonly Vec2[], a: Vec2, dir: Vec2, L: number): readonly [number, number] | null {
-  const ccw = area(poly) > 0;
-  let s0 = 0;
-  let s1 = L;
-  for (let i = 0; i < poly.length; i++) {
-    const p = poly[i] as Vec2; const q = poly[(i + 1) % poly.length] as Vec2;
-    const e = sub(q, p);
-    // Inside is to the left of a counter-clockwise edge.
-    const n = ccw ? { x: -e.y, y: e.x } : { x: e.y, y: -e.x };
-    const f0 = dot(n, sub(a, p));
-    const df = dot(n, dir);
-    if (Math.abs(df) < 1e-12) { if (f0 < 0) return null; continue; }
-    const s = -f0 / df;
-    if (df > 0) s0 = Math.max(s0, s); else s1 = Math.min(s1, s);
-    if (s0 > s1) return null;
-  }
-  return s1 - s0 > 1e-6 ? [s0, s1] : null;
-}
-
 interface Chord { readonly u0: number; readonly u1: number; readonly e0: number; readonly e1: number }
 
 /** Where the line {p · c = t} crosses a polygon: each stretch's u = p · d range, low to high, with the edges it enters and leaves by. */
@@ -521,16 +501,20 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
     };
   };
 
+  // The drawn centerline is rounded to 0.1 mm by pt(). Its projected displacement
+  // across the strip is at most 0.05 mm in each plan coordinate.
+  const drawnWidth = (width: number) => Math.max(0, width - 0.1 * Math.SQRT2);
+
   /** The walls a sloped member bears on, low to high, and why the others it crosses carry nothing. */
   const why = new Map<string, Set<string>>();
-  const bearingsOf = (a: Vec2, b: Vec2, top: RoofPlane, drop: number, key: string, facetId?: string): Bearing[] => {
+  const bearingsOf = (a: Vec2, b: Vec2, top: RoofPlane, drop: number, key: string, facetId?: string, width = w): Bearing[] => {
     const L = len(sub(b, a));
     if (L <= 0) return [];
     const dir = unit(sub(b, a));
     const slope = dot(top.rise, dir);
     const out: Bearing[] = [];
     for (const s of input.supports) {
-      const span = segmentIn(s.footprint, a, dir, L);
+      const span = convexStripSpan(s.footprint, a, dir, L, drawnWidth(width));
       if (!span) continue;
       const [s0, s1] = span;
       const zb = (x: number) => planeZ(top, add(a, mul(dir, x))) - drop;
@@ -555,7 +539,7 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
       // Two break beams meet at a corner with the hip over the joint: for a hip each runs half its width past it.
       const past = facetId ? null : mul(unit(sub(pu.b, pu.a)), (pu.pu.stock.widthMm * pu.pu.stock.plies) / 2);
       const [c0, c1, c2, c3] = pu.footprint as [Vec2, Vec2, Vec2, Vec2];
-      const span = segmentIn(past ? [sub(c0, past), add(c1, past), add(c2, past), sub(c3, past)] : pu.footprint, a, dir, L);
+      const span = convexStripSpan(past ? [sub(c0, past), add(c1, past), add(c2, past), sub(c3, past)] : pu.footprint, a, dir, L);
       if (span && !facetId) {
         // A hip at a corner of two breaks sits on either beam.
         const gap = planeZ(top, add(a, mul(dir, span[0]))) - drop - pu.z;
@@ -574,7 +558,7 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
   const missing: string[] = [];
   /** Bearings for a sloped member: the low seat, the upper end (hung, or a seat), span and overhang. */
   const supported = (m: RoofMember, upper: { kind: "hung"; on: string; atS: number } | { kind: "seat" }, lower: { kind: "hung"; on: string; atS: number; seat?: number } | { kind: "seat" } = { kind: "seat" }): RoofMember => {
-    const bs = bearingsOf(m.a, m.b, m.top, m.dropMm, m.key, m.facetId);
+    const bs = bearingsOf(m.a, m.b, m.top, m.dropMm, m.key, m.facetId, m.widthMm);
     const low = lower.kind === "hung" ? null : bs[0];
     const last = upper.kind === "hung" || bs.length <= (lower.kind === "hung" ? 0 : 1) ? undefined : bs[bs.length - 1];
     // The two walls of a corner under a hip's foot are one place to bear, not two ends.
@@ -857,7 +841,7 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
     const bottom = top.z - stock.depthMm;
     const sups: { id: string; s0: number; s1: number }[] = [...x.meets];
     for (const s of input.supports) {
-      const span = segmentIn(s.footprint, r.a, dir, L);
+      const span = convexStripSpan(s.footprint, r.a, dir, L, drawnWidth(width));
       if (!span) continue;
       const zw = s.topAt(add(r.a, mul(dir, (span[0] + span[1]) / 2)));
       if (zw === null) continue;
@@ -989,7 +973,7 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
     const v = valleys.find((x) => x.id === id && x.host === null);
     if (!v) return false;
     const dir = unit(sub(v.b, v.a));
-    const walls = input.supports.flatMap((s) => { const span = segmentIn(s.footprint, v.a, dir, len(sub(v.b, v.a))); return span ? [span[0]] : []; });
+    const walls = input.supports.flatMap((s) => { const span = convexStripSpan(s.footprint, v.a, dir, len(sub(v.b, v.a))); return span ? [span[0]] : []; });
     return walls.length > 0 && dot(sub(p, v.a), dir) < Math.min(...walls);
   }
 

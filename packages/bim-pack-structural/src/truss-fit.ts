@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { beamTopZ, catalogueSectionOf, clipConvexHalfPlane, convexIntersectionArea, levelOf, sectionOutlineBox, signedPolygonArea, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
+import { beamTopZ, catalogueSectionOf, clipConvexHalfPlane, convexStripSpan, convexIntersectionArea, levelOf, sectionOutlineBox, signedPolygonArea, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { beamSectionBox } from "./wood-floor/floor-framing-from-model";
 import type { FramingFinding } from "./wood-framing/wall-framing-members";
 import type { WoodTrussData } from "./wood-truss";
@@ -74,21 +74,6 @@ export function insideConvex(poly: readonly Vec2[], p: Vec2, margin = 0): boolea
   return true;
 }
 
-/** How much of a line from `a` along `d` for `length` lies over a convex footprint. */
-function lengthOver(poly: readonly Vec2[], a: Vec2, d: Vec2, length: number): number {
-  const turn = signedPolygonArea(poly) >= 0 ? 1 : -1;
-  let [from, to] = [0, length];
-  poly.forEach((p, i) => {
-    const q = poly[(i + 1) % poly.length] ?? p;
-    const n = { x: -(q.y - p.y) * turn, y: (q.x - p.x) * turn };
-    const [at, along] = [(a.x - p.x) * n.x + (a.y - p.y) * n.y, d.x * n.x + d.y * n.y];
-    if (Math.abs(along) < 1e-9) { if (at < 0) to = from; return; }
-    const t = -at / along;
-    if (along > 0) from = Math.max(from, t); else to = Math.min(to, t);
-  });
-  return Math.max(0, to - from);
-}
-
 /** A beam's top as something a roof or truss sits on, or why it can't be. `rolled` also reads a catalogue section (cold-formed framing lands on a wide flange; sawn wood needs a nailer first). */
 export function trussBeamSupport(elements: Elements, id: string, rolled = true): TrussSupport | { readonly error: string } {
   const el = elements[id];
@@ -98,7 +83,8 @@ export function trussBeamSupport(elements: Elements, id: string, rolled = true):
   if (!size) return { error: `beam ${id} has no section size to bear on` };
   if (el.placement?.kind === "line" && (el.placement.rollDeg ?? 0) % 360 !== 0) return { error: `beam ${id} is rolled, so its top is not level across` };
   const z = beamTopZ(el, levelOf(elements, el)?.elevationMm ?? 0, size.depth);
-  const l = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) || 1;
+  const l = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
+  if (!(l > 0) || !Number.isFinite(l)) return { error: `beam ${id} has no usable length to bear on` };
   const d = { x: (el.end.x - el.start.x) / l, y: (el.end.y - el.start.y) / l };
   const n = { x: (-d.y * size.width) / 2, y: (d.x * size.width) / 2 };
   return {
@@ -201,6 +187,7 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
     const dir = { x: Math.cos(rad), y: Math.sin(rad) };
     const zSeat = (levelOf(elements, part)?.elevationMm ?? 0) + part.offsetMm;
     const planAt = (x: number): Vec2 => ({ x: part.position.x + dir.x * x, y: part.position.y + dir.y * x });
+    const thick = d.plies * d.plyThicknessMm;
     const bearings = d.bearings.map((b) => {
       const c = planAt(b.fromMm + b.widthMm / 2);
       const z = zSeat + b.elevationMm;
@@ -216,7 +203,9 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
         const top = support.topAt(c);
         first ??= { id: support.id, top };
         if (top === null || Math.abs(top - z) > TRUSS_SEAT_TOLERANCE_MM) continue;
-        const width = lengthOver(support.footprint, start, dir, b.widthMm);
+        const interval = convexStripSpan(support.footprint, start, dir, b.widthMm, thick);
+        if (!interval) { seat ??= { id: support.id, width: 0 }; continue; }
+        const width = interval[1] - interval[0];
         if (!seat || width > seat.width) seat = { id: support.id, width };
         if (width >= minimum) break;
       }
@@ -227,9 +216,9 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
         error("truss-bearing", `${id}:${b.id}`, `${name}: the top of ${first.id} is ${top === null ? "unreadable" : `${say(top - z)} ${top > z ? "above" : "below"} the truss's seat`}.`);
         return none;
       }
-      if (seat.width < minimum) {
+      if (seat.width <= 0 || seat.width < minimum) {
         error(strict ? "truss-bearing-short" : "truss-bearing", `${id}:${b.id}`, `${name} sits on ${say(seat.width)} of ${seat.id}. Its drawing needs ${say(b.widthMm)}.`);
-        if (!strict) return none;
+        if (!strict || seat.width <= 0) return none;
       }
       return { ...none, on: seat.id };
     });
@@ -242,7 +231,6 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
       const off = zSeat + peak[1] - under;
       warn("truss-height", id, `Truss ${id} (${d.mark}): its peak is ${say(off)} ${off > 0 ? "above" : "below"} the ${strict?.host ?? "roof"}'s underside.`);
     }
-    const thick = d.plies * d.plyThicknessMm;
     for (const [i, hole] of (strict?.holes ?? []).entries()) {
       const along = (p: Vec2) => (p.x - part.position.x) * dir.x + (p.y - part.position.y) * dir.y;
       const across = (p: Vec2) => (p.y - part.position.y) * dir.x - (p.x - part.position.x) * dir.y;

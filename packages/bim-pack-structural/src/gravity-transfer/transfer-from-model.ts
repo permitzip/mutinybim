@@ -536,6 +536,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   const seen = new Set<string>();
   const framing: { id: string; kind: "floor" | "roof"; levelId: string | null; members: number; carried: boolean }[] = [];
   const groups: Group[] = [];
+  const listedSupports = new Map<string, ReadonlySet<string>>();
   const posts: PostNode[] = [];
   const trusses: TrussNode[] = [];
   const trussSets: { readonly id: string; readonly fits: readonly RoofTrussFit[] }[] = [];
@@ -561,6 +562,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     if (set && isFloorFraming(set)) {
       const read = floorFramingOf(elements, set, units);
       if (!read) continue;
+      listedSupports.set(id, new Set(read.settings.settings.supports));
       for (const dep of read.dependsOn) dependsOn.add(dep);
       if (read.duplicateOf) {
         findings.push({ code: "duplicate-load", severity: "warning", ids: [el.id, id, read.duplicateOf], message: `Floor framing ${id} duplicates ${read.duplicateOf} on the same floor and frames nothing: it carries no load here. Carry ${read.duplicateOf} instead.` });
@@ -584,6 +586,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     } else if (set && isRoofFraming(set)) {
       const read = roofFramingOf(elements, set, units);
       if (!read) continue;
+      listedSupports.set(id, new Set(read.settings.settings.supports));
       for (const dep of read.dependsOn) dependsOn.add(dep);
       if (read.duplicateOf) {
         findings.push({ code: "duplicate-load", severity: "warning", ids: [el.id, id, read.duplicateOf], message: `Roof framing ${id} duplicates ${read.duplicateOf} on the same roof and frames nothing: it carries no load here. Carry ${read.duplicateOf} instead.` });
@@ -699,6 +702,10 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   };
   const supports = frameSupportsOf({ elements });
 
+  // Local names (ridge, girder, post, purlin) must stay inside their framing set.
+  // A remote model element can take a reaction only when explicitly listed.
+  const modelSupport = (setId: string, id: string) => listedSupports.get(setId)?.has(id) ? elements[id] : undefined;
+
   const targetOf = (g: Group, end: 0 | 1, at: Vec2): { target: Target; via: TransferVia; centre: [Vec2, Vec2] | null; allToA?: boolean } => {
     const name = g.bearsOn[end];
     const support = g.ends[end];
@@ -708,7 +715,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       const near = (postsBySet.get(g.setId) ?? []).map((p) => ({ p, d: Math.hypot(p.at.x - at.x, p.at.y - at.y) })).sort((a, b) => a.d - b.d)[0];
       return near && near.d < 300 ? { target: { kind: "node", id: near.p.id }, via: "post", centre: [near.p.at, { x: near.p.at.x + 1, y: near.p.at.y }] } : { target: { kind: "missing", why: "no post of its framing set is under this end" }, via, centre: null };
     }
-    const named = elements[name];
+    const named = modelSupport(g.setId, name);
     if (named?.kind === "wall") {
       const node = wallNode(name);
       return node ? { target: { kind: "node", id: name }, via, centre: [node.a, node.b] } : { target: { kind: "missing", why: `wall ${name} is not a straight wall on a line` }, via, centre: null };
@@ -886,7 +893,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       keys: g.keys, widthMm: g.widthMm, ...(loaded ? { loaded } : {}), ...(pieces.length ? { ownPieces: pieces } : {}),
       ...(g.overhang ? { overhang: [g.overhang[0] ? sa : 0, g.overhang[1] ? s1 - sb : 0] as const } : {}),
       ...((g.between ?? g.overhang) && !ridgeBoard ? { continuous: { pieces, between: (g.between ?? []).map((b) => {
-        const named = elements[b.on];
+        const named = modelSupport(g.setId, b.on);
         // A floor joist can run over a girder of its own framing: found by name where it crosses, as an end's support is.
         if (!named && g.set === "floor") {
           const under = targetOf({ ...g, bearsOn: [b.on, b.on], ends: ["bearing", "bearing"] }, 0, along(g.p0, d, b.atMm));

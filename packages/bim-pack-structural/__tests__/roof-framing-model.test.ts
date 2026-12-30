@@ -596,6 +596,20 @@ describe("roof framing bearing on beams", () => {
     expect(read(low).findings.filter((f) => f.code === "truss-bearing").map((f) => f.message).join(" ")).toMatch(/PB_N/);
   });
 
+  it("requires support under the outer faces of a truss, even when its axis still meets the beam", async () => {
+    const m = await trussPorch();
+    const beam = m.elements.PB_N!;
+    if (beam.kind !== "beam") throw new Error("Missing north beam");
+    const cut = { ...beam, start: { ...beam.start, x: 12 * IN - 1 } };
+    const r = roofFramingOf({ ...m.elements, PB_N: cut }, m.elements.RFF!, "imperial")!;
+    expect(r.complete).toBe(false);
+    expect(r.trusses.map((t) => t.bearings[1]?.on)).toEqual([null, "PB_N", "PB_N"]);
+    const empty = { ...beam, start: beam.end };
+    const invalid = roofFramingOf({ ...m.elements, PB_N: empty }, m.elements.RFF!, "imperial")!;
+    expect(invalid.complete).toBe(false);
+    expect(invalid.findings.some((f) => f.message.includes("no usable length"))).toBe(true);
+  });
+
   it.each([1.5, 3.5])("rejects a %s in. beam under a 5.5 in. truss bearing", async (width) => {
     const m = await trussPorch({ width });
     const r = roofFramingOf(m.elements, m.elements.RFF!, "imperial")!;

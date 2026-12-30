@@ -97,6 +97,17 @@ describe("gravity load transfer from the model", () => {
     expect(lb(sum)).toBeCloseTo(15_936 + 21_920 + 12_480 + 15_600, -1);
   });
 
+  it("does not send the local ridge beam's load to an unrelated model beam with the same id", async () => {
+    const level = elementBy(built, (el) => el.kind === "level").id;
+    const remote = (await run(built, (ctx) => {
+      building.beam(ctx, { id: "RB1", level, from: { x: ft(-100), y: ft(0) }, to: { x: ft(-100), y: ft(12) }, width: inch(5.5), depth: inch(9.25), material: "architecture.wood", baseOffset: ft(8) });
+    })).model;
+    const before = readOf(built);
+    const after = readOf(remote);
+    expect(after.result.handoffs).toEqual(before.result.handoffs);
+    expect(after.result.posts.map((p) => p.load.roof_live)).toEqual(before.result.posts.map((p) => p.load.roof_live));
+  });
+
   it("the roof's ridge beam: posts at the gables equal by symmetry, the middle post near twice an end, all by hand within the rafters' spacing", () => {
     const r = readOf(built);
     const post = (k: string) => r.result.posts.find((p) => p.label === k)!;
