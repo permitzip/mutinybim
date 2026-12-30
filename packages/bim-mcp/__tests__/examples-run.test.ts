@@ -1080,6 +1080,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-stretched-scale calibrates independent X/Y scales with diagonal check and measures a stretched slab and detail", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-stretched-scale"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([
+      {
+        label: "Stretched scan takeoff",
+        value: {
+          slabNetM2: 49.92,
+          slabGrossM2: 52,
+          slabDeductedM2: 2.08,
+          detailRegion: "Detail 4",
+          detailScale: "1:57 X / 1:60 Y",
+          detailBraceM: 1.032,
+          review: "pending",
+        },
+      },
+    ]);
+  }, 120_000);
+
   it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -1362,6 +1380,35 @@ describe("examples: every showcase script runs through the core tools", () => {
     const pipe = result.model.elements[report.pipe];
     if (pipe?.kind !== "run_segment") throw new Error("pipe missing");
     expect([pipe.start.x, pipe.start.y, pipe.end.x, pipe.end.y]).toEqual([1000, 1000, 11_000, 1000]);
+  }, 120_000);
+
+  it("cad-survey-add-join-pipe adds an unconnected surveyed water pipe and joins it to the existing open end", async () => {
+    const result = await run("cad-survey-add-join-pipe");
+    const report = result.report?.find((r) => r.label === "Surveyed water pipe added and joined")?.value as {
+      existingPipe: string;
+      newPipe: string;
+      addedConnectedInitially: boolean;
+      invertsMm: [number, number];
+      outerDiameterMm: number;
+      planLengthMm: number;
+      joined: { from: { segmentId: string; end: string }; to: { segmentId: string; end: string }; gapMm: number; angleOffDeg: number; connected: boolean };
+    } | undefined;
+    if (!report) throw new Error("Expected the surveyed water pipe report");
+    expect(report.addedConnectedInitially).toBe(false);
+    expect(report.planLengthMm).toBe(12_000);
+    expect(report.joined.connected).toBe(true);
+    expect(report.joined.gapMm).toBe(0);
+    expect(report.joined.angleOffDeg).toBe(0);
+    const existing = result.model.elements[report.existingPipe];
+    const added = result.model.elements[report.newPipe];
+    if (existing?.kind !== "run_segment" || added?.kind !== "run_segment") throw new Error("pipes missing");
+    expect(added.size).toEqual(existing.size);
+    expect(added.systemId).toBe(existing.systemId);
+    expect(added.links.start).toEqual({ elementId: existing.id, port: "end" });
+    expect(existing.links.end).toEqual({ elementId: added.id, port: "start" });
+    expect(added.links.end).toBeUndefined();
+    expect(added.values?.["gravity.start_invert_mm"]).toBe(report.invertsMm[0]);
+    expect(added.values?.["gravity.end_invert_mm"]).toBe(report.invertsMm[1]);
   }, 120_000);
 
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
@@ -3048,21 +3095,26 @@ export default defineScript({
     }) }]);
   }, 120_000);
 
-  it("rate-table-pricing imports a pasted rate table, lists its rejected rows and prices the Showcase with it, writing nothing", async () => {
+  it("rate-table-pricing imports a pasted rate table, lists its rejected rows, breakdown gaps and model coverage, and prices the Showcase with it, writing nothing", async () => {
     const start = freshShowcase("rate-table-pricing");
     const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["rate-table-pricing"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
     expect(run.preview?.status).toBe("reported");
     expect(run.model.revision).toBe(start.revision);
     const report = run.preview?.report as { label: string; value: unknown }[];
     expect(report.find((r) => r.label === "Rate table import")?.value).toEqual({
-      rows: 8, accepted: 6, rounded: 1, digest: expect.stringMatching(/^sha384:[0-9a-f]{96}$/),
-      rejected: ["row 8 (27 11 16): rate is blank", 'row 9 (26 05 19): unit "SY" isn\'t a bim-units code and isn\'t in unitSpellings'],
-      spellings: ["CY → yd3", "LF → ft", "EA → ea"],
+      rows: 9, accepted: 7, rounded: 1, digest: expect.stringMatching(/^sha384:[0-9a-f]{96}$/),
+      rejected: ["row 9 (27 11 16): rate is blank", 'row 10 (26 05 19): unit "SY" isn\'t a bim-units code and isn\'t in unitSpellings'],
+      spellings: ["CY → yd3", "LF → ft", "EA → ea", "SF → ft2"],
+      breakdownGaps: ["22 30 00: gap 25000 minor"],
+      unmatchedModelKeys: ["23 64 26", "27 05 36", "27 11 16"],
+      unusedTableRows: ["row 8 (09 91 00)"],
     });
     expect(report.find((r) => r.label === "Priced with the table")?.value).toMatchObject({
       coverage: "partial",
       priced: ["03 30 00 qto.volume", "05 12 00 qto.length", "22 30 00 qto.count", "23 74 00 qto.count", "26 24 00 qto.count", "26 25 00 qto.length"],
       noRate: ["23 64 26", "27 05 36", "27 11 16"],
+      breakdownGaps: ["22 30 00"],
+      hasBreakdownTotals: true,
       total: { currency: "USD" },
     });
   }, 300_000);
@@ -3258,6 +3310,34 @@ export default defineScript({
     expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toEqual({ from: "Issue 1", to: "Issue 2", added: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1" });
   }, 120_000);
 
+  it("change-summary-sheet builds G-936A with withheld cost by default, partial A1-A3 carbon delta, sheet-set attachment, and clean Print Proof (#2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["change-summary-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [summary] = result.report as unknown as [{
+      label: string;
+      value: {
+        sheetNumber: string;
+        costState: string;
+        costTotal: string | null;
+        carbonState: string;
+        carbonTotalKgCO2e: number | null;
+        unfactoredLines: string[];
+        attachedSheetSet: { id: string; name: string; sheetIds: string[] };
+        proofCounts: { collision: number; note_overhang: number };
+      };
+    }];
+    expect(summary.label).toBe("Change summary");
+    expect(summary.value.sheetNumber).toBe("G-936A");
+    expect(summary.value.costState).toBe("withheld");
+    expect(summary.value.costTotal).toBeNull();
+    expect(summary.value.carbonState).toBe("partial");
+    expect(summary.value.carbonTotalKgCO2e).toBeGreaterThan(0);
+    expect(summary.value.unfactoredLines).toEqual(["+1 outfall"]);
+    expect(summary.value.attachedSheetSet.name).toBe("Issue 2 Revised Set");
+    expect(summary.value.proofCounts).toMatchObject({ collision: 0, note_overhang: 0 });
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936A");
+    expect(sheet).toBeDefined();
+  }, 120_000);
+
   it("bid-packages with showcase splits Building B into five packages, finds CRAH-1 in none, and places the live check on G-991 (#2284)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["bid-packages"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const [read] = result.report as unknown as [{ label: string; value: { packages: { id: string; elements: number; unmatchedCodes: string[] }[]; inNoPackage: { elements: string[] }[]; inTwoOrMore: unknown[]; empty: string[]; namedProblems: unknown[] } }];
@@ -3359,6 +3439,62 @@ export default defineScript({
         value: { "struct.geo_bearing_capacity_general": 3, "struct.geo_consolidation_settlement": 3, "struct.geo_immediate_settlement": 3 },
       },
     ]);
+  }, 120_000);
+
+  it("modeled-shear-wall extracts modeled walls and openings, checks unit shear and hold-down tension, and places a live block", async () => {
+    const result = await run("modeled-shear-wall");
+    expect(result.report).toEqual([
+      {
+        label: "Single modeled wall with openings (SW-A1)",
+        value: {
+          openings: "2",
+          segments: "3",
+          counted_segments: "2",
+          effective_shear_length: "13 ft",
+          unit_shear: "1000 plf",
+          // 5 ft pier controls: 50 kip-ft / (5 - 2 x 0.5) ft - (0.6 x 200 - 100) x 5 / 2000 kip.
+          max_hold_down_tension: "12.45 kip",
+          utilization: "0.8333",
+          reference_cases: 5,
+        },
+      },
+      {
+        label: "Full shear line by level + axis (SW-A1 + SW-A2)",
+        value: {
+          walls: "2",
+          counted_segments: "3",
+          effective_shear_length: "25 ft",
+          unit_shear: "1000 plf",
+          max_overturning_moment: "120 kip.ft",
+          utilization: "0.8",
+        },
+      },
+      {
+        label: "Omitted capacity (SW-A2)",
+        value: {
+          unit_shear: "500 plf",
+          utilization: "not checked",
+          warnings: [
+            expect.stringMatching(/^Not checked: aspect_ratio_limit/),
+            expect.stringMatching(/^Not checked: uplift_plf/),
+            expect.stringMatching(/^Full segment length assumed/),
+            expect.stringMatching(/^Not checked: unit_shear_capacity_plf/),
+          ],
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-792");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.shear_wall_from_model",
+      options: { line_shear_kip: 25, unit_shear_capacity_plf: 1250, uplift_plf: 100, dead_load_factor: 0.6, hold_down_offset_in: 6 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("1,000");
+    expect(svg).toContain("SUBTRACTED HOSTED OPENINGS");
+    expect(svg).toContain("CHORD FORCES");
+    expect(svg).toContain("12.45");
   }, 120_000);
 
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {
@@ -3692,13 +3828,16 @@ export default defineScript({
     expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
   });
 
-  it("ceiling-crossings reports the ladder through the ceiling with the opening it needs, and nothing once that is cut", async () => {
+  it("ceiling-crossings reports the ladder through the ceiling and the VAV box below it, and nothing once both are fixed", async () => {
     const { report } = await run("ceiling-crossings");
     expect(report).toEqual([
-      { label: "As drawn", value: expect.objectContaining({ total: 1, by_rule: { "ceiling-no-opening": 1 }, by_severity: { error: 0, warning: 1, info: 0 } }) },
-      { label: "With the opening cut", value: expect.objectContaining({ total: 0 }) },
+      { label: "As drawn", value: expect.objectContaining({ total: 2, by_rule: { "ceiling-no-opening": 2 }, by_severity: { error: 0, warning: 2, info: 0 } }) },
+      { label: "Both fixed", value: expect.objectContaining({ total: 0 }) },
     ]);
-    expect(((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message)).toEqual(["L-1 passes through ceiling crossing-ceiling at 9'-0\" with no opening: it needs one at least 1'-8\" x 0'-2 1/2\""]);
+    expect(((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message).sort()).toEqual([
+      "L-1 passes through ceiling crossing-ceiling at 9'-0\" with no opening: it needs one at least 1'-8\" x 0'-2 1/2\"",
+      "VAV-1 goes above the ceiling, but hangs 0'-3\" below ceiling crossing-ceiling at 9'-0\"",
+    ]);
   }, 120_000);
 
   it("equipment-service-space reports the unit between trusses and the ceiling through filter access, and nothing once both are fixed", async () => {
