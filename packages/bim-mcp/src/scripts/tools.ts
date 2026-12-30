@@ -3849,10 +3849,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       title: "Run a script (preview)",
       annotations: READ_ONLY_TOOL,
       description:
-        `Preview a script ${options.runsWhere ?? SEALED_MACHINE_WORDS} without saving edits. ` +
-        "Review changes, requested clashes and planned exports. Keep script_id and apply_with for later calls. Read-only scripts can export the saved revision. If a limit stops the run, change the script or values before retrying.",
+        `Preview ${options.runsWhere ?? SEALED_MACHINE_WORDS}. No saved edits. ` +
+        "Review changes, clashes and exports. Keep script_id and apply_with. Adjust inputs after a limit.",
       inputSchema: { project_id: target.project_id, model_id: target.model_id.optional(), ...BRANCH_ARG, ...area, script: scriptArg, values: valuesArg, selection: selectionArg, selection_context: selectionContextArg, clashes: clashesArg,
-        resume_render: resumeRender.optional().describe("Copy from a pending export to collect its files once, even after another save. Keep all other arguments unchanged."),
+        resume_render: resumeRender.optional(),
         request: z.string().min(1).max(100).optional().describe("The id of the request this is for (wait_for_requests).") },
     },
     async (args, extra) => onceThrough("run", args, extra, async () => {
