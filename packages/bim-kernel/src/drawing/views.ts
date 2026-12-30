@@ -46,6 +46,7 @@ import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
 import type { Space } from "../spaces/types";
 import { distanceToOutline } from "../propose/perimeter";
 import { underlayMatchesPlanView, underlayMatchesSectionView, underlayWorldGeometry } from "../spaces/underlay-plane";
+import { resolveUnderlayVectors, UNDERLAY_VECTORS_KIND } from "../spaces/underlay-vectors";
 import { anchorOf } from "../model";
 import { noteDrawing, noteWordsIn, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
 import { textMaskReach } from "./printed-text";
@@ -1259,6 +1260,20 @@ function drawVectorUnderlays(
   for (const u of underlays) {
     if ((u.displayMode ?? "background") !== mode) continue;
     if (!matches(u)) continue;
+    const resolved = resolveUnderlayVectors(model.elements, u);
+    if (resolved.status === "missing") {
+      // Never draw a missing vector record as an empty sheet: report it visibly in words.
+      const center = { x: (p.min.x + p.max.x) / 2, y: (p.min.y + p.max.y) / 2 };
+      p.prims.push({
+        kind: "text",
+        at: p.toPaper(center),
+        text: `Missing linked drawing linework: ${u.source.name}`,
+        size: 3,
+        anchor: "middle",
+        tone: "ink",
+      });
+      continue;
+    }
     const geom = underlayWorldGeometry(model.elements, u);
     if (!geom) continue;
     const colorMode = u.colorMode ?? "halftone";
@@ -2057,7 +2072,9 @@ function drawPlan(
     const solid = elementSolid(model, el, reached.get(el.id) ?? floor, "display", graphicsCtx.standing, detailFor(model, view, el, display));
     if (!solid) continue;
     const cutAway = solid.role === BUILDING_ROLE;
-    solids.set(el.id, solid);
+    // Only surface ink looks the full solid up again. Let hidden-line plans
+    // release each mesh as soon as its projected faces and height are known.
+    if (inks) solids.set(el.id, solid);
     const projectedFaces = projectSolidFaces(inks ? solidInFinishes(solid) : solid, cutAway ? cutProjector : projector);
     if (projectedFaces.length === 0) {
       // Wholly beyond the cut: it hides nothing. Its own linework keeps its own height, so services above it still hide it.
@@ -2068,11 +2085,12 @@ function drawPlan(
     let nearest = -Infinity;
     for (const f of projectedFaces) {
       if (!inks?.seeThrough(f)) index.add(f);
-      faces.push(f);
+      // The index keeps every occluder. Only fills and run masks need a second list.
+      if (inks || maskedRunOwners.has(f.owner)) faces.push(f);
       for (const q of f.poly) nearest = Math.max(nearest, q.near);
     }
     top.set(el.id, nearest);
-    tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
+    if (inks) tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
   }
   if (inks) fillFaces(p, facesInSight(faces, inks.seeThrough), inks.ink, (o) => tones.get(o) ?? "ink");
   if (!drawsEdges(style)) {
@@ -2100,9 +2118,8 @@ function drawPlan(
   // In hidden-line floor plans, opaque white interior masks for double-line overhead runs & fittings
   // paint inline over walls, cut poché, room labels, grids, and lower furniture before the run's own ink outlines draw on top.
   if (hidesEdges(style) && !fillsFaces(style) && !ceiling && maskedRunOwners.size > 0) {
-    const runFaces = faces.filter((f) => maskedRunOwners.has(f.owner));
     const masks: ModelBox[] = [];
-    for (const f of runFaces) {
+    for (const f of faces) {
       const poly = f.poly.map((q) => ({ x: q.u, y: q.v }));
       for (const piece of clipFillToPainter(p, poly)) {
         const points = piece.map((q) => p.toPaper(q));
@@ -5267,7 +5284,7 @@ function ruleFrom(reads: SheetReads): SheetRule {
       return isCutType(el) ? plans.some((plan) => marks(plan, el)) : isPlanType(el) && cuts.some((cut) => marks(el, cut));
     }
     // Circuit lines and home-run tags draw from links; typicals' copies from their group; vector underlays from CAD/PDF links.
-    if (el.kind === "service_link" || el.kind === "organization" || el.kind === "drawing_underlay") return true;
+    if (el.kind === "service_link" || el.kind === "organization" || el.kind === "drawing_underlay" || String(el.kind) === UNDERLAY_VECTORS_KIND) return true;
     // A plan's site aerial and its turn to true north come from the site element.
     if (el.kind === "site") return true;
     // Materials and layer sets are on every level, so the level test below would leave out an edit still being saved.
@@ -5355,6 +5372,7 @@ const GLOBAL_SHEET_REBUILD_KINDS: ReadonlySet<string> = new Set([
   "organization",
   "service_link",
   "drawing_underlay",
+  UNDERLAY_VECTORS_KIND,
   "view_template",
   // Project materials and layer sets: a wall's poché and the joints between its layers.
   "service_catalog",

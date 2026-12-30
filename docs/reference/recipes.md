@@ -142,7 +142,7 @@ A panelboard, receptacles by code spacing, circuits from a room template, and th
 5. One circuit by hand: each circuit is a service link from the panel to the devices it feeds, sent with ctx.edit({ type: "create_service_link", sourceId: panel.id, positions: [1], members: [{ elementId, connector: "power" }], electrical: { ratingA: 20 } }) (bim_script_reference({ command: "create_service_link" }) lists its fields).
 6. ctx.read("electrical.loads") for connected and demand loads per phase, "electrical.rebalance_plan" to even the phases, "electrical.check" for overloads and unbalance, and "electrical.feeder_proposal" for feeder sizing. All three code-aware reads resolve demand factors in unified code-of-record order: explicit nec_edition -> model code_of_record.electrical -> model jurisdiction -> connected-load-only fallback (feeder_proposal requires an NEC edition from one of the first three). Without a verified NEC basis, totals default to connected loads. A reasoned panel profile appears as an advisory comparison. A panel schedule is a form: make it with documents.formSchedule and documents.place it on an E sheet. documents.editSchedule refuses a form; use it on list schedules such as the lighting fixture schedule.
 7. For missing loads use ctx.read("electrical.load_inventory", { panel: "HP-1" }). recordedVa is the known subtotal. complete covers this panel and its feeders. missing lists gaps here and on the supply ({ linkId, elementIds, message }). A recorded 0 VA counts. electrical.loads refuses incomplete demand. Never size from a subtotal.
-8. What if some circuits run together: electrical.loadScenarios(ctx, panel, [{ name, circuits, coincidence, inrushVa?, basis }]) totals declared scenarios (connected VA x coincidence + starting VA, and an equivalent line current) and names the largest; electrical.placeLoadScenarios puts them on a sheet as a live block. Declared assumptions, not a code demand calculation (panel-load-scenarios example).
+8. What if some circuits run together: electrical.loadScenarios(ctx, panel, [{ name, circuits, coincidence, inrushVa?, basis }]) totals declared scenarios (connected VA x coincidence + starting VA, equivalent line current, and per-phase circuit totals excluding unassigned starting VA) and names the largest; electrical.placeLoadScenarios puts them on a sheet as a live block; electrical.recordLoadScenarioDraft saves a resolved scenario as a status: "draft" decision record on the panel. Declared assumptions, not a code demand calculation (panel-load-scenarios example).
 9. electrical.feeder_proposal refuses boards with incomplete loads or no load (0 VA). For direct one-pole loads at full demand it also refuses a breaker too small for any phase, counting continuous loads at 125%. Check `issues` for cases that still need phase review. For a fed board it returns `installed` (link, breakerA, conductors, feederType) and `comparison: { installedBreakerA, proposedBreakerA, smallerThanInstalled }`; a proposal smaller than the installed breaker leads `issues` with a warning. Never replace an installed feeder from the proposal alone.
 
 Uses: `equipment.place`, `ctx.propose`, `ctx.acceptGhosts`, `ctx.read`, `ctx.editSteps`, `documents.place`
@@ -552,12 +552,13 @@ Task: ifc import
 Upload an IFC file from Linked models in the app. A script can't read a chat attachment or a file on your computer.
 
 1. Open Linked models and choose Link. In Link a model, select Upload an IFC file if there is a choice of sources. Choose the .ifc file, then Upload and link.
-2. If the file is in a ZIP or RAR archive, extract it first. A chat attachment limit is separate from the file limit shown by the app.
-3. If this app does not offer IFC uploads, check the available sources in Linked models. Use Add from Autodesk Docs if offered and the file is already there.
-4. Before a linked model is opened as a branch, the person can press Preview what converts in Propose changes, where the app offers it: how many of each kind of item would become editable, how many would stay linked, and why. It makes no branch.
-5. Once the model is linked, a script reads and edits around the linked reference.
-6. Imported levels come in at the heights the file places them, which can differ from the heights it states for them (Elevation). When they all differ by one distance, the import report says how far and which way to move the linked model to read the stated heights.
-7. To send the model out as IFC, a script can make the file: search: "ifc export".
+2. If the IFC file is already on the hosted model's Files page, a script can link it on Main with the built-in host.ifc-link script: call bim_script_reference({ topic: "ifc-link" }) to list IFC files, preview file name, size, label and discipline, and apply after human approval.
+3. If the file is in a ZIP or RAR archive, extract it first. A chat attachment limit is separate from the file limit shown by the app.
+4. If this app does not offer IFC uploads, check the available sources in Linked models. Use Add from Autodesk Docs if offered and the file is already there.
+5. Before a linked model is opened as a branch, the person can press Preview what converts in Propose changes, where the app offers it: how many of each kind of item would become editable, how many would stay linked, and why. It makes no branch.
+6. Once the model is linked, a script reads and edits around the linked reference.
+7. Imported levels come in at the heights the file places them, which can differ from the heights it states for them (Elevation). When they all differ by one distance, the import report says how far and which way to move the linked model to read the stated heights.
+8. To send the model out as IFC, a script can make the file: search: "ifc export".
 
 Uses: `ctx.model`, `ctx.report`
 
@@ -1039,7 +1040,7 @@ Assign PBR materials and multi-layer assemblies, attach GLB visual assets, and c
 6. Add site realism with `rendering.setSiteContext(ctx, { imageryDrape, surroundingMassing, scatterGroups })` and inspect true solar angles via `rendering.solarPosition(ctx, { localTimeHours, month, day })`.
 7. Create saved perspective views with `rendering.realisticView(ctx, { name, eye, target, fovDeg })` (activates physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, and GTAO) or eye-level room walkthroughs via `rendering.walkthroughPreset(ctx, { roomName, eyeHeight, lookDirectionDeg })`. Add course for a game with ordered checkpoints and an optional NPC guide.
 
-Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.exportGlbSummary`
+Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkMap`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.showcaseRelease`, `rendering.exportGlbSummary`
 
 ## Connector end types
 

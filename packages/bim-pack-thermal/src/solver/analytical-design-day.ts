@@ -656,8 +656,10 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
   const activeCooling = coolingConditions.length > 0 ? coolingConditions : allConds;
   const activeHeating = heatingConditions.length > 0 ? heatingConditions : allConds;
 
-  const indoorW = humidityRatioFromPw(indoorRh * saturationVaporPressurePa(indoorCoolC), barometricPa);
+  const humidityAt = (tempC: number) => humidityRatioFromPw(indoorRh * saturationVaporPressurePa(tempC), barometricPa);
+  const indoorW = humidityAt(indoorCoolC);
   const rhoIndoor = moistAirDensityKgPerM3(indoorCoolC, indoorW, barometricPa);
+  const rhoHeating = moistAirDensityKgPerM3(indoorHeatC, humidityAt(indoorHeatC), barometricPa);
 
   const roomGains = roomGainSchedulesByKind(options.model);
   const spacesOut: AnalyticalSpaceLoadResult[] = [];
@@ -685,10 +687,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
     const spaceInfiltrationAch = infiltrationOverride !== undefined ? infiltrationOverride : loads.infiltrationAch;
     const spaceCoolC = options.indoorCoolingTempC !== undefined ? indoorCoolC : (loads.coolingSetpointC ?? indoorCoolC);
     const spaceHeatC = options.indoorHeatingTempC !== undefined ? indoorHeatC : (loads.heatingSetpointC ?? indoorHeatC);
-    const spaceIndoorW =
-      spaceCoolC === indoorCoolC
-        ? indoorW
-        : humidityRatioFromPw(indoorRh * saturationVaporPressurePa(spaceCoolC), barometricPa);
+    const spaceIndoorW = spaceCoolC === indoorCoolC ? indoorW : humidityAt(spaceCoolC);
 
     let peakCool: CoolingEval | null = null;
     let roomCoolingSensibleW = 0;
@@ -737,6 +736,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
       roomHeatingW: round2(roomHeatingW),
       outdoorAirM3PerS: loads.totalOutdoorAirM3PerS,
       airDensityKgPerM3: spaceCoolC === indoorCoolC ? rhoIndoor : moistAirDensityKgPerM3(spaceCoolC, spaceIndoorW, barometricPa),
+      heatingAirDensityKgPerM3: spaceHeatC === indoorHeatC ? rhoHeating : moistAirDensityKgPerM3(spaceHeatC, humidityAt(spaceHeatC), barometricPa),
       roomCoolingTempC: spaceCoolC,
       roomHeatingTempC: spaceHeatC,
       ...(options.supplyAirDeltaTC !== undefined ? { coolingSupplyDeltaTC: options.supplyAirDeltaTC } : {}),

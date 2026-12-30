@@ -99,6 +99,7 @@ Built in.
 | --- | --- | --- | --- | --- | --- |
 | `clearance-intrusion` | error | 4 | `default`, `coordination`, `issue`, `constructability` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
 | `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue`, `constructability` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
+| `saved-operation-blocked` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A saved operation is blocked or could not be checked |
 | `duct-ceiling-clearance` | warning | 4 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
 | `equipment-air-clearance-missing` | warning | 3 | `default`, `coordination`, `issue` | none | Standing equipment that takes in outdoor air or rejects heat, with no clearance declared where that air enters or leaves |
 | `equipment-service-space` | warning | 1 | `default`, `coordination`, `issue` | [`depth_in`](#equipment-service-space), [`height_in`](#equipment-service-space), [`width_in`](#equipment-service-space) | Mechanical equipment with no clear space to service it, or a closed ceiling through its service access |
@@ -181,7 +182,7 @@ From an add-on.
 | `fed-from-text-mismatch` | warning | 2 | `default`, `issue` | none | A typed Fed from that disagrees with the live feeder, or names a source when nothing feeds it |
 | `phantom-utility` | error | 1 | `default`, `issue` | none | A one-line draws a utility above equipment that isn't fed |
 | `ocpd-ignitable-material` | error | 1 | `default`, `issue` | none | A panel or other overcurrent device in or next to a clothes closet or laundry (NEC 240.24(D)) |
-| `aic-below-available` | error | 1 | `default`, `issue` | none | A panel whose interrupting rating is below the fault current available at it (NEC 110.9) |
+| `aic-below-available` | error | 2 | `default`, `issue` | none | A panel whose interrupting rating is below the fault current available at it (NEC 110.9) |
 | `equipment-missing-disconnect` | warning | 2 | `default`, `issue` | none | Remote HVAC / motor equipment fed without a local disconnect within sight (NEC 440.14 / 430.102) |
 | `electrical.demand_area_review` | warning | 1 | `default`, `issue` | none | Review the floor area used for demand before issue |
 | `electrical.load_evidence` | warning | 1 | `default`, `issue` | none | Verify missing device and feeder loads before issue |
