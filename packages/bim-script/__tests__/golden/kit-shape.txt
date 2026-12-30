@@ -102,6 +102,7 @@ building.annotateBeam :: annotateBeam(ctx: ScriptContext, beamIds: string | read
 building.annotateColumn :: annotateColumn(ctx: ScriptContext, columnIds: string | readonly string[], spec: ColumnAnnotationSpec): void
 building.annotateDeck :: annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void
 building.annotateSlab :: annotateSlab(ctx: ScriptContext, slabIds: string | readonly string[], spec: SlabAnnotationSpec): void
+building.applyMemberJoint :: applyMemberJoint(ctx: ScriptContext, spec: MemberJointModelSpec): MemberJointPreview
 building.assemblyThermal :: assemblyThermal(layers: readonly { readonly materialId: string; readonly thickness: Measure }[], opts?: { readonly includeAirFilms?: boolean; readonly requireComplete?: boolean }): AssemblyThermalSummary; assemblyThermal(ctx: ScriptContext, layersOrLayerSetId: readonly { readonly materialId: string; readonly thickness: Measure }[] | string, opts?: { readonly includeAirFilms?: boolean; readonly requireComplete?: boolean }): AssemblyThermalSummary
 building.assignFoundationType :: assignFoundationType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string): void
 building.beam :: beam(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly depth?: Measure; readonly section?: string | WideFlangeSpec; readonly grade?: string; readonly elasticModulus?: Measure; readonly camber?: Measure; readonly mark?: string; readonly baseOffset?: Measure; readonly startOffset?: Measure; readonly endOffset?: Measure; readonly blockouts?: readonly BeamBlockout[]; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly outline?: readonly PlanPoint[]; readonly sectionHole?: readonly PlanPoint[]; readonly label?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
@@ -180,6 +181,7 @@ building.matchSchedule :: matchSchedule(ctx: ScriptContext, spec: ScheduleMatchS
 building.materialFlow :: materialFlow(ctx: ScriptContext, spec: MaterialFlowSpec): MaterialFlowReport
 building.materials :: materials(ctx?: ScriptContext): readonly { readonly id: string; readonly name: string; readonly category?: string; readonly color: string; readonly pattern?: string; readonly thermalConductivityWPerMK?: number; readonly densityKgPerM3?: number; readonly specificHeatJPerKgK?: number; readonly shgc?: number }[]
 building.measurePathOfTravel :: measurePathOfTravel(ctx: ScriptContext, spec: MeasurePathOfTravelSpec): MeasurePathOfTravelResult
+building.memberJoint :: memberJoint(ctx: ScriptContext, spec: MemberJointSpec): string
 building.metalDeck :: metalDeck(ctx: ScriptContext, spec: MetalDeckSpec): string
 building.moveBeamEnd :: moveBeamEnd(ctx: ScriptContext, beamId: string, end: "start" | "end", to: PlanPoint): void
 building.moveMembers :: moveMembers(ctx: ScriptContext, ids: string | readonly string[], delta: PlanPoint): void
@@ -206,6 +208,7 @@ building.placeWoodTrusses :: placeWoodTrusses(ctx: ScriptContext, spec: PlaceWoo
 building.planArea :: planArea(ctx: ScriptContext, elementId: string): PlanAreaRead
 building.previewAssetBasis :: previewAssetBasis(basis: AssetDesignBasis): GeneratedAssetBasis
 building.previewFoundationTypes :: previewFoundationTypes(ctx: ScriptContext): readonly FoundationTypeProposal[]
+building.previewMemberJoint :: previewMemberJoint(ctx: ScriptContext, spec: MemberJointModelSpec): MemberJointPreview
 building.previewSpaceDelete :: previewSpaceDelete(ctx: ScriptContext, spaceId: string, expected?: SpaceRejoinSnapshot): SpaceDeletePreview
 building.previewSpaceRejoin :: previewSpaceRejoin(ctx: ScriptContext, spec: SpaceRejoinSpec): SpaceRejoinReview
 building.rafterInsulation :: rafterInsulation(ctx: ScriptContext, spec: { readonly id?: string; readonly roof: string; readonly facetIndex?: number; readonly rafters: readonly [string, string]; readonly startEdge: readonly [PlanPoint, PlanPoint]; readonly endEdge: readonly [PlanPoint, PlanPoint]; readonly material: string; readonly thickness: Measure }): string
@@ -243,6 +246,7 @@ building.setBeamBlockouts :: setBeamBlockouts(ctx: ScriptContext, beamId: string
 building.setBottomRail :: setBottomRail(ctx: ScriptContext, ids: string | readonly string[], height: Measure | null): void
 building.setBuildingStory :: setBuildingStory(ctx: ScriptContext, level: string, buildingStory: boolean | null): void
 building.setCeilingThickness :: setCeilingThickness(ctx: ScriptContext, ceilingId: string, thickness: Measure | null): void
+building.setColumnHeadCut :: setColumnHeadCut(ctx: ScriptContext, spec: SetColumnHeadCutSpec): void
 building.setFurnitureHeight :: setFurnitureHeight(ctx: ScriptContext, componentId: string, height: Measure): void
 building.setGlazingDividers :: setGlazingDividers(ctx: ScriptContext, doorId: string, layout: GlazingDividers | null): void
 building.setMaterial :: setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void
@@ -299,6 +303,7 @@ building.unanchor :: unanchor(ctx: ScriptContext, element: string): void
 building.unbuttFooting :: unbuttFooting(ctx: ScriptContext, spec: { readonly strip: string; readonly from?: readonly string[] }): { strip: string; released: string[]; pads: string[] }
 building.unlock :: unlock(ctx: ScriptContext, elementIds: string | readonly string[]): void
 building.valueBasisResult :: valueBasisResult<T>(ctx: ScriptContext, inputs: readonly (ValueRef | ValueBasisResult)[], calculate: (values: readonly unknown[]) => T): ValueBasisResult<T>
+building.verifyMemberJoint :: verifyMemberJoint(ctx: ScriptContext, jointId: string, options?: { readonly tolerance?: Measure }): MemberJointVerification
 building.wall :: wall(ctx: ScriptContext, spec: WallSpec): string
 building.wallGapRepairPreview :: wallGapRepairPreview(ctx: ScriptContext, spec: { level: string; inside: PlanPoint }): WallGapRepairPreview
 building.wallOpening :: wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string
@@ -1649,6 +1654,7 @@ set_branch_approvals (kernel)
 set_branch_system (kernel)
 set_cast_in (kernel)
 set_classification (kernel)
+set_column_head_cut (kernel)
 set_construction_stage (kernel)
 set_element_anchor (kernel)
 set_element_basis (kernel)

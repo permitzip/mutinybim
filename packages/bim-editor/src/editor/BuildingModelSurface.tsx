@@ -1501,9 +1501,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         : save.pending > 0 ? 'Wait for your edits to finish saving before reviewing the merge.' : null
   /** Manage › Copies: one copy question to the model server. */
   const askCopies = useCallback((msg: LineageRequest) => (syncChannel ? syncChannel.lineageRequest(msg) : Promise.reject(new Error('Not connected to the model server yet. Try again in a moment.'))), [syncChannel])
-  const requestMergePreview = useCallback(async (): Promise<MergePreview> => {
+  const requestMergePreview = useCallback(async (targetId?: string): Promise<MergePreview> => {
     if (!syncChannel) throw new Error('Not connected to the model server yet. Try again in a moment.')
-    const answer = await syncChannel.mergeRequest({ type: 'merge_preview' })
+    const answer = await syncChannel.mergeRequest({ type: 'merge_preview', ...(targetId ? { targetId } : {}) })
     if (answer.type === 'merge_preview_result') return answer.preview
     throw new Error(answer.type === 'merge_refused' ? answer.message : "The model server's answer didn't match the question. Try again.")
   }, [syncChannel])

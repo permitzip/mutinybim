@@ -74,7 +74,7 @@ import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, p
 import { ApprovalBook, approvalPicture, approvalTitle, hasPullPicture, needsReviewAccess } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
-import { localScriptHost, meetingRelayAnswer, type OAuthProviderConfig, type WebConfig } from "./config";
+import { accountModelLimit, localScriptHost, meetingRelayAnswer, type OAuthProviderConfig, type WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptMachineIssue, scriptMachineScripts, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, isMainReviewMarker, openDb, type Db, type ModelAccess, type ModelRow, type UserRow } from "./db";
 import { withoutInternalNotesOnWire } from "./internal-note-wire";
@@ -991,7 +991,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       });
       if (file) large.set(id, file);
     }
-    return { status, body: modelsPage(config, user, { models: own, shared, directory, flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates, importAvailable: Boolean(creator.importPackage) }) };
+    return { status, body: modelsPage({ ...config, modelLimit: accountModelLimit(config, user.id) }, user, { models: own, shared, directory, flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates, importAvailable: Boolean(creator.importPackage) }) };
   }
 
   /** One of the person's own templates. Null for any other model: a form can name any id. */
@@ -1029,7 +1029,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return html(res, view.status, view.body);
     };
     if (result === "quota") {
-      return refuse(409, `A free account keeps up to ${config.modelLimit} ${config.modelLimit === 1 ? "model" : "models"}. Free a slot to make another.`);
+      return refuse(409, `A free account keeps up to ${accountModelLimit(config, user.id)} ${accountModelLimit(config, user.id) === 1 ? "model" : "models"}. Free a slot to make another.`);
     }
     if (result === "conflict") return refuse(409, "This form already requested a different model. Use a fresh form to make another.");
     if (result === "busy") {
@@ -2353,8 +2353,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           audience = { organization_id: team, organization_role: role };
         }
         const result = template && templates
-          ? await templates.start(user.id, key, name, template, config.modelLimit, audience)
-          : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, config.modelLimit, audience);
+          ? await templates.start(user.id, key, name, template, accountModelLimit(config, user.id), audience)
+          : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, accountModelLimit(config, user.id), audience);
         if (audience && typeof result !== "string" && result.state === "ready" &&
             !(await db.organizations.read(user.id, result.model_id)).groups.some((g) => g.id === audience.organization_id && g.grant)) {
           return html(res, 409, messagePage(config, user, "Model created without organization access",
@@ -2392,7 +2392,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const source = from ? await models.head((await ownModel(user, from)).id) : null;
       // Asked again after the read, as a fork does: a handover can finish while the model loads.
       if (from) await ownModel(user, from);
-      const result = await templates.save(user.id, key, name, source, keeps, config.modelLimit);
+      const result = await templates.save(user.id, key, name, source, keeps, accountModelLimit(config, user.id));
       if (result === "not-owned") return refuse("The model is no longer yours to save as a template. Check My models.");
       return madeModel(res, user, result, source?.modelId);
     }
@@ -2477,7 +2477,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const prior = creator.importReceipt ? await creator.importReceipt(user.id, nonce, parsedPkg.pkg.digest) : null;
       const result = prior?.state === "ready" && prior.name === finalName
         ? prior
-        : await creator.importPackage(user.id, nonce, finalName, parsedPkg.model, parsedPkg.pkg.digest, config.modelLimit);
+        : await creator.importPackage(user.id, nonce, finalName, parsedPkg.model, parsedPkg.pkg.digest, accountModelLimit(config, user.id));
 
       if (result === "quota") return refuseImport(409, "Your account has no free model slot for this import.", "quota", requestedName);
       if (result === "conflict") return refuseImport(409, "This form already requested a different import. Open a fresh import form.", "conflict", requestedName);
@@ -2645,7 +2645,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const needed = meshFilesToCopy(model, (digest) => showcaseMeshFile(digest) !== null).reduce((sum, file) => sum + file.bytes, 0);
         if (needed > 0 && !await content.hasRoom(user.id, needed)) throw new Refusal(409, FORK_FILES_DONT_FIT);
       }
-      const result = await creator.fork(user.id, nonce, name, model, config.modelLimit);
+      const result = await creator.fork(user.id, nonce, name, model, accountModelLimit(config, user.id));
       if (result === "quota") throw new Refusal(409, "Your account has no free model slot for this fork.");
       if (result === "conflict") throw new Refusal(409, "This form already requested a different model. Use a fresh fork form.");
       if (result === "busy") throw new Refusal(503, "This fork is still being created. Reopen My models or submit the same form again.");
@@ -2730,7 +2730,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const candidate = action === "accept" ? await db.transfers.forRecipient(answerRoute[1], user.id) : null;
       let result;
       try {
-        result = await db.transfers.respond(answerRoute[1], user.id, action, config.modelLimit);
+        result = await db.transfers.respond(answerRoute[1], user.id, action, accountModelLimit(config, user.id));
       } catch (err) {
         if (candidate?.state === "open") {
           disconnect(candidate.model_id, candidate.sender_id);
@@ -3268,7 +3268,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const headers = { "cache-control": "no-store" };
       const mode = approvalPlanMode(url.searchParams.get("view"));
       const wantsJson = method === "POST" && (req.headers.accept ?? "").includes("application/json");
-      const notFound = () => wantsJson ? json(res, 404, { error: hidden }) : html(res, 404, messagePage(config, user, "Not found", hidden, { href: "/approvals", label: "Approvals" }), headers);
+      // Pruned and inaccessible links must give the same advice without disclosing a request.
+      const unavailablePage = () => html(res, 404, messagePage(config, user, "Request unavailable",
+        "This link may have expired or you may lack access. Check Approvals for the current request. If it’s missing, ask for a new link.",
+        { href: "/approvals", label: "Approvals" }), headers);
+      const notFound = () => wantsJson ? json(res, 404, { error: hidden }) : unavailablePage();
       if (method === "GET" || method === "POST") {
         const pending = await approvals.get(user.id, id);
         if (!pending) {
@@ -3290,7 +3294,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             const detail = submission
               ? await options.approvalProvider.act(login.target, id, submission)
               : await options.approvalProvider.read(login.target, id);
-            if (!detail) return html(res, 404, messagePage(config, user, "Request unavailable", "This request is unavailable in your current sign-in.", { href: "/approvals", label: "Approvals" }), headers);
+            if (!detail) return unavailablePage();
             const checked = parseHostedApprovalDetail(detail, id);
             const { model, review } = checked;
             await login.recheck();
