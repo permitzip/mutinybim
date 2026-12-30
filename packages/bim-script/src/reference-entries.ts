@@ -9390,6 +9390,7 @@ export default defineScript({
     signature: "showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void",
     example: layout(`    rendering.showcaseRelease(ctx, { action: "status" });`, "{}"),
     topics: ["publish showcase", "unpublish showcase", "withdraw release", "embed code", "company portfolio", "save private snapshot", "make public", "release status", "walkthrough", "homepage", "iframe", "drawings", "public link"],
+    searchPhrases: ["list on homepage", "show on homepage", "feature on homepage"],
   },
   {
     name: "rendering.showcaseSnapshot",
