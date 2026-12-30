@@ -6167,7 +6167,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {showStats && !showDrawing && <ViewerStatsReadout feed={statsFeed} />}
           {!showDrawing && (
-            <ModelFromStore store={modelStore}>{(shown) => <DesignMetricsStrip projectId={projectId} model={shown} />}</ModelFromStore>
+            <ModelFromStore store={modelStore}>
+              {(shown) => (
+                <DesignMetricsStrip
+                  projectId={projectId}
+                  model={shown}
+                  versions={versionEntries}
+                  channel={syncChannel}
+                  historySupported={syncChannel?.revisionReadsAvailable() ?? false}
+                />
+              )}
+            </ModelFromStore>
           )}
           {coordinationOpen && (
             <ModelFromStore store={modelStore}>
