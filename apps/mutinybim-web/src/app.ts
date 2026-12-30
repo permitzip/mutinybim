@@ -110,7 +110,7 @@ import type { LargeModelFile } from "./model-file-size";
 import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
 import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, exportModelPage, filesPage, forgotPage, forkPage, importModelPage, importResultPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
-import { permissions } from "./organization-permissions";
+import { assignableRole, permissions, rolePolicy } from "./organization-permissions";
 import { libraryRequest } from "./organization-library";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
@@ -403,6 +403,16 @@ async function readBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<strin
     chunks.push(buf);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+function submittedPolicy(value: string | null) {
+  if (value !== null) {
+    try {
+      const result = rolePolicy.nullable().safeParse(JSON.parse(value));
+      if (result.success) return result.data;
+    } catch { /* Invalid form data */ }
+  }
+  throw new Refusal(400, "Reload the organization and review its role settings.");
 }
 
 async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
@@ -2280,14 +2290,28 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           if (!model || !team || !id || (grant !== "view" && grant !== "edit" && grant !== "remove") ||
               (previous !== "view" && previous !== "edit")) throw new Refusal(400, "Check the model and access level.");
           change = { action, team, model, id, grant: grant === "remove" ? null : grant, previous };
-        } else if (action === "permissions" || action === "remove" || action === "promote" || action === "demote") {
+        } else if (action === "roles") {
+          const included = form.getAll("includedRole");
+          const policy = rolePolicy.safeParse(Object.fromEntries(assignableRole.options.map(role => [role, form.getAll(role)])));
+          if (!team || !policy.success || included.length !== assignableRole.options.length ||
+              !assignableRole.options.every(role => included.includes(role))) {
+            throw new Refusal(400, "Review permissions for all three roles.");
+          }
+          change = { action, team, previous: submittedPolicy(form.get("previous")), policy: policy.data };
+        } else if (action === "assignRole" || action === "permissions" || action === "remove" || action === "promote" || action === "demote") {
           const person = form.get("person") ?? "";
           const since = form.get("since") ?? "";
           if (!person || !Number.isFinite(Date.parse(since))) throw new Refusal(400, "Reload the organization and try again.");
-          if (action === "permissions") {
+          if (action === "assignRole") {
+            const role = assignableRole.safeParse(form.get("role"));
+            if (!role.success) throw new Refusal(400, "Choose a valid organization role.");
+            change = { action, team, person, since, role: role.data, previous: form.get("previous") ?? "",
+              policy: submittedPolicy(form.get("policy")) };
+          } else if (action === "permissions") {
             const rights = permissions.safeParse(form.getAll("permission"));
             if (!rights.success) throw new Refusal(400, "Choose valid organization permissions.");
-            change = { action, team, person, since, previous: form.get("previous") ?? "", rights: rights.data };
+            change = { action, team, person, since, previous: form.get("previous") ?? "", rights: rights.data,
+              ...(form.has("policy") ? { policy: submittedPolicy(form.get("policy")) } : {}) };
           } else change = { action, team, person, since };
         } else throw new Refusal(400, "Choose an organization action.");
         if (!await db.organizations.change(user.id, change)) {
