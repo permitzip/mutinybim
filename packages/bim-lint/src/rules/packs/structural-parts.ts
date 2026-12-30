@@ -93,7 +93,7 @@ function check(ctx: RuleContext, el: BimElement): void {
     }
     const found = measuredFinding("error", `${names} overlap by ${lengthText(measure.depthMm, units, { round: "up" })}`, [
       ...(el.kind === "part" ? [body.pieces()] : []), ...(next.kind === "part" ? [other.pieces()] : []),
-    ]);
+    ], body.assumed ?? other.assumed);
     ctx.emit({
       rule: STRUCTURAL_PART_RULE_ID, severity: found.severity, elementIds: [first.id, second.id], at: where, message: clip(found.message),
       fix: { tool: "bim_run_script", hint: clip("move one clear; or if one is cast into the other, name its host (equipment.castIn)", 120) },

@@ -49,9 +49,9 @@ const bars = (over: Partial<Parameters<typeof straightBarMat>[1]> = {}, prefix =
   at: { x: units.mm(0), y: units.mm(0) }, xLength: units.mm(64 * IN), yLength: units.mm(64 * IN), xCount: 2, yCount: 2,
   spacing: units.mm(14 * IN), diameter: units.mm(IN / 2), lower: "x", bottomCenter: units.mm(-24 * IN), clearGap: units.mm(0), mark: "M", ...over,
 }, (suffix) => `${prefix}-${suffix}`);
-const footing = (id: string, widthMm = 6 * FT): Command => ({
+const footing = (id: string, widthMm = 6 * FT, thicknessMm: number | null = 24 * IN): Command => ({
   type: "create_element", elementId: id, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad",
-  placement: { kind: "point", position: { x: 0, y: 0 } }, baseOffsetMm: 0, size: { widthMm, depthMm: widthMm }, values: { mark: id, "struct.footing_thickness_mm": 24 * IN },
+  placement: { kind: "point", position: { x: 0, y: 0 } }, baseOffsetMm: 0, size: { widthMm, depthMm: widthMm }, values: { mark: id, ...(thicknessMm === null ? {} : { "struct.footing_thickness_mm": thicknessMm }) },
 }) as Command;
 
 describe("structural parts against each other (#386)", () => {
@@ -143,6 +143,42 @@ describe("structural parts against each other (#386)", () => {
     place("strut", rod("x", 60));
     expect(found()).toEqual([]);
     expect(evaluateClashReport(model, { types: ["hard"] }).by_rule).toEqual({ "clash-hard": 1 });
+  });
+});
+
+describe("structural check coverage", () => {
+  it("states the assumed depth when a rod crosses a pad without a stated thickness", () => {
+    ok(footing("pad", 6 * FT, null));
+    place("rod", rod("x", 120), { z: -8 });
+    const hit = report();
+    expect(hit.total).toBe(1);
+    expect(hit.findings?.[0]?.message).toMatch(/depth assumed at 18 in\.; no thickness stated/);
+    expect(hit.not_checked).toMatchObject([{ type: "structural_parts", rule: RULE, elementIds: ["pad"] }]);
+  });
+
+  it("keeps the missing thickness visible even below the assumed pad", () => {
+    ok(footing("pad", 6 * FT, null));
+    place("rod", rod("x", 120), { z: -20 });
+    const deep = report();
+    expect(deep.total).toBe(0);
+    expect(deep.not_checked).toMatchObject([{ type: "structural_parts", rule: RULE, elementIds: ["pad"] }]);
+    expect(evaluateClashReport(model, { onlyRules: [RULE] }).not_checked).toEqual(deep.not_checked);
+    expect(report({ skipRules: [RULE] }).not_checked).toBeUndefined();
+    expect(report({ types: ["hard", "structural_parts"] }).not_checked).toMatchObject([{ rule: "clash-hard", count: 1 }]);
+  });
+
+  it("discloses a stored rule exclusion instead of counting a crossing as resolved", () => {
+    place("a", rod("x", 120));
+    place("b", rod("z", 60));
+    expect(found()).toHaveLength(1);
+    const before = model;
+    ok({ type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", rules: { [RULE]: { enabled: false, note: "Separate review" } } } });
+    const after = evaluateClashReport(model, { types: ["structural_parts"], scope: "all", compare: true }, [], before);
+    expect(after.total).toBe(0);
+    expect(after.turned_off).toMatchObject([{ rule: RULE, setBy: "project", note: "Separate review" }]);
+    expect(after.changes).toBeUndefined();
+    expect(after.warning).toContain("structural-part-clash did not run");
+    expect(evaluateClashReport(model).turned_off).toBeUndefined();
   });
 });
 

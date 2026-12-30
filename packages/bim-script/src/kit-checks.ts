@@ -237,7 +237,8 @@ const WALL_ATTACHMENT_RULES = ["wall-junction-target", "wall-junction-coverage",
 // These reviews run only when requested by clash type or by the rule ID
 // returned in a finding. Keep them out of ordinary coordination runs.
 const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, STRUCTURAL_PART_RULE, layerThicknessRule, sweepWallRule];
-const reviewsNamed = (only: readonly string[] | null | undefined) => REVIEWS_ON_REQUEST.filter((rule) => only?.includes(rule.id));
+const requestedReviews = (types: ReadonlySet<string> | null, only: readonly string[] | null | undefined) =>
+  REVIEWS_ON_REQUEST.filter((rule) => types ? types.has(rule.id) : only?.includes(rule.id));
 
 const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   duplicates: ["duplicate-footprint", DUPLICATE_PIPE_RULE.id],
@@ -655,7 +656,7 @@ export function clashRulesTurnedOff(model: ModelState, options: RawClashReportOp
   const config = readLintConfig({ ruleset, ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
   const types = allowedRules(options.types);
   const only = options.onlyRules ? new Set(options.onlyRules) : null;
-  return rulesTurnedOff(model, config, activeLintRules().filter((r) => (!types || types.has(r.id)) && (!only || only.has(r.id))));
+  return rulesTurnedOff(model, config, [...activeLintRules(), ...requestedReviews(types, options.onlyRules)].filter((r) => (!types || types.has(r.id)) && (!only || only.has(r.id))));
 }
 
 /** The rules behind some clash types: what a finding's `rule` can say. */
@@ -833,8 +834,9 @@ function* scopedClashSteps(
   const affected = new Map<string, Set<string>>();
   const partial = slice && !slice.complete && !slice.reads.all
     ? { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) } : null;
+  const reviews = requestedReviews(rules, only);
   if (partial || (selected && !involving)) {
-    for (const rule of rulesFor([...activeLintRules(), ...reviewsNamed(only)], effectiveLintConfig(model, config))) {
+    for (const rule of rulesFor([...activeLintRules(), ...reviews], effectiveLintConfig(model, config))) {
       if ((rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
       if (partial && only) {
         const issue = rule.partialModelReadIssue?.(model, partial);
@@ -864,7 +866,6 @@ function* scopedClashSteps(
       }
     }
   }
-  const reviews = REVIEWS_ON_REQUEST.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
   const fixed = reviews.length ? [...activeLintRules().filter((rule) => !rules || rules.has(rule.id)), ...reviews] : null;
   const standing = trials?.at;
   const engine = standing?.engine ?? new LintEngine(fixed);
@@ -1015,7 +1016,7 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
   const allowed = allowedRules(options.types);
   const asked = askedElements(model, options, touchedIds);
   const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  const reviews = REVIEWS_ON_REQUEST.filter((rule) => (allowed ? allowed.has(rule.id) : options.onlyRules?.includes(rule.id)));
+  const reviews = requestedReviews(allowed, options.onlyRules);
   return rulesFor([...activeLintRules(), ...reviews], effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
@@ -1029,10 +1030,15 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
 /** Structural components checked only to an assumed default depth (e.g. a pad footing with no stated thickness): clearances below the assumed depth are not verified. */
 function assumedBodiesNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[], unavailable: readonly RuleNotRun[]): ClashNotChecked | null {
   const allowed = allowedRules(options.types);
-  if ((allowed && !allowed.has("clash-hard")) || (options.onlyRules && !options.onlyRules.includes("clash-hard"))) return null;
-  if (unavailable.some((r) => r.rule === "clash-hard")) return null;
+  const reviews = requestedReviews(allowed, options.onlyRules);
+  const candidates = ["clash-hard", STRUCTURAL_PART_RULE.id].filter(id =>
+    (!allowed || allowed.has(id)) && (!options.onlyRules || options.onlyRules.includes(id)) && !unavailable.some((r) => r.rule === id));
+  if (!candidates.length) return null;
   const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  if (!rulesFor(activeLintRules(), effectiveLintConfig(model, config)).some((r) => r.id === "clash-hard")) return null;
+  // Attribute the caveat once if both checks used the same assumed body.
+  const enabled = rulesFor([...activeLintRules(), ...reviews], effectiveLintConfig(model, config));
+  const rule = candidates.find(id => enabled.some(r => r.id === id));
+  if (!rule) return null;
   const asked = askedElements(model, options, touchedIds);
   const ids: string[] = [];
   const reasons = new Set<string>();
@@ -1045,8 +1051,8 @@ function assumedBodiesNotChecked(model: ModelState, options: RawClashReportOptio
   }
   if (ids.length === 0) return null;
   return {
-    type: "hard",
-    rule: "clash-hard",
+    type: rule === "clash-hard" ? "hard" : "structural_parts",
+    rule,
     count: ids.length,
     message: `checked with assumed dimensions (${[...reasons].join("; ")}): ${ids.length} structural component${ids.length === 1 ? " has" : "s have"} no stated thickness; clearances below the assumed depth are not verified`,
     elementIds: ids.slice(0, 20),
