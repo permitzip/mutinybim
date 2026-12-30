@@ -1016,6 +1016,85 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           const store = branch && await proposalStore(branch.modelId);
           return store ? store.merges.submittedHeadForAgent(store.login, branch.branchId) : undefined;
         },
+        async planMerge({ session, branchId, proposalId }) {
+          const branch = session.branch();
+          if (!branch || branch.branchId !== branchId) {
+            return { status: "refused", message: "The branch is unavailable on this session. Check branches.list(ctx) and preview again." };
+          }
+          const store = await proposalStore(branch.modelId);
+          if (!store) return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
+          try {
+            const { pin, targetName, parts, conflicts, checks, left, recordsApproval } = await store.merges.planMergeForAgent(store.login, branch.branchId, proposalId);
+            return {
+              status: "planned",
+              checkResults: scriptPullRequestSchema.shape.checks.parse(checks),
+              left,
+              plan: {
+                branchId: pin.branchId,
+                branchName: pin.branchName,
+                ...(pin.targetId ? { targetId: pin.targetId } : {}),
+                targetName,
+                baseRevision: pin.baseRevision,
+                branchHead: pin.branchHead,
+                targetHead: pin.mainHead,
+                parts: parts.map((p) => ({ discipline: p.discipline, elementIds: p.elementIds, deltaDigest: p.deltaDigest })),
+                conflicts,
+                ...(pin.proposalId ? { proposalId: pin.proposalId } : {}),
+                ...(pin.pull ? { pull: pin.pull } : {}),
+                recordsApproval,
+                checksWords: checks.words,
+              },
+            };
+          } catch (err) {
+            if (!(err instanceof MergeRefusal)) throw err;
+            const message = err.status === 404 || err.status === 401
+              ? `Cannot merge “${branch.name}”. Approving and merging needs edit access to the branch and its target. Ask the model's owner for access.`
+              : err.message;
+            return { status: "refused", message };
+          }
+        },
+        async approveMerge({ session, plan, note }) {
+          const branch = session.branch();
+          if (!branch || plan.branchId !== branch.branchId) {
+            return { status: "refused", message: "The branch changed during approval. Preview the merge again." };
+          }
+          const store = await proposalStore(branch.modelId);
+          if (!store) return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
+          try {
+            const outcome = await store.merges.approveAndMergeForAgent(
+              store.login,
+              {
+                branchId: plan.branchId,
+                branchName: plan.branchName,
+                ...(plan.targetId ? { targetId: plan.targetId } : {}),
+                baseRevision: plan.baseRevision,
+                branchHead: plan.branchHead,
+                mainHead: plan.targetHead,
+                digests: plan.parts.map((p) => p.deltaDigest),
+                ...(plan.proposalId ? { proposalId: plan.proposalId } : {}),
+                ...(plan.pull ? { pull: plan.pull } : {}),
+              },
+              note,
+            );
+            const landedCount = outcome.landed.reduce((sum, part) => sum + part.elementCount, 0);
+            return {
+              status: "merged",
+              branch: { id: outcome.branchId, name: outcome.branchName, state: outcome.branchState },
+              target: { id: outcome.targetId, name: outcome.targetName, revision: outcome.targetRevision },
+              proposalId: outcome.proposalId,
+              allLanded: outcome.allLanded,
+              landed: outcome.landed,
+              waiting: outcome.waiting,
+              message: `Approved and merged “${outcome.branchName}” (${outcome.branchId}) into ${outcome.targetName} at Rev ${outcome.targetRevision} (${landedCount} element${landedCount === 1 ? "" : "s"} landed), as ${person.display_name} through ${grant.clientName}.`,
+            };
+          } catch (err) {
+            if (!(err instanceof MergeRefusal)) throw err;
+            const message = err.status === 404 || err.status === 401
+              ? `Merge was not applied. Approving and merging “${plan.branchName}” needs active edit access to the branch and its target.`
+              : err.message;
+            return { status: "refused", message };
+          }
+        },
       };
     };
 
