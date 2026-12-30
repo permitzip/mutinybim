@@ -112,6 +112,23 @@ describe("the map under a walker", () => {
     expect(walkMapAt(model(...levels), 0)).toBeNull();
   });
 
+  it("keeps an empty landing distinct from the storeys above and below it", () => {
+    const elements = model(...levels, space("below", "b1", thinL), space("loft", "l2", rect(0, 0, 3000, 4000)));
+    expect(walkMapAt(elements, -3000)?.name).toBe("B1");
+    expect(walkMapAt(elements, -101)?.name).toBe("B1");
+    expect(walkMapAt(elements, -100)).toBeNull();
+    expect(walkMapAt(elements, 0)).toBeNull();
+    expect(walkMapAt(elements, 3899)).toBeNull();
+    expect(walkMapAt(elements, 3900)?.name).toBe("L2");
+  });
+
+  it("never borrows the first map from above the walker", () => {
+    const elements = model(...levels, space("loft", "l2", thinL));
+    expect(walkMapAt(elements, 4000)?.name).toBe("L2");
+    expect(walkMapAt(elements, 0)).toBeNull();
+    expect(walkMapAt(elements, -8000)).toBeNull();
+  });
+
   it("leaves doorways open even on a diagonal wall and keeps windows solid", () => {
     const wall = { kind: "wall", id: "w", start: { x: 0, y: 0 }, end: { x: 3000, y: 4000 } };
     const door = { kind: "opening", id: "d", openingType: "door", hostId: "w", offset: 2500, width: 1000 };

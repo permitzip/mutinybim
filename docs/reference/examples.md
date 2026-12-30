@@ -15856,7 +15856,7 @@ export default defineScript({
 
 Reports the floor, bounds and number of outlines and wall runs at a chosen height in the building.
 
-Run it: `npm run example -- walk-map`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-map.ts`](../../packages/bim-script/examples/walk-map.ts).
+Run it: `npm run example -- walk-map --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/walk-map.ts`](../../packages/bim-script/examples/walk-map.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
@@ -15864,10 +15864,10 @@ Run it: `npm run example -- walk-map`, or paste it to an assistant connected to 
 import { defineScript, rendering, units } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "report",
+  kind: "layout",
   reads: { all: true },
   parameters: {
-    height: { type: "number", default: 0, label: "Feet above project zero (m)" },
+    height: { type: "number", default: 0, label: "Elevation at your feet above project zero (m)" },
   },
   run(ctx, { height }) {
     const plan = rendering.walkMap(ctx, units.m(height));

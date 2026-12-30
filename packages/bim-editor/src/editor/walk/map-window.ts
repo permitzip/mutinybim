@@ -35,7 +35,12 @@ function index(outlines: WalkMapFloor['rooms'], rooms: boolean) {
   large.sort(order)
   return (at: Vec2) => {
     const inside = (e: Entry) => inBox(at, e.bounds) && containsPoint(e.points, at)
-    return tiles.get(tile(at.x) + ',' + tile(at.y))?.find(inside) ?? large.find(inside)
+    const local = tiles.get(tile(at.x) + ',' + tile(at.y))?.find(inside)
+    // The two buckets are each sorted. The best match can be in either.
+    if (!local) return large.find(inside)
+    if (!large[0] || order(local, large[0]) <= 0) return local
+    const other = large.find(inside)
+    return other && order(other, local) < 0 ? other : local
   }
 }
 

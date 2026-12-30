@@ -35,8 +35,10 @@ function wallRuns(wall: Wall, doors: Gap[], runs: Paths["walls"]) {
   if (from < length) runs.push([from ? at(from) : start, end]);
 }
 
+type Storey = { elevationMm: number; plan: WalkMapFloor | null };
+
 /** Group once per drawn revision, using the same room and slab outlines as walkStart. */
-function plans(elements: Elements): WalkMapFloor[] {
+function plans(elements: Elements): Storey[] {
   const levels = withoutOldCopies(elementsOfKind(elements, "level")).sort((a, b) => a.elevationMm - b.elevationMm);
   const ground = siteLevelOf(levels) ?? { name: "Floor plan", elevationMm: 0 };
   const byName = new Map<string, Paths>();
@@ -69,13 +71,15 @@ function plans(elements: Elements): WalkMapFloor[] {
       if (el.bounds.kind !== "rooms") floor.rooms.push(...spaceOutlines(elements, el));
     } else if (el.outline.length >= 3) (el.kind === "room" ? floor.rooms : floor.floors).push(el.outline);
   }
-  return storeys.flatMap((floor) => {
+  // Keep empty landings in the elevation search. A missing plan must not
+  // show another floor's walls or put the walker in a room above or below.
+  return storeys.map((floor) => {
     const bounds = boxOf([...floor.floors, ...floor.rooms, ...floor.walls].flat());
-    return Number.isFinite(bounds.minX) ? [{ ...floor, bounds }] : [];
+    return { elevationMm: floor.elevationMm, plan: Number.isFinite(bounds.minX) ? { ...floor, bounds } : null };
   });
 }
 
-const cached = new WeakMap<Elements, WalkMapFloor[]>();
+const cached = new WeakMap<Elements, Storey[]>();
 
 /** Stay downstairs on a stair until the feet reach the landing. Allow 100 mm for finishes and small steps. */
 export function walkMapAt(elements: Elements, feetMm: number): WalkMapFloor | null {
@@ -91,5 +95,5 @@ export function walkMapAt(elements: Elements, feetMm: number): WalkMapFloor | nu
     if (floor && floor.elevationMm <= feetMm + 100) lo = mid + 1;
     else hi = mid;
   }
-  return floors[Math.max(0, lo - 1)] ?? null;
+  return floors[lo - 1]?.plan ?? null;
 }

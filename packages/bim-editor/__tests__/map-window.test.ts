@@ -37,6 +37,19 @@ test('fit building on a campus uses the occupied slab, with the whole site still
   expect(fit.scale).toBeGreaterThan(mapWindow(at, here.building, bounds, 'floor').scale)
 })
 
+test('the tile cutoff preserves area ordering for a long corridor and a large slab', () => {
+  const box = (w: number, h: number) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }]
+  const corridor = box(160000, 2000)
+  const zone = box(90000, 60000)
+  const hall = box(180000, 70000)
+  const patch = box(3000, 3000)
+  const locate = mapIndex({ bounds: { minX: 0, minY: 0, maxX: 180000, maxY: 70000 }, elevationMm: 0, name: 'Main', floors: [patch, hall], rooms: [zone, corridor], walls: [] })
+  const here = locate({ x: 1000, y: 1000 })
+  expect(here.room).toBe(corridor)
+  expect(here.building).toEqual({ minX: 0, minY: 0, maxX: 180000, maxY: 70000 })
+  expect(locate({ x: 1000, y: 3000 }).room).toBe(zone)
+})
+
 test('zoom limits remain finite without a floor or with a tiny footprint', () => {
   const fallback = mapWindow(at, undefined, undefined, 'nearby')
   expect(fallback.project(at)).toEqual({ x: 0, y: 0 })
