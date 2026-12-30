@@ -5596,7 +5596,7 @@ export default defineScript({
   },
   {
     name: "documents.underlays",
-    summary: 'Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.',
+    summary: 'Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. truncated/droppedSegments/droppedTexts/truncationNote report when the reader hit its cap and omitted part of the drawing; vectorsMissing/vectorsMissingReason report a missing vector record; externalDrawingCount counts declared CAD references, not files opened.',
     signature: "underlays(ctx: ScriptContext): readonly UnderlaySummary[]",
     example: layout(`    const list = documents.underlays(ctx);
     ctx.report("Linked underlays", list);`, '{ levels: true, kinds: ["drawing_underlay", "reference_plane", "view"] }'),

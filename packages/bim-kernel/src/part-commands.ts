@@ -11,6 +11,7 @@ import { IFC_IMPORT_KIND, importIdPrefix } from "./import/import-record";
 import { IFC_SET_KIND, sharedKeptSetIds } from "./import/kept-sets";
 import { fileRecordsStillNamed } from "./part-model/brought-files";
 import { MESH_FILE_KIND, meshFileIdsOf, type StoredFileInfo } from "./part-model/mesh-file";
+import { UNDERLAY_VECTORS_KIND, UNDERLAYS_VECTOR_RECORDS_FEATURE, underlayVectorRecordRefusal, underlayVectorsStillNamed } from "./spaces/underlay-vectors";
 import { unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
 import { TrackedReader, openingPosition, requireKind } from "./model";
@@ -1175,6 +1176,8 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   refuseLostMarkerLevel(model, plan.removed);
   refuseNamedKeptSets(model, plan.removed);
   refuseNamedMeshFiles(model, plan.removed);
+  const underlayRefusal = underlayVectorRecordRefusal(model.elements, plan.removed);
+  if (underlayRefusal) refuse("has_dependents", underlayRefusal.message, [...underlayRefusal.elementIds]);
   refuseNamedImports(model, plan.removed);
   let runPlan = planRunDelete(reader, plan.removed);
   const servicePlan = planServiceDelete(reader, plan.removed);
@@ -1813,6 +1816,12 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     if (!peersReadStoredFeature(VALUES_BASIS_FEATURE) && storedBasisOf(prior) !== storedBasisOf(current)) {
       refuse("undo_refused", "Update the model server and all open pages before undoing a change to where a value came from.", [id]);
     }
+    if (
+      !peersReadStoredFeature(UNDERLAYS_VECTOR_RECORDS_FEATURE) &&
+      (String(prior.kind) === UNDERLAY_VECTORS_KIND || (prior.kind === "drawing_underlay" && prior.vectorsDigest !== undefined))
+    ) {
+      refuse("undo_refused", "Update the model server and all open pages before undoing a linked drawing that uses separate vector records.", [id]);
+    }
     const refusal = documentRestoreRefusal(prior, current);
     if (refusal) refuse("undo_refused", refusal, [id]);
     working[id] = prior;
@@ -1826,7 +1835,10 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     const markerLevel = asElementId(view.props.markerLevelId);
     if (working[markerLevel]?.kind !== "level") refuse("undo_refused", "The marker level no longer exists. Restore the level first.", [id, markerLevel]);
   }
-  const stay = new Set(fileRecordsStillNamed(model.elements, working, removed));
+  const stay = new Set([
+    ...fileRecordsStillNamed(model.elements, working, removed),
+    ...underlayVectorsStillNamed(model.elements, working, removed),
+  ]);
   for (const id of stay) working[id] = reader.get(id);
   removed = removed.filter((id) => !stay.has(id));
   const placement = placementRefusal(model, { elements: working }, restored);

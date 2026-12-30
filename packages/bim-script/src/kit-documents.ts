@@ -72,6 +72,8 @@ import {
   coordinationRecordsForSheet,
   checkUnderlayAlignment,
   compareUnderlayLinework,
+  resolveUnderlayVectors,
+  underlayTruncationOf,
   reviewUnderlayVectorMarks, type VectorMarkReview, type VectorMarkReviewSpec, type VectorMarkTransform,
   findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
   readRegisteredPlan, type PlanFrame, type RegisteredPlan,
@@ -3708,6 +3710,18 @@ export interface UnderlaySummary {
   readonly hiddenLayers: readonly string[];
   readonly segmentCount: number;
   readonly textCount: number;
+  /** True when the reader hit its line or text cap and omitted part of the drawing. */
+  readonly truncated?: boolean;
+  /** Number of valid vector segments omitted at the import cap. Omitted when 0. */
+  readonly droppedSegments?: number;
+  /** Number of valid text items omitted at the import cap. Omitted when 0. */
+  readonly droppedTexts?: number;
+  /** Plain-language truncation notice when `truncated` is true. */
+  readonly truncationNote?: string;
+  /** True when the underlay references a content-addressed vector record that is missing from the model. */
+  readonly vectorsMissing?: boolean;
+  /** Plain-language reason when `vectorsMissing` is true. */
+  readonly vectorsMissingReason?: string;
   /** External drawings declared by the primary CAD file. Their bytes were not opened. */
   readonly externalDrawingCount?: number;
 }
@@ -8374,6 +8388,9 @@ export const documents = {
     return onWorking(ctx, "documents.underlays", (model) =>
       allUnderlays(model.elements).map((u): UnderlaySummary => {
         const frame = resolveUnderlayFrame(model.elements, u);
+        const resolved = resolveUnderlayVectors(model.elements, u);
+        const vectors = resolved.status === "ready" ? resolved.vectors : null;
+        const truncation = underlayTruncationOf(vectors);
         return {
           id: u.id,
           ...(u.source.provider === "model.files" ? { modelFileId: u.source.ref } : {}),
@@ -8392,11 +8409,16 @@ export const documents = {
           displayMode: u.displayMode ?? "background",
           colorMode: u.colorMode ?? "preserve",
           viewOnlyId: u.viewOnlyId ?? null,
-          layers: u.vectors?.layers.map((l) => l.name) ?? [],
+          layers: vectors?.layers.map((l) => l.name) ?? [],
           hiddenLayers: u.hiddenLayers ? [...u.hiddenLayers] : [],
-          segmentCount: u.vectors?.segments.length ?? 0,
-          textCount: u.vectors?.texts?.length ?? 0,
-          ...(u.vectors?.externalDrawingCount !== undefined ? { externalDrawingCount: u.vectors.externalDrawingCount } : {}),
+          segmentCount: vectors?.segments.length ?? 0,
+          textCount: vectors?.texts?.length ?? 0,
+          ...(truncation.truncated ? { truncated: true } : {}),
+          ...(truncation.droppedSegments > 0 ? { droppedSegments: truncation.droppedSegments } : {}),
+          ...(truncation.droppedTexts > 0 ? { droppedTexts: truncation.droppedTexts } : {}),
+          ...(truncation.note ? { truncationNote: truncation.note } : {}),
+          ...(resolved.status === "missing" ? { vectorsMissing: true, vectorsMissingReason: resolved.reason } : {}),
+          ...(vectors?.externalDrawingCount !== undefined ? { externalDrawingCount: vectors.externalDrawingCount } : {}),
         };
       }),
     );
@@ -8714,10 +8736,13 @@ export const documents = {
   readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan & { readonly underlayId: string; readonly levelId: string } {
     return onWorking(ctx, "documents.readPlan", (model) => {
       const underlay = allUnderlays(model.elements).find(u => u.id === id);
-      if (!underlay?.vectors) throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
+      if (!underlay) throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
+      const resolved = resolveUnderlayVectors(model.elements, underlay);
+      if (resolved.status === "missing") throw new ScriptRunError(`documents.readPlan: ${resolved.reason}`);
+      if (resolved.status === "none") throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
       if (underlay.placement && underlay.placement.kind !== "level")
         throw new ScriptRunError(`documents.readPlan: "${id}" is hosted on a ${underlay.placement.kind.replace("_", " ")}, not a level. Read a plan linked to a level.`);
-      return { ...readRegisteredPlan(underlay.vectors, frame, unitSystemOf(model)), underlayId: underlay.id, levelId: underlay.levelId };
+      return { ...readRegisteredPlan(resolved.vectors, frame, unitSystemOf(model)), underlayId: underlay.id, levelId: underlay.levelId };
     });
   },
   /** Compares the stored linework of two placed drawing underlays, without editing either. */
