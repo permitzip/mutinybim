@@ -51,3 +51,17 @@ it('passes over a pipe a floor below the end, and one whose stored height only l
   // -2 ft above B2 is the branch's own number, and 12 ft lower.
   expect(sideUnderEnd(drawn(-26), 'br-s1', 'end')).toBeNull()
 })
+
+it.each(['rect', 'oval'] as const)('uses the %s duct height for vertical reach and its width in plan', shape => {
+  const m = drawn(-15)
+  const trunk = m.elements['trunk-s1'] as RunSegment
+  const branch = m.elements['br-s1'] as RunSegment
+  const side = (width: number, height: number) => {
+    const host: RunSegment = { ...trunk, domain: 'duct', size: { shape, width, height } }
+    const end: RunSegment = { ...branch, domain: 'duct', size: { shape: 'round', diameter: 100 } }
+    return sideUnderEnd({ ...m, elements: { ...m.elements, [host.id]: host, [end.id]: end } }, end.id, 'end')
+  }
+  // Centre lines differ by one foot. Only the tall duct reaches that elevation.
+  expect(side(800, 200)).toBeNull()
+  expect(side(200, 800)?.id).toBe(trunk.id)
+})

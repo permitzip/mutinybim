@@ -1,4 +1,4 @@
-import { elementsOfKind, isPitchedOrLevel, runOnLevel, type BimElement, type Command, type ModelState, type RunPoint, type RunSegment, type RunSize } from '@permitzip/bim-kernel'
+import { elementsOfKind, isPitchedOrLevel, runOnLevel, sizeHeight, sizeWidth, type BimElement, type Command, type ModelState, type RunPoint, type RunSegment } from '@permitzip/bim-kernel'
 
 /** What a press on a routed run grabs: a straight piece whole, one end of it, or an elbow's corner. */
 export interface RunGrab {
@@ -85,20 +85,6 @@ export function isVerticalSegment(seg: RunSegment): boolean {
   return Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y) < 1 && Math.abs(seg.end.z - seg.start.z) >= 1
 }
 
-function halfWidthOfSize(size: RunSize): number {
-  switch (size.shape) {
-    case 'rect':
-    case 'oval':
-      return size.width / 2
-    case 'round':
-      return size.diameter / 2
-    case 'pipe':
-      return size.nominalMm / 2
-    default:
-      return size.tradeSizeMm / 2
-  }
-}
-
 /**
  * The level straight run, sloped pipe, or vertical round/pipe riser whose side
  * the dragged open end now touches (away from its ends); null when none. A run
@@ -121,7 +107,7 @@ export function sideUnderEnd(model: ModelState, id: string, grip: 'start' | 'end
       const maxZ = Math.max(el.start.z, el.end.z)
       if (p.z <= minZ + 1 || p.z >= maxZ - 1) continue
       const d = Math.hypot(el.start.x - p.x, el.start.y - p.y)
-      const reach = Math.max(halfWidthOfSize(el.size) + 25, 50)
+      const reach = Math.max(sizeWidth(el.size) / 2 + 25, 50)
       if (d <= reach && (!best || d < best.d)) best = { seg: stored, d }
       continue
     }
@@ -133,9 +119,9 @@ export function sideUnderEnd(model: ModelState, id: string, grip: 'start' | 'end
     if (len2 < 1) continue
     const t = ((p.x - el.start.x) * ax + (p.y - el.start.y) * ay) / len2
     if (t < 0.02 || t > 0.98) continue
-    if (stored.levelId !== piece.levelId && Math.abs(el.start.z + (el.end.z - el.start.z) * t - p.z) > halfWidthOfSize(el.size) + 25) continue
+    if (stored.levelId !== piece.levelId && Math.abs(el.start.z + (el.end.z - el.start.z) * t - p.z) > sizeHeight(el.size) / 2 + 25) continue
     const d = Math.hypot(el.start.x + ax * t - p.x, el.start.y + ay * t - p.y)
-    if (d <= halfWidthOfSize(el.size) + 25 && (!best || d < best.d)) best = { seg: stored, d }
+    if (d <= sizeWidth(el.size) / 2 + 25 && (!best || d < best.d)) best = { seg: stored, d }
   }
   return best?.seg ?? null
 }
@@ -181,7 +167,7 @@ export function connectEndToSideCommand(view: ModelState, elementId: string, gri
   // cleanly and still produces one continuous horizontal branch into the riser tee.
   const gapMm = Math.hypot(onto.start.x - endPt.x, onto.start.y - endPt.y)
   const pieceLen = Math.hypot(endPt.x - otherPt.x, endPt.y - otherPt.y)
-  const minClearance = Math.max(view.settings.minStraightMm ?? 150, 150) + halfWidthOfSize(onto.size) + 50
+  const minClearance = Math.max(view.settings.minStraightMm ?? 150, 150) + sizeWidth(onto.size) / 2 + 50
   if (gapMm < minClearance && pieceLen > minClearance + 200) {
     const pullMm = Math.ceil(minClearance - gapMm + 50)
     const ux = (otherPt.x - endPt.x) / pieceLen
