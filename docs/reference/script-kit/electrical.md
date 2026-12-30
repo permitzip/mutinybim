@@ -25,7 +25,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDemandProfile`](#electricalsetdemandprofile): Makes a panel, switchboard or transformer name its own demand profile (a rules id or a saved name), with the required reason and optionally the facts the profile reads; profile: null clears it.
 - [`electrical.runPhotometrics`](#electricalrunphotometrics): Runs point-by-point IES LM-63 normal illuminance, 4-bounce spatially-resolved diffuse patch radiosity, optional CIE daylighting, and ASHRAE 90.1 LPD across active spaces/rooms on the script's live working model.
 - [`electrical.runDaylightAnalysis`](#electricalrundaylightanalysis): Runs a CIE Sky Dome + direct solar beam daylighting and Daylight Factor (DF%) study across active spaces/rooms with 4-bounce diffuse patch radiosity, glazing visible transmittance (T_vis), and 3D wall/ceiling/roof/furniture occlusion (skyModel: "cie_overcast" | "cie_clear" | "cie_intermediate").
-- [`electrical.exportRadiance`](#electricalexportradiance): Exports the live working model into standard LBNL Radiance scene text files (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs — zero runtime Radiance dependency.
+- [`electrical.exportRadiance`](#electricalexportradiance): Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs.
+- [`electrical.exportRadianceFile`](#electricalexportradiancefile): Queues a downloadable LBNL Radiance scene `.zip` archive (`target: "radiance"` on `EXPORT_TARGET_POINT`) written by the host from the saved model and returned in `exported_files`.
 - [`electrical.runEgressLightingCheck`](#electricalrunegresslightingcheck): Check modeled egress routes against the configured lighting limits at the start and after 90 minutes.
 - [`electrical.runExteriorPhotometrics`](#electricalrunexteriorphotometrics): Exterior site lighting grid, property-line spill and luminaire schedule (`electrical.photometrics_site`).
 - [`electrical.enablePhotometricOverlay`](#electricalenablephotometricoverlay): Show footcandle readings, contours and failures on floor or ceiling plans (normal, egress, site or off).
@@ -801,7 +802,7 @@ export default defineScript({
 
 ## electrical.exportRadiance
 
-Exports the live working model into standard LBNL Radiance scene text files (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs — zero runtime Radiance dependency.
+Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs. For a downloadable `.zip` archive written by the host from the saved model without `ctx.report` size limits, use `electrical.exportRadianceFile` (or `documents.exportModel` with `format: "radiance"`).
 
 ```ts
 exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
@@ -820,8 +821,36 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     building.room(ctx, { level: "L1", number: "101", name: "Open Office", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }] });
-    const rad = electrical.exportRadiance(ctx, { skyModel: "cie_clear", sunAzimuthDeg: 180, sunElevationDeg: 45 });
-    ctx.report("Radiance export", rad);
+    const rad = electrical.exportRadiance<{ summary: Readonly<Record<string, number>> }>(ctx, { skyModel: "cie_clear", sunAzimuthDeg: 180, sunElevationDeg: 45 });
+    ctx.report("Radiance export", rad.summary);
+  },
+});
+```
+
+</details>
+
+## electrical.exportRadianceFile
+
+Queues a downloadable LBNL Radiance scene `.zip` archive (`target: "radiance"` on `EXPORT_TARGET_POINT`) written by the host from the saved model and returned in `exported_files`. The ZIP holds `sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`, `sensors.pts`, `commands.txt`, and `ies/<profile>.ies` matching the `oconv`, `rtrace`, and `ies2rad` commands verbatim, and reports wall, opening, luminaire, IES file, and sensor counts without overflowing `ctx.report`. See export-radiance.
+
+```ts
+exportRadianceFile(ctx: ScriptContext, spec?: RadianceExportFileSpec): ScriptExportRequest
+```
+
+Topics: radiance, rad export, ies2rad, rtrace, oconv, zip, file export, daylight, photometrics, exported_files
+
+Search phrases: export radiance scene as a zip file, download radiance files, export radiance for oconv and rtrace
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    electrical.exportRadianceFile(ctx, { skyModel: "cie_clear", sunAzimuthDeg: 180, sunElevationDeg: 45, gridSpacing: units.ft(2), workplaneHeight: units.in(30), fileName: "lighting-radiance.zip" });
   },
 });
 ```
@@ -1225,7 +1254,7 @@ Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment. PVC requi
 conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
 ```
 
-Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
+Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
 
 <details><summary>Example script</summary>
 

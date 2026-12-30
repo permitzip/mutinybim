@@ -748,7 +748,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(whole).toMatchObject({ shown: 100, next_offset: 100, filtered_by: ["types"] });
     expect(preview?.report).toEqual([
       expect.objectContaining({ value: expect.objectContaining({ read: whole.total, pages: Math.ceil(whole.total / 100) }) }),
-      expect.objectContaining({ value: { total: 2, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"]]) } }),
+      expect.objectContaining({ value: { total: 3, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"], ["s604-ra-1", "s604-sa-high-s1"]]) } }),
     ]);
   }, 120_000);
 
@@ -1629,6 +1629,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     const counts = report.find((r) => r.label === "Constructability: counts")?.value as { byCategory: Record<string, number>; byLevel: [string, number][] };
     expect(counts.byCategory["gap at structure"]).toBeGreaterThanOrEqual(3);
     expect(counts.byLevel.map(([level]) => level)).toEqual(["Level 1"]);
+  }, 120_000);
+
+  it("phase-only-fill distinguishes a declared absence from a missing neutral on Showcase", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["phase-only-fill"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.model.elements["etype:feeder:WH30"]).toMatchObject({ entry: { conductors: { neutralCount: 0 } } });
+    expect(result.model.elements["etype:feeder:F125"]).toMatchObject({ entry: { conductors: { neutralCount: 0 } } });
+    expect(result.report?.[0]?.value).toMatchObject({
+      phaseOnly: ["ckt-hp-wh"], conductors: 4, areaIn2: expect.closeTo(0.0844, 8), fill: "within_limit",
+      adjustment: { status: "screen", currentCarrying: 3, factor: 1 },
+    });
   }, 120_000);
 
   it("raceway-cost agrees with E-104 after the electrical code is recorded", async () => {
@@ -2521,6 +2533,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       { kind: "opening", globalId: "3hOlEsDuCt0dQX3x8vUa1L", from: 3000, to: 3400, bottom: 1800, top: 2100 },
       { kind: "opening", globalId: "3hOlEsArCh0dQX3x8vUa1L", from: 4900, to: 6000, bottom: 0, top: 2100 },
     ]);
+    expect(report["Wall recesses"]).toEqual([{ id: "3hOlEsNiCh0dQX3x8vUa1L", face: "right", from: 3700, to: 4500, bottom: 700, top: 2000, depth: 80 }]);
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
   }, 120_000);
 
@@ -2655,6 +2668,14 @@ describe("examples: every showcase script runs through the core tools", () => {
       { element: id("0cHeCkDuCtSuPpLy0dQX35"), checks: ["class: preserved", "storey: not_carried", "system: preserved"] },
     ]);
     expect(report["Not kept as the file says"]).toContainEqual({ element: id("0cHeCkWaLlTwIcE0dQX3x2"), field: "class", status: "changed", file: "IfcWallStandardCase", landed: "IfcWall" });
+  }, 120_000);
+
+  it("ifc-member-clash finds the imported rafter on Showcase S-604 clear of its walls and hit by the duct, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-member-clash"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Clashes on the rafter"]).toEqual([{ rule: "clash-hard", between: ["RA-1", "SA-HIGH"] }]);
+    expect(report["Clear of the walls it is let into"]).toBe(true);
   }, 120_000);
 
   it("ifc.importChecks reports a moved slab as changed, checks a run's system it didn't name, and refuses a drawn element and a bad value", async () => {
