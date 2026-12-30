@@ -168,7 +168,7 @@ function wetHosts(model: ModelState) {
     if (!isLiveElement(floor) || floor.placement?.kind !== "area" || (floor.kind === "component" && floor.category !== "floor_finish")) continue;
     floors.add({ floor, outline: floor.kind === "slab" ? floor.outline : floor.placement.outline });
   }
-  return { walls, floors, runs: indexRuns(model.elements, []) };
+  return { walls, floors, runs: indexRuns(model.elements, false, []) };
 }
 type WetHosts = ReturnType<typeof wetHosts>;
 
