@@ -1,4 +1,5 @@
 import type { SystemKind } from "../../parts";
+import { normalizeAngleDeg } from "../../site";
 import type { Vec2 } from "../../types";
 import { packFittingFamilies } from "../../registry/fitting-family-point";
 import type { RunSize } from "../types";
@@ -81,6 +82,8 @@ const um = (v: number) => Math.round(v * 1000) / 1000 || 0;
  */
 export function branchRoutes(input: BranchRoutesInput): BranchRoutes {
   const { trunk, from, minLegMm } = input;
+  // A heading can accumulate full turns. Use the same bearing to select an elbow and locate its bend.
+  const heading = input.headingDeg === undefined ? undefined : normalizeAngleDeg(input.headingDeg);
   const ax = trunk.downstream.x - trunk.upstream.x;
   const ay = trunk.downstream.y - trunk.upstream.y;
   const length = Math.hypot(ax, ay);
@@ -100,12 +103,12 @@ export function branchRoutes(input: BranchRoutesInput): BranchRoutes {
     const lastDeg = ((Math.atan2(last.y, last.x) * 180) / Math.PI + 360) % 360;
     let bend: Vec2 | null = null;
     let turnDeg: number | null = null;
-    if (input.headingDeg !== undefined) {
-      const turn = Math.abs(((lastDeg - input.headingDeg + 540) % 360) - 180);
+    if (heading !== undefined) {
+      const turn = Math.abs(normalizeAngleDeg(lastDeg - heading));
       if (turn > SAME_DEG) {
         turnDeg = input.turnAnglesDeg.find((a) => Math.abs(a - turn) <= SAME_DEG) ?? null;
         if (turnDeg === null) { no(`It takes a ${Math.round(turn * 10) / 10}° turn from the way the pipe heads; its elbows turn ${turnAnglesWords(input.turnAnglesDeg)}`); continue; }
-        bend = { x: from.x + Math.cos(rad(input.headingDeg)) * minLegMm, y: from.y + Math.sin(rad(input.headingDeg)) * minLegMm };
+        bend = { x: from.x + Math.cos(rad(heading)) * minLegMm, y: from.y + Math.sin(rad(heading)) * minLegMm };
       }
     }
     const at = bend ?? from;

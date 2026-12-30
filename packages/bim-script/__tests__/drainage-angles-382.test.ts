@@ -47,6 +47,19 @@ const drain = (body: (ctx: ScriptContext, trunk: string) => void) => defineScrip
   },
 }) as typeof example;
 
+it("gives the same takeoffs, bend locations and refusals after full turns in either direction", async () => {
+  await run(drain((ctx, trunk) => {
+    const from = { x: ft(24), y: ft(8) };
+    const at = (headingDeg: number) => routes.branchOptions(ctx, { trunk, from, headingDeg, size: routes.pipe(units.in(2), "pvc"), leg: ft(3) });
+    expect(at(-67.5).options.map((o) => o.turnDeg)).toEqual([22.5, 22.5]);
+    expect(at(-5).refused).toHaveLength(2);
+    for (const heading of [-67.5, -45, -5]) {
+      expect(at(heading + 3 * 360)).toEqual(at(heading));
+      expect(at(heading - 3 * 360)).toEqual(at(heading));
+    }
+  }));
+});
+
 it("says why there is no route: too close, past the end, on the trunk's line", async () => {
   const { reports } = await run(drain((ctx, trunk) => {
     const at = (x: number, y: number) => routes.branchOptions(ctx, { trunk, from: { x: ft(x), y: ft(y) }, size: routes.pipe(units.in(2), "pvc") });
