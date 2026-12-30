@@ -2033,6 +2033,7 @@ describe("createShowcaseDemoModel", () => {
       "P-140",
       "P-146",
       "P-147",
+      "P-149",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2938,6 +2939,9 @@ describe("createShowcaseDemoModel", () => {
         // A few runs, the parts on them and one note: a sparse sheet on purpose.
         const labels = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
         expect(labels).toEqual(expect.arrayContaining(["CW", "HW", "HWR", "BFP-9", "PB-9", "OS-1", "DN-1"]));
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-149") {
+        expect(sceneToSvg(scene)).toMatch(/Runs into the column/i);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-140") {
         // Native synthetic off-grid spokes: the plan labels are measured from saved segments.
