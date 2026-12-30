@@ -207,6 +207,29 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
+export interface RoomExchangeSpec {
+  readonly spaceId: string;
+  readonly caseId: string;
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type RoomExchangePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly spec: RoomExchangeSpec;
+  readonly revision: number;
+  readonly originM: readonly number[];
+  readonly dimensionsM: readonly number[];
+  readonly counts: readonly number[];
+  readonly cells: number;
+  readonly review: readonly string[];
+};
+
+const roomExchangeOptions = knownOptionKeys<RoomExchangeSpec>({
+  spaceId: true, caseId: true, maxCellM: true, start: true, intervals: true, substeps: true,
+});
+
 const roomMeshOptions = knownOptionKeys<RoomMeshSpec>({
   spaceId: true, maxCellM: true, maxCells: true,
 });
@@ -783,6 +806,32 @@ export const thermal = {
       const report = compareScenarios(model, options.scenario ? [options.scenario] : []);
       return energyPerformance(report, report.scenarios[0], options.meterCsv);
     });
+  },
+
+  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here. */
+  planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
+    assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
+    const { spaceId, caseId, maxCellM, start, intervals, substeps } = spec;
+    if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
+        !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
+        !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
+        !Number.isInteger(substeps) || substeps < 1 || substeps > 1000) {
+      return { refused: "Specify a room, thermal case, positive cell size, start index 0–1439, 1–48 intervals and 1–1000 substeps." };
+    }
+    const { mesh, refused } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: 50000 });
+    if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
+    const { originM, dimensionsM } = mesh;
+    // Report the largest grid in the host's 4-layer / 6-layer comparison.
+    const counts = mesh.counts.map(n => n + 12);
+    const cells = counts.reduce((a,b) => a*b, 1);
+    if (cells > 50000) return { refused: "The wall refinement exceeds 50,000 cells. Review the proposed spacing." };
+    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps },
+      revision: ctx.model.revision, originM, dimensionsM, counts, cells,
+      review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
+        "Match all six opaque faces and the zone clock to the selected thermal case.",
+        "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
+        "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
+    };
   },
 
   /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
