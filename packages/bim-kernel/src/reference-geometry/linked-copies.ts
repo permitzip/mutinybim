@@ -353,6 +353,8 @@ export interface LinkedCopyDeltaRow {
 
 export interface LinkedCopyDeltaOptions {
   readonly linkId?: string;
+  /** Restrict comparison to these placement ids, for example all placements of one file. */
+  readonly linkIds?: ReadonlySet<string>;
   readonly kinds?: readonly string[];
   readonly moveToleranceMm?: number;
   readonly rotateToleranceDeg?: number;
@@ -417,6 +419,7 @@ export function linkedCopyDeltas(
 
   for (const { el, stamp } of linkedCopiesOf(elements)) {
     if (options.linkId !== undefined && stamp.linkId !== options.linkId) continue;
+    if (options.linkIds && !options.linkIds.has(stamp.linkId)) continue;
     if (kindFilter && !kindFilter.has(el.kind)) continue;
     total += 1;
 

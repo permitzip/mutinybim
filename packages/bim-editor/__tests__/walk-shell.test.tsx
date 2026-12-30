@@ -373,3 +373,41 @@ test.each([true, false])('the map follows the walk in the guest and editor shell
   expect(screen.queryByTestId('walk-map')).toBeNull()
   expect(stop).toHaveBeenCalledTimes(1)
 })
+
+test('guest Walk exposes the Show hands toggle alongside touch controls without blocking Use', () => {
+  localStorage.clear()
+  const { viewer, as3d } = viewerWith()
+  let showHands = true
+  const listeners = new Set<(shown: boolean) => void>()
+  Object.assign(viewer, {
+    walkShowHands: () => showHands,
+    setWalkShowHands: jest.fn((next: boolean) => {
+      showHands = next
+      for (const listen of listeners) listen(next)
+    }),
+    onWalkShowHandsChange: (listen: (shown: boolean) => void) => {
+      listeners.add(listen)
+      return () => listeners.delete(listen)
+    },
+  })
+  render(<Page viewer={as3d} alone />)
+  expect(screen.queryByTestId('walk-show-hands-toggle')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Walk' }))
+  const toggle = screen.getByRole('switch', { name: 'Show hands' })
+  expect(toggle).toBeChecked()
+  fireEvent.click(toggle)
+  expect(toggle).not.toBeChecked()
+  expect(showHands).toBe(false)
+
+  // Touch Use control still dispatches KeyE with hands hidden.
+  const keys: string[] = []
+  const hear = (e: KeyboardEvent) => { keys.push(`${e.type} ${e.code}`) }
+  window.addEventListener('keydown', hear)
+  try {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Use' }))
+    expect(keys).toEqual(['keydown KeyE'])
+  } finally {
+    window.removeEventListener('keydown', hear)
+    localStorage.clear()
+  }
+})
