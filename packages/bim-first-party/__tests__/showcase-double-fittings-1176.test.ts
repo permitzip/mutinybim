@@ -43,6 +43,13 @@ describe("Showcase P-105: back-to-back fixtures on double fittings (#1176, #1193
     expect(a!.direction.y * b!.direction.y + a!.direction.x * b!.direction.x).toBeLessThan(0.01);
   });
 
+  it("carries the combined washer and lavatory load on a 3-inch stack with a full-size vent", () => {
+    for (const id of [`${DOUBLE_PUMPED_STACK}-s1`, "p105-pumped-vtr-s1"]) {
+      expect(seg(id).size).toMatchObject({ shape: "pipe", nominalMm: 3 * 25.4 });
+    }
+    expect(seg("p105-pumped-cw-s1").size).toMatchObject({ shape: "pipe", nominalMm: 2 * 25.4 });
+  });
+
   it("marks CW-P105 as pumped discharge so its double fitting upgrades automatically without an override (#1193)", () => {
     const cw = m.elements[DOUBLE_PUMPED_WASHER] as PartInstance | undefined;
     const lav = m.elements[DOUBLE_PUMPED_LAV] as PartInstance | undefined;

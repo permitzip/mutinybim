@@ -28,6 +28,7 @@ const VENT_SYSTEM = { id: DOUBLE_FITTINGS_VENT_SYSTEM, kind: "vent" as const, na
 const BASE = { type: "route_run" as const, levelId: "L1", domain: "pipe" as const, system: SYSTEM };
 const LAV_AT = pt(X0, Y0);
 const WC_AT = pt(X0 + 10 * FT, Y0);
+const PUMPED_STACK_IN = 3;
 const PUMPED_AT = pt(X0 + 11 * FT, Y0 - 8 * FT);
 
 /**
@@ -37,7 +38,7 @@ const PUMPED_AT = pt(X0 + 11 * FT, Y0 - 8 * FT);
  * and share a double sanitary tee; two 3" water closet arms share a 4" stack
  * through the long-turn double fixture fitting the second route asks for; two
  * 2" laterals meet a sloped 4" drain at one point through a double wye; and a
- * pumped-discharge clothes washer opposite a lavatory on a vented 2" stack
+ * pumped-discharge clothes washer opposite a lavatory on a vented 3" stack
  * receives a long-turn double fixture fitting automatically by default (IPC
  * 706.3). Synthetic, on its own systems, far outside the campus and hidden in
  * every other view.
@@ -128,15 +129,16 @@ export function showcaseDoubleFittingRuns(): readonly Command[] {
     lateral("p105-lat-n", 1),
     // Opposite the first at the same point, also at 45°: a double wye.
     lateral("p105-lat-s", -1),
-    // Pumped discharge (#1193): a clothes washer (pumped_discharge: true) opposite a lavatory on a vented 2" stack.
+    // Pumped discharge (#1193): a clothes washer (pumped_discharge: true) opposite a lavatory on a vented 3" stack.
     // Neither branch names a double fitting; plumbingDoubleFor picks the long-turn double fixture fitting automatically.
-    stack(DOUBLE_PUMPED_STACK, PUMPED_AT, 2),
+    // The two arms contribute 3 DFU in one interval. Keep the stack vent full size.
+    stack(DOUBLE_PUMPED_STACK, PUMPED_AT, PUMPED_STACK_IN),
     {
       type: "route_run",
       idPrefix: "p105-pumped-vtr",
       levelId: "L1",
       domain: "pipe",
-      size: pvc(2),
+      size: pvc(PUMPED_STACK_IN),
       system: VENT_SYSTEM,
       elevationMm: 10 * FT,
       from: { kind: "run_end", elementId: `${DOUBLE_PUMPED_STACK}-s1`, port: "end" },
@@ -251,7 +253,7 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
         { runs: [{ text: "1. LAVATORIES (TOP LEFT). Two 1-1/4\" capped arms reach the 2\" stack 2 ft either side at the same height and share a double sanitary tee. The dwv-fitting-rules example adds lavatories and a shared vent for trap measurements (IPC 911.2, Table 909.1)." }] },
         { runs: [{ text: "2. WATER CLOSETS (TOP RIGHT). Two 3\" capped arms reach the 4\" stack through a double fixture fitting, the long-turn pattern asked for with fittings. The short-pattern double sanitary tee exception requires at least 18 in. of horizontal developed length from each closet outlet (IPC 706.3)." }] },
         { runs: [{ text: "3. DOUBLE WYE (BOTTOM LEFT). Two 2\" laterals join the sloped 4\" drain at one point from opposite sides, both at 45° in the direction of flow." }] },
-        { runs: [{ text: "4. PUMPED DISCHARGE (BOTTOM RIGHT). Clothes washer CW-P105 (pumped_discharge: true) joins opposite lavatory LAV-P105 on a vented 2\" stack. Without any fitting override, routing picks a long-turn double fixture fitting by default; forcing a short-pattern double sanitary tee raises a common-vent finding (IPC 706.3). See pumped-discharge-double-fitting." }] },
+        { runs: [{ text: "4. PUMPED DISCHARGE (BOTTOM RIGHT). Clothes washer CW-P105 (pumped_discharge: true) joins opposite lavatory LAV-P105 on a vented 3\" stack. Without any fitting override, routing picks a long-turn double fixture fitting by default; forcing a short-pattern double sanitary tee raises a common-vent finding (IPC 706.3). See pumped-discharge-double-fitting." }] },
         { runs: [{ text: "For service access this example places a cleanout tee 1 ft above each stack base." }] },
       ],
     },
