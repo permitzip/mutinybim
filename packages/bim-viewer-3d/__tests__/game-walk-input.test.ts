@@ -120,6 +120,19 @@ describe("laptop controls in grounded Walk", () => {
     }
   });
 
+  it("keeps a primary drag through a secondary release and stops on primary release", () => {
+    canvas.dispatchEvent(new MouseEvent("mousedown", { button: 0 }));
+    document.dispatchEvent(new MouseEvent("mouseup", { button: 2, buttons: 1 }));
+    document.dispatchEvent(new MouseEvent("mousemove", { clientX: 40, buttons: 1 }));
+    walk.step(1 / 60);
+    expect(camera.rotation.y).toBeLessThan(0);
+    const yaw = camera.rotation.y;
+    document.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+    document.dispatchEvent(new MouseEvent("mousemove", { clientX: 80 }));
+    walk.step(1 / 60);
+    expect(camera.rotation.y).toBe(yaw);
+  });
+
   it("dragging looks without capturing the pointer, then a click requests free look", () => {
     const lock = jest.fn();
     canvas.requestPointerLock = lock;

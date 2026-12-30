@@ -1860,8 +1860,8 @@ export class GameWalkController {
         }
       };
 
-      const onMouseUp = () => {
-        this.draggingLook = false;
+      const onMouseUp = (e: MouseEvent) => {
+        if (e.button === 0) this.draggingLook = false;
       };
 
       document.addEventListener("pointerlockchange", onPointerLockChange);
