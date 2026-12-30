@@ -3326,6 +3326,66 @@ export interface SiteSummarySheetSpec {
   readonly showAmounts?: boolean;
 }
 export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
+export type ChangeSummarySource = "version_delta" | "quantity_change";
+export type ChangeSummaryCostState = "computed" | "partial" | "not_set" | "withheld" | "unpriced";
+export type ChangeSummaryCarbonState = "computed" | "partial" | "not_estimated";
+export type ChangeSummaryRowCostState = "priced" | "unpriced" | "unchanged" | "existing" | "withheld" | "not_set";
+export type ChangeSummaryRowCarbonState = "factored" | "unfactored" | "unchanged" | "existing" | "not_estimated";
+export interface ChangeSummaryRow {
+  readonly measure: string; readonly measureWord: string; readonly group: string; readonly label: string;
+  readonly delta: number; readonly unit: string; readonly contributorCount: number; readonly contributors: readonly string[];
+  /** Formatted currency string, present only when showAmounts is true and the line is priced. */
+  readonly amount?: string; readonly costState: ChangeSummaryRowCostState;
+  readonly kgCO2e?: number; readonly carbonText: string; readonly carbonState: ChangeSummaryRowCarbonState;
+}
+export interface ChangeSummaryCostBlock {
+  readonly state: ChangeSummaryCostState; readonly showAmounts: boolean; readonly sourceLabel: string | null;
+  readonly totalText: string | null; readonly pricedCount: number; readonly unpricedCount: number;
+  readonly unpricedLabels: readonly string[]; readonly notes: readonly string[];
+}
+export interface ChangeSummaryCarbonBlock {
+  readonly state: ChangeSummaryCarbonState; readonly sourceLabel: string | null; readonly module: "A1-A3";
+  readonly totalKgCO2e: number | null; readonly totalText: string; readonly factoredCount: number;
+  readonly unfactoredCount: number; readonly unfactoredLabels: readonly string[]; readonly notes: readonly string[];
+}
+export interface ChangeSummary {
+  readonly schema: "change-summary/1";
+  readonly basis: { readonly modelId: string; readonly revision: number };
+  readonly comparison: {
+    readonly source: ChangeSummarySource; readonly fromLabel: string; readonly toLabel: string;
+    readonly fromRevision?: number; readonly toRevision?: number; readonly changedCount?: number;
+    readonly digest: string; readonly missing: readonly string[];
+  };
+  readonly elements: ScriptVersionElementCounts;
+  readonly rows: readonly ChangeSummaryRow[];
+  readonly cost: ChangeSummaryCostBlock;
+  readonly carbon: ChangeSummaryCarbonBlock;
+  readonly footer: readonly string[];
+}
+export interface ChangeSummarySheetSpec {
+  /** The new sheet's number, like "G-936A". */
+  readonly number: string;
+  /** Default "CHANGE SUMMARY". */
+  readonly name?: string; readonly id?: string; readonly titleBlock?: TitleBlock;
+  readonly discipline?: string; readonly group?: string; readonly sortOrder?: number;
+  /** Output of cost.versionDelta(ctx) or cost.quantityChange(ctx, { added }). */
+  readonly change: VersionDelta | QuantityChangeRead;
+  readonly from?: string; readonly to?: string;
+  /** Opt-in priced delta from cost.priceDelta(...). Amounts print only when showAmounts is true. */
+  readonly priced?: PricedDelta;
+  /** Default false: amounts are withheld and no private prices are stored in the model. */
+  readonly showAmounts?: boolean;
+  /** Optional embodied carbon A1-A3 delta from cost.carbonDelta(change.lines, source). */
+  readonly carbon?: CarbonDelta;
+  /** Existing saved sheet set id or name to attach the new change summary sheet to. */
+  readonly sheetSet?: string;
+  /** Where to insert in sheetSet: "start" or "end" (default "end"). */
+  readonly sheetSetPosition?: "start" | "end";
+}
+export type ChangeSummarySheet = ChangeSummary & {
+  readonly sheetId: string; readonly number: string;
+  readonly sheetSet?: { readonly id: string; readonly name: string; readonly sheetIds: readonly string[] };
+};
 export type SourceCandidateStatus = "available" | "read-only" | "missing" | "disconnected" | "wrong" | "not-checked";
 export type SourceMountStatus = SourceCandidateStatus | "ambiguous";
 export interface SourceCandidateWitness { readonly id: string; readonly status: SourceCandidateStatus }
@@ -3364,7 +3424,8 @@ export interface TechnicalRoomRemovalSpec { readonly doorId: string; readonly pa
 export interface TechnicalRoomFitSpec { readonly equipmentId: string; readonly drawingBasisIds: readonly string[]; readonly inletIds: readonly string[]; readonly clearanceIds: readonly string[]; readonly variants: readonly { readonly name: string; readonly regionId: string; readonly removal?: TechnicalRoomRemovalSpec }[]; }
 /** Plan only, in mm. status is "blocked" when any check is false or a part stands in the aisle, "not_checked" when something could not be measured or read, never "clear" then. The leaf's sweep is reported, not judged. */
 export interface TechnicalRoomRemovalCheck { readonly doorId: string; readonly doorWidthMm: number; readonly equipmentWidthMm: number | null; readonly doorFace: readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }] | null; readonly swing: readonly { readonly x: number; readonly y: number }[]; readonly status: "clear" | "blocked" | "not_checked"; readonly startsAtEquipment: boolean | null; readonly pathInRegion: boolean | null; readonly reachesDoor: boolean | null; readonly doorWideEnough: boolean | null; readonly blockedBy: readonly string[] | "not_checked"; readonly swingSweeps: { readonly clearances: readonly string[]; readonly parts: readonly string[] | "not_checked" }; readonly reasons: readonly string[]; readonly notChecked: readonly string[]; }
-export interface TechnicalRoomFitReport { readonly basisId: string; readonly review: "geometry_only"; readonly basis: object; readonly variants: readonly { readonly name: string; readonly regionId: string; readonly removal: TechnicalRoomRemovalCheck | null }[]; readonly notChecked: readonly string[]; }
+export interface TechnicalRoomFitEnvelopeCheck { readonly status: "inside_plan" | "crosses_plan" | "unmeasurable"; readonly reason?: string; }
+export interface TechnicalRoomFitReport { readonly basisId: string; readonly review: "geometry_only"; readonly basis: object; readonly variants: readonly { readonly name: string; readonly regionId: string; readonly regionName: string | null; readonly regionVersion: number | null; readonly outline: readonly { readonly x: number; readonly y: number }[] | null; readonly footprint: TechnicalRoomFitEnvelopeCheck; readonly inlets: readonly (TechnicalRoomFitEnvelopeCheck & { readonly id: string })[]; readonly clearances: readonly (TechnicalRoomFitEnvelopeCheck & { readonly id: string | null })[]; readonly removal: TechnicalRoomRemovalCheck | null }[]; readonly notChecked: readonly string[]; }
 /** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
 export type StructuralLoadCriterionKey = "superimposedDeadLoad" | "floorLiveLoad" | "roofLiveLoad" | "snowLoad" | "equipmentAllowance";
@@ -16934,6 +16995,44 @@ export type CivilCadSurveyRegrade = {
   | { readonly state: "regrade"; readonly hold: "start" | "end"; readonly downstream: "start" | "end"; readonly keep: "downstream" | "upstream";
       readonly fallMm: number; readonly planLengthMm: number; readonly targetInvertsMm: readonly [number, number] }
 );
+/** Optional model-space offset applied to surveyed CAD pipe endpoints. Bare numbers are mm. */
+export interface CivilCadSurveyOffsetSpec { readonly x?: Measure | number; readonly y?: Measure | number; readonly z?: Measure | number }
+/** What civil.addCadSurveyPipe places: one new straight site pipe from a 3D CAD layer line, copying a named existing site pipe. */
+export interface CivilCadSurveyNewPipeSpec {
+  readonly underlay: string; readonly unit: CivilCadUtilityRevisionSpec["unit"]; readonly offset?: CivilCadSurveyOffsetSpec;
+  readonly layer: string; readonly z: CivilCadUtilityBinding["z"]; readonly templateSegment: string; readonly id?: string;
+}
+/** What civil.addCadSurveyPipe placed. Both ends are always left unconnected; start and end inverts are recorded. */
+export interface CivilCadSurveyNewPipe {
+  readonly state: "add"; readonly segmentId: string;
+  readonly underlay: { readonly underlayId: string; readonly name: string; readonly version: number };
+  readonly unit: CivilCadUtilityRevisionSpec["unit"]; readonly layer: string; readonly z: CivilCadUtilityBinding["z"];
+  readonly templateSegmentId: string; readonly offsetMm: { readonly xMm: number; readonly yMm: number; readonly zMm: number };
+  readonly template: {
+    readonly segmentId: string; readonly systemId: string; readonly systemKind: string; readonly systemName: string; readonly levelId: string;
+    readonly size: { readonly shape: "pipe"; readonly nominalMm: number; readonly material: string; readonly materialId?: string; readonly spec?: string };
+    readonly outerDiameterMm: number; readonly diameterBasis: "recorded_outer_diameter" | "pipe_table";
+  };
+  readonly startMm: { readonly x: number; readonly y: number; readonly z: number };
+  readonly endMm: { readonly x: number; readonly y: number; readonly z: number };
+  readonly invertsMm: readonly [number, number]; readonly planLengthMm: number; readonly slope: number;
+  readonly connected: false; readonly message: string;
+}
+/** One named open end of a straight site pipe for civil.joinCadSurveyPipe. */
+export interface CivilCadSurveyJoinEndSpec { readonly segment: string; readonly end: "start" | "end" }
+/** What civil.joinCadSurveyPipe joins: two named open ends that already meet, face each other, and match in service/system and size. */
+export interface CivilCadSurveyJoinSpec {
+  readonly from: CivilCadSurveyJoinEndSpec; readonly to: CivilCadSurveyJoinEndSpec; readonly tolerance?: Measure | number;
+}
+/** What civil.joinCadSurveyPipe joined via connect_runs. */
+export interface CivilCadSurveyJoin {
+  readonly state: "join";
+  readonly from: { readonly segmentId: string; readonly end: "start" | "end" };
+  readonly to: { readonly segmentId: string; readonly end: "start" | "end" };
+  readonly toleranceMm: number; readonly systemId: string; readonly systemKind: string; readonly systemName: string;
+  readonly size: { readonly shape: "pipe"; readonly nominalMm: number; readonly material: string; readonly materialId?: string; readonly spec?: string };
+  readonly gapMm: number; readonly angleOffDeg: number; readonly connected: true; readonly message: string;
+}
 
 type SiteRuleBasis = { readonly id: string; readonly basis: string };
 export type CivilSiteConstraint = SiteRuleBasis & (
@@ -19962,6 +20061,39 @@ export interface PricedDelta {
   readonly existing?: readonly { readonly group: string; readonly label: string }[];
   readonly unchanged: readonly { readonly work?: "demolition"; readonly group: string; readonly label: string; readonly ratedBy: readonly string[] }[];
   readonly total: Money; readonly coverage: PricingCoverage;
+}
+export type CarbonModule = "A1-A3";
+export interface CarbonFactor {
+  readonly id: string; readonly work?: "demolition";
+  readonly classification?: { readonly system: string; readonly code: string };
+  readonly classId?: string; readonly groupKey?: string; readonly stageId?: string;
+  readonly typeId?: string; readonly sizeGroup?: string; readonly systemId?: string; readonly systemKind?: string;
+  readonly measure: string; readonly per: string; readonly kgCO2ePerUnit: number;
+  readonly module?: CarbonModule; readonly description?: string;
+}
+export interface CarbonFactorSourceDef {
+  readonly id: string; readonly source: string; readonly version: string; readonly effectiveDate?: string;
+  factors(): readonly CarbonFactor[];
+}
+export type CarbonCoverageStatus = "complete" | "partial" | "unfactored";
+export interface CarbonCoverage { readonly status: CarbonCoverageStatus; readonly factoredCount: number; readonly unfactoredCount: number }
+export interface CarbonDeltaLine {
+  readonly work?: "demolition"; readonly group: string; readonly measure: string; readonly label: string;
+  readonly factorId: string; readonly module: CarbonModule; readonly quantity: number; readonly per: string;
+  readonly kgCO2ePerUnit: number; readonly kgCO2e: number; readonly description?: string;
+}
+export interface UnfactoredCarbonLine {
+  readonly work?: "demolition"; readonly group: string; readonly measure: string; readonly label: string; readonly reason: string;
+}
+export interface CarbonDelta {
+  readonly source: { readonly id: string; readonly source: string; readonly version: string; readonly effectiveDate?: string };
+  readonly module: CarbonModule; readonly lines: readonly CarbonDeltaLine[];
+  readonly unfactored: readonly UnfactoredCarbonLine[];
+  readonly unchanged: readonly { readonly work?: "demolition"; readonly group: string; readonly label: string; readonly factoredBy: readonly string[] }[];
+  readonly existing?: readonly { readonly group: string; readonly label: string }[];
+  /** Net A1-A3 kgCO2e across factored lines, or null when no lines were factored (never silently 0). */
+  readonly totalKgCO2e: number | null;
+  readonly coverage: CarbonCoverage;
 }
 export interface PricedDeltaReportInput {
   readonly id: string; readonly revision: string;
