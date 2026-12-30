@@ -46,12 +46,14 @@ import { ELECTRICAL_MEASURE_RULE } from "./measure";
 import { CALC_POINT, PREVIEW_CALC_POINT, SOURCE_SUPPLY_POINT, type SourceSupplyRow } from "@permitzip/bim-calc";
 import { ELECTRICAL_AGENT_TOOLS, ELECTRICAL_PACK_READS } from "./agent-tools";
 import { MODELED_CONDUIT_FILL_READ } from "./calc/modeled-fill";
+import { RACEWAY_COST_READ } from "./calc/raceway-cost";
 import { ELECTRICAL_SCRIPT_READS } from "./script-reads";
 import { LOAD_SCENARIO_SHEET } from "./load-scenarios-sheet";
 import { CONDUIT_FITTINGS } from "./conduit/fittings";
 import { declaredPoint, type KnownPoint } from "@permitzip/bim-pack/runtime";
 import { necRuleSets } from "./calc/aggregation-rules";
 import { ELECTRICAL_CALCS, PREVIEW_ELECTRICAL_CALCS } from "./calc/plugins";
+import { conduitBoxes } from "./library/conduit-boxes";
 import { deviceProducts, earlierDeviceProducts } from "./library/device-products";
 import { gearProducts } from "./library/gear-products";
 import { fireAlarmProducts } from "./library/fire-alarm-products";
@@ -65,7 +67,8 @@ import { TRANSFORMER_PARAMETERS } from "./diagrams/transformer";
 import { CLASS_POINT } from "@permitzip/bim-pack/runtime";
 import { ELECTRICAL_KEYNOTE_TABLES } from "./keynotes";
 import { LIBRARY_ROWS_POINT, PARAMETER_SET_POINT, type PackParameterSet } from "@permitzip/bim-kernel";
-import { ELECTRICAL_LAMPS, ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, PHOTOMETRIC_GRID_ROW } from "./photometrics";
+import { ELECTRICAL_LAMPS, ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, ELECTRICAL_RADIANCE_EXPORT_TARGET, PHOTOMETRIC_GRID_ROW } from "./photometrics";
+import { EXPORT_TARGET_POINT } from "@permitzip/bim-kernel/formats";
 import { LIGHTING_SHEET_CHECK } from "./photometrics/sheet-check";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { STANDBY_ROLE_PARAMETERS } from "./connections/standby-role";
@@ -365,6 +368,7 @@ const PART_TYPES: readonly BuiltinPartTypeRow[] = [
   ...electricalStarters.map((entry) => ({ entry })),
   ...deviceProducts(productBases).map((entry) => ({ entry })),
   ...gearProducts(productBases).map((entry) => ({ entry })),
+  ...conduitBoxes(BUILTIN_LIBRARY_VERSION).map((entry) => ({ entry })),
   ...fireAlarmStarters.map((entry) => ({ entry })),
   ...fireAlarmProducts(fireAlarmStarters).map((entry) => ({ entry })),
   ...[...earlierStarters, ...priorProducts, ...earlierDeviceProducts(productBases)].map((entry) => ({ entry, superseded: true })),
@@ -409,7 +413,8 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(PART_TYPE_POINT, PART_TYPES),
   contribute(LINT_RULE_POINT, ELECTRICAL_LINT_RULES),
   contribute(AGENT_TOOL_POINT, ELECTRICAL_AGENT_TOOLS),
-  contribute(PACK_READ_POINT, [...ELECTRICAL_PACK_READS, ELECTRICAL_PLANNED_ROW_FACTS, ELECTRICAL_ELEMENT_ROW_FACTS, ...ELECTRICAL_SCRIPT_READS, ...FIRE_ALARM_READS, MODELED_CONDUIT_FILL_READ]),
+  contribute(PACK_READ_POINT, [...ELECTRICAL_PACK_READS, ELECTRICAL_PLANNED_ROW_FACTS, ELECTRICAL_ELEMENT_ROW_FACTS, ...ELECTRICAL_SCRIPT_READS, ...FIRE_ALARM_READS, MODELED_CONDUIT_FILL_READ, RACEWAY_COST_READ]),
+  contribute(EXPORT_TARGET_POINT, [ELECTRICAL_RADIANCE_EXPORT_TARGET]),
   contribute(MEASURE_RULE_POINT, [ELECTRICAL_MEASURE_RULE]),
   contribute(PROPOSER_POINT, [RECEPTACLE_PROPOSER]),
   contribute(LIBRARY_ROWS_POINT, [...ELECTRICAL_SCHEDULE_TEMPLATES, ...ELECTRICAL_KEYNOTE_TABLES]),

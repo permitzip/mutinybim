@@ -7,11 +7,14 @@ import {
   isSourceNode,
   len3,
   lengthText,
+  livePartType,
   loadPointLoad,
+  loadPointLabel,
   partLabelOf,
   resolveCoefficient,
   resolveConnectors,
   resolveFitting,
+  runEndOf,
   runLabel,
   runNeighbours,
   runOpenEnds,
@@ -391,7 +394,7 @@ export interface PressureEngineOptions {
 
 export class PressureEngine {
   private readonly anchors = new Map<string, ElementId>();
-  private readonly reports = new Map<string, { readonly system: MepSystem; readonly units: UnitSystem; readonly members: ReadonlyArray<readonly [ElementId, BimElement]>; readonly report: SystemPressureReport }>();
+  private readonly reports = new Map<string, { readonly system: MepSystem; readonly units: UnitSystem; readonly members: ReadonlyArray<readonly [ElementId, BimElement | undefined]>; readonly report: SystemPressureReport }>();
   /** Reports reused from cache vs computed, for tests and perf counters. */
   readonly stats = { computed: 0, reused: 0, scans: 0 };
 
@@ -418,13 +421,14 @@ export class PressureEngine {
       if (part?.kind === "part") typeIds.add(part.typeId);
     }
     const dependsOn = [...report.memberIds, ...report.partIds, ...typeIds];
-    this.reports.set(systemId, { system, units, members: dependsOn.map((id) => [id, elements[id] as BimElement] as const).filter(([, el]) => el !== undefined), report });
+    // Keep missing type ids (`undefined`) so restoring a type alone invalidates the cached report.
+    this.reports.set(systemId, { system, units, members: dependsOn.map((id) => [id, elements[id]] as const), report });
     if (report.memberIds[0]) this.anchors.set(systemId, report.memberIds[0]);
     return report;
   }
 
   /** A hinted element of the system that the cached walk didn't contain means the system grew. */
-  private noNewMembers(elements: Elements, members: ReadonlyArray<readonly [ElementId, BimElement]>, hint: string | undefined, systemId: string): boolean {
+  private noNewMembers(elements: Elements, members: ReadonlyArray<readonly [ElementId, BimElement | undefined]>, hint: string | undefined, systemId: string): boolean {
     if (!hint) return true;
     const el = elements[hint];
     if (!el || (el.kind !== "run_segment" && el.kind !== "run_fitting") || el.systemId !== systemId) return true;
@@ -527,6 +531,7 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
   const label = (n: RunGraphNode) => {
     const el = elementOfNode(elements, n);
     if (el?.kind === "part") return partLabelOf(elements, el);
+    if (el?.kind === "load_point") return loadPointLabel(elements, el);
     if (el?.kind === "run_segment" || el?.kind === "run_fitting") return runLabel(elements, el);
     return n;
   };
@@ -538,8 +543,8 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
   /** The drop entered for a part at the airflow it carries here, or null (and a note for the report) when nothing is entered. */
   const partDrop = (part: PartInstance, connectorId: string, cfm: number, position: PartPressure["position"]): PartPressure | null => {
     const entry = partPressureEntry(elements, part);
-    const type = elements[part.typeId];
-    const connector = type?.kind === "part_type" ? resolveConnectors(type.definition, part.values).find((c) => c.id === connectorId) : undefined;
+    const type = livePartType(elements, part);
+    const connector = type ? resolveConnectors(type.definition, part.values).find((c) => c.id === connectorId) : undefined;
     const size: RunSize | null =
       connector?.shape === "round" && connector.diameter ? { shape: "round", diameter: connector.diameter } : connector?.shape === "rect" && connector.width && connector.height ? { shape: "rect", width: connector.width, height: connector.height } : null;
     const at = size ? flowing(cfm, size, air) : { velocityMps: 0, velocityFpm: 0, vpPa: 0 };
@@ -596,7 +601,8 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
     const flowHere = walk.load.get(n) ?? 0;
     if (!el) continue;
     if (el.kind === "load_point") {
-      // A requirement on a run end or a part's connector: it carries the pressure, and adds none.
+      // A run-end load is the terminal. A connector load is already counted at its part.
+      if (runEndOf(el)) ends.push({ node: n, pathPa: start });
       pressureAt.set(n, start);
       continue;
     }
@@ -633,6 +639,8 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
         if (seg.links.start?.elementId === id) return 0;
         if (seg.links.end?.elementId === id) return total;
         const hosted = elements[id];
+        const anchor = hosted?.kind === "load_point" ? runEndOf(hosted) : null;
+        if (anchor?.elementId === seg.id) return anchor.port === "end" ? total : 0;
         if (hosted?.kind === "run_fitting" && hosted.host?.segmentId === seg.id) return hosted.host.s;
         return 0;
       };

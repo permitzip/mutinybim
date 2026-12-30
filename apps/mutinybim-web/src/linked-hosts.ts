@@ -21,17 +21,17 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { LinkedModelsConfig, OAuthProviderConfig, WebConfig } from "./config";
 import type { Db, LinkedModelRow, UserRow } from "./db";
 import { clientIdFor, discover, SignInError, type Fetch } from "./oauth";
 import { bindOAuthState, pkcePair, randomToken } from "./secrets";
+import { LINKED_ALIAS_PREFIX } from "./linked-alias";
 
+export { isLinkedAlias, LINKED_ALIAS_PREFIX } from "./linked-alias";
 export type LinkedProvider = OAuthProviderConfig & { readonly models: LinkedModelsConfig };
 
-/** Local ids of linked models: they look like this app's own ids, so the tools' schemas are unchanged. */
-export const LINKED_ALIAS_PREFIX = "lk-";
 const LIST_CACHE_MS = 60_000;
 const ACCESS_SKEW_MS = 60_000;
 const HOST_TIMEOUT_MS = 8_000;
@@ -46,10 +46,6 @@ function personStatePrefix(user: Pick<UserRow, "id">): string {
 export function linkedReturnFor(user: Pick<UserRow, "id">, stored: string): string | null {
   const prefix = personStatePrefix(user);
   return stored.startsWith(prefix) ? stored.slice(prefix.length) : null;
-}
-
-export function isLinkedAlias(modelId: string): boolean {
-  return (parseBranchModelId(modelId)?.baseModelId ?? modelId).startsWith(LINKED_ALIAS_PREFIX);
 }
 
 // ── The key ─────────────────────────────────────────────────────────────────
@@ -133,7 +129,7 @@ export interface LinkedHosts {
   /** The linked model an alias names for this person, or null. */
   byAlias(userId: string, modelId: string): Promise<LinkedModelRow | null>;
   /** One line for an assistant's instructions: the linked models, or why there are none. */
-  assistantLine(user: UserRow): Promise<string>;
+  assistantLine(user: UserRow, page?: number): Promise<string>;
   /** Sends one tool call to the host's tool server, with the host's ids, and brings the answer back in this app's ids. */
   call(user: UserRow, row: LinkedModelRow, tool: string, args: Record<string, unknown>, who: { readonly agentName: string; readonly runId: string }): Promise<CallToolResult>;
 }
@@ -275,6 +271,11 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
         throw new HostAnswer("down", `${hostName(provider)} isn't answering right now.`);
       }
       const source = await readList(user, provider, pass.access);
+      // A disconnect or a new link during the paged check must supersede this refresh.
+      const current = await db.linkedGrant(user.id, provider.id);
+      if (current?.state !== "ok" || current.access_cipher !== grant.access_cipher || current.refresh_cipher !== grant.refresh_cipher) {
+        throw new HostAnswer("reconnect", differentAccountWords(provider));
+      }
       if (source === "wrong_account") throw await reconnect(user, provider, differentAccountWords(provider));
       if (source === "unauthorized") throw await reconnect(user, provider, "the host refused the refreshed pass");
       await keep(user, provider, grant.client_id, pass);
@@ -306,27 +307,49 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
   }
 
   async function readList(user: UserRow, provider: LinkedProvider, access: string): Promise<ListedRows | "unauthorized" | "wrong_account"> {
-    let response: Response;
-    try {
-      response = await fetchImpl(provider.models.list, { headers: { authorization: `Bearer ${access}`, accept: "application/json" }, signal: AbortSignal.timeout(HOST_TIMEOUT_MS) });
-    } catch {
-      console.error("[mutinybim-web linked] the host's model list is unreachable", { provider: provider.id });
-      throw new HostAnswer("down", `${hostName(provider)} can't be reached right now.`);
-    }
-    if (response.status === 401) return "unauthorized";
-    if (!response.ok) {
-      console.error("[mutinybim-web linked] the host's model list failed", { provider: provider.id, status: response.status });
-      throw new HostAnswer("down", `${hostName(provider)} isn't answering right now.`);
-    }
-    const body = await readJsonBody(response);
-    const subject = typeof body.subject === "string" ? body.subject : null;
+    // One account, one time budget and one replacement, even for a paged host.
     const linkedAs = await db.identitySubject(user.id, provider.id);
-    if (!linkedAs || (subject && subject !== linkedAs)) return "wrong_account";
-    const models = Array.isArray(body.models) ? body.models : [];
-    return models.flatMap((m) => {
-      if (!isRecord(m) || typeof m.id !== "string" || typeof m.project_id !== "string" || typeof m.label !== "string") return [];
-      return [{ remoteModelId: m.id, remoteProjectId: m.project_id, label: m.label.slice(0, 160), canEdit: m.can_edit === true, openUrl: openUrlFor(provider, m.open_url) }];
-    });
+    if (!linkedAs) return "wrong_account";
+    const signal = AbortSignal.timeout(HOST_TIMEOUT_MS);
+    const rows: ListedRows[number][] = [];
+    // Both storage backends key aliases by remote model ID across the entire list.
+    const seen = new Set<string>();
+    const address = new URL(provider.models.list);
+    let offset = 0;
+    for (;;) {
+      let body: Record<string, unknown>;
+      try {
+        const response = await fetchImpl(address.toString(), {
+          headers: { authorization: `Bearer ${access}`, accept: "application/json" }, signal,
+        });
+        if (response.status === 401) return "unauthorized";
+        if (!response.ok) throw new HostAnswer("down", `${hostName(provider)} isn't answering right now.`);
+        body = await readJsonBody(response);
+      } catch (err) {
+        if (err instanceof HostAnswer) throw err;
+        console.error("[mutinybim-web linked] the host's model list is unreachable", { provider: provider.id });
+        throw new HostAnswer("down", `${hostName(provider)} can't be reached right now.`);
+      }
+      if (body.subject !== undefined && body.subject !== linkedAs) return "wrong_account";
+      const models = body.models;
+      if (!Array.isArray(models) || models.length > 500) throw new HostAnswer("down", `${hostName(provider)} sent an invalid model list.`);
+      for (const m of models) {
+        if (!isRecord(m) || typeof m.id !== "string" || !m.id.trim() || typeof m.project_id !== "string" || !m.project_id.trim()
+          || typeof m.label !== "string" || seen.has(m.id)) {
+          throw new HostAnswer("down", `${hostName(provider)} sent an incomplete or duplicate model. Refresh the list before selecting a model.`);
+        }
+        seen.add(m.id);
+        rows.push({ remoteModelId: m.id, remoteProjectId: m.project_id, label: m.label.slice(0, 160), canEdit: m.can_edit === true, openUrl: openUrlFor(provider, m.open_url) });
+      }
+      const next = body.next_offset;
+      if (next === undefined || next === null) break;
+      if (typeof next !== "number" || !Number.isSafeInteger(next) || next <= offset || models.length === 0 || signal.aborted) {
+        throw new HostAnswer("down", `${hostName(provider)} didn't send a usable next page.`);
+      }
+      offset = next;
+      address.searchParams.set("offset", String(offset));
+    }
+    return await db.identitySubject(user.id, provider.id) === linkedAs ? rows : "wrong_account";
   }
 
   async function keepList(user: UserRow, provider: LinkedProvider, rows: ListedRows): Promise<readonly LinkedModelRow[]> {
@@ -335,6 +358,11 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
 
   async function fetchList(user: UserRow, provider: LinkedProvider, access: string): Promise<readonly LinkedModelRow[] | "unauthorized"> {
     const rows = await readList(user, provider, access);
+    // A person can disconnect or switch accounts while later pages are in flight.
+    const current = await db.linkedGrant(user.id, provider.id);
+    if (!keys || !current || current.state === "reconnect" || openWith(keys, current.access_cipher)?.plain !== access) {
+      throw new HostAnswer("reconnect", differentAccountWords(provider));
+    }
     if (rows === "unauthorized") return rows;
     if (rows === "wrong_account") {
       await unlinkQuietly(user, provider);
@@ -377,6 +405,8 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
       return answer;
     } catch (err) {
       if (!(err instanceof HostAnswer)) throw err;
+      // A failed refresh supersedes the old list, but not a newer successful refresh.
+      if (cache.get(key) === cached) cache.delete(key);
       return { provider, state: err.state, rows: [] };
     }
   }
@@ -457,19 +487,24 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
       return base.startsWith(LINKED_ALIAS_PREFIX) ? db.linkedModelByAlias(userId, base) : null;
     },
 
-    async assistantLine(user) {
+    async assistantLine(user, page) {
+      const size = 40;
+      const start = ((page ?? 1) - 1) * size;
+      let more = false;
       const parts: string[] = [];
       for (const provider of providers) {
         if (!(await db.linkedGrant(user.id, provider.id))) continue;
-        const seen = await view(user, provider);
+        const seen = await view(user, provider, { fresh: page !== undefined });
         if (seen.state !== "ok") {
           parts.push(`${provider.models.label}: ${seen.state === "reconnect" ? `${user.display_name} needs to reconnect ${hostName(provider)} on ${config.origin}/models first` : `${hostName(provider)} can't be reached right now`}.`);
           continue;
         }
-        if (seen.rows.length === 0) continue;
-        const listed = seen.rows.slice(0, 40).map((r) => `${r.label} (model_id ${r.alias_id}, ${r.can_edit ? "you can edit" : "view only"})`);
+        if (seen.rows.length <= start) continue;
+        if (seen.rows.length > start + size) more = true;
+        const listed = seen.rows.slice(start, start + size).map((r) => `${r.label} (model_id ${r.alias_id}, ${r.can_edit ? "you can edit" : "view only"})`);
         parts.push(`${provider.models.label} (through ${user.display_name}'s linked ${hostName(provider)} sign-in; ${hostName(provider)} decides what they may do, and runs scripts on these on its own machines): ${listed.join("; ")}.`);
       }
+      if (more) parts.push(`For more linked models, call bim_model_summary with model_id "list:${(page ?? 1) + 1}".`);
       return parts.join(" ");
     },
 
@@ -493,21 +528,27 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
           await client.close().catch(() => console.error("[mutinybim-web linked] closing a host connection failed"));
         }
       };
-      const unauthorized = (err: unknown) => err instanceof Error && /401|unauthori[sz]ed|invalid_token/i.test(err.message);
+      // The SDK puts the response body in the message. Only the HTTP status can
+      // justify refreshing the pass and replaying a tool that might write.
+      const unauthorized = (err: unknown) => err instanceof StreamableHTTPError && err.code === 401;
+      // Only suggest retrying a read. An unanswered edit might already have landed.
+      const unanswered = () => new HostAnswer("down", tool === "bim_model_summary"
+        ? `${hostName(provider)} didn't answer. Try reading this model again in a minute.`
+        : `${hostName(provider)} didn't answer that call.`);
       try {
         return await once(await accessFor(user, provider));
       } catch (err) {
         if (err instanceof HostAnswer) throw err;
         if (!unauthorized(err)) {
           console.error("[mutinybim-web linked] a forwarded tool call failed", { provider: provider.id, tool });
-          throw new HostAnswer("down", `${hostName(provider)} didn't answer that call.`);
+          throw unanswered();
         }
         try {
           return await once(await accessFor(user, provider, true));
         } catch (again) {
           if (again instanceof HostAnswer) throw again;
           if (unauthorized(again)) throw await reconnect(user, provider, "the host refused the pass on a tool call");
-          throw new HostAnswer("down", `${hostName(provider)} didn't answer that call.`);
+          throw unanswered();
         }
       }
     },
