@@ -1,4 +1,4 @@
-import { drawingCaps, loadPointLoad, runEndOf, heightText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
+import { drawingCaps, gravityOutfallNode, loadPointLoad, runEndOf, heightText, resolveConnectors, runHeightMm, slopeText, loadOf, runNeighbours, linksOf, partNode, type RunGraphNode, segmentLength3, elementsOfKind, slopeInPerFt, pipeDims, nominalSizeText, systemRules, partLabelOf, drainSystemKinds, paramValue, resolveFitting } from "@permitzip/bim-kernel";
 import { isDeclaredVentThroughRoof } from "../checks/venting";
 import { gasNetwork, pressureLabel, type GasRegulator, type RegulatorRole } from "../routing/pipe/gas-zones";
 import { GAS_FUEL_LABEL, type GasFuel } from "../routing/pipe/gas-fuel";
@@ -524,6 +524,9 @@ function partName(elements: Elements, partId: string): string {
 
 /** The root the report counted from, as a walk node; for a system the report doesn't calculate (vent), its roof terminal. */
 function rootNode(elements: Elements, system: MepSystem, report: PipeSystemReport, nodes: readonly Node[]): Node | null {
+  // The report counts condensate from the unit that makes it (its connector is a source). The riser runs down to where it drains.
+  const drainsTo = system.systemKind === "condensate" ? gravityOutfallNode(elements, nodes) : undefined;
+  if (drainsTo) return drainsTo;
   const rootId = report.rootId;
   if (rootId) {
     const el = elements[rootId];
@@ -907,7 +910,7 @@ function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet
     const main = line(root, null, entryEnd);
     // Counted from an open end: where the pipe leaves the building (or enters it). Otherwise the report had nowhere to start; say so.
     const open = rootEl.kind === "run_segment" && entryEnd !== null && !adj.endLink(rootEl, entryEnd);
-    const word = !open ? (drain ? "NO OUTFALL CONNECTED" : "NO SOURCE CONNECTED") : drain ? (kind === "storm" ? "TO STORM" : "TO SEWER") : kind === "vent" ? "THRU ROOF" : "SERVICE";
+    const word = !open ? (drain ? "NO OUTFALL CONNECTED" : "NO SOURCE CONNECTED") : drain ? (kind === "storm" ? "TO STORM" : kind === "condensate" ? "TO DRAIN" : "TO SEWER") : kind === "vent" ? "THRU ROOF" : "SERVICE";
     const at = rootEl.kind === "run_segment" && entryEnd ? abs3(elements, rootEl.levelId, rootEl[entryEnd]) : rootEl.kind === "run_fitting" ? abs3(elements, rootEl.levelId, rootEl.position) : undefined;
     const levelId = rootEl.kind === "run_segment" || rootEl.kind === "run_fitting" ? rootEl.levelId : null;
     head = node(uniqueId(`root:${system.id}`), rootEl.id, "source", word, [{ text: drawingCaps(system.name), bold: true }, { text: word }, ...gasTotalLine], levelId, at, undefined, main, gasSourceMeta ? { gasSource: gasSourceMeta } : undefined);

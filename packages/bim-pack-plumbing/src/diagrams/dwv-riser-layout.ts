@@ -19,7 +19,7 @@ import type { PipeRef, PipingLayout, PipingLayoutOptions } from "./piping-layout
 /**
  * ASPE / NCS-standard Drainage & Vent (DWV) Riser Diagram layout:
  * - Renders ALL drainage roots together (Sanitary, Grease Waste with baffled GI symbol & heavy line,
- *   Storm with roof drain funnels, Indirect Waste) instead of dropping secondary drainage systems.
+ *   Storm with roof drain funnels, Indirect Waste, Condensate) instead of dropping secondary drainage systems.
  * - Supports multi-stack / multi-wing shafts (multiple vertical soil stacks & vent stacks across
  *   disjoint horizontal zones along the building drain) in addition to single-stack risers.
  * - Uses semantic fixture & device classification from `plumbing-topology.ts` (part family,
@@ -144,6 +144,9 @@ function drainMetaOf(service: string): {
   }
   if (service === "indirect_waste") {
     return { code: "IW", weight: "medium", dashed: true, legendLabel: "INDIRECT WASTE (IW)", defaultOutfall: "TO INDIRECT RECEPTOR" };
+  }
+  if (service === "condensate") {
+    return { code: "CD", weight: "medium", dashed: false, legendLabel: "CONDENSATE (CD)", defaultOutfall: "TO DRAIN" };
   }
   return { code: "SAN", weight: "medium", dashed: false, legendLabel: "SANITARY DRAIN (SAN)", defaultOutfall: "TO SEWER" };
 }
@@ -563,6 +566,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
   for (const [drainIdx, drainRoot] of drainRoots.entries()) {
     const dm = drainMetaOf(drainRoot.service);
     drawnServices.add(drainRoot.service);
+    const condensate = drainRoot.service === "condensate";
     const attachedVentRoots: DiagramNode[] = [...(ventsForDrain.get(drainIdx) ?? [])];
 
     const fixturesByKey = new Map<string, DwvFixture>();
@@ -965,7 +969,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
       const ventRoot = ventRootByStack.get(sIdx) ?? (ventedBands.length > 0 ? attachedVentRoots[0] : undefined);
       return {
         stackIndex: sIdx,
-        soilNumbers: isMultiStack && !anyNumbered ? [`S-${wPos + 1}`] : stackNumbers(wingFixtures.flatMap((f) => (f.band === bottomBand ? [] : [f.node]))),
+        soilNumbers: isMultiStack && !anyNumbered ? [`${condensate ? dm.code : "S"}-${wPos + 1}`] : stackNumbers(wingFixtures.flatMap((f) => (f.band === bottomBand ? [] : [f.node]))),
         ventNumbers: isMultiStack && !anyNumbered ? [`V-${wPos + 1}`] : stackNumbers(wingFixtures.map((f) => f.ventNode)),
         fixturesByBand,
         sanFloorInfo,
@@ -1094,7 +1098,8 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
     // Head & Exit Cleanouts (CO)
     const co1 = cleanouts[0];
     const co2 = cleanouts[1];
-    drawCleanout(items, { x: mainStartX, y: mainY }, co1?.id ?? `co:${drainRoot.id}:head`, "CO");
+    // A building drain has a cleanout at its head; a condensate main shows one only where it is modeled.
+    if (co1 || !condensate) drawCleanout(items, { x: mainStartX, y: mainY }, co1?.id ?? `co:${drainRoot.id}:head`, "CO");
     if (cleanouts.length > 1) {
       drawCleanout(items, { x: coExitX, y: mainY }, co2?.id ?? `co:${drainRoot.id}:exit`, "CO");
     }
@@ -1269,7 +1274,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
         const stackLoad = wing.upperBands.reduce((acc, b) => acc + (wing.sanFloorInfo.get(b)?.loadNum ?? 0), 0);
         const intervals = branchIntervals(wing.upperBands.flatMap((b) => effectiveLevels[b]?.elevationMm ?? []));
         const stackId = isMultiStack ? `${drainRoot.id}:stack:${wi + 1}` : `${drainRoot.id}:stack`;
-        const stackSeg = pipeSeg(stackId, wing.soilNumbers.length ? `Soil Stack ${wing.soilNumbers.join(", ")}` : "Soil Stack", stackEdge, { x: sanStackX, y: yTop }, { x: sanStackX, y: mainY }, dm.dashed, dm.weight, dm.code);
+        const stackSeg = pipeSeg(stackId, [condensate ? "Condensate Stack" : "Soil Stack", wing.soilNumbers.join(", ")].filter(Boolean).join(" "), stackEdge, { x: sanStackX, y: yTop }, { x: sanStackX, y: mainY }, dm.dashed, dm.weight, dm.code);
         if (!dm.dashed) drawWyeSweep(items, sanStackX, mainY, 1, stackId);
         const stackLbl = [
           ...stackLines(wing.soilNumbers, showSize && stackEdge?.label ? `${stackEdge.label} ${dm.code}` : ""),

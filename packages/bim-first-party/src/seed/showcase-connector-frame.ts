@@ -3,6 +3,9 @@ import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { reviewIndirectWaste } from "@permitzip/bim-pack-plumbing";
 import { measure, measureIn } from "@permitzip/bim-units";
 import { builtinPartType, partConnector, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { FITTING_FINISH_PIPE_SYSTEM } from "./showcase-fitting-finish";
+import { KEEP_STACKS_SYSTEM } from "./showcase-keep-stacks";
+import { KEEP_TAGS_SYSTEM } from "./showcase-keep-tags";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -16,6 +19,9 @@ export const CONNECTOR_FRAME_GROUP = "group-m210-connector-frame";
 export const CONNECTOR_FRAME_SYSTEM = "sys-m210-condensate";
 export const CONNECTOR_FRAME_SHEET = "sheet-m210";
 export const CONNECTOR_FRAME_PLAN = "view-m210-connector-frame";
+export const CONNECTOR_FRAME_RISER = "view-m210-condensate-riser";
+/** The Showcase's other condensate, and the floors these drains don't reach: left off M-210's riser. */
+const RISER_HIDDEN = ["sys-cond", "sys-a204-cond", FITTING_FINISH_PIPE_SYSTEM, KEEP_STACKS_SYSTEM, KEEP_TAGS_SYSTEM, "L2", "ROOF"];
 const TYPE_ID = "showcase.m210.fan-coil";
 /** Each unit's turn off the model's axes: a few degrees, and the fraction of a degree a skewed building sits at. */
 export const CONNECTOR_FRAME_UNITS: readonly { readonly id: string; readonly mark: string; readonly turnDeg: number; readonly dx: number }[] = [
@@ -127,8 +133,16 @@ export function showcaseConnectorFrameSheet(model: ModelState): readonly Command
       crop: { min: at(-4, -8), max: at(36, 4) },
       props: { level: "Level 1", discipline: "mechanical", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
+    {
+      type: "create_view",
+      viewId: CONNECTOR_FRAME_RISER,
+      name: "Fan coil condensate riser",
+      viewType: "detail",
+      props: { discipline: "mechanical", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["condensate"], compact: true, maxWidthMm: 240, hidden: RISER_HIDDEN } } },
+    },
     { type: "create_sheet", sheetId: CONNECTOR_FRAME_SHEET, number: "M-210", name: "PIPE SQUARE TO A TURNED UNIT", discipline: "mechanical", group: "Mechanical", sortOrder: 412 },
     { type: "place_viewport", viewportId: "vp-m210-connector-frame", sheetId: CONNECTOR_FRAME_SHEET, viewId: CONNECTOR_FRAME_PLAN, center: { x: 400, y: 400 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-m210-condensate-riser", sheetId: CONNECTOR_FRAME_SHEET, viewId: CONNECTOR_FRAME_RISER, center: { x: 400, y: 225 } },
     {
       type: "create_text_note",
       itemId: "note-m210-connector-frame",
@@ -142,6 +156,7 @@ export function showcaseConnectorFrameSheet(model: ModelState): readonly Command
         { runs: [{ text: "The catalog has no outside diameter for these 3/4 inch PVC drains. Clash messages flag the nominal pipe diameter as approximate. Confirm the outside diameter before sizing openings. See clashes-near-ids." }] },
         { runs: [{ text: "Script: const drain = parts.connectorAt(ctx, unit.id, \"condensate\") gives the connector's plan x and y, z above the level, elevation, facing and heading, size and the unit's base height; routes.along({ from: unit.connector(\"condensate\"), points: [drain.ahead(units.ft(2)), drain.ahead(units.ft(2), units.ft(-4)), …] }). parts.placement reads a part's base height. Example: connector-square-route." }] },
         { runs: [{ text: `FCU-A drops over FS-A. With a supplied 27 mm bare OD and a trial 250 mm square opening, plumbing.reviewIndirectWaste gives a ${gap} mm gap and ${margin} mm edge margin. FCU-B has no receptor and remains unverified. See indirect-waste-review.` }] },
+        { runs: [{ text: "The riser is documents.diagram with kind plumbing_riser and systemKinds condensate, held to 240 mm wide. Each drain runs down to where it drains (#1120)." }] },
         { runs: [{ text: "SYNTHETIC DEMO: NOT FOR CONSTRUCTION.", bold: true }] },
       ],
     },

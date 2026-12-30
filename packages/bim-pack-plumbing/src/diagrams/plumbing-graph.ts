@@ -19,14 +19,18 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Plumbing systems in the model, by name, filtered to the kinds asked for. */
+/**
+ * Plumbing systems in the model, by name, filtered to the kinds asked for.
+ * A drain another discipline owns (condensate) is drawn only when it is asked for.
+ */
 export function plumbingSystems(elements: Elements, kinds?: readonly string[]): MepSystem[] {
   const want = kinds && kinds.length > 0 ? new Set(kinds) : null;
+  const drains = drainSystemKinds();
   const out: MepSystem[] = [];
   for (const el of elementsOfKind(elements, "mep_system")) {
     if (el.domain !== "pipe") continue;
-    if (systemRules(el.systemKind).discipline !== "plumbing") continue;
     if (want && !want.has(el.systemKind)) continue;
+    if (systemRules(el.systemKind).discipline !== "plumbing" && !(want && drains.has(el.systemKind))) continue;
     out.push(el);
   }
   return out.sort((a, b) => cmp(a.name, b.name) || cmp(a.id, b.id));
