@@ -1,3 +1,4 @@
+import { isIpc2021Basis } from "@permitzip/bim-calc";
 import { z } from "zod";
 import { PIPE_DEMAND_CURVES, PIPE_SIZING_MODES, SYSTEM_KINDS, systemKindSchema, type PipeDemandCurve, type PipeSizingMode, type SystemKind } from "@permitzip/bim-kernel";
 
@@ -429,11 +430,6 @@ export function cleanoutEditionDefaults(codeBasis: string): { readonly requireAt
   return { requireAtStackBase: stackBase, requireAtUpperEnd: upc, stackBaseCite: upc ? "UPC 707" : "IPC 2015 708.3.4" };
 }
 
-/** IPC/VPC 2021 708.1.1 and 708.1.4. Keep the legacy profile for other editions and custom bases. */
-export function usesIpc2021Cleanouts(codeBasis: string): boolean {
-  return /\b2021\b/.test(codeBasis) && /\b(?:IPC|VPC)\b|(?:international|virginia) plumbing code/i.test(codeBasis) && !/\bUPC\b|uniform plumbing/i.test(codeBasis);
-}
-
 /** The code basis names the Uniform Plumbing Code. */
 const isUpc = (codeBasis: string): boolean => /\bUPC\b|uniform plumbing/i.test(codeBasis);
 
@@ -461,7 +457,7 @@ export function resolvePlumbingCodeRulesFromEntry(entry: PlumbingSettingsEntry |
     cr?.cleanouts?.maxSpacingSmallDrainFt ??
     (cr?.cleanouts?.maxSpacingFt !== undefined || entry?.cleanoutSpacingFt !== undefined
       ? maxSpacingFt
-      : usesIpc2021Cleanouts(codeBasis) ? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingSmallDrainFt : 50);
+      : isIpc2021Basis(codeBasis) ? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingSmallDrainFt : 50);
   const spacingBySize: readonly CleanoutSpacingBand[] =
     cr?.cleanouts?.spacingBySize ??
     entry?.cleanoutSpacingBySize ?? [

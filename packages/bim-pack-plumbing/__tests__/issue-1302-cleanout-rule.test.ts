@@ -287,6 +287,16 @@ describe("IPC and VPC 2021 horizontal cleanouts (708.1.1, 708.1.4)", () => {
     }
   });
 
+  it.each(["IPC 2018 / local amendment 2021", "2021 UPC (compare IPC)", "Other Plumbing Code 2021"])(
+    "does not infer IPC 2021 from a mixed or unrelated basis %s", (codeBasis) => {
+      const b = drain([[0, 0], [51, 0]], { codeBasis });
+      expect(reasons(b.head)).toContain("spacing");
+      const finding = missingCleanoutFindings(b.head.elements, asElementId(SAN.id)).find((f) => f.reason === "spacing");
+      expect(finding?.message).toContain("project spacing limit");
+      expectAgree(b);
+    },
+  );
+
   it("does not add the two turns of a 45 degree offset, but flags the next 90", () => {
     const b = drain([[0, 0], [10, 0], [14, 4], [24, 4], [24, 14]]);
     expect(reasons(b.head)).toEqual(["direction_change"]);
@@ -300,6 +310,7 @@ describe("IPC and VPC 2021 horizontal cleanouts (708.1.1, 708.1.4)", () => {
   it("keeps a project's cumulative turn and small drain overrides, including an explicit 45", () => {
     const b = drain([[0, 0], [10, 0], [14, 4], [24, 4]], { cleanouts: { maxDirectionChangeDeg: 45 } });
     expect(reasons(b.head)).toEqual(["direction_change"]);
+    expect(missingCleanoutFindings(b.head.elements, asElementId(SAN.id))[0]?.message).toContain("project cumulative turn limit");
     const short = drain([[0, 0], [51, 0]], { cleanouts: { maxSpacingSmallDrainFt: 50 } });
     expect(reasons(short.head)).toEqual(["spacing"]);
     const other = drain([[0, 0], [51, 0]], { codeBasis: "IPC 2015" });

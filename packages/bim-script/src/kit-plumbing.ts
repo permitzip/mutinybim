@@ -1,5 +1,5 @@
 import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
-import { requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
+import { isIpc2021Basis, requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
   storedField,
@@ -1212,11 +1212,6 @@ function cleanoutEditionDefaults(codeBasis: string): { readonly requireAtStackBa
   return { requireAtStackBase: !upc && Number.isFinite(year) && year <= 2015, requireAtUpperEnd: upc };
 }
 
-/** Match the add-on's 2021 horizontal drain profile in plumbing.getCodeRules. */
-function usesIpc2021Cleanouts(codeBasis: string): boolean {
-  return /\b2021\b/.test(codeBasis) && /\b(?:IPC|VPC)\b|(?:international|virginia) plumbing code/i.test(codeBasis) && !/\bUPC\b|uniform plumbing/i.test(codeBasis);
-}
-
 /** The kit's copy of the plumbing add-on's `drainSlopeEditionDefaults`: the UPC keeps 3 in. drains at 1/4 in. per ft (708.1); the IPC allows 1/8 (Table 704.1). */
 function drainSlopeEditionDefaults(codeBasis: string): PlumbingCodeRulesResolved["drainage"]["minSlopes"] {
   return /\bUPC\b|uniform plumbing/i.test(codeBasis) ? [{ maxNominalIn: 3, inPerFt: 0.25 }, { maxNominalIn: 1000, inPerFt: 0.125 }] : DEFAULT_SCRIPT_CODE_RULES.drainage.minSlopes;
@@ -1352,7 +1347,7 @@ function resolveCodeRulesFromSettings(entry: Record<string, unknown> | null): Pl
       ? co.maxSpacingSmallDrainFt
       : typeof co?.maxSpacingFt === "number" || flatCo !== undefined
         ? maxSpacingFt
-        : usesIpc2021Cleanouts(codeBasis) ? DEFAULT_SCRIPT_CODE_RULES.cleanouts.maxSpacingSmallDrainFt : 50;
+        : isIpc2021Basis(codeBasis) ? DEFAULT_SCRIPT_CODE_RULES.cleanouts.maxSpacingSmallDrainFt : 50;
   const spacingBySize = Array.isArray(co?.spacingBySize)
     ? (co.spacingBySize as Array<{ maxNominalIn: number; spacingFt: number }>)
     : bandsCo ?? [

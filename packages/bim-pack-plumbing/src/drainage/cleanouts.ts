@@ -1,3 +1,4 @@
+import { isIpc2021Basis } from "@permitzip/bim-calc";
 import {
   add3,
   DEFAULT_UNIT_SYSTEM,
@@ -34,7 +35,7 @@ import { isPackRefusal } from "@permitzip/bim-kernel/packs";
 import { sewerConnectionOf } from "./read";
 import { CLEANOUT_PROPOSAL_WORDS } from "../ui";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
-import { cleanoutEditionDefaults, DEFAULT_PLUMBING_CODE_RULES, resolvePlumbingCodeRulesFromEntry, usesIpc2021Cleanouts, type CleanoutSpacingBand, type ResolvedPlumbingCodeRules } from "../routing/pipe/plumbing-settings";
+import { cleanoutEditionDefaults, DEFAULT_PLUMBING_CODE_RULES, resolvePlumbingCodeRulesFromEntry, type CleanoutSpacingBand, type ResolvedPlumbingCodeRules } from "../routing/pipe/plumbing-settings";
 
 /**
  * Cleanouts proposed on a selected drain (round 14 P14). The drain is walked
@@ -417,7 +418,8 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
   const cr = rules.cleanouts;
   const code = rules.codeBasis;
   // The explicit project setting has always meant a cumulative limit. Preserve it even when set to 45°.
-  const cumulative = !usesIpc2021Cleanouts(code) || projectPlumbingSettings(elements).codeRules?.cleanouts?.maxDirectionChangeDeg !== undefined;
+  const ipc2021 = isIpc2021Basis(code);
+  const cumulative = !ipc2021 || projectPlumbingSettings(elements).codeRules?.cleanouts?.maxDirectionChangeDeg !== undefined;
   const spacingOptions: CleanoutSpacingOptions = opts.spacing ?? { spacingBySize: cr.spacingBySize };
   const nearMm = Math.max(CLEANOUT_OVERLAP_CLEARANCE_MM, cr.existingClearanceFt * FT);
   const stackNearMm = Math.max(nearMm, 5 * FT);
@@ -504,7 +506,7 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
             fromHeadMm: (lengths[i - 1] ?? 0) - CLEAR_MM,
             alt: { piece: p, fromHeadMm: CLEAR_MM },
             servedBy,
-            message: `Horizontal drain change of direction (${Math.round(turnDeg)}°${cumulative ? " cumulative" : ""} > ${cr.maxDirectionChangeDeg}° limit) at ${runLabel(elements, seg)} has no cleanout (${code} / IPC 708.1.4)`,
+            message: `Horizontal drain change of direction (${Math.round(turnDeg)}°${cumulative ? " cumulative" : ""} > ${cr.maxDirectionChangeDeg}° limit) at ${runLabel(elements, seg)} has no cleanout (${code} / ${cumulative ? "project cumulative turn limit" : "IPC 708.1.4"})`,
             words: `a ${Math.round(deg)}° change of direction`,
           });
           // The cleanout at this change (found or proposed) serves the changes in the run after it.
@@ -543,7 +545,7 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
           line,
           fromHeadMm: along,
           servedBy: near(world, nearMm),
-          message: `Horizontal drain ${runLabel(elements, seg)} runs ${lengthText(runToTailMm, units)} without a cleanout (max ${lengthText(spacingMm, units)} for ${Math.round(sizeIn * 100) / 100}" drain; ${code} / IPC 708.1.1)`,
+          message: `Horizontal drain ${runLabel(elements, seg)} runs ${lengthText(runToTailMm, units)} without a cleanout (max ${lengthText(spacingMm, units)} for ${Math.round(sizeIn * 100) / 100}" drain; ${code} / ${ipc2021 && spacingMm === 100 * FT ? "IPC 708.1.1" : "project spacing limit"})`,
           words: `${lengthText(spacingMm, units)} along the drain since the last cleanout`,
         });
         lastAt = along;
