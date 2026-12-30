@@ -11272,7 +11272,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [showcaseWetSupplyMarkers(m, "tee")]);
   m = runCmds(m, [showcaseWetSupplyMarkers(m, "supply")]);
   m = runCmds(m, showcaseWetSheet(m, "fp609"));
-  // C-139: two irrigation zones read back to their valves, with a head whose pipe was never joined.
+  // C-141: two irrigation zones read back to their valves, with a head whose pipe was never joined.
   m = runCmds(m, showcaseIrrigation());
   m = runCmds(m, showcaseIrrigationSheet(m));
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
@@ -11281,7 +11281,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBulkFieldReview(m));
   // BA-105, M-319 and M-315 record the finished model. Keep all physical
   // seeds above this point. The energy export watches every zone, including
-  // the C-139 irrigation zones. Publish before capturing the as-built sheets.
+  // the C-141 irrigation zones. Publish before capturing the as-built sheets.
   m = runCmds(m, showcaseUnitEnergy(m));
   m = runCmds(m, showcaseStagedUnit(m));
   m = runCmds(m, showcaseCo2Control(m));

@@ -4,15 +4,15 @@ import { irrigationPlan, type IrrigationPlan } from "@permitzip/bim-pack-civil";
 import { showcaseTable } from "./showcase-table";
 
 /**
- * C-139 (#220): a lawn with two heads and a planting bed with a drip line, each on its own valve, read by
+ * C-141 (#220): a lawn with two heads and a planting bed with a drip line, each on its own valve, read by
  * `civil.irrigationPlan`. The second head's pipe was never joined, and the plan says so. Synthetic, in its own group,
- * shown only on C-139. The flows, throws and times are made up.
+ * shown only on C-141. The flows, throws and times are made up.
  */
 export const IRRIGATION = { sheetId: "sheet-c139", groupId: "group-c139", viewId: "view-c139-plan", tableId: "note-c139-plan", systemId: "sys-c139-irrigation", lawnId: "c139-lawn", bedId: "c139-bed", heads: ["c139-h1", "c139-h2", "c139-h3"] } as const;
 const { sheetId, groupId, viewId, tableId, systemId, lawnId, bedId, heads } = IRRIGATION;
-const at = (x: number, y: number) => ({ x: 480_000 + x, y: 560_000 + y });
+const at = (x: number, y: number) => ({ x: 520_000 + x, y: 560_000 + y });
 const box = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
-const SYSTEM = { id: systemId, kind: "domestic_cold_water" as const, name: "Irrigation (C-139)" };
+const SYSTEM = { id: systemId, kind: "domestic_cold_water" as const, name: "Irrigation (C-141)" };
 const SOURCE = "Made-up figures";
 
 type Port = PartTypeDefinition["connectors"][number];
@@ -40,8 +40,8 @@ export function showcaseIrrigation(): readonly Command[] {
   const surface = (elementId: string, mark: string, material: string, outline: ReturnType<typeof box>): Command => ({ type: "create_element", kind: "slab", elementId, levelId: "L1", classId: "civil.site_surface", size: { thicknessMm: 75 }, placement: { kind: "area", outline }, values: { mark, "material.id": material } });
   return [
     surface("c139-lawn-ground", "LAWN", "civil.groundcover", box(4000, 0, 16_000, 6000)), surface("c139-bed-ground", "BED", "civil.groundcover", box(4000, -4000, 16_000, -2500)),
-    { type: "create_zone", zoneId: lawnId, name: "Lawn", purpose: "civil.open_space", outline: { levelId: "L1", outline: box(4000, 0, 16_000, 6000) } },
-    { type: "create_zone", zoneId: bedId, name: "Planting bed", purpose: "civil.open_space", outline: { levelId: "L1", outline: box(4000, -4000, 16_000, -2500) } },
+    { type: "create_zone", zoneId: lawnId, name: "Lawn", purpose: "civil.irrigation_zone", outline: { levelId: "L1", outline: box(4000, 0, 16_000, 6000) } },
+    { type: "create_zone", zoneId: bedId, name: "Planting bed", purpose: "civil.irrigation_zone", outline: { levelId: "L1", outline: box(4000, -4000, 16_000, -2500) } },
     place("c139-supply", supply, "c139-type-supply", "IR-S", 0, 3000), place("c139-bf", breaker, "c139-type-breaker", "IR-PVB", 1300, 3000),
     place("c139-v1", valve, "c139-type-valve", "IR-V1", 2500, 3000), place("c139-v2", null, "c139-type-valve", "IR-V2", 2500, -3250),
     place("c139-h1", head, "c139-type-head", "IR-H1", 13_000, 3000), place("c139-h2", null, "c139-type-head", "IR-H2", 8500, 4500), place("c139-h3", null, "c139-type-head", "IR-H3", 6000, 1200),
@@ -63,7 +63,7 @@ export function readShowcaseIrrigation(model: ModelState): IrrigationPlan {
     ],
     supply: { partId: "c139-supply", flowLPerMin: 20, source: SOURCE }, controller: { stations: 4, windowMinutes: 90, source: SOURCE },
   });
-  if ("refused" in read) throw new Error(`Showcase C-139: ${read.refused}`);
+  if ("refused" in read) throw new Error(`Showcase C-141: ${read.refused}`);
   return read;
 }
 
@@ -74,13 +74,13 @@ export function showcaseIrrigationSheet(model: ModelState): readonly Command[] {
   const share = (m2: number, of: { readonly coveredM2: number; readonly uncoveredM2: number } | null): string => (of ? `${Math.round((100 * m2) / (of.coveredM2 + of.uncoveredM2))}%` : "");
   const flow = (v: number | null): string => (v === null ? "Not known" : units === "metric" ? `${v.toFixed(1)} L/min` : `${(v / 3.785411784).toFixed(1)} gpm`);
   return [
-    { type: "create_group", groupId, name: "C-139 Irrigation plan", description: "Synthetic zones shown only on C-139.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "C-141 Irrigation plan", description: "Synthetic zones shown only on C-141.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     {
       type: "create_view", viewId, name: "Two irrigation zones", viewType: "floor_plan", crop: { min: at(-800, -4800), max: at(17_000, 6800) },
       props: { level: "Level 1", scale: 96, discipline: "plumbing", groupDisplay: { [groupId]: "show" } },
     },
-    { type: "create_sheet", sheetId, number: "C-139", name: "IRRIGATION PLAN", discipline: "civil", group: "Civil", sortOrder: 139, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "C-141", name: "IRRIGATION PLAN", discipline: "civil", group: "Civil", sortOrder: 141, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-c139-plan", sheetId, viewId, center: { x: 184, y: 84 }, scale: 96 },
     showcaseTable(sheetId, tableId, 2.4, 22, 174, 160, "READ FROM THE PIPES", [
       "Zone | Asks for | Runs | Heads and lines | Fed by its valve",

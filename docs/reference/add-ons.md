@@ -289,7 +289,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Calculation sheets | 12 |
 | Calculations | 17 |
 | Commands | 14 |
-| Element classes | 56 |
+| Element classes | 57 |
 | Element kinds | 10 |
 | Existing conditions | 2 |
 | Export formats | 1 |
@@ -299,14 +299,14 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 7 |
 | Network adapters | 1 |
-| Pack reads | 32 |
+| Pack reads | 33 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 3 |
 | Services | 7 |
 | Sheet chart kinds | 1 |
 | View graphics | 1 |
-| Zone purposes | 11 |
+| Zone purposes | 12 |
 
 ## Other add-ons
 
