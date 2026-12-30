@@ -14,6 +14,10 @@ export default defineScript({
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
   run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
+      return;
+    }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
       spaceId, caseId, maxCellM, start, intervals, substeps,
     }));
