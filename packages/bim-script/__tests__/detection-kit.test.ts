@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** #228: smoke and CO devices against stated requirements. Every room, limit and source below is made up for this test. */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { builtinPartType, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { DETECTION_SENSES, detectionReview, fireAlarmStarterTypes, type DetectionRequirement } from "@permitzip/bim-pack-electrical";
 import { defineScript, fireAlarm, runScript, sliceModel, units, type DetectionSpec, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
@@ -45,6 +45,20 @@ describe("detectionReview", () => {
     const r = detectionReview(base().elements);
     expect(r.spaces.map((s) => [s.space, s.devices.map((d) => [d.mark, d.senses, d.belowCeilingMm, d.fromWallMm])])).toEqual([["1 Bedroom", [["S1", ["smoke"], 50, 2000]]], ["2 Hall", [["A1", ["smoke", "co"], 50, 2000]]]]);
     expect(r).toMatchObject({ requirements: [], spacesWithNoRequirement: ["bed", "hall"] });
+  });
+
+  it("credits the Potter head for CO only and keeps the generic detector unlisted", () => {
+    const withDetector = (id: string) => {
+      const entry = builtinPartType(id);
+      if (!entry) throw new Error(`Missing ${id}`);
+      const m = edit(base(), place("co1", id, 2500, { partType: entry.definition }));
+      return detectionReview(m.elements, [need("bed")]);
+    };
+    const product = withDetector("builtin:fire-alarm-co-detector-potter-pad100-cd@1");
+    expect(product.spaces.flatMap(s => s.devices).find(d => d.id === "co1")).toMatchObject({ senses: ["co"], listing: "UL 2075" });
+    expect(product.requirements.find(r => r.sense === "co")).toMatchObject({ status: "as_stated", meets: ["co1"] });
+    const generic = withDetector("builtin:fire-alarm-co-detector@1");
+    expect(generic.requirements.find(r => r.sense === "co")).toMatchObject({ status: "unknown", others: [{ problems: ["listing_not_stated"] }] });
   });
 
   it("does not credit a deleted detector type, including a combination alarm", () => {
