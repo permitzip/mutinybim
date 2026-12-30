@@ -19,6 +19,7 @@ export * from "./solver";
 export * from "./commands";
 export * from "./parts";
 export * from "./straight-slider";
+export * from "./saved-operations";
 export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";
@@ -146,6 +147,7 @@ export * from "./routing/rules";
 export * from "./routing/geometry";
 export { BRANCH_PORT, OPPOSITE_BRANCH_PORT, DOUBLE_STATION_TOL_MM, doubleFamiliesOf, doubleFamilyFor, isDoubleBranch, singleFamilyOf } from "./routing/hosted-double";
 export * from "./routing/topology";
+export { previewRunDelete, type RunDeleteKept, type RunDeleteOpening, type RunDeletePiece, type RunDeletePreview, type RunDeleteTag } from "./routing/delete-preview";
 export { collectHeightChange, type HeightChangeSet } from "./routing/height-change";
 export { collectRunLevelChange } from "./routing/run-level";
 export * from "./routing/commands";
@@ -210,6 +212,7 @@ export * from "./annotation/auto-dimension";
 export * from "./annotation/elbow-leader";
 export * from "./annotation/elbow-layout";
 export * from "./annotation/perpendicular-tag";
+export * from "./annotation/tag-retarget";
 export * from "./organization/typicals-totals";
 export * from "./organization/typical-copies";
 export * from "./annotation/tag-types";
@@ -423,6 +426,8 @@ export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIN
 export { hostedIds, hostIdOf } from "./qto/hosted";
 export { describedRecordWords, recordsDescribing } from "./kinds/describes";
 export { OPENING_KEEP_OUT_RULE, openingKeepOutZones } from "./opening-keep-out";
+// Contract 1.47.0: domain-neutral clearance zones by class (`kernel.class_clearances`).
+export * from "./kinds/class-clearances-point";
 // Contract 1.13.0 (round 15, A15): bodies by class (`kernel.class_solids`), with a see-through `glazing` look.
 export * from "./kinds/class-solids-point";
 // Round 15 (A15): the live plan draws the same plan graphics the printed drawing draws.
@@ -449,6 +454,7 @@ export { surfaceBindingSchema, toBinding } from "./elements/create";
 export { joinLinesInBox } from "./joins/solve";
 // Nov 7 follow-ups: starter element types an add-on ships, adopted by the drawing that names one.
 export * from "./elements/starter-types";
+export * from "./elements/field-review";
 export * from "./elements/completion";
 // Nov 7 follow-ups: drag one end of a wall (or any joinable line); the lines joined at that end follow.
 export { lineEndCommandSchemas, isLineEndCommand, type LineEndCommand } from "./joins/end-commands";
@@ -512,6 +518,7 @@ export * from "./drawing/external-plot";
 // Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
 export * from "./graph/record-bedrock";
 export * from "./graph/audience-projection";
+export { inProcessModel } from "./graph/in-process-model";
 export * from "./drawing-setup";
 export * from "./model-change";
 export * from "./graph/model-diff";
@@ -576,6 +583,28 @@ export { insetPlanOutline, type InsetResult as PlanInsetResult } from "./placeme
 export { mixPoints, type MixKind, type MixPoint, type MixPointsResult } from "./placement/mix-points";
 export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
+export {
+  DEFAULT_SURFACE_COVERAGE_TOLERANCE_MM2,
+  MAX_SURFACE_COVERAGE_CORNERS,
+  MAX_SURFACE_COVERAGE_EXCLUSIONS,
+  MAX_SURFACE_COVERAGE_FINISHES,
+  surfaceCoverageConfirmationSchema,
+  surfaceCoverageTargetRecordId,
+  surfaceCoverageTargetSchema,
+  type SurfaceCoverageAreaTarget,
+  type SurfaceCoverageConfirmation,
+  type SurfaceCoverageTarget,
+  type SurfaceCoverageZoneSpec,
+} from "./placement/surface-coverage-types";
+export {
+  SURFACE_COVERAGE_SLAB_CLASS_POINT,
+  evaluateSurfaceCoverage,
+  surfaceCoverageRefusal,
+  type SurfaceCoverageEvalOptions,
+  type SurfaceCoverageEvalSpec,
+  type SurfaceCoverageResult,
+  type SurfaceCoverageSlabClassRow,
+} from "./placement/surface-coverage";
 export { convexPlanUnionRings, sweptPlanRings } from "./placement/convex-plan-union";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
 export * from "./view-atmosphere";

@@ -31,12 +31,12 @@ import { PointReadsBuilder } from "./point-reads-idle";
 import { ASK_SERVER_TYPES, type AskApproval, type AskClientMessage, type AskReport, type AskServerMessage, type HeardAsks } from "./meetings/ask-agent";
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
-import { presenceSchema, type ClientMessage, type Presence, type ServerMessage } from "./protocol";
+import { presenceSchema, type ClientMessage, type Presence, type ServerMessage, type WelcomeMessage } from "./protocol";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import { BRANCH_SERVER_TYPES, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
+import { BRANCH_SERVER_TYPES, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_REOPEN_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -511,6 +511,11 @@ export class SyncClient implements SyncAdapter {
     return peerHas(this.serverProtocol, BRANCHES_MERGE_INTO_FEATURE);
   }
 
+  /** Main can restore a closed proposal under its original id. */
+  branchReopenAvailable(): boolean {
+    return peerHas(this.serverProtocol, BRANCHES_REOPEN_FEATURE);
+  }
+
   /** The server answers `state_at` and `changed_between` reads. */
   revisionReadsAvailable(): boolean {
     return peerHas(this.serverProtocol, HISTORY_REVISION_READS_FEATURE);
@@ -687,9 +692,19 @@ export class SyncClient implements SyncAdapter {
     timedWork("read a model server message", undefined, () => this.take(raw));
   }
 
+  /** A whole model from a hub in this process (`HubConnection.inProcess`), in the order it was sent among `receive`'s messages. */
+  receiveWelcome(welcome: WelcomeMessage): void {
+    this.welcomeParts = null;
+    if (!isServerMessage(welcome)) return console.error("[bim-sync] server sent an invalid welcome");
+    timedWork("read a model server message", undefined, () => this.act(welcome));
+  }
+
   private take(raw: string): void {
     const msg = this.readFrame(raw);
-    if (!msg) return;
+    if (msg) this.act(msg);
+  }
+
+  private act(msg: Exclude<ServerMessage, { type: "welcome_part" }>): void {
     switch (msg.type) {
       case "welcome": {
         // Asked for a branch: never show another model's data under its name (an older server serves Main for any id).
