@@ -7,6 +7,10 @@ import { TooltipProvider } from '../src/ui/tooltip'
 
 jest.mock('../src/editor/views-sheets/notes/note-fonts', () => ({ useNoteFonts: () => 'fallback' }))
 
+// Load the real editor before timing the edit. Cold module setup can otherwise
+// outlive the first test and leave its mounted canvas in the next case.
+import '../src/editor/views-sheets/notes/NoteEditor'
+
 // ProseMirror measures the focused selection on the next animation frame.
 // jsdom implements Range but has no layout engine.
 beforeAll(() => {
