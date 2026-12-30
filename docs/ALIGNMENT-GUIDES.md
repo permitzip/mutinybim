@@ -28,6 +28,14 @@ Try **A-103** in Showcase for the ARCH D schedule sheet or **G-075** for the sma
 
 Run `npm run example -- sheet-guides` for a two-column note. Pass `alignmentGuides: { columns: 4, rows: 3, centerlines: true, headerOffsetMm: 12 }` to `documents.titleBlockDefinition`. Use `showAlignmentGuides` on `documents.sheet` or `documents.setSheet`. Read the visible boundaries, centers and header positions in paper millimeters with `documents.alignmentGuides(ctx, sheet)`. Use `grid.clearColumns[i].left` and `.right` for the two inset edges in paper millimeters. The array is empty when there are no inset guides. The function returns `null` for hidden guides.
 
+## Align a line and a text note
+
+Drag the line close to a vertical guide, then drag the note by its body to the same guide. A thin line snaps at the line itself. A note snaps by its laid-out box, so its left edge stays aligned when the text is shorter than the box. Hold Alt to move freely.
+
+![A line and a note starting in different columns](guide/images/sheet-drag-before.png)
+
+![Both items aligned to the first solid guide after reopening the sheet](guide/images/sheet-drag-aligned.png)
+
 ## Example on G-075
 
 The visibility setting is next to the title block controls.
