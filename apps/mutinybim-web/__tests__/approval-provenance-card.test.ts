@@ -8,7 +8,7 @@
  */
 import { applyConsequences, consequenceLines, CONSEQUENCES_HEADING } from "@permitzip/bim-script";
 import { DEFAULT_SETTINGS, type BimElement } from "@permitzip/bim-kernel";
-import { AGENT_RUN_META_KEY, type AgentRun } from "@permitzip/bim-agent";
+import { AGENT_RUN_META_KEY, type AgentRun } from "@permitzip/bim-agent/provenance";
 import { approvalPage } from "../src/pages";
 import { approvalPlanEvidence } from "../src/approval-plan";
 import { approvalProvenance, SessionProvenanceTracker, withApprovalProvenance, type ApprovalProvenance } from "../src/approval-provenance";

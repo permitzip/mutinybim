@@ -12,7 +12,7 @@ import { z } from "zod";
 import {
   agentRunOf, cleanForRecord, extractDeclaredReads, sha384Of, summarizeDeclaredReads,
   type AgentRun, type ApprovalTrail,
-} from "@permitzip/bim-agent";
+} from "@permitzip/bim-agent/provenance";
 
 export const PROVENANCE_FORMAT = "script-provenance/v1" as const;
 

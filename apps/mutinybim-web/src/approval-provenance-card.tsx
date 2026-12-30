@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 import type { ReactNode } from "react";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Separator } from "@permitzip/bim-ui";
-import { formatAgentRunLine, formatChecksAndPreviews, formatReadSummary } from "@permitzip/bim-agent";
+import { formatAgentRunLine, formatChecksAndPreviews, formatReadSummary } from "@permitzip/bim-agent/provenance";
 import type { ApprovalProvenance } from "./approval-provenance";
 
 function shortHash(hash: string | null | undefined): string | null {
