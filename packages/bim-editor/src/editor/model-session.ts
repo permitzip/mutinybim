@@ -561,7 +561,7 @@ function addInOrder(entries: UndoEntry[], entry: UndoEntry) {
 
 /** View/sheet edits and live blocks undo on the document stack, not the model stack. */
 function isDocumentCommand(kernel: KernelModule, command: Command): boolean {
-  return kernel.isViewCommand(command) || kernel.isBlockCommand(command)
+  return kernel.isViewCommand(command) || kernel.isBlockCommand(command) || kernel.isSheetSetCommand(command)
 }
 type SyncModule = typeof import('@permitzip/bim-sync')
 

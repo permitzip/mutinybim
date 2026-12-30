@@ -340,6 +340,40 @@ export default defineScript({
 });
 ```
 
+## Review a coupled room study before running the solvers
+
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.
+
+Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// The default case label is illustrative. Supply a trusted case ID for the active project.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
+    maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
+    start: { type: "number", label: "First zone interval (zero based)", default: 0 },
+    intervals: { type: "number", label: "Intervals", default: 2 },
+    substeps: { type: "number", label: "Air steps per interval", default: 600 },
+  },
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
+      return;
+    }
+    ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
+      spaceId, caseId, maxCellM, start, intervals, substeps,
+    }));
+  },
+});
+```
+
 ## Generate a structured mesh for a rectangular room
 
 Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.
@@ -9683,6 +9717,73 @@ export default defineScript({
     equipment.castIn(ctx, long.cageId, long.pierId);
     ctx.report("After the cages name their piers", check());
     ctx.label("Two piers with their cages cast in");
+  },
+});
+```
+
+## Tendons, tie rods and reinforcing against each other
+
+A tendon through one tie rod and past another, and a cage in the pier it names. The ordinary clash check lists nothing. types: ['structural_parts'] names the tendon and the first rod once, and nothing after the tendon moves 3 in.
+
+Run it: `npm run example -- structural-part-clashes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-part-clashes.ts`](../../packages/bim-script/examples/structural-part-clashes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Tendons, tie rods and reinforcing against each other.
+ *
+ * An ordinary clash check starts from services and equipment, so it never
+ * compares two pieces of structure. Ask for `structural_parts` to do that.
+ * Here a tendon runs through one tie rod and passes a second one. A cage
+ * names the pier it is cast into, so that overlap is left out as far as the
+ * cage stays inside. Moving the tendon clears the clash.
+ *
+ * Give the parts a structural class first (`equipment.setClass`): the check
+ * reads parts drawn under structure, and native reinforcing bars. It finds
+ * overlaps only, not concrete cover, bar spacing or strength.
+ *
+ * Run it: `npm run example -- structural-part-clashes`. See Showcase S-544.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3600 + xFt), y: ft(1700 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "component", "beam", "column"] },
+  parameters: {},
+  notes: { publicNote: "Check a tendon, two tie rods and a cast-in cage against each other." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const rod = (name: string, axis: "x" | "z", length: number) => {
+      const part = parts.part(name, { type: `1 in. x ${length} ft`, category: "generic" });
+      part.cylinder({ diameter: inch(1), length: ft(length), axis }, axis === "x" ? { z: ft(0) } : {});
+      return part.build();
+    };
+    const pier = parts.part("Pier", { type: "24 x 24 x 48", category: "generic" });
+    pier.box({ length: inch(24), width: inch(24), height: inch(48) });
+    const cage = parts.part("Pier cage", { type: "18 x 18 x 42", category: "generic" });
+    for (const x of [-9, 9]) for (const y of [-9, 9]) cage.cylinder({ diameter: inch(1), length: inch(42) }, { x: inch(x), y: inch(y) });
+
+    const tieRod = { type: ctx.id("tie-rod"), definition: rod("Tie rod", "z", 8) };
+    const pierId = equipment.place(ctx, { level, type: ctx.id("pier"), definition: pier.build(), at: at(0, 0), mark: "PR-1" }).id;
+    const cageId = equipment.place(ctx, { level, type: ctx.id("cage"), definition: cage.build(), at: at(0, 0), height: inch(3), mark: "CG-1" }).id;
+    const through = equipment.place(ctx, { level, ...tieRod, at: at(6, 0), mark: "TR-1" }).id;
+    const clear = equipment.place(ctx, { level, ...tieRod, at: at(10, 0.5), mark: "TR-2" }).id;
+    const tendon = equipment.place(ctx, { level, type: ctx.id("tendon"), definition: rod("Tendon", "x", 10), at: at(8, 0), height: ft(4), mark: "PT-1" }).id;
+
+    const ids = [pierId, cageId, through, clear, tendon];
+    equipment.setClass(ctx, { parts: ids, classId: "struct.framing_part" });
+    equipment.castIn(ctx, cageId, pierId);
+
+    const check = () => checks.clashReport(ctx, { ids, involving: true, types: ["structural_parts"], detail: "full" }).findings?.map((f) => f.message);
+    ctx.report("Ordinary clash check", checks.clashReport(ctx, { ids, involving: true, types: ["hard", "self"] }).total);
+    ctx.report("Structural parts", check());
+    ctx.edit({ type: "move_elements", ids: [tendon], delta: { x: 0, y: -3 * 25.4 } });
+    ctx.report("After the tendon moves 3 in.", check());
+    ctx.label("A tendon, two tie rods and a cage in its pier");
   },
 });
 ```
@@ -26165,6 +26266,74 @@ export default defineScript({
 });
 ```
 
+## Three ways past a column, compared before drawing
+
+Draws a 24 in. column and compares three ways to run one 3 in. drain past it with routes.reviewProposals: straight through it, round it at 1/4 in. per ft and round it at 1/8. Reports what stops each and what is still open. Draws no drain until a person gives the name of the way to use.
+
+Run it: `npm run example -- route-proposals`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/route-proposals.ts`](../../packages/bim-script/examples/route-proposals.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three ways to run one drain past a column, side by side, with nothing drawn.
+ *
+ * Straight through meets the column. Round it at 1/4" per ft is clear and falls enough. Round it at 1/8" is clear too,
+ * and falls less than the project's least. Each is drawn on a copy, read by the model's checks and by the fall check
+ * below, and taken off again.
+ *
+ * The clear way still reads "open": nobody checked its vent or its supports, and a clear way isn't a drain that works.
+ *
+ * Set `use` to a name to draw that one. It is reviewed again first, and refused if it no longer reads the same.
+ * The clearance and the least fall are the project's: change them to yours.
+ */
+import { building, defineScript, plumbing, routes, units, type RouteReviewSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use: { type: "text", label: "Way to draw (its name; blank: none)", default: "", maxLength: 40 } },
+  run(ctx, { use }) {
+    const level = ctx.model.levels()[0];
+    if (!level) return;
+    const at = (x: number, y: number) => ({ x: units.ft(-400 + x), y: units.ft(-400 + y) });
+    building.column(ctx, { id: "rp-column", level: level.id, at: at(12, 0), width: units.ft(2), depth: units.ft(2), height: units.ft(12) });
+    const drain = (id: string, points: readonly { x: ReturnType<typeof units.ft>; y: ReturnType<typeof units.ft> }[], riseIn: number) => () => {
+      routes.along(ctx, {
+        id, level: level.id, domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "rp-drain", kind: "sanitary", name: "Route proposals drain" },
+        height: units.ft(2), slope: { rise: units.in(riseIn), per: units.ft(1) }, points: [...points],
+      });
+    };
+    const round = [at(0, 0), at(6, 0), at(6, 4), at(24, 4)];
+    const spec: RouteReviewSpec = {
+      clearance: units.in(2),
+      proposals: [
+        { name: "straight", draw: drain("rp-straight", [at(0, 0), at(24, 0)], 0.25) },
+        { name: "round at 1/4", draw: drain("rp-quarter", round, 0.25) },
+        { name: "round at 1/8", draw: drain("rp-eighth", round, 0.125) },
+      ],
+      checks: {
+        fall: ({ pieces }) => {
+          const falls = pieces.filter((id) => ctx.model.get(id)?.kind === "run_segment").map((segment) =>
+            plumbing.drainFall(ctx, { segment, upstream: "start", downstream: "end", design: { drop: units.in(0.25), per: units.ft(1), source: "Project standard" } }));
+          const least = Math.min(...falls.map((f) => f.modelledRatio ?? 0));
+          // Points are kept to the nearest thousandth of a millimetre, so allow that much in the drop.
+          return { outcome: falls.every((f) => f.modelledDropMm >= f.planMm * (0.25 / 12) - 0.01) ? "meets" : "fails", detail: `The least fall is ${(least * 12).toFixed(3)} in per ft, against 0.250 in the project standard.` };
+        },
+      },
+    };
+    const review = routes.reviewProposals(ctx, spec);
+    ctx.report("Ways compared", review.proposals.map((p) => ({ name: p.name, status: p.status, rank: p.rank, bends: p.bends, reasons: p.reasons, open: p.subjects.filter((s) => s.outcome !== "meets").map((s) => s.detail) })));
+    ctx.report("Not checked", review.notChecked);
+    const chosen = review.proposals.find((p) => p.name === use);
+    if (chosen) {
+      routes.useProposal(ctx, spec, chosen);
+      ctx.report("Drawn", chosen.name);
+    }
+    ctx.note({ publicNote: chosen ? `Drew the drain "${chosen.name}" after comparing three ways.` : "Compared three ways past a column. No drain was drawn." });
+  },
+});
+```
+
 ## A round duct near the clearance, read as a range
 
 Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.
@@ -39525,6 +39694,71 @@ export default defineScript({
 });
 ```
 
+## Plant street trees by station and check the corner
+
+Two streets and a T-junction, a tree every 30 ft on the verge except where the junction opens it, and a clear-vision triangle whose trees are taken out.
+
+Run it: `npm run example -- road-points`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/road-points.ts`](../../packages/bim-script/examples/road-points.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-points
+ * Plants trees along a street's verge by station, leaves out the ones a junction has no verge for, then checks the
+ * corner's clear-vision triangle and takes out the trees that stand in it.
+ *
+ * The strips, spacing, triangle and height band are made up. Use the ones your street authority gives.
+ */
+import { building, civil, defineScript, units, type RoadStripSpec } from "@permitzip/bim-script";
+
+const ft = units.ft, inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Plant sample street trees at set stations along a road, clear of its junction." });
+    const level = building.level(ctx, { name: "Street trees", elevation: ft(0) });
+    const elm = civil.alignment(ctx, { name: "Elm Street", level, points: [{ x: ft(0), y: ft(0) }, { x: ft(300), y: ft(0) }] });
+    const oak = civil.alignment(ctx, { name: "Oak Lane", level, points: [{ x: ft(150), y: ft(-120) }, { x: ft(150), y: ft(0) }] });
+    const strips: RoadStripSpec[] = [
+      { use: "lane", width: ft(12), depth: inch(8), material: "civil.asphalt_paving" },
+      { use: "curb", width: inch(6), step: inch(6), depth: inch(18), material: "civil.concrete_sidewalk" },
+      { use: "verge", width: ft(4), depth: inch(6), material: "civil.turf_lawn" },
+    ];
+    const through = civil.road(ctx, { alignment: elm, name: "Elm Street", both: strips });
+    const side = civil.road(ctx, { alignment: oak, name: "Oak Lane", both: strips });
+    civil.junction(ctx, { name: "Elm at Oak", through, side, radius: { left: ft(15), right: ft(15) } });
+
+    // The right-hand verge, where Oak Lane comes in. Offsets are + left of travel.
+    const spots = civil.roadPoints(ctx, { road: through, along: { offset: ft(-14.5), every: ft(30), from: ft(30), to: ft(270) } }).points;
+    const plant = (id: string, x: number, y: number) => {
+      civil.plant(ctx, { id, species: "royal_palm", level, at: { x: units.mm(x), y: units.mm(y) } });
+      ctx.edit({ type: "set_element_class", elementIds: [id], classId: "civil.plant" });
+      ctx.edit({ type: "set_element_values", elementIds: [id], values: { "civil.plant_height_ft": 25, "civil.plant_spread_ft": 10 } });
+    };
+    const planted = spots.filter((p) => p.status === "on_strip" && p.use === "verge");
+    for (const p of planted) if (p.x !== null && p.y !== null) plant(`tree-${Math.round(p.stationMm / 304.8)}`, p.x, p.y);
+    ctx.report("Trees", { planted: planted.map((p) => p.station), leftOut: spots.filter((p) => !planted.includes(p)).map((p) => ({ station: p.station, why: p.status })) });
+
+    // The triangle runs back along each street's lane edge from where the two edges cross.
+    const [near] = civil.roadPoints(ctx, { road: through, at: [{ station: ft(76), offset: ft(-12) }] }).points;
+    const [up] = civil.roadPoints(ctx, { road: side, at: [{ station: ft(78), offset: ft(12) }] }).points;
+    if (!near || !up || near.x === null || near.y === null || up.x === null || up.y === null) throw new Error("Both ends of the triangle must be on their roads.");
+    const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const look = () => civil.clearVision(ctx, {
+      corner: at(up.x ?? 0, near.y ?? 0), ends: [at(near.x ?? 0, near.y ?? 0), at(up.x ?? 0, up.y ?? 0)],
+      band: { bottom: inch(30), top: ft(8) }, above: { elevation: ft(0) }, basis: "Sample triangle and band for this example, not a rule",
+    }).findings.map((f) => ({ id: f.id, status: f.status }));
+    const before = look();
+    for (const { id } of before) ctx.edit({ type: "delete_elements", ids: [id], policy: "disconnect" });
+    ctx.report("Clear vision", { before, after: look() });
+    ctx.label("Plant street trees by station");
+  },
+});
+```
+
 ## Join a side street to a through street
 
 Two streets that share a curb and sidewalk, a T-junction with a different radius at each corner, and a sheet with its plan and live quantities. It reads the roads as nodes and edges, before and after.
@@ -51535,6 +51769,60 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "pdf", scope: { sheets }, fileName: "Review.pdf" });
+  },
+});
+```
+
+## Save a named ordered sheet set and print it to PDF
+
+Saves a reusable native sheet_set element in authored print order with documents.sheetSet, updates its order with documents.updateSheetSet, reads saved sets with documents.sheetSets, and exports a combined PDF from that saved set.
+
+Run it: `npm run example -- sheet-sets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-sets.ts`](../../packages/bim-script/examples/sheet-sets.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Save a reusable named, ordered sheet set (`kind: "sheet_set"`), inspect saved
+ * sets, reorder it, and export a combined vector PDF in the set's authored order.
+ *
+ * Run it: `npm run example -- sheet-sets`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Save a named, ordered Permit Set for repeatable combined PDF printing." },
+  reads: { kinds: ["sheet", "sheet_set"] },
+  parameters: {},
+  run(ctx) {
+    const existing = ctx.model.ofKind("sheet");
+    const first = existing[0]?.id ?? documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });
+    const second = existing[1]?.id ?? documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
+
+    const setId = documents.sheetSet(ctx, {
+      name: "Permit Review Set",
+      sheets: [second, first],
+      purpose: "Permit review",
+    });
+    documents.updateSheetSet(ctx, setId, {
+      name: "Permit Set",
+      sheets: [first, second],
+      purpose: "Permit",
+    });
+
+    const saved = documents.sheetSets(ctx);
+    ctx.report("Saved sheet sets", saved.map((s) => ({
+      id: s.id,
+      name: s.name,
+      purpose: s.purpose,
+      sheets: s.sheets.map((m) => `${m.number ?? m.id} (${m.id})`),
+    })));
+    documents.exportModel(ctx, {
+      format: "pdf",
+      scope: { sheetSet: setId },
+      fileName: "Permit-Set.pdf",
+    });
+    ctx.label("Save ordered Permit Set and queue PDF export");
   },
 });
 ```
