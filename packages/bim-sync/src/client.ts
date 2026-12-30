@@ -36,7 +36,7 @@ import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./pro
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import { BRANCH_SERVER_TYPES, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_MERGE_REVERSAL_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
+import { BRANCH_SERVER_TYPES, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_REOPEN_FEATURE, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_MERGE_REVERSAL_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -514,6 +514,11 @@ export class SyncClient implements SyncAdapter {
   /** #1488: the server previews and starts reviewed reversal branches for Main merges (its welcome advertised `branches:merge_reversal`). */
   reverseMergeAvailable(): boolean {
     return peerHas(this.serverProtocol, BRANCHES_MERGE_REVERSAL_FEATURE);
+  }
+
+  /** Main can restore a closed proposal under its original id. */
+  branchReopenAvailable(): boolean {
+    return peerHas(this.serverProtocol, BRANCHES_REOPEN_FEATURE);
   }
 
   /** The server answers `state_at` and `changed_between` reads. */

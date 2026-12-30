@@ -24,6 +24,7 @@
 import {
   DEFAULT_SETTINGS,
   MERGE_REVERSAL_NOT_A_MERGE_REFUSAL,
+  asElementId,
   asRevision,
   compareModels,
   type Actor,
@@ -402,7 +403,7 @@ describe("reviewed merge reversal (#1488, #787 §3)", () => {
       "branch_reverse_merge_result",
     );
     expect(preview.status).toBe("conflict");
-    expect(preview.conflicts.some((c) => c.elementId === "wall-lobby" && c.dependentIds?.includes("door-lobby"))).toBe(true);
+    expect(preview.conflicts.some((c) => c.elementId === "wall-lobby" && c.dependentIds?.includes(asElementId("door-lobby")))).toBe(true);
   });
 
   it("refuses stale expectMainHead, non-merge revisions, and read-only actors", async () => {

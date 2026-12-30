@@ -101,7 +101,7 @@ describe("MCP branches.reverseMerge (#1488)", () => {
           close: () => {
             void ready.then(() => {
               joinedHub?.leave(conn);
-              handlers.onClose();
+              handlers.onClose("closed");
             });
           },
         };

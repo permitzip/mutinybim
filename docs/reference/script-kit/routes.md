@@ -32,6 +32,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.serviceRuns`](#routesserviceruns): Read the run segment IDs assigned to a service link, including edits in this script.
 - [`routes.measureEnds`](#routesmeasureends): Measure between two chosen run ends, as the editor's 3D run-end measurement does: the straight 3D distance, its length in plan and the height between them, each end at its own level's height.
 - [`routes.reviewSelection`](#routesreviewselection): Review native route connections.
+- [`routes.reviewProposals`](#routesreviewproposals): Several ways to run one service, side by side, before any is drawn.
+- [`routes.useProposal`](#routesuseproposal): Draws the way a person picked from `routes.reviewProposals`.
 - [`routes.suggestConduit`](#routessuggestconduit): Level, square routes for one conduit between two known ends, for a person to choose from.
 - [`routes.along`](#routesalong): Heights are above `level` and may be any number inside the building's reach: from 30 m below its lowest level to 30 m above its highest (example `high-pipe-branch`).
 - [`routes.conduit`](#routesconduit): A conduit size: trade size and type (`"emt" | "rmc" | "imc" | "pvc" | "fmc"`).
@@ -1443,6 +1445,160 @@ export default defineScript({
 
 </details>
 
+## routes.reviewProposals
+
+Several ways to run one service, side by side, before any is drawn. Each proposal has a name and a `draw` function that draws it with the usual calls (`routes.along`, `routes.branch`, the `route` from `routes.suggestConduit`). It is drawn on a copy, read, and taken off again, so nothing is left in the model. For each way it gives the length, the bends, every clash, clearance and trade finding that wasn't there without it, and the subjects its service needs answered: fall and vent for a drain, vent for a vent pipe, pressure for a pressure or pumped pipe, airflow and pressure for a duct, electrical for conduit, and supports for all of them. Give a check in `checks` for a subject and it runs with that way drawn, so it can call `plumbing.drainFall`, `plumbing.waterReport` or any other read. A subject with no check stays `not_checked`. `status` is `refused` (can't be drawn, or it changes a wall or other element a route may not), `fails`, `open` (nothing fails and something is unknown or not checked) or `checked`. A way that only clears what is round it reads `open`. A linked model that wasn't read keeps every way open. Ranked by fewest open subjects, then fewest findings, length and bends. State the clearance: it has no default. At most 12 ways, and only the ways you give are looked at. Needs `reads: { all: true }`.
+
+```ts
+reviewProposals(ctx: ScriptContext, spec: RouteReviewSpec): RouteProposalReview
+```
+
+Topics: routes, route proposals, route options, compare routes, alternatives, preview, drain, duct, pipe, conduit, clash, clearance, fall, vent, pressure, airflow, rank, unresolved checks
+
+Search phrases: compare several routes for a duct or pipe, review route options before drawing, which route is better
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three ways to run one drain past a column, side by side, with nothing drawn.
+ *
+ * Straight through meets the column. Round it at 1/4" per ft is clear and falls enough. Round it at 1/8" is clear too,
+ * and falls less than the project's least. Each is drawn on a copy, read by the model's checks and by the fall check
+ * below, and taken off again.
+ *
+ * The clear way still reads "open": nobody checked its vent or its supports, and a clear way isn't a drain that works.
+ *
+ * Set `use` to a name to draw that one. It is reviewed again first, and refused if it no longer reads the same.
+ * The clearance and the least fall are the project's: change them to yours.
+ */
+import { building, defineScript, plumbing, routes, units, type RouteReviewSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use: { type: "text", label: "Way to draw (its name; blank: none)", default: "", maxLength: 40 } },
+  run(ctx, { use }) {
+    const level = ctx.model.levels()[0];
+    if (!level) return;
+    const at = (x: number, y: number) => ({ x: units.ft(-400 + x), y: units.ft(-400 + y) });
+    building.column(ctx, { id: "rp-column", level: level.id, at: at(12, 0), width: units.ft(2), depth: units.ft(2), height: units.ft(12) });
+    const drain = (id: string, points: readonly { x: ReturnType<typeof units.ft>; y: ReturnType<typeof units.ft> }[], riseIn: number) => () => {
+      routes.along(ctx, {
+        id, level: level.id, domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "rp-drain", kind: "sanitary", name: "Route proposals drain" },
+        height: units.ft(2), slope: { rise: units.in(riseIn), per: units.ft(1) }, points: [...points],
+      });
+    };
+    const round = [at(0, 0), at(6, 0), at(6, 4), at(24, 4)];
+    const spec: RouteReviewSpec = {
+      clearance: units.in(2),
+      proposals: [
+        { name: "straight", draw: drain("rp-straight", [at(0, 0), at(24, 0)], 0.25) },
+        { name: "round at 1/4", draw: drain("rp-quarter", round, 0.25) },
+        { name: "round at 1/8", draw: drain("rp-eighth", round, 0.125) },
+      ],
+      checks: {
+        fall: ({ pieces }) => {
+          const falls = pieces.filter((id) => ctx.model.get(id)?.kind === "run_segment").map((segment) =>
+            plumbing.drainFall(ctx, { segment, upstream: "start", downstream: "end", design: { drop: units.in(0.25), per: units.ft(1), source: "Project standard" } }));
+          const least = Math.min(...falls.map((f) => f.modelledRatio ?? 0));
+          // Points are kept to the nearest thousandth of a millimetre, so allow that much in the drop.
+          return { outcome: falls.every((f) => f.modelledDropMm >= f.planMm * (0.25 / 12) - 0.01) ? "meets" : "fails", detail: `The least fall is ${(least * 12).toFixed(3)} in per ft, against 0.250 in the project standard.` };
+        },
+      },
+    };
+    const review = routes.reviewProposals(ctx, spec);
+    ctx.report("Ways compared", review.proposals.map((p) => ({ name: p.name, status: p.status, rank: p.rank, bends: p.bends, reasons: p.reasons, open: p.subjects.filter((s) => s.outcome !== "meets").map((s) => s.detail) })));
+    ctx.report("Not checked", review.notChecked);
+    const chosen = review.proposals.find((p) => p.name === use);
+    if (chosen) {
+      routes.useProposal(ctx, spec, chosen);
+      ctx.report("Drawn", chosen.name);
+    }
+    ctx.note({ publicNote: chosen ? `Drew the drain "${chosen.name}" after comparing three ways.` : "Compared three ways past a column. No drain was drawn." });
+  },
+});
+```
+
+</details>
+
+## routes.useProposal
+
+Draws the way a person picked from `routes.reviewProposals`. Pass the same spec and the result they picked (its `name` and `basis`). It is reviewed again first: refused, with nothing drawn, when it now fails, or when it doesn't read as it did (the model, the proposal or a check has changed). A way that is still `open` can be drawn: its open subjects stay the person's to settle.
+
+```ts
+useProposal(ctx: ScriptContext, spec: RouteReviewSpec, chosen: { readonly name: string; readonly basis: string }): RouteProposalResult
+```
+
+Topics: routes, route proposals, use a route, recheck, changed model, draw the chosen route
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three ways to run one drain past a column, side by side, with nothing drawn.
+ *
+ * Straight through meets the column. Round it at 1/4" per ft is clear and falls enough. Round it at 1/8" is clear too,
+ * and falls less than the project's least. Each is drawn on a copy, read by the model's checks and by the fall check
+ * below, and taken off again.
+ *
+ * The clear way still reads "open": nobody checked its vent or its supports, and a clear way isn't a drain that works.
+ *
+ * Set `use` to a name to draw that one. It is reviewed again first, and refused if it no longer reads the same.
+ * The clearance and the least fall are the project's: change them to yours.
+ */
+import { building, defineScript, plumbing, routes, units, type RouteReviewSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use: { type: "text", label: "Way to draw (its name; blank: none)", default: "", maxLength: 40 } },
+  run(ctx, { use }) {
+    const level = ctx.model.levels()[0];
+    if (!level) return;
+    const at = (x: number, y: number) => ({ x: units.ft(-400 + x), y: units.ft(-400 + y) });
+    building.column(ctx, { id: "rp-column", level: level.id, at: at(12, 0), width: units.ft(2), depth: units.ft(2), height: units.ft(12) });
+    const drain = (id: string, points: readonly { x: ReturnType<typeof units.ft>; y: ReturnType<typeof units.ft> }[], riseIn: number) => () => {
+      routes.along(ctx, {
+        id, level: level.id, domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "rp-drain", kind: "sanitary", name: "Route proposals drain" },
+        height: units.ft(2), slope: { rise: units.in(riseIn), per: units.ft(1) }, points: [...points],
+      });
+    };
+    const round = [at(0, 0), at(6, 0), at(6, 4), at(24, 4)];
+    const spec: RouteReviewSpec = {
+      clearance: units.in(2),
+      proposals: [
+        { name: "straight", draw: drain("rp-straight", [at(0, 0), at(24, 0)], 0.25) },
+        { name: "round at 1/4", draw: drain("rp-quarter", round, 0.25) },
+        { name: "round at 1/8", draw: drain("rp-eighth", round, 0.125) },
+      ],
+      checks: {
+        fall: ({ pieces }) => {
+          const falls = pieces.filter((id) => ctx.model.get(id)?.kind === "run_segment").map((segment) =>
+            plumbing.drainFall(ctx, { segment, upstream: "start", downstream: "end", design: { drop: units.in(0.25), per: units.ft(1), source: "Project standard" } }));
+          const least = Math.min(...falls.map((f) => f.modelledRatio ?? 0));
+          // Points are kept to the nearest thousandth of a millimetre, so allow that much in the drop.
+          return { outcome: falls.every((f) => f.modelledDropMm >= f.planMm * (0.25 / 12) - 0.01) ? "meets" : "fails", detail: `The least fall is ${(least * 12).toFixed(3)} in per ft, against 0.250 in the project standard.` };
+        },
+      },
+    };
+    const review = routes.reviewProposals(ctx, spec);
+    ctx.report("Ways compared", review.proposals.map((p) => ({ name: p.name, status: p.status, rank: p.rank, bends: p.bends, reasons: p.reasons, open: p.subjects.filter((s) => s.outcome !== "meets").map((s) => s.detail) })));
+    ctx.report("Not checked", review.notChecked);
+    const chosen = review.proposals.find((p) => p.name === use);
+    if (chosen) {
+      routes.useProposal(ctx, spec, chosen);
+      ctx.report("Drawn", chosen.name);
+    }
+    ctx.note({ publicNote: chosen ? `Drew the drain "${chosen.name}" after comparing three ways.` : "Compared three ways past a column. No drain was drawn." });
+  },
+});
+```
+
+</details>
+
 ## routes.suggestConduit
 
 Level, square routes for one conduit between two known ends, for a person to choose from. Draws nothing. Give the height, the region the conduit must stay in and the clearance to keep: none has a default. Each end is a point, with the way it faces, or a connector or open run end. The search goes round what stands in the region at that height, then the kernel builds each path on a copy with its own bends, and the conduit's outside is measured against every body near it. `suggestions` are the clear ones, shortest first, then fewest bends, with length, bend count and total bend angle. `fewestBends` names the simplest one when it isn't the shortest. `rejected` says why each of the others failed, the plain route included: `blocked`, `too_close`, `unknown` or `refused`. Anything near that can't be measured makes a route `unknown`, never `clear`. The search is limited: `none_found` doesn't show that no route exists. It doesn't try rises, drops, 45° offsets or openings, and it isn't a code check. Pass the chosen one's `route` to `routes.along`. Set reads: { all: true }, and linked: true when the model has links: linked elements count as the box round each, and a link that wasn't read makes every route `unknown`. The conduit's round outside is held to the clearance, not its 12 measured corners: where the corners clear and the curve may not, the route is `too_close` and the body in `near` carries `leastGap`, the least the real gap can be, beside `gap`, the gap on the corners (example round-clearance-range).
@@ -1507,13 +1663,13 @@ export default defineScript({
 
 ## routes.along
 
-Heights are above `level` and may be any number inside the building's reach: from 30 m below its lowest level to 30 m above its highest (example `high-pipe-branch`). For a box offset use riseStyle: 'vertices' (example box-offset). Give each point its own height, match the route height to the first point and connect open ends separately. An any-angle elbow family can mix plumb and level legs with slopes of 15°, 22½°, 30°, 45°, 60°, 67½° or 75°. Short straights, fitting space and turn limits still apply. For a new pipe system, system.planHeadings: "any" allows any straight heading without changing fitting turn limits. Existing systems are changed with plumbing.setSystemDesign. Set points[i].fitting to { family, params? } (or the family id alone) for one turn, or both bends at a height change there. It overrides the route's `fittings` and the system's choice. A point without a turn is refused. A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it (site drains too, level without one: `site-drain-slope`). Conduit bodies use the product outside diameter where known. IMC uses an upper bound. Where no diameter is listed, the body shows the trade size only. Check actual clearances separately. Pass `pumped: true` for lifted discharge on gravity systems (sets `flow.pumped: true`, takes no slope, skips slope checks; auto-detected when starting from a pump discharge connector or continuing a pumped run). Inline accessories (`duct_accessory`, `pipe_accessory`, or connectors with explicit `role: "passthrough"`) pass downstream flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit. Every leg is at least the shortest straight piece: the model's setting (150 mm by default) for duct and conduit, and for pipe one outside diameter when that is less (a close nipple, as in the 90 mm stub of 1-1/2" PVC in dwv-fitting-rules), as long as the fittings at its ends fit; the refusal gives the leg and the length it needs, and names the gentlest elbow that leaves room with its slot and parameters (round duct: a smooth elbow at r/D 1.5, then 1 and 0.75, or gored; rectangular: the radius elbow at r/W 1, then 0.75, then turning vanes; example `short-leg-elbows`). Every duct elbow's radius parameter is `r_over_w`, on round duct the centreline radius over the diameter (r/D): `fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }`. See `routes.fittingTypes` for valid parameters and limits. Unknown keys (such as `r_over_d` for duct elbows) or values outside those limits are refused. Suggestions check space only. Verify pressure loss for the turn. An unvaned mitred elbow is a last resort and adds a "Warning: step N … made a last-resort fitting" report to route and `swap_fitting` previews. `capEnd: true` adds an end cap to a free end. From one vertical end to another directly above or below it that faces back at it (a riser's open top, a part connector such as an air admittance valve's `vent_in`, or a top/bottom takeoff), pass `points: []` and no `height`: the run goes straight between them, with a reducer where the sizes differ (example `aav-trap-arm`, valve AAV-2). At a straight piece's open end (`from: routes.atRunEnd(…)`), continue straight or use `turnAtStart: true` for an elbow there. The option has no effect at other starts such as fitting ports. Too little room, a size change or a rectangular duct turning vertically can prevent that turn. To turn horizontally on a vertical pipe or round duct, omit `height` or match the riser end height. See `dwv-fitting-rules`. A height change uses `riseStyle: "vertical"` by default. Other options are `"60" | "45" | "22.5"` (60°, 45°, 22½°) where fittings allow, including 1/6 and 1/16 bends on PVC and cast iron drains. For a short gravity drop, try `riseStyle: "45"` with both heights at one point. Two eighth bends take less room than two quarter bends. To join two fixed side ports through a bend, give the plan points without heights. The fall must match the sum of the plan leg lengths at the requested grade (example dwv-fitting-rules). Between fixed ends, the drop adjusts in length to preserve grade (see `condensate-short-drop`). When `from` or `to` is a side `run_branch` on a level trunk, the point at that end must be on the trunk in plan (see routes.branch). `fittings` names a family per slot over the system's defaults, and only slots the run fills (`routes.fittingSlots`): duct and conduit turns fill `elbow_rect` / `elbow_round` / `elbow_oval`; pressure pipe `pipe_elbow_90` / `pipe_elbow_45`; a gravity drain picks each turn by how the flow changes direction (`drain_turn_vh` is a vertical drop turning level, the turn under a water closet; `drain_turn_hv`, `drain_turn_hh`, `drain_turn_45`). Unused slots (`elbow_round` on pipe) and unknown keys (`elbow_pipe`) are refused with the valid choices. On drains, `pipe_elbow_90` and `pipe_elbow_45` set a family for compatible turns only, so a closet bend fills drops and level turns keep the system's sweep. A leg too short for its fittings is refused with the family whose take-out it used and, when one fits, the shorter family and its slot: `fittings: { drain_turn_vh: { family: "dwv.closet_bend" } }` routes a water closet's 16 in. leg that two long sweeps can't (example `wc-closet-bend`). A choice is `{ family, params? }`; a family's id alone is shorthand for `{ family }` at its default parameters (`fittings: { elbow_round: "duct.elbow.round_smooth" }`), and the refusal writes its suggestion in the object form a route takes. A duct that continues from a run end at a new size gets the system's transition there; `fittings: { transition: { family: "duct.transition.eccentric", params: { flat: "top" } } }` asks for an eccentric reducer that keeps one side flat (`top` | `bottom` | `left` | `right`, read looking from the duct already there into the new one; on a riser, the sides of its own section). The new run goes on the reducer's shifted centreline, so 30x16 to 24x14 flat on top lands 1 in. higher with the top of duct unchanged, and the preview says how far it moved; points already drawn on that centreline are kept. A run that can't move (its far end on a fixed part) refuses and names the part (example `flat-top-reducers`). Use `insulation: null` to model a bare run. For a continuous PEX water pipe field bend use `fittings: { pipe_elbow_90: { family: "pipe.water.pex_bend_90", params: { r_over_d: 8 } } }` or `pipe_elbow_45` with `pipe.water.pex_bend_45` (example `pipe-plan-offset`). The centreline bend radius is the ratio times the tube outside diameter. The example uses 8 as a starting value. Check the product, coil direction and required straight lengths. A field bend has no joint or take-out override. Supply a verified loss coefficient for pressure checks. Omitting the choice keeps the jointed elbow.
+Heights are above `level` and may be any number inside the building's reach: from 30 m below its lowest level to 30 m above its highest (example `high-pipe-branch`). For a box offset use riseStyle: 'vertices' (example box-offset). Give each point its own height, match the route height to the first point and connect open ends separately. An any-angle elbow family can mix plumb and level legs with slopes of 15°, 22½°, 30°, 45°, 60°, 67½° or 75°. Short straights, fitting space and turn limits still apply. For a new pipe system, system.planHeadings: "any" allows any straight heading without changing fitting turn limits. Existing systems are changed with plumbing.setSystemDesign. Set points[i].fitting to { family, params? } (or the family id alone) for one turn, or both bends at a height change there. It overrides the route's `fittings` and the system's choice. A point without a turn is refused. A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it (site drains too, level without one: `site-drain-slope`). Conduit bodies use the product outside diameter where known. IMC uses an upper bound. Where no diameter is listed, the body shows the trade size only. Check actual clearances separately. Pass `pumped: true` for lifted discharge on gravity systems (sets `flow.pumped: true`, takes no slope, skips slope checks; auto-detected when starting from a pump discharge connector or continuing a pumped run). Inline accessories (`duct_accessory`, `pipe_accessory`, or connectors with explicit `role: "passthrough"`) pass downstream flow upstream automatically, and saving a `part_type` refreshes serving run flows in the same commit. Every leg is at least the shortest straight piece: the model's setting (150 mm by default) for duct and conduit, and for pipe one outside diameter when that is less (a close nipple, as in the 90 mm stub of 1-1/2" PVC in dwv-fitting-rules), as long as the fittings at its ends fit; the refusal gives the leg and the length it needs, and names the gentlest elbow that leaves room with its slot and parameters (round duct: a smooth elbow at r/D 1.5, then 1 and 0.75, or gored; rectangular: the radius elbow at r/W 1, then 0.75, then turning vanes; example `short-leg-elbows`). Every duct elbow's radius parameter is `r_over_w`, on round duct the centreline radius over the diameter (r/D): `fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }`. See `routes.fittingTypes` for valid parameters and limits. Unknown keys (such as `r_over_d` for duct elbows) or values outside those limits are refused. Suggestions check space only. Verify pressure loss for the turn. An unvaned mitred elbow is a last resort and adds a "Warning: step N … made a last-resort fitting" report to route and `swap_fitting` previews. `capEnd: true` adds an end cap to a free end. From one vertical end to another directly above or below it that faces back at it (a riser's open top, a part connector such as an air admittance valve's `vent_in`, or a top/bottom takeoff), pass `points: []` and no `height`: the run goes straight between them, with a reducer where the sizes differ (example `aav-trap-arm`, valve AAV-2). At a straight piece's open end (`from: routes.atRunEnd(…)`), continue straight or use `turnAtStart: true` for an elbow there. The option has no effect at other starts such as fitting ports. Too little room, a size change or a rectangular duct turning vertically can prevent that turn. To turn horizontally on a vertical pipe or round duct, omit `height` or match the riser end height. See `dwv-fitting-rules`. A height change uses `riseStyle: "vertical"` by default. Other options are `"60" | "45" | "22.5"` (60°, 45°, 22½°) where fittings allow, including 1/6 and 1/16 bends on PVC and cast iron drains. Set `points[i].riseStyle` (`"vertical" | "45" | "60" | "22.5"`) to override the route's `riseStyle` for one height change—for example a 45° drop under a beam and a vertical rise on the same run; absent uses the route's `riseStyle` (example `mixed-rise-styles`). For a short gravity drop, try `riseStyle: "45"` with both heights at one point. Two eighth bends take less room than two quarter bends. To join two fixed side ports through a bend, give the plan points without heights. The fall must match the sum of the plan leg lengths at the requested grade (example dwv-fitting-rules). Between fixed ends, the drop adjusts in length to preserve grade (see `condensate-short-drop`). When `from` or `to` is a side `run_branch` on a level trunk, the point at that end must be on the trunk in plan (see routes.branch). `fittings` names a family per slot over the system's defaults, and only slots the run fills (`routes.fittingSlots`): duct and conduit turns fill `elbow_rect` / `elbow_round` / `elbow_oval`; pressure pipe `pipe_elbow_90` / `pipe_elbow_45`; a gravity drain picks each turn by how the flow changes direction (`drain_turn_vh` is a vertical drop turning level, the turn under a water closet; `drain_turn_hv`, `drain_turn_hh`, `drain_turn_45`). Unused slots (`elbow_round` on pipe) and unknown keys (`elbow_pipe`) are refused with the valid choices. On drains, `pipe_elbow_90` and `pipe_elbow_45` set a family for compatible turns only, so a closet bend fills drops and level turns keep the system's sweep. A leg too short for its fittings is refused with the family whose take-out it used and, when one fits, the shorter family and its slot: `fittings: { drain_turn_vh: { family: "dwv.closet_bend" } }` routes a water closet's 16 in. leg that two long sweeps can't (example `wc-closet-bend`). A choice is `{ family, params? }`; a family's id alone is shorthand for `{ family }` at its default parameters (`fittings: { elbow_round: "duct.elbow.round_smooth" }`), and the refusal writes its suggestion in the object form a route takes. A duct that continues from a run end at a new size gets the system's transition there; `fittings: { transition: { family: "duct.transition.eccentric", params: { flat: "top" } } }` asks for an eccentric reducer that keeps one side flat (`top` | `bottom` | `left` | `right`, read looking from the duct already there into the new one; on a riser, the sides of its own section). The new run goes on the reducer's shifted centreline, so 30x16 to 24x14 flat on top lands 1 in. higher with the top of duct unchanged, and the preview says how far it moved; points already drawn on that centreline are kept. A run that can't move (its far end on a fixed part) refuses and names the part (example `flat-top-reducers`). Use `insulation: null` to model a bare run. For a continuous PEX water pipe field bend use `fittings: { pipe_elbow_90: { family: "pipe.water.pex_bend_90", params: { r_over_d: 8 } } }` or `pipe_elbow_45` with `pipe.water.pex_bend_45` (example `pipe-plan-offset`). The centreline bend radius is the ratio times the tube outside diameter. The example uses 8 as a starting value. Check the product, coil direction and required straight lengths. A field bend has no joint or take-out override. Supply a verified loss coefficient for pressure checks. Omitting the choice keeps the jointed elbow.
 
 ```ts
 along(ctx: ScriptContext, spec: RouteSpec): RouteHandle
 ```
 
-Topics: graded bend, fixed ends, fall through a bend, height limit, 30 m limit, tall building, box offset, shallow offset, XYZ vertices, mixed slopes, vertical riser offset, point fitting, short elbow, diffuser drop, per point elbow, vertical run end, riser elbow, turn at bottom of drop, turn from vertical pipe, draw a pipe, PEX field bend, continuous PEX bend, bend radius, PEX water pipe, route, duct, pipe, run, slope, drain, sanitary, gravity, pumped, force main, sump pump, lifted discharge, passthrough, conduit, rise, 60 degree, 22.5 degree, offset, cap, end cap, close the end, shortest straight piece, minimum straight length, short stub, trap arm, close nipple, riser top, vertical connector, run height, straight up into connector, air admittance valve, fittings, fittings slot, closet bend, take-out, takeout, shorter fitting, short leg, smooth elbow, r/D, r_over_w, r_over_d, turning vanes, mitred elbow, last resort, fitting family, family shorthand, fittings string, eccentric reducer, flat top, flat on top, flat side, top of duct
+Topics: graded bend, fixed ends, fall through a bend, height limit, 30 m limit, tall building, box offset, shallow offset, XYZ vertices, mixed slopes, vertical riser offset, point fitting, short elbow, diffuser drop, per point elbow, per point riseStyle, mixed rise styles, points[i].riseStyle, 45 degree offset and vertical rise, vertical run end, riser elbow, turn at bottom of drop, turn from vertical pipe, draw a pipe, PEX field bend, continuous PEX bend, bend radius, PEX water pipe, route, duct, pipe, run, slope, drain, sanitary, gravity, pumped, force main, sump pump, lifted discharge, passthrough, conduit, rise, 60 degree, 22.5 degree, offset, cap, end cap, close the end, shortest straight piece, minimum straight length, short stub, trap arm, close nipple, riser top, vertical connector, run height, straight up into connector, air admittance valve, fittings, fittings slot, closet bend, take-out, takeout, shorter fitting, short leg, smooth elbow, r/D, r_over_w, r_over_d, turning vanes, mitred elbow, last resort, fitting family, family shorthand, fittings string, eccentric reducer, flat top, flat on top, flat side, top of duct
 
 <details><summary>Example script</summary>
 

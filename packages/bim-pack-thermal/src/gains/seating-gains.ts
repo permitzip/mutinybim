@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { decimalBalance } from "@permitzip/bim-units";
+
 export interface AllocateSeatingGainsSpec {
   readonly spaceId: string;
   readonly interval: string;
@@ -40,7 +42,6 @@ export function allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSe
   });
   const used = new Set<string>();
   let unassigned = people;
-  let assignedW = 0;
   const rows: AllocateSeatingGainsResult["areas"][number][] = [];
   for (const row of areas) {
     if (!row || !validId(row.id) || used.has(row.id) || !count(row.people) || !watts(row.lightingW)) {
@@ -48,11 +49,11 @@ export function allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSe
     }
     used.add(row.id);
     unassigned -= row.people;
-    assignedW += row.lightingW;
-    if (unassigned < 0 || !Number.isFinite(assignedW) || assignedW - lightingW > 1e-12 * lightingW) {
-      throw Error("The seating areas exceed the scheduled people or lighting for this room.");
-    }
     rows.push({ id: row.id, ...load(row.people, row.lightingW) });
   }
-  return { spaceId, source, interval, areas: rows, remaining: load(unassigned, Math.max(0, lightingW - assignedW)), totalW };
+  const remaining = decimalBalance([lightingW, ...rows.map(row => -row.lightingW)]);
+  if (unassigned < 0 || remaining.negative) {
+    throw Error("The seating areas exceed the scheduled people or lighting for this room.");
+  }
+  return { spaceId, source, interval, areas: rows, remaining: load(unassigned, remaining.total), totalW };
 }

@@ -265,6 +265,11 @@ export class AgentSession {
     return this.client.reverseMergeAvailable();
   }
 
+  /** Main can restore a closed proposal under its original id. */
+  branchReopenAvailable(): boolean {
+    return this.client.branchReopenAvailable();
+  }
+
   coverageAvailable(): boolean {
     return this.client.coverageAvailable();
   }
