@@ -109,6 +109,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.compartment`](#buildingcompartment): Names a fire compartment (a fire area, or a smoke one) and puts the rooms you list in it.
 - [`building.compartmentReport`](#buildingcompartmentreport): Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating.
 - [`building.ratedCrossings`](#buildingratedcrossings): Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in).
+- [`building.penetration`](#buildingpenetration): Cut a service penetration opening where a straight run (pipe, duct, conduit, or tray) crosses a wall, floor slab, or roof, sized from the run's outer envelope (product OD, insulation, and skew across the host thickness) plus `clearance` (default 0.5 in.) on every side.
+- [`building.penetrations`](#buildingpenetrations): Read-only schedule of every straight service run (pipe, duct, conduit, tray) crossing any wall, floor slab, or roof (both rated and unrated), grouped by host.
 - [`building.sunHours`](#buildingsunhours): Counts the hours of direct sun a place gets on one day: a point on a level, or a slab, room or outlined zone sampled on a grid.
 - [`building.roomConstraints`](#buildingroomconstraints): One read of what a layout in a room has to work round, as typed geometry, for an assistant writing a layout script: the room's outline (`outline`, the largest ring, and every ring), its doors (leaf swings as the plan draws them, each with the quarter disc it sweeps and whether it swings into the room; a `clearPath` the door's width, `approach` deep into the room from the wall face, default 48 in.), its windows (sill and head above the floor), every body standing on its floor between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor (walls, columns, furniture, casework, parts, runs) with the piece outlines that overlap the room, and `keepOut` zones (door swings into the room, door clear paths, placed parts' service and working clearances), each with the ids `standing` in it now.
 - [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id.
@@ -4938,6 +4940,164 @@ export default defineScript({
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "RATED CROSSINGS", discipline: "architecture" });
     documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", { x: mm(20), y: mm(20) }, { title: "SAMPLE CROSSINGS", options: { hostIds: wall, evidenceKey: NOTE } });
+  },
+});
+```
+
+</details>
+
+## building.penetration
+
+Cut a service penetration opening where a straight run (pipe, duct, conduit, or tray) crosses a wall, floor slab, or roof, sized from the run's outer envelope (product OD, insulation, and skew across the host thickness) plus `clearance` (default 0.5 in.) on every side. Delegates to `building.wallOpening` (wall), `building.floorOpening` (slab), or `building.roofOpening` (roof), so every kernel validation applies: a wall opening refuses overlap with a door or window (a run through a door stays `clash-hard`), and a slab or roof hole preserves prior holes and refuses overlap. Once cut, a wall crossing moves from `clash-hard` to an info `penetration` to sleeve and seal, and a floor or roof crossing clears. Use `shape: "round" | "rectangular"` to override the default (round for round/pipe/conduit, rectangular for rect/oval). For walls, optional `mark`, `id`, `pastTop`, `combine`, and `values` pass through to `building.wallOpening`. For a cast-in sleeve without an opening, use `equipment.castIn`. Example `service-penetrations`.
+
+```ts
+penetration(ctx: ScriptContext, spec: ServicePenetrationSpec): ServicePenetrationPlaced
+```
+
+Topics: service penetration, penetration, pipe through wall, duct through wall, riser through floor, pipe through slab, wall sleeve, floor sleeve, floor penetration, wall penetration, roof penetration, core drill, building.penetration, coordination, clash-hard
+
+Search phrases: cut opening for pipe through wall, service penetration through wall or slab, add sleeve opening for riser through floor, clear hard clash for pipe crossing wall, penetration opening for duct
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Service penetrations through walls and floor slabs (#847).
+ *
+ * Builds one room with a door and a Level 2 floor slab, routes three 1 in.
+ * copper pipes (through the wall, through the door, and a riser through the
+ * slab), reads the penetration schedule and coordination findings before cutting
+ * openings, cuts coordinated openings for the wall and slab crossings with
+ * `building.penetration`, and reports the findings after:
+ *   - through-wall: clash-hard -> penetration (info) once opened;
+ *   - through-door: stays clash-hard (a door is filled);
+ *   - through-slab: penetration (info) -> clear once opened.
+ *
+ * Run it: `npm run example -- service-penetrations`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (xFt: number, yFt: number) => ({ x: ft(3800 + xFt), y: ft(1700 + yFt) });
+const CW = { id: "sp-cw", kind: "domestic_cold_water", name: "Cold water (penetrations demo)" } as const;
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Coordinate wall and floor slab service penetrations and verify door crossings remain hard clashes." },
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Penetration Sample L1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Penetration Sample L2", elevation: ft(12) });
+    const outline = [at(0, 0), at(30, 0), at(30, 20), at(0, 20)];
+    const walls = building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    const southWall = walls.element(1);
+    building.door(ctx, { wall: southWall, along: ft(20), width: inch(36) });
+    const slab = building.floor(ctx, { level: l2, points: outline, thickness: inch(8) });
+
+    const copper = routes.pipe(inch(1), "copper");
+    const wallPipe = routes.along(ctx, { id: "sp-wall", level: l1, domain: "pipe", size: copper, system: CW, height: ft(3), points: [at(5, -3), at(5, 3)] }).segment(1);
+    const doorPipe = routes.along(ctx, { id: "sp-door", level: l1, domain: "pipe", size: copper, system: CW, height: ft(3), points: [at(20, -3), at(20, 3)] }).segment(1);
+    const slabRiser = routes.along(ctx, { id: "sp-slab", level: l1, domain: "pipe", size: copper, system: CW, height: ft(4), points: [at(25, 15), { ...at(25, 15), height: ft(16) }] }).segment(1);
+
+    const runIds = [wallPipe, doorPipe, slabRiser];
+    const check = () => checks.clashes(ctx, { ids: runIds, involving: true, types: ["hard", "penetrations"] })
+      .map((f) => `${f.rule}/${f.severity}: ${f.elementIds.find((id) => runIds.includes(id)) ?? ""}`)
+      .sort();
+
+    const beforeSchedule = building.penetrations(ctx, { hostIds: [southWall, slab] });
+    const beforeClashes = check();
+
+    const wallCut = building.penetration(ctx, { run: wallPipe, host: southWall, clearance: inch(1), mark: "SL-1" });
+    const slabCut = building.penetration(ctx, { run: slabRiser, host: slab, clearance: inch(1) });
+
+    const afterSchedule = building.penetrations(ctx, { hostIds: [southWall, slab] });
+    const afterClashes = check();
+
+    ctx.report("Before", { byStatus: beforeSchedule.byStatus, clashes: beforeClashes });
+    ctx.report("Placed openings", { wallCut, slabCut });
+    ctx.report("After", { byStatus: afterSchedule.byStatus, clashes: afterClashes });
+    ctx.label("Coordinate wall and floor service penetrations");
+  },
+});
+```
+
+</details>
+
+## building.penetrations
+
+Read-only schedule of every straight service run (pipe, duct, conduit, tray) crossing any wall, floor slab, or roof (both rated and unrated), grouped by host. Each crossing reports its run id, domain, system, size, insulation, model coordinates `at`, `way` (`through`, `inside`, `edge`), `status` (`open` in a wall opening or slab/roof hole, `sleeved` in a seated cast-in sleeve, `undersized` when an opening exists but is too small or off-centre, `through_filled` through a door or window, or `uncoordinated` through solid material), and `opening` with `clearSpaceMm` (below 0 means it does not fit). Also reports `fireRatingHours` (null when unrated) and totals in `byStatus`. Filter with `hostIds`, `runIds`, `level`, `hostKinds` (`wall`, `slab`, `roof`), `domains`, or `onlyUncoordinated: true` to list only crossings needing an opening or sleeve. For firestop-note tracking on fire-rated barriers, see `building.ratedCrossings`. Set `reads: { all: true }`. Edits nothing.
+
+```ts
+penetrations(ctx: ScriptContext, spec?: ServicePenetrationScheduleSpec): ServicePenetrationSchedule
+```
+
+Topics: penetration schedule, service penetrations, riser through floor, slab crossings, wall crossings, uncoordinated penetration, floor penetration, sleeve schedule, building.penetrations, coordination
+
+Search phrases: list all service penetrations, penetration schedule by wall and floor, find risers crossing floor slabs, find pipes crossing walls without openings, uncoordinated wall and slab penetrations
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Service penetrations through walls and floor slabs (#847).
+ *
+ * Builds one room with a door and a Level 2 floor slab, routes three 1 in.
+ * copper pipes (through the wall, through the door, and a riser through the
+ * slab), reads the penetration schedule and coordination findings before cutting
+ * openings, cuts coordinated openings for the wall and slab crossings with
+ * `building.penetration`, and reports the findings after:
+ *   - through-wall: clash-hard -> penetration (info) once opened;
+ *   - through-door: stays clash-hard (a door is filled);
+ *   - through-slab: penetration (info) -> clear once opened.
+ *
+ * Run it: `npm run example -- service-penetrations`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (xFt: number, yFt: number) => ({ x: ft(3800 + xFt), y: ft(1700 + yFt) });
+const CW = { id: "sp-cw", kind: "domestic_cold_water", name: "Cold water (penetrations demo)" } as const;
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Coordinate wall and floor slab service penetrations and verify door crossings remain hard clashes." },
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Penetration Sample L1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Penetration Sample L2", elevation: ft(12) });
+    const outline = [at(0, 0), at(30, 0), at(30, 20), at(0, 20)];
+    const walls = building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    const southWall = walls.element(1);
+    building.door(ctx, { wall: southWall, along: ft(20), width: inch(36) });
+    const slab = building.floor(ctx, { level: l2, points: outline, thickness: inch(8) });
+
+    const copper = routes.pipe(inch(1), "copper");
+    const wallPipe = routes.along(ctx, { id: "sp-wall", level: l1, domain: "pipe", size: copper, system: CW, height: ft(3), points: [at(5, -3), at(5, 3)] }).segment(1);
+    const doorPipe = routes.along(ctx, { id: "sp-door", level: l1, domain: "pipe", size: copper, system: CW, height: ft(3), points: [at(20, -3), at(20, 3)] }).segment(1);
+    const slabRiser = routes.along(ctx, { id: "sp-slab", level: l1, domain: "pipe", size: copper, system: CW, height: ft(4), points: [at(25, 15), { ...at(25, 15), height: ft(16) }] }).segment(1);
+
+    const runIds = [wallPipe, doorPipe, slabRiser];
+    const check = () => checks.clashes(ctx, { ids: runIds, involving: true, types: ["hard", "penetrations"] })
+      .map((f) => `${f.rule}/${f.severity}: ${f.elementIds.find((id) => runIds.includes(id)) ?? ""}`)
+      .sort();
+
+    const beforeSchedule = building.penetrations(ctx, { hostIds: [southWall, slab] });
+    const beforeClashes = check();
+
+    const wallCut = building.penetration(ctx, { run: wallPipe, host: southWall, clearance: inch(1), mark: "SL-1" });
+    const slabCut = building.penetration(ctx, { run: slabRiser, host: slab, clearance: inch(1) });
+
+    const afterSchedule = building.penetrations(ctx, { hostIds: [southWall, slab] });
+    const afterClashes = check();
+
+    ctx.report("Before", { byStatus: beforeSchedule.byStatus, clashes: beforeClashes });
+    ctx.report("Placed openings", { wallCut, slabCut });
+    ctx.report("After", { byStatus: afterSchedule.byStatus, clashes: afterClashes });
+    ctx.label("Coordinate wall and floor service penetrations");
   },
 });
 ```

@@ -9196,7 +9196,7 @@ export interface ConstructabilityReview { readonly ruleset: "constructability"; 
 export interface DisciplineInUseRow { readonly discipline: string; readonly label: string; readonly elements: number; }
 /** checks.disciplinesInUse: disciplines in registry order; unclassified: elements no class recognizes, by kind, most first; elements: every element read (removed records left out). */
 export interface DisciplinesInUseReport { readonly disciplines: readonly DisciplineInUseRow[]; readonly unclassified: { readonly elements: number; readonly kinds: readonly { readonly kind: string; readonly elements: number }[] }; readonly elements: number; }
-export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions" | "structure" | "door_clearance" | "drawings" | "duplicates" | "nearby_family";
+export type ClashType = "hard" | "self" | "soft" | "penetrations" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions" | "structure" | "door_clearance" | "drawings" | "duplicates" | "nearby_family";
 /** routes.hostedOn: one fitting hosted on a straight piece. A double fitting (two branches from opposite sides at one station) has openings \`branch\` and \`branch_2\`. */
 export interface HostedFittingInfo { readonly id: string; readonly family: string | null; readonly label: string; readonly stationMm: number; readonly double: boolean; readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[]; }
 /** routes.measureEnds: straight 3D distance, plan length and height between two run ends, each at its own level's height. angle: between the directions from each end into its run, two straight runs only; noAngle says why it is absent. */
@@ -17436,6 +17436,98 @@ export interface RatedCrossingReport {
   readonly count: number;
   /** Notes on a run that goes through more than one: check it covers each. */
   readonly sharedNotes: readonly { readonly runId: string; readonly hostIds: readonly string[] }[];
+  readonly notRead: readonly { readonly id: string; readonly reason: string }[];
+}
+
+export type ServicePenetrationHostKind = "wall" | "slab" | "roof";
+export type ServicePenetrationShape = "round" | "rectangular";
+
+export interface ServicePenetrationSpec {
+  /** Straight run segment id that passes through the host. */
+  readonly run: string;
+  /** Wall, floor slab, or roof element id to cut. */
+  readonly host: string;
+  /** Clear annular space added around the run's outer envelope (product OD + insulation) on every side. Default: 0.5 in. */
+  readonly clearance?: Measure;
+  /** Opening shape: "round" or "rectangular". Default: "round" for round/pipe/conduit runs, "rectangular" for rect/oval runs. */
+  readonly shape?: ServicePenetrationShape;
+  /** Wall openings only: optional mark (e.g. "SL-1"). */
+  readonly mark?: string;
+  /** Wall openings only: optional element id. */
+  readonly id?: string;
+  /** Wall openings only: allow the opening to run past the top of the wall. */
+  readonly pastTop?: boolean;
+  /** Wall openings only: combine name allowing overlap with another plain opening sharing that name. */
+  readonly combine?: string;
+  /** Wall openings only: extra parameter values (e.g. firestop note). */
+  readonly values?: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface ServicePenetrationPlaced {
+  /** Created wall opening id, or the cut slab/roof id. */
+  readonly id: string;
+  readonly hostId: string;
+  readonly hostKind: ServicePenetrationHostKind;
+  readonly runId: string;
+  readonly shape: ServicePenetrationShape;
+  /** Opening centre in model coordinates, mm. */
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  /** Opening width (along wall, or X on slab/roof), mm. */
+  readonly widthMm: number;
+  /** Opening height (up wall) or depth (Y on slab/roof), mm. */
+  readonly heightMm: number;
+  /** Opening diameter when shape is "round", mm. */
+  readonly diameterMm?: number;
+  /** Wall openings only: station along the wall from its start, mm. */
+  readonly alongMm?: number;
+  /** Wall openings only: bottom of the opening above the wall base at that station, mm. */
+  readonly sillMm?: number;
+}
+
+export type ServicePenetrationStatus = "open" | "sleeved" | "undersized" | "through_filled" | "uncoordinated";
+export type ServicePenetrationWay = "through" | "inside" | "edge";
+
+export interface ServicePenetrationOpening {
+  readonly id: string | null;
+  readonly kind: "wall_opening" | "slab_hole" | "roof_hole" | "cast_in_sleeve" | "filled_opening";
+  readonly clearSpaceMm: number | null;
+}
+
+export interface ServicePenetrationRow {
+  readonly runId: string;
+  readonly domain: string;
+  readonly system: string | null;
+  readonly size: string;
+  readonly insulated: boolean;
+  readonly way: ServicePenetrationWay;
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  readonly status: ServicePenetrationStatus;
+  readonly opening: ServicePenetrationOpening | null;
+}
+
+export interface ServicePenetrationHost {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: ServicePenetrationHostKind;
+  readonly level: string | null;
+  readonly fireRatingHours: number | null;
+  readonly crossings: readonly ServicePenetrationRow[];
+}
+
+export interface ServicePenetrationScheduleSpec {
+  readonly hostIds?: readonly string[];
+  readonly runIds?: readonly string[];
+  readonly level?: string;
+  readonly hostKinds?: readonly ServicePenetrationHostKind[];
+  readonly domains?: readonly string[];
+  readonly onlyUncoordinated?: boolean;
+}
+
+export interface ServicePenetrationSchedule {
+  readonly hosts: readonly ServicePenetrationHost[];
+  readonly hostCount: number;
+  readonly count: number;
+  readonly byStatus: Readonly<Record<ServicePenetrationStatus, number>>;
   readonly notRead: readonly { readonly id: string; readonly reason: string }[];
 }
 

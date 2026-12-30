@@ -252,6 +252,7 @@ import type { CompartmentReport } from "@permitzip/bim-pack-architecture";
 import { readEgressRoutes, type EgressRoutesSpec } from "./kit-egress-routes";
 import type { EgressReport } from "@permitzip/bim-pack-architecture";
 import { readRatedCrossings, type RatedCrossingSpec } from "./kit-rated-crossings";
+import { placeServicePenetration, readServicePenetrations, type ServicePenetrationPlaced, type ServicePenetrationSchedule, type ServicePenetrationScheduleSpec, type ServicePenetrationSpec } from "./kit-penetrations";
 import type { RatedCrossingReport } from "@permitzip/bim-pack-architecture";
 import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
@@ -2670,6 +2671,22 @@ export const building = {
   /** What goes through each fire-rated wall and floor, and the firestop note typed for it. Edits nothing. */
   ratedCrossings(ctx: ScriptContext, spec: RatedCrossingSpec = {}): RatedCrossingReport {
     return readRatedCrossings(ctx, spec);
+  },
+  /**
+   * Cut a service penetration in a wall, floor slab, or roof where a straight run passes through it, sized to the
+   * run's outer envelope (product OD, insulation, and skew across the host thickness) plus clearance on every side.
+   * Delegates to `building.wallOpening`, `building.floorOpening`, or `building.roofOpening`.
+   */
+  penetration(ctx: ScriptContext, spec: ServicePenetrationSpec): ServicePenetrationPlaced {
+    return placeServicePenetration(ctx, spec, {
+      wallOpening: (c, s) => building.wallOpening(c, s),
+      floorOpening: (c, s) => building.floorOpening(c, s),
+      roofOpening: (c, s) => building.roofOpening(c, s),
+    });
+  },
+  /** Read-only schedule of every straight service run crossing a wall, floor slab, or roof (rated and unrated), grouped by host. */
+  penetrations(ctx: ScriptContext, spec: ServicePenetrationScheduleSpec = {}): ServicePenetrationSchedule {
+    return readServicePenetrations(ctx, spec);
   },
   /** One short straight wall extension that closes the room at the point, or why none can be offered. Never writes. */
   wallGapRepairPreview(ctx: ScriptContext, spec: Pick<SpaceInWallsSpec, "level" | "inside">): WallGapRepairPreview {
