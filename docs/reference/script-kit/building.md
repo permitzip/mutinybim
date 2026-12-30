@@ -4883,13 +4883,13 @@ export default defineScript({
 
 ## building.ratedCrossings
 
-Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in). Give evidenceKey, the parameter where you type each firestop note such as a tested system number, to get status documented or missing; the note on the hole counts before the one on the run, and sharedNotes names a run whose one note stands for several walls. Without evidenceKey status is not_assessed. A note is never checked against a listing, and nothing here says a firestop is right or was installed. Fittings, electrical boxes, joints, linked models and walls with no rating typed are not read, and flexible duct is in notRead. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", at, { options: { evidenceKey: "fire.firestop_note" } }). Set reads: { all: true }. Edits nothing.
+Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in). Give evidenceKey, the parameter where you type each firestop note such as a tested system number, to get status documented or missing; the note on the hole counts before the one on the run, and sharedNotes names a run whose one note stands for several walls. Without evidenceKey status is not_assessed. Give listings, the limits you typed from each listing a note names (hours, kinds of wall and run, materials, largest size, insulation, least space), and each noted crossing gets listing.match: within, outside (outside names the limits it is past), not_known, or no_listing when the note names none of them. Because it reads the model as it stands, a wall raised to more hours or a larger pipe shows up as outside. It compares with what you typed, never with the listing itself: it holds no listings, and nothing here says a firestop is right or was installed. Give compartmentIds to read only the rated walls round those compartments; bounds then names them on each wall, and a side with no wall or no rating is in notRead. Fittings, electrical boxes, joints, linked models and walls with no rating typed are not read, and flexible duct is in notRead. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", at, { options: { evidenceKey: "fire.firestop_note" } }). Set reads: { all: true }. Edits nothing.
 
 ```ts
 ratedCrossings(ctx: ScriptContext, spec?: RatedCrossingSpec): RatedCrossingReport
 ```
 
-Topics: firestop, firestop schedule, rated penetration, penetration schedule, pipe through rated wall, duct through fire wall, through penetration, annular space, fire barrier penetration, sleeve, A-1147
+Topics: firestop, firestop schedule, rated penetration, penetration schedule, pipe through rated wall, duct through fire wall, through penetration, annular space, fire barrier penetration, sleeve, firestop listing, listed system, compartment penetrations, A-1147, A-1179
 
 <details><summary>Example script</summary>
 
@@ -4898,7 +4898,8 @@ Topics: firestop, firestop schedule, rated penetration, penetration schedule, pi
  * What goes through a fire-rated wall and floor, before and after a firestop note is typed for one of them.
  *
  * The report finds the pipes and ducts. It never says a firestop is right: you type the note, such as the tested
- * system's number from your submittal, and it lists the crossings that still have none.
+ * system's number from your submittal, and it lists the crossings that still have none. Then it compares the pipe
+ * with limits typed for that note, and again after the wall is raised to 3 hours. The limits here are made up.
  *
  * Run it: `npm run example -- rated-crossings`.
  */
@@ -4936,6 +4937,14 @@ export default defineScript({
     tell("Before");
     ctx.edit({ type: "set_element_values", elementIds: [bore], values: { [NOTE]: params.note } });
     tell("After the pipe's note is typed");
+    const listings = [{ id: params.note, source: "Made up for this example", hours: 2, hosts: ["wall" as const], runs: ["pipe" as const], materials: ["copper"], maxSize: mm(110), insulated: "no" as const, minSpace: mm(10) }];
+    const compare = (title: string) => {
+      const read = building.ratedCrossings(ctx, { hostIds: [wall], evidenceKey: NOTE, listings });
+      ctx.report(title, read.hosts.flatMap((h) => h.crossings.map((c) => ({ hours: h.hours, run: c.domain, match: c.listing?.match ?? "no note", outside: c.listing?.outside ?? [] }))));
+    };
+    compare("Against the limits typed");
+    ctx.edit({ type: "set_element_values", elementIds: [wall], values: { "arch.fire_resistance": 3 } });
+    compare("With the wall raised to 3 hours");
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "RATED CROSSINGS", discipline: "architecture" });
     documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", { x: mm(20), y: mm(20) }, { title: "SAMPLE CROSSINGS", options: { hostIds: wall, evidenceKey: NOTE } });

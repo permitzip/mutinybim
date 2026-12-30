@@ -35,7 +35,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.saveFlythrough`](#renderingsaveflythrough): Saves a presentation flythrough video in the model: shots (saved 3D views or eye/target), travel and hold seconds, a caption per shot, full-frame title cards and a soundtrack address.
 - [`rendering.flythroughs`](#renderingflythroughs): Lists the model's saved presentation flythroughs with their video length, shots (label, caption, time, hold, camera), title cards and soundtrack.
 - [`rendering.setMaterialUv`](#renderingsetmaterialuv): Sets or clears per-element texture UV scale, offset, and rotation overrides (`material.uv_*`) to align brick courses, tile joints, or wood grain in 3D rendering.
-- [`rendering.importSiteBuildingsGeoJson`](#renderingimportsitebuildingsgeojson): Ingests a WGS84 GeoJSON FeatureCollection of surrounding building footprints into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags and anchoring to `site.location` + `trueNorthDeg`.
+- [`rendering.importSiteBuildingsGeoJson`](#renderingimportsitebuildingsgeojson): Ingests a WGS84 GeoJSON FeatureCollection of up to 2,000 surrounding building footprints (`maxFootprints`, default 250) into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags, anchoring to `site.location` + `trueNorthDeg`, and automatically simplifying distant footprints (`lod`, default on above 256 buildings) while distant massing batches into GPU InstancedMesh in 3D.
 - [`rendering.importSiteDemGrid`](#renderingimportsitedemgrid): Import a WGS84 DEM as a Civil grading surface.
 - [`rendering.setSiteImageryGeoBounds`](#renderingsetsiteimagerygeobounds): Anchors a georeferenced aerial/ortho photo to the site (`site.visualContext.imageryDrape`): it drapes on the grading surface/terrain in 3D, draws under a floor plan's linework where `documents.setView(ctx, plan, { siteImagery: { opacityPct, halftone } })` switches it on, and prints on that plan's sheets with its credit line.
 - [`rendering.addSurfaceDecal`](#renderingaddsurfacedecal): Places or updates a projected 3D surface decal (signage, artwork, striping, or pavement marking) on `site.visualContext.decals`.
@@ -1181,13 +1181,13 @@ export default defineScript({
 
 ## rendering.importSiteBuildingsGeoJson
 
-Ingests a WGS84 GeoJSON FeatureCollection of surrounding building footprints into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags and anchoring to `site.location` + `trueNorthDeg`.
+Ingests a WGS84 GeoJSON FeatureCollection of up to 2,000 surrounding building footprints (`maxFootprints`, default 250) into `site.visualContext.surroundingMassing`, parsing OSM height/levels tags, anchoring to `site.location` + `trueNorthDeg`, and automatically simplifying distant footprints (`lod`, default on above 256 buildings) while distant massing batches into GPU InstancedMesh in 3D.
 
 ```ts
 importSiteBuildingsGeoJson(ctx: ScriptContext, geojson: unknown, opts?: ImportSiteBuildingsGeoJsonOptions): { readonly count: number; readonly ids: readonly string[] }
 ```
 
-Topics: rendering, site, context, geojson, osm, buildings, massing, georeference
+Topics: rendering, site, context, geojson, osm, buildings, massing, campus, downtown, lod, maxFootprints, georeference
 
 <details><summary>Example script</summary>
 
@@ -1199,7 +1199,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const geojson = { type: "FeatureCollection", features: [{ type: "Feature", id: "b1", properties: { name: "West Office", height: "12" }, geometry: { type: "Polygon", coordinates: [[[-77.4366, 37.5409], [-77.4363, 37.5409], [-77.4363, 37.5411], [-77.4366, 37.5411], [-77.4366, 37.5409]]] } }] };
-    const res = rendering.importSiteBuildingsGeoJson(ctx, geojson, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, defaultHeight: units.m(10), excludeRadius: units.m(10) });
+    const res = rendering.importSiteBuildingsGeoJson(ctx, geojson, { origin: { latitudeDeg: 37.5407, longitudeDeg: -77.436 }, defaultHeight: units.m(10), excludeRadius: units.m(10), maxFootprints: 500 });
     ctx.report("Imported context buildings", res.count);
   },
 });

@@ -1,5 +1,7 @@
 import { tracePath, type PathTrace } from "./kit-trace-path";
 import { setSystemProduct } from "./kit-bill-of-materials";
+import { branchOptions, type BranchOptions, type BranchOptionsSpec } from "./kit-branch-options";
+export type { BranchOption, BranchOptions, BranchOptionsSpec } from "./kit-branch-options";
 export type { PathTrace, PathPiece } from "./kit-trace-path";
 export type { AnchorFlag, AnchorPoint, AnchorPointSet, UnhostedAnchor } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -702,6 +704,9 @@ export const routes = {
   },
   /** Fold the visible surface of a level flat oval duct. Null restores the smooth shell. */
   setSpiralSeam(ctx: ScriptContext, segmentId: string, spec: SpiralSeamSpec | null): void {
+    if (spec !== null && (typeof spec !== "object" || Array.isArray(spec))) {
+      throw new ScriptRunError("routes.setSpiralSeam: give the lock dimensions or pass null to clear.");
+    }
     if (spec !== null) assertKnownOptions(spec, SPIRAL_KEYS, "routes.setSpiralSeam");
     const run = ctx.model.get(segmentId);
     if (run.kind !== "run_segment" || run.domain !== "duct") throw new ScriptRunError("routes.setSpiralSeam: choose one duct segment.");
@@ -1532,6 +1537,18 @@ export const routes = {
    */
   legalAngles(spec: RunAngleConstraintsInput): LegalRunAngles {
     return legalRunAngles(spec);
+  },
+
+  /**
+   * The ways a pipe can join a trunk from a point: straight into a 45° wye or a
+   * square takeoff, or with one elbow, fewest bends first, with points ready
+   * for `routes.branch`. Only angles a branch fitting and an elbow are made at
+   * are offered; `refused` says why each other takeoff has no route. It reads
+   * the plan only. The fall, the fittings' lengths and clashes are checked when
+   * the branch is routed.
+   */
+  branchOptions(ctx: ScriptContext, spec: BranchOptionsSpec): BranchOptions {
+    return branchOptions(ctx, spec, mm);
   },
 
   /**
