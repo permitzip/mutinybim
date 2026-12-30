@@ -7,7 +7,8 @@ import type { BranchRef, ClaimViewItem } from '@permitzip/bim-kernel'
 import Archive from 'lucide-react/icons/archive'
 import GitPullRequest from 'lucide-react/icons/git-pull-request'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
-import { DropdownMenuItem } from '../../ui/dropdown-menu'
+import { Badge, Button } from '@permitzip/bim-ui'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../ui/dropdown-menu'
 import { useWorkspace } from '../layout/Workspace'
 import { toast } from 'sonner'
 import { withBranch } from '../../contracts/building-model/branch-href'
@@ -16,7 +17,7 @@ import { BranchBanner, type BranchRebaseConflictBanner } from './BranchBanner'
 import type { BranchApprovalControl } from './BranchApprovalDialog'
 import { BranchPicker } from './BranchPicker'
 import { branchParent, isOpenBranch, useBranches, type BranchChannel } from './useBranches'
-import { useBranchProposals, type BranchProposal } from './useBranchProposals'
+import { useBranchProposals, type BranchProposal, type PendingPull } from './useBranchProposals'
 
 const BranchApprovalDialog = dynamic(() => import('./BranchApprovalDialog').then((m) => m.BranchApprovalDialog), { ssr: false })
 const CloseBranchDialog = dynamic(() => import('./CloseBranchDialog').then((m) => m.CloseBranchDialog), { ssr: false })
@@ -69,7 +70,9 @@ export interface BranchHeaderProps {
   readonly onReviewProposal?: (branch: BranchRef, proposal: BranchProposal) => void
   /** Active coordination claims by branch id, shown in the Branch dropdown. */
   readonly claimsByBranch?: ReadonlyMap<string, readonly ClaimViewItem[]>
-  /** Changes when this page proposed a merge, so the badges are read again. */
+  /** Open a specific discussion without changing the model branch. */
+  readonly onOpenPullRequest?: (id: string) => void
+  /** Changes after a proposal. -1 while the open review desk owns the refresh. */
   readonly proposalsRefreshKey?: number
   readonly railWidth?: number
   /** The open sheets and views, filling the rest of the band above the drawing. */
@@ -94,12 +97,12 @@ const NO_BRANCHES: readonly BranchRef[] = []
  * a branch writes `?branch=` into the page address, which the Building Model
  * reads to connect, and which the thread's workspace bookmark keeps for its agent.
  */
-export function BranchHeader({ channel, connected, canEdit, approvals, manager = null, approvalsOnMain = false, onApprovalsOnMain, revision, versions, versionError, retryVersions, startFrom, onPersonChose, onBranchesLoaded, actions, trailing, onProposeMerge, mergeBlocked, projectName, projectId, onReviewProposal, claimsByBranch, proposalsRefreshKey, railWidth, children }: BranchHeaderProps) {
+export function BranchHeader({ channel, connected, canEdit, approvals, manager = null, approvalsOnMain = false, onApprovalsOnMain, revision, versions, versionError, retryVersions, startFrom, onPersonChose, onBranchesLoaded, actions, trailing, onProposeMerge, mergeBlocked, projectName, projectId, onReviewProposal, claimsByBranch, onOpenPullRequest, proposalsRefreshKey, railWidth, children }: BranchHeaderProps) {
   const { router, pathname, searchParams: search } = useEditorNavigation()
   const { state, reload, create, close, rebaseFromMain, mergeInto, canMergeInto } = useBranches(channel, connected, projectId)
   const canRefresh = state.status !== 'unavailable' && connected
   const proposalsOn = state.status === 'ready' && !state.refreshError && connected
-  const { proposals, names, reload: reloadProposals } = useBranchProposals(projectId, proposalsOn, channel)
+  const { proposals, names, pending, reload: reloadProposals } = useBranchProposals(projectId, proposalsOn, channel)
   // Another page or agent can start, propose, merge or close a branch: read both again when the person looks.
   const refresh = useCallback(() => {
     reload()
@@ -120,7 +123,8 @@ export function BranchHeader({ channel, connected, canEdit, approvals, manager =
   const [seenRefreshKey, setSeenRefreshKey] = useState(proposalsRefreshKey)
   if (proposalsRefreshKey !== seenRefreshKey) {
     setSeenRefreshKey(proposalsRefreshKey)
-    reloadProposals()
+    // The desk loads on entry. Refresh the badges once on return.
+    if (proposalsRefreshKey !== -1) reloadProposals()
   }
   const [mergingFrom, setMergingFrom] = useState<BranchRef | null>(null)
   useEffect(() => {
@@ -270,6 +274,9 @@ export function BranchHeader({ channel, connected, canEdit, approvals, manager =
           />
         </div>
         {children}
+        {onOpenPullRequest && pending.length > 0 && (
+          <PullReviews key={projectId} pending={pending} open={onOpenPullRequest} />
+        )}
         {actions ? <div className="ml-auto flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 overflow-x-auto px-2 max-sm:max-w-[40%] max-sm:gap-0 max-sm:px-0 [scrollbar-width:none]">{actions}</div> : null}
       </div>
       {current && !compact ? (
@@ -326,5 +333,43 @@ export function BranchHeader({ channel, connected, canEdit, approvals, manager =
         }}
       />
     </div>
+  )
+}
+
+/** One click for one assignment. With several, let the reviewer choose a discussion. */
+function PullReviews({ pending, open }: { pending: readonly PendingPull[]; open: (id: string) => void }) {
+  const first = pending[0]
+  const navigate = useRef(open)
+  useEffect(() => { navigate.current = open }, [open])
+  const id = first?.id, number = first?.number
+  useEffect(() => {
+    if (!id) return
+    const notice = toast.info(`Pull request #${number} is waiting for your review`, {
+      action: { label: `Review #${number}`, onClick: () => navigate.current(id) },
+    })
+    return () => { toast.dismiss(notice) }
+  }, [id, number])
+  if (!first) return null
+  const single = pending.length === 1
+  const label = single ? `Review pull request #${first.number}` : 'Pull requests waiting for your review'
+  const badge = (
+    <Button size="sm" variant="ghost" className="gap-1.5 px-1.5 text-xs" aria-label={label} title={label}
+      data-testid="merge-approvals-badge" onClick={single ? () => open(first.id) : undefined}>
+      <GitPullRequest className="size-4" aria-hidden />
+      <span className="hidden 2xl:inline">Reviews</span>
+      <Badge className="px-1.5 py-0 text-[10px]">{pending.length}</Badge>
+    </Button>
+  )
+  return single ? badge : (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{badge}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-80 max-w-xs overflow-y-auto">
+        {pending.map(p => (
+          <DropdownMenuItem key={p.id} onSelect={() => open(p.id)}>
+            <span className="truncate">#{p.number} {p.title}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

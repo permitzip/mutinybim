@@ -5648,6 +5648,7 @@ export interface ScriptPullRequest {
 export interface BranchProposeMergeSpec { readonly summary?: string }
 /** branches.approveMerge: approval-gated hosted branch merge execution into Main or the branch's parent. branch defaults to the current branch (never "main"). proposalId optionally pins an open proposal or pull request. note is recorded on the approval and merge history. */
 export interface BranchApproveMergeSpec { readonly branch?: string; readonly proposalId?: string; readonly note?: string }
+export interface BranchReverseMergeSpec { readonly revision: number; readonly name?: string; readonly summary?: string }
 export interface MergeCheckCounts { readonly error: number; readonly warning: number; readonly info: number }
 /** ran: false when the check couldn't run (note says why). */
 export interface MergeCheckSummary extends MergeCheckCounts { readonly ran: boolean; readonly note?: string }
@@ -8141,6 +8142,14 @@ export interface LinkedModelElement {
   /** What the linked file states, when the host read it: a room's number, the type's name, IsExternal, ThermalTransmittance in W/(m²·K), solar heat gain 0 to 1, the wall an opening sits in, a room's occupancy. */
   readonly number?: string;
   readonly typeName?: string;
+  /** The disciplines it belongs to, by its class, its type's class, its subtype and its systems; ["all"] when the file doesn't tell. Equipment keeps its class's and gains its systems'. */
+  readonly disciplines: readonly string[];
+  /** Its type's class ("IFCPUMPTYPE"), when it isn't only its own class again. */
+  readonly typeClass?: string;
+  /** Its predefined type, its own or else its type's ("SPRINKLER"). */
+  readonly predefinedType?: string;
+  /** The systems the file puts it in, when each is of a kind this project knows. Left out otherwise: a pipe with systems and two disciplines is in both, one without may be either's, and so may one with only wiring. */
+  readonly systems?: readonly { readonly name?: string; readonly predefinedType?: string; readonly objectType?: string }[];
   readonly isExternal?: boolean;
   readonly uValueWPerM2K?: number;
   readonly shgc?: number;
@@ -8165,7 +8174,7 @@ export interface LinkedWallSnap {
 export interface LinkedWallsFilter { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedOpeningsFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly kind?: LinkedOpeningKind; readonly modelId?: string }
 export interface LinkedSpacesFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
-export interface LinkedElementsFilter { readonly ifcClass?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
+export interface LinkedElementsFilter { readonly ifcClass?: string; readonly discipline?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedWallSnapScriptOptions { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly maxDistanceMm?: number; readonly preferRoomSidePoint?: { readonly x: number; readonly y: number }; readonly modelId?: string }
 /** Common authored fields guaranteed by each kernel record kind, in any discipline. */
 type SliceElement<K extends string> =
@@ -8640,8 +8649,8 @@ export interface ViewChanges {
   typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
-  /** Replaces the view's category override map; pass {} to clear all overrides. */
-  categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
+  /** Merges into the view's category override map (omitted categories stay; { cat: null } clears one category; {} or null clears all). */
+  categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec | null>> | null;
   cropPolygon?: readonly PlanPoint[] | null;
   diagramHints?: DiagramHints;
   /** Saved 3D views: true freezes the camera, projection and crop box so the view takes notes, tags and dimensions; false unlocks it. */
@@ -13749,7 +13758,7 @@ export interface OutfallReport {
 }
 /** A row of the person's fixture table: from this occupant load up, this many of each group (wc, lavatory, or their own). */
 export interface FixtureTableRow { readonly fromOccupants: number; readonly required: Readonly<Record<string, number>> }
-/** occupantLoad: a number with occupantLoadSource, or "spaces" to sum stated occupants, counting sub-rooms in place of a split parent. table: rows and their source; the kit ships none. groups: connection types per group (defaults wc WC-FT/WC-FV, lavatory LAV/HS). */
+/** occupantLoad: a number with occupantLoadSource, or "spaces" to sum stated occupants, counting sub-rooms in place of a split parent. table: rows and their source; the kit ships none. groups: connection types per group (defaults wc WC-FT/WC-FT-PRIV/WC-FV, lavatory LAV/HS). */
 export interface RequiredFixturesSpec {
   readonly occupantLoad: number | "spaces"; readonly occupantLoadSource?: string;
   readonly table: { readonly source: string; readonly rows: readonly FixtureTableRow[] };
@@ -21614,6 +21623,7 @@ export type ShowcaseRequest =
   | { action: "status" }
   | { action: "save"; requestId: string; title: string; description?: string; organization?: string; slug?: string; file?: string }
   | { action: "publish"; id: string; listed: boolean; portfolio: boolean; consent: true }
+  | { action: "cover"; id: string; link: string | null; coverVersion: string; source: "auto" | "render"; file?: string; consent?: true }
   | { action: "withdraw"; id: string; link: string };
 export type RenderingMaterialPattern = "solid" | "concrete" | "brick" | "wood" | "metal" | "glass" | "tile" | "gypsum" | "insulation" | "earth" | "stone" | "fabric" | "foliage" | "water";
 export interface RenderingMaterialTextureMaps {
@@ -22899,7 +22909,7 @@ export function referenceMarkdown(): string {
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
-    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. On hosted Main the owner can request status, save privately, publish or withdraw with `rendering.showcaseRelease(ctx, request)`. See the `showcase-release` example.",
+    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. On hosted Main the owner can request status, save privately, set a cover image, publish or withdraw with `rendering.showcaseRelease(ctx, request)`. See the `showcase-release` example.",
     "",
     "## Start here: whole example scripts",
     "",

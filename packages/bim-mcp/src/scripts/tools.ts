@@ -112,11 +112,13 @@ import {
   MERGE_EXECUTION_UNAVAILABLE_MESSAGE,
   MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
   NO_BRANCHES_MESSAGE,
+  REVERSE_MERGE_UNAVAILABLE_WORDS,
   closeBranchSession,
   reopenBranchSession,
   resolveReopenTarget,
   listSessionBranches,
   mergeIntoBranchSession,
+  reverseMergeBranchSession,
   resolveApproveMergeTarget,
   resolveMergeIntoTargets,
   REBASE_ONTO_MAIN_NESTED_WORDS,
@@ -148,19 +150,19 @@ import { acceptingText } from "./apply-args";
 import { actionReceipt, reviewInput, withActionResult } from "./action-receipt";
 import { replayedResult, type ReplayAllowed } from "./apply-ledger";
 import { BRANCH_ARG, PROJECT_SCHEMAS, resumeRender, type CoreSchemas } from "../schemas";
-import { BRANCH_APPROVE_MERGE_APPROVAL_REASON, BRANCH_CLOSE_APPROVAL_REASON, BRANCH_REOPEN_APPROVAL_REASON, BRANCH_MERGE_INTO_APPROVAL_REASON, BRANCH_PROPOSAL_APPROVAL_REASON, SOURCED_DECISION_CONFIRM_REASON, branchActionChange, editsChange, outputHash, partTypesChange, type ScriptChangeRefusal, type ScriptChangeReport, type ScriptEditChangeReport } from "./change-summary";
+import { BRANCH_APPROVE_MERGE_APPROVAL_REASON, BRANCH_CLOSE_APPROVAL_REASON, BRANCH_REOPEN_APPROVAL_REASON, BRANCH_MERGE_INTO_APPROVAL_REASON, BRANCH_PROPOSAL_APPROVAL_REASON, BRANCH_REVERSE_MERGE_APPROVAL_REASON, SOURCED_DECISION_CONFIRM_REASON, branchActionChange, editsChange, outputHash, partTypesChange, type ScriptChangeRefusal, type ScriptChangeReport, type ScriptEditChangeReport } from "./change-summary";
 import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, notePreview, previewLinesOf, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
-import { compactGovernance } from "./governance-summary";
+import { compactGovernance, fullGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { confirmSave, savedEarlier } from "./saved-earlier";
 import { withNextAfterBranchSave } from "./model-pull-nudge";
-import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
+import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed, type ScriptApprovalPolicy } from "./tier";
 import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import { autoCaptureEditDependencies, claimsNotChecked, confirmsSourcedDecisionAction, coordinationLines, executeCoordinationAction, isCoordinationBranchAction, isRoutineCoordinationAction, changedDependencyForMcp, claimedElsewhereForMcp, CLAIMS_COORDINATION_LIMITS, HOW_TO_CLAIM, HOW_TO_REVIEW, readBranchCoordination, SCRIPT_COORDINATION_LIMITS, SUMMARY_COORDINATION_LIMITS } from "../branch-coordination";
-import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, markShowcase, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { abandonedRunSignal, applyApprovalHooks, noteApplySaved, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, markShowcase, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
@@ -850,6 +852,7 @@ interface ScriptInput {
   /** The model server previews and lands merges (`branches:merge`): a merge proposal has somewhere to go. */
   readonly mergeAvailable?: boolean;
   readonly mergeIntoAvailable?: boolean;
+  readonly reverseMergeAvailable?: boolean;
   readonly branchReopenAvailable?: boolean;
   /** The host's recheck of access and the linked registration this run read (a working copy reading its first copy's links). */
   readonly verifyLinks?: () => Promise<boolean>;
@@ -1495,6 +1498,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       mergeAvailable,
       branchReopenAvailable: branchesAvailable && session.branchReopenAvailable?.() === true,
       mergeIntoAvailable: branchesAvailable && session.mergeIntoAvailable?.() === true,
+      reverseMergeAvailable: branchesAvailable && session.reverseMergeAvailable?.() === true,
       ...(verifyLinks ? { verifyLinks } : {}),
       ...(linkedRevisions?.length ? { linkedRevisions } : {}),
       ...(hostLinkedSources !== undefined ? { hostLinkedSources } : {}),
@@ -1926,7 +1930,16 @@ async function checkRun(
     const linkedForClashes = await resolveClashLinkedSources();
     clashes = await oneClashCheckAtATime(() => inTurns(clashReportSteps(model, { ...clashOptions, linkedUnread: clashUnread }, [], run.head, linkedForClashes), signal));
   }
-  const change = timedWork("describe a script's edits", undefined, () => withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase)));
+  let approvalPolicy: ScriptApprovalPolicy | undefined;
+  if (clashContext && helpers.approvalPolicy) {
+    try {
+      approvalPolicy = await helpers.approvalPolicy(clashContext.extra, clashContext.projectId, run.head.modelId);
+    } catch (err) {
+      // Fail closed: keep the default thresholds if reading host policy fails.
+      console.error("[bim-mcp] reading the approval policy failed; using default thresholds", { modelId: run.head.modelId, err });
+    }
+  }
+  const change = timedWork("describe a script's edits", undefined, () => withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase, undefined, approvalPolicy)));
   if ("refused" in change) return change;
   // What the discard puts back, by id (#1335): restored elements keep their original ids.
   const reported = discardStep && "after" in change ? withDiscardReport(output, run.head, change.after, change.changedIds, branchBase) : output;
@@ -2142,6 +2155,10 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, {
     const resolved = resolveMergeIntoTargets(known, run.branchRef ?? null, action.source, action.target);
     return resolved.ok ? null : resolved.message;
   }
+  if (action.action === "reverse_merge") {
+    if (run.reverseMergeAvailable === false) return REVERSE_MERGE_UNAVAILABLE_WORDS;
+    return null;
+  }
   if (action.action === "rebase") {
     const current = run.branchRef ?? null;
     if (!current) return "Main has no parent to rebase onto. Create or switch to an open hosted branch first.";
@@ -2255,6 +2272,9 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
     const into = destination ? ` into ${destination === "Main" ? "Main" : `"${destination}"`}` : "";
     return `approve and merge hosted branch ${targetName}${into} on model ${modelId}${extra ? ` (${extra})` : ""}${action.note ? `. Note: ${action.note}` : ""}`;
   }
+  if (action.action === "reverse_merge") {
+    return `start a proposed reversal branch for merge Rev ${action.revision} on model ${modelId}${action.name ? ` named "${action.name}"` : ""}${extra ? ` (${extra})` : ""} (Main stays unchanged until reviewed and approved)${action.summary ? `. Note: ${action.summary}` : ""}`;
+  }
   const name = current ? `"${current.name}" (${current.branchId})` : "current branch";
   if (action.action === "rebase_from_main") {
     const resCount = action.resolutions?.length ?? 0;
@@ -2278,6 +2298,62 @@ function mergePreviewHash(outputHash: string, merge: Extract<AgentBranchResult, 
     source: merge.source.modelId, sourceHead: merge.sourceHead, sourceStart: branchStartOf(merge.source, [merge.source]),
     target: merge.target.modelId, targetHead: merge.targetHead, targetStart: merge.targetStart ?? branchStartOf(merge.target, [merge.target]),
   });
+}
+
+function reverseMergePreviewHash(outputHash: string, rev: Extract<AgentBranchResult, { status: "reverse_merge" }>["result"]): string {
+  return hashApprovalPreview({
+    outputHash,
+    revision: rev.target.revision,
+    mainHead: rev.mainHead,
+    creates: rev.creates,
+    edits: rev.edits,
+    deletes: rev.deletes,
+    settings: rev.changedSettingsKeys ?? [],
+  });
+}
+
+function reverseMergeWords(r: Extract<AgentBranchResult, { status: "reverse_merge" }>["result"]): string {
+  const src = r.sourceBranchName ? `"${r.sourceBranchName}" ` : "";
+  const kept = r.keptLaterRevisions.length > 0 ? `, keeping ${r.keptLaterRevisions.length} later revision${r.keptLaterRevisions.length === 1 ? "" : "s"}` : "";
+  return `${src}merge Rev ${r.target.revision} at Main Rev ${r.mainHead}: ${r.deletes.length} removed, ${r.edits.length} reverted, ${r.creates.length} restored${kept}`;
+}
+
+export function reverseMergeFields(r: Extract<AgentBranchResult, { status: "reverse_merge" }>["result"]) {
+  const cut = <T>(name: string, list: readonly T[], shown: number): Record<string, unknown> =>
+    list.length <= shown ? { [name]: list } : { [name]: list.slice(0, shown), [`${name}_count`]: list.length };
+  return {
+    reverse_merge: {
+      status: r.status,
+      target: {
+        revision: r.target.revision,
+        ...(r.target.sourceBranchId ? { source_branch_id: r.target.sourceBranchId } : {}),
+        ...(r.sourceBranchName ? { source_branch_name: r.sourceBranchName } : {}),
+        ...(r.target.sourceRevision !== undefined ? { source_revision: r.target.sourceRevision } : {}),
+        label: r.target.label,
+        actor_name: r.target.actorName,
+        committed_at: r.target.committedAt,
+      },
+      main_head: r.mainHead,
+      ...(r.branch ? { branch: { id: r.branch.branchId, name: r.branch.name, model_id: r.branch.modelId, state: r.branch.state, base_revision: r.branch.baseRevision } } : {}),
+      ...(r.branchHead !== undefined ? { branch_head: r.branchHead } : {}),
+      ...cut("creates", r.creates, MERGE_INTO_IDS_SHOWN),
+      ...cut("edits", r.edits, MERGE_INTO_IDS_SHOWN),
+      ...cut("deletes", r.deletes, MERGE_INTO_IDS_SHOWN),
+      ...cut("auto_merged_ids", r.autoMergedIds, MERGE_INTO_IDS_SHOWN),
+      ...(r.connectionCounts ? { connection_counts: r.connectionCounts } : {}),
+      ...(r.changedSettingsKeys?.length ? { changed_settings_keys: r.changedSettingsKeys } : {}),
+      ...mergeConflictFields(r.conflicts),
+      kept_later_revisions: r.keptLaterRevisions.slice(0, MERGE_INTO_IDS_SHOWN).map((k) => ({
+        revision: k.revision,
+        actor_name: k.actorName,
+        committed_at: k.committedAt,
+        summary: k.summary,
+        element_count: k.elementCount,
+        changed_ids: k.changedIds,
+      })),
+      ...(r.keptLaterRevisions.length > MERGE_INTO_IDS_SHOWN ? { kept_later_revisions_count: r.keptLaterRevisions.length } : {}),
+    },
+  };
 }
 
 /** Plain words for a branch-to-branch merge preview: what lands and what stops it. */
@@ -3403,8 +3479,9 @@ function composeAfterSave(
 ): Parameters<ModelAccess["edit"]>[5] {
   const active = callbacks.filter((cb): cb is NonNullable<Parameters<ModelAccess["edit"]>[5]> => cb !== undefined);
   if (active.length === 0) return undefined;
-  if (active.length === 1) return active[0];
   return async (saved, readFile) => {
+    // The work below can outlast the answer. A pending answer then says the save is confirmed, and as which revision.
+    noteApplySaved(saved.revision);
     const merged: Record<string, unknown> = {};
     for (const cb of active) {
       Object.assign(merged, await cb(saved, readFile));
@@ -4149,6 +4226,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         `Preview ${options.runsWhere ?? SEALED_MACHINE_WORDS}. No saved edits. ` +
         "Review changes, clashes and exports. Keep script_id and apply_with. Adjust inputs after a limit.",
       inputSchema: { project_id: target.project_id, model_id: target.model_id.optional(), ...BRANCH_ARG, ...area, script: scriptArg, values: valuesArg, selection: selectionArg, selection_context: selectionContextArg, clashes: clashesArg,
+        governance: z.enum(["compact", "full"]).optional(),
         resume_render: resumeRender.optional(),
         request: z.string().min(1).max(100).optional().describe("The id of the request this is for (wait_for_requests).") },
     },
@@ -4297,8 +4375,13 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           analysisNote = "This host does not configure external simulation workers; queued analyses will be skipped after apply.";
         }
         let cachedPreviewModel: ModelState | undefined;
+        const hasStagedEdits = (got.output.kind === "edits" && got.output.steps > 0) || (got.output.kind === "part_types" && got.output.types.length > 0);
         const previewModel = (): ModelState => {
           if (cachedPreviewModel) return cachedPreviewModel;
+          if (got.output.kind === "edits" && "after" in got.change) {
+            cachedPreviewModel = got.change.after;
+            return cachedPreviewModel;
+          }
           // Replay from `run.head` (the exact validated snapshot) under `run.slice.features`
           // so transient rendered previews match the reports/checks.
           const featureSet = new Set(run.slice.features);
@@ -4325,7 +4408,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }));
           return cachedPreviewModel;
         };
-        if (renderRequests.length > 0 && args.model_id) {
+        const renderModelId = args.model_id ?? landedModelId;
+        if (renderRequests.length > 0 && renderModelId) {
           if (helpers.renderImages) {
             try {
               // Modeled parts in 3D views and on sheets draw from their solids, as the exports below do: checked() loaded the engine.
@@ -4347,7 +4431,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   }
                 }
               }
-              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, rendered, renderRequests, {
+              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: renderModelId }, rendered, renderRequests, {
                 ...(linkedSources?.length ? { linkedSources } : {}),
                 ...(pinnedSheet ? { pinnedSheet } : {}),
                 signal: extra.signal,
@@ -4491,6 +4575,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                     target_id: im.targetId,
                     target_name: im.targetName,
                     revision: im.revision,
+                    ...(hasStagedEdits ? { staged_preview: true } : {}),
                     width_px: im.widthPx,
                     height_px: im.heightPx,
                     dpi: im.dpi,
@@ -4640,6 +4725,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             : validateBranchActionLive(got.output.branchAction, run, got, helpers);
           // #1339: a branch-to-branch merge previews on the model server: what lands, and what conflicts.
           let mergePreview: Extract<AgentBranchResult, { status: "merge_into" }> | null = null;
+          let reverseMergePreview: Extract<AgentBranchResult, { status: "reverse_merge" }> | null = null;
           let mergeProblem: string | null = null;
           if (got.check.ok && liveProblem === null && effectiveModelId && got.output.branchAction.action === "merge_into") {
             const act = got.output.branchAction;
@@ -4651,6 +4737,17 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             if (previewed.status === "merge_into") {
               mergePreview = previewed;
               if (previewed.result.status === "conflict" || previewed.result.status === "up_to_date") mergeProblem = previewed.message;
+            } else mergeProblem = previewed.message;
+          } else if (got.check.ok && liveProblem === null && effectiveModelId && got.output.branchAction.action === "reverse_merge") {
+            const act = got.output.branchAction;
+            const previewed = await helpers.withModel(
+              extra,
+              { project_id: args.project_id, model_id: effectiveModelId, ...(effectiveBranch ? { branch: effectiveBranch } : {}) },
+              async (session) => reverseMergeBranchSession({ ...act, session, preview: true }),
+            );
+            if (previewed.status === "reverse_merge") {
+              reverseMergePreview = previewed;
+              if (previewed.result.status !== "preview") mergeProblem = previewed.message;
             } else mergeProblem = previewed.message;
           }
           // The proposal as the host's review store would save it. Nothing is submitted until the person approves.
@@ -4726,6 +4823,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(got.approveMergeTarget?.ok ? { merge_target: { id: got.approveMergeTarget.branch.branchId, name: got.approveMergeTarget.branch.name, model_id: got.approveMergeTarget.branch.modelId } } : {}),
             ...(ownerWarning ? { markup_warning: ownerWarning } : {}),
             ...(mergePreview ? mergeIntoFields(mergePreview.result) : {}),
+            ...(reverseMergePreview ? reverseMergeFields(reverseMergePreview.result) : {}),
             ...(checkRunId ? { run_id: checkRunId } : {}),
             ...(proposalPlan ? proposalPlanFields(proposalPlan) : {}),
             ...(approveMergePlan ? approveMergePlanFields(approveMergePlan) : {}),
@@ -4751,7 +4849,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 : confirmsDecision
                   ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: false, confirmsSourcedDecision: true }) }
                   : {}),
-            ...(liveProblem ? { message: liveProblem } : mergeProblem ? { message: mergeProblem } : mergePreview ? { message: `${mergePreview.message} Base: ${mergePreview.result.base.kind === "fork" ? "the fork point" : "the last merge"} (source Rev ${mergePreview.result.sourceHead}, target Rev ${mergePreview.result.targetHead}).` } : approveMergePlan ? { message: `Would approve and merge ${approveMergePlanWords(approveMergePlan.plan)}. Nothing changes on ${approveMergePlan.plan.targetName} until the person explicitly approves it.` } : proposalPlan ? { message: `Would propose merging ${proposalPlanWords(proposalPlan.plan)}. Nothing is submitted until the person approves it. Saving the proposal doesn't approve or apply the merge.` } : !got.check.ok && got.check.kind === "branch_action" ? { message: got.check.problems.join(" ") } : {}),
+            ...(liveProblem ? { message: liveProblem } : mergeProblem ? { message: mergeProblem } : reverseMergePreview ? { message: reverseMergePreview.message } : mergePreview ? { message: `${mergePreview.message} Base: ${mergePreview.result.base.kind === "fork" ? "the fork point" : "the last merge"} (source Rev ${mergePreview.result.sourceHead}, target Rev ${mergePreview.result.targetHead}).` } : approveMergePlan ? { message: `Would approve and merge ${approveMergePlanWords(approveMergePlan.plan)}. Nothing changes on ${approveMergePlan.plan.targetName} until the person explicitly approves it.` } : proposalPlan ? { message: `Would propose merging ${proposalPlanWords(proposalPlan.plan)}. Nothing is submitted until the person approves it. Saving the proposal doesn't approve or apply the merge.` } : !got.check.ok && got.check.kind === "branch_action" ? { message: got.check.problems.join(" ") } : {}),
             ...idPart(sid, !ok),
             nothing_changed: true,
             ms: run.result.ok ? run.result.ms : 0,
@@ -4759,6 +4857,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (!ok || !effectiveModelId) return withImages(body);
           const outputHash = mergePreview
             ? mergePreviewHash(boundHash, mergePreview.result)
+            : reverseMergePreview
+              ? reverseMergePreviewHash(boundHash, reverseMergePreview.result)
             : approveMergePlan
               ? approveMergePreviewHash(boundHash, approveMergePlan.plan)
               : boundHash;
@@ -4781,7 +4881,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 output_hash: outputHash,
                 label: got.output.label,
                 steps: 1,
-                changes: mergePreview ? { creates: mergePreview.result.creates.length, edits: mergePreview.result.edits.length, deletes: mergePreview.result.deletes.length } : { creates: 0, edits: 0, deletes: 0 },
+                changes: mergePreview
+                  ? { creates: mergePreview.result.creates.length, edits: mergePreview.result.edits.length, deletes: mergePreview.result.deletes.length }
+                  : reverseMergePreview
+                    ? { creates: reverseMergePreview.result.creates.length, edits: reverseMergePreview.result.edits.length, deletes: reverseMergePreview.result.deletes.length }
+                    : { creates: 0, edits: 0, deletes: 0 },
                 approval,
               },
             },
@@ -4865,10 +4969,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(coordinationAlerts ? { coordination_alerts: coordinationAlerts } : {}),
             ...(got.governance
               ? (() => {
-                  // Impacted earlier decisions by count and id (#1117); a script reads them whole. The stale detail views stay whole.
+                  // Impacted earlier decisions stay compact by default (#1117); full details on request (`governance: "full"`). Stale detail views stay whole.
                   const details = capped(got.governance.detailImpacts, MAX_FINDINGS);
                   return {
-                    ...compactGovernance(got.governance),
+                    ...(args.governance === "full" ? fullGovernance(got.governance) : compactGovernance(got.governance)),
                     detail_impacts: details.shown,
                     ...(details.more > 0 ? { more_detail_impacts: details.more } : {}),
                   };
@@ -4966,7 +5070,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       description:
         "After the person approves, pass apply_with.args unchanged. The server reruns the script to verify the preview, saves one undo step and exports that revision. " +
         "Success returns the revision and a fresh readback comparison. On revision_requested, revise and preview again. " +
-        "On pending, retry identical args to read the result. After a server restart, check the model first. " +
+        "On pending, retry identical args to read the result; save_confirmed: true means it is already saved. After a server restart, check the model first. " +
         "Outside clients must pass output and provenance and set approval to ask_every_time.",
       inputSchema: acceptingText({
         ...target,
@@ -5057,7 +5161,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (offLine) return json({ status: "refused", code: "branch_changed", message: offLine, nothing_changed: true, ...unattempted });
         if (pin && !run.slice.features.includes(PROTOCOL_FEATURES.exactBatchRevision))
           return json({ status: "refused", code: "selection_context_unsupported", message: "This model server cannot apply an edit pinned to a saved revision yet. Nothing changed.", nothing_changed: true, ...unattempted });
-        const got = await checked(helpers, run);
+        const got = await checked(helpers, run, undefined, { extra, projectId: normArgs.project_id });
         const allowPriv = run.slice.includePrivateNotes === true;
         if ("stopped" in got) return json({ ...stoppedBody(got.stopped, false, undefined, run.head, allowPriv, resolved.script.source), ...unattempted });
         if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, ...cappedElementIds(got.element_ids), ...blockingDecisionFields(got.refused, run.head, allowPriv), ...nextField(got.next ?? kernelRefusalNext(got.kernel_code, got.element_ids)), nothing_changed: true, ...unattempted });
@@ -5107,6 +5211,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const sessionArgs = { project_id: normArgs.project_id, model_id: normArgs.model_id, ...(normArgs.branch !== undefined ? { branch: normArgs.branch } : {}) };
           // Recheck both copies before the gate, even for unattended work. The write still carries the checked heads.
           let approvedMerge: Extract<AgentBranchResult, { status: "merge_into" }>["result"] | null = null;
+          let approvedReversal: Extract<AgentBranchResult, { status: "reverse_merge" }>["result"] | null = null;
           let approvalExtra: string | undefined;
           let approvedProposal: BranchProposalPlan | null = null;
           let approvedMergePlan: BranchMergePlan | null = null;
@@ -5128,6 +5233,43 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             }
             approvedMerge = previewed.result;
             approvalExtra = mergeIntoWords(previewed.result);
+          } else if (branchAction.action === "reverse_merge") {
+            const act = branchAction;
+            const previewed = await helpers.withModel(extra, sessionArgs, async (session) =>
+              reverseMergeBranchSession({ ...act, session, preview: true }),
+            );
+            if (previewed.status !== "reverse_merge") {
+              return json({ status: "refused", kind: "branch_action", action: "reverse_merge", message: previewed.message, nothing_changed: true });
+            }
+            if (previewed.result.status !== "preview") {
+              return json({
+                status: previewed.result.status === "conflict" ? "conflict" : "refused",
+                kind: "branch_action",
+                action: "reverse_merge",
+                ...reverseMergeFields(previewed.result),
+                message: previewed.message,
+                nothing_changed: true,
+              });
+            }
+            const rev = previewed.result;
+            const scriptHash = scriptPreviewHash(got.hash, pin, run.head.modelId, run.linkedRevisions);
+            if (
+              reverseMergePreviewHash(scriptHash, rev) !== args.output_hash ||
+              rev.creates.length !== args.changes.creates ||
+              rev.edits.length !== args.changes.edits ||
+              rev.deletes.length !== args.changes.deletes
+            ) {
+              return json({
+                status: "stale_preview",
+                kind: "branch_action",
+                action: "reverse_merge",
+                nothing_changed: true,
+                message: "Main changed since this merge reversal was previewed. Preview the reversal again for fresh review.",
+                next: RERUN_PREVIEW,
+              });
+            }
+            approvedReversal = rev;
+            approvalExtra = reverseMergeWords(rev);
           } else if (branchAction.action === "approve_merge") {
             if (!got.approveMergeTarget) {
               return json({ status: "refused", kind: "branch_action", action: "approve_merge", message: NO_BRANCHES_MESSAGE, nothing_changed: true });
@@ -5264,10 +5406,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(askCoordEachTime ? { askCoordinationEachTime: true as const } : {}),
             ...(routineCoordAuto ? { routineCoordination: true as const } : {}),
             ...(branchAction.action === "approve_merge" ? { approvesBranchMerge: true as const } : {}),
-            tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "approve_merge" || branchAction.action === "close" || branchAction.action === "reopen" || branchAction.action === "merge_into" || confirmsDecision || askCoordEachTime ? "ask_every_time" : "session_allowed",
+            tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "approve_merge" || branchAction.action === "reverse_merge" || branchAction.action === "close" || branchAction.action === "reopen" || branchAction.action === "merge_into" || confirmsDecision || askCoordEachTime ? "ask_every_time" : "session_allowed",
             outputEvidence: { baseRevision: run.slice.revision, previewHash, outputHash: args.output_hash },
             ...(branchAction.action === "propose_merge" ? { reasons: [BRANCH_PROPOSAL_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "approve_merge" ? { reasons: [BRANCH_APPROVE_MERGE_APPROVAL_REASON] } : {}),
+            ...(branchAction.action === "reverse_merge" ? { reasons: [BRANCH_REVERSE_MERGE_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "reopen" ? { reasons: [BRANCH_REOPEN_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "close" ? { reasons: [BRANCH_CLOSE_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "merge_into" ? { reasons: [BRANCH_MERGE_INTO_APPROVAL_REASON] } : {}),
@@ -5364,6 +5507,17 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   ...(branchAction.resolutions && branchAction.resolutions.length > 0 ? { resolutions: branchAction.resolutions } : {}),
                   ...(branchAction.includeIds ? { includeIds: branchAction.includeIds } : {}),
                   ...(branchAction.closeSource ? { closeSource: true } : {}),
+                });
+              }
+              if (branchAction.action === "reverse_merge") {
+                const reverseFn = branchActions.reverseMerge ?? reverseMergeBranchSession;
+                return reverseFn({
+                  session,
+                  revision: branchAction.revision,
+                  preview: false,
+                  ...(approvedReversal ? { expectMainHead: approvedReversal.mainHead } : {}),
+                  ...(branchAction.name ? { name: branchAction.name } : {}),
+                  ...(branchAction.summary ? { summary: branchAction.summary } : {}),
                 });
               }
               if (branchAction.action === "rebase") {
@@ -5472,10 +5626,23 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }
           // A branch action can write to a different copy from the one it ran on.
           const destination = branchResult.status === "merge_into" ? branchResult.result.target :
+            branchResult.status === "reverse_merge" ? branchResult.result.branch :
             branchResult.status === "proposed" ? undefined : branchResult.branch;
           if (destination !== undefined) {
             const main = parseBranchModelId(run.head.modelId)?.baseModelId ?? run.head.modelId;
             ranOn = { head: { modelId: destination?.modelId ?? main }, branchRef: destination };
+          }
+          if (branchResult.status === "reverse_merge") {
+            const r = branchResult.result;
+            return json({
+              status: r.status === "created" ? "saved" : r.status === "conflict" ? "conflict" : "refused",
+              kind: "branch_action",
+              action: branchAction.action,
+              branch_result: r.status,
+              ...reverseMergeFields(r),
+              message: branchResult.message,
+              ...(r.status !== "created" ? { nothing_changed: true } : {}),
+            });
           }
           if (branchResult.status === "merge_into") {
             const r = branchResult.result;
@@ -5932,7 +6099,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             return staleBaseToolResult(activeRevision, retryInput.head.revision, true, { retry_attempted: true });
           }
           const retryRun = await runScriptInput(helpers, extra, target, resolved.script, bound.values, retryInput);
-          const retryGot = await checked(helpers, retryRun);
+          const retryGot = await checked(helpers, retryRun, undefined, { extra, projectId: normArgs.project_id });
           if ("stopped" in retryGot || "refused" in retryGot || retryGot.output.kind !== "edits" || retryGot.output.reviewActions === true) {
             return staleBaseToolResult(activeRevision, retryRun.slice.revision, false, {
               retry_attempted: true,
@@ -6031,7 +6198,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (!bound.ok) return json({ status: "refused", message: bound.message, nothing_changed: true });
         const values = bound.values;
         const run = await runScriptFor(helpers, extra, args, resolved.script, values);
-        const got = await checked(helpers, run);
+        const got = await checked(helpers, run, undefined, { extra, projectId: args.project_id });
         const allowPriv = run.slice.includePrivateNotes === true;
         if ("stopped" in got) return json(stoppedBody(got.stopped, false, undefined, run.head, allowPriv, resolved.script.source));
         if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, ...cappedElementIds(got.element_ids), ...blockingDecisionFields(got.refused, run.head, allowPriv), ...nextField(got.next ?? kernelRefusalNext(got.kernel_code, got.element_ids)), nothing_changed: true });
@@ -6760,7 +6927,7 @@ function mismatch(args: { output_hash: string; label: string; steps: number; cha
     };
   }
   // A merge verifies this hash together with both branch heads after the server returns its read-only plan.
-  const needsMergePlan = got.output.kind === "branch_action" && (got.output.branchAction.action === "merge_into" || got.output.branchAction.action === "approve_merge");
+  const needsMergePlan = got.output.kind === "branch_action" && (got.output.branchAction.action === "merge_into" || got.output.branchAction.action === "approve_merge" || got.output.branchAction.action === "reverse_merge");
   if (!needsMergePlan && scriptPreviewHash(got.hash, args.selection_context, run.head.modelId, run.linkedRevisions) !== args.output_hash) {
     return {
       status: "stale_preview",
