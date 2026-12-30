@@ -749,8 +749,10 @@ export interface ImportSiteBuildingsGeoJsonOptions {
   readonly floorHeight?: Measure;
   /** Exclude footprints whose centroid is within this radius of the project origin. */
   readonly excludeRadius?: Measure;
-  /** Maximum footprints retained, nearest-first (default 250). */
+  /** Maximum footprints retained, nearest-first (default 250, up to 2000). */
   readonly maxFootprints?: number;
+  /** Simplify distant footprints by distance from site origin (default true when importing > 256 buildings). */
+  readonly lod?: boolean;
   /** Optional default material id for ingested massing blocks. */
   readonly defaultMaterialId?: string;
   /** Replace existing `surroundingMassing` instead of merging (default `false`). */
@@ -2757,6 +2759,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       ...(opts?.floorHeight ? { floorHeightMm: measureIn(opts.floorHeight, "mm") } : {}),
       ...(opts?.excludeRadius ? { excludeRadiusMm: measureIn(opts.excludeRadius, "mm") } : {}),
       ...(opts?.maxFootprints !== undefined ? { maxFootprints: opts.maxFootprints } : {}),
+      ...(opts?.lod !== undefined ? { lod: opts.lod } : {}),
       ...(opts?.defaultMaterialId ? { defaultMaterialId: opts.defaultMaterialId } : {}),
     });
     const existing = onWorking(

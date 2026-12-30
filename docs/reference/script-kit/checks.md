@@ -459,13 +459,13 @@ export default defineScript({
 
 ## checks.loadedHandover
 
-Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. Pass { witness } to replay a receipt against the current declaration.
+Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. When feeding derived structural reactions into `loadN`, pass producer-side outward bounds from `structural.simpleBeamReactionBounds(...).startReactionN` or `.endReactionN` so straddling bounds report `not_proven` without relaxing capacity comparison. Pass { witness } to replay a receipt against the current declaration.
 
 ```ts
 loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>
 ```
 
-Topics: loaded handover, support overlap, crate, capacity, checks.loadedHandover, G-456
+Topics: loaded handover, support overlap, crate, capacity, reaction bounds, loadN, checks.loadedHandover, G-456
 
 <details><summary>Example script</summary>
 
