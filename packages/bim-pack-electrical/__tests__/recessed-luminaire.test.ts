@@ -41,9 +41,18 @@ test("a rotated troffer follows the recessed lens center, clear of shallow trim"
   ])?.[0]).toMatchObject({ positionMm: [994, 1985, 2697.75], apertureMm: [558, 578] });
 });
 
-test("an upper diffuser alone leaves the unmarked lower face in use", () => {
+test("a lens with only rails below it needs no housing above", () => {
+  expect(lamps("Linear pendant", [
+    { kind: "box", center: [0, -46.7, -5], size: [1200, 8.2, 5.2] },
+    { kind: "box", center: [0, 46.7, -5], size: [1200, 8.2, 5.2] },
+    { kind: "box", center: [0, 0, 0], size: [1200, 84, 4], material: material.luminaireDiffuser },
+  ])?.[0]).toMatchObject({ positionMm: [1000, 2000, 2697.75], apertureMm: [1198, 82] });
+});
+
+test("a suspension above an upper diffuser leaves the unmarked lower face in use", () => {
   expect(lamps("Linear pendant", [
     { kind: "box", center: [0, 0, 15], size: [900, 90, 30] },
     { kind: "box", center: [0, 0, 32], size: [1000, 100, 4], material: material.luminaireDiffuser },
+    { kind: "box", center: [0, 0, 234], size: [4, 4, 400] },
   ])?.[0]).toMatchObject({ positionMm: [1000, 2000, 2696], apertureMm: [898, 88] });
 });

@@ -131,12 +131,21 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
     lensZMm = lensPrim.minZ - 2;
   } else {
     const footprint = (b: (typeof boxes)[number]) => (b.maxX - b.minX) * (b.maxY - b.minY);
-    // A pendant can also have an uplight. Only use a diffuser on the lower half.
-    let lens: typeof first | undefined;
+    let lowest: typeof first | undefined;
     for (const b of boxes) {
-      if (!b.diffuser || b.minZ > (minZ + maxZ) / 2) continue;
-      if (!lens || b.minZ < lens.minZ || (b.minZ === lens.minZ && footprint(b) > footprint(lens))) lens = b;
+      if (!b.diffuser) continue;
+      if (!lowest || b.minZ < lowest.minZ || (b.minZ === lowest.minZ && footprint(b) > footprint(lowest))) lowest = b;
     }
+    // A pendant can have just an uplight. Reject a face hidden from below by
+    // a housing covering most of it. Thin rails, louvers and the suspension
+    // height should not decide which side the light is on.
+    const blocked = (face: (typeof boxes)[number]) => boxes.some((b) => {
+      if (b.minZ >= face.minZ) return false;
+      const x = Math.min(b.maxX, face.maxX) - Math.max(b.minX, face.minX);
+      const y = Math.min(b.maxY, face.maxY) - Math.max(b.minY, face.minY);
+      return x > 0 && y > 0 && x * y > footprint(face) / 2;
+    });
+    const lens = lowest && !blocked(lowest) ? lowest : undefined;
     lensPrim = lens ?? boxes.filter((b) => b.minZ - minZ < 1).reduce((best, cur) => (footprint(cur) > footprint(best) ? cur : best));
     // Keep a recessed face just clear of its lens but behind the trim. Flush
     // lenses and unmarked fixtures keep the existing 4 mm stand-off.
