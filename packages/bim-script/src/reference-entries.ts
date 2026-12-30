@@ -5730,9 +5730,7 @@ export default defineScript({
     name: "documents.setLayoutPointName",
     summary: "Store or clear an explicit stable total-station point ID (`layout.point_name`, 1 to 40 characters without commas, quotes or line breaks) on any element (column, wall, wall sleeve, slab, part, support) via set_element_values so field layout points keep the exact same point name (e.g. `PT-101`, `COL-A1`) across re-exports even when other elements are added or removed. Pass null to clear back to the deterministic generated name.",
     signature: "setLayoutPointName(ctx: ScriptContext, element: string | { readonly id: string }, name: string | null): void",
-    example: layout(`    documents.setLayoutPointName(ctx, "col-a1", "COL-A1");
-    const pts = documents.layoutPoints(ctx, { level: "Level 1", include: ["column_center"] });
-    ctx.report("Named column point", pts.points);`, '{ levels: true, kinds: ["site", "column"] }'),
+    example: kitExampleSource("layout-points-sheet"),
     topics: ["layout point name", "stable point name", "layout.point_name", "total station point id", "point id", "rename layout point", "documents.setLayoutPointName"],
     searchPhrases: ["set stable layout point name", "pin total station point id", "keep layout point name across exports"],
   },
@@ -5740,14 +5738,7 @@ export default defineScript({
     name: "documents.layoutPointsSheet",
     summary: "Create a live field layout sheet on one level pairing a floor plan with crosshair point markers and collision-free point name labels alongside a live coordinate table (POINT, CODE, NORTHING, EASTING, ELEV. plus survey basis and model revision footer). Both the plan markers and coordinate table read live from the model via readLayoutPoints and pass documents.proofSheet with zero collisions. Refuses a model with no saved survey basis or duplicate point names. See layout-points-sheet.",
     signature: "layoutPointsSheet(ctx: ScriptContext, spec: LayoutPointsSheetSpec): LayoutPointsSheetResult",
-    example: layout(`    const sheet = documents.layoutPointsSheet(ctx, {
-      level: "Level 1",
-      number: "G-946",
-      name: "LEVEL 1 FIELD LAYOUT POINTS",
-      include: ["grid_intersections", "column_center", "sleeves", "floor_sleeve"],
-    });
-    const proof = documents.proofSheet(ctx, sheet.sheetId);
-    ctx.report("Layout sheet", { ...sheet, proofFindings: proof.findings.length });`, '{ levels: true, kinds: ["site", "grid", "wall", "opening", "column", "slab"] }'),
+    example: kitExampleSource("layout-points-sheet"),
     topics: ["layout points sheet", "stakeout sheet", "field layout sheet", "point map", "plan markers", "coordinate table", "total station sheet", "documents.layoutPointsSheet", "layout-points-sheet", "survey basis", "column_center", "floor_sleeve"],
     searchPhrases: ["make a layout points sheet", "sheet with point names on plan and coordinate table", "field layout plan and coordinate table"],
   },
