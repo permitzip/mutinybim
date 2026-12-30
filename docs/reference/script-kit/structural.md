@@ -11721,7 +11721,7 @@ export default defineScript({
 
 ## structural.applySteelFraming
 
-Put one combination on the framing, by the id and basis structural.optimizeSteelFraming gave. Refused unless it passes, and when the wall, loads, products, edition or search have changed since. It accepts nothing, and an acceptance already recorded goes stale. keep stores the choices with what the framing had first, for the schedule struct.cfs_options. They are stored anyway where the choice stands on carries, so that the reason stays with the framing.
+Put one combination on the framing, by the id and basis structural.optimizeSteelFraming gave. Refused unless it passes, and when the wall, loads, products, edition or search have changed since. It accepts nothing, and an acceptance already recorded goes stale. keep stores the choices with what the framing had first, for the schedule struct.cfs_options. They are stored anyway where the choice stands on carries, so that the reason stays with the framing, and where another search is kept there, keep has to say that this one replaces it.
 
 ```ts
 applySteelFraming(ctx: ScriptContext, idOrHost: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelFramingSearch; readonly keep?: boolean }): string

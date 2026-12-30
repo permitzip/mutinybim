@@ -86,7 +86,8 @@ One claim has to cover every part of the change its evidence depends on. Two tha
 each cover half say nothing of both at once. Heavier steel isn't excused. `for:
 "listed"` covers every choice listed, for whoever has worked them all out. Whatever
 is left uncovered makes the choice incomplete and is printed by name. A choice put
-on by a claim keeps it, and the reason, with the framing.
+on by a claim keeps it, and the reason, with the framing. If another search is kept there,
+it asks before taking its place.
 
 `carries.steel` is about something else: that thin sections can be had in the stated
 grade.

@@ -250,6 +250,19 @@ describe("once it is on", () => {
     expect(cfsKeptSearch(m.elements.SW!).kept).toBeNull();
   });
 
+  it("doesn't put its reasons over another search that is kept, unless told to", async () => {
+    const wide = { studs: ["600S162-43", "600S162-54"], spacingsMm: [MM(16), MM(24)], carries: CARRIES };
+    const m = await edit(await steelWall({}, { studAxialLb: 100, transversePsf: 35, servicePsf: 35 }), (ctx) => structural.keepSteelFramingSearch(ctx, "SW", wide));
+    const q = { studs: ["600S162-43"], carries: CARRIES };
+    const r = await compare(m, "SW", q);
+    const put = (search: SteelFramingSearch | undefined, id: string, basis: string, keep?: boolean) => (ctx: Parameters<Parameters<typeof edit>[1]>[0]) => { structural.applySteelFraming(ctx, "SW", { id, basis, ...(search ? { search } : {}), ...(keep ? { keep } : {}) }); };
+    expect(await failure(m, put(q, r.recommended!, r.basis))).toMatch(/keeps another search .* keep: true/);
+    expect(cfsKeptSearch((await edit(m, put(q, r.recommended!, r.basis, true))).elements.SW!).kept!.search).toMatchObject({ studs: ["600S162-43"] });
+    // The one that is kept needs no telling.
+    const own_ = await ask(m, (ctx) => structural.optimizeSteelFraming(ctx, "SW"));
+    expect(cfsKeptSearch((await edit(m, put(undefined, own_.recommended!, own_.basis))).elements.SW!).kept!.search).toMatchObject({ spacingsMm: [MM(16), MM(24)] });
+  });
+
   it("asks the older list of wall options the same", async () => {
     const m = await steelWall();
     const rows = await ask(m, (ctx) => structural.steelWallOptions(ctx, "SW", [{ name: "as is" }, { name: "68 mil", stud: "600S162-68", track: "600T125-68" }]));
