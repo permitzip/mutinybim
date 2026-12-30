@@ -21,7 +21,7 @@ export function checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult {
   const { runs, limits } = spec;
   const first = runs[0];
   const valid = (n: number) => Number.isFinite(n) && n >= 0;
-  if (!first || runs.length < 2 || runs.length > 3 || !first.caseId.trim() ||
+  if (!first || !runs[1] || (runs.length === 3 && !runs[2]) || runs.length < 2 || runs.length > 3 || !first.caseId.trim() ||
       ![limits.relativeImbalance, limits.speedDeltaMps, limits.residual].every(valid) || limits.relativeImbalance >= 1) {
     throw Error("Supply two or three meshes and explicit non-negative tolerances with imbalance below one.");
   }
@@ -41,7 +41,14 @@ export function checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult {
       throw Error("Use distinct runs of one case, increasing cell counts, positive inlet flow and matching probes and equations.");
     }
     seen.add(run.runId);
-    const relativeImbalance = Math.abs(run.inletKgS - run.outletKgS) / run.inletKgS;
+    const measured = Math.abs(run.inletKgS - run.outletKgS) / run.inletKgS;
+    if (!Number.isFinite(measured)) throw Error("The relative imbalance is too large to report. Check the mass flows.");
+    // At the specified outlet boundary, subtracting first can produce a value just over
+    // the limit (1 - 0.99). Require the boundary itself, not any nearby outlet flow.
+    const limit = limits.relativeImbalance;
+    const boundary = run.inletKgS * (run.outletKgS < run.inletKgS ? 1 - limit : 1 + limit);
+    const relativeImbalance = measured > limit && measured - limit <= Number.EPSILON &&
+      limit > 0 && run.outletKgS === boundary ? limit : measured;
     const worstResidual = Math.max(...Object.values(run.residuals));
     if (relativeImbalance > limits.relativeImbalance) failures.push(run.runId + " exceeds the mass imbalance limit.");
     if (worstResidual > limits.residual) failures.push(run.runId + " exceeds the residual limit.");

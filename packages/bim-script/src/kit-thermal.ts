@@ -347,9 +347,9 @@ export interface CompileEpJsonResult {
   readonly buildingNorthAxisDeg: number;
 }
 
-/** The hours of rooms' people, lights and equipment (`thermal.roomGainSchedule`). */
 export type { CheckCfdMeshesSpec, CheckCfdMeshesResult };
 
+/** The hours of rooms' people, lights and equipment (`thermal.roomGainSchedule`). */
 export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
   /** An operating schedule's key, `"always_on"` for rooms that run all night, or null to follow the unit that serves them. */
@@ -479,6 +479,7 @@ const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
+const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
 /** What `placeStagedRunChart` draws. */
@@ -1026,6 +1027,7 @@ export const thermal = {
 
   /** Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only. */
   checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult {
+    assertKnownOptions(spec, CFD_MESH_CHECK_OPTIONS, "thermal.checkCfdMeshes");
     return checkCfdMeshes(spec);
   },
 
