@@ -117,12 +117,13 @@ test("every link is named when none is read, and a long list is counted", async 
 });
 
 /** A host whose two read slots are both taken by files that never arrive. Its third read is refused. */
-function busyReader(): { read: ReturnType<typeof fragmentReader>; free: () => void } {
+function busyReader(): { read: ReturnType<typeof fragmentReader>; free: () => Promise<void> } {
   const held = new AbortController();
   const read = fragmentReader({ open: () => new Promise(() => {}) });
   const at = fixture("x").adjustment;
-  for (const id of ["one", "two"]) void read(id, 2, at, undefined, held.signal).catch(() => {});
-  return { read, free: () => held.abort() };
+  // A slot is released in finally, after asynchronous directory cleanup.
+  const finished = Promise.allSettled(["one", "two"].map(id => read(id, 2, at, undefined, held.signal)));
+  return { read, free: async () => { held.abort(); await finished; } };
 }
 
 test.each([[0], [1]])("a busy server is said of the server, not of a link (after %i links were read)", async readFirst => {
@@ -133,15 +134,14 @@ test.each([[0], [1]])("a busy server is said of the server, not of a link (after
   const got = await load("m-1", allow);
   expect(got).toEqual({ sources: [], note: "The server is busy reading other linked models, so none were read here. Linked clashes are unverified. Run it again in a minute." });
   expect(reads).toBe(readFirst + 1);
-  free();
+  await free();
 });
 
 test("a read stopped by its run gives its slot back, even while its file never arrives", async () => {
   const { read, free } = busyReader();
   const at = fixture("x").adjustment;
   await expect(read("three", 2, at)).rejects.toThrow("busy");
-  free();
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await free();
   const stop = new AbortController();
   const next = read("four", 2, at, undefined, stop.signal);
   stop.abort();
