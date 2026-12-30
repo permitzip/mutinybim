@@ -69,8 +69,12 @@ function mostLocal(s: CfsShape, action: Action): number {
 
 /** The elastic buckling stresses for exactly this section and hole: stated ones first, then the catalog. */
 export function elasticBuckling(s: CfsShape, action: Action, hole: CfsHole | undefined, direct: CfsDirectStrength): CfsElasticBuckling | { readonly missing: string } {
-  const given = direct.stated?.find((v) => v.action === action && sameSection(s, v.section) && sameHole(hole, v.hole));
+  const matches = direct.stated?.filter((v) => v.action === action && sameSection(s, v.section) && sameHole(hole, v.hole));
+  const given = matches?.[0];
   if (given) {
+    if (matches?.some(v => v.localKsi !== given.localKsi || v.distortionalKsi !== given.distortionalKsi || v.localHalfWaveIn !== given.localHalfWaveIn || v.distortionalHalfWaveIn !== given.distortionalHalfWaveIn)) {
+      return { missing: `More than one buckling result is stated for ${s.designation} in ${action} with this web. Choose the analysis to use in directStrength.stated.` };
+    }
     const most = mostLocal(s, action);
     if (given.localKsi > most) return { missing: `The stated local buckling stress of ${given.localKsi} ksi is more than this section's plates could have with their edges clamped, ${most.toFixed(1)} ksi. Check its units and its section.` };
     return { localKsi: given.localKsi, halfWaveIn: given.localHalfWaveIn, ...(given.distortionalKsi ? { distortionalKsi: given.distortionalKsi } : {}), source: `stated: ${given.program}, ${given.date}, ${given.source}` };
@@ -89,18 +93,18 @@ export function elasticBuckling(s: CfsShape, action: Action, hole: CfsHole | und
 }
 
 /** Table B4.1-1, the Direct Strength Method's column. */
-export function directLimit(s: CfsShape, m: CfsMaterial, action: Action): string | null {
+export function directLimit(s: CfsShape, m: CfsMaterial | undefined, action: Action, hole?: CfsHole): string | null {
   const f = cfsFlats(s);
   const t = s.thicknessIn;
   if (s.kind !== "stud") return `${s.designation} has no lips. Strength here covers lipped C-sections only.`;
-  if (m.fyKsi < 25 || m.fyKsi > 80) return `Fy of ${m.fyKsi} ksi is outside 25 to 80 ksi.`;
+  if (m && (m.fyKsi < 25 || m.fyKsi > 80)) return `Fy of ${m.fyKsi} ksi is outside 25 to 80 ksi.`;
   const web = action === "compression" ? 500 : 300;
   if (f.web / t > web) return `The web's h/t of ${(f.web / t).toFixed(0)} is over ${web}, the most Table B4.1-1 covers in ${action}.`;
   if (f.flange / t > 160) return `The flange's b/t of ${(f.flange / t).toFixed(0)} is over 160.`;
   if (f.lip / t > 60) return `The lip's d/t of ${(f.lip / t).toFixed(0)} is over 60.`;
   if (s.radiusIn / t > 20) return `The bend's R/t of ${(s.radiusIn / t).toFixed(1)} is over 20.`;
   if (s.lipIn / s.flangeIn > 0.7) return "The lip is over 0.7 of its flange.";
-  return null;
+  return hole ? holeLimit(s, hole) : null;
 }
 
 /**
@@ -146,7 +150,7 @@ const describe = (b: CfsElasticBuckling) => `${b.localKsi} ksi, ${b.halfWaveIn} 
 
 /** Compression: the least of E2 with E3.2, and E4. */
 export function directCompression(s: CfsShape, m: CfsMaterial, l: CfsLengths, { hole, kPhi, direct }: DirectOptions): CfsStrength {
-  const limit = directLimit(s, m, "compression") ?? (hole ? holeLimit(s, hole) : null);
+  const limit = directLimit(s, m, "compression", hole);
   if (limit) return { ok: false, reason: limit, clause: "B4.1" };
   const b = elasticBuckling(s, "compression", hole, direct);
   if ("missing" in b) return { ok: false, open: true, reason: b.missing, clause: "E3.2" };
@@ -171,7 +175,7 @@ export function directCompression(s: CfsShape, m: CfsMaterial, l: CfsLengths, { 
 export function directBending(
   s: CfsShape, m: CfsMaterial, l: Pick<CfsLengths, "lyIn" | "ltIn">, { hole, kPhi, direct, braced, localOnly }: DirectOptions & { readonly braced?: boolean; readonly localOnly?: boolean },
 ): CfsStrength {
-  const limit = directLimit(s, m, "bending") ?? (hole ? holeLimit(s, hole) : null);
+  const limit = directLimit(s, m, "bending", hole);
   if (limit) return { ok: false, reason: limit, clause: "B4.1" };
   const b = elasticBuckling(s, "bending", hole, direct);
   if ("missing" in b) return { ok: false, open: true, reason: b.missing, clause: "F3.2" };
@@ -194,7 +198,9 @@ export function directBending(
 }
 
 /** Deflection stiffness at a service moment, Section L2: Chapter F's strength with the moment itself in place of the yield moment. */
-export function directInertia(s: CfsShape, momentKipIn: number, l: Pick<CfsLengths, "lyIn" | "ltIn">, o: DirectOptions & { readonly braced?: boolean }): { readonly ixIn4: number } | { readonly missing: string } {
+export function directInertia(s: CfsShape, momentKipIn: number, l: Pick<CfsLengths, "lyIn" | "ltIn">, o: DirectOptions & { readonly braced?: boolean; readonly material?: CfsMaterial }): { readonly ixIn4: number } | { readonly missing: string } {
+  const limit = directLimit(s, o.material, "bending", o.hole);
+  if (limit) return { missing: limit };
   const g = cfsGross(s);
   if (momentKipIn <= 0) return { ixIn4: g.ixIn4 };
   const b = elasticBuckling(s, "bending", o.hole, o.direct);

@@ -347,7 +347,7 @@ function memberChecks(input: CfsMemberParsed): CfsMemberResult | { refused: stri
   }
   if (input.service && input.service.uniformPlf > 0) {
     const ws = input.service.uniformPlf / 12000 / count;
-    const inertia = direct ? directInertia(shape, (ws * L ** 2) / 8, { lyIn, ltIn }, { hole, kPhi, direct, braced: flangeHeld }) : { ixIn4: serviceInertia(shape, (ws * L ** 2) / 8, hole) };
+    const inertia = direct ? directInertia(shape, (ws * L ** 2) / 8, { lyIn, ltIn }, { hole, kPhi, direct, material: m, braced: flangeHeld }) : { ixIn4: serviceInertia(shape, (ws * L ** 2) / 8, hole) };
     const limit = L / input.service.spanOver;
     if ("missing" in inertia) checks.push({ key: "deflection", label: "Deflection", status: "not_checked", demand: null, capacity: limit, unit: "in", ratio: null, clause: "L2", how: inertia.missing });
     else {
