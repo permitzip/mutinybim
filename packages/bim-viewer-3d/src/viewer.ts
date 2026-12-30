@@ -13,7 +13,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, carryRevision, type BimElement, DEFAULT_SITE, draftElements, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, type Wall, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, carryRevision, type BimElement, DEFAULT_SITE, draftElements, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, resolveSavedOperationSteps, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, type Wall, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
 import { RoomLight } from "./room-light";
@@ -143,6 +143,7 @@ import { WalkCourseRun } from "./walk-course";
 import { WalkGameRun, type WalkGameControls, type WalkGameView } from "./walk-game";
 import { walkerAccent } from "./walk-colors";
 import { WalkMarks } from "./walk-marks";
+import { followWalkMap, type WalkMapFrame } from "./walk-map";
 import { WalkTogether, type Walker, type WalkPose } from "./walk-together";
 import { WalkCompany, type FollowEnd } from "./walk-company";
 import { lookKeyOf, walkKeyOf } from "./walk-keys";
@@ -604,6 +605,7 @@ export class ModelViewer3D {
   /** Grounded first-person walkthrough controller (gravity, stair-stepping, wall collision, pointer lock). */
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
+  private mapStep?: ReturnType<typeof followWalkMap> | undefined;
   private together: WalkTogether | null = null;
   /** What this walker's hands hold to climb. Null while they climb nothing, or their hands are busy. */
   private climbHeld: Held | null = null;
@@ -868,6 +870,7 @@ export class ModelViewer3D {
   private readonly nativePickRoots = [this.nativeRoot, this.positionPreviewRoot];
   /** Full travel bounds for the selected part, visible only in this viewer. */
   private readonly travelGhostRoot = new THREE.Group();
+  private readonly savedOpRouteRoot = new THREE.Group();
   private travelGhostMaterial: THREE.MeshBasicMaterial | null = null;
   private travelGhostSelection: { readonly partId: ElementId; readonly typeId: ElementId } | null = null;
   private positionPreview: { part: PartInstance; pose: { values: Record<string, ParamValue>; positionId?: string }; restore: Array<() => void> } | null = null;
@@ -1190,7 +1193,7 @@ export class ModelViewer3D {
     // The scene and the model's drawings stay where they are put, so a frame doesn't work out thousands of places again.
     this.scene.matrixAutoUpdate = this.nativeRoot.matrixAutoUpdate = false;
     this.visualAssetRoot.name = "visual-asset-root";
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.tufts.group, this.nearFiles.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.tufts.group, this.nearFiles.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.savedOpRouteRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, CLOSEST_NEAR_M, DEFAULT_FAR_M);
@@ -1468,6 +1471,7 @@ export class ModelViewer3D {
       if (this.gameRun?.step(this.gameWalk.pose(), this.perspective, delta, true, elapsed)) this.renderDirty = true;
       if (this.together?.ordersHistory() && !this.walkPlay.play.orderingAvailable()) this.together.stopOrderedHistory();
       if (this.together?.step(this.gameWalk, this.perspective, delta, undefined, "defer")) this.renderDirty = true;
+      this.mapStep?.(delta, this.lastAuthored?.view, this.gameWalk, this.together);
       if (this.walkLighting?.step(delta)) this.renderDirty = true;
       if (this.lightingController?.openEyes(delta)) this.renderDirty = true;
       if (this.lightingController) this.avatars.wardrobe.shadows.setEvenLight(this.lightingController.evenLight());
@@ -2076,6 +2080,7 @@ export class ModelViewer3D {
     const travelGhostSelection = this.travelGhostSelection;
     this.gameWalk?.modelChanging();
     this.clearTravelGhost();
+    this.clearSavedOperationRoute();
     this.clearPositionPreview(false);
     this.walkUse?.setTargets([]);
     this.lastAuthored = { accepted, view };
@@ -2260,6 +2265,7 @@ export class ModelViewer3D {
         this.travelGhostSelection = null;
       } else {
         this.refreshTravelGhost(view);
+        this.refreshSavedOperationRoute(view);
       }
     }
     // Previews (a drag, a route being drawn) leave the orbit point alone; it follows the model once the edit lands.
@@ -2534,6 +2540,7 @@ export class ModelViewer3D {
   /** Show every declared travel as its complete kernel-proven envelope. */
   setTravelGhost(partId: string, enabled: boolean): string | null {
     this.clearTravelGhost();
+    this.clearSavedOperationRoute();
     if (!enabled) {
       this.travelGhostSelection = null;
       return null;
@@ -2621,6 +2628,60 @@ export class ModelViewer3D {
     }
     this.travelGhostMaterial.color.copy(this.palette.hover.color);
     return this.travelGhostMaterial;
+  }
+
+  private clearSavedOperationRoute(): void {
+    if (!this.savedOpRouteRoot) return;
+    for (const child of [...this.savedOpRouteRoot.children]) {
+      this.savedOpRouteRoot.remove(child);
+      disposeObject(child);
+    }
+  }
+
+  /** Render swept 3D route segments for any selected part that carries saved operations. */
+  private refreshSavedOperationRoute(model: ModelState | null = this.lastAuthored?.view ?? null): void {
+    this.clearSavedOperationRoute();
+    if (!model || !this.savedOpRouteRoot) return;
+    const ids = new Set<string>();
+    if (this.selected?.source === "native") ids.add(this.selected.elementId);
+    if (this.groupIds) for (const id of this.groupIds) ids.add(id);
+    if (ids.size === 0) return;
+
+    const routeMat = this.travelMaterial();
+    for (const id of ids) {
+      const el = model.elements[id];
+      if (el?.kind !== "part" || !el.savedOperations?.length) continue;
+      for (const op of el.savedOperations) {
+        const resolved = resolveSavedOperationSteps(model, el, op);
+        if (!resolved.ok) continue;
+        const pathPoints: THREE.Vector3[] = [];
+        for (const step of resolved.steps) {
+          const s = kernelToScene(step.startCenterMm[0], step.startCenterMm[1], step.startCenterMm[2]);
+          const e = kernelToScene(step.endCenterMm[0], step.endCenterMm[1], step.endCenterMm[2]);
+          if (pathPoints.length === 0) pathPoints.push(new THREE.Vector3(s[0], s[1], s[2]));
+          pathPoints.push(new THREE.Vector3(e[0], e[1], e[2]));
+
+          const bMin = kernelToScene(step.sweptBounds.min[0], step.sweptBounds.max[1], step.sweptBounds.min[2]);
+          const bMax = kernelToScene(step.sweptBounds.max[0], step.sweptBounds.min[1], step.sweptBounds.max[2]);
+          const sx = Math.max(0.01, Math.abs(bMax[0] - bMin[0]));
+          const sy = Math.max(0.01, Math.abs(bMax[1] - bMin[1]));
+          const sz = Math.max(0.01, Math.abs(bMax[2] - bMin[2]));
+          const boxGeom = new THREE.BoxGeometry(sx, sy, sz);
+          const mesh = new THREE.Mesh(boxGeom, routeMat);
+          mesh.position.set((bMin[0] + bMax[0]) / 2, (bMin[1] + bMax[1]) / 2, (bMin[2] + bMax[2]) / 2);
+          mesh.renderOrder = 11;
+          mesh.add(outlineOf(boxGeom, this.palette.selected));
+          this.savedOpRouteRoot.add(mesh);
+        }
+        if (pathPoints.length >= 2) {
+          const lineGeom = new THREE.BufferGeometry().setFromPoints(pathPoints);
+          const line = new THREE.Line(lineGeom, this.palette.edge);
+          line.renderOrder = 12;
+          this.savedOpRouteRoot.add(line);
+        }
+      }
+    }
+    this.renderDirty = true;
   }
 
   private clearTravelGhost(): void {
@@ -2836,6 +2897,7 @@ export class ModelViewer3D {
     this.groupIds = ids && ids.size > 0 ? ids : null;
     this.drawOverlay(this.groupRoot, this.groupIds, this.palette.groupSelected);
     this.drawHighlight();
+    this.refreshSavedOperationRoute();
   }
 
   /**
@@ -2982,6 +3044,7 @@ export class ModelViewer3D {
     const model = this.lastAuthored?.view;
     if (model && this.travelGhostSelection) {
       this.clearTravelGhost();
+    this.clearSavedOperationRoute();
       this.refreshTravelGhost(model);
     }
   }
@@ -5986,6 +6049,13 @@ export class ModelViewer3D {
     return this.behind.onAim(listener);
   }
 
+  /** Follow the local walker and only the people already sharing this walk. */
+  onWalkMap(listener: (frame: WalkMapFrame) => void): () => void {
+    const step = followWalkMap(listener);
+    this.mapStep = step;
+    return () => { if (this.mapStep === step) this.mapStep = undefined; };
+  }
+
   /** Whose walk this is, so they see themselves in the colour and with the face others do. */
   nameWalker(self: WalkSelf): void {
     this.behind.name(self);
@@ -7160,6 +7230,7 @@ export class ModelViewer3D {
       this.selectedOverlayShown = nextSelectedId !== null;
     }
     if (this.highlightIds) this.drawHighlight();
+    this.refreshSavedOperationRoute();
     this.syncCropCaps();
     this.renderDirty = true;
     // Selecting does not move the orbit point: a completed click (setOrbitPoint) or a wheel zoom sets it.
@@ -7310,6 +7381,7 @@ export class ModelViewer3D {
     disposeObject(this.ghostRoot);
     this.clearPositionPreview();
     this.clearTravelGhost();
+    this.clearSavedOperationRoute();
     this.travelGhostMaterial?.dispose();
     this.travelGhostMaterial = null;
     for (const drawing of [this.redlineBefore, this.redlineAfter, this.proposedGoes, this.proposedComes]) drawing.clear();
@@ -7509,7 +7581,7 @@ export const READS: ReadonlySet<string> = new Set([
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getDepthProfile", "syncDepthProfile", "litBy", "walkLight", "onWalkLightChange", "onWalkInside", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "isCameraAerial", "floorBelow",
+  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "onWalkMap", "isCameraAerial", "floorBelow",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",
