@@ -220,6 +220,8 @@ export interface ApplyLedgerOptions {
 }
 
 export interface ApplyCall {
+  /** Collect only this pending render. An expired, consumed or mismatched run never starts new work. */
+  readonly pendingRenderId?: string;
   /** A fresh creation preview has a unique identity even when its source has not changed. */
   readonly distinctCreation?: boolean;
   /** The apply's identity: retry scope, caller and exact apply_with.args. */
@@ -494,6 +496,13 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     async answer(call) {
       forget();
       const before = ended.get(call.key);
+      if (call.pendingRenderId !== undefined) {
+        const active = running.get(call.key);
+        const id = before?.answeredPending ? before.applyId : active?.answeredPending ? active.id : undefined;
+        if (tool !== "bim_run_script" || before?.holds || id !== call.pendingRenderId) {
+          return json({ status: "refused", message: "No matching pending render remains available. Check the model's files before starting a new render.", nothing_changed: true });
+        }
+      }
       if (before && before.callerId !== call.callerId) return refusedReplay("unknown");
       if (before && !before.holds) {
         return shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
