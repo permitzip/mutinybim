@@ -684,6 +684,68 @@ describe("evaluateMultiZoneSystemFromModel & ventilationMultiZoneCalc end-to-end
     expect(r.votCfm).toBeCloseTo(840 / 0.8325, 4);
   });
 
+  function remoteSupply(extra: readonly BimElement[], namedType: string): ModelState {
+    return model([
+      diffuserType(), starterPartType("builtin:rtu-5-ton@3", "type-rtu"),
+      starterPartType("builtin:return-grille-24@1", "type-rg"),
+      dining(), kitchen(), space("store", "103", "Store", 80, 0, 10, 10),
+      zone("z-dining", "Dining", ["sp-dining"], "rtu-1"),
+      zone("z-kitchen", "Kitchen", ["sp-kitchen"], "rtu-1"),
+      part("rtu-1", "type-rtu", "RTU-1", -10, 0, { outdoor_cfm: 1000 }),
+      part("rtu-2", "type-rtu", "RTU-2", -20, 0, { outdoor_cfm: 500 }),
+      part("sd-1", "type-sd", "SD-1", 10, 10, { airflow: 1200, serves_zone: "Kitchen" }),
+      part("sd-2", "type-sd", "SD-2", 60, 10, { airflow: 500 }),
+      part("remote", namedType, "SD-3", 85, 5, { airflow: 300, serves_zone: " kItChEn " }),
+      part("return", "type-rg", "RG", 87, 5, { airflow: 900, serves_zone: "Kitchen" }),
+      ...extra,
+    ]);
+  }
+
+  function supplyCheck(m: ModelState, expected: 1700 | 2000) {
+    const engine = new VentilationEngine({ uses: catalog });
+    const result = evaluateMultiZoneSystemFromModel(m.elements, asElementId("rtu-1"), { engine, standard: "ashrae_62_1" });
+    expect(result.vpsCfm).toBe(expected);
+    expect(result.zones.map(z => z.primaryAirflowVpzCfm)).toEqual([1200, expected - 1200]);
+    // 705 + 135 cfm breathing-zone demand. Dining controls in both cases.
+    const ev = 1 + 840 / expected - 705 / 1200;
+    expect(result.votCfm).toBeCloseTo(840 / ev, 2);
+    expect(result.unitComparison).toBe(expected === 2000 ? "short" : "meets");
+    withReader(engine, () => {
+      const run = new CalcRegistry().register(ventilationMultiZoneCalc).run({
+        calc: "mech.ventilation_multi_zone", inputs: { unit_id: "rtu-1", standard: "ashrae_62_1" },
+        model: m, modelKey: createHash("sha256").update(JSON.stringify(m)).digest("hex"),
+      });
+      if (!run.ok) throw new Error(run.reason);
+      expect(Object.fromEntries(run.run.values.map(v => [v.key, v.value]))).toMatchObject({
+        vps_cfm: expected, vou_cfm: 840, vot_cfm: expected === 2000 ? 1009.01 : 926.52,
+        unit_oa_cfm: 1000, unit_comparison: expected === 2000 ? "short" : "meets",
+      });
+    });
+    return renderVentilationTable(m, { kind: "ventilation", scope: { kind: "zone", zoneId: asElementId("z-kitchen") } }, engine);
+  }
+
+  it("tracks a remote diffuser's room assignment even without a type record", () => {
+    const area = zone("store-zone", "Store", ["store"]);
+    const free = remoteSupply([area], "absent-type");
+    const block = supplyCheck(free, 2000);
+    supplyCheck(remoteSupply([{ ...area, servedBy: asElementId("rtu-2") }], "absent-type"), 1700);
+    expect(block.dependsOn).not.toContain("return");
+    expect(block.dependsOn).toEqual(expect.arrayContaining(["remote", "absent-type", "store", "store-zone"]));
+  });
+
+  it("tracks the other unit's link excluding a remote named diffuser", () => {
+    const link: BimElement = {
+      kind: "service_link", id: asElementId("air-2"), version: 1, authoredRev: {}, trade: "mechanical", role: "branch", description: "",
+      source: { elementId: asElementId("rtu-2"), port: "supply", positions: [] },
+      members: [{ elementId: asElementId("remote"), connector: "neck" }],
+    };
+    const linked = remoteSupply([link], "type-sd");
+    const block = supplyCheck(linked, 1700);
+    supplyCheck(remoteSupply([], "type-sd"), 2000);
+    expect(supplyCheck(linked, 1700).dependsOn).toEqual(block.dependsOn);
+    expect(block.dependsOn).toEqual(expect.arrayContaining(["remote", "type-sd", "rtu-2", "air-2"]));
+  });
+
   it("runs ventilationMultiZoneCalc through CalcRegistry in both model mode (unit_id) and standalone mode (zones)", () => {
     const m = model([
       dining(),

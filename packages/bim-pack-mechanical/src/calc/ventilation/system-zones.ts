@@ -465,6 +465,13 @@ export function systemZoneReads(elements: Elements, unitId: ElementId): readonly
     for (const s of spacesOfZone(elements, zone.id)) for (const id of [s.id, ...leaves(s.id)]) addRoom(id);
   }
   for (const o of own.outlets) if (o.spaceId !== null) addRoom(o.spaceId);
+  // The same source can reach multiple rooms and named terminals. Read its path once.
+  const watched = new Set<ElementId>([unitId]);
+  const watchSource = (id: ElementId): void => {
+    if (watched.has(id)) return;
+    watched.add(id);
+    for (const read of supplyOutletsOf(elements, id).reads) out.add(read);
+  };
   for (const id of rooms) {
     out.add(id);
     for (const zone of zonesOfSpace(elements, id)) {
@@ -473,29 +480,30 @@ export function systemZoneReads(elements: Elements, unitId: ElementId): readonly
       if (unit) out.add(unit.id);
       if (unit?.kind === "part") out.add(unit.typeId);
     }
-    for (const source of sourcesInRoom(elements, id) ?? []) for (const read of supplyOutletsOf(elements, source.id).reads) out.add(read);
+    for (const source of sourcesInRoom(elements, id) ?? []) watchSource(source.id);
   }
   for (const part of elementsOfKind(elements, "part")) {
     const type = elements[part.typeId];
     // Track an absent type too. Restoring it alone can add a source or diffuser to the room index.
-    if (!type) {
-      // Until then, the minimal-model fallback reads airflow directly from the instance.
+    const def = type?.kind === "part_type" ? type.definition : null;
+    if (!def) {
       out.add(part.id).add(part.typeId);
-      continue;
+      // The minimal-model fallback still reads the terminal's label and location.
+      if (!isSupplyAirTerminal(null, part)) continue;
     }
-    if (type.kind !== "part_type") continue;
     // A duct-only source disappears from the room index until its type is restored.
     // Watch the type once, even when no zone names the unit.
-    const def = type.definition;
-    if (def.category === "mechanical_equipment" && !isLiveElement(type) && !out.has(part.typeId)
+    if (def?.category === "mechanical_equipment" && !isLiveElement(type) && !out.has(part.typeId)
       && def.connectors.some(c => c.domain === "duct" && c.systemKind === "supply_air" && c.flowDirection === "out")) {
       out.add(part.typeId);
     }
-    if (def.category !== "air_terminal") continue;
+    if (def && def.category !== "air_terminal") continue;
     const at = spaceOf(elements, part.id);
     if (at && rooms.has(at.id)) out.add(part.id).add(part.typeId);
     else if (terminalZoneNames(def, part).some(name => names.has(name)) && isSupplyAirTerminal(def, part)) {
       out.add(part.id).add(part.typeId);
+      // An existing supply link can exclude the diffuser without a shared room.
+      for (const sourceId of feedersOf(elements, part.id) ?? []) watchSource(sourceId);
       // Moving the diffuser into a served room or changing that room's zoning changes the fallback.
       if (at) {
         out.add(at.id);
