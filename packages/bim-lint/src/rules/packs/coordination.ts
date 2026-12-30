@@ -1,9 +1,11 @@
-import { faceHoldsUp, forEachRingEdge, inspectPlanRings, planHostHoles, pointInOutline, portInfo, surfaceFaceRow, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBodyProfile, wallSpan, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, openingWrapOf, partFootprint, partIsSlab, partToWorld, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, SEATED_TOLERANCE_MM, type BimElement, type ModelState, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { assignedMaterialId, faceHoldsUp, forEachRingEdge, inspectPlanRings, planHostHoles, pointInOutline, portInfo, surfaceFaceRow, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBodyProfile, wallSpan, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, openingWrapOf, partFootprint, partIsSlab, partToWorld, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, SEATED_TOLERANCE_MM, type BimElement, type ModelState, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { castInHost, isCastInPair, pastHost } from "../../cast-in";
 import { facetDepthMm, growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type ConvexCorners, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
-import { footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
+import { extrusionFootprint, footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
 import { slabOpeningPieces, standsInOpening } from "../../geometry/slab-overlap";
 import { middleBase, voidBase, voidBox } from "../../geometry/wall-cuts";
+import { heldToStructure, isMemberPart } from "../../body-pairs";
 import { boxGap, depthText, enoughDepthMm, leastNeighborGapMm, measureNeighborPair, moveOutText } from "../../measure-bodies";
 import { nearPlumb, type BodyRecord } from "../../index-state";
 import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, measuredFinding, measuredOnOutline, partMaterialPieces, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
@@ -60,6 +62,13 @@ import { CLASH_OUTLINE, framingThroughShell, crossesRoofFace } from "./shell-cro
  * It starts one thing: running out through a roof or an exterior wall
  * (`framingThroughShell`), which is clash-hard too. So is a native beam that
  * runs into a roof.
+ * A part brought in from IFC as a slab or a member (`partTypeIsFabric`) is
+ * building fabric: an obstacle too, held to the same clearance. A rafter on
+ * its beam or a mullion against its wall is no clash. It starts nothing of
+ * ours. A linked duct or pipe can't start a pair, so a member starts that one;
+ * a slab doesn't, as linked pipes pass through floors by design. Another
+ * generic part (a panel in its mullions) keeps the clearance and tolerance
+ * between parts there: near its member is where it belongs.
  * Structure against structure belongs to the structural add-on
  * (`struct.member_clash`), which reads members with an axis and ends.
  *
@@ -82,6 +91,10 @@ import { CLASH_OUTLINE, framingThroughShell, crossesRoofFace } from "./shell-cro
  * An add-on's rule can read a pair closer than two solids can (a pipe in a
  * hole its joist's code allows). While that rule runs, the pair is its own to
  * report and none of these rules list it (`RuleDef.settles`).
+ *
+ * A part cast into another element (`castInId`: a reinforcing cage in its
+ * pier) meets that one element by design, as far as it stands inside it.
+ * What comes out is `cast-in-host`'s to report (`cast-in-host.ts`).
  *
  * What stands wholly in the studs of a wall that states its layers (a riser, a
  * device box) meets no wall either, nor does a pipe that comes square through
@@ -676,13 +689,16 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
   const checkDeck = el.kind === "component" || el.kind === "slab";
   if (checkDeck && ctx.linked.length === 0) return out;
   const body = ctx.body(el.id);
-  if (!body || (checkDeck ? body.kind !== "structure" : !INITIATORS.has(body.kind))) return out;
+  // A member speaks for the linked services through it.
+  const isMember = body !== undefined && isMemberPart(ctx.model.elements, { el, role: body.kind });
+  if (!body || (checkDeck ? body.kind !== "structure" : isMember ? ctx.linked.length === 0 : !INITIATORS.has(body.kind))) return out;
   const soft = ctx.config.soft_clearance_in * MM_PER_IN;
   const structure = ctx.config.structure_clearance_in * MM_PER_IN;
   const far = Math.max(soft, structure, 1);
   const isPart = el.kind === "part";
   for (const other of ctx.obstaclesNear(checkDeck ? body.box : growAabb(body.box, far))) {
     if (checkDeck && !isLinkedDeck(other)) continue;
+    if (isMember && other.linkedKind !== "mep") continue;
     if (other.key === body.key) continue;
     // Two elements whose heights are both assumed from different level names can't be compared in height.
     if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
@@ -710,12 +726,15 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     // The native penetration rule can only pick up a native slab. A linked
     // deck has no native void record. Never discard a riser just for being plumb.
     if (surface && plumb && other.elementId && (floor?.kind !== "slab" || floor.placement?.kind !== "area" || !floor.placement.holes?.length)) continue;
-    const isStructure = other.kind === "roof" || other.kind === "architecture" || other.kind === "structure" || (other.kind === "linked_obstacle" && other.linkedKind !== "mep");
+    const isStructure = (other.kind === "linked_obstacle" && other.linkedKind !== "mep") || heldToStructure(ctx.model.elements, { el, role: body.kind }, { el: obstacle, role: other.kind });
     const clearanceMm = isStructure ? structure : soft;
     // Boxes farther apart than the clearance can't hold solids closer than it (overlapping boxes have gap 0 and must still be tested when clearance is 0).
     const gap = boxGap(body.box, other.box);
     if (gap > 0 && (gap >= clearanceMm || linkedContact(el, other))) continue;
     yield;
+    // Reinforcing in the pier it says it is cast into: only what comes out of the pier is a clash.
+    const cast = obstacle && isCastInPair(el, obstacle) ? (castInHost(el) === obstacle.id ? { part: el, host: obstacle } : { part: obstacle, host: el }) : null;
+    if (cast && !pastHost((cast.part === el ? body : other).pieces(), (cast.part === el ? other : body).pieces(), ctx.config.tolerance_in * MM_PER_IN)) continue;
     const ownFacet = facetDepthMm(body.pieces());
     yield;
     // A round or oval section is measured on corners that sit on its curve, so the real solids can be nearer by
@@ -787,6 +806,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     if (floor?.kind === "slab" && (measure.kind !== "overlap" || !inHostOpening(ctx, body, other, floor))) continue;
     // An add-on's rule that reads this pair closer than two solids (a pipe in a joist's hole) speaks for it.
     if (obstacle && ctx.settled(obstacle, el, measure)) continue;
+    if (cast && ctx.settled(cast.part, cast.host, measure)) continue;
     out.push({
       other, measure, clearanceMm, isStructure,
       ...(leastMm !== undefined ? { leastMm } : {}),
@@ -988,10 +1008,18 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, rule: "clash-hard" | "clas
 /** Review pairs exceeding this fraction of the smaller footprint. Containment alone does not establish a duplicate. */
 const DUPLICATE_SHARE = 0.9;
 
-/** What a duplicate is compared by: slabs with slabs, parts with parts of the same category. Null: not checked. */
+/** What a duplicate is compared by. Null: not checked. */
 function duplicateGroup(ctx: RuleContext, el: BimElement | undefined): string | null {
   if (isAnalyticalStandIn(el)) return null;
   if (el?.kind === "slab") return "slab";
+  if (el?.kind === "wall") {
+    // A path's chord or an attached wall's bounding box need not be occupied.
+    const p = el.placement;
+    if (el.bodyProfile || el.endAttachments || el.cuts?.length ||
+        (p && (p.kind !== "line" || p.topLevelId || p.topSurface || p.baseSurface || p.startOffsetMm ||
+          p.endOffsetMm || p.rollDeg || p.lateral !== "center" || p.vertical !== "bottom"))) return null;
+    return "wall";
+  }
   if (el?.kind !== "part" || el.planned !== undefined) return null;
   const type = ctx.model.elements[el.typeId];
   if (type?.kind !== "part_type") return null;
@@ -1001,11 +1029,37 @@ function duplicateGroup(ctx: RuleContext, el: BimElement | undefined): string | 
   return category === "generic" ? `generic:${familyName}` : `part:${category}`;
 }
 
+/** Equal thickness on a common axis makes the footprint share the length share.
+ * Project from the same wall on full and scoped checks, including reversed runs. */
+function duplicateWallShare(ctx: RuleContext, a: Wall, b: Wall): number {
+  if (a.placement?.levelId !== b.placement?.levelId || a.partition?.level !== b.partition?.level ||
+      a.height !== b.height || a.thickness !== b.thickness || a.wallType !== b.wallType || a.typeId !== b.typeId ||
+      a.constructionStageId !== b.constructionStageId || a.classId !== b.classId) return 0;
+  const dx = a.end.x - a.start.x;
+  const dy = a.end.y - a.start.y;
+  const length = Math.hypot(dx, dy);
+  if (!(length > 0)) return 0;
+  const onLine = (p: Vec2) => Math.abs(dx * (p.y - a.start.y) - dy * (p.x - a.start.x)) <= 1e-6 * length;
+  if (!onLine(b.start) || !onLine(b.end)) return 0;
+  const along = (p: Vec2) => (dx * (p.x - a.start.x) + dy * (p.y - a.start.y)) / length;
+  const start = along(b.start);
+  const end = along(b.end);
+  const overlap = Math.min(length, Math.max(start, end)) - Math.max(0, Math.min(start, end));
+  if (!(overlap > 0)) return 0;
+  const share = overlap / Math.min(length, Math.abs(end - start));
+  if (share <= DUPLICATE_SHARE) return 0;
+  // A second wall may fill an opening. Consult the host index only for plausible pairs.
+  const { elements } = ctx.model;
+  if (assignedMaterialId(elements, a) !== assignedMaterialId(elements, b) ||
+      hostVoidsOf(elements, a.id).length || hostVoidsOf(elements, b.id).length) return 0;
+  return share;
+}
+
 /** A slab's drawn outline and openings; a part's footprint turned with it, so a part turned 45° doesn't claim its whole plan box. */
 function footprintOf(ctx: RuleContext, el: BimElement, box: BodyRecord["box"]): Footprint {
   if (el.kind === "slab") return inspectPlanRings(el) ?? { outline: [] };
   const type = el.kind === "part" ? ctx.model.elements[el.typeId] : undefined;
-  if (el.kind === "part" && type?.kind === "part_type") return { outline: partFootprint(type, el) };
+  if (el.kind === "part" && type?.kind === "part_type") return extrusionFootprint(type, el) ?? { outline: partFootprint(type, el) };
   return { outline: [{ x: box.min.x, y: box.min.y }, { x: box.max.x, y: box.min.y }, { x: box.max.x, y: box.max.y }, { x: box.min.x, y: box.max.y }] };
 }
 
@@ -1015,9 +1069,9 @@ function duplicateFootprints(ctx: RuleContext, el: BimElement): void {
   const group = duplicateGroup(ctx, el);
   const body = ctx.body(el.id);
   if (group === null || !body) return;
-  const mine = footprintOf(ctx, el, body.box);
-  const myArea = footprintArea(mine);
-  if (myArea <= 0) return;
+  const mine = el.kind === "wall" ? null : footprintOf(ctx, el, body.box);
+  const myArea = mine && footprintArea(mine);
+  if (myArea !== null && myArea <= 0) return;
   for (const other of ctx.bodiesNear(body.box)) {
     if (other.elementId === null || other.elementId === el.id) continue;
     const them = ctx.model.elements[other.elementId];
@@ -1025,18 +1079,24 @@ function duplicateFootprints(ctx: RuleContext, el: BimElement): void {
     if (!ctx.coexists(el.id, them.id)) continue;
     // Stacked, not coincident: a pad on a floor slab, a unit on another's top.
     if (Math.min(body.box.max.z, other.box.max.z) - Math.max(body.box.min.z, other.box.min.z) <= 0) continue;
-    const theirs = footprintOf(ctx, them, other.box);
-    const smaller = Math.min(myArea, footprintArea(theirs));
-    if (smaller <= 0) continue;
     // A scoped edit may visit only the second member. Use the same clipping
     // order and reference level as a full scan, which visits ids in order.
     const mineFirst = el.id < them.id;
-    const share = (mineFirst ? sharedFootprintArea(mine, theirs) : sharedFootprintArea(theirs, mine)) / smaller;
+    const first = mineFirst ? el : them;
+    const second = mineFirst ? them : el;
+    let share: number;
+    if (first.kind === "wall" && second.kind === "wall") {
+      share = duplicateWallShare(ctx, first, second);
+    } else {
+      if (!mine || !myArea) continue;
+      const theirs = footprintOf(ctx, them, other.box);
+      const smaller = Math.min(myArea, footprintArea(theirs));
+      if (smaller <= 0) continue;
+      share = (mineFirst ? sharedFootprintArea(mine, theirs) : sharedFootprintArea(theirs, mine)) / smaller;
+    }
     // Ignore only floating-point noise from conversion, clipping and area
     // division at the exact threshold. The share is unitless and at most 1.
     if (share - DUPLICATE_SHARE <= 8 * Number.EPSILON) continue;
-    const first = mineFirst ? el : them;
-    const second = mineFirst ? them : el;
     const c = sharedCentre(body.box, other.box);
     ctx.emit({
       rule: "duplicate-footprint",
@@ -1223,13 +1283,13 @@ export const coordinationRules: readonly RuleDef[] = [
         elementIds: [el.id],
         at: { level: hint?.kind === "level" ? hint.name : (el.partition?.level ?? ""), x_ft: 0, y_ft: 0, z_ft: 0 },
         message: clip(`${ctx.name(el.id)} isn't placed yet: ${n} planned element${n === 1 ? "" : "s"} not checked for clashes`),
-        fix: { tool: "bim_place_part", hint: clip(`place ${ctx.name(el.id)} (Not placed yet › Place, or bim_place_part with part_id) to check it`, 120) },
+        fix: { tool: "bim_place_part", hint: "place it: Not placed yet › Place, a place_planned_part edit, or bim_place_part with part_id" },
       });
     },
   },
   {
     id: "clash-hard",
-    version: 13,
+    version: 14,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1249,7 +1309,7 @@ export const coordinationRules: readonly RuleDef[] = [
     // overlap with those may be with a hole. It is a place to look, with an id of its own: accepted here, the same
     // pair still comes up under clash-hard once its real shape is measured.
     id: CLASH_OUTLINE,
-    version: 4,
+    version: 5,
     pack: "coordination",
     hardClash: true,
     softens: "clash-hard",
@@ -1281,7 +1341,7 @@ export const coordinationRules: readonly RuleDef[] = [
         const crossing = p.crossing;
         if (!crossing) continue;
         const opening = ctx.name(crossing.void.elementId);
-        emitPair(ctx, "penetration", "info", el, p, `${a} passes through ${otherName(ctx, p.other)} at ${opening}`, `sleeve and seal ${a} where it passes ${opening}`, "bim_set_element_values");
+        emitPair(ctx, "penetration", "info", el, p, `${a} passes through ${otherName(ctx, p.other)} at ${opening}`, `sleeve and seal ${a} where it passes ${opening}`, "bim_run_script");
       }
       // Risers: the clash pairs leave plumb runs and slabs alone, so every floor they pass is listed here.
       const body = ctx.body(el.id);
@@ -1295,7 +1355,7 @@ export const coordinationRules: readonly RuleDef[] = [
         if (pairsOf(ctx, el).some((pair) => pair.clipsHole && pair.other.key === other.key)) continue;
         if ((ctx.measured(body.key, other.key, 1) ?? measureNeighbor(ctx, body, other, 1)).kind !== "overlap") continue;
         const p: PairResult = { other, measure: { kind: "gap", gapMm: 0 }, clearanceMm: 0, isStructure: true };
-        emitPair(ctx, "penetration", "info", el, p, `${a} passes through floor ${otherName(ctx, other)}`, `sleeve and seal ${a} where it passes ${otherName(ctx, other)}, or model a shaft`, "bim_set_element_values");
+        emitPair(ctx, "penetration", "info", el, p, `${a} passes through floor ${otherName(ctx, other)}`, `sleeve and seal ${a} where it passes ${otherName(ctx, other)}, or model a shaft`, "bim_run_script");
       }
     },
   },
@@ -1313,7 +1373,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-soft",
-    version: 13,
+    version: 14,
     pack: "coordination",
     pairsOnly: true,
     severity: "warning",
@@ -1366,12 +1426,12 @@ export const coordinationRules: readonly RuleDef[] = [
   {
     // When several agents build one model, one thing gets built twice: a device on its symbol and again on its label, two steps' bollards.
     id: "duplicate-footprint",
-    version: 1,
+    version: 2,
     pack: "coordination",
     severity: "warning",
-    title: "Two slabs or same-category parts overlap more than 90% of the smaller footprint (generic parts must share a family)",
+    title: "Two slabs, matching straight walls on one line or same-category parts overlap more than 90% of the smaller footprint (generic parts must share a family)",
     scope: "element",
-    kinds: ["part", "slab"],
+    kinds: ["part", "slab", "wall"],
     run: (ctx, el) => duplicateFootprints(ctx, el),
   },
   // Against linked discipline drawings (DWG, DXF, vector PDF) rather than solids.

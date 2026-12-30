@@ -5,12 +5,12 @@
  * section is measured on corners that sit on its curve, so a gap is a range:
  * the least the real gap can be, and the gap measured on the corners.
  */
-import { componentPlanOutline, elementValues, isAnalyticalStandIn, isLiveElement, kindBodyBox, levelOf, modelLevels, partGeometryEpoch, normalizeLevelName, resolveField, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { componentPlanOutline, elementValues, isAnalyticalStandIn, isLiveElement, kindBodyBox, levelOf, modelLevels, partGeometryEpoch, normalizeLevelName, resolveField, type BimElement, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import { aabbOfPoints, facetDepthMm, growAabb, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
 import { leastNeighborGapMm, measureNeighborPair, type MeasuredBody } from "./measure-bodies";
 import { coarsePieces, elementName, elementShape, isTangentJoint, partShapeBasis, type BodyRole, type ElementShape } from "./shapes";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { bodyJoint, coexist } from "./body-pairs";
+import { bodyJoint, coexist, heldToStructure } from "./body-pairs";
 import { expectsBody } from "./nearby-bodies";
 import { UniformGrid } from "./spatial/grid";
 
@@ -39,6 +39,8 @@ export interface ClearanceReadings {
 }
 
 export interface ClearanceReadingOptions {
+  /** Display units for run sizes in the names. Measurements stay in millimetres. */
+  readonly unitSystem?: UnitSystem;
   /** Between services. Default 1 in., as the soft clash check. */
   readonly softClearanceMm?: number;
   /** To walls, roofs and structure. Default 2 in., as the soft clash check. */
@@ -116,8 +118,8 @@ function placedOf(elements: Elements): PlacedIndex {
 }
 
 /** The clash check's short name, or the kind and mark where that is only the element's id. */
-function nameOf(elements: Elements, el: BimElement): string {
-  const name = elementName(elements, el);
+function nameOf(elements: Elements, el: BimElement, units?: UnitSystem): string {
+  const name = elementName(elements, el, units);
   if (name !== el.id) return name;
   const field = resolveField(elements, el.id, "mark").value;
   const values = "values" in el && el.values && typeof el.values === "object" ? (el.values as Readonly<Record<string, unknown>>) : {};
@@ -166,7 +168,7 @@ export function clearanceReadings(elements: Elements, id: string, options: Clear
     const other = placed[slot];
     if (!other || other === own || isAnalyticalStandIn(other.el) || !coexist(model, id, other.el.id)) continue;
     if (!other.shape) { unread.push(other.el.id); continue; }
-    const clearanceMm = STRUCTURE.has(own.shape.role) || STRUCTURE.has(other.shape.role) ? structure : soft;
+    const clearanceMm = heldToStructure(elements, { el: own.el, role: own.shape.role }, { el: other.el, role: other.shape.role }) ? structure : soft;
     let theirs;
     try {
       if (joined(id, other.el.id)) continue;
@@ -184,7 +186,7 @@ export function clearanceReadings(elements: Elements, id: string, options: Clear
       { elementId: id, box: own.shape.box, pieces: () => pieces },
       { elementId: other.el.id, box: other.shape.box, pieces: () => theirs }, clearanceMm, true);
     if (leastMm >= clearanceMm) continue;
-    out.push({ id: other.el.id, name: nameOf(elements, other.el), clearanceMm, gapMm, leastMm });
+    out.push({ id: other.el.id, name: nameOf(elements, other.el, options.unitSystem), clearanceMm, gapMm, leastMm });
   }
   out.sort((a, b) => a.leastMm - b.leastMm || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { readings: out, unread: unread.sort() };
@@ -218,7 +220,7 @@ export interface ClearanceEvidence {
   readonly status: ClearanceEvidenceStatus;
   readonly first: ClearanceEvidenceBody;
   readonly second: ClearanceEvidenceBody;
-  /** The clearance the soft clash check holds this pair to (to structure, else between services); null when not measured. */
+  /** The clearance the soft clash check holds this pair to (to structure, else between services, as a panel beside a member brought in from IFC is); null when not measured. */
   readonly clearanceMm: number | null;
   /**
    * `measured`: the gap on the solids, the most the real gap can be. `broad_phase_only`: the gap between boxes or
@@ -278,7 +280,7 @@ export function clearanceEvidence(elements: Elements, firstId: string, secondId:
   };
   const describe = (id: string): ClearanceEvidenceBody & { readonly box?: Aabb; readonly pieces?: readonly Convex[] } => {
     const el = elements[id];
-    const name = el ? nameOf(elements, el) : id;
+    const name = el ? nameOf(elements, el, options.unitSystem) : id;
     const entry = byId.get(id);
     const role = entry?.shape ? (STRUCTURE.has(entry.shape.role) ? "structure" : "service") : null;
     if (!entry) return { id, name, role, read: unplaced.includes(id) ? "unread" : "none" };
@@ -302,7 +304,8 @@ export function clearanceEvidence(elements: Elements, firstId: string, secondId:
   }
   if (!coexist(model, firstId, secondId)) return out("unsupported", "The two are in phases that never stand together, so the check does not compare them.");
   for (const b of [first, second]) if (b.read === "unread") return out("unread", `${b.name}'s body could not be worked out, so the gap is not known. It is not clear.`);
-  const clearanceMm = first.role === "structure" || second.role === "structure" ? structure : soft;
+  const body = (id: string) => ({ el: elements[id], role: byId.get(id)?.shape?.role });
+  const clearanceMm = heldToStructure(elements, body(firstId), body(secondId)) ? structure : soft;
   if (joined(firstId, secondId)) return out("unsupported", "The two are joined end to end, so the clash check leaves the pair out.");
   const r = (v: number) => Math.round(v * 100) / 100;
   if (!first.pieces || !second.pieces) {
