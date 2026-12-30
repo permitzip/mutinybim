@@ -4,6 +4,92 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## 400/230 V three-phase network and loads
+
+Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.
+
+Run it: `npm run example -- network-400-230v`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/network-400-230v.ts`](../../packages/bim-script/examples/network-400-230v.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * 400/230 V three-phase four-wire network (#2727).
+ *
+ * Sets the project's electrical supply standard to `"iec_400_230"`, places the
+ * starter 400Y/230 V panelboard (`builtin:panelboard-250-400-mcb@1`), and
+ * circuits both a 230 V single-pole load (one phase and neutral) and a 400 V
+ * three-pole load (three phases) from it.
+ *
+ * Illustrative connectivity and voltage-system example only; does not perform
+ * IEC cable or breaker sizing.
+ */
+import { building, defineScript, electrical, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Configure a 400/230 V three-phase network and circuit 230 V 1-pole and 400 V 3-pole loads." },
+  reads: { levels: true, kinds: ["part", "part_type", "service_catalog", "service_link"] },
+  parameters: {},
+  run(ctx) {
+    const standard = electrical.setSupplyStandard(ctx, "iec_400_230");
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // Place the starter 250 A 400Y/230 V 36-circuit panelboard.
+    const panel = equipment.place(ctx, {
+      level,
+      type: "builtin:panelboard-250-400-mcb@1",
+      at: { x: ft(2), y: ft(2) },
+      mark: "DB-1",
+    });
+
+    // Place a 230 V single-pole socket/load and a 400 V three-pole machine load.
+    const socketType = parts.part("Socket outlet", { type: "16A 230V 1P+N", category: "electrical_device" });
+    socketType.box({ length: mm(80), width: mm(50), height: mm(80) });
+    socketType.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: 230, poles: 1, flow: 1800 });
+
+    const motorType = parts.part("Industrial machine", { type: "400V 3P 7.5 kVA", category: "mechanical_equipment" });
+    motorType.box({ length: mm(600), width: mm(500), height: mm(700) });
+    motorType.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: 400, poles: 3, flow: 7500 });
+
+    const socket = equipment.place(ctx, { level, type: "example:iec-socket-230v@1", definition: socketType.build(), at: { x: ft(8), y: ft(2) }, mark: "S-1" });
+    const motor = equipment.place(ctx, { level, type: "example:iec-motor-400v@1", definition: motorType.build(), at: { x: ft(14), y: ft(2) }, mark: "M-1" });
+
+    // Circuit the 230 V 1-pole load on phase A + neutral (slot 1) and the 400 V 3-pole load on phases A-B-C (slots 2, 4, 6).
+    const ckt1 = ctx.id("ckt-230v");
+    ctx.edit({
+      type: "create_service_link",
+      linkId: ckt1,
+      sourceId: panel.id,
+      positions: [1],
+      members: [{ elementId: socket.id, connector: "power" }],
+      electrical: { ratingA: 16 },
+    });
+    const ckt2 = ctx.id("ckt-400v");
+    ctx.edit({
+      type: "create_service_link",
+      linkId: ckt2,
+      sourceId: panel.id,
+      positions: [2, 4, 6],
+      members: [{ elementId: motor.id, connector: "power" }],
+      electrical: { ratingA: 20 },
+    });
+
+    ctx.report("400/230 V network", {
+      supplyStandard: electrical.supplyStandard(ctx),
+      appliedStandard: standard,
+      panelId: panel.id,
+      circuits: [
+        { id: ckt1, load: socket.id, voltageV: 230, poles: 1 },
+        { id: ckt2, load: motor.id, voltageV: 400, poles: 3 },
+      ],
+    });
+    ctx.label("Configure 400/230 V supply and circuit 230 V 1P + 400 V 3P loads");
+  },
+});
+```
+
 ## Name the elements a text note is about
 
 Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.
@@ -11189,8 +11275,10 @@ export default defineScript({
     const east = lav("demo-dwv-lav-e", 610, -20, 0, "DR-L1");
     const west = lav("demo-dwv-lav-w", -610, 20, 180, "DR-L2");
     const arm = { ...base, size: pvc(1.25), height: units.ft(-1), trunk: riser.segment(1), points: [pt(R.x, R.y)] };
-    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", to: routes.atConnector(east.id, "w") });
-    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
+    // One vertical-inlet trap at each tailpiece. The arm reaches the stack directly.
+    const trap = { family: "dwv.fixture_p_trap", params: { seal_mm: 63.5 } };
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", fittings: { drain_turn_vh: trap }, to: routes.atConnector(east.id, "w") });
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_turn_vh: trap, drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
     // One fitting on the riser, with an opening (branch, branch_2) on each side; the venting rules see both lavatories on it.
     const double = routes.hostedOn(ctx, riser.segment(1)).find((f) => f.double) ?? null;
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
@@ -27459,6 +27547,65 @@ export default defineScript({
 });
 ```
 
+## A detail at its own scale on a PDF page (G-956)
+
+Reads the named regions of the Showcase's synthetic plan-and-detail page and records shaft S1's width inside Detail 3 at the detail's own scale, not the page's. A measurement across the detail's edge would be refused. The measurement stays pending and the model's quantities are unchanged.
+
+Run it: `npm run example -- reference-region-scale --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/reference-region-scale.ts`](../../packages/bim-script/examples/reference-region-scale.ts).
+
+```ts
+/**
+ * A detail drawn at its own scale on a linked PDF page (Showcase sheet G-956). The synthetic page on Level 2 has a
+ * plan, calibrated from its 10 m bar, and Detail 3, drawn five times larger and named as a region calibrated from its
+ * own 1 m bar. The script reads the page's regions and measures shaft S1's width inside Detail 3 at the detail's
+ * scale. A measurement that crossed the detail's edge would be refused. It stays pending until a person reviews it,
+ * and it never changes the model's own quantities. On a model without that page, the script links the same synthetic
+ * page to the first level and names the region first.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["underlay-g956-plan-and-detail"] },
+  parameters: {},
+  run(ctx) {
+    // The page's saved digest and size. Points are page units from the lower left.
+    const digest = "sha256:" + "5e1c".repeat(16);
+    const pageSize = { x: 320, y: 160 };
+    let underlayId = "underlay-g956-plan-and-detail";
+    if (ctx.model.find(underlayId)?.kind !== "drawing_underlay") {
+      const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      underlayId = ctx.id("plan-and-detail");
+      ctx.edit({
+        type: "place_underlay", underlayId, levelId, opacityPct: 0,
+        source: { format: "pdf", provider: "example.synthetic", ref: "plan-and-detail", name: "Synthetic plan and detail", page: 1, sourceDigest: digest },
+      });
+      // The plan's 10 m bar is 100 page units long.
+      ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 10 }, b: { x: 120, y: 10 }, distanceMm: 10_000 } });
+      // Detail 3's 1 m bar is 50 page units long.
+      documents.calibrateReferenceRegion(ctx, {
+        underlayId, regionId: "g956-detail-3", name: "Detail 3", expectedDigest: digest, pageSize,
+        rect: { min: { x: 200, y: 10 }, max: { x: 310, y: 140 } }, a: { x: 215, y: 22 }, b: { x: 265, y: 22 }, distanceMm: 1000,
+      });
+    }
+    const detail = documents.referenceRegions(ctx, underlayId).find((r) => r.name === "Detail 3");
+    if (!detail) throw new Error("The page has no Detail 3 region.");
+    ctx.label("Measure shaft S1's width inside Detail 3, at the detail's scale");
+    ctx.note({ publicNote: "Recorded shaft S1's width from Detail 3 of the linked page, at the detail's own scale, for review." });
+    const id = documents.recordReferenceMeasurement(ctx, {
+      underlayId, expectedDigest: digest, expectedMmPerUnit: detail.mmPerUnit, pageSize,
+      kind: "length", label: "Shaft S1 width, in Detail 3 (script)", points: [{ x: 215, y: 40 }, { x: 285, y: 40 }],
+    });
+    const row = documents.referenceMeasurement(ctx, underlayId, id);
+    if (!row) throw new Error("The measurement was not recorded.");
+    ctx.report("Shaft S1 width from Detail 3", {
+      region: row.region?.name ?? null, scale: detail.scale, mmPerPageUnit: detail.mmPerUnit,
+      widthM: Math.round(units.in_(row.quantity, "m") * 1000) / 1000, review: row.review,
+    });
+  },
+});
+```
+
 ## Fire evidence for a handoff
 
 Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.
@@ -28748,6 +28895,62 @@ export default defineScript({
 });
 ```
 
+## Find mounts left behind by an edit
+
+Hangs two boxes on a wall and stands one on a slab, then cuts a door behind the first and cuts the slab back from under the third. Reports each before and after. Nothing is moved.
+
+Run it: `npm run example -- host-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/host-review.ts`](../../packages/bim-script/examples/host-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- host-review
+ * Hangs two boxes on a wall and stands one on a slab, checks them, then edits the wall and the slab and checks again.
+ * The review only reads. It says what an edit left behind, and you choose the fix.
+ */
+import { building, defineScript, equipment, units } from "@permitzip/bim-script";
+
+const box = (typeName: string, hosting?: "wall_face") => ({
+  familyName: "Sample box", typeName, category: "generic" as const, ...(hosting ? { hosting } : {}),
+  typeParams: [], typeValues: {}, instanceParams: [], tagFields: ["mark"], connectors: [],
+  geometry: [{ kind: "box" as const, center: [0, hosting ? 100 : 0, 100] as [number, number, number], size: [300, 200, 200] as [number, number, number] }],
+  symbol: [{ kind: "rect" as const, center: [0, hosting ? 100 : 0] as [number, number], size: [300, 200] as [number, number] }],
+  source: { kind: "script" as const },
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { mm, m } = units;
+    ctx.note({ publicNote: "Mount three sample boxes, edit what they are on, and list the ones left behind." });
+    const level = building.level(ctx, { name: "Host review level", elevation: m(100) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "host-review.wall", definition: box("On a wall", "wall_face") }, { typeId: "host-review.floor", definition: box("On a slab") }] });
+    const wall = building.wall(ctx, { level, from: { x: m(0), y: m(0) }, to: { x: m(6), y: m(0) }, thickness: mm(150), height: m(3) });
+    const area = (east: number) => [{ x: 0, y: 1000 }, { x: east, y: 1000 }, { x: east, y: 5000 }, { x: 0, y: 5000 }];
+    const slab = ctx.id("slab");
+    ctx.edit({ type: "create_element", elementId: slab, kind: "slab", levelId: level, placement: { kind: "area", outline: area(6000) }, size: { thicknessMm: 150 } });
+    const hang = (mark: string, along: number) => equipment.place(ctx, { level, type: "host-review.wall", onWall: { wall, along: mm(along), side: 1 }, height: mm(1200), mark }).id;
+    hang("B-1", 2000);
+    hang("B-2", 5500);
+    const floor = equipment.place(ctx, { level, type: "host-review.floor", at: { x: m(5), y: m(3) }, mark: "B-3" }).id;
+    ctx.edit({ type: "set_part_host", ids: [floor], host: { kind: "slab", elementId: slab } });
+    const tell = (title: string) => {
+      const review = building.hostReview(ctx);
+      ctx.report(title, { counts: review.counts, items: review.items.map(({ mark, status, reason, byMm }) => ({ mark, status, reason, byMm })) });
+    };
+    tell("As mounted");
+
+    building.door(ctx, { wall, along: m(2), width: mm(900), height: mm(2100) });
+    ctx.edit({ type: "set_element_placement", elementId: wall, placement: { kind: "line", levelId: level, start: { x: 0, y: 0 }, end: { x: 4000, y: 0 }, startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom" } });
+    ctx.edit({ type: "set_element_placement", elementId: slab, placement: { kind: "area", levelId: level, outline: area(3000), offsetMm: 0, vertical: "top" } });
+    tell("After a door, a shorter wall and a smaller slab");
+    ctx.label("Find mounts left behind");
+  },
+});
+```
+
 ## Review a room-hosted finish under a saved slab
 
 Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.
@@ -29003,6 +29206,73 @@ export default defineScript({
 });
 ```
 
+## Review markups on a model view
+
+Creates a floor plan view, adds marker and highlighter review strokes directly on the view in model coordinates with markups.addOnView, lists them with markups.viewsWithMarkups and markups.listView, yellow-lines one addressed, and queues a view PNG with markups overlaid via markups.renderView.
+
+Run it: `npm run example -- view-markups`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/view-markups.ts`](../../packages/bim-script/examples/view-markups.ts).
+
+```ts
+/**
+ * Review markups directly on a 2D model view (floor plan, enlarged plan, section, elevation, or detail)
+ * without needing to place the view on a sheet first.
+ */
+import { building, defineScript, markups, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review markups on a floor plan view");
+    ctx.note({ publicNote: "Draw review markups directly on a floor plan view, list them in model coordinates, yellow-line one addressed, and queue a view image with markups overlaid." });
+
+    building.level(ctx, { name: "Review L1", elevation: units.ft(0) });
+    const plan = ctx.id("plan");
+    ctx.edit({
+      type: "create_view",
+      viewId: plan,
+      name: "Review L1 Plan",
+      viewType: "floor_plan",
+      props: { level: "Review L1", scale: 48 },
+    });
+
+    const circleId = markups.addOnView(ctx, plan, {
+      id: "view-mk-circle",
+      points: [
+        { x: units.ft(6), y: units.ft(4) },
+        { x: units.ft(10), y: units.ft(4) },
+        { x: units.ft(10), y: units.ft(8) },
+        { x: units.ft(6), y: units.ft(8) },
+      ],
+      smartShape: "rect",
+      color: "#dc2626",
+      note: "Verify equipment clearance before placing on sheet",
+    });
+    const hlId = markups.addOnView(ctx, plan, {
+      id: "view-mk-highlight",
+      tool: "highlighter",
+      color: "#facc15",
+      widthMm: 9,
+      points: [
+        { x: units.ft(2), y: units.ft(12) },
+        { x: units.ft(14), y: units.ft(12) },
+      ],
+      note: "Confirm corridor width",
+    });
+
+    markups.markAddressed(ctx, [hlId], { note: "Corridor width verified at 6 ft clear." });
+
+    ctx.report("Marked views", markups.viewsWithMarkups(ctx, { status: "all" }));
+    ctx.report("View markups", markups.listView(ctx, plan));
+    markups.renderView(ctx, plan, {
+      focusMarkupIds: [circleId, hlId],
+      label: "Review L1 Plan — model-view markups",
+    });
+  },
+});
+```
+
 ## Review a short wall gap
 
 Draws an open room with a short wall-end gap and reports one verified extension, leaving the walls as drawn for review.
@@ -29244,6 +29514,65 @@ export default defineScript({
     ctx.label("Doors and windows rated below their wall");
     ctx.note({ publicNote: "Check each door and window against the sound class and smoke barrier of the wall it sits in." });
     ctx.report("Openings rated below their wall", findings.map((f) => ({ openings: f.elementIds, message: f.message })));
+  },
+});
+```
+
+## Review doors for handover: schedule rating, wall and code side by side
+
+Draws a 1-hour STC 50 partition with a 45-minute door, a 60-minute door and a door marked "90" with no unit, then reads all three with building.doorHandover. It reports the schedule's RATING cell, the wall type, the recorded building code and what to look at for each door: the 45-minute door in the 1-hour wall, and the unreadable "90" with no sound class. It works out no required rating.
+
+Run it: `npm run example -- door-handover`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-handover.ts`](../../packages/bim-script/examples/door-handover.ts).
+
+```ts
+/**
+ * The door handover review: three doors in a 1-hour STC 50 partition, each
+ * read with `building.doorHandover`. The review puts the door schedule's
+ * RATING cell, the door's ratings, the wall's and its type's, and the
+ * building code the model records side by side, and lists what to look at.
+ * H1 is a 45-minute door in the 1-hour wall, H2 a 60-minute STC 50 door,
+ * and H3 carries "90" with no unit, which the schedule can't read as a
+ * rating, and no sound class. It works out no required rating and approves
+ * nothing.
+ *
+ * Run locally with `npm run example -- door-handover`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+
+    // 1. A rated wall type and two door types.
+    ctx.edit({ type: "create_element_type", typeId: "handover-wall-1h-stc50", name: "Partition 1 h STC 50", forKinds: ["wall"], values: { "arch.fire_resistance": 1, "architecture.acoustic_rating": "STC 50" } });
+    ctx.edit({ type: "create_element_type", typeId: "handover-door-45-stc50", name: "HM door 45 min STC 50", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 50" } });
+    ctx.edit({ type: "create_element_type", typeId: "handover-door-60-stc50", name: "HM door 60 min STC 50", forKinds: ["opening"], values: { "arch.fire_rating": "60 min", "architecture.acoustic_rating": "STC 50" } });
+
+    // 2. The wall and three doors: two typed, one with its own rating text.
+    const wall = building.wall(ctx, { id: "handover-wall", level, from: { x: ft(0), y: ft(-60) }, to: { x: ft(30), y: ft(-60) }, typeId: "handover-wall-1h-stc50" });
+    const h1 = building.door(ctx, { id: "handover-door-1", wall, along: ft(5), width: units.in(36), height: units.in(84), mark: "H1", typeId: "handover-door-45-stc50" });
+    const h2 = building.door(ctx, { id: "handover-door-2", wall, along: ft(14), width: units.in(36), height: units.in(84), mark: "H2", typeId: "handover-door-60-stc50" });
+    const h3 = building.door(ctx, { id: "handover-door-3", wall, along: ft(23), width: units.in(36), height: units.in(84), mark: "H3", fireRating: "90" });
+
+    // 3. Read all three together and report what each needs looked at.
+    const review = building.doorHandover(ctx, [h1, h2, h3]);
+    ctx.label("Door handover review of three doors");
+    ctx.note({ publicNote: "Read each door's schedule rating, its wall's ratings and the recorded building code side by side before the handover." });
+    ctx.report("Door handover", {
+      code: review[0]?.code ? `${review[0].code.code}` : "none recorded",
+      doors: review.map((d) => ({
+        door: d.mark,
+        schedule: d.scheduleRating ?? "(blank)",
+        wall: d.wall?.typeName ?? null,
+        notes: d.notes.filter((n) => !n.startsWith("No single building code")),
+      })),
+      notChecked: review[0]?.notChecked ?? [],
+    });
   },
 });
 ```
@@ -32108,7 +32437,7 @@ export default defineScript({
     ctx.edit({ type: "create_service_link", linkId, sourceId: panel.id, positions: [1], members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 20 } });
     // A design choice for the example. Check the actual voltage drop separately.
     const result = electrical.setBranchWire(ctx, { linkId, phaseSize: "10", necEdition: "2020" });
-    ctx.report("20 A branch with #10 copper and #10 equipment ground", result);
+    ctx.report("20 A branch with #10 copper phase, neutral and equipment ground", result);
     ctx.label("Upsize branch wire and equipment ground for voltage drop");
   },
 });
@@ -32165,7 +32494,7 @@ export default defineScript({
 
 ## Check assigned EMT fill and current-carrying conductors
 
-Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.
+Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.
 
 Run it: `npm run example -- raceway-adjustment --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/raceway-adjustment.ts`](../../packages/bim-script/examples/raceway-adjustment.ts).
 
@@ -32176,7 +32505,7 @@ import { defineScript, electrical } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "service_link", "service_catalog", "determination"] },
+  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "run_fitting", "part", "service_link", "service_catalog", "determination"] },
   parameters: {
     segmentId: { type: "text", label: "Conduit segment id", default: "hp1-raceway-s1", maxLength: 200 },
   },
@@ -32188,6 +32517,11 @@ export default defineScript({
     const review = electrical.conduitReview(ctx, segmentId);
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
+    // Short EMT can still show the ordinary comparison. Confirm full length
+    // and nipple eligibility separately before deciding fill or adjustment.
+    if (review.status === "unverified" && review.ordinaryScreen) {
+      ctx.report("Ordinary fill and adjustment without exceptions", review.ordinaryScreen);
+    }
   },
 });
 ```
@@ -34004,7 +34338,7 @@ export default defineScript({
 
 ## Service runs
 
-Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.
+Read, clear or restore HP-1's feeder assignment. Declare below-grade PVC Schedule 40 on E-104 duct bank way R1C1 independently of any assignment.
 
 Run it: `npm run example -- service-runs --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/service-runs.ts`](../../packages/bim-script/examples/service-runs.ts).
 
@@ -34014,7 +34348,7 @@ Run it: `npm run example -- service-runs --showcase`, or paste it to an assistan
  * Inspect first, then preview clearing or restoring the overhead EMT span.
  * No drops, complete route, fill or code compliance are inferred.
  */
-import { defineScript, routes } from "@permitzip/bim-script";
+import { defineScript, electrical, routes } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
@@ -34024,6 +34358,7 @@ export default defineScript({
       type: "choice", label: "Feeder assignment", default: "inspect",
       choices: [
         { value: "inspect", label: "Inspect assigned segments" },
+        { value: "schedule", label: "Declare Schedule 40 on E-104 duct bank way R1C1" },
         { value: "clear", label: "Clear the HP-1 assignment" },
         { value: "restore", label: "Assign the HP-1 span" },
       ],
@@ -34036,6 +34371,14 @@ export default defineScript({
       if (step !== "inspect") throw new Error("Use a disposable Showcase with the HP-1 span.");
       ctx.report("Service runs", "Open Showcase to inspect HP-1 and T-1.");
       return;
+    }
+    if (step === "schedule") {
+      ctx.note({ publicNote: "Record below-grade Schedule 40 PVC on both segments of duct bank way R1C1 on E-104." });
+      for (const id of ["db-1-r1c1-s1", "db-1-r1c1-s2"]) {
+        electrical.setRacewayInstallation(ctx, id, { grade: "below", pvcSchedule: "40" });
+        const run = ctx.model.get(id);
+        if (run.kind === "run_segment") ctx.report(id, run.values ?? {});
+      }
     }
     if (step === "clear" || step === "restore") {
       ctx.note({ publicNote: step === "clear"
@@ -34130,6 +34473,69 @@ export default defineScript({
         if (missing.length > 0) throw new Error(`Open the Showcase to export the ${name} sample: ${missing.join(", ")} not in this model.`);
         documents.exportModel(ctx, { format: "ifc", scope: { elements }, fileName: `${name}-sample.ifc` });
       }
+    }
+  },
+});
+```
+
+## Export one level or one view to IFC 4.3
+
+Inspects a storey and a floor plan (or 3D) view and, with write_files enabled, exports one IFC 4.3 file for that level (`scope: { level }`) and another for that view (`scope: { view }`), keeping whole-model GlobalIds and view visibility rules.
+
+Run it: `npm run example -- ifc-level-view-scope --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-level-view-scope.ts`](../../packages/bim-script/examples/ifc-level-view-scope.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Export one level or one model view to IFC 4.3 (#2382).
+ *
+ * Uses `documents.exportModel(ctx, { format: "ifc", scope: { level } })` to write
+ * only a single storey's exportable products (with its storey and the site), and
+ * `scope: { view }` to write only the elements visible in a floor plan, ceiling
+ * plan, section, elevation or 3D view (honouring templates, discipline, category
+ * overrides, hidden elements and crop boxes).
+ *
+ * By default the script inspects the chosen level and floor plan without writing
+ * files. Pass `write_files: true` to export both IFC files.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Export a single level and a single floor plan view to IFC 4.3." },
+  reads: { levels: true, kinds: ["view"] },
+  parameters: {
+    level: { type: "text", label: "Level name or ID", default: "Level 1" },
+    write_files: { type: "boolean", label: "Write the level and view IFC files", default: false },
+  },
+  run(ctx, { level, write_files }) {
+    const levels = ctx.model.levels();
+    const chosenLevel = levels.find((l) => l.id === level) ?? levels.find((l) => l.name === level);
+    const views = ctx.model.ofKind("view");
+    const planView = views.find((v) => v.viewType === "floor_plan") ?? views.find((v) => v.viewType === "three_d");
+
+    ctx.report("IFC scopes", {
+      level: chosenLevel ? { id: chosenLevel.id, name: chosenLevel.name } : null,
+      view: planView ? { id: planView.id, name: planView.name, viewType: planView.viewType } : null,
+      ready: Boolean(chosenLevel && planView),
+      writeFiles: write_files,
+    });
+
+    if (write_files) {
+      if (!chosenLevel) throw new Error(`Level "${level}" was not found. Nothing was written.`);
+      if (!planView) throw new Error("This model has no floor plan or 3D view to export.");
+      documents.exportModel(ctx, {
+        format: "ifc",
+        scope: { level: chosenLevel.id },
+        label: `IFC of ${chosenLevel.name}`,
+        fileName: "level-scope.ifc",
+      });
+      documents.exportModel(ctx, {
+        format: "ifc",
+        scope: { view: planView.id },
+        label: `IFC of ${planView.name}`,
+        fileName: "view-scope.ifc",
+      });
     }
   },
 });
@@ -42670,7 +43076,9 @@ Run it: `npm run example -- steel-stud-framing`, or paste it to an assistant con
  *    (structural.steelMember).
  * 4. Choices compared: whole walls (structural.steelWallOptions) and single
  *    members (structural.steelSections), one stud by the Effective Width and
- *    the Direct Strength Method, then a screwed joint
+ *    the Direct Strength Method, a product's printed properties beside its
+ *    sizes (structural.steelProductCheck), the properties of a Z, a hat, an
+ *    angle and a built-up pair (structural.steelSection), then a screwed joint
  *    (structural.steelScrews), a strap-braced wall (structural.steelStrapWall)
  *    and the prescriptive standard's limits (structural.steelPrescriptive).
  *    Nothing is chosen by itself.
@@ -42772,6 +43180,20 @@ export default defineScript({
     const sections = structural.steelSections({
       member: { fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", method: "ASD", lengthFt: WALL / 12, lyIn: 48, ltIn: 48, bracingSource: "bridging at 48 in", axialLb: 600, uniformPlf: 24, combination: "D + 0.6W", loadSource: SAMPLE, service: { uniformPlf: 16, spanOver: 360, source: SAMPLE }, end: { kind: "track", thicknessIn: 0.0566, fuKsi: 65, seat: { gapIn: 0.125, source: SAMPLE } } },
       candidates: [{ designation: "600S162-33", fyKsi: 33 }, { designation: "600S162-43", fyKsi: 33 }, { designation: "600S162-54" }, { designation: "362S162-43", fyKsi: 33 }],
+    });
+    // A product's printed properties beside what its sizes give. The second record has the thickness of the next row of the table.
+    const product = (thicknessIn: number) => ({
+      designation: "600S162-54", maker: "SAMPLE, from no maker", fyKsi: 50, fuKsi: 65, source: "SAMPLE: a made-up table", status: "unverified" as const, dimensions: { flangeIn: 1.625, lipIn: 0.5, thicknessIn },
+      published: { areaIn2: 0.556, ixIn4: 2.86, sxIn3: 0.953, iyIn4: 0.18, jIn4: 0.000594, edition: "S100-16" as const, source: "SAMPLE: a made-up table" },
+    });
+    ctx.report("4b. Printed against its sizes", [0.0566, 0.0713].map((t) => structural.steelProductCheck(product(t)).map((r) => `${r.label}: printed ${r.published}, sizes give ${r.calculated === null ? r.why : r.calculated.toPrecision(3)}, ${r.status}`)));
+    // Other shapes bent from sheet: properties, and the outline to draw one with. Nothing here checks a Z's or a hat's strength.
+    const sheet = { thicknessIn: 0.0713, radiusIn: 0.107, source: SAMPLE };
+    const girt = structural.steelSection({ kind: "z", webIn: 8, flangeIn: 2.5, lipIn: 0.9, lipAngleDeg: 50, ...sheet });
+    const drawn = building.beam(ctx, { level: l2, from: at(-24, 0), to: at(-24, D), outline: (girt.outline ?? []).map((p) => ({ x: inch(p.x - girt.boxIn.width / 2), y: inch(p.y - girt.boxIn.depth) })), label: "Z girt (SAMPLE, not checked)" });
+    ctx.report("4c. Other shapes", {
+      drawn, ...Object.fromEntries([girt, structural.steelSection({ kind: "hat", depthIn: 1.5, topIn: 2, brimIn: 0.75, webAngleDeg: 70, ...sheet }), structural.steelSection({ kind: "angle", legsIn: [2, 3], ...sheet }), structural.steelSection({ kind: "pair", of: { kind: "designation", designation: "600S162-54" }, arrangement: "back_to_back" })]
+        .map((r) => [r.name, { symmetric: r.symmetry, area: r.properties.areaIn2, ix: r.properties.ixIn4, iy: r.properties.iyIn4, ixy: r.properties.ixyIn4, j: r.properties.jIn4, cw: r.properties.cwIn6, shearCenter: r.properties.shearCenterIn, strength: r.checks }])),
     });
     // The same stud by S100's two methods. The Direct Strength Method reads local buckling from a catalog, or from a run you state.
     const stud = { designation: "600S162-54", fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", method: "ASD" as const, lengthFt: WALL / 12, lyIn: 48, ltIn: 48, bracingSource: "bridging at 48 in", axialLb: 600, uniformPlf: 24, combination: "D + 0.6W", loadSource: SAMPLE };
@@ -51289,6 +51711,10 @@ export default defineScript({
       const register = mechanical.mountRegister(ctx, {
         segment: main.segment(1), face: "left", at: units.ft(6),
         typeId: "builtin:sidewall-register-10x6@1", mark: "DR-" + (i + 1), values: { airflow: 80 },
+      });
+      // Study dimensions only. Set the lock to the selected mill profile.
+      if (size.shape === "oval") routes.setSpiralSeam(ctx, main.segment(1), {
+        pitch: units.mm(120), width: units.mm(8), rise: units.mm(2), seatClearance: units.mm(80),
       });
       ctx.report("Register " + (i + 1), register);
     });
