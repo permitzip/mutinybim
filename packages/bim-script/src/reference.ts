@@ -8754,6 +8754,8 @@ export interface SiteLocationReport {
 export interface BeamMountSpec { readonly beam: string; readonly station: Measure; readonly followXY?: boolean }
 /** Wall-face placement. A type's wall_recess_offset shifts its pocket vertically, leaving the placement height unchanged. */
 export interface WallMountSpec { readonly wall: string; readonly along?: Measure; readonly side?: 1 | -1; readonly toward?: PlanPoint; readonly offset?: Measure }
+/** Linked IFC wall-face placement for equipment.place(ctx, { ..., onLinkedWall }). */
+export interface LinkedWallPlaceSpec { readonly linkedModelId?: string; readonly globalId?: string; readonly toward?: PlanPoint; readonly maxDistance?: Measure; readonly offset?: Measure }
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }
 export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label" | "view_title";
 export interface CircuitGraphicsSettingsSpec {
@@ -19787,6 +19789,95 @@ export interface IfcImportRead {
   readonly storeys: readonly { readonly ifcGlobalId: string; readonly levelId: string | null; readonly levelName: string | null; readonly state: "here" | "gone" | "not read" | "not known" }[];
   /** How many of its objects are still in the model; null when the script doesn't read the whole model (reads.all). */
   readonly objects: number | null;
+}
+/** One mapping rule for ifc.convertLinkedParts: selects linked IFC elements by class and/or name/type match and places a native part type. */
+export interface LinkedPartRule {
+  readonly ifcClass?: string | readonly string[];
+  readonly match?: string | RegExp;
+  readonly partType: string;
+  readonly discipline?: string;
+  readonly markPrefix?: string;
+  readonly rotationOffsetDeg?: number;
+  readonly height?: Measure;
+  readonly values?: Readonly<Record<string, string | number | boolean>>;
+  readonly hostOnLinkedWall?: boolean | { readonly maxDistance?: Measure; readonly offset?: Measure };
+}
+export interface ConvertLinkedPartsSpec {
+  readonly linkedModelId?: string;
+  readonly level?: string;
+  readonly globalIds?: readonly string[];
+  readonly rules: readonly LinkedPartRule[];
+  readonly onExisting?: "skip" | "update";
+  readonly hideInViews?: readonly string[];
+}
+export interface ConvertedLinkedPart {
+  readonly partId: string; readonly typeId: string; readonly mark: string | null; readonly levelId: string;
+  readonly linkedModelId: string; readonly globalId: string; readonly ifcClass: string; readonly typeName: string | null; readonly name: string;
+  readonly position: { readonly x: number; readonly y: number }; readonly offsetMm: number; readonly rotationDeg: number;
+  readonly hostedOnLinkedWall: { readonly globalId: string; readonly side: 1 | -1; readonly stationMm: number } | null;
+  readonly action: "created" | "updated";
+}
+export interface ConvertLinkedPartsResult {
+  readonly converted: readonly ConvertedLinkedPart[];
+  readonly skippedExisting: readonly { readonly partId: string; readonly linkedModelId: string; readonly globalId: string; readonly name: string }[];
+  readonly unmatched: readonly { readonly linkedModelId: string; readonly globalId: string; readonly ifcClass: string; readonly typeName: string | null; readonly name: string }[];
+  readonly counts: { readonly created: number; readonly updated: number; readonly skippedExisting: number; readonly unmatched: number; readonly hostedOnWall: number };
+}
+export type LinkedCopyChangeKind = "moved" | "rotated" | "type_changed" | "geometry_changed" | "deleted";
+export type LinkedCopyDeltaStatus = "current" | "moved" | "rotated" | "type_changed" | "changed" | "deleted";
+export interface LinkedCopyDeltasOptions {
+  readonly linkedModelId?: string;
+  readonly kinds?: readonly string[];
+  readonly moveTolerance?: Measure;
+  readonly rotateToleranceDeg?: number;
+  readonly onlyChanged?: boolean;
+}
+export interface LinkedCopyDeltaEntry {
+  readonly elementId: string; readonly kind: string; readonly mark: string | null; readonly typeId: string | null;
+  readonly linkedModelId: string; readonly sourceLabel: string; readonly globalId: string;
+  readonly recordedVersion: string; readonly currentVersion: string;
+  readonly status: LinkedCopyDeltaStatus; readonly changes: readonly LinkedCopyChangeKind[];
+  readonly shiftMm: number | null; readonly elevationShiftMm: number | null; readonly rotationDeltaDeg: number | null;
+  readonly previousIfcClass: string | null; readonly currentIfcClass: string | null;
+  readonly previousTypeName: string | null; readonly currentTypeName: string | null; readonly currentName: string | null;
+  readonly words: string;
+}
+export interface LinkedCopyDeltasRead {
+  readonly summary: { readonly total: number; readonly current: number; readonly moved: number; readonly rotated: number; readonly typeChanged: number; readonly changed: number; readonly deleted: number; readonly notLoaded: number };
+  readonly rows: readonly LinkedCopyDeltaEntry[];
+}
+export interface SyncLinkedPartsSpec {
+  readonly linkedModelId?: string;
+  readonly elementIds?: readonly string[];
+  readonly action?: "update" | "keep";
+  readonly deleteRemoved?: boolean;
+  readonly moveTolerance?: Measure;
+  readonly rotateToleranceDeg?: number;
+  readonly wallSnapMaxDistance?: Measure;
+}
+export interface SyncLinkedPartsResult {
+  readonly action: "update" | "keep";
+  readonly updated: readonly { readonly elementId: string; readonly globalId: string; readonly changes: readonly LinkedCopyChangeKind[]; readonly rehosted: boolean }[];
+  readonly kept: readonly { readonly elementId: string; readonly globalId: string; readonly status: LinkedCopyDeltaStatus }[];
+  readonly deleted: readonly { readonly elementId: string; readonly globalId: string }[];
+  readonly removed: readonly { readonly elementId: string; readonly globalId: string; readonly words: string }[];
+  readonly typeChanged: readonly { readonly elementId: string; readonly globalId: string; readonly previousTypeName: string | null; readonly currentTypeName: string | null; readonly previousIfcClass: string | null; readonly currentIfcClass: string | null }[];
+  readonly unchanged: number; readonly notLoaded: number;
+}
+export type LinkedDisplayPresetName = "normal" | "halftone" | "background_halftone" | "architectural_halftone" | "transparent" | "underlay" | "hidden";
+export interface SetLinkedDisplaySpec {
+  readonly views: string | readonly string[];
+  readonly links?: string | readonly string[] | "all";
+  readonly preset: LinkedDisplayPresetName;
+  readonly cutPen?: "thin" | "medium" | "wide" | "heavy";
+  readonly beyondPen?: "thin" | "medium" | "wide" | "heavy";
+  readonly transparencyPct?: number;
+  readonly categories?: Readonly<Record<string, { readonly visible?: boolean; readonly halftone?: boolean }>>;
+}
+export interface SetLinkedDisplayResult {
+  readonly preset: "normal" | "halftone" | "background_halftone" | "transparent" | "underlay" | "hidden";
+  readonly views: readonly { readonly viewId: string; readonly viewName: string; readonly links: readonly string[] }[];
+  readonly updatedCount: number;
 }
 /** One classification code as building.classification reads it: as saved, whose it is, and what an IFC export writes (list name and edition, code title only when a loaded list holds it). */
 export interface ClassificationCodeRead { readonly system: string; readonly code: string; readonly from: "instance" | "type"; readonly systemLabel: string; readonly systemVersion: string | null; readonly title: string | null; readonly status: "known" | "unknown_code" | "unknown_system"; readonly warning: string | null }

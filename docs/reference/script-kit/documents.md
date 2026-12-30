@@ -60,6 +60,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setView`](#documentssetview): Set showClearanceOutlines to false to hide working clearances and service zones on this view and its sheets.
 - [`documents.hideLinkedElements`](#documentshidelinkedelements): Hides linked IFC elements in one view, one by one, by GlobalId: an old rooftop unit modelled as an IfcBuildingElementProxy goes, while the trees, trim and gutters of that same category still draw.
 - [`documents.showLinkedElements`](#documentsshowlinkedelements): Shows linked IFC elements a view hides one by one (`documents.hideLinkedElements`) again: name them in `globalIds`, or leave it out to show every one of that link.
+- [`documents.setLinkedDisplay`](#documentssetlinkeddisplay): Applies a named linked IFC background display preset across one or more plans, sections, elevations, or 3D views (`"background_halftone"` / `"architectural_halftone"`, `"halftone"`, `"underlay"`, `"transparent"`, `"normal"`, or `"hidden"`). `"background_halftone"` (and its alias `"architectural_halftone"`) sets halftone grey with muted thin cut and beyond wall line weights (`cutPen: "thin"`, `beyondPen: "thin"`) so linked architectural backgrounds match native architectural presentation while receding cleanly behind MEP work.
 - [`documents.viewTemplate`](#documentsviewtemplate): Lock annotations to control showClearanceOutlines and showClearanceLabels across views.
 - [`documents.applyViewTemplate`](#documentsapplyviewtemplate): Bind a template by ID or name to one or more views.
 - [`documents.detachViewTemplate`](#documentsdetachviewtemplate): Detach from one or more views, keeping resolved settings.
@@ -3568,6 +3569,37 @@ export default defineScript({
     documents.hideLinkedElements(ctx, v, { link: "arch", globalIds: ["1Rtu0old0Proxy00000001", "1Rtu0old0Proxy00000002"] });
     const still = documents.showLinkedElements(ctx, v, { link: "arch", globalIds: ["1Rtu0old0Proxy00000002"] });
     ctx.report("Still hidden", still);
+  },
+});
+```
+
+</details>
+
+## documents.setLinkedDisplay
+
+Applies a named linked IFC background display preset across one or more plans, sections, elevations, or 3D views (`"background_halftone"` / `"architectural_halftone"`, `"halftone"`, `"underlay"`, `"transparent"`, `"normal"`, or `"hidden"`). `"background_halftone"` (and its alias `"architectural_halftone"`) sets halftone grey with muted thin cut and beyond wall line weights (`cutPen: "thin"`, `beyondPen: "thin"`) so linked architectural backgrounds match native architectural presentation while receding cleanly behind MEP work. Optional `cutPen`, `beyondPen`, `transparencyPct`, and per-IFC-category `categories` override the preset.
+
+```ts
+setLinkedDisplay(ctx: ScriptContext, spec: SetLinkedDisplaySpec): SetLinkedDisplayResult
+```
+
+Topics: linked, halftone, background halftone, architectural halftone, muted wall, line weight, cutPen, beyondPen, linked IFC background, underlay, preset, setLinkedDisplay, reference display
+
+Search phrases: architectural halftone preset for linked IFC, set linked IFC background to halftone, muted wall line weight for linked model, linked background halftone preset, dim linked architectural background in plan
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["view"] },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const plan = documents.view3d(ctx, { name: "L1 Coordination 3D", lookFrom: "south_west" });
+    const applied = documents.setLinkedDisplay(ctx, { views: plan, links: ["arch-1"], preset: "background_halftone" });
+    ctx.report("Linked background preset", applied);
   },
 });
 ```

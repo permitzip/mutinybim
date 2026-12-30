@@ -150,6 +150,7 @@ import {
   starterTypeRecord,
   surfacesAt,
   unitSystemOf,
+  linkedWallFrame,
   wallFaceFrame,
   wallFaceSideToward,
   wallStationOf,
@@ -1931,7 +1932,7 @@ function placedPartIds(parts: SetPartHostSpec["parts"]): string[] {
 const SET_HOST_OPTIONS = knownOptionKeys<SetPartHostSpec>({ parts: true, onSlab: true, curb: true });
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, definition: true, at: true, height: true, rotationDeg: true, mark: true,
-  values: true, onSlab: true, curb: true, onWall: true, onBeam: true, onPart: true, onPointComponent: true, mount: true, zone: true, discipline: true, id: true,
+  values: true, onSlab: true, curb: true, onWall: true, onLinkedWall: true, onBeam: true, onPart: true, onPointComponent: true, mount: true, zone: true, discipline: true, id: true,
 });
 
 /** `equipment.setClass`: the parts (or the part type whose placed parts) take the class; null clears it. */
@@ -6218,6 +6219,12 @@ export interface PlaceSpec {
    */
   readonly onWall?: WallMountSpec | "nearest";
   /**
+   * Mounts flush on a linked IFC wall finish face (`{ linkedModelId?, globalId?, toward?, maxDistance?, offset? }`
+   * or `"nearest"` to snap `at` to the closest linked IFC wall on this level). Orients the part perpendicular to
+   * the linked wall face (`+Y` into the room) and stores a `linked_wall_face` host.
+   */
+  readonly onLinkedWall?: LinkedWallPlaceSpec | "nearest";
+  /**
    * Mounts on another placed part (its id): a card reader on a bollard. `at`
    * is where on plan (default: the host's point), `height` is above the
    * host's base, `rotationDeg` its plan turn; it then moves, turns and rises
@@ -6336,6 +6343,75 @@ function resolveWallMount(
   });
 }
 
+export interface LinkedWallPlaceSpec {
+  /** Linked model placement id (or modelId) from `ctx.model.linkedModels()` / `ctx.model.linkedWalls()`. Omit to search all loaded linked models. */
+  readonly linkedModelId?: string;
+  /** Specific linked wall IFC GlobalId to host on; omit to snap to the nearest linked wall face. */
+  readonly globalId?: string;
+  /** Optional point on the room side to pick which finish face to mount on. */
+  readonly toward?: PlanPoint;
+  /** Maximum snap search distance (default 1500 mm). */
+  readonly maxDistance?: Measure;
+  /** Optional offset off the finish face toward the room side. */
+  readonly offset?: Measure;
+}
+
+const LINKED_WALL_PLACE_OPTIONS = knownOptionKeys<LinkedWallPlaceSpec>({
+  linkedModelId: true, globalId: true, toward: true, maxDistance: true, offset: true,
+});
+
+function checkLinkedWallMount(onLinkedWall: LinkedWallPlaceSpec | "nearest"): void {
+  if (onLinkedWall === "nearest") return;
+  if (typeof onLinkedWall !== "object" || onLinkedWall === null) {
+    throw new ScriptRunError(`onLinkedWall must be "nearest" or an object ({ linkedModelId?, globalId?, toward?, maxDistance?, offset? }); got ${JSON.stringify(onLinkedWall)}.`);
+  }
+  assertKnownOptions(onLinkedWall, LINKED_WALL_PLACE_OPTIONS, "onLinkedWall");
+  if (onLinkedWall.linkedModelId !== undefined && !onLinkedWall.linkedModelId.trim()) {
+    throw new ScriptRunError("onLinkedWall.linkedModelId must be a non-empty string from ctx.model.linkedModels().");
+  }
+  if (onLinkedWall.globalId !== undefined && !onLinkedWall.globalId.trim()) {
+    throw new ScriptRunError("onLinkedWall.globalId must be a non-empty wall IFC GlobalId from ctx.model.linkedWalls().");
+  }
+}
+
+function resolveLinkedWallMount(
+  ctx: ScriptContext,
+  levelId: string,
+  onLinkedWall: LinkedWallPlaceSpec | "nearest",
+  heightMm: number,
+  fallbackAt?: { x: number; y: number },
+): { readonly host: Extract<PartHost, { kind: "linked_wall_face" }>; readonly position: { x: number; y: number }; readonly rotationDeg: number } {
+  if (!fallbackAt) throw new ScriptRunError("equipment.place with `onLinkedWall` needs `at` to snap to a linked IFC wall face.");
+  const spec = onLinkedWall === "nearest" ? {} : onLinkedWall;
+  const maxDistanceMm = spec.maxDistance === undefined ? 1500 : mm(spec.maxDistance, "Max snap distance");
+  if (!Number.isFinite(maxDistanceMm) || maxDistanceMm < 0) throw new ScriptRunError("Max snap distance must be finite and non-negative.");
+  const faceOffsetMm = spec.offset !== undefined ? mm(spec.offset, "Wall face offset") : undefined;
+  const preferred = spec.toward ? planMm(spec.toward, "Room side") : undefined;
+  const level = ctx.model.find(levelId);
+  const levelElev = level?.kind === "level" ? level.elevationMm : 0;
+  const z = levelElev + heightMm;
+  const rawWalls = ctx.model.linkedWalls({ levelId, ...(spec.linkedModelId ? { modelId: spec.linkedModelId } : {}) });
+  const matching = rawWalls.filter((w) =>
+    (spec.linkedModelId === undefined || w.linkedModelId === spec.linkedModelId)
+    && (spec.globalId === undefined || w.globalId === spec.globalId),
+  );
+  const atHeight = matching.filter((w) => w.baseMm <= z && z < w.topMm);
+  const candidates = atHeight.length > 0 ? atHeight : matching;
+  const snap = snapToLinkedWallFace(fallbackAt, candidates, {
+    maxDistanceMm,
+    ...(preferred ? { preferRoomSidePoint: preferred } : {}),
+  });
+  if (!snap) {
+    const scope = spec.linkedModelId ? ` in "${spec.linkedModelId}"` : "";
+    throw new ScriptRunError(`No linked wall face${scope} within ${lengthText(maxDistanceMm, onWorkingIfAny(ctx, unitSystemOf))} of the placement point. Include linked: true in reads and check the level, wall, and maxDistance.`);
+  }
+  const host: Extract<PartHost, { kind: "linked_wall_face" }> = faceOffsetMm
+    ? { ...snap.host, faceOffsetMm }
+    : snap.host;
+  const frame = linkedWallFrame(host);
+  return { host, position: frame.position, rotationDeg: frame.rotationDeg };
+}
+
 interface LinkedMountOptions { readonly linkedModelId: string; readonly globalId?: string; readonly toward?: PlanPoint; readonly maxDistance?: Measure }
 const LINKED_MOUNT_OPTIONS = knownOptionKeys<LinkedMountOptions>({ linkedModelId: true, globalId: true, toward: true, maxDistance: true });
 
@@ -6377,17 +6453,20 @@ export const equipment = {
   place(ctx: ScriptContext, spec: PlaceSpec): PlacedPart {
     assertKnownOptions(spec, PLACE_OPTIONS, "equipment.place");
     const levelId = levelOf(ctx, spec.level);
-    if ([spec.onSlab, spec.onWall, spec.onBeam, spec.onPart, spec.onPointComponent].filter((h) => h !== undefined).length > 1) throw new ScriptRunError("equipment.place takes one of `onSlab`, `onWall`, `onBeam`, `onPart` or `onPointComponent`, not more.");
+    if ([spec.onSlab, spec.onWall, spec.onLinkedWall, spec.onBeam, spec.onPart, spec.onPointComponent].filter((h) => h !== undefined).length > 1) throw new ScriptRunError("equipment.place takes one of `onSlab`, `onWall`, `onLinkedWall`, `onBeam`, `onPart` or `onPointComponent`, not more.");
     if (spec.curb !== undefined && !spec.onSlab) throw new ScriptRunError("equipment.place: `curb` is the height above the slab or roof it stands on; pass `onSlab` too.");
     if (spec.curb !== undefined && spec.height) throw new ScriptRunError("equipment.place: `curb` seats the part on its slab or roof, so it takes no `height`. Use one or the other.");
     const rawAt = spec.at ? planMm(spec.at, "Position") : undefined;
     const heightMm = spec.height ? mm(spec.height, "Height") : 0;
     const onWall = spec.onWall;
     if (onWall) checkWallMount(onWall);
+    const onLinkedWall = spec.onLinkedWall;
+    if (onLinkedWall) checkLinkedWallMount(onLinkedWall);
     const wallMount = onWall ? resolveWallMount(ctx, levelId, onWall, heightMm, rawAt) : null;
+    const linkedWallMount = onLinkedWall ? resolveLinkedWallMount(ctx, levelId, onLinkedWall, heightMm, rawAt) : null;
     const carrierId = spec.onPart ?? spec.onPointComponent;
     const partMount = carrierId !== undefined ? resolvePartMount(ctx, levelId, carrierId, rawAt, heightMm, spec.rotationDeg, spec.onPart !== undefined ? "part" : "point_component") : null;
-    const position = wallMount ? wallMount.position : partMount ? partMount.position : rawAt;
+    const position = wallMount ? wallMount.position : linkedWallMount ? linkedWallMount.position : partMount ? partMount.position : rawAt;
     if (!position) throw new ScriptRunError("equipment.place needs `at` unless `onPart` or `onPointComponent` supplies the origin or `onWall` specifies a wall and station.");
     // The working model when the script has one (it sees types outside the script's reads), else the slice.
     const known = onWorkingIfAny(ctx, (model) => model.elements[spec.type] !== undefined) ?? ctx.model.find(spec.type) !== undefined;
@@ -6399,7 +6478,7 @@ export const equipment = {
       const why = def ? placeValueRefusal(def, spec.type, spec.values) : null;
       if (why) throw new ScriptRunError(why);
     }
-    let host: PartHost | undefined = wallMount?.host ?? partMount?.host;
+    let host: PartHost | undefined = wallMount?.host ?? linkedWallMount?.host ?? partMount?.host;
     if (spec.onSlab) host = { kind: "slab", elementId: spec.onSlab };
     if (spec.onBeam !== undefined) {
       assertKnownOptions(spec.onBeam, BEAM_MOUNT_OPTIONS, "equipment.place onBeam");
@@ -6408,7 +6487,7 @@ export const equipment = {
       if (followXY !== undefined && typeof followXY !== "boolean") throw new ScriptRunError("Set followXY to true or false.");
       host = { kind: "element", elementId: beam, stationMm: mm(station, "Beam station"), ...(followXY ? { followXY } : {}) };
     }
-    const rotationDeg = wallMount ? wallMount.rotationDeg : partMount ? partMount.rotationDeg : spec.rotationDeg;
+    const rotationDeg = wallMount ? wallMount.rotationDeg : linkedWallMount ? linkedWallMount.rotationDeg : partMount ? partMount.rotationDeg : spec.rotationDeg;
     const command: PlacePart = {
       type: "place_part",
       partId: spec.id ?? ctx.id("part"),
