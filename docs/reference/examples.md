@@ -9760,6 +9760,72 @@ export default defineScript({
 });
 ```
 
+## Take an outlet that faces up to its riser or header
+
+Three alike synthetic pumps with outlets on top: one straight up on its own riser, one joined to the open foot of the riser beside it with routes.connectInto and into: nearest, and one drawn up to a height and over. Reports the elbows.
+
+Run it: `npm run example -- upward-outlets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/upward-outlets.ts`](../../packages/bim-script/examples/upward-outlets.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Equipment whose outlet faces up, to its own riser or a header.
+ *
+ * `routes.connectInto` goes straight up out of the outlet, turns, and goes over
+ * to the run. When that run is a riser starting above the outlet, it joins the
+ * riser's open foot. `into: "nearest"` never tees one outlet into the riser
+ * that comes straight off another; name that riser to join it on purpose.
+ *
+ * To draw the way yourself, give the first point the outlet's own place and the
+ * height to turn at (pump 3).
+ *
+ * Run it: `npm run example -- upward-outlets`.
+ */
+import { building, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(2160 + x), y: ft(1400 + y) });
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Take three outlets that face up to a riser each, or to a header." },
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Synthetic equipment",
+      types: [{
+        typeId: "example.upward-outlet",
+        definition: {
+          familyName: "Synthetic pump", typeName: "2 in. outlet up", category: "mechanical_equipment", typeParams: [], typeValues: {}, instanceParams: [],
+          connectors: [{ id: "out", label: "Outlet", domain: "pipe", systemKind: "chilled_water_supply", position: [0, 0, 600], direction: [0, 0, 1], shape: "round", diameter: 50.8, flowDirection: "out" }],
+          geometry: [{ kind: "box", center: [0, 0, 300], size: [400, 400, 600] }], symbol: [{ kind: "rect", center: [0, 0], size: [400, 400] }],
+          tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "example" },
+        },
+      }],
+    } as never);
+    const pump = (n: number, x: number) => equipment.place(ctx, { id: `upward-p${n}`, type: "example.upward-outlet", level, at: at(x, 0), mark: `P-${n}` });
+    const [one, two, three] = [pump(1, 0), pump(2, 4), pump(3, 12)];
+    const pipe = { level, domain: "pipe", system: { id: "upward-chw", kind: "chilled_water_supply", name: "Chilled water (outlet demo)" }, size: routes.pipe(units.in(2), "steel") } as const;
+
+    // Pump 1 straight up; pump 2 to the open foot of its own riser, though pump 1's is as near.
+    routes.along(ctx, { ...pipe, id: "upward-riser1", height: ft(10), from: one.connector("out"), points: [at(0, 0)] });
+    const riser2 = routes.along(ctx, { ...pipe, id: "upward-riser2", height: ft(6), points: [{ ...at(8, 0), height: ft(6) }, { ...at(8, 0), height: ft(10) }] });
+    routes.connectInto(ctx, { id: "upward-join2", from: [{ elementId: two.id, port: "out" }], into: "nearest" });
+
+    // Pump 3 by drawn points: up to 5 ft, then over.
+    routes.along(ctx, { ...pipe, id: "upward-run3", height: mm(600), from: three.connector("out"), points: [{ ...at(12, 0), height: ft(5) }, at(16, 0)] });
+
+    const foot = ctx.model.get(riser2.segment(1));
+    ctx.report("pump 2's pipe meets its own riser at", foot?.kind === "run_segment" ? (foot.links.start?.elementId ?? "nothing") : "nothing");
+    ctx.report("elbows", ctx.model.ofKind("run_fitting").filter((f) => f.id.startsWith("upward-")).map((f) => `${f.id}: ${f.label}`));
+  },
+});
+```
+
 ## Cast a sleeve into a wall and run a pipe through it
 
 A concrete wall with a pipe through it in a sleeve. Until the sleeve says which wall it is cast into (equipment.castIn) both it and the pipe are clashes with the wall. After, the pipe is a penetration to seal and a second pipe beside the sleeve is still a clash. A second sleeve stops 1 in. short of the far face: a cast-in-host error that says so, and its pipe still clashes.
@@ -12193,6 +12259,116 @@ export default defineScript({
 
     ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
     ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
+  },
+});
+```
+
+## Pumped discharge on a double fitting (IPC 706.3)
+
+Marks a clothes washer as pumped discharge with plumbing.setPumpedDischarge and connects it opposite a lavatory on one 2 in. sanitary stack. Default routes.branch picks a long-turn dwv.double_fixture_fitting instead of a short-pattern dwv.double_sanitary_tee. Set force_sanitary_tee true to see the common-vent IPC 706.3 finding, or prohibit_pumped false to configure venting.doubleSanitaryTeeProhibitPumped.
+
+Run it: `npm run example -- pumped-discharge-double-fitting`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pumped-discharge-double-fitting.ts`](../../packages/bim-script/examples/pumped-discharge-double-fitting.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Pumped-discharge fixtures on back-to-back double fittings (IPC 706.3; #1193).
+//
+// A clothes washer (marked with `plumbing.setPumpedDischarge(ctx, washer, true)`)
+// and a lavatory drain into the same 2 in. sanitary stack from opposite sides.
+// By default, `routes.branch` sees the pumped discharge and picks a long-turn
+// `dwv.double_fixture_fitting` instead of a short-pattern `dwv.double_sanitary_tee`.
+//
+// Set `force_sanitary_tee: true` to force a short-pattern double sanitary tee
+// and observe the `common-vent` finding citing IPC 706.3. Set
+// `prohibit_pumped: false` to configure `plumbing.configureCodeRules` for a
+// jurisdiction that does not apply the pumping-action restriction.
+import { building, checks, defineScript, equipment, parts, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"] },
+  parameters: {
+    force_sanitary_tee: { type: "boolean", label: "Force a short-pattern double sanitary tee (triggers IPC 706.3)", default: false },
+    prohibit_pumped: { type: "boolean", label: "Enforce IPC 706.3 pumped-discharge rule on double sanitary tees", default: true },
+  },
+  run(ctx, { force_sanitary_tee, prohibit_pumped }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // Clear of the Showcase campus on its own synthetic systems.
+    const X = 218_000;
+    const Y = 210_000;
+    const pt = (xFt: number, yFt: number) => ({ x: units.mm(X + Math.round(units.in_(ft(xFt), "mm"))), y: units.mm(Y + Math.round(units.in_(ft(yFt), "mm"))) });
+    const pvc = (d: number) => routes.pipe(inch(d), "pvc");
+
+    if (prohibit_pumped === false) {
+      plumbing.configureCodeRules(ctx, { venting: { doubleSanitaryTeeProhibitPumped: false } });
+    }
+
+    // Custom clothes washer part type: generic standpipe discharge, then flagged via plumbing.setPumpedDischarge.
+    const washerBody = parts.part("Clothes washer", { type: "Standpipe", category: "plumbing_fixture" });
+    washerBody.box({ length: inch(27), width: inch(28), height: inch(38) });
+    washerBody.connector("bottom", { id: "w", label: "Waste", domain: "pipe", systemKind: "sanitary", shape: "round", diameter: inch(2), flowDirection: "out", endType: "plumbing_gas.no_hub" });
+    const WASHER_TYPE = "example.clothes-washer-standpipe";
+    ctx.edit({ type: "save_part_types", label: "Sample clothes washer", types: [{ typeId: WASHER_TYPE, definition: washerBody.build() }] });
+
+    const sanitary = { id: ctx.id("pumped-double-san"), kind: "sanitary" as const, name: "Pumped double fitting sanitary" };
+    const vent = { id: ctx.id("pumped-double-vent"), kind: "vent" as const, name: "Pumped double fitting vent" };
+
+    // Vented 2 in. sanitary stack with base cleanout.
+    const stack = routes.along(ctx, {
+      level, domain: "pipe", system: sanitary, id: "demo-pumped-stack", size: pvc(2), height: ft(-4),
+      points: [{ ...pt(0, 0), height: ft(-4) }, { ...pt(0, 0), height: ft(3) }],
+    });
+    routes.along(ctx, {
+      level, domain: "pipe", system: vent, id: "demo-pumped-vtr", size: pvc(2), height: ft(10),
+      from: routes.atRunEnd(stack.segment(1), "end"), points: [{ ...pt(0, 0), height: ft(10) }],
+    });
+    plumbing.placeAccessory(ctx, { segment: stack.segment(1), at: ft(1), kind: "cleanout_tee" });
+
+    // Place clothes washer east and lavatory west of the stack, and mark the washer as pumped discharge.
+    // The starter lavatory's waste is 20 mm behind its centre; offset it 20 mm at 180° so both wastes sit on y = Y.
+    const washer = equipment.place(ctx, { id: "demo-pumped-cw", level, type: WASHER_TYPE, at: pt(2, 0), mark: "CW-1" });
+    plumbing.setPumpedDischarge(ctx, washer, true);
+    const lav = equipment.place(ctx, {
+      id: "demo-pumped-lav",
+      level,
+      type: "builtin:plumbing-lavatory@1",
+      at: { x: units.mm(X - Math.round(units.in_(ft(2), "mm"))), y: units.mm(Y + 20) },
+      rotationDeg: 180,
+      mark: "LAV-1",
+    });
+
+    const trap = { family: "dwv.fixture_p_trap", params: { seal_mm: 63.5 } };
+    routes.branch(ctx, {
+      level, domain: "pipe", system: sanitary, id: "demo-pumped-arm-cw",
+      trunk: stack.segment(1), size: pvc(2), height: ft(-1),
+      points: [pt(0, 0)], to: routes.atConnector(washer.id, "w"),
+      fittings: { drain_turn_vh: trap },
+    });
+    routes.branch(ctx, {
+      level, domain: "pipe", system: sanitary, id: "demo-pumped-arm-lav",
+      trunk: stack.segment(1), size: pvc(1.5), height: ft(-1),
+      points: [pt(0, 0)], to: routes.atConnector(lav.id, "w"),
+      fittings: {
+        drain_turn_vh: trap,
+        ...(force_sanitary_tee ? { drain_branch_hv: { family: "dwv.double_sanitary_tee" } } : {}),
+      },
+    });
+
+    const double = routes.hostedOn(ctx, stack.segment(1)).find((f) => f.double) ?? null;
+    const venting = checks.clashReport(ctx, { onlyRules: ["common-vent", "trap-arm-length"], scope: "touched", detail: "compact", maxFindings: 20 });
+    const rules = plumbing.getCodeRules(ctx);
+    ctx.report("Pumped discharge on double fitting", {
+      fitting: double,
+      doubleSanitaryTeeProhibitPumped: rules.venting.doubleSanitaryTeeProhibitPumped,
+      common_vent_findings: venting.total,
+      messages: (venting.findings ?? []).map((f) => f.message),
+    });
+
+    ctx.note({ publicNote: "Connect a pumped-discharge clothes washer opposite a lavatory on one sanitary stack; default routing picks a long-turn double fixture fitting (IPC 706.3)." });
+    ctx.label(force_sanitary_tee ? "Pumped discharge on forced double sanitary tee (IPC 706.3 check)" : "Pumped discharge on double fixture fitting (IPC 706.3)");
   },
 });
 ```
@@ -16579,7 +16755,7 @@ export default defineScript({
 
 ## Publish or withdraw a showcase release
 
-Inspect hosted releases as the model owner. Save a private walk with an optional drawing set, publish an embed with separate homepage and company portfolio choices, or unpublish it.
+Inspect hosted releases as the model owner. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.
 
 Run it: `npm run example -- showcase-release`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/showcase-release.ts`](../../packages/bim-script/examples/showcase-release.ts).
 
@@ -16589,7 +16765,10 @@ Run it: `npm run example -- showcase-release`, or paste it to an assistant conne
 // Save with a fresh requestId for each new snapshot. Reuse it only for retries.
 // Give publish the private release id from status. Give withdraw that id and
 // the public link UUID. After withdrawal read status again for the new id.
-// Preview never publishes. Inspect the destinations and drawings before applying.
+// For cover, use id, coverVersion and link from status (leave link blank for a
+// private release). Pick a PNG id from covers at this release revision, or use
+// source auto to regenerate the preview. A public cover changes immediately
+// on approval. Preview never publishes. Review images and drawings first.
 import { defineScript, rendering } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -16602,6 +16781,7 @@ export default defineScript({
       choices: [
         { value: "status", label: "Inspect releases" },
         { value: "save", label: "Save a private snapshot" },
+        { value: "cover", label: "Change the cover image" },
         { value: "publish", label: "Make the snapshot public" },
         { value: "withdraw", label: "Disable the public link and listings" },
       ],
@@ -16611,21 +16791,35 @@ export default defineScript({
     description: { type: "text", label: "Public description", default: "", maxLength: 400 },
     organization: { type: "text", label: "Company UUID (optional)", default: "", maxLength: 36 },
     slug: { type: "text", label: "Portfolio project slug (optional)", default: "", maxLength: 120 },
-    file: { type: "text", label: "Saved PDF id at this revision (optional)", default: "", maxLength: 200 },
+    file: { type: "text", label: "PDF id for save or PNG id for cover", default: "", maxLength: 200 },
+    coverVersion: { type: "text", label: "Current cover version from status", default: "", maxLength: 36 },
+    source: {
+      type: "choice", label: "Cover source", default: "render",
+      choices: [
+        { value: "render", label: "Saved PNG render or view" },
+        { value: "auto", label: "Automatic model preview" },
+      ],
+    },
     id: { type: "text", label: "Private release UUID", default: "", maxLength: 36 },
     link: { type: "text", label: "Current public link UUID", default: "", maxLength: 36 },
     listed: { type: "boolean", label: "List on the Mutiny BIM homepage", default: false },
     portfolio: { type: "boolean", label: "List in the company's public portfolio", default: false },
-    consent: { type: "boolean", label: "I have permission to make this release public", default: false },
+    consent: { type: "boolean", label: "I have permission to share this release or cover publicly", default: false },
   },
-  run(ctx, { step, requestId, title, description, organization, slug, file, id, link, listed, portfolio, consent }) {
+  run(ctx, { step, requestId, title, description, organization, slug, file, coverVersion, source, id, link, listed, portfolio, consent }) {
     if (step === "save") {
       rendering.showcaseRelease(ctx, {
         action: "save", requestId, title, description, slug,
         ...(organization ? { organization } : {}), ...(file ? { file } : {}),
       });
+    } else if (step === "cover") {
+      if (link && !consent) throw new Error("Confirm permission to change the public cover first.");
+      rendering.showcaseRelease(ctx, {
+        action: "cover", id, link: link || null, coverVersion, source: source === "auto" ? "auto" : "render",
+        ...(file ? { file } : {}), ...(consent ? { consent: true } : {}),
+      });
     } else if (step === "publish") {
-      if (!consent) throw new Error("Confirm permission to publish this walk and any drawings first.");
+      if (!consent) throw new Error("Confirm permission to publish this walk, cover and any drawings first.");
       rendering.showcaseRelease(ctx, { action: "publish", id, listed, portfolio, consent });
     } else if (step === "withdraw") {
       rendering.showcaseRelease(ctx, { action: "withdraw", id, link });
@@ -26070,23 +26264,23 @@ Run it: `npm run example -- spool-sheets`, or paste it to an assistant connected
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
  *
- * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
  * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
- * 32 ft that split at branches. The header and its tee and elbow become one
- * spool; the branch is its own, joined to the header's tee in the field. It
- * stores them, reads each spool's cut list (centre to centre, less each
- * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
  *
- * Each spool sheet also gets an isometric of the spool alone: a saved 3D view
- * cropped round the spool's pipe and fittings, with the other spool and
- * anything else in that box hidden in the view. Hiding needs the whole model,
- * so the script reads all of it; `isometric: false` leaves the block alone.
- *
- * Nothing on the sheets is typed in: each block reads the model at every
- * print, so stretching a leg or swapping a fitting changes the cut list, and
- * the isometric draws the spool's pipe from the model too.
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
  *
  * Outside the building in the Showcase demo, on a separate synthetic system.
  *
@@ -26099,14 +26293,14 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
     const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
     const header = routes.along(ctx, {
       level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
-      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
     });
     const branch = routes.branch(ctx, {
       level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
@@ -26114,25 +26308,37 @@ export default defineScript({
     });
 
     const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
-      maxLength: units.ft(32), startNumber: "EX-101",
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
     });
+    ctx.report("Planned splits", proposal.splits ?? []);
     ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
     ctx.report("Problems", proposal.problems);
-    routes.makeSpools(ctx, proposal.spools);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
 
     for (const s of proposal.spools) {
       const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
       ctx.report(`Spool ${s.number}`, {
-        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
-        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
         joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
-        problems: t.problems.map((p) => p.message),
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
       });
     }
 
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
-    ctx.label("Spool the example header and draw its shop sheets");
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
   },
 });
 ```
@@ -29027,7 +29233,7 @@ export default defineScript({
 
 ## Price with a pasted table of unit rates
 
-Reads an invented CSV table of unit rates into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, the table pinned by its digest. Then prices the model with it and lists the codes it has no rate for. Writes nothing.
+Reads an invented CSV table of unit rates with optional breakdown columns into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, SF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, breakdown gaps reported, coverage checked against the model (unmatched model codes and unused table rows), and the table pinned by its digest. Then prices the model with it. Writes nothing.
 
 Run it: `npm run example -- rate-table-pricing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rate-table-pricing.ts`](../../packages/bim-script/examples/rate-table-pricing.ts).
 
@@ -29038,25 +29244,31 @@ Run it: `npm run example -- rate-table-pricing`, or paste it to an assistant con
  *
  * `cost.sourceFromTable` reads CSV or tab-separated text with a header row into a private price list. Every unit is
  * checked against the measure it prices, a spelling like "LF" is read only through your own `unitSpellings`, and
- * every row it can't use is listed with its row number and why. The table is pinned by its digest; nothing is
- * written to the model. Then `cost.price` prices as with any other book. Showcase sheet G-953 shows the same table.
+ * every row it can't use is listed with its row number and why. Optional breakdown columns (`material`, `laborHours`,
+ * `laborRate`, `equipment`, ...) populate `CostRateBreakdown` and report any disagreement with the unit rate in
+ * `report.breakdownGaps`. With `coverage: true`, `report.coverage` lists the model codes the table has no row for
+ * (`unmatchedModelKeys`) and accepted table rows nothing in the model uses (`unusedTableRows`). The table is pinned
+ * by its digest; nothing is written to the model. Then `cost.price` prices as with any other book. Showcase sheet
+ * G-953 shows the same table.
  *
  * Run: npm run example -- rate-table-pricing
  */
 import { cost, defineScript } from "@permitzip/bim-script";
 
-// A short, invented rate table (fictional rates, not from any published rate book). Two rows are wrong on purpose:
-// "SY" isn't a spelling the import knows, and 27 11 16 has no rate.
+// A short, invented rate table (fictional rates, not from any published rate book).
+// On purpose: "SY" isn't in unitSpellings, 27 11 16 has a blank rate, 22 30 00 has a breakdown that adds up to $9,000
+// against a $9,250 unit rate (flagged by breakdownGaps), and 09 91 00 is unused by the model (listed in unusedTableRows).
 const TABLE = [
-  "Code,Item,Measure,Unit,Rate",
-  "03 30 00,Cast-in-place concrete,qto.volume,CY,685.00",
-  "05 12 00,Structural steel framing,qto.length,LF,145.00",
-  "22 30 00,Domestic water heaters,qto.count,EA,9250",
-  "23 74 00,Packaged rooftop units,qto.count,EA,24250",
-  "26 24 00,Switchboards,qto.count,EA,85000",
-  "26 25 00,Enclosed bus assemblies,qto.length,LF,420.005",
-  "27 11 16,Cabinets and racks,qto.count,EA,",
-  "26 05 19,Building wire,qto.length,SY,2.10",
+  "Code,Item,Measure,Unit,Rate,Material,LaborHrs,LaborRate,Equipment",
+  "03 30 00,Cast-in-place concrete,qto.volume,CY,685.00,380.00,2.0,115.00,75.00",
+  "05 12 00,Structural steel framing,qto.length,LF,145.00,85.00,0.5,100.00,10.00",
+  "22 30 00,Domestic water heaters,qto.count,EA,9250,7000,15,120,200",
+  "23 74 00,Packaged rooftop units,qto.count,EA,24250,,,,",
+  "26 24 00,Switchboards,qto.count,EA,85000,,,,",
+  "26 25 00,Enclosed bus assemblies,qto.length,LF,420.005,,,,",
+  "09 91 00,Exterior painting,qto.area,SF,4.50,,,,",
+  "27 11 16,Cabinets and racks,qto.count,EA,,,,,",
+  "26 05 19,Building wire,qto.length,SY,2.10,,,,",
 ].join("\n");
 
 const READER = "gc-1";
@@ -29074,10 +29286,14 @@ export default defineScript({
       currency: "USD",
       effectiveDate: "2027-03-01",
       visibility: { kind: "party_only" },
-      columns: { code: "Code", description: "Item", measure: "Measure", per: "Unit", rate: "Rate" },
+      columns: {
+        code: "Code", description: "Item", measure: "Measure", per: "Unit", rate: "Rate",
+        breakdown: { material: "Material", laborHours: "LaborHrs", laborRate: "LaborRate", equipment: "Equipment" },
+      },
       target: { system: "firm:csi_2018" },
       // Your own spellings, shown back in report.spellings. Anything else must already be a bim-units code.
-      unitSpellings: { LF: "ft", CY: "yd3", EA: "ea" },
+      unitSpellings: { LF: "ft", SF: "ft2", CY: "yd3", EA: "ea" },
+      coverage: true,
     });
     ctx.report("Rate table import", {
       rows: imported.report.rows,
@@ -29087,6 +29303,9 @@ export default defineScript({
       digest: imported.report.digest,
       rejected: imported.report.rejected.map((r) => `row ${r.row} (${r.code}): ${r.why}`),
       spellings: imported.report.spellings.map((s) => `${s.from} → ${s.to}`),
+      breakdownGaps: (imported.report.breakdownGaps ?? []).map((g) => `${g.code}: gap ${g.gapMinor} minor`),
+      unmatchedModelKeys: (imported.report.coverage?.unmatchedModelKeys ?? []).map((k) => k.key),
+      unusedTableRows: (imported.report.coverage?.unusedTableRows ?? []).map((r) => `row ${r.row} (${r.code})`),
     });
 
     // Price with the imported table, as with any other book. Lines the table has no rate for are named, never $0.
@@ -29096,6 +29315,8 @@ export default defineScript({
       priced: [...new Set(priced.lines.map((l) => `${l.code} ${l.measure}`))].sort(),
       // The table's codes are CSI MasterFormat ones: these are the CSI codes the model measures with no row in the table.
       noRate: [...new Set(priced.noRate.filter((l) => l.system === "firm:csi_2018").map((l) => l.code))].sort(),
+      breakdownGaps: (priced.breakdownGaps ?? []).map((g) => g.code),
+      hasBreakdownTotals: priced.breakdownTotals !== undefined,
       total: priced.total,
     });
   },
@@ -50230,6 +50451,155 @@ export default defineScript({
 });
 ```
 
+## Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear
+
+Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).
+
+Run it: `npm run example -- lateral-wind-diaphragm-shearwall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/lateral-wind-diaphragm-shearwall.ts`](../../packages/bim-script/examples/lateral-wind-diaphragm-shearwall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lateral wind, diaphragm, and shear wall calculations (#2318) with `ctx.calc`,
+ * plus live calculation blocks on a new sheet:
+ *   1. `struct.asce7_wind_mwfrs_directional` (ASCE 7-22 Ch. 27 directional pressures)
+ *   2. `struct.diaphragm_shear` (simple-span diaphragm unit shear and chord force)
+ *   3. `struct.shear_wall_unit_shear` (segmented shear wall unit shear and hold-down tension)
+ *
+ * Every site wind speed, code coefficient, dead-load factor, and capacity goes
+ * in with its source (`{ value, source }`). Missing optional inputs produce
+ * `null` with a "Not checked" warning, never a silent zero.
+ *
+ * Run it: `npm run example -- lateral-wind-diaphragm-shearwall`.
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+const SITE = "Synthetic site value (use the project's hazard report)";
+const site = (value: number) => ({ value, source: SITE });
+const table = (value: number, where: string) => ({ value, source: `${where} (example value)` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-792", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Lateral wind, diaphragm and shear wall calcs");
+    ctx.note({ publicNote: "Run ASCE 7-22 Ch. 27 wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear for a synthetic building and place live blocks on a new sheet." });
+
+    const windSurfaces = [
+      { name: "Windward wall", kind: "windward_wall", z_ft: 30, kz: table(0.7, "ASCE 7-22 Table 26.10-1, Exp. B at 30 ft"), cp: table(0.8, "ASCE 7-22 Fig. 27.3-1, windward wall") },
+      { name: "Leeward wall", kind: "leeward_wall", cp: table(-0.5, "ASCE 7-22 Fig. 27.3-1, leeward wall") },
+      { name: "Side wall", kind: "side_wall", cp: table(-0.7, "ASCE 7-22 Fig. 27.3-1, side wall") },
+      { name: "Roof", kind: "roof", cp: table(-0.9, "ASCE 7-22 Fig. 27.3-1, flat roof 0 to h/2") },
+    ];
+    const windInputs = {
+      v_mph: site(115),
+      kd: table(0.85, "ASCE 7-22 Table 26.6-1, Buildings MWFRS"),
+      kzt: table(1.0, "ASCE 7-22 §26.8.2, flat terrain"),
+      ke: table(1.0, "ASCE 7-22 Table 26.9-1, sea level"),
+      kh: table(0.7, "ASCE 7-22 Table 26.10-1, Exp. B at h = 30 ft"),
+      g: table(0.85, "ASCE 7-22 §26.11.1, rigid structure"),
+      gcpi: table(0.18, "ASCE 7-22 Table 26.13-1, enclosed"),
+      surfaces: windSurfaces,
+    };
+    const windRes = ctx.calc({ calc: "struct.asce7_wind_mwfrs_directional", inputs: windInputs });
+    if (!windRes.ok) throw new Error(windRes.reason);
+    const readVal = (run: typeof windRes.run, key: string) => run.values.find((v) => v.key === key)?.value ?? null;
+
+    ctx.report("Wind MWFRS directional (ASCE 7-22 Ch. 27)", {
+      qh_psf: readVal(windRes.run, "qh"),
+      internal_pressure_psf: readVal(windRes.run, "internal_pressure"),
+      max_positive_psf: readVal(windRes.run, "max_positive_pressure"),
+      max_suction_psf: readVal(windRes.run, "max_suction_pressure"),
+      governing_surface: readVal(windRes.run, "governing_surface"),
+    });
+
+    const diagInputs = {
+      w_plf: 400,
+      span_ft: 60,
+      depth_ft: 30,
+      v_cap_plf: table(500, "AWC SDPWS Table 4.2A, blocked diaphragm"),
+      load_basis: "ASD" as const,
+    };
+    const diagRes = ctx.calc({ calc: "struct.diaphragm_shear", inputs: diagInputs });
+    if (!diagRes.ok) throw new Error(diagRes.reason);
+    ctx.report("Diaphragm shear", {
+      end_reaction_kip: readVal(diagRes.run, "end_reaction"),
+      unit_shear_plf: readVal(diagRes.run, "unit_shear"),
+      max_moment_kip_ft: readVal(diagRes.run, "max_moment"),
+      chord_force_kip: readVal(diagRes.run, "chord_force"),
+      shear_utilization: readVal(diagRes.run, "shear_utilization"),
+      chord_utilization: readVal(diagRes.run, "chord_utilization"),
+      warnings: diagRes.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
+    });
+
+    const swSegments = [
+      { id: "SW-1", length_ft: 8, height_ft: 10, dead_load_plf: 500 },
+      { id: "SW-2", length_ft: 16, height_ft: 10, dead_load_plf: 500 },
+    ];
+    const swInputs = {
+      story_shear_kip: 12,
+      dead_load_factor: table(0.6, "ASCE 7-22 §2.4.1, 0.6D + 0.6W"),
+      unit_shear_cap_plf: table(600, "AWC SDPWS Table 4.3A, WSP shear wall"),
+      hold_down_cap_kip: table(5.0, "Hold-down catalog allowable tension"),
+      load_basis: "ASD" as const,
+      segments: swSegments,
+    };
+    const swRes = ctx.calc({ calc: "struct.shear_wall_unit_shear", inputs: swInputs });
+    if (!swRes.ok) throw new Error(swRes.reason);
+    ctx.report("Shear wall unit shear", {
+      total_length_ft: readVal(swRes.run, "total_length"),
+      unit_shear_plf: readVal(swRes.run, "unit_shear"),
+      max_hold_down_tension_kip: readVal(swRes.run, "max_hold_down_tension"),
+      governing_segment: readVal(swRes.run, "governing_segment"),
+      max_shear_utilization: readVal(swRes.run, "max_shear_utilization"),
+      max_hold_down_utilization: readVal(swRes.run, "max_hold_down_utilization"),
+    });
+
+    // Place live blocks on a new sheet.
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "LATERAL WIND, DIAPHRAGM & SHEAR WALL" });
+    documents.placeCalcBlock(ctx, sheet, "struct.asce7_wind_mwfrs_directional", { x: units.mm(20), y: units.mm(20) }, {
+      title: "WIND MWFRS PRESSURES (SYNTHETIC)",
+      textSize: units.mm(1.6),
+      options: {
+        mark: "Synthetic 30 ft building",
+        v_mph: windInputs.v_mph.value, v_mph_source: windInputs.v_mph.source,
+        kd: windInputs.kd.value, kd_source: windInputs.kd.source,
+        kzt: windInputs.kzt.value, kzt_source: windInputs.kzt.source,
+        ke: windInputs.ke.value, ke_source: windInputs.ke.source,
+        kh: windInputs.kh.value, kh_source: windInputs.kh.source,
+        g: windInputs.g.value, g_source: windInputs.g.source,
+        gcpi: windInputs.gcpi.value, gcpi_source: windInputs.gcpi.source,
+        ...Object.fromEntries(windSurfaces.map((s, idx) => [`surface_${idx + 1}`, JSON.stringify(s)])),
+      },
+    });
+    documents.placeCalcBlock(ctx, sheet, "struct.diaphragm_shear", { x: units.mm(20), y: units.mm(155) }, {
+      title: "DIAPHRAGM SHEAR (SYNTHETIC)",
+      textSize: units.mm(1.6),
+      options: {
+        mark: "Synthetic 60x30 ft diaphragm",
+        w_plf: diagInputs.w_plf, span_ft: diagInputs.span_ft, depth_ft: diagInputs.depth_ft,
+        v_cap_plf: diagInputs.v_cap_plf.value, v_cap_plf_source: diagInputs.v_cap_plf.source,
+        load_basis: diagInputs.load_basis,
+      },
+    });
+    documents.placeCalcBlock(ctx, sheet, "struct.shear_wall_unit_shear", { x: units.mm(195), y: units.mm(155) }, {
+      title: "SHEAR WALL UNIT SHEAR (SYNTHETIC)",
+      textSize: units.mm(1.6),
+      options: {
+        mark: "Synthetic Grid Line A",
+        story_shear_kip: swInputs.story_shear_kip,
+        dead_load_factor: swInputs.dead_load_factor.value, dead_load_factor_source: swInputs.dead_load_factor.source,
+        unit_shear_cap_plf: swInputs.unit_shear_cap_plf.value, unit_shear_cap_plf_source: swInputs.unit_shear_cap_plf.source,
+        hold_down_cap_kip: swInputs.hold_down_cap_kip.value, hold_down_cap_kip_source: swInputs.hold_down_cap_kip.source,
+        load_basis: swInputs.load_basis,
+        ...Object.fromEntries(swSegments.map((s, idx) => [`segment_${idx + 1}`, JSON.stringify(s)])),
+      },
+    });
+  },
+});
+```
+
 ## Geotechnical bearing capacity, consolidation and immediate settlement
 
 Read-only: runs struct.geo_bearing_capacity_general (Vesic/Meyerhof with water table adjustment), struct.geo_consolidation_settlement (1D Terzaghi primary consolidation across layered OC/NC clay) and struct.geo_immediate_settlement (elastic half-space settlement) via ctx.calc on synthetic soil inputs carrying explicit sources, and shows null + 'Not checked' warnings when optional demand/allowable inputs are omitted.
@@ -57946,17 +58316,17 @@ export default defineScript({
 });
 ```
 
-## Cut the ceiling opening a roof ladder needs
+## Cut the ceiling opening a roof ladder needs, and raise a low VAV box
 
-Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8" x 0'-2 1/2", and leaves a 4 in. post alone because a cover plate hides that joint. Cutting the opening with 2 in. to spare all round clears it.
+Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8" x 0'-2 1/2", and leaves a 4 in. post alone because a cover plate hides that joint. It also reports a VAV box, a type that goes above the ceiling, for hanging 3 in. below the tiles. Cutting the opening with 2 in. to spare all round and raising the box 4 in. clears both.
 
 Run it: `npm run example -- ceiling-crossings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ceiling-crossings.ts`](../../packages/bim-script/examples/ceiling-crossings.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A roof ladder through a lay-in ceiling, found by the hard clash check and
- * given the opening it needs.
+ * A roof ladder through a lay-in ceiling and a VAV box that hangs below it, both
+ * found by the hard clash check and fixed.
  *
  * One 24 x 12 ft room with a 9 ft lay-in ceiling, and a 14 ft ladder against
  * its north wall. The ladder goes straight through the tiles, so the check
@@ -57964,8 +58334,13 @@ Run it: `npm run example -- ceiling-crossings`, or paste it to an assistant conn
  * smallest opening that fits it. A 4 in. post beside it is left alone: a cover
  * plate hides that joint.
  *
- * The fix: cut the opening with 2 in. to spare all round. The same check then
- * reports nothing.
+ * A VAV box beside it hangs 3 in. below the tiles. Its type says it goes above
+ * the ceiling (`hosting: "ceiling_space"`), so the check reports it too and says
+ * how far to raise it. Without that hosting, so shallow a dip reads as trim and
+ * goes unreported.
+ *
+ * The fix: cut the opening with 2 in. to spare all round, and raise the box.
+ * The same check then reports nothing.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- ceiling-crossings`.
@@ -57987,7 +58362,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "slab", "ceiling", "part", "part_type"] },
   parameters: {},
-  notes: { publicNote: "Find a roof ladder that goes through a ceiling, then cut the opening it needs." },
+  notes: { publicNote: "Find a roof ladder that goes through a ceiling and a VAV box that hangs below it, then fix both." },
   run(ctx) {
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
@@ -57996,29 +58371,33 @@ export default defineScript({
     const wall = building.wall(ctx, { level, from: at(0, 12.25), to: at(24, 12.25), thickness: inch(6), height: ft(HEIGHT_FT), values: { mark: "NORTH" } });
     const ceiling = building.ceiling(ctx, { id: "crossing-ceiling", level, outline: rect(0, 0, 24, 12), height: ft(9), grid: { preset: "2x4", origin: at(0, 0) } });
 
-    // 2. A ladder of two rails and a rung every foot, and a 4 in. post.
+    // 2. A ladder of two rails and a rung every foot, a 4 in. post, and a VAV box 3 in. too low.
     const ladder = parts.part("Example roof ladder", { type: "20 in. x 14 ft", category: "generic", hosting: "free" });
     const railX = LADDER.widthIn / 2 - 0.1875;
     for (const x of [-railX, railX]) ladder.box({ length: inch(0.375), width: inch(LADDER.depthIn), height: ft(HEIGHT_FT) }, { x: inch(x) });
     for (let rung = 1; rung < HEIGHT_FT; rung += 1) ladder.box({ length: inch(LADDER.widthIn - 0.75), width: inch(0.75), height: inch(0.75) }, { base: ft(rung) });
     const post = parts.part("Example post", { type: "4 x 4", category: "generic", hosting: "free" });
     post.box({ length: inch(4), width: inch(4), height: ft(HEIGHT_FT) });
-    ctx.edit({ type: "save_part_types", label: "Example ladder and post", types: [{ typeId: "example.roof-ladder", definition: ladder.build() }, { typeId: "example.ceiling-post", definition: post.build() }] });
+    const box = parts.part("Example VAV box", { type: "36 x 20 x 12", category: "mechanical_equipment", hosting: "ceiling_space" });
+    box.box({ length: inch(36), width: inch(20), height: inch(12) });
+    ctx.edit({ type: "save_part_types", label: "Example ladder, post and VAV box", types: [{ typeId: "example.above-ceiling-box", definition: box.build() }, { typeId: "example.roof-ladder", definition: ladder.build() }, { typeId: "example.ceiling-post", definition: post.build() }] });
     const placed = [
       equipment.place(ctx, { level, type: "example.roof-ladder", at: at(LADDER.x, LADDER.y), height: ft(0), mark: "L-1" }),
       equipment.place(ctx, { level, type: "example.ceiling-post", at: at(16, LADDER.y), height: ft(0), mark: "P-1" }),
+      equipment.place(ctx, { level, type: "example.above-ceiling-box", at: at(20, 6), height: inch(9 * 12 - 3), mark: "VAV-1" }),
     ];
 
     const ids = [floor, wall, ceiling, ...placed.map((p) => p.id)];
     const check = () => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
     ctx.report("As drawn", check());
 
-    // 3. Cut the opening the finding asks for, with room for the trim.
+    // 3. Cut the opening the finding asks for, with room for the trim, and raise the box over the tiles.
     const halfX = (LADDER.widthIn / 2 + ROOM_IN) / 12, halfY = (LADDER.depthIn / 2 + ROOM_IN) / 12;
     const hole = rect(LADDER.x - halfX, LADDER.y - halfY, LADDER.x + halfX, LADDER.y + halfY);
     ctx.edit({ type: "edit_ceiling", ceilingId: ceiling, holes: [hole.map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }))] });
-    ctx.report("With the opening cut", check());
-    ctx.label("Cut the ceiling opening a roof ladder needs");
+    ctx.edit({ type: "move_elements", ids: placed.slice(2).map((p) => p.id), delta: { x: 0, y: 0 }, dzMm: units.in_(inch(4), "mm") });
+    ctx.report("Both fixed", check());
+    ctx.label("Cut the ceiling opening a roof ladder needs, and raise a VAV box above the tiles");
   },
 });
 ```
