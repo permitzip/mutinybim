@@ -1739,6 +1739,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1173",
       "A-1176",
       "A-1181",
+      "A-1185",
       "A-1260",
       "A-1263",
       "A-151",
@@ -1796,6 +1797,7 @@ describe("createShowcaseDemoModel", () => {
       "C-136",
       "C-138",
       "C-140",
+      "C-142",
       "C-301",
       "C-302",
       "C-303",
@@ -1945,6 +1947,7 @@ describe("createShowcaseDemoModel", () => {
       "G-941",
       "G-942",
       "G-943",
+      "G-944",
       "G-945",
       "G-946",
       "G-947",
@@ -2083,6 +2086,7 @@ describe("createShowcaseDemoModel", () => {
       "P-149",
       "P-150",
       "P-151",
+      "P-153",
       "P-155",
       "P-501",
       "Q-001",
@@ -3052,6 +3056,10 @@ describe("createShowcaseDemoModel", () => {
         // Four short synthetic drains and one note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p151-angles")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-153") {
+        // One short synthetic drain, one branch and one note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p153-unequal")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-140") {
         // Native synthetic off-grid spokes: the plan labels are measured from saved segments.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -3221,6 +3229,9 @@ describe("createShowcaseDemoModel", () => {
         const svg = flat(sceneToSvg(scene));
         expect(svg).toContain(drawingCaps("The building alone"));
         expect(svg).toContain(drawingCaps("With its surroundings"));
+      } else if (sh.number === "A-1185") {
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-a1185-records-basis")).toBe(true);
+        expect(flat(sceneToSvg(scene))).toContain(drawingCaps("Hot water port lost"));
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1130") {
         // The design studio's plan and its live room-constraints table (showcase-room-constraints.test.ts).
@@ -3497,11 +3508,25 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS CS", "403.696", "METHOD 2, EQ. 12.8-4 SETS IT: CS =", "0.0672827"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s701-seismic-base-shear")).toBe(true);
+      } else if (sh.number === "C-142") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        for (const label of ["PLANTS AT A SET SPACING", "LEFT EMPTY WHERE THE BEND", "1.33 cu yd"]) {
+          expect(printed).toContain(label);
+        }
+        expect(sh.id).toBe("sheet-c142");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c142")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "C-134") {
         // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["MATCHES", "DIFFERS", "NEW POINT", "NOT COMPARABLE", "BM-4"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "c134-review")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-944") {
+        // This sheet is a text report. Check the three IDS outcomes and their evidence on paper.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["PASS", "FAIL", "NOT CHECKED", "D-RENO-B", "RS1", "RS2", "Uniclass 2015"]) expect(printed).toContain(drawingCaps(text));
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g944-ids-check")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
@@ -4244,10 +4269,9 @@ describe("createShowcaseDemoModel", () => {
 
     // 2. Full gravity load path: Roof & Floor decks + RTU-1 equipment weight → Beams → Columns → Footings
     const lp = structuralLoadPath(model);
-    // S-501's tee-on-ledge and face-hung spandrel bearings are not yet
-    // represented (#1214). S-202 intentionally has no modeled supports.
-    // S-601's precast bay (#1226) is left out: the load path doesn't yet follow a tee onto a girder's ledge (#1214),
-    // and its concrete members have no catalogue section to weigh. Its seats are checked by struct.bearing_length.
+    // S-202 intentionally has no modeled supports.
+    // S-601's precast bay (#1226) is left out: its concrete members have no catalogue section to weigh, and its
+    // girders are drawn as plain rectangular envelopes without catalogue ledges. Its seats are checked by struct.bearing_length.
     // S-602's conceptual steel bay is left out the same way: the load path follows ends to columns only, and its
     // members state no catalogue section. struct.steel_connectivity checks its connections.
     // S-505's footings (footings of every kind drawn at their thickness) stand under no column, so they carry no load,
@@ -4300,13 +4324,41 @@ describe("createShowcaseDemoModel", () => {
     // S-522's joists touch the girder in plan, but neither end of any of its three beams
     // has a column below it. Retain each end in the load path report.
     // S-636's beam carries steel joists; its columns are not modelled, and the sheet says so.
-    const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), STEEL_DECKS.ell.supports[2], "s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
+    const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), STEEL_DECKS.ell.supports[2],
       "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt", ...STUD_SPACE_IDS.headers, ...HUNG_PANELS_IDS.purlins,
       // G-465's beam only stands over a round duct to show its clearance range; it carries nothing.
       ROUND_CLEARANCE_BEAM];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
       unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
     );
+    // S-501 precast bay (#1214): three 12DT30s bear on L42/24 and IT42/24 ledges, SP72/8 spandrels bear on PC24X24 column faces,
+    // and every member's self-weight reaches the four columns and footings with zero unsupported ends.
+    expect(lp.unsupportedBeamEnds.filter((u) => u.beamId.startsWith("s501-"))).toEqual([]);
+    for (const dt of ["s501-dt1", "s501-dt2", "s501-dt3"]) {
+      const b = lp.beams.find((x) => x.id === dt);
+      expect(b?.startSupport).toMatchObject({ kind: "girder", id: "s501-lb1" });
+      expect(b?.endSupport).toMatchObject({ kind: "girder", id: "s501-it1" });
+    }
+    expect(lp.beams.find((x) => x.id === "s501-sp1")).toMatchObject({
+      startSupport: { kind: "column", id: "s501-col-c1" },
+      endSupport: { kind: "column", id: "s501-col-c3" },
+    });
+    expect(lp.beams.find((x) => x.id === "s501-sp2")).toMatchObject({
+      startSupport: { kind: "column", id: "s501-col-c2" },
+      endSupport: { kind: "column", id: "s501-col-c4" },
+    });
+    for (const girderId of ["s501-lb1", "s501-it1"]) {
+      const g = lp.beams.find((x) => x.id === girderId);
+      expect(g?.pointLoads.map((p) => p.sourceMemberId).sort()).toEqual(["s501-dt1", "s501-dt2", "s501-dt3"]);
+    }
+    const s501FootingDead = ["c1", "c2", "c3", "c4"].reduce((sum, c) => sum + (lp.footings.find((f) => f.id === `s501-ftg-${c}`)?.load.dead ?? 0), 0);
+    const s501MemberDead =
+      ["s501-dt1", "s501-dt2", "s501-dt3", "s501-lb1", "s501-it1", "s501-sp1", "s501-sp2", "s501-tb1", "s501-tb2"].reduce((sum, id) => {
+        const b = lp.beams.find((x) => x.id === id);
+        return sum + (b ? b.uniformDead * b.span : 0);
+      }, 0) +
+      frameOf(model).columns.filter((c) => c.id.startsWith("s501-col-")).reduce((sum, c) => sum + ((c.section?.weight ?? 0) * (c.topZMm - c.baseZMm)) / 1000, 0);
+    expect(s501FootingDead).toBeCloseTo(s501MemberDead, 3);
     const s522 = BEAM_END_STRETCH_IDS;
     const receiving = lp.beams.find((b) => b.id === s522.girder);
     expect(receiving?.pointLoads).toEqual([]);

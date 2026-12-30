@@ -272,7 +272,7 @@ export type ScriptBranchAction =
   /** `from` (#1339): the branch to start from (id or exact name), or "main"; absent: the thread's current branch (Main when on Main). */
   | { readonly action: "create"; readonly name: string; readonly fromRevision?: number; readonly from?: string }
   | { readonly action: "checkout"; readonly target: string }
-  | { readonly action: "propose_merge"; readonly summary?: string }
+  | { readonly action: "propose_merge"; readonly target?: string; readonly summary?: string }
   /** #850: approval-gated hosted branch merge execution into Main or the branch's parent. Always requires explicit human approval and respects project merge policy. */
   | { readonly action: "approve_merge"; readonly branch?: string; readonly proposalId?: string; readonly note?: string }
   | { readonly action: "rebase_from_main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] }
@@ -569,7 +569,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
   scriptPullCommentSchema,
   z.object({ action: z.literal("create"), name: branchLabelText, fromRevision: z.number().int().min(0).optional(), from: branchLabelText.optional() }).strict(),
   z.object({ action: z.literal("checkout"), target: branchLabelText }).strict(),
-  z.object({ action: z.literal("propose_merge"), summary: branchSummaryText }).strict(),
+  z.object({ action: z.literal("propose_merge"), target: branchLabelText.optional(), summary: branchSummaryText }).strict(),
   z
     .object({
       action: z.literal("approve_merge"),
@@ -716,11 +716,11 @@ export function notOffered(step: { readonly type: string }): string | null {
 }
 
 /** The kernel's bare `undo` a script's one-step undo batch lands as, or null for any other batch (#1335). */
-export function undoOfBatch(batch: { readonly commands: readonly { readonly type: string }[] }): { readonly type: "undo"; readonly revision: number } | null {
+export function undoOfBatch(batch: { readonly commands: readonly { readonly type: string }[] }): { readonly type: "undo"; readonly revision: number; readonly wholeImport?: true } | null {
   const [only] = batch.commands;
   if (batch.commands.length !== 1 || only?.type !== "undo") return null;
-  const revision = (only as { readonly revision?: unknown }).revision;
-  return typeof revision === "number" ? { type: "undo", revision } : null;
+  const { revision, wholeImport } = only as { readonly revision?: unknown; readonly wholeImport?: unknown };
+  return typeof revision === "number" ? { type: "undo", revision, ...(wholeImport === true ? { wholeImport } : {}) } : null;
 }
 
 /** The kernel's bare `discard_branch_changes` a script's one-step discard batch lands as, or null for any other batch (#1335). */

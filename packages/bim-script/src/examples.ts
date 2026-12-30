@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "timber-joint-bevel", title: "Define, verify, and bevel a post head under a sloped rafter",
+    builds: "Builds an 80 × 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise sloped rafter, explicitly defines a flush bearing joint, verifies the 47.4 mm overlap and 47.4 mm gap before cutting, previews the bevel geometry, applies the head bevel, and confirms zero gap/overlap in Coordination.",
+    topics: ["timber joint", "post to rafter", "bevel post head", "flush bearing", "memberJoint", "verifyMemberJoint", "previewMemberJoint", "applyMemberJoint", "setColumnHeadCut", "sloped rafter", "gable framing", "notch"] },
   { name: "network-400-230v", title: "400/230 V three-phase network and loads",
     builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
     topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
@@ -92,6 +95,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "foundation-types", title: "Foundation types, type-based schedules and concrete quantity summary",
     builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
     topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "pile cap schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
+  {
+    name: "asset-intake",
+    title: "Products looked over before they go into the model",
+    builds: "Saves two sample basin types, places two of the first and reviews five product records with rendering.reviewAssetIntake: one with every source, one entered twice, one with no rights shown and one that would replace the placed basins and lose a port. Reports what holds each back. Places no new product.",
+    topics: ["rendering", "asset intake", "product", "sku", "license", "rights", "duplicate", "replace", "connectors", "quantities", "rendering.reviewAssetIntake", "A-1185"],
+  },
   { name: "structural-visual-assets", title: "Structural pieces drawn in detail, placed from the library",
     builds: "Lists the structural visual library by category, then frames one synthetic floor bay from it: a glulam beam on two posts with post bases, and I-joists in hangers. Saves a wider hanger as its own type, attaches the library's detail to it, and shows a post cap's detail refused on a hanger. Generic illustrations; nothing is designed.",
     topics: ["visual asset", "structural", "framing", "joist hanger", "post base", "glulam", "i-joist", "hold-down", "detailed model", "connector", "S-660", "rendering.visualAssets", "rendering.attachLibraryAsset", "equipment.place"] },
@@ -977,6 +986,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["documents.titleBlocksInUse", "sheets", "title block", "office template", "firm standard", "match the set"],
   },
   {
+    name: "sheet-project-fields",
+    title: "Share project data across disciplines",
+    builds: "Two sheets with a shared project parameter and different discipline labels.",
+    topics: ["documents.setProjectParameters", "project information", "title block fields", "sheet discipline", "design conditions"],
+  },
+  {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
     builds: "Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.",
@@ -1645,6 +1660,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
   },
   {
+    name: "model-access",
+    title: "Prepare a hosted model or company access request",
+    builds: "Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model"],
+  },
+  {
     name: "branch-close",
     title: "Close a finished hosted branch",
     builds: "Lists the model's hosted branches and which can be closed, then (step \"close\") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.",
@@ -1802,6 +1823,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["energy performance", "client energy report", "monthly energy use", "end use shares", "annual energy cost"],
   },
   {
+    name: "pv-battery-heat-pump",
+    title: "Integrated PV, battery storage, and heat pump simulation",
+    builds: "Simulates rooftop PV generation, heat pump electric demand, and battery dispatch on a shared 8,760-hour timeline, compares scenarios under configurable tariffs, runs a PV + battery sizing sweep, and places a live energy balance calculation sheet.",
+    topics: ["pv", "solar", "battery", "storage", "heat pump", "self-consumption", "tariff", "energy balance", "lifetime cost"],
+  },
+  {
     name: "measured-energy",
     title: "Measured energy against predicted",
     builds: "One office unit, a synthetic energy run's monthly results and a synthetic year of bills: each month's predicted, measured, difference and percent per fuel in kWh, a missing month skipped and named, the source of every reading, the typical-year weather flagged, and the electricity meter on a sheet as a live block against the model's own estimate.",
@@ -1873,6 +1900,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fewer bends into a drain",
     builds: "Synthetic 2 in. drains that join a 4 in. trunk straight into a wye and through one bend, a 60° turn off a 45° leg, and the list of ways in the fittings allow, with a refusal where none does.",
     topics: ["plumbing", "drainage angles", "wye", "fewer bends", "takeoff angle", "branchOptions"],
+  },
+  {
+    name: "unequal-drain-sizes",
+    title: "Drains of different sizes",
+    builds: "A synthetic 1½ in. drain made 3 in. before a 3 in. drain joins it, and a 1½ in. drop that grows through a reducer into a 3 in. drain.",
+    topics: ["plumbing", "drain size", "reducer", "larger downstream", "704.2", "unequal drains"],
   },
   {
     name: "signed-drain-fall",
@@ -2140,7 +2173,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "structural-load-path",
     title: "Structural load path and beam deflection",
     builds: "A two-beam steel frame (two W16x26 beams on four W10x33 columns and pad footings, under an office floor deck), then reads it back with ctx.read(\"struct.load_path\") and reports each beam's end reactions and deflection and each footing's load.",
-    topics: ["structural", "load path", "reactions", "beam", "column", "footing", "check beam deflection", "gravity load", "struct.load_path", "S-301", "column loads", "unsupported beam ends", "add-on read"],
+    topics: ["structural", "load path", "reactions", "beam", "column", "footing", "check beam deflection", "gravity load", "struct.load_path", "S-301", "S-501", "column loads", "unsupported beam ends", "add-on read", "precast ledge bearing", "double tee on ledge", "inverted tee", "L-beam ledge", "spandrel column face", "eccentric bearing"],
   },
   {
     name: "structural-3d-discipline",
@@ -2327,6 +2360,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
   },
   { name: "plant-list", title: "Check a plant list against the plants", builds: "A small bed of grass and a palm, a count of what is planted with what each plant is missing, the blanks filled in, and the list as a live block on a new sheet.", topics: ["plant list", "count plants", "plant schedule", "landscape", "missing plant data", "duplicate plants", "live block", "C-124"] },
+  { name: "planting-along", title: "Plant beside a path", builds: "Two rows of a weighted mix beside a bent path, standing on sloping ground, with a bench kept clear and the places the ground doesn't reach left empty. A second run plants nothing. Then the mulch for one bed at a stated depth.", topics: ["civil.plantingAlong", "civil.mulch", "path planting", "plants along a path", "row of plants", "slope", "terrain", "mulch", "C-142"] },
   { name: "planting-mix", title: "Plant a bed with a weighted mix of plants", builds: "A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.", topics: ["planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant", "plant spacing", "groundcover", "C-128"] },
   { name: "slope-tie-in", title: "Slope a pad out to existing ground", builds: "A sample pad above level ground, its slopes out to the ground, the daylight line where they land, the graded surface and its fill, and a live table on a new sheet.", topics: ["daylight", "daylight line", "tie-in", "side slope", "embankment", "grading", "earthwork", "pad", "live block", "C-126"] },
   {
@@ -2374,7 +2408,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-detail-styles",
     title: "Structural details under graphic styles",
-    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
+    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name graphic styles: the built-in structural styles for cut concrete outlines, earth and the grade line, and one stored style for the centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
     topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
   },
   {
@@ -2770,6 +2804,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "AISI S400", "AISI S230", "header", "uplift", "hold-down", "strap", "shear wall", "Type II", "built-up", "continuous", "torsion", "prescriptive"],
   },
   {
+    name: "steel-bracing-and-bearing",
+    title: "A steel girder's braces, bearings and joints",
+    builds: "Checks around one steel floor girder that its own bending leaves out, from SAMPLE loads: the web under each joist that sits on it and where one lands over a support, the same bearing with a stiffener, a joist's end with a clip angle to its rim track, the force each line of blocking has to hold with its connection and anchorage, and the same blocking when it is only drawn. Then a flat strap with close screws, told apart as screw, sheet and strap, and a hold-down to concrete with the result of its anchorage calculation.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "girder", "web crippling", "bearing stiffener", "clip angle", "bracing", "blocking", "bridging", "torsion", "anchorage", "screw", "strap", "hold-down"],
+  },
+  {
     name: "residential-foundation-layout",
     title: "House footings laid out from named bearing walls and posts",
     builds: "The foundation of a small house from the walls and posts named as bearing: strip footings that butt at corners and tees so concrete is counted once, 8 in stem walls, pads with pedestals under two posts, and a footing that steps down under a garden wall. Reads the concrete, checks soil pressure and footing strength from stated SAMPLE soil, bars and loads, shows a layout it refuses, and leaves an unnamed partition alone.",
@@ -3081,8 +3121,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "vent-header-stacks",
     title: "Vent header joining three stacks",
-    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, and plumbing.sizeSystem's vent proposal: each stack vent sized by Table 906.1 on its stack's DFU at the base and its developed length to the open air (906.1), the header on the sum of the stacks and the length from the base of the most distant stack (904.5), each pipe naming its ventKind.",
-    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "stack", "size system"],
+    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, plumbing.sizeSystem's vent proposal (Table 906.1 on each stack's base DFU and 904.5 on the sum of connected stacks), and a vent schedule reading stack.vented_dfu and the vents_stacks relationship (listing and counting the drainage stacks served).",
+    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "vented_dfu", "stack.vented_dfu", "vents_stacks", "vented_by", "vtr", "vent schedule", "stack", "size system"],
   },
   {
     name: "project-materials-assemblies",
@@ -3206,6 +3246,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Construction stages in an IFC file as a work schedule",
     builds: "Export the saved model as IFC 4.3 with include4d: one IfcWorkSchedule, an IfcTask per construction stage with its planned dates, the stage links as IfcRelSequence with their lag, and the elements built in each stage. The counts come back in metadata.counts.",
     topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "construction stages", "gantt", "contractor", "sequence"],
+  },
+  {
+    name: "ifc-check-ids",
+    title: "Check the IFC export against IDS files",
+    builds: "Checks the exported doors against three buildingSMART IDS documents without writing a file. On a model with walls or openings it reports the checks shown on G-944 without editing. With neither present it creates a sample level, wall and two doors for the checks.",
+    topics: ["ifc", "ids", "IDS 1.0", "information delivery specification", "buildingSMART", "check ifc", "validate ifc", "door", "property set", "G-944"],
   },
   {
     name: "ifc-export-report",
