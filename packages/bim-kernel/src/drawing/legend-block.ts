@@ -3,6 +3,7 @@ import type { LegendGroupBy, LegendRiseDropKind, LegendSortBy, LegendTableSpec }
 import type { RenderedBlock } from "../blocks/types";
 import { activeCategoryRegistry, viewCategoryOfPartCategory } from "../categories/registry";
 import { disciplineCovers } from "../disciplines/registry";
+import { importedDisciplinesOf } from "../import/imported-disciplines";
 import type { DrawingItem } from "../documents";
 import { PART_CATEGORY_CLASSES } from "../registry/builtin";
 import { activeClassRegistry } from "../registry/index";
@@ -10,7 +11,8 @@ import { systemLineCode, systemStyle, type SystemStyle } from "../routing/system
 import type { MepSystem, RunSegment } from "../routing/types";
 import { activeServiceRegistry, serviceById } from "../services/registry";
 import { DEFAULT_SETTINGS, asRevision, type BimElement, type ElementId, type ModelState, type PartInstance, type Vec2 } from "../types";
-import { arcPolyline, resolvePartPlan } from "./part-outline";
+import { arcPolyline, DEFAULT_SYMBOL_SCALE, resolvePartPlan } from "./part-outline";
+import { printedTextBox } from "./printed-text";
 import { classifyRiseDrop, drawRiseDropSymbol, isSingleLineRun, type RiseDropKind } from "./runs";
 import type { Pen, Primitive } from "./sheet";
 import { estimateTextWidthMm } from "./table-blocks";
@@ -128,6 +130,16 @@ function systemDiscipline(sys: MepSystem, segmentDisciplines: ReadonlyMap<string
   const own = sys.partition?.discipline;
   if (own && own !== "general") return own;
   return segmentDisciplines.get(sys.id) ?? svcDisc ?? own;
+}
+
+/**
+ * Whether a legend of one discipline lists a part: when the part's class or category belongs there, and for one stored
+ * under none also when its IFC class does, whose views draw it in ink whatever class it is given here. Not one the file
+ * never identified (`"all"`, which is no one discipline): every plan draws it, and it would fill every discipline's legend with objects that aren't its own.
+ */
+function partMatchesDiscipline(filter: string | undefined, elements: ModelState["elements"], part: PartInstance, partType: PartTypeElement): boolean {
+  if (matchesDiscipline(filter, partDiscipline(part, partType))) return true;
+  return importedDisciplinesOf(elements, part)?.some((d) => matchesDiscipline(filter, d)) ?? false;
 }
 
 function partDiscipline(part: PartInstance, partType: PartTypeElement): string | undefined {
@@ -430,8 +442,7 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
       const tokens = partCategoryTokens(el, pt);
       if (includeCatSet && !Array.from(tokens).some((t) => includeCatSet.has(t))) continue;
       if (excludeCatSet && Array.from(tokens).some((t) => excludeCatSet.has(t))) continue;
-      const disc = partDiscipline(el, pt);
-      if (!includeCatSet && !matchesDiscipline(spec.discipline, disc)) continue;
+      if (!includeCatSet && !partMatchesDiscipline(spec.discipline, elements, el, pt)) continue;
       const existing = partsByType.get(el.typeId);
       if (existing) {
         existing.count += 1;
@@ -584,7 +595,7 @@ function renderPartSymbolInCell(
     position: { x: 0, y: 0 },
     rotationDeg: 0,
   };
-  const resolved = resolvePartPlan(model, normalizedPart, null, "medium", 48, 1);
+  const resolved = resolvePartPlan(model, normalizedPart, null, "medium", DEFAULT_SYMBOL_SCALE, 1);
   if (!resolved) return;
 
   type LocalPrim =
@@ -594,6 +605,7 @@ function renderPartSymbolInCell(
     | { readonly kind: "text"; readonly at: Vec2; readonly text: string; readonly anchor: "start" | "middle" | "end"; readonly heightMm: number; readonly units?: "model" | "paper"; readonly mask?: boolean };
 
   const local: LocalPrim[] = [];
+  let hasOffset = false;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -645,8 +657,12 @@ function renderPartSymbolInCell(
           break;
         }
         case "text": {
-          grow(s.at);
-          local.push({ kind: "text", at: s.at, text: s.text, anchor: s.anchor ?? "middle", heightMm: s.heightMm, ...(s.units ? { units: s.units } : {}), ...(s.mask ? { mask: true } : {}) });
+          // The sample is unturned, so upright and part-relative axes agree.
+          const [dx, dy] = s.uprightOffset ?? [0, 0];
+          const at = { x: s.at.x + dx, y: s.at.y + dy };
+          hasOffset ||= dx !== 0 || dy !== 0;
+          grow(at);
+          local.push({ kind: "text", at, text: s.text, anchor: s.anchor ?? "middle", heightMm: s.heightMm, ...(s.units ? { units: s.units } : {}), ...(s.mask ? { mask: true } : {}) });
           break;
         }
       }
@@ -672,13 +688,26 @@ function renderPartSymbolInCell(
     return;
   }
 
-  const spanX = Math.max(1e-3, maxX - minX);
-  const spanY = Math.max(1e-3, maxY - minY);
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
   const availW = Math.max(4, cellW - 2.4);
   const availH = Math.max(4, cellH - 2.0);
-  const scaleK = Math.min(availW / spanX, availH / spanY);
+  const fit = () => Math.min(availW / Math.max(1e-3, maxX - minX), availH / Math.max(1e-3, maxY - minY));
+  const initialScale = fit();
+  const textSize = (lp: Extract<LocalPrim, { kind: "text" }>) => lp.units === "paper"
+    ? Math.max(1.0, Math.min(1.9, lp.heightMm))
+    : Math.max(1.0, Math.min(2.1, Math.round(lp.heightMm * initialScale * 100) / 100));
+
+  // An offset anchor can be at the very edge of the swatch. Fit the letters
+  // and mask with the linework, converting the printed box back to local Y-up.
+  if (hasOffset) {
+    for (const lp of local) {
+      if (lp.kind !== "text") continue;
+      const box = printedTextBox({ ...lp, at: { x: 0, y: 0 }, size: textSize(lp), vAlign: "middle", bold: true });
+      for (const p of box) grow({ x: lp.at.x + p.x / initialScale, y: lp.at.y - p.y / initialScale });
+    }
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const scaleK = fit();
   const mapPt = (p: Vec2): Vec2 => ({
     x: Math.round((cellCenter.x + (p.x - cx) * scaleK) * 100) / 100,
     y: Math.round((cellCenter.y - (p.y - cy) * scaleK) * 100) / 100,
@@ -733,15 +762,11 @@ function renderPartSymbolInCell(
         break;
       }
       case "text": {
-        const textSize =
-          lp.units === "paper"
-            ? Math.max(1.0, Math.min(1.9, lp.heightMm))
-            : Math.max(1.0, Math.min(2.1, Math.round(lp.heightMm * scaleK * 100) / 100));
         prims.push({
           kind: "text",
           at: mapPt(lp.at),
           text: lp.text,
-          size: textSize,
+          size: textSize(lp) * (scaleK / initialScale),
           anchor: lp.anchor,
           vAlign: "middle",
           bold: true,

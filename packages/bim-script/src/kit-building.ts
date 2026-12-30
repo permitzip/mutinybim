@@ -87,8 +87,10 @@ import {
   occupancyOf,
   executeCommand,
   extractModelAnalyticalBoundaries,
+  openingFaceElevations,
   unfilledExteriorOpenings,
   extractSpaceAnalyticalBoundaries,
+  floorAreaBudgetProblem,
   floorRoomCoverage,
   nativeLevelCoverage,
   type NativeLevelCoverage,
@@ -158,6 +160,7 @@ import {
   type BimElement,
   type Vec2,
   type Command,
+  type FloorAreaBudgetInput,
   type FloorRoomCoverage,
   type FloorRoomCoverageMode,
   type GroupAssignmentReview,
@@ -1842,9 +1845,9 @@ const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
 const WALL_TYPE_OPTIONS = knownOptionKeys<WallTypeSpec>({ id: true, name: true, thickness: true, values: true });
 const ROOF_TYPE_OPTIONS = knownOptionKeys<RoofTypeSpec>({ id: true, name: true, thickness: true, values: true });
 const ROOM_OPTIONS = knownOptionKeys<RoomSpec>({ level: true, height: true, number: true, name: true, outline: true, id: true });
-/** building.floorRoomCoverage's fourth argument as an object. Later reads (an area budget) add their own keys here. */
-export interface FloorRoomCoverageOptions { readonly mode?: FloorRoomCoverageMode }
-const FLOOR_ROOM_COVERAGE_OPTIONS = knownOptionKeys<FloorRoomCoverageOptions>({ mode: true });
+/** building.floorRoomCoverage's fourth argument as an object: the mode, and an optional area budget (targets per room and a reserve). */
+export interface FloorRoomCoverageOptions { readonly mode?: FloorRoomCoverageMode; readonly budget?: FloorAreaBudgetInput }
+const FLOOR_ROOM_COVERAGE_OPTIONS = knownOptionKeys<FloorRoomCoverageOptions>({ mode: true, budget: true });
 const SPACE_OPTIONS = knownOptionKeys<SpaceSpec>({ level: true, number: true, name: true, outline: true, ceilingHeight: true, occupants: true, occupantsBasis: true, use: true, id: true });
 const CEILING_OPTIONS = knownOptionKeys<CeilingSpec>({ level: true, outline: true, height: true, thickness: true, space: true, holes: true, slope: true, reference: true, form: true, grid: true, typeId: true, material: true, id: true });
 const ASSET_BASIS_OPTIONS = knownOptionKeys<Parameters<typeof building.placeAssetBasis>[2]>({ level: true, reviewedSha256: true, previous: true, locked: true });
@@ -1933,6 +1936,15 @@ export interface SetPartClassSpec {
   readonly classId: string | null;
 }
 const SET_PART_CLASS_OPTIONS = knownOptionKeys<SetPartClassSpec>({ parts: true, type: true, classId: true });
+
+/** `equipment.setDiscipline`: the parts, and the trade they belong to. */
+export interface SetPartDisciplineSpec {
+  /** The placed parts: ids, or what `equipment.place` returned. */
+  readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
+  /** `"plumbing"`, `"mechanical"`, … or null for the discipline the part's category gives it. */
+  readonly discipline: string | null;
+}
+const SET_PART_DISCIPLINE_OPTIONS = knownOptionKeys<SetPartDisciplineSpec>({ parts: true, discipline: true });
 
 /** `equipment.changeLevel`: the parts, the level they go to, what stays the same, and the slab or roof they stand on there. */
 export interface ChangeLevelSpec {
@@ -2293,8 +2305,9 @@ export const building = {
   compareMaterialFlowAlternatives,
   /**
    * Checked dimensions, axis slopes, rectangular 3D members and section intersections. No model edit.
-   * Optional `envelopes` outline floors and flat or shed covers by grid-station corners; each section
-   * then lists where it crosses them (`envelopeCuts`). A concave cover or a provisional entry stays reference only.
+   * Optional `envelopes` outline floors and flat, shed or multi-plane covers by grid-station corners; each section
+   * then lists where it crosses them (`envelopeCuts`, one run per plane of a multi-plane cover). A concave cover,
+   * a notched plane, planes that meet at a step, or a provisional entry stays reference only.
    */
   previewAssetBasis(basis: AssetDesignBasis) {
     return generateAssetBasis(basis);
@@ -2305,7 +2318,8 @@ export const building = {
   },
   /**
    * Author fresh native datum lines, specified 3D member candidates, and a native slab or flat or shed roof
-   * for each placeable envelope (heights from model zero, stored as offsets from `level`); no approval of engineering.
+   * for each placeable envelope, one roof per plane of a multi-plane cover such as a gable or hip
+   * (heights from model zero, stored as offsets from `level`); no approval of engineering.
    * Roofs need the Architecture pack. Reference-only envelopes come back in `envelopeReferenceOnly` with the reason.
    * With `previous` (the basis placed earlier), regenerate only the changed members in place under their
    * stable IDs. `locked` IDs, such as a frame or annex, must come through unchanged or nothing is staged.
@@ -2422,15 +2436,22 @@ export const building = {
   /**
    * Read only. Finds unclaimed/overlapping plan area on one slab of any straight-edged outline (notched, with openings, diagonal or sloped), considering only the supplied rooms.
    * Mode `"horizontal_contact"` counts a room only when its modeled floor is at the slab's flat top, on any level.
+   * With `budget: { targets: [{ roomId, area }], reserve? }`, also sets the slab's net plan area against each room's target and the reserve.
    */
   floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[], options?: FloorRoomCoverageMode | FloorRoomCoverageOptions): FloorRoomCoverage {
     let mode: unknown = "plan";
+    let budget: FloorAreaBudgetInput | undefined;
     if (typeof options === "string") mode = options;
     else if (options !== undefined) {
       if (!isRecord(options)) throw new ScriptRunError('building.floorRoomCoverage: give a mode string or an object with a mode.');
       assertKnownOptions(options, FLOOR_ROOM_COVERAGE_OPTIONS, "floorRoomCoverage");
       const { mode: requested = "plan" } = options;
       mode = requested;
+      if (options.budget !== undefined) {
+        const problem = floorAreaBudgetProblem(options.budget);
+        if (problem) throw new ScriptRunError(`building.floorRoomCoverage budget: ${problem} For example { targets: [{ roomId: "sp-204", area: units.of("area", 78, "ft2") }], reserve: units.of("area", 4, "ft2") }.`);
+        budget = options.budget as FloorAreaBudgetInput; // Its shape was just checked.
+      }
     }
     if (mode !== "plan" && mode !== "horizontal_contact") {
       throw new ScriptRunError(`building.floorRoomCoverage: mode must be "plan" or "horizontal_contact", not ${JSON.stringify(mode)}.`);
@@ -2445,7 +2466,7 @@ export const building = {
       if (missing.length) {
         return { status: "not_checked", slabId, reason: `Add ${missing.join(", ")} to reads.kinds, or use reads.all, so cuts hosted on the slab are seen.`, excluded: [] };
       }
-      return floorRoomCoverage(model.elements, slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"), mode, unitSystemOf(model));
+      return floorRoomCoverage(model.elements, slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"), mode, unitSystemOf(model), budget);
     });
   },
   /** Traces one space's values and named native section surfaces at a probe point, without editing. */
@@ -4356,6 +4377,23 @@ export const building = {
     ctx.edit({ type: "move_elements", ids: typeof ids === "string" ? [ids] : [...ids], delta: planMm(delta, "Delta") });
   },
   /**
+   * Move a whole slab without drawing it again: across by `by`, up or down by `rise` (negative lowers), or both. Its holes, slope
+   * and turned-down edges go with it, and it keeps its id, thickness, area and values. Parts standing on it follow, with what is
+   * mounted on them and their connected runs. Walls bound to its surface are measured again where it lands. Refused in words, and
+   * nothing moves, when a wall would lose the surface it is tied to, a connected run can't follow, or something is locked.
+   * Pipes and ducts that only pass through a hole stay: check clashes after.
+   */
+  moveSlab(ctx: ScriptContext, slabId: string, move: { readonly by?: PlanPoint; readonly rise?: Measure }): void {
+    if (!move.by && !move.rise) throw new ScriptRunError("building.moveSlab needs `by`, `rise` or both: how far across, and how far up or down.");
+    onWorking(ctx, "building.moveSlab", (model) => {
+      const el = model.elements[slabId];
+      if (!el) throw new ScriptRunError(`"${slabId}" isn't in the script's model. Check the id, and include "slab" in reads.kinds.`);
+      if (el.kind !== "slab") throw new ScriptRunError(`"${slabId}" is ${/^[aeiou]/.test(el.kind) ? "an" : "a"} ${el.kind.replace(/[._]/g, " ")}, not a slab; building.moveSlab moves slabs only.`);
+    });
+    const dzMm = move.rise ? mm(move.rise, "Rise") : 0;
+    ctx.edit({ type: "move_elements", ids: [slabId], delta: move.by ? planMm(move.by, "By") : { x: 0, y: 0 }, ...(dzMm !== 0 ? { dzMm } : {}) });
+  },
+  /**
    * Copy beams, columns, footings and parts by a plan delta, as Copy and Paste in the editor do; returns the new ids in the order
    * given. A copy keeps its level, heights, section, material and values and starts unlocked with no mark and no IFC identity.
    * A reference or anchor between two copied elements joins their copies; one to an element left behind is dropped.
@@ -4995,7 +5033,8 @@ export const building = {
    * from the wall's start to its end; `from` and `to` are along the wall, `bottom` and `top` above its foot, `depth` in from the
    * face. Leave out `from` or `to` and it runs to that end of the wall, wherever that end goes. Say the same `id` again to
    * replace it; without an `id` every run adds another. Refused, with what to do: past the edge of the wall, almost no wall left behind it,
-   * over a door, a window or another recess on that face, or where another wall meets it. The wall's line, thickness and doors don't change. Returns its id.
+   * across a door's or window's jamb or head, over another recess on that face, or where another wall meets it. One that takes a
+   * door in whole lands: the door stays in the wall behind it. The wall's line, thickness and doors don't change. Returns its id.
    */
   wallRecess(ctx: ScriptContext, spec: WallRecessSpec): string {
     return wallRecessImpl(ctx, spec);
@@ -5510,6 +5549,7 @@ export const building = {
                 elementId: sub.elementId,
                 hostSurfaceId: sub.hostSurfaceId,
                 withinHostBounds: sub.withinHostBounds,
+                elevations: openingFaceElevations(surf, sub),
                 overlapsSiblingIds: sub.overlapsSiblingIds,
               });
             }
@@ -5971,6 +6011,7 @@ export interface EnvelopeAuditReport {
     readonly elementId: string;
     readonly hostSurfaceId: string;
     readonly withinHostBounds: boolean;
+    readonly elevations: ReturnType<typeof openingFaceElevations>;
     readonly overlapsSiblingIds: readonly string[];
   }[];
   /** Openings to outdoors with nothing in all or part of them, and that part's area. It is not glass: the loads count it as the wall around it. */
@@ -6139,7 +6180,7 @@ export interface PlaceSpec {
   readonly onPointComponent?: string;
   /** Keep the supplied plan point and level height. Opt in to moving with a straight beam in plan. */
   readonly onBeam?: BeamMountSpec;
-  /** Registered discipline for this instance. Omit to use the part category’s discipline. */
+  /** Registered discipline for this instance. Omit to use the part category’s discipline. `"general"` names none: a part whose type came from IFC is then drawn in ink by the disciplines its IFC class belongs to, and any other part only by a view set to `general` or to no discipline. */
   readonly discipline?: PlacePart["discipline"];
   readonly zone?: string;
   readonly id?: string;
@@ -6435,6 +6476,23 @@ export const equipment = {
   },
 
   /**
+   * Says which trade placed parts belong to (`set_part_discipline`), so a view of that trade prints them in full
+   * and others leave them grey: a booster made as mechanical equipment, put on its plumbing sheet. Each part keeps
+   * its id, place, values and connections, and its type and every other part of that category stay as they are.
+   * Refused: a discipline the model doesn't know, or one that what the part connects to rules out (a pump with
+   * water ports as fire protection). `null` goes back to the category's own. To change one view only, leave the
+   * part alone and give the view `categoryOverrides: { <category>: { halftone: false } }`.
+   */
+  setDiscipline(ctx: ScriptContext, spec: SetPartDisciplineSpec): readonly string[] {
+    assertKnownOptions(spec, SET_PART_DISCIPLINE_OPTIONS, "equipment.setDiscipline");
+    const ids = [...new Set(placedPartIds(spec.parts))];
+    if (ids.length === 0) throw new ScriptRunError("equipment.setDiscipline needs at least one part.");
+    if (spec.discipline !== null && typeof spec.discipline !== "string") throw new ScriptRunError('equipment.setDiscipline needs `discipline`: "plumbing", "mechanical" or another the model knows, or null for the category\'s own.');
+    for (const chunk of chunkElementIds(ids)) ctx.edit({ type: "set_part_discipline", elementIds: chunk, discipline: spec.discipline });
+    return ids;
+  },
+
+  /**
    * Moves placed parts to another level (`set_part_level`). Each keeps its id,
    * type, mark, values, plan position, rotation, its service links and the
    * runs joined to it. `keep: "offset"` (default) keeps its height above the
@@ -6507,6 +6565,18 @@ export const equipment = {
       mounted.push({ partId, wallId: resolved.host.elementId, side: resolved.host.side, stationMm: resolved.host.stationMm });
     }
     return mounted;
+  },
+
+  /**
+   * Say which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall. Clash
+   * checks then leave out the overlap with that element, for as long as the part stands inside it. What comes out of it
+   * is `cast-in-host`, and every other clash of the part stays. Nothing moves. Null takes the statement off.
+   *
+   * A sleeve, hollow right through, has to come out at both faces of its wall or slab instead. What is wholly in its
+   * bore there, a pipe or a damper, meets no wall and is listed as a penetration to seal.
+   */
+  castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void {
+    ctx.edit({ type: "set_cast_in", partIds: typeof partIds === "string" ? [partIds] : [...partIds], hostId: host });
   },
 
   /**

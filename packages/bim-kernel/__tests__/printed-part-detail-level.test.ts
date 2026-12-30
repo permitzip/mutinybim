@@ -137,11 +137,20 @@ test("a plan draws a box's four sides once, not once for its top and once for it
   }
 });
 
+function proofMissing(m: Log): string[] {
+  const part = m.head.elements["part"];
+  if (part?.kind !== "part") throw new Error("missing part");
+  const missingPlanParts: string[] = [];
+  drawPartSymbol(m.head, part, () => {}, () => {}, false, "medium", { noHiddenLines: true, missingPlanParts });
+  return missingPlanParts;
+}
+
 it("keeps previews usable and reports a missing model-only part for printing", async () => {
   const m = placed();
   setPartMeshProvider(null);
   try {
     expect(buildViewScene(m.head, "plan").scene.missingPlanParts).toEqual(["part"]);
+    expect(proofMissing(m)).toEqual(["part"]);
   } finally {
     setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
   }
@@ -157,6 +166,7 @@ it("still draws a simple extrusion without the geometry engine", async () => {
     const part = m.head.elements["part"]!;
     expect(elementSolid(m.head, part, 0, "display")?.mesh).toBeDefined();
     expect(buildViewScene(m.head, "plan").scene.missingPlanParts).toBeUndefined();
+    expect(proofMissing(m)).toEqual([]);
     expect(lines(m, "plan", "fine")).toBeGreaterThan(0);
   } finally {
     setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));

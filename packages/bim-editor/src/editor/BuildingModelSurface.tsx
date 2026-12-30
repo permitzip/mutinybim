@@ -295,6 +295,7 @@ import type { ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
+import { noticeTitle, noticeWithUndo, UNDO_REFUSED, undoOrSay } from './undo-notice'
 import { typingInField } from './input/typing-in-field'
 import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
@@ -311,7 +312,7 @@ import { groupSelectionKeys } from './selection-keys'
 import { deleteKeyTarget } from './delete-key'
 import { heightAfterChoosingPart, type TypedPlaceHeight } from './place-height'
 import { sharedValue, useAddonWorkflows } from './contributions/host-slots'
-import type { WorkflowServices } from './contributions/types'
+import type { RailSectionProps, WorkflowServices } from './contributions/types'
 import { useAutoSize, useRoutePipeTypes } from './plumbing/surface'
 import { createDiagramCommand, diagramViews } from './diagrams/diagram-commands'
 import { OrganizationStatusBar } from './organization/OrganizationStatusBar'
@@ -346,6 +347,8 @@ interface Props {
   userName: string
   userId: string
   initialView: BuildingModelView
+  /** A host's explicit 3D opening takes priority over a previously saved tab. */
+  preferInitial3D?: boolean
   /** An explicit sheet link takes priority over the last open document. */
   initialSheetNumber?: string
   initialHubSection?: ProjectHubSection
@@ -439,7 +442,7 @@ function ModelToolDock({ store, ...props }: Omit<ComponentProps<typeof ToolDock>
   return <ToolDock {...props} focus={focus} />
 }
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -626,8 +629,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [plannedPlacing, setPlannedPlacing] = useState<PlannedPlacing | null>(null)
   /** Spaces and zones in the left panel (Plan › Spaces). */
   const [spacesOpen, setSpacesOpen] = useState(false)
-  /** The add-on rail section open in the left panel (its id); null: none. */
-  const [openRail, setOpenRail] = useState<string | null>(null)
+  /** The add-on rail section and optional request from a view's Properties. */
+  const [openRail, setOpenRail] = useState<{ id: string; viewRequest?: RailSectionProps['viewRequest'] } | null>(null)
   const [questionFocus, setQuestionFocus] = useState<{ readonly questionId: ElementId } | null>(null)
   const openQuestion = useCallback((questionId: ElementId) => {
     setQuestionFocus({ questionId })
@@ -841,6 +844,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       onBranchState: () => sessionChromeStore.notify(),
       onPresence: setPeople,
       onActivity: (message) => toast(message),
+      onEditNote: (edit, label) => noticeWithUndo(noticeTitle(label), edit, () => sessionRef.current),
+      onEditNoteOver: (key) => void toast.dismiss(key),
       onProblem: (next) => {
         setProblem(next)
         sessionChromeStore.notify()
@@ -1520,7 +1525,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** Undo your newest edit, whether a part, ductwork, view or sheet change (Ctrl+Z does the same). */
   const undo = useCallback(() => {
     const refused = sessionRef.current?.undo() ?? null
-    if (refused) toast.error(refused)
+    if (refused) toast.error(refused, UNDO_REFUSED)
   }, [])
 
   const openItem = useCallback(
@@ -1669,12 +1674,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (!index || openViewId) return
     const scopeKey = `${projectId}:${authorityModelId ?? 'default'}`
     if (restoredOpenScopeRef.current === scopeKey) return
+    const opening3D = !restoredOpenScopeRef.current && preferInitial3D && initialView === '3d'
     restoredOpenScopeRef.current = scopeKey
     setRestoredOpenScope(scopeKey)
     const scope = { projectId, modelId: authorityModelId, userId }
     const savedTabs = (readOpenTabs(scope) ?? []).filter((item) => tabStillThere(item, index))
     const requested = initialView === 'sheet' && initialSheetNumber ? index.sheets.find(sheet => sheet.number === initialSheetNumber) : null
-    const item: OpenItem | null = requested ? { kind: 'sheet', id: requested.id } : initialHubSection ? { kind: 'hub', section: initialHubSection } : null
+    const item: OpenItem | null = requested ? { kind: 'sheet', id: requested.id } : initialHubSection ? { kind: 'hub', section: initialHubSection } : opening3D ? { kind: 'model', mode: '3d' } : null
     if (item) {
       const next = withOpenedTab(savedTabs, item)
       tabsRef.current = next
@@ -1689,7 +1695,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setTabs(session.tabs)
     writeOpenTabs(scope, session.tabs)
     openItem(session.active)
-  }, [index, openViewId, initialView, initialSheetNumber, initialHubSection, projectId, authorityModelId, userId, openItem])
+  }, [index, openViewId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, projectId, authorityModelId, userId, openItem])
 
   const openedReview = useRef<string | null>(null)
   useEffect(() => {
@@ -1787,14 +1793,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     [requestedView, viewDisplayPrefs],
   )
 
-  /** After an edit, a toast with Undo (Ctrl+Z does the same). */
+  /** After an edit, a notice whose Undo takes back that edit and no other. */
   const submitWithUndo = useCallback<SubmitCommand>(
     (command, label = 'change') => {
       const refusal = submit(command, label)
-      if (!refusal) toast(`${label.charAt(0).toUpperCase()}${label.slice(1)}`, { action: { label: 'Undo', onClick: undo } })
-      return refusal
+      if (refusal) return refusal
+      const title = noticeTitle(label)
+      const edit = sessionRef.current?.sentEdit()
+      if (edit) noticeWithUndo(title, edit, () => sessionRef.current)
+      else toast(title)
+      return null
     },
-    [submit, undo],
+    [submit],
   )
 
   // Sync 3D Focus / X-Ray isolation to ModelViewer3D and allow Escape to exit focus cleanly.
@@ -2932,7 +2942,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     const session = sessionRef.current
     if (!session) return
     const refused = direction === 'undo' ? session.undo() : session.redo()
-    if (refused) toast.error(refused)
+    // One message, however often it is pressed.
+    if (refused) toast.error(refused, UNDO_REFUSED)
   }, [])
 
   /** Keys whose press began as a nudge: only those go on nudging while held. */
@@ -3529,6 +3540,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const sheetPlan = showDrawing && open.kind === 'sheet' && sheetPlanPointer && sheetPlanPointer.viewId === sheetModelView ? sheetPlanPointer : null
   const sheetOpenedViewType = sheetOpenedView?.kind === 'view' ? sheetOpenedView.viewType : null
   const workflowServices: WorkflowServices = {
+    actorName: userName,
     modelCopy: {
       scope: JSON.stringify([projectId, authorityModelId, pageBranch, onBranch?.branchId, userId]),
       generation: syncChannel?.confirmedCopyGeneration(),
@@ -3563,6 +3575,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       setListScheduleFor('mechanical_equipment')
     },
     openDiagram,
+    openViewRail: (id, viewId) => setOpenRail(previous => ({ id, viewRequest: { viewId, nonce: (previous?.viewRequest?.nonce ?? 0) + 1 } })),
     choosePlace: () => chooseTool('place'),
     routeAs,
     previewParts: previewProposal,
@@ -3842,7 +3855,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       equipmentListBlocked: model ? null : 'The model is still loading.',
       notPlacedYet: { open: setNotPlacedFor, counts: plannedCountsByTab, blocked: model ? null : 'The model is still loading.' },
       spaces: { open: () => setSpacesOpen(true), blocked: model ? null : 'The model is still loading.', roomFromWalls, findFromWalls: findRoomsFromWalls, split: separationLine },
-      openRail: { open: setOpenRail, blocked: model ? null : 'The model is still loading.' },
+      openRail: { open: id => setOpenRail({ id }), blocked: model ? null : 'The model is still loading.' },
     },
     schedules: {
       views: (index?.views ?? []).filter((v) => v.viewType === 'schedule').map((v) => ({ id: v.id, name: v.name })),
@@ -4320,7 +4333,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           onSeparationLine: separationLine,
           onSelectSpace: selectSpace,
           onSelectElements: (ids: readonly ElementId[]) => selectFromBreakdown(ids, ids.length === 1 ? 'that' : 'those'),
-          onUndo: undo,
+          undoOpened: (spaceId: ElementId) => {
+            const edit = sessionRef.current?.roomOpenedBy(spaceId)
+            return edit ? () => undoOrSay(edit, sessionRef.current) : undefined
+          },
           loads: spaceLoads,
           onClose: () => {
             spacesTool.stop()
@@ -4330,8 +4346,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       : null,
     addonRail: openRail
       ? {
-          id: openRail,
+          id: openRail.id,
           props: {
+            viewRequest: openRail.viewRequest,
             levelId: spacesLevelId,
             levelName: spacesLevelName,
             selectedIds,
@@ -4339,7 +4356,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onOpenSpaces: () => setSpacesOpen(true),
             onOpenView: (id: string) => openItem({ kind: 'view', id }, 'model'),
             onClose: () => setOpenRail(null),
-            ...(live3dOpen && viewer && !scheduleGridOpen ? { vectorViewer: viewer } : {}),
+            ...(live3dOpen && viewer && !scheduleGridOpen ? { vectorViewer: viewer, scalarViewer: viewer } : {}),
             onOpenModel3d: () => openItem({ kind: 'model', mode: '3d' }),
             projectId,
             canEdit,
