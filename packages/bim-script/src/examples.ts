@@ -986,6 +986,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["documents.titleBlocksInUse", "sheets", "title block", "office template", "firm standard", "match the set"],
   },
   {
+    name: "sheet-project-fields",
+    title: "Share project data across disciplines",
+    builds: "Two sheets with a shared project parameter and different discipline labels.",
+    topics: ["documents.setProjectParameters", "project information", "title block fields", "sheet discipline", "design conditions"],
+  },
+  {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
     builds: "Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.",
@@ -1651,6 +1657,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Exact model action review",
     builds: "Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.",
     topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
+  },
+  {
+    name: "model-access",
+    title: "Prepare a hosted model or company access request",
+    builds: "Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model"],
   },
   {
     name: "branch-close",
@@ -3108,8 +3120,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "vent-header-stacks",
     title: "Vent header joining three stacks",
-    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, and plumbing.sizeSystem's vent proposal: each stack vent sized by Table 906.1 on its stack's DFU at the base and its developed length to the open air (906.1), the header on the sum of the stacks and the length from the base of the most distant stack (904.5), each pipe naming its ventKind.",
-    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "stack", "size system"],
+    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, plumbing.sizeSystem's vent proposal (Table 906.1 on each stack's base DFU and 904.5 on the sum of connected stacks), and a vent schedule reading stack.vented_dfu and the vents_stacks relationship (listing and counting the drainage stacks served).",
+    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "vented_dfu", "stack.vented_dfu", "vents_stacks", "vented_by", "vtr", "vent schedule", "stack", "size system"],
   },
   {
     name: "project-materials-assemblies",

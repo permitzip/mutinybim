@@ -21,6 +21,16 @@ npm run web          # http://127.0.0.1:3100
 Sign up with any email and password, make a model, open it. Make a second
 account in a private window and share the model with it to edit together.
 
+## Private organization libraries
+
+The sheet dialog offers [organization libraries](../../docs/guide/organization-library.md)
+to signed-in members. SQLite creates the tables on startup. For Supabase, apply
+`db/migrations/20261230160000_organization_library.sql` after the organization
+permissions migration and before deploying the web app. Only the server role
+can call the RPC. Include the database in private backups. Revisions hold the
+whole library item, including any inline pictures. Deleting an organization
+removes its library.
+
 ## What it does
 
 | Page | What a person does there |
@@ -1867,6 +1877,12 @@ If another connection is waiting for approval, let that request finish and
 check Files before retrying. The host keeps the bytes in memory. Start again after a host restart.
 Use the browser's Files page for larger PDFs. File extension and header/trailer
 checks do not certify that a PDF is safe or that its contents are correct.
+
+## Hosted model creation and sharing
+
+The [model-access guide](../../docs/CONNECT-AN-AGENT.md#create-a-hosted-model-and-manage-company-access) covers creating a model from an empty account, checking company grants and removing a share. The hosted script uses the same creation receipts, quota and organization transactions as My models. It requires a confirmed account and personal approval of each change. The sealed script runner only prepares arguments.
+
+Apply the exact preview within 30 minutes on the same assistant grant. Previews are held in memory. After a host restart, recheck status and request a new preview. Reuse the original creation UUID and values to recover a saved model. Retrying creation never restores removed grants.
 
 ## Showcase releases
 
