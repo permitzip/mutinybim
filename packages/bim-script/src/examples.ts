@@ -1560,6 +1560,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
   },
   {
+    name: "change-summary-sheet",
+    title: "Change summary sheet with opt-in pricing, carbon delta and drawing-set attachment",
+    builds: "Reads quantity changes, prices them privately with cost.priceDelta, computes embodied carbon A1-A3 deltas with cost.carbonDelta, builds a printable Change Summary sheet with documents.changeSummarySheet (amounts withheld unless showAmounts is true, unpriced and unfactored lines called out explicitly), attaches it to a saved drawing set, and verifies 0 collisions and 0 overhangs with documents.proofSheet.",
+    topics: ["change summary sheet", "change summary", "version delta", "opt-in pricing", "showAmounts", "embodied carbon", "carbon delta", "A1-A3", "kgCO2e", "cost.carbonDelta", "documents.changeSummarySheet", "drawing set", "sheet set", "print proof"],
+  },
+  {
     name: "stage-at",
     title: "Construction stage of elements at saved versions",
     builds: "Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt: per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.",
@@ -3024,6 +3030,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Geotechnical bearing capacity, consolidation and immediate settlement",
     builds: "Read-only: runs struct.geo_bearing_capacity_general (Vesic/Meyerhof with water table adjustment), struct.geo_consolidation_settlement (1D Terzaghi primary consolidation across layered OC/NC clay) and struct.geo_immediate_settlement (elastic half-space settlement) via ctx.calc on synthetic soil inputs carrying explicit sources, and shows null + 'Not checked' warnings when optional demand/allowable inputs are omitted.",
     topics: ["geotechnical", "bearing capacity", "general bearing capacity", "vesic", "meyerhof", "hansen", "water table", "consolidation settlement", "primary consolidation", "layered clay", "terzaghi", "immediate settlement", "elastic settlement", "steinbrenner", "shallow foundation", "footing settlement", "soil", "ctx.calc"],
+  },
+  {
+    name: "modeled-shear-wall",
+    title: "Modeled shear wall check (from modeled walls and openings)",
+    builds: "Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, sourced dead load and uplift, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.",
+    topics: ["structural calc", "shear wall", "modeled shear wall", "shear_wall_from_model", "struct.shear_wall_from_model", "wall openings", "solid piers", "unit shear", "overturning", "hold-down", "hold down tension", "aspect ratio", "lateral load", "calc block", "ctx.calc"],
   },
   {
     name: "load-calculation-report",

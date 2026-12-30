@@ -684,10 +684,18 @@ export default defineScript({
   },
   {
     name: "cost.versionDelta",
-    summary: "The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, elements (how many were added, modified and removed, in all and per kind in byKind, from the model diff), one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.",
+    summary: "The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, elements (how many were added, modified and removed, in all and per kind in byKind, from the model diff), one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book or cost.carbonDelta with your own A1-A3 factor source, and build a printable sheet with documents.changeSummarySheet. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.",
     signature: "versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta",
     topics: ["cost", "change summary", "what changed", "saved version", "versions", "issue", "revision", "quantity delta", "quantity change", "delta", "compare versions", "change order", "reissue", "element counts", "added removed modified", "5d"],
     example: kitExampleSource("version-delta"),
+  },
+  {
+    name: "cost.carbonDelta",
+    summary: "Embodied carbon A1-A3 deltas over quantity delta lines (from cost.versionDelta or cost.quantityChange), evaluated in memory against a caller-supplied CarbonFactorSourceDef ({ id, source, version, effectiveDate?, factors() }). Ships no default factors and stores none in the model. Matches quantity lines with the same classification and native selector specificity rules as cost.priceDelta, converts units with bim-units, reports per-line kgCO2e delta and factor attribution, and explicitly lists unfactored lines and unit mismatches in unfactored (never silently zeroed). totalKgCO2e is null whenever no lines were factored. Scope is cradle-to-gate EN 15978 A1-A3; Module D and biogenic carbon are never netted into A1-A3. Pass the result to documents.changeSummarySheet.",
+    signature: "carbonDelta(deltas: readonly (QuantityDelta | QuantityDeltaEvidence)[], source: CarbonFactorSourceDef): CarbonDelta",
+    topics: ["cost", "carbon", "embodied carbon", "carbon delta", "kgCO2e", "CO2e", "A1-A3", "EN 15978", "EPD", "GWP", "version delta", "quantity delta", "unfactored", "factor source", "sustainability"],
+    searchPhrases: ["embodied carbon delta between versions", "compute kgCO2e delta from quantity changes", "A1-A3 carbon delta for version change", "carbon impact of design revision"],
+    example: kitExampleSource("change-summary-sheet"),
   },
   {
     name: "cost.quantityChange",
@@ -6291,6 +6299,14 @@ export default defineScript({
     example: kitExampleSource("site-summary-sheet"),
     topics: ["sheets", "site summary", "go no-go", "feasibility", "zoning fit", "site yield", "pro forma", "development cost", "embodied carbon", "not estimated", "unverified", "withheld", "owner", "lender", "print proof"],
     searchPhrases: ["site summary sheet", "go no-go page", "one page site summary", "zoning yield cost carbon", "feasibility summary sheet", "lender summary of a site"],
+  },
+  {
+    name: "documents.changeSummarySheet",
+    summary: "Build a printable Change Summary sheet from cost.versionDelta or cost.quantityChange, showing element counts added/modified/removed per kind, quantity delta lines with contributor counts, opt-in priced columns (priced from cost.priceDelta plus showAmounts: true), and optional embodied carbon A1-A3 deltas (carbon from cost.carbonDelta). By default (showAmounts false or omitted), no money is printed and no private prices enter the model (cost reads withheld when priced is given with showAmounts false). Unpriced and unfactored lines are explicitly called out, never silently zeroed; omitted or unfactored carbon reads Not estimated. Every note is validated against the sheet drawing area before creation so documents.proofSheet passes with 0 collisions and 0 note overhangs. Pass sheetSet (id or name of an existing saved sheet set) to attach the sheet directly to a drawing set for issuing.",
+    signature: "changeSummarySheet(ctx: ScriptContext, spec: ChangeSummarySheetSpec): ChangeSummarySheet",
+    example: kitExampleSource("change-summary-sheet"),
+    topics: ["sheets", "change summary", "change summary sheet", "version delta", "quantity delta", "opt-in pricing", "showAmounts", "priced delta", "embodied carbon", "carbon delta", "A1-A3", "kgCO2e", "not estimated", "withheld", "drawing set", "sheet set", "issue set", "print proof", "G-935"],
+    searchPhrases: ["create a change summary sheet", "change summary sheet with cost and carbon", "attach change summary sheet to drawing set", "printable version delta summary sheet", "opt-in priced change summary"],
   },
   {
     name: "documents.sealProjectTemplate",
