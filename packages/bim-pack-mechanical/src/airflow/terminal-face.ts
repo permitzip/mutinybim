@@ -37,7 +37,8 @@ export type CeilingDiffuserMatch =
 
 const DIFFUSER_TYPE = "builtin:supply-diffuser-24@1";
 // Match the shell compiler's ceiling tolerance. Probe beyond it, just inside the room.
-const PLANE_TOL_MM = 1;
+// The same 1e-12 m of unit conversion noise applies to a drawn panel and the shell plane.
+const PLANE_TOL_MM = 1 + 1e-9;
 const PLANE_TOL_M = qty("length", PLANE_TOL_MM, "mm");
 const PROBE_M = qty("length", 2, "mm");
 // Ignore clipping slivers up to 1 mm², consistent with room-shell overlap checks.
@@ -76,7 +77,7 @@ function onPlane([x, y, z]: Point3M, surface: RoomShellSurface): boolean {
   const origin = surface.verticesM[0];
   if (!origin) return false;
   const [nx, ny, nz] = surface.normal;
-  return Math.abs(nx * (x - origin[0]) + ny * (y - origin[1]) + nz * (z - origin[2])) <= PLANE_TOL_M + 1e-12;
+  return Math.abs(nx * (x - origin[0]) + ny * (y - origin[1]) + nz * (z - origin[2])) <= PLANE_TOL_M;
 }
 
 // With a horizontal top and vertical space walls, the inward probe must be above

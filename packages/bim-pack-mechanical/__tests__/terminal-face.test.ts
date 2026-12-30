@@ -10,9 +10,9 @@ const room = (left: number): Vec2[] => [
   { x: left + 4000, y: 1000 }, { x: left, y: 1000 },
 ];
 
-function office(outline = room(10000)) {
+function office(outline = room(10000), elevationMm = 3600) {
   const m = new K15Model();
-  m.ok({ type: "create_level", levelId: "L2", name: "Second", elevationMm: 3600 });
+  m.ok({ type: "create_level", levelId: "L2", name: "Second", elevationMm });
   m.ok({ type: "create_level", levelId: "L3", name: "Third", elevationMm: 7200 });
   m.ok({ type: "create_space", spaces: [
     { spaceId: "west", levelId: "L2", number: "201", name: "West", outline, ceilingHeightMm: 2700 },
@@ -103,6 +103,20 @@ describe("ceiling diffuser room ownership", () => {
     expect(match({ offsetMm: 2699.1 }).status).toBe("matched");
     expect(match({ offsetMm: 2700.9 }).status).toBe("matched");
     expect(match({ offsetMm: 2701.1 }).status).toBe("excluded");
+  });
+
+  it.each([
+    { level: 4010, sign: 1 },
+    { level: 4020, sign: -1 },
+  ])("keeps the inclusive 1 mm limit on a real panel at level $level mm", ({ level, sign }) => {
+    const { m, match } = office(room(10000), level);
+    m.ok({ type: "create_ceiling", ceilings: [
+      { ceilingId: "panel", levelId: "L2", outline: room(10000), heightMm: 2700, form: "flat" },
+    ] });
+    const west = extractRoomShell(m.head, "west");
+    expect(west.shell?.verticalBounds.solidCeilingIds).toEqual(["panel"]);
+    expect(match({ offsetMm: 2700 + sign }, [west])).toMatchObject({ status: "matched", face: { spaceId: "west" } });
+    expect(match({ offsetMm: 2700 + 1.001 * sign }, [west])).toEqual({ status: "excluded" });
   });
 
   it("blocks a straddling face even when its center is inside one room", () => {
