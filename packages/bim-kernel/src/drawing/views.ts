@@ -5223,6 +5223,10 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
     if (named) couldName.add(named);
     for (const v of index.views) if (isPlanType(v) && marks(v, cut)) couldName.add(v.id);
   }
+  for (const plan of plans) {
+    if (resolveViewElement(model.elements, plan).props?.hideUnplacedMarks !== true) continue;
+    for (const v of index.views) if (isCutType(v) && marks(plan, v)) couldName.add(v.id);
+  }
   const levelIds = new Set<string>(modelLevels(model).filter((l) => levels.has(l.name)).map((l) => l.id));
   return {
     includeMarkups, anything, owned, levels, levelIds, allLevels, allDisciplines, drawnPlanViews, offLevel, sheetList, cutMaterials, charts,
@@ -5253,7 +5257,7 @@ function ruleFrom(reads: SheetReads): SheetRule {
     // Something new drawn on this sheet or in one of its views, or an incoming callout pointing at one of its views.
     if (el.kind === "drawing_item") return owned.has(el.ownerId) || (el.shape === "callout" && !!el.callout?.viewId && owned.has(el.callout.viewId));
     if (el.kind === "viewport") return owned.has(el.sheetId) || referenced.has(el.viewId) || reads.couldName.has(el.viewId);
-    if (el.kind === "sheet") return reads.sheetList || referenced.size > 0;
+    if (el.kind === "sheet") return reads.sheetList || referenced.size > 0 || reads.couldName.size > 0;
     if (el.kind === "view") {
       if (referenced.has(elementId) || reads.hostViews.has(elementId)) return true;
       return isCutType(el) ? plans.some((plan) => marks(plan, el)) : isPlanType(el) && cuts.some((cut) => marks(el, cut));

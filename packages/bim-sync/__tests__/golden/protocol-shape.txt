@@ -163,6 +163,7 @@ servicesRegistry = services:registry
 signoffsCheckingContext = signoffs:checking_context
 signoffsDispositions = signoffs:dispositions
 siteCrs = site:crs
+siteLargeMassing = site:large_massing
 siteLocation = site:location
 slabsEdgeThickening = slabs:edge_thickening
 spacesBounded = spaces:bounded
@@ -208,6 +209,7 @@ viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
 viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
+viewsHideUnplacedMarks = views:hide_unplaced_marks
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
@@ -391,6 +393,7 @@ services:registry
 signoffs:checking_context
 signoffs:dispositions
 site:crs
+site:large_massing
 site:location
 slabs:edge_thickening
 spaces:bounded
@@ -420,6 +423,7 @@ views:halftone_elements
 views:hash_marks
 views:hatched_elements
 views:hidden_elements
+views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
@@ -605,6 +609,7 @@ services:registry
 signoffs:checking_context
 signoffs:dispositions
 site:crs
+site:large_massing
 site:location
 slabs:edge_thickening
 spaces:bounded
@@ -634,6 +639,7 @@ views:halftone_elements
 views:hash_marks
 views:hatched_elements
 views:hidden_elements
+views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
