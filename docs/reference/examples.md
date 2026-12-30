@@ -3932,6 +3932,9 @@ export default defineScript({
       grilles: revised.terminals,
       runCfm: sized.segments[0]?.cfm,
       suggested: sized.segments[0]?.suggested,
+      // Which criteria are general values nobody chose for this project, and what the size leaves out.
+      basis: sized.segments[0]?.basis,
+      notCovered: sized.notCovered,
     });
     ctx.label(`${grilles.length} bath exhaust grilles at ${BATH_CFM} CFM each on the ERV exhaust run`);
   },
@@ -8943,6 +8946,74 @@ export default defineScript({
 });
 ```
 
+## Cast a sleeve into a wall and run a pipe through it
+
+A concrete wall with a pipe through it in a sleeve. Until the sleeve says which wall it is cast into (equipment.castIn) both it and the pipe are clashes with the wall. After, the pipe is a penetration to seal and a second pipe beside the sleeve is still a clash. A second sleeve stops 1 in. short of the far face: a cast-in-host error that says so, and its pipe still clashes.
+
+Run it: `npm run example -- cast-in-sleeve`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cast-in-sleeve.ts`](../../packages/bim-script/examples/cast-in-sleeve.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A sleeve cast into a wall, and the pipe through it.
+ *
+ * With no opening cut for them, a sleeve and its pipe both overlap the concrete, and a
+ * clash check lists both. `equipment.castIn` says which wall the sleeve is cast into.
+ * The check then asks something else of the sleeve: that it comes out at both faces.
+ * What is wholly in its bore meets no wall, and the pipe is listed as a penetration to
+ * seal instead.
+ *
+ * Here SL-1 is right and holds pipe A. Pipe B, 12 in. along, has no sleeve. SL-2 is
+ * 1 in. short of the far face, so it is reported and its pipe C is still a clash.
+ *
+ * Where the wall has an opening cut for the sleeve, none of this is needed: see
+ * `sleeve-openings`.
+ *
+ * Run it: `npm run example -- cast-in-sleeve`.
+ */
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3600 + xFt), y: ft(1700 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  notes: { publicNote: "Name the wall a pipe sleeve is cast into, and see what the clash check still reports." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(12, 0), thickness: inch(8), height: ft(10), values: { mark: "W-1" } });
+    const height = ft(4);
+
+    const sleeve = (mark: string, xFt: number, longIn: number, yFt = 0) => {
+      const tube = parts.part("Pipe sleeve", { type: `5 in. x ${longIn} in.`, category: "generic" });
+      tube.cylinder({ axis: "y", diameter: inch(5), length: inch(longIn) }, { z: inch(0) });
+      tube.cylinder({ axis: "y", diameter: inch(4.5), length: inch(longIn + 1) }, { z: inch(0), cut: true });
+      return equipment.place(ctx, { level, type: ctx.id(`sleeve-${longIn}`), definition: tube.build(), at: at(xFt, yFt), height, mark }).id;
+    };
+    const pipe = (name: string, xFt: number) => routes.along(ctx, {
+      id: `cast-in-sleeve-${name}`, level, domain: "pipe", size: routes.pipe(inch(2), "copper"), height,
+      system: { id: "cast-in-sleeve-water", kind: "domestic_cold_water", name: "Cold water (cast-in sleeve demo)" }, points: [at(xFt, -2), at(xFt, 2)],
+    }).segment(1);
+
+    // 10 in. long: an inch out of each face. SL-2 is 8 in. long and an inch off the wall's middle.
+    const right = sleeve("SL-1", 3, 10);
+    const short = sleeve("SL-2", 9, 8, -1 / 12);
+    const ids = [right, short, pipe("a", 3), pipe("b", 4), pipe("c", 9)];
+    const label = new Map([[wall, "W-1"], ...ids.map((id, i): [string, string] => [id, ["SL-1", "SL-2", "A", "B", "C"][i] ?? id])]);
+    const check = () => checks.clashes(ctx, { ids, onlyRules: ["clash-hard", "cast-in-host", "penetration"], scope: "all" })
+      .map((f) => `${f.rule}: ${f.elementIds.map((id) => label.get(id) ?? id).sort().join(" + ")}`).sort();
+
+    const before = check();
+    equipment.castIn(ctx, [right, short], wall);
+    ctx.report("A sleeve cast into a wall", { before, after: check() });
+    ctx.label("Cast two sleeves into a wall");
+  },
+});
+```
+
 ## A reinforcing cage cast into its pier
 
 Two concrete piers with a cage in each and a pipe through the first. Before the cages name their piers (equipment.castIn) a clash check lists both cages against their own concrete. After, the cage that fits is quiet, the one 9 in. too long is a cast-in-host error that says so, and the pipe still hits the first pier and its cage.
@@ -10408,6 +10479,70 @@ export default defineScript({
     }
     const next = start + items.length < all.length ? start + items.length : null;
     ctx.report("Annotations", { status: "listed", ownerId, kind: owner.kind, count: all.length, start, next, items });
+  },
+});
+```
+
+## Lift condensate with a generic pump
+
+Drains a low fan coil unit by gravity into the generic condensate pump and lifts the pump's discharge to an overhead condensate drain with routes.connectInto. The pump is not a product: its size is a placeholder and it states no rating. The script types the flow it needs and where that came from.
+
+Run it: `npm run example -- condensate-pump-lift`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/condensate-pump-lift.ts`](../../packages/bim-script/examples/condensate-pump-lift.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A fan coil unit whose drain can't fall to a receptor, lifted by a generic condensate pump.
+ *
+ * The unit drains by gravity into the pump. The pump's discharge rises to an
+ * overhead condensate drain that falls away again. Only the discharge may
+ * rise: the drain into the pump keeps its slope.
+ *
+ * The pump is generic. Its size and connections are placeholders, and it
+ * states no rating. The lift below is measured from the pipe drawn. The flow
+ * is an example: use your unit's own figure, then pick a pump rated for both.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- condensate-pump-lift`.
+ */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(600 + x), y: ft(690 + y) });
+const UNIT = "example.low-fan-coil";
+const FLOW_GPM = 0.05;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Lift a fan coil unit's condensate to an overhead drain with a generic pump." },
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const body = parts.part("Sample fan coil unit", { category: "mechanical_equipment", type: "Floor standing" });
+    body.box({ length: inch(36), width: inch(12), height: inch(24) });
+    body.connector("front", { id: "condensate", label: "Condensate drain", domain: "pipe", systemKind: "condensate", shape: "round", diameter: inch(0.75), flowDirection: "out" });
+    ctx.edit({ type: "save_part_types", label: "Sample fan coil unit", types: [{ typeId: UNIT, definition: body.build() }] });
+
+    const system = { id: "lift-example-cd", kind: "condensate", name: "Condensate (lift example)" } as const;
+    const slope = { rise: inch(0.25), per: ft(1) };
+    const small = routes.pipe(inch(0.75), "pvc");
+
+    // The overhead drain, falling east, and the unit low on the floor.
+    const main = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1.25), "pvc"), system, height: ft(9), slope, points: [at(2, 6), at(20, 6)] });
+    const unit = equipment.place(ctx, { level, type: UNIT, at: at(0, 0), height: ft(1), mark: "FCU-L1" });
+
+    const pump = equipment.place(ctx, {
+      level, type: "builtin:plumbing-condensate-pump@1", at: at(6, 0), height: inch(12), mark: "CP-L1",
+      values: { serves: "FCU-L1", pump_flow_needed_gpm: FLOW_GPM, pump_duty_source: "Example only" },
+    });
+    // Into the pump by gravity, then up and over to the drain. The discharge port is pumped, so the pipe may rise.
+    routes.along(ctx, { level, domain: "pipe", size: small, system, slope, from: unit.connector("condensate"), to: pump.connector("in"), points: [] });
+    const lift = routes.connectInto(ctx, { from: [{ elementId: pump.id, port: "out" }], into: main.segment(1) });
+    ctx.report("condensate-pump", { pump: pump.id, lift });
+    ctx.label("FCU-L1 drains to pump CP-L1, which lifts to the overhead drain");
   },
 });
 ```
@@ -32000,6 +32135,52 @@ export default defineScript({
 });
 ```
 
+## Add three-way travelers on one conduit span
+
+Preview two lighting spans on a fresh Showcase. Add two travelers only on the second span and compare fill and adjustment for one simultaneous traveler.
+
+Run it: `npm run example -- extra-conductors --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/extra-conductors.ts`](../../packages/bim-script/examples/extra-conductors.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview two possible spans on a fresh Showcase. No switch layout is inferred. */
+import { defineScript, electrical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const linkId = "ckt-hp-ltg2";
+    if (!ctx.model.find(linkId) || !ctx.model.find("L1")) {
+      ctx.report("Lighting", "Open a fresh Showcase to preview the lighting circuit.");
+      return;
+    }
+    const design = routes.serviceDesign(ctx, linkId, "electrical");
+    if (ctx.model.find("etype:feeder:LT20") || routes.serviceRuns(ctx, linkId).length ||
+        (design && typeof design === "object" && ("conductors" in design || "feederType" in design || "extraConductors" in design))) {
+      throw new Error("Use a fresh Showcase with no LT20 type, conductor selection or assigned spans on this circuit.");
+    }
+    ctx.note({ publicNote: "Preview an ordinary lighting circuit with an extra pair of three-way travelers on the second span." });
+    ctx.edit({ type: "save_catalog_entry", entry: {
+      type: "feeder_type", mark: "LT20", ratingA: 20, poles: 1, insulation: "THHN", description: "Lighting",
+      conductors: { sets: 1, material: "cu", phaseSize: "10", neutralSize: "10", groundSize: "10" },
+      conduit: { type: "emt", tradeSize: "1/2" }, conduitBelowGrade: null,
+    } });
+    const run = routes.along(ctx, {
+      level: "L1", domain: "conduit", size: routes.conduit(units.in(0.5), "emt"),
+      system: { id: "lt20-power", kind: "power", name: "Lighting" }, height: units.ft(9),
+      points: ([[2, 4], [2, 8], [7, 8]] as const).map(([x, y]) => ({ x: units.ft(x), y: units.ft(y) })),
+    });
+    const first = run.segment(1), second = run.segment(2);
+    ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: "LT20" }, realizedBy: [first, second] });
+    // Count both for fill and takeoff. This example assumes one energized at a time.
+    electrical.setExtraConductors(ctx, linkId, [{ segmentId: second, role: "traveler", count: 2, currentCarrying: 1 }]);
+    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id));
+  },
+});
+```
+
 ## Check EMT fill for a phase-only branch
 
 Preview a WH-1 span with three phases, zero neutrals and an equipment ground. Check installed fill and the current-carrying count together.
@@ -52335,6 +52516,94 @@ export default defineScript({
       problems: read.problems, refused,
     });
     ctx.label("Recess a wall for a cabinet beside a door");
+  },
+});
+```
+
+## Run a pocket the full width of a wall with a door in it
+
+An 8 in. wall with a door. building.wallRecess cuts a recess 2 in. deep and 8 ft high from end to end, and the door stays hosted in the 6 in. of wall behind, its frame set in that wall. building.wallOpening then cuts a hole right through the full width over the recess. Reports the door before and after, the wall's volume, and the refusals for a recess that stops at mid-door and a hole right through where the door is.
+
+Run it: `npm run example -- door-in-recess`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-in-recess.ts`](../../packages/bim-script/examples/door-in-recess.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A pocket the full width of a wall that has a door in it.
+ *
+ * There are two kinds of pocket. `building.wallRecess` goes part way into one
+ * face, so some wall is left behind it. When it takes the door in whole, past both
+ * jambs, the head and the foot, the door stands in that wall and nothing about it
+ * changes. `building.wallOpening` goes right through. Where the door is, that
+ * would take away the wall that holds the door, so it is refused; over the door's
+ * head it can run the full width.
+ *
+ * This wall is 20 ft long, 10 ft high and 8 in. thick, with a 3 x 7 ft door. The
+ * recess is 2 in. deep and 8 ft high from end to end, which leaves 6 in. behind it.
+ * The door's frame is made 6 in. deep and set 1 in. off the wall's middle, away
+ * from the recess, so it sits in the wall that is left. The hole through is 1 ft
+ * high, from 8 ft 6 in. up.
+ *
+ * Worked by hand: the wall is 200 sq ft less a 21 sq ft door, 8 in. thick:
+ * 119.33 cu ft. The recess takes 160 - 21 = 139 sq ft x 2 in. = 23.17 cu ft, and
+ * the hole 20 sq ft x 8 in. = 13.33 cu ft.
+ *
+ * Whether the wall over the hole and the door's anchors still work is the
+ * engineer's: this checks where things are, not what they carry.
+ *
+ * Run it: `npm run example -- door-in-recess`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3200 + xFt), y: ft(1600 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Cut a full-width recess that takes a door in whole, and a full-width hole over it." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // Runs east, so its left face is the north one.
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(20, 0), thickness: inch(8), height: ft(10), values: { mark: "W-1" } });
+    const door = building.door(ctx, {
+      wall, along: ft(8), width: ft(3), height: ft(7), mark: "D1",
+      frameDepth: inch(6), values: { "opening.fill_offset_mm": -25.4 },
+    });
+
+    const cubicFeet = () => Math.round(units.in_(building.wallRecesses(ctx, wall).volume, "ft3") * 100) / 100;
+    const doorNow = () => {
+      const el = ctx.model.get(door);
+      return el?.kind === "opening" ? { wall: el.hostId === wall, alongMm: el.offset, widthMm: el.width, heightMm: el.height } : null;
+    };
+    const refusal = (cut: () => void): string => {
+      try {
+        cut();
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+    const before = { wallCuFt: cubicFeet(), door: doorNow() };
+    const refused = [
+      // Stops at the middle of the door.
+      refusal(() => building.wallRecess(ctx, { wall, id: "half", face: "left", to: ft(8), bottom: ft(0), top: ft(8), depth: inch(2) })),
+      // Right through, where the door is.
+      refusal(() => building.wallOpening(ctx, { wall, along: ft(10), width: ft(20), height: ft(4), sill: ft(4) })),
+    ];
+
+    // No `from` or `to`: it runs from end to end.
+    building.wallRecess(ctx, { wall, id: "end-to-end", face: "left", bottom: ft(0), top: ft(8), depth: inch(2) });
+    const withRecess = { wallCuFt: cubicFeet(), door: doorNow() };
+    building.wallOpening(ctx, { wall, along: ft(10), width: ft(20), height: ft(1), sill: ft(8.5), mark: "P-1" });
+
+    ctx.report("A door in a full-width recess", {
+      before, withRecess, withHole: { wallCuFt: cubicFeet(), door: doorNow() },
+      problems: building.wallRecesses(ctx, wall).problems, refused,
+    });
+    ctx.label("Run a pocket the full width of a wall with a door in it");
   },
 });
 ```
