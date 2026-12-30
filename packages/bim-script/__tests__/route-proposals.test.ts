@@ -19,10 +19,10 @@ function build(commands: readonly Command[], from?: ModelState): ModelState {
 const column = (id: string, x: number, y: number): Command => ({ type: "create_element", elementId: id, kind: "column", levelId: "L1", placement: { kind: "point", position: { x, y } }, size: { widthMm: 600, depthMm: 600, heightMm: 3600 } }) as Command;
 const MODEL = build([column("C1", 4000, 0)]);
 type Out = Awaited<ReturnType<typeof runScript>>;
-async function run<T>(model: ModelState, body: (ctx: ScriptContext) => T, linkedSources: readonly LinkedSurfaceSource[] = []): Promise<{ value: T; out: Out }> {
+async function run<T>(model: ModelState, body: (ctx: ScriptContext) => T, linkedSources: readonly LinkedSurfaceSource[] = [], linkedIncomplete = false): Promise<{ value: T; out: Out }> {
   let value: T | undefined;
   const script = defineScript({ kind: "route", reads: { all: true, linked: true }, parameters: {}, run(ctx) { value = body(ctx); ctx.report("done", true); } });
-  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [], {}, { linkedSources }), values: {}, scriptHash: "proposals" });
+  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [], {}, { linkedSources, ...(linkedIncomplete ? { linkedIncomplete: true as const } : {}) }), values: {}, scriptHash: "proposals" });
   return { value: value as T, out };
 }
 const edits = (out: Out) => (out.kind === "edits" ? out.batches.flatMap((b) => ("commands" in b ? (b.commands as Command[]) : [b as unknown as Command])).length : 0);
@@ -97,6 +97,37 @@ describe("routes.reviewProposals", () => {
     expect(edits(out)).toBe(0);
   });
 
+  it("keeps an incomplete linked inventory open even without a named missing reference", async () => {
+    const { value } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx, {
+      checks: { fall: meets, vent: meets, support: meets },
+    })), [], true);
+    expect(of(value, "round").status).toBe("open");
+    expect(of(value, "round").subjects).toContainEqual(expect.objectContaining({ subject: "linked_models", outcome: "unknown" }));
+  });
+
+  it("cannot mark an empty linked model checked by supplying an answer", async () => {
+    const { value } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx, {
+      checks: { fall: meets, vent: meets, support: meets, linked_models: meets },
+    })), [{ modelId: "S1", label: "Library", elements: [] }]);
+    expect(of(value, "round").status).toBe("open");
+    expect(of(value, "round").subjects.filter((s) => s.subject === "linked_models")).toEqual([
+      { subject: "linked_models", outcome: "unknown", detail: expect.stringContaining("Library") },
+    ]);
+  });
+
+  it("preserves an explicit linked-model failure even with no geometry", async () => {
+    const { value } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx, {
+      checks: { fall: meets, vent: meets, support: meets, linked_models: () => ({ outcome: "fails", detail: "Blocked by structure." }) },
+    })), [], true);
+    expect(of(value, "round").status).toBe("fails");
+    expect(of(value, "round").reasons).toContain("Blocked by structure.");
+  });
+
+  it("rejects unnamed checks just as it rejects unknown subjects", async () => {
+    const checks = { "": meets } as RouteReviewSpec["checks"];
+    await expect(run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx, { checks })))).rejects.toThrow("isn't a subject");
+  });
+
   it("refuses a request it can't answer", async () => {
     const bad = (over: (ctx: ScriptContext) => unknown) => run(MODEL, (ctx) => routes.reviewProposals(ctx, over(ctx) as RouteReviewSpec));
     await expect(bad((ctx) => ({ ...two(ctx), clearance: undefined }))).rejects.toThrow("There is no default");
@@ -152,6 +183,36 @@ describe("routes.useProposal", () => {
       } } });
       expect(() => routes.reviewProposals(ctx, spec)).toThrow("checks may only read");
       expect(ctx.model.get("C1")?.kind).toBe("column");
+    });
+    expect(edits(out)).toBe(0);
+  });
+
+  it("allows fresh route and system IDs with the same automatic name", async () => {
+    const { out } = await run(MODEL, (ctx) => {
+      const spec = two(ctx, { proposals: [{ name: "cold", draw() {
+        routes.along(ctx, {
+          level: "L1", domain: "pipe", size: routes.pipe(units.in(3), "copper"),
+          system: { id: ctx.id("cold"), kind: "domestic_cold_water" },
+          height: mm(1000), points: [at(0, 3200), at(8000, 3200)],
+        });
+      } }] });
+      routes.useProposal(ctx, spec, of(routes.reviewProposals(ctx, spec), "cold"));
+    });
+    expect(edits(out)).toBe(1);
+  });
+
+  it("refuses a changed piping system on an identical route and keeps no edits", async () => {
+    const { out } = await run(MODEL, (ctx) => {
+      const proposal = (name: string) => two(ctx, { proposals: [{ name: "cold", draw() {
+        routes.along(ctx, {
+          level: "L1", domain: "pipe", size: routes.pipe(units.in(3), "copper"),
+          system: { id: "cold-system", kind: "domestic_cold_water", name },
+          height: mm(1000), points: [at(0, 3200), at(8000, 3200)],
+        });
+      } }] });
+      const picked = of(routes.reviewProposals(ctx, proposal("Kitchen")), "cold");
+      expect(picked.status).toBe("open");
+      expect(() => routes.useProposal(ctx, proposal("Laboratory"), picked)).toThrow("doesn't read as it did");
     });
     expect(edits(out)).toBe(0);
   });

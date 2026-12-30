@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalJson, elbowFrame, isGravity, isPumpedSegment, sha256HexOf, straightPiece, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { canonicalJson, elbowFrame, isGravity, isPumpedSegment, sha256HexOf, straightPiece, systemRules, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { activeLintRules, type Finding } from "@permitzip/bim-lint";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -166,8 +166,23 @@ function readDrawn(ctx: ScriptContext, helper: string, before: ModelState, spec:
     const isRun = (el: BimElement | undefined): boolean => el?.kind === "run_segment" || el?.kind === "run_fitting";
     const pieces = changed.filter((id) => isRun(model.elements[id])), removed = gone.filter((id) => isRun(before.elements[id]));
     const turns = (m: ModelState, ids: readonly string[]) => ids.filter((id) => { const el = m.elements[id]; return el?.kind === "run_fitting" && elbowFrame(el, m.elements) !== null; }).length;
+    // A route may also draw or change a system, a hosted part, or the annotations
+    // that identify it. Include those edits and their connections in the review.
+    const fresh = new Map(changed.filter(id => !before.elements[id]).map((id, i) => [id, i] as const));
+    const touched = new Set([...changed, ...gone]);
+    const joins = model.connections.filter(({ a, b }) => touched.has(a.elementId) || touched.has(b.elementId)).map(({ a, b }) => [a, b]);
+    const records = changed.filter(id => !isRun(model.elements[id])).map(id => {
+      const el = model.elements[id];
+      // The generated system name has the last four characters of its fresh id.
+      if (el?.kind === "mep_system" && fresh.has(id) && el.name === `${systemRules(el.systemKind).label} ${id.slice(-4)}`) {
+        return { ...el, name: null };
+      }
+      return el;
+    });
+    const related = JSON.stringify([records, [...gone].sort(), joins], (key, value: unknown) =>
+      typeof value === "string" && (key === "id" || key.endsWith("Id")) && fresh.has(value) ? { local: fresh.get(value) } : value);
     return {
-      model, shape: routeShape(before, model, pieces, removed), pieces, removed, needs: needsOf(model, pieces),
+      model, shape: canonicalJson([routeShape(before, model, pieces, removed), related]), pieces, removed, needs: needsOf(model, pieces),
       lengthMm: lengthOf(model, pieces) - lengthOf(before, [...pieces, ...removed]), bends: turns(model, pieces) - turns(before, [...pieces, ...removed]),
     };
   });
@@ -181,7 +196,10 @@ function readDrawn(ctx: ScriptContext, helper: string, before: ModelState, spec:
     if (!said || !["meets", "fails", "unknown"].includes(said.outcome) || typeof said.detail !== "string" || !said.detail.trim()) throw new ScriptBuildError(`${helper}: checks.${subject} gives back { outcome: "meets" | "fails" | "unknown", detail: "in words" }.`);
     answers.set(subject, said);
   }
-  const unreadLinks = ctx.model.linkedModels().filter((l) => l.source !== "host" || !l.elementCount).map((l) => l.name);
+  const slice = sliceOf(ctx);
+  const missing = ctx.model.linkedModels().filter((l) => l.source !== "host" || !l.elementCount).map((l) => l.name);
+  const unreadLinks = [...new Set([...missing, ...(slice?.linkedUnread ?? [])])];
+  if (slice?.linkedIncomplete && !unreadLinks.length) unreadLinks.push("incomplete linked geometry");
   if (onCompleteWorking(ctx, helper, (model) => model) !== drawn.model) throw new ScriptBuildError(`${helper}: checks may only read the drawn proposal.`);
   return { shape: drawn.shape, own: new Set(drawn.pieces), near, lengthMm: drawn.lengthMm, bends: drawn.bends, answers, unreadLinks };
 }
@@ -232,7 +250,12 @@ function resultOf(ctx: ScriptContext, before: ModelState, spec: RouteReviewSpec,
     if (broken.length) return { subject, outcome: "fails", detail: broken.map((f) => f.message).join(" ") };
     return said ? { subject, outcome: said.outcome, detail: said.detail.trim() } : { subject, outcome: "not_checked", detail: `${SUBJECTS[subject]}: no check was given.` };
   });
-  if (unreadLinks.length && !answers.has("linked_models")) subjects.push({ subject: "linked_models", outcome: "unknown", detail: `Not read, so something in them could be in the way: ${unreadLinks.join(", ")}.` });
+  if (unreadLinks.length) {
+    const index = subjects.findIndex((s) => s.subject === "linked_models");
+    const missing: RouteSubjectResult = { subject: "linked_models", outcome: "unknown", detail: `Not read, so something in them could be in the way: ${unreadLinks.join(", ")}.` };
+    if (index < 0) subjects.push(missing);
+    else if (subjects[index]?.outcome !== "fails") subjects[index] = missing;
+  }
   const reasons = [...new Set([
     ...findings.filter((f) => f.severity === "error").map((f) => f.message),
     ...subjects.filter((s) => s.outcome === "fails").map((s) => s.detail),
@@ -260,7 +283,7 @@ function checkSpec(helper: string, spec: RouteReviewSpec): void {
   const clear = spec.clearance?.kind === "length" ? measureIn(spec.clearance, "mm") : NaN;
   if (!Number.isFinite(clear) || clear < 0) throw new ScriptBuildError(`${helper}: state the clearance to keep, like units.in(2). There is no default.`);
   const unknown = Object.keys(spec.checks ?? {}).find((k) => !Object.hasOwn(SUBJECTS, k));
-  if (unknown) throw new ScriptBuildError(`${helper}: "${unknown}" isn't a subject to check. Use ${Object.keys(SUBJECTS).join(", ")}.`);
+  if (unknown !== undefined) throw new ScriptBuildError(`${helper}: "${unknown}" isn't a subject to check. Use ${Object.keys(SUBJECTS).join(", ")}.`);
 }
 
 /** See `routes.reviewProposals`. */
