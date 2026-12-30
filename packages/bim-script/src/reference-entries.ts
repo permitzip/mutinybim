@@ -7890,6 +7890,13 @@ export default defineScript({
     topics: ["mechanical", "hvac", "air balance", "pressurization", "zone air balance", "makeup air", "makeup air load", "kitchen exhaust", "outdoor air", "exhaust", "fan esp", "static pressure", "external static pressure", "critical path", "duct pressure", "duct load point", "pressure to a future diffuser", "duct pressure at a load point"],
   },
   {
+    name: "mechanical.compareDuctRoutes",
+    summary: "Rank the existing service route planner’s clear duct detours by estimated installed cost or pressure loss at a stated airflow. Supply project rates and an equivalent length per bend. Keeps rejection reasons. To stage a choice, pass the search and chosen route to structural.useServiceRoute.",
+    signature: "compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison",
+    example: kitExampleSource("duct-route-options"),
+    topics: ["compare duct routes","duct route options","cheapest duct route","duct detour","route pressure loss","duct routing optimizer","S-627"],
+  },
+  {
     name: "mechanical.setPressureDrop",
     summary: "Enter the air pressure drop of placed parts on a duct system so the fan's external static pressure counts them: inline balancing, fire and smoke dampers, sound attenuators, filters and coils, and the diffuser, grille, register or louver a path ends on. `drop` is a pressure measure or a number in inches of water (in. w.g.), with `atCfm` when it is rated at another airflow (the report scales it by the square of the flow ratio); or give `lossCoefficient` (C on the velocity pressure at the part's fan-side duct connector). Stored on each part as `mechanical.pressure_drop`, `mechanical.pressure_drop_airflow` and `mechanical.loss_coefficient` (also accepted in `equipment.place(..., { values })`); a value on a placed part wins over its type's (`PartBuilder.airPressureDrop`). Pass `null` to clear. The value is the manufacturer's or the engineer's; nothing is looked up. Read the result with `mechanical.airBalance(ctx, { system })`.",
     signature: "setPressureDrop(ctx: ScriptContext, spec: SetPressureDropSpec): SetPressureDropResult",

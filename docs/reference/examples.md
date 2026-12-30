@@ -3882,6 +3882,43 @@ export default defineScript({
 });
 ```
 
+## Compare duct detours by cost and pressure drop
+
+Rank the existing service route planner’s clear duct detours by estimated installed cost or pressure loss at a stated airflow. Supply project rates and an equivalent length per bend. Keeps rejection reasons. To stage a choice, pass the search and chosen route to structural.useServiceRoute.
+
+Run it: `npm run example -- duct-route-options --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/duct-route-options.ts`](../../packages/bim-script/examples/duct-route-options.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true, linked: true },
+  parameters: {
+    elementId: { type: "text", label: "Duct segment ID", default: "s627-square-s1", maxLength: 200 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the duct segment ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // S-627. These are example rates in dollars and a trial flow, not project defaults.
+    const result = mechanical.compareDuctRoutes(ctx, {
+      search: { run: values.elementId, clearance: units.in(1) },
+      cfm: 60, equivalentLengthPerBend: units.ft(10),
+      costs: { perFt: 22, perBend: 65, perHole: 30 }, rankBy: "cost",
+    });
+    ctx.report("Supply detours at 60 CFM", {
+      status: result.search.status, reason: result.search.message, limits: result.limits,
+      options: result.options.map((o) => ({ geometryRank: o.route.rank, feet: o.lengthFt, bends: o.route.bends,
+        dollars: o.estimatedCost, lossInWc: o.estimatedLossInWc })),
+      rejected: result.search.rejected.map((r) => r.reasons), notChecked: result.search.notChecked,
+    });
+  },
+});
+```
+
 ## Psychrometric charts
 
 An air handler's process (return, outdoor, mixed, off the coil, supply) placed from dry bulb and wet bulb, and a day of room and supply air placed from relative humidity and dew point, both with charts.create on the mechanical add-on's psychrometric axes with a 60% relative humidity limit that follows its curve. Places both on M-601 and reads the humidity ratios back with charts.values. The states are typed, so both print TYPED VALUES.
