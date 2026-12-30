@@ -20,6 +20,7 @@ import {
   OHDOOR_DEFAULT_BASIS,
   OHDOOR_PACK,
   OHDOOR_READ,
+  OHDOOR_READS,
   buildOhdoorSchedule,
   buildOhdoorShowcaseCommands,
   ohdoorRollingCommands,
@@ -386,5 +387,48 @@ describe("@permitzip/bim-pack-ohdoor", () => {
         rows,
       });
     });
+  });
+});
+
+it("respects vertical lift backroom when checking the overhead pipe", () => {
+  withOhdoor(() => {
+    const model = runCommands(emptyModel("override"), [
+      { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+      ...buildOhdoorShowcaseCommands("L1", "dock", { x: 0, y: 0 }),
+      { type: "set_element_values", elementIds: ["dock-type-vl"], values: { "ohdoor.backroom_mm": 2000 } },
+    ]);
+    const door = model.elements["dock-door-vl"];
+    if (door?.kind !== "opening") throw new Error("Missing vertical lift door");
+    const row = buildOhdoorSchedule(model).find((d) => d.elementId === door.id);
+    expect(row).toMatchObject({ liftType: "vertical_lift", backroomMm: 2000 });
+    const headroom = openingKeepOutZones(model, door).find((z) => z.id === "headroom");
+    // A 250 mm wall centres on y = 0. The pipe at y = 1925 is 1800 mm beyond the inside face.
+    expect(Math.max(...(headroom?.corners ?? []).map((p) => p.y))).toBe(2125);
+    const engine = engineFor(model);
+    const hits = engine.check({ config: LINT_CONFIG });
+    const hit = hits.find((f) => f.rule === "clearance-intrusion" && f.subject === "headroom" && f.elementIds.includes(door.id));
+    expect(hit?.elementIds).toContain("dock-pipe-s1");
+    const moved = runCommands(model, [{ type: "move_elements", ids: ["dock-pipe-s1"], delta: { x: 0, y: 500 } }]);
+    const change = lintEdit(engine, {
+      before: model, after: moved, changedIds: ["dock-pipe-s1"], options: { config: LINT_CONFIG }, budgetMs: 5000,
+    });
+    expect(change.resolved).toContain(hit?.id);
+  });
+});
+
+it("refuses incomplete overhead door schedules before substituting planning defaults", () => {
+  withOhdoor(() => {
+    const model = runCommands(emptyModel("read-scope"), [
+      { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+      ...buildOhdoorShowcaseCommands("L1", "dock"),
+    ]);
+    const read = OHDOOR_READS.find((r) => r.id === OHDOOR_READ.schedule);
+    if (!read) throw new Error("Missing schedule read");
+    for (const missing of ["opening", "element_type"]) {
+      const result = read.run(model, {}, { complete: false, holdsAll: (kind) => kind !== missing });
+      expect(result).toMatchObject({ refused: expect.stringContaining(missing) });
+    }
+    const result = read.run(model, {}, { complete: false, holdsAll: (kind) => kind === "opening" || kind === "element_type" });
+    expect(result).toMatchObject({ rows: buildOhdoorSchedule(model) });
   });
 });

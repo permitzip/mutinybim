@@ -435,10 +435,11 @@ export const OHDOOR_READS: readonly PackReadDef[] = [
   {
     id: OHDOOR_READ.schedule,
     label: "Overhead door schedule: sectional and rolling doors with lift type, operator, generic planning clearances and electrical load",
-    run: (model) => ({
-      planningBasis: OHDOOR_DEFAULT_BASIS,
-      rows: buildOhdoorSchedule(model),
-    }),
+    run: (model, _input, scope) => {
+      const missing = ["opening", "element_type"].filter((kind) => scope !== undefined && !scope.holdsAll(kind));
+      if (missing.length) return { refused: "Request all records of these kinds to read the overhead door schedule: " + missing.join(", ") };
+      return { planningBasis: OHDOOR_DEFAULT_BASIS, rows: buildOhdoorSchedule(model) };
+    },
   },
   {
     id: OHDOOR_READ.showcaseCommands,

@@ -16,13 +16,12 @@ function sectionalClearances(model: ModelState, el: BimElement): readonly ClassC
   const dWall = f.wallHalfMm;
 
   // Headroom zone over full track run (opening + both siderooms, from inside wall face to backroom).
-  const headroomDepth = spec.liftType === "vertical_lift" ? SIDEROOM_DEPTH_MM : spec.backroomMm;
   zones.push({
     id: "headroom",
     name: "Headroom",
     purpose: "keep_out",
     cite: spec.planningBasis,
-    corners: frameRectCCW(f, s0, s1, dWall, dWall + headroomDepth),
+    corners: frameRectCCW(f, s0, s1, dWall, dWall + spec.backroomMm),
     bottomMm: f.hi,
     topMm: f.hi + spec.headroomMm,
   });

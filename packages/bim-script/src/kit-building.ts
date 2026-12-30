@@ -5046,9 +5046,23 @@ export const building = {
     if (spec.kind !== "sectional" && spec.kind !== "rolling") throw new Error('Overhead door kind must be "sectional" or "rolling".');
     if (!spec.width || !spec.height) throw new Error("An overhead door needs an explicit width and height.");
     if (spec.typeId && spec.newTypeId) throw new Error("Choose either typeId for an existing overhead door type or newTypeId for a new type.");
-    const widthMm = mm(spec.width, "Overhead door width");
-    const heightMm = mm(spec.height, "Overhead door height");
+    const positiveMm = (value: Measure, label: string): number => {
+      const size = mm(value, label);
+      if (!(size > 0)) throw new Error(label + " must be positive.");
+      return size;
+    };
+    const widthMm = positiveMm(spec.width, "Overhead door width");
+    const heightMm = positiveMm(spec.height, "Overhead door height");
     const classId = spec.kind === "sectional" ? "ohdoor.sectional" : "ohdoor.rolling";
+    if (spec.kind === "sectional") {
+      for (const key of ["hoodHeight", "hoodDepth", "guideWidth", "guideDepth", "slatHeight"] as const) {
+        if (spec[key] !== undefined) throw new Error(key + " applies only to rolling doors.");
+      }
+    } else {
+      for (const key of ["liftType", "trackSize", "trackRadius", "highLift", "roofPitchDeg", "sections", "springMount"] as const) {
+        if (spec[key] !== undefined) throw new Error(key + " applies only to sectional doors.");
+      }
+    }
     const typeValues: Record<string, string | number | boolean> = {
       "architecture.door_operation": "ROLLINGUP",
     };
@@ -5064,12 +5078,19 @@ export const building = {
       if (spec.springMount !== undefined && spec.springMount !== "front_header" && spec.springMount !== "rear_torsion") {
         throw new Error('springMount must be "front_header" or "rear_torsion".');
       }
+      if (liftType === "vertical_lift" && (spec.operator === "trolley" || spec.springMount === "rear_torsion")) {
+        throw new Error("A vertical lift has no horizontal return for a trolley or rear torsion shaft.");
+      }
       typeValues["ohdoor.lift_type"] = liftType;
-      if (spec.trackSize) typeValues["ohdoor.track_size_mm"] = mm(spec.trackSize, "Track size");
-      if (spec.trackRadius) typeValues["ohdoor.track_radius_mm"] = mm(spec.trackRadius, "Track radius");
-      if (spec.highLift) typeValues["ohdoor.high_lift_mm"] = mm(spec.highLift, "High lift");
+      if (spec.trackSize !== undefined) typeValues["ohdoor.track_size_mm"] = positiveMm(spec.trackSize, "Track size");
+      if (spec.trackRadius !== undefined) typeValues["ohdoor.track_radius_mm"] = positiveMm(spec.trackRadius, "Track radius");
+      if (spec.highLift !== undefined) {
+        const highLiftMm = positiveMm(spec.highLift, "High lift");
+        if (highLiftMm > Math.max(600, heightMm) - 150) throw new Error("High lift must leave at least 150 mm of door height.");
+        typeValues["ohdoor.high_lift_mm"] = highLiftMm;
+      }
       if (spec.roofPitchDeg !== undefined) {
-        if (!Number.isFinite(spec.roofPitchDeg) || spec.roofPitchDeg <= 0 || spec.roofPitchDeg > 45) {
+        if (!Number.isFinite(spec.roofPitchDeg) || spec.roofPitchDeg < 1 || spec.roofPitchDeg > 45) {
           throw new Error("roofPitchDeg must be between 1 and 45 degrees.");
         }
         typeValues["ohdoor.roof_pitch_deg"] = spec.roofPitchDeg;
@@ -5085,11 +5106,11 @@ export const building = {
       if (spec.operator !== undefined && spec.operator !== "manual" && spec.operator !== "jackshaft" && spec.operator !== "chain_hoist") {
         throw new Error('Rolling door operator must be "manual", "jackshaft" or "chain_hoist".');
       }
-      if (spec.hoodHeight) typeValues["ohdoor.hood_height_mm"] = mm(spec.hoodHeight, "Hood height");
-      if (spec.hoodDepth) typeValues["ohdoor.hood_depth_mm"] = mm(spec.hoodDepth, "Hood depth");
-      if (spec.guideWidth) typeValues["ohdoor.guide_width_mm"] = mm(spec.guideWidth, "Guide width");
-      if (spec.guideDepth) typeValues["ohdoor.guide_depth_mm"] = mm(spec.guideDepth, "Guide depth");
-      if (spec.slatHeight) typeValues["ohdoor.curtain_slat_height_mm"] = mm(spec.slatHeight, "Slat height");
+      if (spec.hoodHeight !== undefined) typeValues["ohdoor.hood_height_mm"] = positiveMm(spec.hoodHeight, "Hood height");
+      if (spec.hoodDepth !== undefined) typeValues["ohdoor.hood_depth_mm"] = positiveMm(spec.hoodDepth, "Hood depth");
+      if (spec.guideWidth !== undefined) typeValues["ohdoor.guide_width_mm"] = positiveMm(spec.guideWidth, "Guide width");
+      if (spec.guideDepth !== undefined) typeValues["ohdoor.guide_depth_mm"] = positiveMm(spec.guideDepth, "Guide depth");
+      if (spec.slatHeight !== undefined) typeValues["ohdoor.curtain_slat_height_mm"] = positiveMm(spec.slatHeight, "Slat height");
     }
 
     if (spec.operator !== undefined) typeValues["ohdoor.operator"] = spec.operator;
@@ -5113,16 +5134,28 @@ export const building = {
       if (!Number.isFinite(spec.operatorVa) || spec.operatorVa <= 0) throw new Error("operatorVa must be positive.");
       typeValues["ohdoor.operator_va"] = spec.operatorVa;
     }
-    if (spec.headroom) typeValues["ohdoor.headroom_mm"] = mm(spec.headroom, "Headroom");
-    if (spec.backroom) typeValues["ohdoor.backroom_mm"] = mm(spec.backroom, "Backroom");
-    if (spec.sideroomLeft) typeValues["ohdoor.sideroom_left_mm"] = mm(spec.sideroomLeft, "Left sideroom");
-    if (spec.sideroomRight) typeValues["ohdoor.sideroom_right_mm"] = mm(spec.sideroomRight, "Right sideroom");
-    if (spec.operatorService) typeValues["ohdoor.operator_service_mm"] = mm(spec.operatorService, "Operator service");
+    if (spec.headroom !== undefined) typeValues["ohdoor.headroom_mm"] = positiveMm(spec.headroom, "Headroom");
+    if (spec.backroom !== undefined) typeValues["ohdoor.backroom_mm"] = positiveMm(spec.backroom, "Backroom");
+    if (spec.sideroomLeft !== undefined) typeValues["ohdoor.sideroom_left_mm"] = positiveMm(spec.sideroomLeft, "Left sideroom");
+    if (spec.sideroomRight !== undefined) typeValues["ohdoor.sideroom_right_mm"] = positiveMm(spec.sideroomRight, "Right sideroom");
+    if (spec.operatorService !== undefined) typeValues["ohdoor.operator_service_mm"] = positiveMm(spec.operatorService, "Operator service");
     typeValues["ohdoor.planning_basis"] = spec.planningBasis?.trim() || "Generic planning default — verify against project and manufacturer submittal";
 
     const typeId = spec.typeId ?? spec.newTypeId ?? ctx.id(`ohdoor-${spec.kind}-type`);
     const door = openingCommand(ctx, "door", { ...spec, typeId });
-    if (!spec.typeId) {
+    if (spec.typeId) {
+      const existing = ctx.model.get(spec.typeId);
+      if (existing.kind !== "element_type" || existing.classId !== classId || !existing.forKinds?.includes("opening")) {
+        throw new Error(spec.typeId + " must be an existing " + spec.kind + " overhead door type for openings.");
+      }
+      const compatible = Object.entries(typeValues).every(([key, value]) =>
+        (key === "ohdoor.lift_type" && spec.liftType === undefined) ||
+        (key === "ohdoor.planning_basis" && spec.planningBasis === undefined) ||
+        key === "architecture.door_operation" || existing.values?.[key] === value);
+      if (!compatible || existing.size?.widthMm !== widthMm || existing.size?.heightMm !== heightMm) {
+        throw new Error(spec.typeId + " does not match the requested overhead door dimensions or options. Use newTypeId for a separate type.");
+      }
+    } else {
       ctx.edit({
         type: "create_element_type",
         typeId,
