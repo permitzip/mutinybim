@@ -306,8 +306,32 @@ describe("bim-script branches kit (#672)", () => {
     await runBad((ctx) => branches.checkout(ctx, { target: "" }));
     await runBad((ctx) => branches.checkout(ctx, { target: "bad\tbranch" }));
     await runBad((ctx) => branches.proposeMerge(ctx, { summary: "   " }));
+    await runBad((ctx) => branches.proposeMerge(ctx, { target: "   " }));
+    await runBad((ctx) => branches.proposeMerge(ctx, { target: "bad\nname" }));
     await runBad((ctx) => branches.rebaseFromMain(ctx, { summary: "   " }));
     await runBad((ctx) => branches.rebaseFromMain(ctx, { summary: "bad\nline" }));
+  });
+
+  it("supports an explicit sibling destination target on branches.proposeMerge (#1436)", async () => {
+    const script = defineScript({
+      kind: "layout",
+      reads: {},
+      parameters: {},
+      run(ctx) {
+        branches.proposeMerge(ctx, { target: "  Option B  ", summary: "Sync Option A into Option B" });
+      },
+    });
+    const out = await runScript(script, {
+      slice: sliceModel(baseModel(5), {}, [], [], {}, { branch: KNOWN_BRANCHES[0], branches: KNOWN_BRANCHES }),
+      values: {},
+      scriptHash: "sha256:propose-sibling",
+    });
+    expect(out).toMatchObject({
+      kind: "branch_action",
+      branchAction: { action: "propose_merge", target: "Option B", summary: "Sync Option A into Option B" },
+    });
+    expect(parseScriptOutput(out)).toEqual(out);
+    expect(checkScriptOutput(baseModel(5), out)).toMatchObject({ kind: "branch_action", ok: true, problems: [] });
   });
 
   it("enforces mutual exclusion between branch actions and model edits, and allows at most one branch action per script", async () => {
@@ -373,7 +397,11 @@ describe("bim-script branches kit (#672)", () => {
   });
 
   it("surfaces branches kit functions and recipe in reference search and kitDeclarations", () => {
-    const hits = searchReference("branch", 20).map((h) => h.name);
+    // A namespace search lists its functions first. Ask for one more hit for the recipe.
+    const functions = searchReference("branches.*").map(hit => hit.name);
+    const hits = searchReference("branch", functions.length + 1).map(hit => hit.name);
+    expect(hits.slice(0, functions.length).sort()).toEqual(functions.sort());
+    expect(hits[functions.length]).toBe("Hosted model branching");
     expect(hits).toEqual(
       expect.arrayContaining([
         "branches.current",
@@ -382,7 +410,7 @@ describe("bim-script branches kit (#672)", () => {
         "branches.checkout",
         "branches.proposeMerge",
         "branches.rebaseFromMain",
-        "Hosted model branching",
+        "branches.modelAccess",
       ]),
     );
     expect(searchReference("close branch", 3).map((h) => h.name)).toContain("branches.close");

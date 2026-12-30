@@ -108,6 +108,8 @@ import {
   generatedBoundScheduleName,
   fieldText,
   documentIndex,
+  projectFieldsEdit,
+  titleBlockProjectFields,
   viewPlacement,
   DEFAULT_PLAN_SCALE,
   frameForViewport,
@@ -1368,6 +1370,8 @@ export interface TitleBlockGraphicImageSpec {
 }
 
 export interface TitleBlockGraphicSlotSpec {
+  /** Replace the default text and rules for one sheet discipline (paper mm). */
+  readonly variants?: TitleBlockGraphicSlot["variants"];
   readonly kind: "graphic";
   readonly height?: TitleBlockLength;
   readonly heightMm?: number;
@@ -1385,6 +1389,7 @@ export interface TitleBlockGraphicSlotSpec {
 export type TitleBlockSlotSpec = Exclude<TitleBlockSlot, { readonly kind: "graphic" }> | TitleBlockGraphicSlotSpec;
 
 export interface TitleBlockDefinitionSpec {
+  readonly projectFields?: TitleBlockDefinition["projectFields"];
   readonly borderStyles?: TitleBlockDefinition["borderStyles"];
   readonly alignmentGuides?: TitleBlockDefinition["alignmentGuides"];
   readonly paperName?: string;
@@ -1475,7 +1480,7 @@ export interface TitleBlockFontFace {
   readonly capHeight: number;
 }
 
-const TITLE_BLOCK_FONT_FACES: readonly TitleBlockFontFace[] = [
+export const TITLE_BLOCK_FONT_FACES: readonly TitleBlockFontFace[] = [
   { family: "Liberation Sans", weight: 400, file: "/mutinybim/fonts/LiberationSans-Regular.ttf", capHeight: 0.716 },
   { family: "Liberation Sans", weight: 700, file: "/mutinybim/fonts/LiberationSans-Bold.ttf", capHeight: 0.716 },
   { family: "Jost", weight: 500, file: "/mutinybim/firm/permitzip/fonts/Jost-Medium.ttf", capHeight: 0.7 },
@@ -1506,6 +1511,7 @@ function buildTitleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDe
       kind: "graphic",
       ...(h !== undefined ? { heightMm: h } : {}),
       ...(w !== undefined ? { widthMm: w } : {}),
+      ...(slot.variants ? { variants: slot.variants } : {}),
       ...(slot.label !== undefined ? { label: slot.label } : {}),
       ...(slot.lines
         ? {
@@ -1614,6 +1620,7 @@ function buildTitleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDe
   };
   return titleBlockDefinitionSchema.parse({
     schema: 1,
+    ...(spec.projectFields ? { projectFields: spec.projectFields } : {}),
     ...(spec.borderStyles ? { borderStyles: spec.borderStyles } : {}),
     ...(spec.alignmentGuides ? { alignmentGuides: spec.alignmentGuides } : {}),
     paperName: spec.paperName ?? "ARCH D",
@@ -2435,7 +2442,7 @@ function viewTemplateIn(model: ModelState, ref: string): ViewTemplateElement {
 }
 
 export interface SheetSetSpec {
-  /** Optional explicit sheet set element id (deterministic `ctx.id("sset")` used when omitted). */
+  /** Match only this sheet set ID when supplied. Omit it to match by name or create a new set with a generated ID. */
   readonly id?: string;
   /** Unique display name of the sheet set (case-insensitive, e.g. `"Permit Set"`). */
   readonly name: string;
@@ -2478,9 +2485,16 @@ const UPDATE_SHEET_SET_OPTIONS = knownOptionKeys<UpdateSheetSetSpec>({
   name: true, sheets: true, purpose: true,
 });
 
+function sheetSetById(model: ModelState, id: string): SheetSet | null {
+  // Untyped script values such as ["permit"] must not become an element key through coercion.
+  if (typeof id !== "string" || !id.trim()) throw new ScriptRunError("A sheet set reference must be a non-empty string.");
+  const byId = model.elements[id];
+  return byId && byId.kind === "sheet_set" && !byId.deleted ? byId : null;
+}
+
 function sheetSetIn(model: ModelState, ref: string): SheetSet {
-  const byId = model.elements[ref];
-  if (byId && byId.kind === "sheet_set" && !byId.deleted) return byId;
+  const byId = sheetSetById(model, ref);
+  if (byId) return byId;
   const lower = ref.trim().toLowerCase();
   const byName = elementsOfKind(model.elements, "sheet_set").find(
     (s) => !s.deleted && s.name.trim().toLowerCase() === lower,
@@ -4435,6 +4449,12 @@ export const documents = {
   alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
     return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(resolveSheetElement(ctx, model, sheet)));
   },
+  /** Set shared sheet fields once, using the project or library definitions. */
+  setProjectParameters(ctx: ScriptContext, values: Record<string, string | null>): void {
+    const command = onWorking(ctx, "documents.setProjectParameters", model =>
+      projectFieldsEdit(titleBlockProjectFields(model, documentIndex(model).sheets), values));
+    ctx.edit(command);
+  },
   /** The title blocks this model's sheets print with, most used first: give a new sheet the first so it matches the set. */
   titleBlocksInUse(ctx: ScriptContext): readonly TitleBlockUse[] {
     return onWorking(ctx, "documents.titleBlocksInUse", (model) => kernelTitleBlocksInUse(documentIndex(model).sheets));
@@ -5267,11 +5287,9 @@ export const documents = {
     assertKnownOptions(spec, SHEET_SET_OPTIONS, "documents.sheetSet");
     const { existing, sheetIds } = onWorking(ctx, "documents.sheetSet", (m) => {
       let match: SheetSet | null = null;
-      if (spec.id) {
-        const byId = m.elements[spec.id];
-        if (byId && byId.kind === "sheet_set" && !byId.deleted) match = byId;
-      }
-      if (!match) {
+      if (spec.id !== undefined) {
+        match = sheetSetById(m, spec.id);
+      } else {
         const lower = spec.name.trim().toLowerCase();
         match = elementsOfKind(m.elements, "sheet_set").find(
           (s) => !s.deleted && s.name.trim().toLowerCase() === lower,

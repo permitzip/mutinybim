@@ -232,6 +232,7 @@ export function ViewsSheetsPanel({ playbackForView, onOpenPlayback, model, canEd
   const host = useOptionalEditorHost()
   // Where the host prints no sets, say so on the buttons before anyone presses them.
   const setsUnavailable = host ? drawingSetsUnavailableReason(host.data, host.capabilities) : null
+  const printUnavailable = host?.capabilities.browserPrintSets ? null : setsUnavailable
   // A filter temporarily replaces the tree. Keep expansion choices here so clearing
   // the search or toggling a parent restores the same set of expanded groups.
   const [query, setQuery] = useState('')
@@ -678,13 +679,13 @@ export function ViewsSheetsPanel({ playbackForView, onOpenPlayback, model, canEd
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="flex flex-1">
-                      <Button variant="outline" size="sm" className="flex-1" disabled={setsUnavailable !== null} onClick={() => onRequest({ kind: 'print_set' })} data-testid="panel-print-set">
+                      <Button variant="outline" size="sm" className="flex-1" disabled={printUnavailable !== null} onClick={() => onRequest({ kind: 'print_set' })} data-testid="panel-print-set">
                         <Printer data-icon="inline-start" />
                         Print set…
                       </Button>
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent>{setsUnavailable ?? 'Print the drawing set to one PDF, a page per sheet, at scale'}</TooltipContent>
+                  <TooltipContent>{printUnavailable ?? 'Print the drawing set to one PDF, a page per sheet, at scale'}</TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
