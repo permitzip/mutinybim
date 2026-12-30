@@ -204,7 +204,7 @@ export function RevisionsDialog({ sheet, allSheets, onCancel, submit }: { sheet:
 
 // ── Shared: which sheets, and saving first ──────────────────────────────────
 
-function SheetPicker({ sheets, picked, disabled, onChange }: { sheets: readonly Sheet[]; picked: ReadonlySet<string>; disabled?: boolean; onChange: (next: Set<string>) => void }) {
+function SheetPicker({ sheets, picked, disabled, onChange, download }: { download?: boolean; sheets: readonly Sheet[]; picked: ReadonlySet<string>; disabled?: boolean; onChange: (next: Set<string>) => void }) {
   let page = 0
   const inches = (mm: number) => Math.round(mm / IN * 100) / 100
   const duplicateNumber = duplicatePrintedSheetNumberMessage(sheets.filter((s) => picked.has(s.id)))
@@ -242,7 +242,9 @@ function SheetPicker({ sheets, picked, disabled, onChange }: { sheets: readonly 
         })}
       </div>
       {duplicateNumber && <FieldError data-testid="set-duplicate-number-error">{duplicateNumber}</FieldError>}
-      <FieldDescription>This is the sheet selection, not a finished PDF. The receipt shows the pages actually returned.</FieldDescription>
+      <FieldDescription>
+        {download ? 'Choose Print set to save the selected pages to your browser’s downloads.' : 'This is the sheet selection, not a finished PDF. The receipt shows the pages actually returned.'}
+      </FieldDescription>
     </FieldSet>
   )
 }
@@ -508,7 +510,7 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel, brow
         ) : (
           <div className="flex flex-col gap-3">
             <PrePrintQualityGate model={model} />
-            <SheetPicker sheets={sheets} picked={picked} disabled={busy !== null} onChange={setPicked} />
+            <SheetPicker download={!!browser && !drawingSets} sheets={sheets} picked={picked} disabled={busy !== null} onChange={setPicked} />
           </div>
         )}
         {save.pending > 0 && !printed && <p className="text-xs text-muted-foreground">{save.pending} of your changes {save.pending === 1 ? "isn't" : "aren't"} saved yet; the set prints once they are.</p>}

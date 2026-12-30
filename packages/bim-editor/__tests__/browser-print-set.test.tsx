@@ -49,6 +49,8 @@ it('waits for save and downloads only the picked pages in set order at actual pa
       save={{ pending: 1, waitForSaved: async () => { saved = true; return true } }} />
   </EditorHostProvider></MutinyThemeProvider>)
   const picker = within(await screen.findByTestId('set-sheet-picker', {}, { timeout: 10000 }))
+  expect(screen.getByText(/browser’s downloads/)).toBeVisible()
+  expect(screen.queryByText(/receipt shows/)).toBeNull()
   fireEvent.click(picker.getByRole('checkbox', { name: /E2 Plan/ }))
   fireEvent.click(screen.getByTestId('print-set-confirm'))
   await waitFor(() => expect(download).toHaveBeenCalledTimes(1), { timeout: 10000 })
