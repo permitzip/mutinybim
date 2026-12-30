@@ -3924,7 +3924,8 @@ export const documents = {
    * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags sheet notes,
    * notes inside fitting detail frames, keynote lists, tables and blocks printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
    * surfaces passing through each other to put in order, so some may print over nearer ones. `labelsOnly` skips these
-   * layout checks.
+   * layout checks. Both modes report one `collision` per solid horizontal sheet line crossing at least 1 mm
+   * of a printed word in a schedule. The finding names the line and schedule so the line can be moved or shortened.
    * `printHash` names the sheet's native drawing as it prints now (not the model revision, nor linked backgrounds).
    * Read-only; needs `reads: { all: true }`. `sheet` is a sheet id, number or title.
    */
