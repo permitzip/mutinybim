@@ -194,7 +194,7 @@ test("the script host and browser share one release, recheck authority, and reje
     const act = (request: ShowcaseRequest, apply = false, check: () => Promise<void> = live) =>
       run(owner, model, revision, request, apply, check);
     const save = { action: "save", requestId: randomUUID(), title: "Workbench", organization: team } as const;
-    await expect(run(editor, model, revision, { action: "status" }, false, live)).rejects.toMatchObject({ status: 403 });
+    await expect(run(editor, model, revision, { action: "status" }, false, live)).rejects.toMatchObject({ status: 404 });
     expect(await app.db.share({ modelId: model, userId: editor.id, invitedBy: owner.id, role: "edit" })).toBe(true);
     await expect(run(editor, model, revision, save, true, live)).rejects.toMatchObject({ status: 403 });
     await expect(run(owner, model, revision + 1, save, true, live)).rejects.toMatchObject({ status: 409 });

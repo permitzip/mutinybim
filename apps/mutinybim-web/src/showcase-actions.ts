@@ -26,7 +26,10 @@ interface Host {
 export function showcaseActions({ origin, db, models, revisionOf, fileStore, meshFiles, releases, allowSave }: Host) {
   async function owner(user: UserRow, model: string) {
     const access = await db.accessTo(user.id, model);
-    if (access?.access !== "owner" || access.model.id !== model || access.model.is_template) {
+    if (!access || access.model.id !== model || access.model.is_template) {
+      throw new ReleaseRefusal(404, "This model is unavailable.");
+    }
+    if (access.access !== "owner") {
       throw new ReleaseRefusal(403, "Only the model owner can manage releases on Main.");
     }
     return access.model;
