@@ -1,4 +1,4 @@
-import { paramValue, serviceLinkName, type BimElement, type PartInstance } from "@permitzip/bim-kernel";
+import { IMPEDANCE_PCT_PARAM, isLiveElement, livePartType, paramValue, serviceLinkName, type BimElement, type PartInstance } from "@permitzip/bim-kernel";
 import { linkConstruction } from "../catalog/feeder-types";
 import { distributionOf } from "../connections/systems";
 import { feederOf } from "../connections/panel";
@@ -251,8 +251,8 @@ export interface ModelFaultNode {
 type ModelElements = Readonly<Record<string, BimElement>>;
 
 function partNumber(elements: ModelElements, part: PartInstance, ...names: string[]): number | null {
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return null;
+  const type = livePartType(elements, part);
+  if (!type) return null;
   for (const n of names) {
     const v = paramValue(type.definition, part.values, n);
     if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
@@ -266,10 +266,17 @@ function partNumber(elements: ModelElements, part: PartInstance, ...names: strin
  * nameplate governs, so an entered figure always wins.
  */
 export function transformerImpedance(elements: ModelElements, part: PartInstance): { readonly percent: number; readonly from: "entered" | "product" } | null {
-  const entered = partNumber(elements, part, IMPEDANCE_PARAM, "z_pct", "impedance");
-  if (entered !== null) return { percent: entered, from: "entered" };
-  const product = partNumber(elements, part, "impedance_percent");
-  return product === null ? null : { percent: product, from: "product" };
+  const type = livePartType(elements, part);
+  if (!isLiveElement(part) || !type) return null;
+  // A supplied but invalid value must not be replaced by a catalog default.
+  for (const field of [IMPEDANCE_PARAM, "z_pct", "impedance", "impedance_percent"]) {
+    const value = paramValue(type.definition, part.values, field);
+    if (value === undefined || value === null) continue;
+    const percent = typeof value === "string" ? Number(value) : value;
+    if (typeof percent !== "number" || !Number.isFinite(percent) || percent <= 0 || (IMPEDANCE_PCT_PARAM.max !== undefined && percent > IMPEDANCE_PCT_PARAM.max)) return null;
+    return { percent, from: field === "impedance_percent" ? "product" : "entered" };
+  }
+  return null;
 }
 
 /** One-line, panel and warning text all use the report's whole-amp precision. */
@@ -370,7 +377,7 @@ function nodeAt(elements: ModelElements, partId: string, memo: Map<string, Model
   const cached = memo.get(cacheKey);
   if (cached) return cached;
   const part = elements[partId];
-  if (part?.kind !== "part") return null;
+  if (!isLiveElement(part) || part.kind !== "part" || !livePartType(elements, part)) return null;
   const info = distributionOf(elements, part);
   if (!info) return null;
   const ratingA = interruptingRatingA(elements, part);
@@ -398,7 +405,7 @@ function nodeAt(elements: ModelElements, partId: string, memo: Map<string, Model
   if (parentInfo?.kind === "transformer") {
     const impedance = transformerImpedance(elements, parentPart), z = impedance?.percent ?? null;
     const kva = parentInfo.kva;
-    if (z === null || kva === null) return done(null, trail, `${parentInfo.name}'s ${z === null ? "impedance (%Z, from its nameplate)" : "kVA"} isn't entered, so the fault current on its secondary can't be calculated`);
+    if (z === null || kva === null || kva <= 0) return done(null, trail, `${parentInfo.name}'s ${z === null ? "impedance (%Z, from its nameplate)" : "kVA"} isn't entered, so the fault current on its secondary can't be calculated`);
     const phases: 1 | 3 = parentInfo.system.phases === 3 ? 3 : 1;
     const t = transformerFaultStep(startA, { kva, primaryV: parentInfo.supply.lineToLine, secondaryV: parentInfo.system.lineToLine, impedancePct: z, phases });
     trail.push(`${parentInfo.name} secondary: ${kva} kVA, ${z}% Z${impedance?.from === "product" ? " (from the product data; the nameplate governs)" : ""}, ${parentInfo.supply.lineToLine}/${parentInfo.system.lineToLine} V: f = ${round(t.f, 4)}, M = ${round(t.m, 4)} → ${amps(t.availableA)}`);

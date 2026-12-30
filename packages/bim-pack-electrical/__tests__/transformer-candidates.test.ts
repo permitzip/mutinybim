@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { builtinPartType, type ModelState } from "@permitzip/bim-kernel";
-import { ELECTRICAL_SCRIPT_READS, faultCurrentAt, transformerFaultStep, type TransformerComparison } from "@permitzip/bim-pack-electrical";
+import { asElementId, builtinPartType, type ModelState } from "@permitzip/bim-kernel";
+import { CONNECTED_LOAD_ONLY, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, transformerCandidates, faultCurrentAt, transformerFaultStep, type TransformerComparison } from "@permitzip/bim-pack-electrical";
 import { Building, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const run = (model: ModelState, input: object): unknown => ELECTRICAL_SCRIPT_READS.find((r) => r.id === "electrical.transformer_candidates")?.run(model, { nec_edition: "2023", ...input });
@@ -38,6 +38,12 @@ describe("a catalogue transformer's own %Z (#229)", () => {
     expect(node?.trail.join(" ")).toContain("4.1% Z (from the product data; the nameplate governs)");
   });
 
+  it("does not substitute product data for a nonpositive nameplate figure", () => {
+    const node = service({ impedance_pct: 0 });
+    expect(node?.availableA).toBeNull();
+    expect(node?.reason).toContain("impedance");
+  });
+
   it("gives way to the nameplate figure entered for it", () => {
     const node = service({ impedance_pct: 5.2 });
     expect(node?.availableA).toBeCloseTo(at(5.2), 6);
@@ -60,6 +66,52 @@ describe("electrical.transformer_candidates", () => {
   it("fits at exactly the nameplate and not a volt-ampere over", () => {
     expect(compare(board(36_000).head, { type_ids: [K45] }).candidates[0]).toMatchObject({ result: "matches", loadingPercent: 100 });
     expect(compare(board(36_003).head, { type_ids: [K45] }).candidates[0]?.checks.load).toBe("differs");
+  });
+
+  it("shows an overload smaller than half a VA without rounding it back to the rating", () => {
+    const out = compare(board(36_000.2).head, { type_ids: [K45] });
+    expect(out.basis.demandVa).toBeCloseTo(45_000.25, 6);
+    expect(out.candidates[0]).toMatchObject({ result: "differs", checks: { load: "differs" } });
+    expect(out.candidates[0]?.loadingPercent).toBeGreaterThan(100);
+    expect(out.candidates[0]?.reasons.join(" ")).not.toContain("needs 45 kVA");
+  });
+
+  it("does not revive a deleted type, including a model copy of a library type", () => {
+    const m = board().head;
+    const type = m.elements["type-transformer"];
+    if (type?.kind !== "part_type") throw new Error("Missing the transformer type");
+    for (const id of ["retired", K45]) {
+      const retired = { ...type, id: asElementId(id), deleted: true };
+      const model = { ...m, elements: { ...m.elements, [id]: retired } };
+      expect(refusal(model, { type_ids: [id] })).toContain(id);
+      expect(compare(model).candidates.map((c) => c.typeId)).toEqual(["type-transformer"]);
+    }
+  });
+
+  it("rejects a stale report, a deleted board or a retired source at the native comparison boundary", () => {
+    const m = board().head;
+    const report = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY).report(m, "l1");
+    if (!report) throw new Error("Missing the L1 report");
+    expect(transformerCandidates(m, "l1", report, { typeIds: [K45] })).toHaveProperty("candidates");
+    expect(transformerCandidates(m, "h1", report)).toHaveProperty("refused");
+    expect(transformerCandidates(m, "l1", { ...report, system: "480 V" })).toHaveProperty("refused");
+    expect(transformerCandidates(m, "l1", { ...report, rules: { ...report.rules, unavailableReason: "Profile rejected" } })).toEqual({ refused: "Profile rejected" });
+    for (const id of ["l1", "type-panel208", "mdp"]) {
+      const retired = { ...m.elements[id]!, deleted: true };
+      const model = { elements: { ...m.elements, [id]: retired } };
+      expect(transformerCandidates(model, "l1", report, { sourceId: "mdp" })).toHaveProperty("refused");
+    }
+  });
+
+  it("leaves nonpositive kVA unknown without calculating a fault", () => {
+    const m = board().head;
+    const type = m.elements["type-transformer"];
+    if (type?.kind !== "part_type") throw new Error("Missing the transformer type");
+    for (const kva of [0, -1]) {
+      const candidate = { ...type, id: asElementId("bad"), definition: { ...type.definition, typeValues: { ...type.definition.typeValues, kva, impedance_percent: 4 } } };
+      const out = compare({ ...m, elements: { ...m.elements, bad: candidate } }, { type_ids: ["bad"], source: "MDP" });
+      expect(out.candidates[0]).toMatchObject({ kva: null, result: "not_known", loadingPercent: null, fullLoadA: null, secondaryFaultA: null });
+    }
   });
 
   it("works out the secondary fault only from a %Z and an available fault current that are given", () => {
