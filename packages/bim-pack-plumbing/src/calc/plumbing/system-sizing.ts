@@ -162,7 +162,7 @@ export interface PipeSystemSizing {
   /** Water: branch-level vs main-level Hunter WSFU demand notes. */
   readonly demandNotes?: readonly string[];
   /** DHWR: recirculation loop flow, head loss, recirc pump duty & buffer tank metadata. */
-  readonly dhwr?: DhwrLoopSummary;
+  readonly dhwr?: DhwrLoopSummary & { readonly incompleteHead?: true };
   readonly proposals: readonly PipeSizeProposal[];
   readonly findings: readonly PipeSizingFinding[];
 }
@@ -616,6 +616,7 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
     const spec = seg.size.shape === "pipe" ? specOfSize(seg.size) : null;
     const label = labelOf(model, seg);
     if (!spec) {
+      missingLoss = true;
       findings.push({ code: "no_size_fits", severity: "warning", elementId: seg.id, message: `The ${label} isn't a listed pipe product, so it isn't sized; give it a material and spec` });
       continue;
     }
@@ -630,6 +631,7 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
     const chosen = sizes.find((s) => fits(s).ok);
     const carries = `${round(designFlowGpm, 2)} gpm (${flowBasis === "heat_loss_delta_t" ? `${round(totalHeatLossBtuh, 0)} Btu/h @ ${deltaTF} °F ΔT` : "explicit DHWR"})`;
     if (!chosen) {
+      missingLoss = true;
       findings.push({ code: "no_size_fits", severity: "error", elementId: seg.id, message: `No ${spec.name} size carries ${round(designFlowGpm, 2)} gpm on ${label} within ${vmax} ft/s${maxFriction !== null ? ` and ${maxFriction} psi/100 ft` : ""}` });
       continue;
     }
@@ -678,11 +680,12 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
   }
   steps.push({
     label: "Loop head & pump duty",
-    detail: `${round(designFlowGpm, 2)} gpm @ ${round(totalHeadFt, 2)} ft head (${round(totalHeadPsi, 3)} psi: ${round(loopFrictionPsi, 3)} psi piping + ${fitAllowPct}% fittings${deviceLossPsi > 0 ? ` + ${round(deviceLossPsi, 3)} psi inline devices` : ""})${pump ? `; ${pump.external ? "external" : "integral"} pump ${pump.label}${pump.meetsDuty === true ? " meets duty" : pump.meetsDuty === false ? " is undersized" : ""}` : ""}`,
+    detail: `${missingLoss ? "Incomplete head. " : ""}${round(designFlowGpm, 2)} gpm @ ${round(totalHeadFt, 2)} ft head (${round(totalHeadPsi, 3)} psi: ${round(loopFrictionPsi, 3)} psi piping + ${fitAllowPct}% fittings${deviceLossPsi > 0 ? ` + ${round(deviceLossPsi, 3)} psi inline devices` : ""})${pump ? `; ${pump.external ? "external" : "integral"} pump ${pump.label}${pump.meetsDuty === true ? " meets duty" : pump.meetsDuty === false ? " is undersized" : ""}` : ""}`,
     cite: [hazenCite],
   });
 
-  const dhwrSummary: DhwrLoopSummary = {
+  const dhwrSummary: NonNullable<PipeSystemSizing["dhwr"]> = {
+    ...(missingLoss ? { incompleteHead: true } : {}),
     flowBasis,
     designFlowGpm: round(designFlowGpm, 3),
     deltaTF,
@@ -1084,7 +1087,7 @@ export const sizeSystemCalc = defineCalc({
       ...(s.dhwr
         ? [
             { key: "recirc_gpm", label: "Recirculation flow", value: s.dhwr.designFlowGpm, unit: "gpm" as const, cite: r.cites },
-            { key: "loop_head_ft", label: "Loop head loss", value: s.dhwr.totalHeadFt, unit: "ft" as const, cite: r.cites },
+            { key: "loop_head_ft", label: s.dhwr.incompleteHead ? "Loop head loss (incomplete)" : "Loop head loss", value: s.dhwr.totalHeadFt, unit: "ft" as const, cite: r.cites },
             { key: "heat_loss_btuh", label: "Loop heat loss", value: s.dhwr.totalHeatLossBtuh, unit: null, cite: r.cites },
           ]
         : []),

@@ -63,10 +63,11 @@ import { CLASS_PLAN_GRAPHICS_POINT, PART_BEHAVIOR_POINT, classPlanGraphicsRowPro
 import { SECTION_PARAMETER_POINT, sectionParameterRowProblems } from "@permitzip/bim-kernel";
 import { LIBRARY_ROWS_POINT, libraryRowProblems } from "@permitzip/bim-kernel";
 import { CLASS_SOLIDS_POINT, classSolidsRowProblems } from "@permitzip/bim-kernel";
+import { CLASS_CLEARANCES_POINT, classClearancesRowProblems } from "@permitzip/bim-kernel";
 import { ELEMENT_COMPLETION_POINT, STARTER_ELEMENT_TYPE_POINT, elementCompletionRowProblems, starterElementTypeRowProblems } from "@permitzip/bim-kernel";
 import { LINKED_PLAN_DISPLAY_POINT, linkedPlanDisplayRowProblems } from "@permitzip/bim-kernel";
 import { LINKED_REFERENCE_POINT, linkedReferenceRowProblems } from "@permitzip/bim-kernel";
-import { SURFACE_FACE_POINT, surfaceFaceRowProblems, MATERIAL_POINT, materialRowProblems, MATERIAL_LAYER_SET_POINT, materialLayerSetRowProblems, VISUAL_ASSET_POINT, visualAssetRowProblems, PART_VISUAL_POINT, partVisualRowProblems, DETAIL_ASSEMBLY_POINT, COMPONENT_FORM_POINT, componentFormRowProblems, WALK_WORD_POINT, walkWordRowProblems, USABLE_SOURCE_POINT, usableSourceRowProblems, PLAY_VALUES_POINT, playValuesRowProblems, LAMP_SOURCE_POINT, lampSourceRowProblems, EFFECT_SOURCE_POINT, effectSourceRowProblems } from "@permitzip/bim-kernel";
+import { SURFACE_COVERAGE_SLAB_CLASS_POINT, SURFACE_FACE_POINT, surfaceFaceRowProblems, MATERIAL_POINT, materialRowProblems, MATERIAL_LAYER_SET_POINT, materialLayerSetRowProblems, VISUAL_ASSET_POINT, visualAssetRowProblems, PART_VISUAL_POINT, partVisualRowProblems, DETAIL_ASSEMBLY_POINT, COMPONENT_FORM_POINT, componentFormRowProblems, WALK_WORD_POINT, walkWordRowProblems, USABLE_SOURCE_POINT, usableSourceRowProblems, PLAY_VALUES_POINT, playValuesRowProblems, LAMP_SOURCE_POINT, lampSourceRowProblems, EFFECT_SOURCE_POINT, effectSourceRowProblems } from "@permitzip/bim-kernel";
 import { BOUNDING_ELEMENT_POINT, CONNECTION_FIELD_POINT, CONNECTOR_FACE_POINT, DATUM_POINT, GRAVITY_OUTFALL_POINT, HOST_VOID_POINT, IFC_RELATION_POINT, LINE_JOIN_POINT, boundingElementRowProblems, connectionFieldRowProblems, connectorFaceRowProblems, datumRowProblems, gravityOutfallRowProblems, hostVoidRowProblems, ifcRelationRowProblems, lineJoinRowProblems } from "@permitzip/bim-kernel";
 import { DESIGN_LIMIT_DEFAULT_POINT, DESIGN_LIMIT_MEASURE_POINT, designLimitMeasureProblems, designLimitProblems } from "@permitzip/bim-kernel/policy";
 import { INTAKE_COLUMN_POINT, intakeColumnRowProblems } from "@permitzip/bim-kernel/intake";
@@ -442,6 +443,8 @@ export const KNOWN_POINTS: readonly KnownPoint[] = [
   known(LIBRARY_ROWS_POINT, (items) => libraryRowProblems(items), null),
   // Contract 1.13.0 (round 15): bodies by class.
   known(CLASS_SOLIDS_POINT, (items) => classSolidsRowProblems(items), null),
+  // Contract 1.47.0: clearance zones by class.
+  known(CLASS_CLEARANCES_POINT, (items) => classClearancesRowProblems(items), null),
   // Round 16 (batch 16-A): how linked models' IFC categories show in plans.
   known(LINKED_PLAN_DISPLAY_POINT, (items) => linkedPlanDisplayRowProblems(items), null),
   // Architecture follow-ups: starter element types (no "No type" in a new model).
@@ -452,6 +455,10 @@ export const KNOWN_POINTS: readonly KnownPoint[] = [
   known(LINKED_REFERENCE_POINT, (items) => linkedReferenceRowProblems(items), null),
   // Wall tops and bases bound to surfaces: the faces a kind offers (slab, ceiling, an add-on's roof).
   known(SURFACE_FACE_POINT, (items) => surfaceFaceRowProblems(items), null),
+  // Plan surface coverage checks: slab classes accepted as finish pieces (`kernel.surface_coverage_slab_class` v1).
+  known(SURFACE_COVERAGE_SLAB_CLASS_POINT, (items) => items.flatMap((row, i) => (
+    typeof row.classId === "string" && row.classId.trim().length > 0 ? [] : [`surface coverage slab class row ${i} must provide a non-empty classId`]
+  )), null),
   // Shared materials (`kernel.material` v1): 2D cut/surface poché and 3D appearance.
   known(MATERIAL_POINT, (items) => materialRowProblems(items), null),
   // Shared multi-layer assemblies (`kernel.material_layer_set` v1): 3D per-face finishes, thermal R/U-value, 2D cuts, takeoff.

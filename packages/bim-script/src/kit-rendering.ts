@@ -108,6 +108,7 @@ import {
   type View3dCamera,
   type WalkProfile,
   type WalkCourse,
+  walkMapAt,
   walkCourseSchema,
   walkProfileSchema,
   type ViewAtmosphere,
@@ -141,10 +142,10 @@ import {
   type RenderLightInput,
   type RenderStillJob,
 } from "./render-job";
-import { editElementValues } from "./output";
+import { editElementValues, showcaseRequestSchema, type ShowcaseRequest } from "./output";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { mayBeScriptContext, onCompleteWorking, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { mayBeScriptContext, onCompleteWorking, onWorking, onWorkingIfAny, recordShowcase, sliceOf } from "./working";
 
 /**
  * `rendering`: script-first realistic rendering, PBR materials, visual asset
@@ -650,9 +651,27 @@ function prepareShowcase(ctx: ScriptContext) {
   });
 }
 
+function showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void {
+  const result = showcaseRequestSchema.safeParse(request);
+  if (!result.success) {
+    const problems = result.error.issues.map(issue => `${issue.path.join(".") || "request"} — ${issue.message}`);
+    throw new ScriptRunError(`rendering.showcaseRelease needs a valid request. ${problems.join(". ")}`);
+  }
+  recordShowcase(ctx, result.data);
+}
+
+function walkMap(ctx: ScriptContext, elevation: Measure) {
+  const feetMm = mm(elevation, "rendering.walkMap elevation");
+  return onCompleteWorking(ctx, "rendering.walkMap", ({ elements }) => walkMapAt(elements, feetMm));
+}
+
 export interface RenderingKit {
+  /** The same plan Walk shows at this elevation. Requires reads: { all: true }. */
+  walkMap(elevation: Measure): ReturnType<typeof walkMap>;
   /** Build a private snapshot for inspection. No host permissions are changed. */
   showcaseSnapshot(): ReturnType<typeof prepareShowcase>;
+  /** Ask the authenticated host for status or propose a single release change. */
+  showcaseRelease(request: ShowcaseRequest): void;
   /** Lists registered `kernel.material` entries including full PBR & texture metadata. */
   materials(filter?: MaterialFilter): readonly RenderingMaterialInfo[];
   /** Looks up one registered material by id or case-insensitive name/alias (or `null`). */
@@ -2956,7 +2975,9 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     attachVisualAsset,
     realisticView,
     walkthroughPreset,
+    walkMap: (elevation) => walkMap(ctx, elevation),
     showcaseSnapshot: () => prepareShowcase(ctx),
+    showcaseRelease: (request) => showcaseRelease(ctx, request),
     exportGlbSummary,
     visualAssets,
     visualAsset,
@@ -2981,7 +3002,9 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
 }
 
 export interface RenderingNamespace {
+  walkMap(ctx: ScriptContext, elevation: Measure): ReturnType<typeof walkMap>;
   showcaseSnapshot(ctx: ScriptContext): ReturnType<typeof prepareShowcase>;
+  showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void;
   (ctx: ScriptContext): RenderingKit;
   materials(ctx: ScriptContext, filter?: MaterialFilter): readonly RenderingMaterialInfo[];
   material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null;
@@ -3032,7 +3055,9 @@ export const rendering: RenderingNamespace = Object.assign((ctx: ScriptContext) 
   if (!mayBeScriptContext(ctx)) throw new ScriptRunError("rendering(ctx): the first argument must be the script context (ctx) your script's run was given. Pass ctx first: rendering(ctx).");
   return createRenderingKit(ctx);
 }, {
+  walkMap,
   showcaseSnapshot(ctx: ScriptContext) { return prepareShowcase(ctx); },
+  showcaseRelease,
   materials(ctx: ScriptContext, filter?: MaterialFilter): readonly RenderingMaterialInfo[] {
     return createRenderingKit(ctx).materials(filter);
   },
