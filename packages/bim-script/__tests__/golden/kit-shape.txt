@@ -129,6 +129,7 @@ building.daylight :: daylight(ctx: ScriptContext, spec?: DaylightStudySpec): Day
 building.deleteLoadTemplate :: deleteLoadTemplate(ctx: ScriptContext, key: string): void
 building.demolitionPhaseReview :: demolitionPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string | null }): PhaseFieldReview
 building.door :: door(ctx: ScriptContext, spec: DoorSpec): string
+building.doorHandover :: doorHandover(ctx: ScriptContext, doorIds: string | readonly string[]): readonly DoorHandoverRead[]
 building.doorTravel :: doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]
 building.duplicateFoundationType :: duplicateFoundationType(ctx: ScriptContext, typeId: string): { readonly id: string; readonly mark: string }
 building.editSpace :: editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void

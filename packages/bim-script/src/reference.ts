@@ -7613,6 +7613,19 @@ export interface RoomFinishSchedule { readonly levelId: string; readonly rooms: 
 export interface ElementRating { readonly kind: string; readonly label: string; readonly value: number | null; readonly text: string | null; readonly after?: number | null; readonly afterText?: string | null; readonly lost?: boolean; readonly lowered?: boolean }
 /** building.ratings: every rating now and, with typeId, after a retype and what it loses or lowers. Never writes. */
 export interface ElementRatingsReport { readonly elementId: string; readonly typeId?: string | null; readonly ratings: readonly ElementRating[]; readonly losses: readonly string[] }
+/** building.doorHandover: one door's wall, as the review reads it. typeRatings is null when the wall has no type. */
+export interface DoorHandoverWall { readonly id: string; readonly typeId: string | null; readonly typeName: string | null; readonly ratings: readonly ElementRating[]; readonly typeRatings: readonly ElementRating[] | null }
+/** building.doorHandover: the schedule's rating, the door's and wall's ratings and the recorded building code side by side, with notes in words. Never writes or approves. */
+export interface DoorHandoverRead {
+  readonly doorId: string; readonly mark: string;
+  /** What the door schedule's RATING column prints; null when blank. */
+  readonly scheduleRating: string | null;
+  readonly ratings: readonly ElementRating[];
+  readonly wall: DoorHandoverWall | null;
+  /** code_of_record.building; null when none, or more than one, is recorded. */
+  readonly code: { readonly code: string; readonly edition: string } | null;
+  readonly notes: readonly string[]; readonly notChecked: readonly string[];
+}
 export interface FittingFamily { readonly id: string; readonly name: string; readonly domain: string; readonly fittingTypes: readonly string[]; readonly shapes: readonly string[]; readonly description: string }
 /** Read-only review of the eligible subset for a group assignment. */
 export type GroupAssignmentReview =
@@ -11360,7 +11373,7 @@ export interface LayoutPointSet {
 export interface ExportModelSpec {
   /** Format-specific settings passed to the file writer. */
   readonly options?: Readonly<Record<string, unknown>>;
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;

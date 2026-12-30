@@ -29248,6 +29248,65 @@ export default defineScript({
 });
 ```
 
+## Review doors for handover: schedule rating, wall and code side by side
+
+Draws a 1-hour STC 50 partition with a 45-minute door, a 60-minute door and a door marked "90" with no unit, then reads all three with building.doorHandover. It reports the schedule's RATING cell, the wall type, the recorded building code and what to look at for each door: the 45-minute door in the 1-hour wall, and the unreadable "90" with no sound class. It works out no required rating.
+
+Run it: `npm run example -- door-handover`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-handover.ts`](../../packages/bim-script/examples/door-handover.ts).
+
+```ts
+/**
+ * The door handover review: three doors in a 1-hour STC 50 partition, each
+ * read with `building.doorHandover`. The review puts the door schedule's
+ * RATING cell, the door's ratings, the wall's and its type's, and the
+ * building code the model records side by side, and lists what to look at.
+ * H1 is a 45-minute door in the 1-hour wall, H2 a 60-minute STC 50 door,
+ * and H3 carries "90" with no unit, which the schedule can't read as a
+ * rating, and no sound class. It works out no required rating and approves
+ * nothing.
+ *
+ * Run locally with `npm run example -- door-handover`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+
+    // 1. A rated wall type and two door types.
+    ctx.edit({ type: "create_element_type", typeId: "handover-wall-1h-stc50", name: "Partition 1 h STC 50", forKinds: ["wall"], values: { "arch.fire_resistance": 1, "architecture.acoustic_rating": "STC 50" } });
+    ctx.edit({ type: "create_element_type", typeId: "handover-door-45-stc50", name: "HM door 45 min STC 50", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 50" } });
+    ctx.edit({ type: "create_element_type", typeId: "handover-door-60-stc50", name: "HM door 60 min STC 50", forKinds: ["opening"], values: { "arch.fire_rating": "60 min", "architecture.acoustic_rating": "STC 50" } });
+
+    // 2. The wall and three doors: two typed, one with its own rating text.
+    const wall = building.wall(ctx, { id: "handover-wall", level, from: { x: ft(0), y: ft(-60) }, to: { x: ft(30), y: ft(-60) }, typeId: "handover-wall-1h-stc50" });
+    const h1 = building.door(ctx, { id: "handover-door-1", wall, along: ft(5), width: units.in(36), height: units.in(84), mark: "H1", typeId: "handover-door-45-stc50" });
+    const h2 = building.door(ctx, { id: "handover-door-2", wall, along: ft(14), width: units.in(36), height: units.in(84), mark: "H2", typeId: "handover-door-60-stc50" });
+    const h3 = building.door(ctx, { id: "handover-door-3", wall, along: ft(23), width: units.in(36), height: units.in(84), mark: "H3", fireRating: "90" });
+
+    // 3. Read all three together and report what each needs looked at.
+    const review = building.doorHandover(ctx, [h1, h2, h3]);
+    ctx.label("Door handover review of three doors");
+    ctx.note({ publicNote: "Read each door's schedule rating, its wall's ratings and the recorded building code side by side before the handover." });
+    ctx.report("Door handover", {
+      code: review[0]?.code ? `${review[0].code.code}` : "none recorded",
+      doors: review.map((d) => ({
+        door: d.mark,
+        schedule: d.scheduleRating ?? "(blank)",
+        wall: d.wall?.typeName ?? null,
+        notes: d.notes.filter((n) => !n.startsWith("No single building code")),
+      })),
+      notChecked: review[0]?.notChecked ?? [],
+    });
+  },
+});
+```
+
 ## Exact model action review
 
 Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.
@@ -34135,6 +34194,69 @@ export default defineScript({
         if (missing.length > 0) throw new Error(`Open the Showcase to export the ${name} sample: ${missing.join(", ")} not in this model.`);
         documents.exportModel(ctx, { format: "ifc", scope: { elements }, fileName: `${name}-sample.ifc` });
       }
+    }
+  },
+});
+```
+
+## Export one level or one view to IFC 4.3
+
+Inspects a storey and a floor plan (or 3D) view and, with write_files enabled, exports one IFC 4.3 file for that level (`scope: { level }`) and another for that view (`scope: { view }`), keeping whole-model GlobalIds and view visibility rules.
+
+Run it: `npm run example -- ifc-level-view-scope --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-level-view-scope.ts`](../../packages/bim-script/examples/ifc-level-view-scope.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Export one level or one model view to IFC 4.3 (#2382).
+ *
+ * Uses `documents.exportModel(ctx, { format: "ifc", scope: { level } })` to write
+ * only a single storey's exportable products (with its storey and the site), and
+ * `scope: { view }` to write only the elements visible in a floor plan, ceiling
+ * plan, section, elevation or 3D view (honouring templates, discipline, category
+ * overrides, hidden elements and crop boxes).
+ *
+ * By default the script inspects the chosen level and floor plan without writing
+ * files. Pass `write_files: true` to export both IFC files.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Export a single level and a single floor plan view to IFC 4.3." },
+  reads: { levels: true, kinds: ["view"] },
+  parameters: {
+    level: { type: "text", label: "Level name or ID", default: "Level 1" },
+    write_files: { type: "boolean", label: "Write the level and view IFC files", default: false },
+  },
+  run(ctx, { level, write_files }) {
+    const levels = ctx.model.levels();
+    const chosenLevel = levels.find((l) => l.id === level) ?? levels.find((l) => l.name === level);
+    const views = ctx.model.ofKind("view");
+    const planView = views.find((v) => v.viewType === "floor_plan") ?? views.find((v) => v.viewType === "three_d");
+
+    ctx.report("IFC scopes", {
+      level: chosenLevel ? { id: chosenLevel.id, name: chosenLevel.name } : null,
+      view: planView ? { id: planView.id, name: planView.name, viewType: planView.viewType } : null,
+      ready: Boolean(chosenLevel && planView),
+      writeFiles: write_files,
+    });
+
+    if (write_files) {
+      if (!chosenLevel) throw new Error(`Level "${level}" was not found. Nothing was written.`);
+      if (!planView) throw new Error("This model has no floor plan or 3D view to export.");
+      documents.exportModel(ctx, {
+        format: "ifc",
+        scope: { level: chosenLevel.id },
+        label: `IFC of ${chosenLevel.name}`,
+        fileName: "level-scope.ifc",
+      });
+      documents.exportModel(ctx, {
+        format: "ifc",
+        scope: { view: planView.id },
+        label: `IFC of ${planView.name}`,
+        fileName: "view-scope.ifc",
+      });
     }
   },
 });
