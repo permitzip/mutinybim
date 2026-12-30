@@ -4392,6 +4392,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     blockedReason,
     open,
     onOpen: openItem,
+    playbackForView: sharedValue<SurfaceRailProps['playbackForView']>(workflows.shared, 'playbackForView') ?? undefined,
+    onOpenPlayback: (railId, viewId) => {
+      openItem({ kind: 'model', mode: '3d' })
+      workflowServices.openViewRail?.(railId, viewId)
+    },
     onRequest: onPanelRequest,
     onRenameView: (view, name) => submitWithUndo({ type: 'rename_view', viewId: view.id, name }, `rename to ${name}`),
     spaces: spacesOpen

@@ -130,6 +130,7 @@ import {
   positionOnNewLevel,
   previewCreationPhase,
   previewDemolitionPhase,
+  previewInstanceField,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
@@ -167,6 +168,8 @@ import {
   type FloorRoomCoverageMode,
   type GroupAssignmentReview,
   type PhaseFieldReview,
+  type InstanceFieldReview,
+  type FieldReviewValue,
   type LevelSyncPlan,
   type LoadAnchor,
   type LoadService,
@@ -2179,6 +2182,7 @@ const COLUMN_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["footing", "base
 
 const GROUP_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; group: string }>({ ids: true, group: true });
 const PHASE_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; phase: string | null }>({ ids: true, phase: true });
+const FIELD_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; field: string; value: FieldReviewValue }>({ ids: true, field: true, value: true });
 
 function reviewScopeIssue(ctx: ScriptContext): string | null {
   const slice = sliceOf(ctx);
@@ -2587,6 +2591,16 @@ export const building = {
     const issue = reviewScopeIssue(ctx);
     if (issue) return { ok: false, message: issue };
     return onWorking(ctx, "building.demolitionPhaseReview", (model) => previewDemolitionPhase(model, spec.ids, spec.phase));
+  },
+  /**
+   * One review of setting, or with null clearing, one registered instance field on up to 64 selected ids: a row and
+   * reason for each, and one set_element_values command for the eligible ones, checked to change only that field. Does not write.
+   */
+  bulkParameterReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly field: string; readonly value: string | boolean | Measure | null }): InstanceFieldReview {
+    assertKnownOptions(spec, FIELD_REVIEW_OPTIONS, "building.bulkParameterReview");
+    const issue = reviewScopeIssue(ctx);
+    if (issue) return { ok: false, message: issue };
+    return onWorking(ctx, "building.bulkParameterReview", (model) => previewInstanceField(model, spec.ids, spec.field, spec.value));
   },
   /** Makes the model's levels match the storeys, as one edit (levels are matched by name and height first). */
   syncLevels(ctx: ScriptContext, spec: LevelSyncSpec): void {
