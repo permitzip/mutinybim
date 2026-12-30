@@ -5,14 +5,14 @@ import { resolveConnectors } from "../parts";
 import type { BimElement, ElementId, ModelSettings, PartInstance } from "../types";
 import { angleBetween, connectorRunFit, dist3, isPlumbLeg, len3, linkAt, partConnector, segmentAxis, segmentLength3 } from "./geometry";
 import { hostedBranchFitTarget, straightPiece, transitionSeat } from "./fittings/geometry";
-import { shortestStraightMm } from "./pipe/geometry";
+import { shortestStraightMm, trappedTurnIssue } from "./pipe/geometry";
 import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, paramIssue } from "./fittings/library";
 import { sizeWidth, sizeHeight, branchFitMessage, systemRules, connectorDomainOf, domainWord, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { isFaceConnection, isBranchTakeoff, orphanedFittingReason } from "./topology";
 import { onItsSide } from "./orientation";
-import { arbitraryPipeHeadings, joinedFramesDeg, planHeadingDeg, planHeadingOk } from "./route-angles";
+import { anyAngleTurnLimit, arbitraryPipeHeadings, joinedFramesDeg, planHeadingDeg, planHeadingOk } from "./route-angles";
 import { workingAngleOf } from "../work-frame";
-import { isSlopeAt, planStepsFor, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
+import { OFFSET_SLOPES, isSlopeAt, planStepsFor, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
 import { isPitchedOrLevel } from "./pipe/gravity";
 import { MAX_PITCH_IN_PER_FT } from "./pipe/design";
 import { pipeRoutingIssues } from "./pipe/run-checks";
@@ -240,7 +240,7 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   const plumb = isPlumbLeg(d);
   // A pipe turns, slopes and heads at the angles its elbows are made for (45° / 90° unless a family in force makes others).
   const pipeAngles = el.domain === "pipe" && el.size.shape === "pipe" ? pipeTurnAngles(system.systemKind, el.size) : undefined;
-  const slopeAngles = runSlopeAngles(el.domain, system.systemKind, el.size);
+  const slopeAngles = anyAngleTurnLimit(el.domain) !== null ? OFFSET_SLOPES : runSlopeAngles(el.domain, system.systemKind, el.size);
   const sloped = !flat && !plumb && (Math.abs(Math.abs(d.z) - Math.hypot(d.x, d.y)) < 0.01 * Math.max(1, Math.hypot(d.x, d.y) / 1000) || isSlopeAt(d, slopeAngles));
   // Pipe may also be pitched a little off level (a drain at 1/4" per ft), up to the pitch limit.
   const pitched = el.domain === "pipe" && !flat && !plumb && isPitchedOrLevel(el);
@@ -343,7 +343,7 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
     }
     const sizes = el.fittingType === "accessory" && host?.kind === "run_segment" ? [host.size] : el.ports.map((p) => p.size);
     const angleDeg = el.angleDeg ?? el.host?.angleDeg;
-    const why = familyMismatch(family, { fittingType: el.fittingType, domain: el.domain, sizes, systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}), ...(host?.kind === "run_segment" ? { main: host.size } : {}) });
+    const why = trappedTurnIssue(el, family) ?? familyMismatch(family, { fittingType: el.fittingType, domain: el.domain, sizes, systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}), ...(host?.kind === "run_segment" ? { main: host.size } : {}) });
     if (why) issues.push({ code: "profile_incompatible", message: why, elementIds: [el.id] });
     const bad = paramIssue(family, el.params);
     if (bad) issues.push({ code: "invalid_value", message: `${family.name}: ${bad}`, elementIds: [el.id] });

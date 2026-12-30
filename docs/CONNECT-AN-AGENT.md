@@ -344,7 +344,12 @@ above Level 1 with a script."* It does this:
    time the script's text is sent.
 4. `bim_run_script({ model_id: "demo", script: { id: "scr_…" } })`:
    `status: "previewed"`, `changes: { creates: 1, edits: 0, deletes: 0 }`, and
-   `apply_with`. The model has not changed.
+   `apply_with`. The preview leaves the model unchanged and sends no approval request.
+   With `--approve ask`, the next call requests the decision. For an edit
+   preview with `approval_asks: "every_time"`, you can add `ask_first: true`
+   to the returned arguments to require a prompt even if the branch owner
+   enables unattended work between preview and apply. Keep the other arguments
+   unchanged. Check the response before reporting a pending request or a save.
 5. `bim_apply_output(apply_with.args)`: `apply_with.args` names the script by
    its id, not its text. Your assistant shows you *land "…" in model demo as
    one undo step: 1 new, 0 changed, 0 deleted. Approve?* You approve; the
@@ -362,6 +367,17 @@ An assistant that connected before a server update can send a new field as text
 (`"true"` for `true`); it counts as the same call.
 This exact sequence runs in CI
 (`packages/bim-mcp/__tests__/oss-local-end-to-end.test.ts`).
+
+### From Python
+
+A notebook or data script can run the same sequence without an assistant.
+`clients/python/mutinybim_client.py` is a small client that uses only the
+Python standard library. It has one method per core tool, sends kit scripts
+as text and returns each tool's JSON as a dict. `run` only previews. `apply`
+sends the preview's `apply_with`. Obtain approval before sending it because
+some servers and branches save without asking. The client requires an
+approval callback for core writes and uses it when the server asks. See
+`clients/python/README.md` and its worked example.
 
 ### Bring the editor selection to an assistant
 

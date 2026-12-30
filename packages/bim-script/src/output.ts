@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { jsonBytes } from "./json-bytes";
 import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests";
-import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, bcfFindingInputsSchema, type BcfFindingInput, MAX_METRICS, type MetricSet, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, bcfFindingInputsSchema, type BcfFindingInput, MAX_METRICS, type MetricSet, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, INSERT_LIBRARY_VIEW_NOT_BUILT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 import { MAX_EXPORT_RECORD_EVIDENCE_IDS } from "@permitzip/bim-kernel/formats";
@@ -145,6 +145,8 @@ export interface ScriptExportRequest {
   readonly findings?: readonly BcfFindingInput[];
   /** The metric set a `metrics-json` file computes on the saved revision (`documents.exportModel` format `"metrics-json"`, `documents.metricsPackage`). */
   readonly metrics?: MetricSet;
+  /** Optional format-specific settings passed to `EXPORT_TARGET_POINT` writers (for example LandXML unit/surface flags or Radiance sky/grid settings). */
+  readonly options?: Readonly<Record<string, unknown>>;
   /**
    * A presentation render instead of a model file (`target` `"still"` or `"flythrough"`):
    * the host path traces the saved revision in a render job (`rendering.renderStill`,
@@ -364,6 +366,20 @@ export function acceptsWorkSchedule(target: string, scope: string, schema?: stri
   return target === "ifc" && scope === "model" && schema !== "IFC4";
 }
 
+const exportOptionPrimitiveSchema = z.union([
+  z.string().max(200),
+  z.number().finite(),
+  z.boolean(),
+  z.null(),
+]);
+const exportOptionValueSchema = z.union([
+  exportOptionPrimitiveSchema,
+  z.array(exportOptionPrimitiveSchema).max(100),
+]);
+export const exportOptionsSchema = z
+  .record(z.string().min(1).max(80), exportOptionValueSchema)
+  .refine((obj) => Object.keys(obj).length <= 32, { message: "At most 32 format options are allowed per export request." });
+
 const exportRequestSchema = z
   .object({
     target: z.string().trim().min(1).max(80),
@@ -406,6 +422,7 @@ const exportRequestSchema = z
     findings: bcfFindingInputsSchema.optional(),
     // Checked in full by metricSetProblem where the add-ons are in force; here only its outer shape and size.
     metrics: z.custom<MetricSet>((v) => metricSetShape.safeParse(v).success, "Give the metric set as { id, metrics: [{ id, read, ... }] }").optional(),
+    options: exportOptionsSchema.optional(),
     render: presentationRenderSchema.optional(),
   })
   .strict()
@@ -595,11 +612,17 @@ const NESTED = new Set(["batch_edits", "batch_documents", "batch_service_links"]
 
 /** Why a step can't be in a script's output, or null. */
 export function stepRefusal(step: { readonly type: string }): string | null {
-  if (isServerOnlyCommand(step)) return `"${step.type}" is a command only the model server makes (a merge or an import); a script can't produce it.`;
+  if (isServerOnlyCommand(step)) return `"${step.type}" is a command only the model server makes (a merge, an import or publishing a private note); a script can't produce it.`;
   if (NESTED.has(step.type)) return `"${step.type}" is a batch; a script's steps are single edits, and the kit makes the batches.`;
   // The kernel refuses every sheet set command until sets are model data, so the kit doesn't offer them.
   if (isSheetSetCommand(step)) return `${SHEET_SETS_NOT_BUILT}, so a script can't make one. Number the sheets in print order; a person picks the sheets when printing or issuing.`;
   return null;
+}
+
+/** Why the kit doesn't offer a command, or null: a script can't hold it, or it is planned and the kernel refuses it until it is built. */
+export function notOffered(step: { readonly type: string }): string | null {
+  if (step.type === "insert_library_view") return `${INSERT_LIBRARY_VIEW_NOT_BUILT}, so a script can't make one. Make a view with documents.detailView and draw the detail on it with documents.placeDetailAssembly.`;
+  return stepRefusal(step);
 }
 
 /** The kernel's bare `undo` a script's one-step undo batch lands as, or null for any other batch (#1335). */

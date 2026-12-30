@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import { RUN_PARTS_GROUP } from "./showcase-run-parts";
+import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
 import { scheduleExclusions, takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
+import { DRAINAGE_ANGLES_GROUP } from "./showcase-drainage-angles";
 import { PIPE_PLAN_HEADINGS_GROUP } from "./showcase-pipe-plan-headings";
 import { CSV_FILL_GROUP } from "./showcase-csv-fill";
 import { DEFAULT_CROP_GROUP } from "./showcase-default-crops";
@@ -70,6 +73,7 @@ import { EQUIPMENT_AIR_GROUP } from "./showcase-equipment-air";
 import { HUNG_PANELS_GROUP } from "./showcase-hung-panels";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
+import { OPEN_SHELF_CABINET_GROUP } from "./showcase-open-shelf-cabinet";
 import { FURNITURE_PLANS_GROUP } from "./showcase-furniture-plans";
 import { STEM_WALLS_GROUP } from "./showcase-stem-walls";
 import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
@@ -158,14 +162,17 @@ export const SHOWCASE_STUDY_GROUPS = [
   WALL_DEVICE_TRIAL_GROUP,
   PONDING_GROUP,
   PIPE_PLAN_HEADINGS_GROUP,
+  DRAINAGE_ANGLES_GROUP,
   CSV_FILL_GROUP,
   DEFAULT_CROP_GROUP,
   FURNITURE_PLANS_GROUP,
+  OPEN_SHELF_CABINET_GROUP,
   CEILING_PLAN_HEADERS_GROUP,
   CEILING_CLEARANCE_GROUP,
   CEILING_CROSSINGS_GROUP,
   WALL_RECESS_GROUP,
   EQUIPMENT_AIR_GROUP,
+  EMERGENCY_SOURCE_PORTS.groupId,
   HUNG_PANELS_GROUP,
   POWERED_ROOM_GROUP,
   SEAM_REVIEW_GROUP,
@@ -210,6 +217,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   HOLLOW_METAL_GROUP,
   HOLLOW_METAL_HOLE_GROUP,
   GATE_COMPARE_GROUP,
+  RUN_PARTS_GROUP,
 ] as const;
 export const EXCLUDE_SHOWCASE_STUDIES = scheduleExclusions("group_id", SHOWCASE_STUDY_GROUPS);
 const studyGroups = new Set<string>(SHOWCASE_STUDY_GROUPS);

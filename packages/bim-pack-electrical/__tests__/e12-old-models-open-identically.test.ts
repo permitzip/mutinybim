@@ -68,6 +68,7 @@ const FUSED_END: Readonly<Record<string, Golden>> = JSON.parse(readFileSync(path
 // Keep the round 11 circuit scenes intact too. Automatic mark placement moves RTU-2,
 // MUA-1 and lta1 in each reference plan. The synthetic plan also gains one LT-20
 // mark and leader at the crop edge. Circuit strokes and home runs are unchanged.
+// Refreshed once: marks are spaced for the capitals they print in, so some moved. Only text primitives differ.
 const PLAN_MARKS: Readonly<Record<string, Golden>> = JSON.parse(readFileSync(path.join(__dirname, "fixtures/plan-mark-goldens.json"), "utf8"));
 
 // The one ceiling plan here gained 101 thin lines: the wall over each door and window whose head is below the wall's

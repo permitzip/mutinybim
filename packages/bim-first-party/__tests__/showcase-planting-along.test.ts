@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-/** C-138 (#218): plants beside a walk. */
+/** C-142 (#218): plants beside a walk. */
 import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "../src";
 import { PLANTING_ALONG_SHEET } from "../src/seed/showcase-planting-along";
@@ -9,7 +9,7 @@ import { withShowcaseFixture } from "../testing/showcase";
 installFirstPartyAddOns();
 const showcase = withShowcaseFixture();
 
-it("C-138 draws both rows and states what it left empty", () => {
+it("C-142 draws both rows and states what it left empty", () => {
   const model = showcase();
   const rows = Object.values(model.elements).filter((el) => el.kind === "part" && /^c138-(left|right)-\d+$/.test(el.id));
   const svg = sceneToSvg(buildSheetSceneFor(model, PLANTING_ALONG_SHEET, { projectName: "Showcase" }));

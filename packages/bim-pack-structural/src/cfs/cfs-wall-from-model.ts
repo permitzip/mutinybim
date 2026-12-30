@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
-import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
+import type { CodeRecordRead } from "../code-record";
 import { inputDigest } from "../json-parts";
 import { framingSetsByWall, otherWallMaterial } from "../wall-material";
 import { framingMemberId, joinsOf, openingsOf } from "../wood-framing/wall-framing-from-model";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
 import { canRoll, selectedProduct, twiceSelected, type CfsRolling } from "./cfs-catalog";
+import { productConflicts } from "./cfs-product-check";
 import { designationKey } from "./cfs-section";
+import { cautionFinding } from "./cfs-check";
+import { cfsCodes, editionMarks, type CfsEditions } from "./cfs-edition";
 import { designCfsWall, type CfsCoverage, type CfsDesignRow, type CfsOpenItem, type CfsWallDesignRead } from "./cfs-wall-design";
 import type { CfsPanel } from "./cfs-wall-systems";
 import { frameCfsWall, type CfsBox, type CfsServicePassage, type CfsWallMember } from "./cfs-wall-members";
@@ -15,27 +18,6 @@ import { cfsWallFramingIndex, drawnSection, isCfsWall, readCfsWallSettings, tria
 /** A steel wall framing set read against its model: members, checks and what is open. Every view goes through here. */
 
 type Elements = Readonly<Record<string, BimElement>>;
-
-export const CFS_S100_RULE = "struct.cfs_member";
-export const CFS_IMPLEMENTED = [
-  { family: "aisi_s100", edition: "2016", rule: CFS_S100_RULE },
-  { family: "aisi_s240", edition: "2015", rule: CFS_S100_RULE },
-  { family: "aisi_s400", edition: "2015", rule: CFS_S100_RULE },
-] as const;
-
-/** Both records a steel wall is designed under. The first that is missing or not implemented is the answer. */
-export function cfsCodeRecord(elements: Readonly<Record<string, BimElement>>): CodeRecordRead {
-  const s100 = codeRecordFor(elements, "aisi_s100", CFS_S100_RULE, CFS_IMPLEMENTED);
-  const s240 = codeRecordFor(elements, "aisi_s240", CFS_S100_RULE, CFS_IMPLEMENTED);
-  return s100.ok && !s240.ok ? s240 : s100;
-}
-
-/** Why seismic panels can't be checked: S400 needs a record of its own. Null where there is one, or none is needed. */
-const seismicReasonOf = (elements: Elements, settings: CfsWallSettings): string | null => {
-  if (!settings.systems?.panels.some((p) => p.basis === "seismic")) return null;
-  const s400 = codeRecordFor(elements, "aisi_s400", CFS_S100_RULE, CFS_IMPLEMENTED);
-  return s400.ok ? null : s400.reason;
-};
 
 export interface PlacedCfsMember extends CfsWallMember { readonly id: string }
 
@@ -58,6 +40,8 @@ export interface CfsWallRead {
   readonly studMm: number;
   readonly passages: readonly CfsServicePassage[];
   readonly code: CodeRecordRead;
+  /** The recorded editions it was worked out under. */
+  readonly editions: CfsEditions;
   readonly design: readonly CfsDesignRow[];
   /** What the recorded acceptance says: none, still true, or out of date. */
   readonly choice: "none" | "current" | "stale";
@@ -92,11 +76,11 @@ export function cfsWallTrial(elements: Elements, el: BimElement, settings: CfsWa
 const designs = new WeakMap<BimElement, { readonly digest: string; readonly codeReason: string | null; readonly seismicReason: string | null; readonly designed: ReturnType<typeof designCfsWall> }>();
 function compute(elements: Elements, el: BimElement, units: UnitSystem | undefined, trial?: ReturnType<typeof readCfsWallSettings>): CfsWallRead {
   const { settings, problems } = trial ?? readCfsWallSettings(el);
-  const code = cfsCodeRecord(elements);
+  const { code, seismicReason, editions, records, unavailable } = cfsCodes(elements, !!settings.systems?.panels.some((p) => p.basis === "seismic"));
   const findings: FramingFinding[] = problems.map((p, i) => ({ code: "bad-setting", severity: "error", subject: String(i), message: `A stored steel framing setting can't be read: ${p}.` }));
   const base = {
-    id: el.id, wallId: settings.wallId, settings, code, members: [], design: [], items: [], panels: [], coverage: [], unresolved: ["the wall is not framed"], engineering: "none" as const, choice: "none" as const, despite: null, digest: "", rolling: [], passages: [], bracedMm: 0, studMm: 0, baseMm: 0,
-    toPlan: (u: number, v: number): Vec2 => ({ x: u, y: v }), dependsOn: [...(settings.wallId ? [settings.wallId] : []), ...codeRecordIds(elements, "aisi_s100"), ...codeRecordIds(elements, "aisi_s240"), ...codeRecordIds(elements, "aisi_s400")],
+    id: el.id, wallId: settings.wallId, settings, code, editions, members: [], design: [], items: [], panels: [], coverage: [], unresolved: ["the wall is not framed"], engineering: "none" as const, choice: "none" as const, despite: null, digest: "", rolling: [], passages: [], bracedMm: 0, studMm: 0, baseMm: 0,
+    toPlan: (u: number, v: number): Vec2 => ({ x: u, y: v }), dependsOn: [...(settings.wallId ? [settings.wallId] : []), ...records],
   };
   const fail = (why: string, message: string, more: readonly string[] = []): CfsWallRead => {
     const all: FramingFinding[] = [...findings, { code: why, severity: "error", message }];
@@ -136,32 +120,34 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   const sin = dy / length;
   const members = result.members.map((m) => ({ ...m, id: framingMemberId(el.id, m.key) }));
 
-  // Everything the members, their loads and what they stand between are worked out from.
-  const digest = inputDigest([settings.layout, { ...settings.design, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, settings.fasteners, length, heightMm, baseMm, wall.thickness, openings, joins.start, joins.end, joins.tees, code.ok ? code.record.edition : code.state, ...(settings.systems ? [settings.systems] : []), ...(seismicReasonOf(elements, settings) ? ["no S400"] : [])]);
+  // Everything the members, their loads and what they stand between are worked out from, and the editions.
+  const digest = inputDigest([settings.layout, { ...settings.design, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, settings.fasteners, length, heightMm, baseMm, wall.thickness, openings, joins.start, joins.end, joins.tees, code.ok ? code.record.edition : code.state, ...(settings.systems ? [settings.systems] : []), ...(seismicReason ? ["no S400"] : []), ...editionMarks(editions), ...unavailable]);
   // The design is most of the work. With the set and all of that unchanged it is the same design, whatever else in the model was edited.
   const codeReason = code.ok ? null : code.reason;
-  const seismicReason = seismicReasonOf(elements, settings);
   const had = trial ? undefined : designs.get(el);
-  const designed = had && had.digest === digest && had.codeReason === codeReason && had.seismicReason === seismicReason ? had.designed : designCfsWall(settings, result.members, openings, result.rowsMm, codeReason, seismicReason, { lengthMm: length, heightMm });
+  const designed = had && had.digest === digest && had.codeReason === codeReason && had.seismicReason === seismicReason ? had.designed : designCfsWall(settings, result.members, openings, result.rowsMm, codeReason, seismicReason, { lengthMm: length, heightMm, editions });
   if (!trial) designs.set(el, { digest, codeReason, seismicReason, designed });
   const design = designed.rows;
   for (const key of designed.orphans) findings.push({ code: "orphan-member", severity: "warning", subject: key, message: `The steel design names member ${key}, which this wall no longer has.` });
   const accepted = settings.design?.acceptedFor;
   const choice = !accepted ? "none" : accepted === digest ? "current" : "stale";
-  if (choice === "stale") findings.push({ code: "choice-stale", severity: "warning", message: `The steel sizes of wall ${wall.id} were accepted for other loads or geometry. Check them again.` });
+  if (choice === "stale") findings.push({ code: "choice-stale", severity: "warning", message: `The steel sizes of wall ${wall.id} were accepted for other loads, geometry or editions. Check them again.` });
   const framed = isComplete(findings);
   for (const row of design) {
     if (row.status === "over") findings.push({ code: "design-over", severity: "error", subject: row.target, message: `${row.target} (${row.designation}) is over its strength: ${row.why}.` });
     else if (row.status === "not_checked") findings.push({ code: "design-open", severity: "warning", subject: row.target, message: `${row.target} (${row.designation}) is not fully checked: ${row.why}` });
   }
+  findings.push(...cautionFinding(design));
   const openItems = designed.items.filter((i) => i.status === "open");
   if (settings.design && openItems.length) findings.push({ code: "design-separate", severity: "warning", subject: "separately", message: `Not worked out here, and nobody says where it is: ${openItems.map((i) => i.label.toLowerCase()).join("; ")}.` });
   if (settings.design && !settings.design.bracing && result.rowsMm.length) findings.push({ code: "bridging-not-counted", severity: "info", message: "Bridging is drawn and braces nothing in the checks: its strength, stiffness and anchorage are not stated." });
+  const conflicts = productConflicts(settings.products, members.map((m) => m.designation));
   const unresolved = [
     ...(framed ? [] : [`framing incomplete: ${findings.find((f) => f.severity === "error" || f.incomplete)?.message ?? "see its findings"}`]),
     ...(settings.design ? [] : [settings.drawingOnly ? NOT_SHARED : "no loads are stated"]), ...design.filter((r) => r.status !== "ok").map((r) => `${r.target}: ${r.why}`), ...openItems.map((i) => `${i.label}: ${i.why}`),
     // A product nobody compared with its maker's document has a size and a strength nobody confirmed.
     ...settings.products.filter((x) => x.selected && x.status === "unverified" && members.some((m) => m.designation === designationKey(x.designation))).map((x) => `The selected product for ${x.designation} is not verified against its maker's document`),
+    ...conflicts.map((x) => x.message),
   ];
   const despite = settings.design?.acceptedDespite ?? null;
   if (choice === "current" && unresolved.length) findings.push({ code: "accepted-open", severity: "warning", message: `Accepted with ${unresolved.length} items open. Reason given: ${despite ?? "none"}` });
@@ -173,6 +159,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   for (const d of new Set(settings.products.filter((x) => x.selected).map((x) => designationKey(x.designation)))) {
     if (selectedProduct(settings.products, d)?.status === "unverified") findings.push({ code: "product-unverified", severity: "info", subject: d, message: `The selected product for ${d} is not verified against its maker's document.` });
   }
+  for (const x of conflicts) findings.push({ code: "product-mismatch", severity: "warning", subject: x.designation, message: x.message });
   const generic = settings.products.length ? used.filter((d) => !selectedProduct(settings.products, d)) : [];
   if (generic.length) findings.push({ code: "generic-section", severity: "info", message: `No product is selected for ${generic.join(", ")}: the generic section is used.` });
   const maker = machine?.machine ?? "The roll former";

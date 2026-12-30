@@ -5,6 +5,8 @@
  * and an optional quote link.
  * One Node process, no framework; see README.md.
  */
+import { mainDrawing } from "./model-file-store";
+import { canRepresent, drawing, draftFields, freezeWalk, Showcases } from "./showcases";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
 import { byteRange, mediaType, uploadInput } from "./uploads";
@@ -24,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
-import { meshFileNamed, parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
+import { REVIEW_PICTURE_LIMIT, meshFileNamed, parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
 import { CHILD_SHARES, childMemory, createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
@@ -42,13 +44,13 @@ import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { hostedEditorInputs } from "./editor-inputs";
 import { BODY_LIMIT } from "./body-limit";
 import { errorSummary, mergeLogin, MergeRefusal, mergeRequest } from "./hosted-merges";
-import { parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
-import { ApprovalBook, approvalTitle, needsReviewAccess } from "./assistant-approvals";
+import { approvalPosition, parseHostedApprovalDetail, parseHostedApprovalList, parseHostedApprovalPage, parseHostedApprovalSubmission, type HostedApprovalProvider, type HostedApprovalSubmission } from "./hosted-approvals";
+import { ApprovalBook, approvalPicture, approvalTitle, hasPullPicture, needsReviewAccess } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import { localScriptHost, meetingRelayAnswer, type OAuthProviderConfig, type WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptMachineIssue, scriptMachineScripts, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
-import { isColorScheme, isMainReviewMarker, openDb, type Db, type ModelAccess, type ModelRow, type ShareRole, type UserRow } from "./db";
+import { isColorScheme, isMainReviewMarker, openDb, type Db, type ModelAccess, type ModelRow, type UserRow } from "./db";
 import { withoutInternalNotesOnWire } from "./internal-note-wire";
 import { NotePublication } from "./note-publication";
 import { openSupabaseStore } from "./db-supabase";
@@ -76,10 +78,15 @@ import { earlyAccessPage, invitationStatus, readChoice, type EarlyAccessProvider
 import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
 import type { LargeModelFile } from "./model-file-size";
-import { hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
+import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { permissions } from "./organization-permissions";
+import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
-import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
+import { openingSheet, openHref } from "./model-opening";
+import { organizationMail, oneLine, confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
+import { handleIssuedSheetRecipient, handleIssuedSheetShareApi, parseIssuedSheetFormPost, type IssuedSheetShareRouteDeps } from "./issued-sheet-share-routes";
 import { bindOAuthState, CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
 import { exchangePkceCode, googleAuthorizeUrl, requestPasswordReset, signInWithPassword, signUpWithPassword, SupabaseAuthError, updatePassword, verifyTokenHash, type SupabaseUser } from "./supabase-auth";
 
@@ -147,7 +154,7 @@ function clientIp(req: IncomingMessage, trustProxy: boolean): string {
   return req.socket.remoteAddress ?? "?";
 }
 
-export type { HostedApprovalProvider, HostedApprovalTarget, HostedApprovalCard, HostedApprovalDetail, HostedApprovalSubmission } from "./hosted-approvals";
+export type { HostedApprovalPage, HostedApprovalProvider, HostedApprovalTarget, HostedApprovalCard, HostedApprovalDetail, HostedApprovalSubmission } from "./hosted-approvals";
 export type { ModelReview, ModelReviewProvider, ModelReviewTarget, ReviewDetail, ReviewProposal, ReviewAlternativeRequest, ReviewAlternativeResponse } from "./model-reviews";
 
 /** Identity read from the app's existing native session, never from a request body. */
@@ -263,6 +270,17 @@ class Refusal extends Error {
   }
 }
 
+/** Main has no branch parameter. A damaged link must not silently open a different model. */
+function modelLinkBranch(url: URL): string | null {
+  const branches = url.searchParams.getAll("branch");
+  if (!branches.length) return null;
+  const [branch] = branches;
+  if (branches.length !== 1 || !branch?.trim()) {
+    throw new Refusal(400, "This link needs a single branch. Open the model and choose the branch again.");
+  }
+  return branch;
+}
+
 /** An opened stored file, or a refusal saying the file store isn't answering (the failure is logged, never shown). */
 function openedOrRefuse<T>(opened: Result<T, ObjectStoreError>, fileId: string): T {
   if (opened.ok) return opened.value;
@@ -303,8 +321,9 @@ function send(res: ServerResponse, status: number, type: string, body: string | 
 function html(res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}, uploadOrigin?: string): void {
   // Allow an explicitly configured local development bucket on upload pages only.
   const local = uploadOrigin && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/.test(uploadOrigin) ? " " + uploadOrigin : "";
+  // connect-src has blob: because the 3D view fetches the pictures inside a GLB from blob addresses. Without it they turn plain white.
   send(res, status, "text/html; charset=utf-8", body, {
-    "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss: https:" + local + "; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https:",
+    "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: ws: wss: https:" + local + "; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https:",
     "x-content-type-options": "nosniff",
     "referrer-policy": "same-origin",
     ...headers,
@@ -339,13 +358,13 @@ function cookies(req: IncomingMessage): Map<string, string> {
   return out;
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     size += buf.length;
-    if (size > BODY_LIMIT) throw new Refusal(413, "That form was too large.");
+    if (size > limit) throw new Refusal(413, "That form was too large.");
     chunks.push(buf);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -430,15 +449,17 @@ function routine(message: ClientMessage): boolean {
 class Throttle {
   private readonly hits = new Map<string, { count: number; until: number }>();
   constructor(private readonly limit: number, private readonly windowMs: number) {}
-  allow(key: string): boolean {
+  allow(key: string, count = 1): boolean {
+    if (count > this.limit) return false;
     const nowMs = Date.now();
     const entry = this.hits.get(key);
     if (!entry || entry.until < nowMs) {
-      this.hits.set(key, { count: 1, until: nowMs + this.windowMs });
+      this.hits.set(key, { count, until: nowMs + this.windowMs });
       return true;
     }
-    entry.count += 1;
-    return entry.count <= this.limit;
+    if (entry.count + count > this.limit) return false;
+    entry.count += count;
+    return true;
   }
 }
 
@@ -492,8 +513,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const libraryWrites = new Throttle(60, 60_000);
   const libraryUploads = new Throttle(12, 60_000);
   const siteContextHandler = createSiteContextHandler();
+  const showcases = new Showcases(path.join(config.dataDir, "showcases.sqlite"), db);
+  const releaseWrites = new Throttle(6, 60_000);
+  const releaseReads = new Throttle(120, 60_000);
+  const releaseFeeds = new Throttle(24, 60_000);
   const guestLinks = new GuestLinks(db, models);
   const guestRelays = new Throttle(6, 10 * 60_000);
+  const sheetShareLimit = new Throttle(60, 60 * 60_000);
   /** Joining again makes a new guest, so everyone on one link is counted together too: its six places in the meeting, a few times each. */
   const linkRelays = new Throttle(24, 10 * 60_000);
   const joins = new Throttle(60, 60_000);
@@ -504,7 +530,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const resetMailLimit = new Throttle(3, 60 * 60_000);
   // The same for confirmation emails, which a signed-in person asks for about their own address.
   const confirmMailLimit = new Throttle(3, 60 * 60_000);
-  // Invitations: a cap per owner on making them, and per invited address on emailing them.
+  // Invitations: a cap per sender on making them, and per invited address on emailing them.
   const inviteLimit = new Throttle(30, 60 * 60_000);
   const inviteMailLimit = new Throttle(3, 60 * 60_000);
   const afterReply = new Set<Promise<void>>();
@@ -831,7 +857,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     return revision;
   }
 
-  /** Renaming, deleting and sharing are the owner's alone. */
+  /** Renaming, deleting and managing existing access are the owner's alone. */
   const ownModel = async (user: UserRow, modelId: string): Promise<ModelRow> => {
     const found = await reachableModel(user, modelId);
     if (found.access !== "owner") throw new Refusal(403, `Only the owner can do that. You can ${found.access === "edit" ? "edit" : "view"} “${found.model.name}”.`);
@@ -891,12 +917,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
 
   async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false, response?: string | null, start?: string | null): Promise<{ status: number; body: string }> {
-    const [own, shared, linked, pending, inbox, invitations, usage, early] = await Promise.all([
+    const [own, shared, linked, pending, inbox, invitations, usage, early, directory] = await Promise.all([
       db.modelsOf(user.id), db.sharedWith(user.id), linkedModelsView(user, fresh), db.pendingCreations(user.id), db.transfers.inbox(user.id),
       // Invitations wait for a confirmed address: until then the account may not be the inbox's owner.
       user.email_confirmed_at ? db.invitations.inbox(user.email) : Promise.resolve([]),
       uploads?.usage(user.id),
       invitationStatus(options.earlyAccess, user.id),
+      db.organizations.read(user.id),
     ]);
     const offer = early?.state === "invite" && (user.email_confirmed_at || mailer) ? options.earlyAccess?.offer : undefined;
     let notice: Flash = null;
@@ -912,7 +939,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       });
       if (file) large.set(id, file);
     }
-    return { status, body: modelsPage(config, user, { models: own, shared, flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates }) };
+    return { status, body: modelsPage(config, user, { models: own, shared, directory, flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates }) };
   }
 
   /** One of the person's own templates. Null for any other model: a form can name any id. */
@@ -1030,10 +1057,18 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
   }
 
-  /** The owner's Share page: personal shares, open invitations and any ownership offer. */
-  async function shareView(user: UserRow, model: ModelRow, options: { email?: string; flash?: Flash; link?: { readonly email: string; readonly url: string } } = {}): Promise<string> {
-    const [shares, offer, invitations] = await Promise.all([db.sharesOf(model.id), db.transfers.outgoing(model.id), db.invitations.outgoing(model.id, user.id)]);
-    return sharePage(config, user, model, shares, { ...options, offer, invitations, mail: mailer !== null });
+  /** Only the owner can see the roster, pending invitations and ownership offer. */
+  async function shareView(user: UserRow, model: ModelRow, options: { email?: string; flash?: Flash; link?: { readonly email: string; readonly url: string } } = {}, access?: ModelAccess): Promise<string> {
+    if (model.owner_id !== user.id) return sharePage(config, user, model, [], { ...options, access, mail: mailer !== null });
+    const [shares, offer, invitations, teams, accepted, answered, files, directory] = await Promise.all([
+      db.sharesOf(model.id), db.transfers.outgoing(model.id), db.invitations.outgoing(model.id, user.id), db.teamGrantsOf(model.id),
+      db.invitations.accepted(model.id), db.invitations.answered(model.id, user.id, ANSWERED_WINDOW), db.files.of(model.id),
+      db.organizations.read(user.id, model.id),
+    ]);
+    // A handover can complete while the owner-only records are being read.
+    const current = await ownModel(user, model.id);
+    const audience = buildModelAudience({ owner: user, shares, teams, accepted, answered, open: invitations, fileCount: files.length });
+    return sharePage(config, user, current, shares, { ...options, offer, invitations, audience, groups: directory.groups, mail: mailer !== null });
   }
 
   /** The Settings page, which knows whether this server sends email and lists active sessions. */
@@ -1266,6 +1301,59 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const url = new URL(req.url ?? "/", config.origin);
     const { pathname } = url;
     const method = req.method ?? "GET";
+    // Public reads never inspect an account cookie, even when the visitor has one.
+    if (method === "GET" && pathname === "/api/showcases") {
+      if (!releaseFeeds.allow(ipOf(req))) throw new Refusal(429, "Try the gallery again in a minute.");
+      const organization = url.searchParams.get("organization") ?? "";
+      const slug = url.searchParams.get("slug") ?? "";
+      if ((url.searchParams.has("organization") && !/^[a-f0-9-]{36}$/.test(organization)) ||
+          (slug && (!organization || !/^[a-z0-9-]{1,120}$/.test(slug)))) throw new Refusal(400, "Invalid portfolio.");
+      const rows = await showcases.catalog(organization, slug);
+      return send(res, 200, "application/json", JSON.stringify(rows), { "access-control-allow-origin": "*", "x-content-type-options": "nosniff" });
+    }
+    const visit = pathname.match(/^\/(showcase|showcase-preview)\/([a-f0-9-]{36})(?:\/(walk|drawings|shape))?$/);
+    if (method === "GET" && visit?.[2]) {
+      const preview = visit[1] === "showcase-preview";
+      const owner = preview ? await sessionUser(req) : null;
+      if (preview && !owner) throw new Refusal(404, NO_FILE);
+      if (visit[3] !== "shape" && !releaseReads.allow(ipOf(req))) throw new Refusal(429, "Please try again later.");
+      if (visit[3] === "shape") startGuestRead({ guest: ipOf(req), model: visit[2] }, res);
+      const item = await showcases.resolve(visit[2], owner?.id);
+      if (!item) throw new Refusal(404, "This showcase is unavailable.");
+      const headers = { "x-content-type-options": "nosniff", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" };
+      if (visit[3] === "drawings") {
+        const file = item.file ? await db.files.byId(item.file) : null;
+        if (!file || !drawing(file, item.model, item.revision) || file.sha256 !== item.fileHash || !await mainDrawing(fileStore, file)) throw new Refusal(404, NO_FILE);
+        const stored = openedOrRefuse(await fileStore.open(file), file.id);
+        if (!stored) throw new Refusal(404, NO_FILE);
+        let allowed = false;
+        try { allowed = await showcases.authorized(item) && showcases.current(item); }
+        finally { if (!allowed) await stored.body.cancel().catch(() => undefined); }
+        if (!allowed) throw new Refusal(404, NO_FILE);
+        return sendStored(res, stored, { ...headers, "content-type": "application/pdf", "content-disposition": 'inline; filename="drawings.pdf"',
+          "content-security-policy": "frame-ancestors 'self'; default-src 'none'" });
+      }
+      if (visit[3] === "shape") {
+        const digest = url.searchParams.get("digest") ?? "";
+        const bytes = digest && digest.length <= 200 && showcases.bytes(item, digest);
+        if (!bytes) throw new Refusal(404, NO_FILE);
+        return send(res, 200, "application/octet-stream", bytes, { ...headers, "cross-origin-resource-policy": "same-origin" });
+      }
+      if (visit[3] === "walk") {
+        const bytes = showcases.bytes(item);
+        if (!bytes) throw new Refusal(404, NO_FILE);
+        return send(res, 200, "application/json", bytes, { ...headers, "content-encoding": "gzip", "cross-origin-resource-policy": "same-origin" });
+      }
+      if (!editor) throw new Refusal(404, NO_FILE);
+      const data = JSON.stringify({ title: item.title, company: item.company, drawings: !!item.file }).replace(/</g, "\\u003c");
+      const ancestors = preview ? "'none'" : "https: 'self'";
+      // Match VisualAssetManager's pinned Draco and KTX2 paths without permitting arbitrary remote assets.
+      const decoders = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/ https://unpkg.com/three@0.187.0/examples/jsm/libs/basis/";
+      return html(res, 200, editorHtml(item.title, data, "system"), { ...headers,
+        "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: " + decoders + "; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors " + ancestors,
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      });
+    }
     const user = await sessionUser(req);
     if (user && !pathname.startsWith("/dist/") && !pathname.startsWith("/assets/") && !pathname.startsWith("/static/")) {
       await approvals.waiting(user.id);
@@ -1276,6 +1364,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
     if (method === "POST" && !sameOrigin(req)) throw new Refusal(403, "That form came from another site, so it was not accepted. Reload this app and try again.");
 
+    // The guest viewer also needs this static module before signing in.
+    if (editor && method === "GET" && pathname === "/api/building-model/fragments-worker" && await editor.handle(req, res, url)) return;
     if (editor && method === "GET" && pathname === "/walk") {
       return html(res, 200, editorHtml("Guest", JSON.stringify({ direct: !config.meetingIce }), "system"), { "referrer-policy": "no-referrer", "x-robots-tag": "noindex" });
     }
@@ -1577,7 +1667,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (pathname === "/login") {
       if (method === "GET") {
         const returnTo = safeReturn(url.searchParams.get("return_to"));
-        const headers = returnTo.startsWith("/invitations/") ? TOKEN_PAGE : {};
+        const headers = returnTo.startsWith("/invitations/") || returnTo.startsWith("/shared-sheets/") ? TOKEN_PAGE : {};
         return user ? redirect(res, returnTo, headers) : html(res, 200, loginPage(config, { returnTo }), headers);
       }
       if (method === "POST") {
@@ -1698,13 +1788,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (pathname === "/signup") {
       if (method === "GET") {
         const returnTo = safeReturn(url.searchParams.get("return_to"));
-        const headers = returnTo.startsWith("/invitations/") ? TOKEN_PAGE : {};
+        const headers = returnTo.startsWith("/invitations/") || returnTo.startsWith("/shared-sheets/") ? TOKEN_PAGE : {};
         return user ? redirect(res, returnTo, headers) : html(res, 200, signupPage(config, { returnTo }), headers);
       }
       if (method === "POST") {
         const form = await readForm(req);
         const returnTo = safeReturn(form.get("return_to"));
-        const headers = returnTo.startsWith("/invitations/") ? TOKEN_PAGE : {};
+        const headers = returnTo.startsWith("/invitations/") || returnTo.startsWith("/shared-sheets/") ? TOKEN_PAGE : {};
         if (!config.signupOpen) return html(res, 403, signupPage(config, { returnTo }), headers);
         const destination = returnTo === "/models" ? "/models?welcome=1" : returnTo;
         const email = (form.get("email") ?? "").trim().toLowerCase();
@@ -1836,6 +1926,23 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
     }
 
+    // Recipient-specific issued sheet links (#3237): require the designated authenticated recipient, never model access.
+    const issuedSheetShareDeps: IssuedSheetShareRouteDeps = {
+      config,
+      db,
+      fileStore,
+      sessionUser,
+      sameOrigin,
+      allowCreate: (userId) => sheetShareLimit.allow(userId),
+      readJsonBody,
+      readForm,
+      sendHtml: (response, status, body, headers) => html(response, status, body, headers),
+      sendRedirect: (response, location, headers) => redirect(response, location, headers),
+      sendStored,
+      openedOrRefuse,
+    };
+    if (await handleIssuedSheetRecipient(issuedSheetShareDeps, req, res, pathname, user)) return;
+
     // Stored files answer a signed-in browser or an assistant's bearer token.
     if (await serveStoredFile(req, res, pathname, user)) return;
 
@@ -1851,7 +1958,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     // Everything below needs a signed-in person.
     if (!user) {
       if (pathname.startsWith("/api/")) return json(res, 401, { error: "You are signed out. Log in again." });
-      if (method === "GET" && (pathname.startsWith("/m/") || pathname.startsWith("/models/") || pathname.startsWith("/files/") || ["/models", "/meet", "/settings", "/connect", "/quote", "/approvals"].includes(pathname) || pathname.startsWith("/approvals/") || pathname === "/oauth/authorize")) {
+      if (method === "GET" && (pathname.startsWith("/m/") || pathname.startsWith("/models/") || pathname.startsWith("/files/") || ["/models", "/organizations", "/meet", "/settings", "/connect", "/quote", "/approvals"].includes(pathname) || pathname.startsWith("/approvals/") || pathname === "/oauth/authorize")) {
         return redirect(res, `/login?return_to=${encodeURIComponent(pathname + url.search)}`);
       }
     }
@@ -1863,10 +1970,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           req.headers["content-type"]?.split(";")[0] !== "application/json") {
         return json(res, 403, { error: "Reload the editor before reviewing merges." });
       }
-      const body = await readBody(req);
+      // Give only a validated comment picture extra room. Other merge actions
+      // and the rest of the comment retain the ordinary form budget.
+      const body = await readBody(req, BODY_LIMIT + REVIEW_PICTURE_LIMIT);
       let input;
       try { input = mergeRequest.parse(JSON.parse(body)); }
       catch { return json(res, 400, { error: "Invalid merge request." }); }
+      const pictureChars = input.request.action === "pullComment" ? input.request.image?.dataUrl.length ?? 0 : 0;
+      if (Buffer.byteLength(body) > BODY_LIMIT + pictureChars) throw new Refusal(413, "That form was too large.");
       const access = await db.accessTo(user.id, input.projectId);
       if (!access || access.access === "view") return json(res, 404, { error: "This merge isn't available to you." });
       try {
@@ -1933,6 +2044,96 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
     }
 
+    if (user && pathname === "/organizations") {
+      if (method === "GET") {
+        const directory = await db.organizations.read(user.id, undefined, true);
+        return html(res, 200, organizationsPage(config, user, directory, !!mailer));
+      }
+      if (method === "POST") {
+        const form = await readForm(req);
+        const action = form.get("action");
+        const team = form.get("team") ?? "";
+        const id = form.get("id") ?? "";
+        let change: OrganizationChange;
+        if (action === "create") {
+          const name = oneLine(form.get("name") ?? "", 81);
+          if (!name || name.length > 80) throw new Refusal(400, "Give the organization a name up to 80 characters long.");
+          if (!starts.allow(user.id)) throw new Refusal(429, "Wait a minute before creating another organization.");
+          change = { action, name, team: randomUUID() };
+        } else if (action === "invite") {
+          const emails = [...new Set((form.get("emails") ?? "").split(/[\s,;]+/).filter(Boolean).map(normalizeInviteEmail))];
+          if (!emails.length || emails.length > 30 || emails.some((e) => !EMAIL_SHAPE.test(e) || e.length > 254 || /[<>]/.test(e))) {
+            throw new Refusal(400, "Check each email address. Paste up to 30 separated by commas or new lines.");
+          }
+          if (emails.includes(normalizeInviteEmail(user.email))) throw new Refusal(400, "You already belong to this organization. Remove your own address.");
+          if (!inviteLimit.allow(user.id, emails.length)) throw new Refusal(429, "Too many invitations this hour. Try a smaller list or wait an hour.");
+          change = { action, team, invitations: emails.map((email) => ({ id: randomUUID(), email })) };
+        } else if (action === "accept" || action === "decline" || action === "cancel") {
+          change = { action, id };
+        } else if (action === "manageShare") {
+          const model = form.get("model");
+          const grant = form.get("grant");
+          const previous = form.get("previous");
+          if (!model || !team || !id || (grant !== "view" && grant !== "edit" && grant !== "remove") ||
+              (previous !== "view" && previous !== "edit")) throw new Refusal(400, "Check the model and access level.");
+          change = { action, team, model, id, grant: grant === "remove" ? null : grant, previous };
+        } else if (action === "permissions" || action === "remove" || action === "promote" || action === "demote") {
+          const person = form.get("person") ?? "";
+          const since = form.get("since") ?? "";
+          if (!person || !Number.isFinite(Date.parse(since))) throw new Refusal(400, "Reload the organization and try again.");
+          if (action === "permissions") {
+            const rights = permissions.safeParse(form.getAll("permission"));
+            if (!rights.success) throw new Refusal(400, "Choose valid organization permissions.");
+            change = { action, team, person, since, previous: form.get("previous") ?? "", rights: rights.data };
+          } else change = { action, team, person, since };
+        } else throw new Refusal(400, "Choose an organization action.");
+        if (!await db.organizations.change(user.id, change)) {
+          throw new Refusal(409, "Access is unavailable or has changed. Check your confirmed email and reopen Organizations.");
+        }
+        if (change.action === "manageShare") await refreshOrganizationAccess(undefined, change.model);
+        if (change.action === "accept" || change.action === "remove") {
+          await refreshOrganizationAccess(change.action === "remove" ? change.person : user.id);
+        }
+        if (change.action === "invite" && mailer) {
+          const invitations = change.invitations;
+          afterReplying(async () => {
+            for (const invite of invitations) {
+              if (!inviteMailLimit.allow(invite.email)) continue;
+              try {
+                await mailer.send(organizationMail(config.origin, invite.email, user.display_name));
+              } catch (err) {
+                console.error("[mutinybim-web] organization invitation email failed", { id: invite.id, code: errorCode(err) });
+              }
+            }
+          });
+        }
+        return redirect(res, action === "accept" || action === "decline" ? "/models" : "/organizations");
+      }
+    }
+    const organizationShare = pathname.match(/^\/models\/([a-z0-9-]+)\/organizations$/);
+    if (user && method === "POST" && organizationShare?.[1]) {
+      const model = await ownModel(user, organizationShare[1]);
+      const form = await readForm(req);
+      const team = form.get("team") ?? "";
+      const grant = form.get("grant");
+      const previous = form.get("previous");
+      const action = form.get("action");
+      if (action === "delegate" || action === "revoke") {
+        const id = action === "delegate" ? randomUUID() : form.get("id");
+        if (!team || !id || (previous !== "view" && previous !== "edit")) throw new Refusal(400, "Check the current share.");
+        if (!await db.organizations.change(user.id, { action, model: model.id, team, id, previous })) {
+          throw new Refusal(409, "Could not change delegation. Reopen Share to check the current permissions.");
+        }
+        return redirect(res, `/models/${model.id}/share`);
+      }
+      if (!team || (grant !== "view" && grant !== "edit" && grant !== "remove") ||
+          (previous !== "view" && previous !== "edit" && previous !== "")) throw new Refusal(400, "Check the organization and access level.");
+      const saved = await db.organizations.change(user.id, { action: "share", team, model: model.id,
+        grant: grant === "remove" ? null : grant, previous: previous || null });
+      if (!saved) throw new Refusal(409, "Could not change access. Reopen Share to check the current organization and permissions.");
+      await refreshOrganizationAccess(undefined, model.id);
+      return redirect(res, `/models/${model.id}/share`);
+    }
     if (user && pathname === "/models") {
       if (method === "GET") {
         const welcome = url.searchParams.get("welcome") === "1";
@@ -1983,9 +2184,26 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (!template && (!isStarterKind(start) || !previewOfStarter(start))) return refuse("That model starter is not available. Press New model and choose another start.");
         const key = form.get("creation_key") ?? randomUUID();
         if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) return refuse("Open My models and submit a fresh creation form.");
+        const choice = form.get("audience");
+        let audience: Audience | undefined;
+        if (choice) {
+          const split = choice.indexOf(":");
+          const role = choice.slice(0, split);
+          const team = choice.slice(split + 1);
+          if (split < 0 || (role !== "view" && role !== "edit") || !user.email_confirmed_at ||
+              !(await db.organizations.read(user.id)).groups.some((g) => g.id === team && g.role)) {
+            return refuse("That organization is unavailable. Check your membership and try again.");
+          }
+          audience = { organization_id: team, organization_role: role };
+        }
         const result = template && templates
-          ? await templates.start(user.id, key, name, template, config.modelLimit)
-          : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, config.modelLimit);
+          ? await templates.start(user.id, key, name, template, config.modelLimit, audience)
+          : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, config.modelLimit, audience);
+        if (audience && typeof result !== "string" && result.state === "ready" &&
+            !(await db.organizations.read(user.id, result.model_id)).groups.some((g) => g.id === audience.organization_id && g.grant)) {
+          return html(res, 409, messagePage(config, user, "Model created without organization access",
+            "Your model is saved. Open Share to check its current access.", { href: "/models", label: "My models" }));
+        }
         return madeModel(res, user, result, template?.modelId, start);
       }
     }
@@ -2092,6 +2310,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!(await db.deleteModel(model.id, user.id))) throw new Refusal(404, NOT_YOURS);
       disconnect(model.id, null);
       guestLinks.modelGone(model.id);
+      showcases.forget(model.id, user.id);
       // Before the model's own file is set aside: this never throws, so the files go even if that fails.
       await fileStore.removeStored(model.id, stored);
       await freeContent(model.id);
@@ -2157,6 +2376,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       if (action === "accept") {
         if (candidate?.state === "open") {
+          showcases.forget(result.model_id, result.sender_id);
           disconnect(result.model_id, result.sender_id);
           disconnect(result.model_id, result.recipient_id);
         }
@@ -2164,34 +2384,93 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       return redirect(res, action === "cancel" ? `/models/${result.model_id}/share` : "/models");
     }
+    const releaseRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/releases$/);
+    if (releaseRoute?.[1] && (method === "GET" || method === "POST")) {
+      if (!user) throw new Refusal(401, "Sign in to manage releases.");
+      const model = await ownModel(user, releaseRoute[1]);
+      if (model.is_template) throw new Refusal(404, NOT_YOURS);
+      const items = showcases.mine(model.id, user.id);
+      if (method === "GET") {
+        const revision = await reviewRevision(user, model.id, null);
+        const files = [];
+        for (const file of await db.files.of(model.id)) {
+          if (drawing(file, model.id, revision) && await mainDrawing(fileStore, file)) files.push(file);
+        }
+        const groups = (await db.organizations.read(user.id, model.id)).groups.filter(canRepresent);
+        return html(res, 200, releasesPage(config, user, model, revision, files, groups, items));
+      }
+      if (req.headers.origin !== config.origin) throw new Refusal(403, "Open releases in this app.");
+      const form = await readForm(req);
+      const action = form.get("action");
+      const stale = new Refusal(409, "The snapshot or access changed. Reload releases and check again.");
+      if (action === "save") {
+        if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email first.");
+        if (!releaseWrites.allow(user.id)) throw new Refusal(429, "Wait a minute before saving another snapshot.");
+        const input = draftFields.safeParse({
+          title: form.get("title"), description: form.get("description"), organization: form.get("organization"),
+          slug: form.get("slug"), revision: Number(form.get("revision") ?? -1), file: form.get("file"),
+        });
+        if (!input.success) throw new Refusal(400, "Check the release title, description and project slug.");
+        const fields = input.data;
+        const group = fields.organization ? (await db.organizations.read(user.id, model.id)).groups.find(g =>
+          g.id === fields.organization && canRepresent(g)) : null;
+        if (fields.organization && !group) throw stale;
+        const file = fields.file ? await db.files.byId(fields.file) : null;
+        if (fields.file && (!file || !drawing(file, model.id, fields.revision) || !await mainDrawing(fileStore, file))) throw stale;
+        const source = await models.head(model.id);
+        if (source.revision !== fields.revision) throw stale;
+        const walk = await freezeWalk(source, meshFiles);
+        if (!walk) throw new Refusal(422, "Some shapes are missing or this walk exceeds the snapshot size limit.");
+        if (!await models.confirmSavedRevision(model.id, fields.revision)) throw stale;
+        await ownModel(user, model.id);
+        if (!showcases.save(model.id, user.id, { ...fields, company: group?.name ?? "", fileName: file?.name ?? "",
+          fileHash: file?.sha256 ?? "", omissions: walk.omissions }, walk)) {
+          throw new Refusal(409, "Snapshot storage is full. Remove an old snapshot and try again.");
+        }
+      } else {
+        const item = items.find(r => r.id === form.get("id"));
+        if (!item) throw stale;
+        if (action === "publish") {
+          if (form.get("consent") !== "yes" || item.link || !await showcases.authorized(item)) throw stale;
+          if (!showcases.publish(item, form.get("listed") === "yes", form.get("portfolio") === "yes")) throw stale;
+        } else if (action === "withdraw") {
+          if (!item.link || item.link !== form.get("link") || !showcases.withdraw(item)) throw stale;
+        } else if (action !== "discard" || !showcases.discard(item)) throw stale;
+      }
+      return redirect(res, pathname);
+    }
     const shareRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/share$/);
     if (user && shareRoute?.[1]) {
-      const model = await ownModel(user, shareRoute[1]);
-      if (method === "GET") return html(res, 200, await shareView(user, model));
+      const { model, access } = await reachableModel(user, shareRoute[1]);
+      const renderShare = (options?: Parameters<typeof shareView>[2]) => shareView(user, model, options, access);
+      if (method === "GET") return html(res, 200, await renderShare());
       if (method === "POST") {
         if (!user.email_confirmed_at) {
-          return html(res, 403, await shareView(user, model, { flash: { kind: "error", text: "Confirm your email before sending invitations." } }));
+          return html(res, 403, await renderShare({ flash: { kind: "error", text: "Confirm your email before sending invitations." } }));
         }
         const form = await readForm(req);
         const email = normalizeInviteEmail(form.get("email") ?? "");
-        const role: ShareRole = form.get("role") === "view" ? "view" : "edit";
-        const fail = async (status: number, text: string) => html(res, status, await shareView(user, model, { email, flash: { kind: "error", text } }));
+        const roles = form.getAll("role");
+        const role = roles[0];
+        const fail = async (status: number, text: string) => html(res, status, await renderShare({ email, flash: { kind: "error", text } }));
+        if (roles.length !== 1 || (role !== "view" && role !== "edit")) return fail(400, "Choose View only or Edit.");
+        if (access === "view" && role !== "view") return fail(403, "You can only invite people to view this model.");
         if (email.length > 254 || !EMAIL_SHAPE.test(email)) return fail(400, "Enter one email address, like colleague@example.com.");
-        if (email === normalizeInviteEmail(user.email)) return fail(400, "That's your own address; you already own this model.");
+        if (email === normalizeInviteEmail(user.email)) return fail(400, "You already have access to this model.");
         if (!inviteLimit.allow(user.id)) return fail(429, "You've sent a lot of invitations this hour. Wait a while, then try again.");
         // Nothing here asks whether an account uses this address, so the reply is the same either way (#27).
         const id = randomUUID();
         const token = randomToken();
-        const saved = await db.invitations.create({ id, modelId: model.id, ownerId: user.id, email, role, tokenHash: digest(token),
+        const saved = await db.invitations.create({ id, modelId: model.id, inviterId: user.id, email, role, tokenHash: digest(token),
           expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000) });
-        if (!saved) throw new Refusal(404, NOT_YOURS);
-        console.log("[mutinybim-web] model invitation saved", { modelId: model.id, ownerId: user.id, invitationId: id, role });
+        if (!saved) return fail(409, "Could not send this invitation. Check your access or ask the owner to check pending invitations.");
+        console.log("[mutinybim-web] model invitation saved", { modelId: model.id, inviterId: user.id, invitationId: id, role });
         if (mailer) {
-          html(res, 200, await shareView(user, model, { flash: { kind: "ok", text: `Invitation saved. We're emailing a link to ${email}. Nothing is shared until they accept.` } }));
+          html(res, 200, await renderShare({ flash: { kind: "ok", text: `Invitation saved. We're emailing a link to ${email}. Nothing is shared until they accept.` } }));
           return afterReplying(() => mailInvitation(id, email, token, { inviter: user.display_name, model: model.name, role }));
         }
-        // With mail off the owner sends the link. It's shown this once; only its digest is kept.
-        return html(res, 200, await shareView(user, model, { flash: { kind: "ok", text: `Invitation saved for ${email}. Nothing is shared until they accept.` },
+        // With mail off the inviter sends the link. It's shown this once; only its digest is kept.
+        return html(res, 200, await renderShare({ flash: { kind: "ok", text: `Invitation saved for ${email}. Nothing is shared until they accept.` },
           link: { email, url: `${config.origin}/invitations/${token}` } }));
       }
     }
@@ -2288,10 +2567,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return redirect(res, `/approvals/${approval.id}`);
     }
 
+    if (user && await handleIssuedSheetShareApi(issuedSheetShareDeps, req, res, pathname, url, user)) return;
+
     const filesRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files$/);
-    if (user && method === "GET" && filesRoute?.[1]) {
-      const { model } = await reachableModel(user, filesRoute[1]);
-      const branchId = url.searchParams.get("branch");
+    const sheetShareFormRoute = filesRoute ? null : pathname.match(/^\/models\/([a-z0-9-]+)\/issued-sheet-shares(?:\/([0-9a-f-]{36})\/revoke)?$/);
+    if (user && ((method === "GET" && filesRoute?.[1]) || (method === "POST" && sheetShareFormRoute?.[1]))) {
+      const targetModelId = filesRoute?.[1] ?? sheetShareFormRoute?.[1] ?? "";
+      const { model, access } = await reachableModel(user, targetModelId);
+      const branchId = filesRoute ? url.searchParams.get("branch") : null;
       if (branchId !== null) {
         const scope = `${model.id}~${branchId}`;
         if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
@@ -2300,14 +2583,37 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (!copy) throw new Refusal(404, NO_FILE);
         return html(res, 200, filesPage(config, user, model, copy.canWrite ? "edit" : "view", files, new Map(), { id: branchId, name: copy.name }), { "cache-control": "private, no-store" });
       }
+      let formOutcome: Awaited<ReturnType<typeof parseIssuedSheetFormPost>> | undefined;
+      if (sheetShareFormRoute) {
+        if (access === "view") throw new Refusal(403, "Only model owners and editors can manage issued sheet links.");
+        formOutcome = await parseIssuedSheetFormPost(
+          issuedSheetShareDeps,
+          req,
+          user,
+          model,
+          sheetShareFormRoute[2] ? { kind: "revoke", grantId: sheetShareFormRoute[2] } : { kind: "create" },
+        );
+      }
       const files = await db.files.of(model.id);
       const page = uploadPage(url);
-      const [details, items, usage] = await Promise.all([
-        fileStore.describe(files), uploads?.list(model.id, page), uploads?.usage(user.id),
+      const [details, items, usage, sheetGrants] = await Promise.all([
+        fileStore.describe(files),
+        uploads?.list(model.id, page),
+        uploads?.usage(user.id),
+        access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
       ]);
       const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
-      return html(res, 200, filesPage(config, user, current.model, current.access, files, details, undefined, items && usage ? { items, usage, page } : undefined), {}, uploads?.origin);
+      const sheetShares = current.access !== "view" && sheetGrants
+        ? {
+            grants: sheetGrants,
+            ...(formOutcome?.flash ? { flash: formOutcome.flash } : {}),
+            ...(formOutcome?.createdLink ? { createdLink: formOutcome.createdLink } : {}),
+            ...(formOutcome?.recipientEmail ? { recipientEmail: formOutcome.recipientEmail } : {}),
+          }
+        : undefined;
+      const pageHeaders = formOutcome?.createdLink ? { ...TOKEN_PAGE, "cache-control": "private, no-store" } : {};
+      return html(res, formOutcome?.status ?? 200, filesPage(config, user, current.model, current.access, files, details, undefined, items && usage ? { items, usage, page } : undefined, sheetShares), pageHeaders, uploads?.origin);
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);
@@ -2534,15 +2840,24 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!options.approvalProvider) return html(res, 200, approvalsPage(config, user, pending));
       try {
         const login = await checkpointSession();
-        let hosted: ReturnType<typeof parseHostedApprovalList>;
+        const provider = options.approvalProvider;
+        const position = approvalPosition(url.searchParams);
+        if (provider.listPage && !position.success) {
+          return html(res, 400, messagePage(config, user, "Invalid request page", "Open Approvals to see current requests.", { href: "/approvals", label: "Back to approvals" }), { "cache-control": "no-store" });
+        }
+        const after = provider.listPage && position.data?.[0];
+        let hosted: ReturnType<typeof parseHostedApprovalPage>;
         try {
-          hosted = parseHostedApprovalList(await options.approvalProvider.list(login.target));
+          hosted = provider.listPage
+            ? parseHostedApprovalPage(await provider.listPage(login.target, after), after)
+            : { items: parseHostedApprovalList(await provider.list(login.target)) };
         } catch {
           await login.recheck();
           return html(res, 503, approvalsPage(config, user, pending, [], true), { "cache-control": "no-store" });
         }
         await login.recheck();
-        return html(res, 200, approvalsPage(config, user, pending, hosted.filter(item => !pending.some(existing => existing.id === item.id))), { "cache-control": "no-store" });
+        const cards = hosted.items.filter(item => !pending.some(existing => existing.id === item.id));
+        return html(res, 200, approvalsPage(config, user, after ? [] : pending, cards, false, { back: !!after, next: hosted.next }), { "cache-control": "no-store" });
       } catch {
         return html(res, 503, messagePage(config, user, "Approvals unavailable", "Your project checkpoints could not be read. Reload this page to try again.", { href: "/approvals", label: "Reload approvals" }), { "cache-control": "no-store" });
       }
@@ -2609,6 +2924,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         // The editor's notice answers in the background and reads the result as JSON; a page form gets the page.
         const decision = form.get("decision");
         if (decision !== "approve" && decision !== "decline" && decision !== "return") throw new Refusal(400, "Choose Approve, Decline or Return for changes. Nothing changed.");
+        if (decision === "approve" && hasPullPicture(pending) && (form.get("pictureReview") !== pending.id || !approvalPicture(pending))) {
+          throw new Refusal(409, "Review the attached picture on the approval page before approving.");
+        }
         if (decision !== "decline" && outdated) {
           return wantsJson ? json(res, 409, { error: outdated }) : html(res, 409, approvalPage(config, user, pending, mode, standing), headers);
         }
@@ -2931,7 +3249,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const decodedModelId = safeDecodeUriComponent(buildingModel[1]);
       if (!decodedModelId) return json(res, 400, { error: "Invalid model id." });
       const { model, access } = await reachableModel(user, decodedModelId);
-      const branch = url.searchParams.get("branch");
+      const branch = modelLinkBranch(url);
       if (branch && !await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view")) {
         return json(res, 404, { error: "No such branch on this model." });
       }
@@ -3007,18 +3325,29 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
     if (user && method === "GET" && editorPage?.[1]) {
       const { model, access } = await reachableModel(user, editorPage[1]);
-      const branch = url.searchParams.get("branch");
+      // Resolve only the model card's link, leaving direct and approval links untouched.
+      if (url.search === "?opening=1") {
+        const entries = process.env.MUTINYBIM_WEB_OPENING_SHEET ?? "";
+        const target = openingSheet(model.id, entries);
+        if (target && target.branch !== "main" && !await models.copyAdmission(model.id, `${model.id}~${target.branch}`, user.id, access !== "view")) {
+          return redirect(res, `/m/${model.id}?view=plan`);
+        }
+        return redirect(res, openHref(model.id, entries));
+      }
+      const approvalId = url.searchParams.get("approval");
+      // Reviews have their own check below so an outdated review can ask the reader to reopen it.
+      const branch = approvalId && options.approvalProvider ? url.searchParams.get("branch") : modelLinkBranch(url);
       const copy = branch ? await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view") : undefined;
       if (copy === null) return html(res, 404, messagePage(config, user, "Copy not found", "Switch back to Main, or open a copy shared with you."));
       if (!editor) return html(res, 503, messagePage(config, user, "The editor is off", "This server was started without the editor."));
       const owner = access === "owner" ? null : ((await db.userById(model.owner_id))?.display_name ?? "its owner");
       const pageAccess = copy ? (copy.canWrite ? (access === "owner" ? "owner" : "edit") : "view") : access;
       let branchReview;
-      const approvalId = url.searchParams.get("approval");
       if (approvalId && options.approvalProvider) {
         const unavailable = () => expectedVersion !== undefined ? json(res, 409, { current: false }) : html(res, 409, messagePage(config, user, "Reopen this review",
           "Check your access and the latest revisions before deciding.", { href: "/approvals", label: "All approvals" }), { "cache-control": "no-store" });
-        if (!branch || !/^[a-f0-9-]{36}$/i.test(approvalId)) return unavailable();
+        if (!branch || !/^[a-f0-9-]{36}$/i.test(approvalId) ||
+            url.searchParams.getAll("branch").length !== 1 || url.searchParams.getAll("approval").length !== 1) return unavailable();
         try {
           const login = await checkpointSession();
           const detail = parseHostedApprovalDetail(await options.approvalProvider.read(login.target, approvalId), approvalId);
@@ -3040,7 +3369,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         } catch { return unavailable(); }
       }
       const pageData = JSON.stringify({ ...(branchReview && { branchReview }), accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
-      return html(res, 200, editorHtml(model.name, pageData, user.color_scheme), branchReview ? { "cache-control": "no-store" } : {}, uploads?.origin);
+      const opening = branchReview && {
+        title: branchReview.review.title, project: branchReview.review.project,
+        mainRevision: branchReview.review.mainRevision, copyRevision: branchReview.model.revision,
+      };
+      return html(res, 200, editorHtml(model.name, pageData, user.color_scheme, opening), branchReview ? { "cache-control": "no-store" } : {}, uploads?.origin);
     }
 
     if (editor && (pathname.startsWith("/dist/") || pathname.startsWith("/assets/") || (pathname.startsWith("/mutinybim/") && !/^\/mutinybim\/[^/]+\/?$/.test(pathname)) || pathname.startsWith("/pdfjs/") || pathname.startsWith("/api/") || /\.(wasm|mjs)$/.test(pathname))) {
@@ -3061,14 +3394,27 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     html(res, 404, messagePage(config, user, "Not here", "There's no page at this address.", { href: user ? "/models" : "/", label: user ? "Back to my models" : "Home" }));
   }
 
-  function editorHtml(modelName: string, pageData: string, scheme: string): string {
+  function editorHtml(modelName: string, pageData: string, scheme: string, opening?: {
+    title: string; project: string; mainRevision: number; copyRevision: number;
+  }): string {
+    // The server has admitted this review. Keep decisions out of the loading
+    // screen until the editor connects and rechecks this exact working copy.
+    const loading = opening ? `<main id="loading" style="box-sizing:border-box;min-height:100dvh;display:grid;place-content:center;padding:24px;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;color-scheme:${scheme === "dark" ? "dark" : scheme === "light" ? "light" : "light dark"};background:Canvas;color:CanvasText">
+  <div style="max-width:30rem">
+    <p role="status" style="display:flex;align-items:center;gap:10px;font-size:14px"><img width="24" height="24" src="/assets/bim-ui/mutiny-icon.svg" alt="">Opening review…</p>
+    <h1 style="font-size:24px;font-weight:650;text-wrap:balance;line-height:1.25;margin:16px 0 6px">${esc(opening.title)}</h1>
+    <p style="margin:0;font-size:14px">${esc(opening.project)} · Main ${opening.mainRevision} → Copy ${opening.copyRevision}</p>
+    <p style="margin:18px 0 10px;text-wrap:pretty">We’ll check your access and both revisions before showing the comparison.</p>
+    <a href="/approvals" style="display:inline-block;padding:10px 0;color:inherit;text-decoration:underline;text-underline-offset:3px">Back to Approvals</a>
+  </div>
+</main>` : '<p style="font:15px system-ui,sans-serif;padding:24px;color:#5d6670" id="loading">Opening MutinyBIM…</p>';
     return `<!doctype html>
 <html lang="en" data-mutiny-scheme="${esc(scheme)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(modelName)} · MutinyBIM</title>
 <link rel="icon" type="image/svg+xml" href="/assets/bim-ui/mutiny-icon.svg">
 <link rel="stylesheet" href="/dist/styles.css">
 <script type="application/json" id="mutinybim-page">${pageData}</script>
-</head><body><div id="app"><p style="font:15px system-ui,sans-serif;padding:24px;color:#5d6670" id="loading">Opening MutinyBIM…</p></div>
+</head><body><div id="app">${loading}</div>
 <script type="module" src="/dist/app.js"></script></body></html>`;
   }
 
@@ -3298,6 +3644,17 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }));
   }
 
+  // Recheck only connected editors. Another grant can keep a member's effective role unchanged.
+  async function refreshOrganizationAccess(person?: string, model?: string): Promise<void> {
+    const checks: Promise<unknown>[] = [];
+    for (const [base, connections] of live) {
+      if (model && model !== base) continue;
+      const people = new Set([...connections].map((entry) => entry.userId));
+      for (const id of people) if (!person || person === id) checks.push(refreshMemberAccess(base, id));
+    }
+    await Promise.all(checks);
+  }
+
   async function refreshMemberAccess(modelId: string, userId: string): Promise<ModelAccess | null> {
     try {
       const access = (await db.accessTo(userId, modelId))?.access ?? null;
@@ -3309,6 +3666,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       disconnect(modelId, userId);
       throw error;
     }
+  }
+
+  /** The last text checked for each audience, until this turn ends: a change goes to everybody watching as one text. */
+  const checked = new Map<boolean, { readonly data: string; readonly out: string }>();
+  function readableOnce(data: string, privateNotes: boolean): string {
+    const last = checked.get(privateNotes);
+    if (last?.data === data) return last.out;
+    const out = timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, privateNotes));
+    // Only what had to be changed is worth keeping. Text that passes as it is costs one look.
+    if (out !== data) {
+      if (checked.size === 0) setImmediate(() => checked.clear());
+      checked.set(privateNotes, { data, out });
+    }
+    return out;
   }
 
   /**
@@ -3330,14 +3701,17 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const seesPrivateNotes = () => entry?.access === "owner";
     // A view or edit grant does not include internal notes. Apply the same
     // rule to a complete welcome before the hub slices it into opaque text.
-    const readable = (data: string) => timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, seesPrivateNotes()));
+    const readable = (data: string) => readableOnce(data, seesPrivateNotes());
+    const handOver = endpoint.welcome?.bind(endpoint);
     let conn: HubConnection = {
       id: randomUUID(),
       filterBeforeSplit: readable,
+      filtersByField: true,
       send(data: string) {
         if (entry?.active === false) return;
         endpoint.send(readable(data));
       },
+      ...(handOver ? { inProcess: { privateNotes: seesPrivateNotes, receive: (welcome) => { if (entry?.active !== false) handOver(welcome); } } } : {}),
       waitingBytes: () => endpoint.waitingBytes?.() ?? 0,
       yieldAfterWalkJoin: endpoint.yieldAfterWalkJoin,
     };
@@ -3635,6 +4009,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     } finally {
       await closed;
       while (inFlight.size || afterReply.size) await Promise.allSettled([...inFlight, ...afterReply]);
+      showcases.close();
       disposeScripts?.();
       await closeStorage(db, storage);
     }

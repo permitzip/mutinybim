@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readRunInsulation, type RunInsulationSpec, type RunInsulationTakeoff } from "./kit-run-insulation";
 import {
   auditPricingIntegrity,
   bidPackageProblems,
@@ -14,6 +15,7 @@ import {
   costReportDigest,
   fundingMapDigest,
   reviewFundingScope,
+  pricedDeltaToCostReport,
   pricedTakeoffToCostReport,
   prepareCurrencyEvidence,
   reopenCurrencyEvidence,
@@ -147,6 +149,7 @@ export type {
   AuditPricingIntegrityOptions,
   BidLevelingComparison,
   BidLevelingLine,
+  BidLevelingScope,
   BidLevelingSourceCell,
   BidLevelingSourceColumn,
   CoatingArea,
@@ -195,6 +198,9 @@ export type {
   PricedBreakdownTotals,
   PricedDelta,
   PricedDeltaLine,
+  PricedDeltaLineLeftOut,
+  PricedDeltaReport,
+  PricedDeltaReportInput,
   PricedTakeoff,
   PricedTakeoffLineMapping,
   PricedTakeoffReportInput,
@@ -365,6 +371,8 @@ export interface VersionDeltaSpec {
   readonly from?: string;
   readonly to?: string;
 }
+
+export type { RunInsulationLine, RunInsulationSpec, RunInsulationTakeoff } from "./kit-run-insulation";
 
 /** The quantity change between two saved versions (`cost.versionDelta`). */
 export interface VersionDelta {
@@ -764,6 +772,14 @@ export const cost = {
     });
   },
   /**
+   * The insulation the model's duct and pipe runs carry: length and the area of both faces, by system, kind, thickness
+   * and size, with your waste if you give one. Bare runs are listed, and insulated fittings are counted but not
+   * measured. Reads only, no prices. Needs the complete model.
+   */
+  runInsulation(ctx: ScriptContext, spec: RunInsulationSpec = {}): RunInsulationTakeoff {
+    return readRunInsulation(ctx, spec);
+  },
+  /**
    * Straight runs of casework: pieces end to end on one line with the same depth, height and base, their ids in
    * order and their length, in mm. Bases and uppers are separate runs. Gaps, corners and pieces that meet but
    * don't match are listed, never bridged. Reads only: no product, price or countertop. Needs the complete model.
@@ -985,10 +1001,27 @@ export const cost = {
     if ("refused" in flat) throw new ScriptRunError(`${helper}: ${flat.refused}`);
     return { template: BID_PACKAGES_SHEET_ID, options: flat };
   },
-  /** Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. */
+  /**
+   * Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. With
+   * `scope: <bid package>` (#2284) the bids are leveled within that package alone: a package as `cost.bidPackages`
+   * takes it, or one it returned. The package is split again on this revision, only its elements are priced and
+   * checked for gaps, and the answer's `scope` names the package and its elements. A scope needs reads: { all: true }.
+   */
   compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison {
+    const helper = "cost.compareBids";
+    if (options?.scope !== undefined) {
+      const scope = options.scope;
+      if (scope === null || typeof scope !== "object" || Array.isArray(scope)) throw new ScriptRunError(`${helper}: scope must be one bid package, { id, label?, system?, codes?, exclude?, include? }, or one of the packages cost.bidPackages returned.`);
+      return onCompleteWorking(ctx, helper, (model) => {
+        try {
+          return compareCostSources(model, sourceIds, reader, options);
+        } catch (err) {
+          throw new ScriptRunError(`${helper}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }, `${helper} with a scope splits the whole model into the package. Set reads: { all: true } and run the script again.`);
+    }
     try {
-      return onWorking(ctx, "cost.compareBids", (model) => compareCostSources(model, sourceIds, reader, options));
+      return onWorking(ctx, helper, (model) => compareCostSources(model, sourceIds, reader, options));
     } catch (err) {
       throw new ScriptRunError(err instanceof Error ? err.message : String(err));
     }
@@ -1052,6 +1085,12 @@ export const cost = {
   reopenCurrencyEvidence,
   /** Bridge a live `PricedTakeoff` into a digest-pinned `detail_estimate` report for `cost.reconcile()`. */
   fromPricedTakeoff: pricedTakeoffToCostReport,
+  /**
+   * Turn the change order lines `cost.priceDelta` priced into a digest-pinned report for `cost.checkReport` and
+   * `cost.reconcile`, each row with its quantity, unit and unit rate. Credits are marked as deductions. Lines with no
+   * amount are left out of the report and named in `notPriced`, never priced at zero.
+   */
+  fromPricedDelta: pricedDeltaToCostReport,
   /** Canonical SHA-256 digest for pinning a structured `CostReport`. */
   reportDigest: costReportDigest,
   /**

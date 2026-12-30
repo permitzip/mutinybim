@@ -1,4 +1,8 @@
+import { parseConductorSize, sizeLabel } from "@permitzip/bim-calc";
+import { electricalLinkDesign } from "../catalog/feeder-types";
+import { readBranchWireSettings, DEFAULT_BRANCH_WIRE_SETTINGS } from "../circuiting/wire-settings";
 import {
+  drawingCaps,
   peerReads,
   VIEW_LINK_SWEEP_FEATURE,
   rotatePlanVector,
@@ -34,7 +38,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { roundWireCorners } from "./wire-corners";
 import { crossesThrough, drawControlLine, wireHalfGap, type WireSegment } from "./wire-strokes";
-import { categoryLook } from "@permitzip/bim-kernel/categories";
+import { categoryLook, hiddenById } from "@permitzip/bim-kernel/categories";
 import { DEFAULT_TYP_LABEL_TEMPLATE, typLabelFrom, typLabelTemplateOf } from "../catalog/drafting-standard";
 import { distributionKindOf, distributionOf, distributionSupplyLink, electricalConnectorOf } from "../connections/systems";
 import { isLightingController, isLowVoltageControl, switchGroups } from "../controls/switch-groups";
@@ -1445,7 +1449,7 @@ function linkGraphic(model: ModelState, view: ViewElement, link: ServiceLink, sh
       const parts: string[] = [isTyp ? `${baseName} TYP.` : baseName];
       const note = explicitNote?.trim();
       if (note) {
-        parts.push(note.toUpperCase());
+        parts.push(drawingCaps(note));
       } else {
         const desc = (l.description ?? "").toUpperCase();
         const designRec = (l.design?.electrical ?? l.electrical) as Record<string, unknown> | undefined;
@@ -1458,16 +1462,16 @@ function linkGraphic(model: ModelState, view: ViewElement, link: ServiceLink, sh
         }
         const viaMatch = desc.match(/\bVIA\s+(?:TIME\s*CLOCK|CONTACTOR|RELAY|PHOTOCELL|EM\s*TRANSFER|UPS)\b/);
         if (viaMatch) tags.push(viaMatch[0]);
-        const cond = l.electrical?.conductors;
-        const rating = l.electrical?.ratingA;
-        if (
-          settings.style === "chamfered" &&
-          cond &&
-          rating &&
-          ((rating <= 20 && cond.phaseSize !== "12" && cond.phaseSize !== "14") ||
-            (rating > 20 && rating <= 30 && cond.phaseSize !== "10" && cond.phaseSize !== "12"))
-        ) {
-          tags.push(`#${cond.phaseSize} ${cond.material.toUpperCase()}`);
+        const design = electricalLinkDesign(l);
+        const rating = design?.ratingA;
+        if (settings.style === "chamfered" && (rating === 15 || rating === 20 || rating === 30)) {
+          const cond = design?.conductors;
+          const stated = cond?.phaseSize ?? readBranchWireSettings(model.elements).copper[rating];
+          const size = parseConductorSize(stated);
+          const material = cond?.material ?? "cu";
+          if (size !== DEFAULT_BRANCH_WIRE_SETTINGS.copper[rating] || material !== "cu") {
+            tags.push(`${size ? sizeLabel(size) : stated} ${material.toUpperCase()}`);
+          }
         }
         if (tags.length > 0) parts.push(`(${tags.join(", ")})`);
       }
@@ -1712,8 +1716,11 @@ export function deriveCircuitGraphics(model: ModelState, view: ViewElement, show
   const links = new Map<string, ServiceLink>();
   for (const part of shown.values()) {
     for (const id of Object.values(part.served ?? {})) {
+      // A plan can keep the devices and switch legs but hide their power circuit.
+      if (hiddenById(view.props, id)) continue;
       const link = model.elements[id];
-      if (link?.kind === "service_link" && link.role === "branch") links.set(id, link);
+      if (link?.kind !== "service_link") continue;
+      if (link.role === "branch" || (link.role === "feeder" && link.trade === "electrical" && settings.hints[id])) links.set(id, link);
     }
   }
   const typicals = new Map<string, TypicalSpec>();
@@ -1735,6 +1742,31 @@ export function deriveCircuitGraphics(model: ModelState, view: ViewElement, show
   }
   if (settings.showCircuits || settings.homeRuns) {
     for (const link of [...links.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      // A feeder has a real source and destination. Only draw explicitly routed spans
+      // between visible endpoints. Never infer a tree, a home run or typical copies.
+      if (link.role === "feeder") {
+        if (!settings.showCircuits || settings.style === "numbers") continue;
+        const source = shown.get(link.source.elementId);
+        const hint = settings.hints[link.id];
+        if (!source || !hint) continue;
+        const paths: Vec2[][] = [];
+        const joins: Array<[string, string]> = [];
+        for (const member of link.members) {
+          const load = shown.get(member.elementId);
+          if (!load || load.id === source.id) continue;
+          const pins = spanWaypoints(hint, source.id, load.id);
+          if (!pins) continue;
+          const a = nodeOf(model, source, link.source.port, scale, detail, symbolScale);
+          const b = nodeOf(model, load, member.connector, scale, detail, symbolScale);
+          const radius = spanRadiusOverride(settings, hint, bendKey(a.id, b.id)) ?? settings.chamferRadiusMm;
+          const path = joinPath(settings.style, a, b, pins, false, drawn, scale, radius);
+          if (settings.style !== "arcs") drawn.add(path);
+          paths.push(path);
+          joins.push([a.id, b.id]);
+        }
+        if (paths.length) out.push({ key: link.id, linkId: link.id, kind: "circuit", priority: hint.priority ?? 3, dashed: false, paths, joins, homeRun: null, numbers: [] });
+        continue;
+      }
       // A circuit wholly inside one typical repeats with it.
       const groups = new Set(link.members.map((m) => model.elements[m.elementId]?.groupId));
       const only = groups.size === 1 ? [...groups][0] : undefined;
@@ -2021,7 +2053,7 @@ export function circuitHomeRunsOnPaper(model: ModelState, rawView: ViewElement, 
     const segLen = Math.max(1e-6, dist(lastSegFrom, tipPaper));
     const u = { x: (tipPaper.x - lastSegFrom.x) / segLen, y: (tipPaper.y - lastSegFrom.y) / segLen };
     const n = { x: -u.y, y: u.x };
-    const text = textLook?.uppercase ? hr.label.toUpperCase() : hr.label;
+    const text = textLook?.uppercase ? drawingCaps(hr.label) : hr.label;
     const w = Math.max(labelSize, text.length * labelSize * 0.62);
     const defaultPos = homeRunLabel(fromPaper, tipPaper, u, n, w, labelSize, hr.sweep)[0];
     const rawLabelAt = hr.labelAt ? toPaper(hr.labelAt) : defaultPos.at;
@@ -2390,7 +2422,7 @@ function drawCircuitGraphicsInk(
         }
         if (drawLabels) {
           const rawText = source.homeRun.label;
-          const text = textLook?.uppercase ? rawText.toUpperCase() : rawText;
+          const text = textLook?.uppercase ? drawingCaps(rawText) : rawText;
           const w = text.length * labelSize * 0.6;
           if (text !== "") {
             if (source.homeRun.labelAt) {

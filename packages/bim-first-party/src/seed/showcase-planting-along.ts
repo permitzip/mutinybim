@@ -2,7 +2,7 @@
 import { builtinPartType, measuredRuns, mixPoints, pathPoints, type Command, type Vec2 } from "@permitzip/bim-kernel";
 import { LANDSCAPE_PART_TYPE_ID } from "@permitzip/bim-pack-civil";
 
-/** C-138 (#218): two rows of plants beside a bent walk, as `civil.plantingAlong` places them, and the mulch for a bed. */
+/** C-142 (#218): two rows of plants beside a bent walk, as `civil.plantingAlong` places them, and the mulch for a bed. */
 export const PLANTING_ALONG_SHEET = "sheet-c138";
 const FT = 304.8;
 const at = (x: number, y: number): Vec2 => ({ x: Math.round((1000 + x) * FT), y: Math.round((-2300 + y) * FT) });
@@ -37,13 +37,13 @@ export function showcasePlantingAlong(): readonly Command[] {
         // Not classed as project plants, so C-104's plant schedule and spread note leave this sample out.
       ];
     }),
-    { type: "create_group", groupId: GROUP, name: "C-138 Path planting", defaultVisibility: "hide" },
+    { type: "create_group", groupId: GROUP, name: "C-142 Path planting", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: [WALK, BED, ...plants.map((p) => p.id)], groupId: GROUP },
     {
       type: "create_view", viewId: PLAN, name: "Planting beside a walk", viewType: "floor_plan", crop: { min: at(-4, -10), max: at(72, 28) },
       props: { level: "Level 1", scale: 96, discipline: "civil", phaseId: "phase-2-data-center", phaseFilterId: "pf-complete", hiddenCategories: ["grids"], groupDisplay: { [GROUP]: "show" } },
     },
-    { type: "create_sheet", sheetId: PLANTING_ALONG_SHEET, number: "C-138", name: "PLANTING BESIDE A WALK", discipline: "civil", group: "Civil", sortOrder: 138, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: PLANTING_ALONG_SHEET, number: "C-142", name: "PLANTING BESIDE A WALK", discipline: "civil", group: "Civil", sortOrder: 142, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-c138-plan", sheetId: PLANTING_ALONG_SHEET, viewId: PLAN, center: { x: 150, y: 90 } },
     {
       type: "create_text_note", itemId: "note-c138", ownerId: PLANTING_ALONG_SHEET, at: { x: 22, y: 178 }, width: 300, textSize: 2.6,

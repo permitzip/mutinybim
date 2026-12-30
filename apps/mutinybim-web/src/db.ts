@@ -17,9 +17,12 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { ORGANIZATION_SCHEMA, sqliteOrganizations, type Organizations, type Audience } from "./organizations";
 import { occupiedSlots, sqliteTransfers, SQLITE_TRANSFER_SCHEMA, type Transfers } from "./model-transfers";
 import { sqliteInvitations, SQLITE_INVITATION_SCHEMA, type Invitations } from "./model-invitations";
 import { sqliteModelFiles, SQLITE_MODEL_FILES_SCHEMA, type ModelFiles } from "./model-files";
+import { sqliteIssuedSheetShares, SQLITE_ISSUED_SHEET_SHARES_SCHEMA, type IssuedSheetShares } from "./issued-sheet-shares";
+import { readRows, teamGrantSchema, type TeamGrant } from "./model-audience";
 import { SQLITE_MODEL_ACCESS, SQLITE_SHARED_MODELS, SQLITE_TEAM_SCHEMA } from "./team-access";
 
 export interface UserRow {
@@ -65,6 +68,7 @@ export type ShareRole = "view" | "edit";
 /** What a creation form asked for. A template form also says which model it copies and how much of it. */
 export type CreationStart = "blank" | "sample" | `${"template" | "setup" | "everything"}:${string}`;
 export interface ModelCreation {
+  readonly audience?: Audience;
   readonly owner_id: string;
   readonly creation_key: string;
   readonly model_id: string;
@@ -439,7 +443,9 @@ CREATE TABLE IF NOT EXISTS linked_offers (
 export interface WebStore {
   readonly transfers: Transfers;
   readonly invitations: Invitations;
+  readonly organizations: Organizations;
   readonly files: ModelFiles;
+  readonly issuedSheetShares: IssuedSheetShares;
   close(): Promise<void>;
 
   createUser(input: { id: string; email: string; displayName: string; passwordHash: string | null }): Promise<UserRow>;
@@ -520,6 +526,8 @@ export interface WebStore {
   sharedWith(userId: string): Promise<readonly SharedModelRow[]>;
   /** Editor grants on this model, including team grants. Never a directory or a handover grant. */
   modelEditors(modelId: string): Promise<readonly Pick<UserRow, "id" | "display_name">[]>;
+  /** Team grants on this model by role and date. Never the team's id, name or members. */
+  teamGrantsOf(modelId: string): Promise<readonly TeamGrant[]>;
   /** Personal grants only. A model handover offer binds to one of these grants. */
   sharesOf(modelId: string): Promise<readonly ShareRow[]>;
   changeShareRole(modelId: string, userId: string, ownerId: string, grantId: string, role: ShareRole): Promise<boolean>;
@@ -642,6 +650,9 @@ export function toModelCreation(row: unknown): ModelCreation {
     throw new Error("Invalid model creation record");
   }
   return { owner_id: str(row, "owner_id"), creation_key: str(row, "creation_key"), model_id: str(row, "model_id"),
+    ...(row.organization_id == null ? {} : { audience: {
+      organization_id: str(row, "organization_id"), organization_role: shareRole(row.organization_role),
+    } }),
     name: str(row, "name"), starter, starter_hash: str(row, "starter_hash"), state };
 }
 
@@ -870,7 +881,13 @@ export function openDb(file: string): WebStore {
     }
     // Needs the models and users tables only, so it doesn't take an upgrade number.
     db.exec(SQLITE_INVITATION_SCHEMA);
+    db.exec(ORGANIZATION_SCHEMA);
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('model_creations') WHERE name = 'organization_id'").get()) {
+      db.exec("ALTER TABLE model_creations ADD COLUMN organization_id TEXT");
+      db.exec("ALTER TABLE model_creations ADD COLUMN organization_role TEXT CHECK (organization_role IN ('view','edit'))");
+    }
     db.exec(SQLITE_MODEL_FILES_SCHEMA);
+    db.exec(SQLITE_ISSUED_SHEET_SHARES_SCHEMA);
   });
 
   function creationByKey(ownerId: string, key: string): ModelCreation | null {
@@ -898,8 +915,10 @@ export function openDb(file: string): WebStore {
 
   return {
     transfers: sqliteTransfers(db, writeTransaction),
+    organizations: sqliteOrganizations(db, writeTransaction),
     invitations: sqliteInvitations(db, writeTransaction),
     files: sqliteModelFiles(db, writeTransaction),
+    issuedSheetShares: sqliteIssuedSheetShares(db, writeTransaction),
     async close() {
       db.close();
     },
@@ -1134,16 +1153,19 @@ export function openDb(file: string): WebStore {
     async reserveCreation(input, limit) {
       return writeTransaction(() => {
         const prior = creationByKey(input.owner_id, input.creation_key);
-        if (prior) return prior.name === input.name && prior.starter === input.starter ? prior : "conflict";
+        if (prior) return prior.name === input.name && prior.starter === input.starter &&
+          prior.audience?.organization_id === input.audience?.organization_id &&
+          prior.audience?.organization_role === input.audience?.organization_role ? prior : "conflict";
         if (occupiedSlots(db, input.owner_id) >= limit) return "quota";
         const used = db.prepare(`SELECT 1 FROM models WHERE id = ?
           UNION ALL SELECT 1 FROM model_creations WHERE model_id = ?
           UNION ALL SELECT 1 FROM model_transfers WHERE model_id = ? LIMIT 1`)
           .get(input.model_id, input.model_id, input.model_id);
         if (used) return "id_used";
-        db.prepare(`INSERT INTO model_creations (owner_id, creation_key, model_id, name, starter, starter_hash, state)
-          VALUES (?, ?, ?, ?, ?, ?, 'reserved')`)
-          .run(input.owner_id, input.creation_key, input.model_id, input.name, input.starter, input.starter_hash);
+        db.prepare(`INSERT INTO model_creations (owner_id, creation_key, model_id, name, starter, starter_hash, state, organization_id, organization_role)
+          VALUES (?, ?, ?, ?, ?, ?, 'reserved', ?, ?)`)
+          .run(input.owner_id, input.creation_key, input.model_id, input.name, input.starter, input.starter_hash,
+            input.audience?.organization_id ?? null, input.audience?.organization_role ?? null);
         return { ...input, state: "reserved" as const };
       });
     },
@@ -1156,6 +1178,11 @@ export function openDb(file: string): WebStore {
           const at = now();
           db.prepare("INSERT INTO models (id, owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
             .run(row.model_id, ownerId, row.name, at, at);
+          // Publish once, even after recovery. A revoked membership leaves the new model private.
+          if (row.audience) db.prepare(`INSERT INTO team_shares(model_id,team_id,role,shared_by,created_at)
+            SELECT ?, r.team_id, ?, r.user_id, ? FROM organization_roster r JOIN users u ON u.id = r.user_id
+            WHERE r.team_id = ? AND r.user_id = ? AND u.email_confirmed_at IS NOT NULL`)
+            .run(row.model_id, row.audience.organization_role, at, row.audience.organization_id, ownerId);
         }
         db.prepare("UPDATE model_creations SET state = ? WHERE owner_id = ? AND creation_key = ?").run(state, ownerId, key);
         return { ...row, state };
@@ -1194,6 +1221,9 @@ export function openDb(file: string): WebStore {
       return db.prepare(`SELECT DISTINCT u.id, u.display_name FROM model_share_sources s
         JOIN users u ON u.id = s.user_id WHERE s.model_id = ? AND s.role = 'edit' ORDER BY u.id`)
         .all(modelId).map(r => ({ id: str(r, "id"), display_name: str(r, "display_name") }));
+    },
+    async teamGrantsOf(modelId) {
+      return readRows(teamGrantSchema, db.prepare("SELECT role, created_at FROM team_shares WHERE model_id = ? ORDER BY created_at").all(modelId), "team grants");
     },
     async sharesOf(modelId) {
       return db
