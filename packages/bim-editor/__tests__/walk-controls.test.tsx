@@ -30,6 +30,15 @@ test('an H typed into a field, or with a modifier, is left alone', () => {
   expect(screen.getByRole('status')).toHaveTextContent('Flying')
 })
 
+test('letters inside a custom search field neither hide the controls nor point', () => {
+  render(<><div role="searchbox"><span>Search</span></div><WalkControls onPoint={point} flying /></>)
+  const field = screen.getByText('Search')
+  fireEvent.keyDown(field, { code: 'KeyH' })
+  fireEvent.keyDown(field, { code: 'KeyP' })
+  expect(screen.getByRole('status')).toBeInTheDocument()
+  expect(point).not.toHaveBeenCalled()
+})
+
 test('P points at what is in view, with the keys shown or hidden, and never places a part', () => {
   const shortcut = jest.fn()
   window.addEventListener('keydown', shortcut)
