@@ -3482,7 +3482,7 @@ test("a proposal and a proposal of a proposal read Main's linked IFC for edits, 
   } finally { await client.close(); }
 }, 180000);
 
-test.each([false, true])("model pull request scripts read a review and publish only an approved agent comment at that version (picture %s)", async withPicture => {
+test.each([false, true])("model pull request scripts confirm on Main and honor the review branch rule at that version (picture %s)", async withPicture => {
   const image = { alt: "Upper floor detail", dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII=" };
   const email = "review-owner@example.test";
   const owner = await signUp(email, "Robin");
@@ -3567,6 +3567,40 @@ test.each([false, true])("model pull request scripts read a review and publish o
     expect(await read()).toEqual(saved);
     expect((await app!.models.head(projectId))?.revision).toBe(0);
     expect((await app!.models.headFor(projectId, made.branch.modelId))?.revision).toBe(0);
+    // Exercise a real 3D capture through script parsing, the branch gate and persisted review.
+    const attachment = withPicture ? { image: {
+      alt: "Water running from the tap in Walk",
+      dataUrl: "data:image/png;base64," + (await readFile(path.join(REPO_ROOT, "docs/review/walk-running-water/tap-light.png"))).toString("base64"),
+    } } : {};
+    const post = `pullRequests.reply(ctx, ${JSON.stringify({ threadId, body: "Upper floor checked.", ...attachment })});`;
+    const previewReply = () => call(fresh, "bim_run_script", { ...target, branch: made.branch.branchId, script: { source: source(post) } });
+    expect(await previewReply()).not.toHaveProperty("lands_without_approval");
+    const manager = await connect(await signInAssistant(owner), () => "accept");
+    const setRule = async (mode: "none" | "each_step") => {
+      const rule = await call(manager, "bim_run_script", { ...target, branch: "main", script: { source: APPROVALS_SCRIPT(mode) } });
+      expect(await call(manager, "bim_apply_output", (rule.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    };
+    try {
+      await setRule("none");
+      const onMain = await run(fresh, post);
+      expect(onMain).toMatchObject({ status: "previewed" });
+      expect(onMain).not.toHaveProperty("lands_without_approval");
+      const ready = await previewReply();
+      expect(ready).toMatchObject({ status: "previewed", lands_without_approval: true, nothing_changed: true });
+      expect(await read()).toMatchObject({ version: saved.version, threads: saved.threads });
+      const apply = (p: Body) => call(fresh, "bim_apply_output", (p.apply_with as { args: Body }).args);
+      expect(await apply(ready)).toMatchObject({ status: "saved", approved_by: "branch_rule", pull_id: pull.id, version: saved.version + 1 });
+      const after = await read();
+      expect(after).toMatchObject({ threads: [{ comments: [expect.anything(), {
+        body: "Upper floor checked.", agent: { name: "Test Assistant" }, ...attachment,
+      }] }] });
+      expect(await apply(ready)).not.toMatchObject({ status: "saved" });
+      const next = await previewReply();
+      expect(next).toHaveProperty("lands_without_approval", true);
+      await setRule("each_step");
+      expect(await apply(next)).toMatchObject({ status: "not_approved" });
+      expect(await read()).toMatchObject({ version: after.version, threads: after.threads });
+    } finally { await manager.close(); }
   } finally { await fresh.close(); }
 }, 120_000);
 

@@ -9026,7 +9026,7 @@ export default defineScript({
   },
   {
     name: "pullRequests.comment",
-    summary: "Start a discussion on one model pull request. Set reads.pullRequests to its id. Supply a body and optionally an element, view, sheet or revision anchor at the reviewed branch head. A person confirms each assistant post. Use one action per script without edits. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
+    summary: "Start a discussion on one model pull request. Set reads.pullRequests to its id. Supply a body and optionally an element, view, sheet or revision anchor at the reviewed branch head. For unattended posts, run on the review’s own development branch and check lands_without_approval. Main always asks. Use one action per script without edits. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "comment(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; body: string; anchor?: ScriptPullAnchor }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     if (pr?.canComment) pullRequests.comment(ctx, { body: "Please check the clearance at the door." });
@@ -9036,7 +9036,7 @@ export default defineScript({
   },
   {
     name: "pullRequests.reply",
-    summary: "Reply as the assistant to one open thread in the model pull request named by reads.pullRequests. Use the thread id from pullRequests.get. The person confirms the reply. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
+    summary: "Reply as the assistant to one open thread in the model pull request named by reads.pullRequests. Use the thread id from pullRequests.get. For unattended posts, run on the review’s own development branch and check lands_without_approval. Main always asks. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "reply(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; threadId: string; body: string }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     const thread = pr?.threads.find(t => !t.resolved);
@@ -9047,7 +9047,7 @@ export default defineScript({
   },
   {
     name: "pullRequests.finding",
-    summary: "Record a finding as an assistant comment anchored to the reviewed revision or an element, view or sheet. Use the pull request id in reads.pullRequests and its branchHead as revision. The person confirms the post. Findings do not change automated checks or review decisions. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
+    summary: "Record a finding as an assistant comment anchored to the reviewed revision or an element, view or sheet. Use the pull request id in reads.pullRequests and its branchHead as revision. For unattended posts, run on the review’s own development branch and check lands_without_approval. Main always asks. Findings do not change automated checks or review decisions. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "finding(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; anchor: ScriptPullAnchor; body: string }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     if (pr?.canComment) pullRequests.finding(ctx, { anchor: { kind: "revision", id: String(pr.branchHead), revision: pr.branchHead }, body: "The return path needs coordination." });
@@ -9099,7 +9099,7 @@ export default defineScript({
   },
   {
     name: "branches.setApprovals",
-    summary: "A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step. Choosing `none` allows all authorized editors’ agents to apply edits, deletes, rebases and merges into the active development branch unattended. Only verified open development branches qualify. Check `lands_without_approval` in the preview. Main, sign-offs, locks, library writes, exports, proposals to Main and closing a branch still require approval. Read the rule on Main with `branches.approvals(ctx)`.",
+    summary: "A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step. Choosing `none` allows all authorized editors’ agents to apply edits, deletes, rebases and merges into the active development branch unattended. This covers comments, replies and findings with pictures on that branch’s own pull requests. Requests for review still ask. Only verified open development branches qualify. Check `lands_without_approval` in the preview. Main, sign-offs, locks, library writes, exports, proposals to Main and closing a branch still require approval. Read the rule on Main with `branches.approvals(ctx)`.",
     signature: "setApprovals(ctx: ScriptContext, spec: BranchApprovalsSpec): void",
     example: layout(`    // On Main, as the model's owner: allow unattended edits on eligible development branches.\n    branches.setApprovals(ctx, { approvals: "none" });\n    ctx.label("Allow unattended work on eligible development branches");`, "{}"),
     searchPhrases: ["approval on branches", "no approval on branch", "yolo branch", "protected branch", "branch protection", "stop asking for approval on branch", "turn off branch approvals", "approve every step on branches"],
