@@ -269,9 +269,9 @@ Requests an approval-gated hosted branch merge into Main (or the branch's parent
 approveMerge(ctx: ScriptContext, spec?: BranchApproveMergeSpec): void
 ```
 
-Topics: branch, branches, merge, approve merge, branch merge, merge into main, pull request, hosted branch, approval, land merge
+Topics: approve merge, approval-gated merge, pull request, hosted branch, approval, land merge
 
-Search phrases: approveMerge, branches.approveMerge, branches.merge, approve merge, approve and merge branch, approve branch merge, execute branch merge, land branch into main, merge branch into main, merge to main, branch merge execution, approval-gated merge, approve pull request and merge, merge approved branch, complete branch merge
+Search phrases: approveMerge, branches.approveMerge, approve merge, approve and merge branch, approve branch merge, execute branch merge, land branch into main, branch merge execution, approval-gated merge, approve pull request and merge, merge approved branch, complete branch merge
 
 <details><summary>Example script</summary>
 

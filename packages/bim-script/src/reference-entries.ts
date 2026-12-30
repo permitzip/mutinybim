@@ -8818,7 +8818,7 @@ export default defineScript({
     signature: "approveMerge(ctx: ScriptContext, spec?: BranchApproveMergeSpec): void",
     example: layout(`    branches.approveMerge(ctx, {\n      branch: "Design Option B",\n      note: "Reviewed and approved for Main",\n    });\n    ctx.label("Approve and merge Design Option B into Main");`, "{}"),
     searchPhrases: ["approveMerge", "branches.approveMerge", "approve merge", "approve and merge branch", "approve branch merge", "execute branch merge", "land branch into main", "branch merge execution", "approval-gated merge", "approve pull request and merge", "merge approved branch", "complete branch merge"],
-    topics: ["approve merge", "branch merge", "approval-gated merge", "pull request", "hosted branch", "approval", "land merge"],
+    topics: ["approve merge", "approval-gated merge", "pull request", "hosted branch", "approval", "land merge"],
   },
   {
     name: "branches.rebaseFromMain",
