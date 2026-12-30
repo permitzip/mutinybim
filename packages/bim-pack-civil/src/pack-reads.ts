@@ -30,6 +30,7 @@ import { evaluateSiteStatistics } from "./site-zoning";
 import { evaluateEscPlan } from "./esc";
 import { CIVIL_CLEAR_VISION_READ } from "./clear-vision";
 import { CIVIL_PATH_REVIEW_READ } from "./path-review";
+import { CIVIL_PLANT_SHADE_READ } from "./plant-shade";
 import { evaluateLandscaping } from "./landscaping";
 import { CIVIL_PLANT_SPREAD_READ } from "./plant-spread";
 import { CIVIL_PLANT_LIST_READ } from "./plant-list";
@@ -667,5 +668,6 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_ESC_SUMMARY_READ,
   CIVIL_CLEAR_VISION_READ,
   CIVIL_PATH_REVIEW_READ,
+  CIVIL_PLANT_SHADE_READ,
   CIVIL_PLANT_SPREAD_READ,
 ];

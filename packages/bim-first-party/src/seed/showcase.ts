@@ -296,6 +296,7 @@ import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseEmergencySourcePorts, showcaseEmergencySourceRuns, showcaseEmergencySourceSheet } from "./showcase-emergency-source-ports";
 import { showcaseSweepPrecision, showcaseSweepPrecisionSheet } from "./showcase-sweep-precision";
+import { showcaseFixtureUnitSources } from "./showcase-fixture-unit-sources";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
 import { RUN_PARTS_STORM_SYSTEM, RUN_PARTS_WATER_SYSTEMS, showcaseRunPartsPipes, showcaseRunPartsPrint, showcaseRunPartsSheet } from "./showcase-run-parts";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
@@ -397,6 +398,7 @@ import { showcaseRatedCrossings } from "./showcase-rated-crossings";
 import { showcaseFurnitureList } from "./showcase-furniture-list";
 import { showcaseWetAreas } from "./showcase-wet-areas";
 import { showcaseSunHours } from "./showcase-sun-hours";
+import { showcaseSunContext } from "./showcase-sun-context";
 import { showcaseFfeNote, showcaseFfeSchedule } from "./showcase-ffe-schedule";
 import { showcaseRoomProgramSheet } from "./showcase-room-program";
 import { showcaseProjectMaterials, showcaseProjectMaterialsSheet } from "./showcase-project-materials";
@@ -412,6 +414,7 @@ import { showcaseRecordEvidenceDecision, showcaseRecordEvidenceSheet } from "./s
 import { showcaseValueBasisCommands, showcaseValueBasisSheet } from "./showcase-value-basis";
 import { showcaseIfcExportCoverageSheet } from "./showcase-ifc-export-coverage";
 import { showcaseIdsCheckSheet } from "./showcase-ids-check";
+import { showcaseCadRevisionPairSheet } from "./showcase-cad-revision-pair";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseScanToWallsSheet } from "./showcase-scan";
@@ -9473,6 +9476,39 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseExpansionTank());
   // P-131: the east roof's own drain and scupper, checked against the roof.
   m = runCmds(m, showcaseRoofDrainage());
+
+  // A-101 as a revision pair: the issued PDF of revision A, then revision B's DWG (grid C moves 1 ft east and a
+  // storage partition is added) and its PDF, reissued with the grid move but without the partition. Hidden, so
+  // the drawings are unchanged; documents.compareUnderlayLinework with sheets reports the partition missing from the sheet.
+  const PT_PER_FT = 9; // 1/8" = 1'-0": one foot prints as 1/8 inch, 9 points.
+  const printed = (segs: ReadonlyArray<readonly [number, number, number, number, number]>) =>
+    segs.map(([x1, y1, x2, y2]): readonly [number, number, number, number, number] => [x1 * PT_PER_FT, y1 * PT_PER_FT, x2 * PT_PER_FT, y2 * PT_PER_FT, 0]);
+  const revBGrid = gridSegs.map((s): readonly [number, number, number, number, number] => (s[0] === 34 && s[2] === 34 ? [35, s[1], 35, s[3], s[4]] : s));
+  const revBPartition: readonly [number, number, number, number, number] = [25, 0.5, 25, 13.5, 0];
+  const a101Pair = (underlayId: string, name: string, format: "dwg" | "pdf", segments: ReadonlyArray<readonly [number, number, number, number, number]>): Command => ({
+    type: "place_underlay",
+    underlayId,
+    levelId: "L1",
+    source: { format, provider: "local.cad", ref: `showcase/${name}`, name, ...(format === "pdf" ? { page: 1 } : {}) },
+    placement: { kind: "level", levelId: "L1", elevationOffsetMm: -5 },
+    displayMode: "background",
+    colorMode: "halftone",
+    opacityPct: 55,
+    locked: true,
+    calibration: format === "pdf" ? { method: "stated_scale", scale: "1/8\" = 1'-0\"" } : { method: "cad_units", unit: "ft" },
+    vectors: format === "pdf"
+      ? { layers: [{ name: "PDF-000000", color: "#000000", visible: true }], segments: printed(segments), bounds: { minX: -27, minY: -27, maxX: 531, maxY: 292.5 } }
+      : { cadUnit: "ft", layers: [{ name: "A-WALL", color: "#334155", visible: true }, { name: "A-GRID", color: "#94a3b8", visible: true }], segments, bounds: { minX: -3, minY: -3, maxX: 59, maxY: 32.5 } },
+  });
+  m = runCmds(m, [
+    a101Pair("cad-arch-plan-l1-pdf", "A-101_Arch_Floor_Plan.pdf", "pdf", [...l1WallSegs, ...gridSegs]),
+    a101Pair("cad-arch-plan-l1-rev-b", "A-101_Arch_Floor_Plan_Rev_B.dwg", "dwg", [...l1WallSegs, ...revBGrid, revBPartition]),
+    a101Pair("cad-arch-plan-l1-rev-b-pdf", "A-101_Arch_Floor_Plan_Rev_B.pdf", "pdf", [...l1WallSegs, ...revBGrid]),
+    ...["cad-arch-plan-l1-pdf", "cad-arch-plan-l1-rev-b", "cad-arch-plan-l1-rev-b-pdf"].map((underlayId): Command => ({ type: "edit_underlay", underlayId, hidden: true })),
+  ]);
+  // G-948: the live cross-check of that pair, DWG against its reissued PDF.
+  m = runCmds(m, showcaseCadRevisionPairSheet(m));
+
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
   // P-133: the building's own tankless heater vent, measured.
@@ -9492,6 +9528,8 @@ function buildShowcase(modelId: string): ModelState {
   // A-1187: small trims keep the size they were given (#363).
   m = runCmds(m, showcaseSweepPrecision());
   m = runCmds(m, showcaseSweepPrecisionSheet(m));
+  // P-148: where the fixtures' supply and drainage units come from (#259).
+  m = runCmds(m, showcaseFixtureUnitSources(m));
   m = runCmds(m, airRing());
   m = runCmds(m, airRingSheet(m));
   // P-147: an RPZ, hangers, a balancing valve, a pull box and roof overflow, on runs of their own.
@@ -11313,6 +11351,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [showcaseWetSupplyMarkers(m, "tee")]);
   m = runCmds(m, [showcaseWetSupplyMarkers(m, "supply")]);
   m = runCmds(m, showcaseWetSheet(m, "fp609"));
+  m = runCmds(m, showcaseSunContext(m));
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-476 (#2340): one instance field (acoustic rating) reviewed on the same walls and Level 1, nothing applied.

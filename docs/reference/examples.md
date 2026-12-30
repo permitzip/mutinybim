@@ -14356,6 +14356,57 @@ export default defineScript({
 });
 ```
 
+## Show where each fixture unit value comes from
+
+Places three lavatories and a water closet, states a made-up project source for the lavatory's units, and prints a schedule and a report: stated, set on one fixture, and not stated.
+
+Run it: `npm run example -- fixture-unit-sources`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fixture-unit-sources.ts`](../../packages/bim-script/examples/fixture-unit-sources.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- fixture-unit-sources
+ * Shows where each fixture's water and drainage fixture units come from, in a schedule and a report.
+ *
+ * The lavatory's units and their source are made up. Take yours from the code edition your project has adopted.
+ * The kit holds no code table, so it can't tell you whether a stated source is right.
+ */
+import { building, defineScript, documents, equipment, plumbing, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-948", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Place sample fixtures, say where the lavatory's fixture units come from, and list every fixture's source." });
+    const level = building.level(ctx, { name: "Fixture unit study", elevation: ft(400), buildingStory: false });
+    const lavs = [0, 4, 8].map((x, i) => equipment.place(ctx, { level, type: "builtin:plumbing-lavatory@1", at: { x: ft(x), y: ft(0) }, mark: `L-S${i + 1}` }));
+    const closet = equipment.place(ctx, { level, type: "builtin:plumbing-wc-flush-tank@1", at: { x: ft(12), y: ft(0) }, mark: "WC-S1" });
+
+    const source = { document: "Example fixture list", edition: "Rev A", method: "public use" };
+    plumbing.setFixtureUnits(ctx, {
+      connectionType: "LAV",
+      supply: { cold: 1.5, hot: 1.5, total: 2, source: { ...source, table: "Sheet 1, row LAV" } },
+      drainage: { dfu: 1, source: { ...source, table: "Sheet 2, row LAV" } },
+    });
+    // One lavatory drains more than its type says, for a reason worth keeping.
+    const third = lavs[2];
+    if (third) ctx.edit({ type: "create_load", loads: [{ id: "lp-study-l3", anchor: { kind: "part", partId: third.id }, connectionType: "LAV", values: { dfu: 2 }, source: { kind: "engineer", ref: "Example: serves a hair wash" } }] });
+
+    const answer = plumbing.fixtureUnitSources(ctx, [...lavs, closet]);
+    ctx.report("How many values have a source", answer.counts);
+    ctx.report("Drainage units and their sources", answer.rows.map((r) => ({ mark: r.mark, dfu: r.values.dfu?.value ?? null, status: r.values.dfu?.status ?? null, source: r.values.dfu?.text ?? "" })));
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "FIXTURE UNIT SOURCES" });
+    const schedule = documents.schedule(ctx, { template: "plumbing:schedule_template:fixture_unit_source_schedule", name: "Sample fixture units and their sources", filters: [{ path: "mark", op: "contains", value: "-S" }] });
+    documents.place(ctx, sheet, schedule, { x: mm(200), y: mm(120) });
+    ctx.label("Fixture units listed with their sources");
+  },
+});
+```
+
 ## Check a hot water return and the pipe to each tap
 
 A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.
@@ -28628,6 +28679,76 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: mm(112), y: mm(70) });
     documents.placeCalcBlock(ctx, sheet, "architecture.sun_hours", { x: mm(212), y: mm(20) }, {
       title: "TERRACE, 21 DECEMBER", options: { date: "2027-12-21", over: `Terrace = ${terrace}`, gridMm: 500, points: `Bench = ${X + 5000}, ${Y + 1500}, 450`, levelId: level },
+    });
+  },
+});
+```
+
+## Count the sun a terrace loses to the ground, a tree and a neighbour
+
+A terrace with a bench, a bank of ground, a tree with a stored size and a neighbouring block typed with its source. Winter sun is counted with each on its own and with all three, and a live block on a new sheet names what was counted.
+
+Run it: `npm run example -- sun-hours-context`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sun-hours-context.ts`](../../packages/bim-script/examples/sun-hours-context.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * What the ground, a tree and a neighbour each take from a terrace's winter sun.
+ *
+ * Sun is counted at a bench on 21 December five times: with nothing round it, then with a bank of ground, a tree
+ * and a neighbouring block, each on its own, then with all three. Sheet A-1182 shows a live block of the count
+ * with the ground and the tree. The block's size is typed with its source, because a block isn't in the model.
+ *
+ * All sizes here are made up. A clear day's geometry: no test against a planning or solar access rule.
+ *
+ * Run: npm run example -- sun-hours-context
+ */
+import { building, civil, defineScript, documents, units, type SunContextSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+// Clear of anything else in the model.
+const X = 700_000, Y = 420_000;
+const at = (x: number, y: number) => ({ x: mm(X + x), y: mm(Y + y) });
+/** Level ground with a bank 14 m high, 28 m to the south. Northing, easting and height in metres. */
+const rows = [[-60, 200], [-40, 200], [-28, 214], [-16, 200], [40, 200]].flatMap(([y = 0, z = 0]) => [-60, 60].map((x) => [Y / 1000 + y, X / 1000 + x, z]));
+const faces = [1, 3, 5, 7].flatMap((a) => [[a, a + 1, a + 2], [a + 1, a + 3, a + 2]]);
+const landXml = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces><Surface name="Sample bank"><Definition surfType="TIN"><Pnts>${rows.map((p, i) => `<P id="${i + 1}">${p.join(" ")}</P>`).join("")}</Pnts><Faces>${faces.map((f) => `<F>${f.join(" ")}</F>`).join("")}</Faces></Definition></Surface></Surfaces></LandXML>`;
+
+export default defineScript({
+  kind: "layout",
+  // Anything in the model can cast a shadow.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Count the winter sun on a bench with the ground, a tree and a neighbouring block, one at a time and together." });
+    if (!building.siteLocation(ctx).location) building.setSiteLocation(ctx, { location: { latitudeDeg: 37.5407, longitudeDeg: -77.436, timeZoneOffsetHours: -5, label: "Sample site" } });
+    const level = building.level(ctx, { name: "Sun context", elevation: m(200) });
+    building.floor(ctx, { level, points: [at(0, 0), at(10_000, 0), at(10_000, 5000), at(0, 5000)], thickness: mm(150) });
+
+    civil.importLandXml(ctx, { landXml, level });
+    const ground = ctx.read<{ surfaces: { id: string; name: string }[] }>("civil.grading_surfaces").surfaces.find((x) => x.name === "Sample bank")?.id;
+    if (!ground) throw new Error("The sample ground wasn't made.");
+    civil.plant(ctx, { id: "sun-tree", species: "royal_palm", level, at: at(8000, -4000) });
+    ctx.edit({ type: "set_element_class", elementIds: ["sun-tree"], classId: "civil.plant" });
+    // Its stored height and mature spread are what cast shade, not how it is drawn.
+    ctx.edit({ type: "set_element_values", elementIds: ["sun-tree"], values: { "civil.plant_height_ft": 26, "civil.plant_spread_ft": 16 } });
+
+    const neighbors = [{ name: "West block", source: "Sample size for this example", footprint: [at(-20_000, -20_000), at(-10_000, -20_000), at(-10_000, 5000), at(-20_000, 5000)], base: m(200), height: m(12) }];
+    const count = (context?: SunContextSpec) => {
+      const read = building.sunHours(ctx, { date: "2027-12-21", places: [{ name: "Bench", at: at(5000, 1500), level, height: mm(450) }], ...(context ? { context } : {}) });
+      return { hours: Math.round((read.places[0]?.hours ?? 0) * 10) / 10, counted: read.context?.counted.map((c) => `${c.name}: ${c.source}`) ?? [], notCounted: read.context?.notAssessed.length ?? 0 };
+    };
+    ctx.report("Nothing round it", count());
+    ctx.report("With the ground", count({ ground }));
+    ctx.report("With the tree", count({ trees: true }));
+    ctx.report("With the neighbour", count({ neighbors }));
+    ctx.report("With all three", count({ ground, trees: true, neighbors }));
+
+    const plan = documents.planView(ctx, { level, name: "Sun context terrace", scale: 100, discipline: "architecture", crop: { from: at(-3000, -8000), to: at(13_000, 6000) } });
+    const sheet = documents.sheet(ctx, { number: "A-1182", name: "TERRACE SUN WITH ITS SURROUNDINGS", discipline: "architecture" });
+    documents.place(ctx, sheet, plan, { x: mm(105), y: mm(95) });
+    documents.placeCalcBlock(ctx, sheet, "architecture.sun_hours", { x: mm(205), y: mm(20) }, {
+      title: "BENCH, 21 DECEMBER", options: { date: "2027-12-21", points: `Bench = ${X + 5000}, ${Y + 1500}, 450`, levelId: level, trees: true, ground },
     });
   },
 });
@@ -57603,6 +57724,41 @@ export default defineScript({
     ctx.report("East deck with openings", checks.insulationPenetration(ctx, {
       insulationId: "roof-east-flat", counterpartId: "deck-roof-east",
     }));
+  },
+});
+```
+
+## Check two CAD and vector PDF revision pairs
+
+Cross-checks the four saved synthetic A-101 underlays and reports a new CAD partition missing from the reissued PDF.
+
+Run it: `npm run example -- cad-revision-pair-check --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/cad-revision-pair-check.ts`](../../packages/bim-script/examples/cad-revision-pair-check.ts).
+
+```ts
+/** Compare the saved native Showcase linework for two CAD/PDF revision pairs without editing. */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+const before = "cad-arch-plan-l1";
+const after = "cad-arch-plan-l1-rev-b";
+const sheets = { before: "cad-arch-plan-l1-pdf", after: "cad-arch-plan-l1-rev-b-pdf" };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["sheet-a101", "cad-arch-plan-l1", "cad-arch-plan-l1-rev-b", "cad-arch-plan-l1-pdf", "cad-arch-plan-l1-rev-b-pdf"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = ctx.model.find("sheet-a101");
+    if (sheet?.kind !== "sheet" || ![before, after, sheets.before, sheets.after].every((id) => ctx.model.find(id)?.kind === "drawing_underlay")) {
+      ctx.report("CAD and PDF revision pair", { note: "Open the saved synthetic Showcase with all four linked vector drawings." });
+      return;
+    }
+    const result = documents.compareUnderlayLinework(ctx, before, after, { grid: units.mm(1), pairTolerance: units.mm(50), limit: 4, sheets });
+    const check = result.sheetCheck;
+    if (!check) throw new Error("Missing cross-check of the two CAD/PDF pairs.");
+    ctx.report("CAD and PDF revision pair", {
+      sheet: sheet.number, revision: check.modelRevision, scope: check.scope, agreed: check.agreedCount,
+      cadOnly: check.cadOnly, cadOnlyCount: check.cadOnlyCount, sheetOnlyCount: check.sheetOnlyCount, summary: check.summary,
+    });
   },
 });
 ```
