@@ -356,9 +356,9 @@ export interface RoomGainScheduleSpec {
   readonly only?: "people" | "lighting" | "equipment";
 }
 
-/** A ceiling return plenum over rooms on one level (`thermal.returnPlenum`). */
 export type { OccupiedAirSpeedSpec, OccupiedAirSpeedResult };
 
+/** A ceiling return plenum over rooms on one level (`thermal.returnPlenum`). */
 export interface ReturnPlenumSpec {
   /** The rooms under it, all on one level. Each takes `ceilingHeight` as its ceiling. */
   readonly rooms: readonly string[];
@@ -479,6 +479,7 @@ const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
+const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
 /** What `placeStagedRunChart` draws. */
@@ -1063,6 +1064,7 @@ export const thermal = {
 
   /** Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance. */
   occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult {
+    assertKnownOptions(spec, OCCUPIED_AIR_SPEED_OPTIONS, "thermal.occupiedAirSpeed");
     return onCompleteWorking(ctx, "thermal.occupiedAirSpeed", model => occupiedAirSpeed(model, spec));
   },
 

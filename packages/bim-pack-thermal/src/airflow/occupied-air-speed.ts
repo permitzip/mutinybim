@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ModelState } from "@permitzip/bim-kernel";
+import { isLiveElement, type ModelState } from "@permitzip/bim-kernel";
 import { readVelocityPlayback, type VelocityPlayback } from "../velocity-playback";
 export interface OccupiedAirSpeedSpec {
   readonly viewId: string;
@@ -19,7 +19,7 @@ export interface OccupiedAirSpeedResult {
 
 export function occupiedAirSpeed(model: ModelState, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult {
   const view = model.elements[spec.viewId];
-  if (view?.kind !== "view") throw Error("Select a velocity playback view.");
+  if (!isLiveElement(view) || view.kind !== "view" || view.viewType !== "floor_plan") throw Error("Select a velocity playback view.");
   const data = readVelocityPlayback(model, view);
   if (typeof data === "string") throw Error(data);
   return screenOccupiedCells(data, spec);
@@ -34,7 +34,9 @@ export function screenOccupiedCells(data: VelocityPlayback, spec: OccupiedAirSpe
   const seen = new Set<number>();
   let missing = 0, sampled = 0, aboveLimit = 0;
   let peak: OccupiedAirSpeedResult["peak"] = null;
-  for (const [x,y,z] of spec.cells) {
+  for (const cell of spec.cells) {
+    if (cell.length !== 3) throw Error("Give each occupied cell a column, row and layer.");
+    const [x, y, z] = cell;
     const height = g.zMm[z];
     if (![x,y,z].every(i => Number.isInteger(i) && i >= 0) || x >= g.nx || y >= g.ny || height === undefined) throw Error("Pick cells inside the playback grid.");
     const index = (z * g.ny + y) * g.nx + x;
