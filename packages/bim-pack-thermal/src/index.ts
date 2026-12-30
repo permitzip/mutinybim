@@ -3,6 +3,7 @@
 export * from "./gains/motor-heat-balance";
 export * from "./annual-charts";
 export * from "./design-day-chart";
+export * from "./airflow/room-boundaries";
 export * from "./internal-loads";
 export * from "./gain-inputs";
 export * from "./gain-schedules";
@@ -46,6 +47,7 @@ export * from "./solver/room-airflow";
 export * from "./solver/unit-peak";
 export * from "./load-record";
 export * from "./saved-loads";
+export * from "./airflow/return-sites";
 export * from "./writeback";
 export * from "./unit-air-record";
 export * from "./annual-comfort";
