@@ -394,6 +394,7 @@ checks.uses :: uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<
 checks.validateFloorFinishCoverage :: validateFloorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageValidationSpec): FloorFinishCoverageValidation
 checks.vehicleSteer :: vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
+civil.addCadSurveyPipe :: addCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyNewPipeSpec): CivilCadSurveyNewPipe
 civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
 civil.amenity :: amenity(ctx: ScriptContext, spec: CivilAmenitySpec): PlacedPart
 civil.bucketCut :: bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
@@ -418,6 +419,7 @@ civil.importLandXml :: importLandXml(ctx: ScriptContext, spec: CivilImportLandXm
 civil.importLandXmlPipeNetworks :: importLandXmlPipeNetworks(ctx: ScriptContext, spec: CivilImportLandXmlPipeNetworksSpec): void
 civil.importStreetReference :: importStreetReference(ctx: ScriptContext, spec: CivilStreetReferenceSpec): string
 civil.inletCapacity :: inletCapacity(ctx: ScriptContext, spec: CivilInletCapacitySpec): RunResult
+civil.joinCadSurveyPipe :: joinCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyJoinSpec): CivilCadSurveyJoin
 civil.junction :: junction(ctx: ScriptContext, spec: JunctionSpec): string
 civil.junctionReport :: junctionReport(ctx: ScriptContext, junction: string): RoadJunctionReport
 civil.landscapeCompliance :: landscapeCompliance(ctx: ScriptContext, options?: CivilLandscapeSpec): RunResult
@@ -584,6 +586,7 @@ documents.applyBcfImport :: applyBcfImport(ctx: ScriptContext, file: Uint8Array 
 documents.applyDecisionTemplate :: applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
 documents.applyNativeStageDateRebase :: applyNativeStageDateRebase(ctx: ScriptContext, input: unknown, reviewedDigest: string): NativeStageDateRebaseReview
 documents.applyViewTemplate :: applyViewTemplate(ctx: ScriptContext, viewRef: string | readonly string[], templateRef: string | null, opts?: DetachViewTemplateOptions): void
+documents.asBuiltDifferences :: asBuiltDifferences(ctx: ScriptContext, spec?: AsBuiltDifferencesSpec): AsBuiltDifferencesResult
 documents.assetRegisterSchedule :: assetRegisterSchedule(ctx: ScriptContext, input?: AssetRegisterReadOptions & { name?: string; id?: string }): string
 documents.assignTagStyle :: assignTagStyle(ctx: ScriptContext, tagIds: string | readonly string[], styleId: string | null): number
 documents.attachEvidence :: attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string
@@ -649,6 +652,7 @@ documents.exportDecisionTemplate :: exportDecisionTemplate(ctx: ScriptContext, d
 documents.exportModel :: exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
 documents.extractProjectTemplate :: extractProjectTemplate(workspace: unknown): { readonly schema: 'project-reference-template/v1'; readonly template: unknown; readonly sha256: string }
 documents.fallHazardSheet :: fallHazardSheet(ctx: ScriptContext, spec: FallHazardSheetSpec): FallHazardSheetsResult
+documents.feedbackLogSchedule :: feedbackLogSchedule(ctx: ScriptContext, spec?: FeedbackLogScheduleSpec): FeedbackLogScheduleResult
 documents.ffeSchedule :: ffeSchedule(ctx: ScriptContext, input?: { name?: string; id?: string; rooms?: readonly string[]; procurement?: boolean }): string
 documents.findUnderlayVectorMarks :: findUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkSearchSpec): VectorMarkSearch
 documents.fitDiagram :: fitDiagram(ctx: ScriptContext, viewRef: string, panel: { width: Measure; height: Measure }): PrintedSize
@@ -1513,6 +1517,7 @@ auto_connect_runs (kernel)
 calibrate_reference_region (kernel)
 calibrate_underlay (kernel)
 change_elevation (kernel)
+civil.add_cad_survey_pipe (add-on)
 civil.bucket_cut (add-on)
 civil.build_grading_surface (add-on)
 civil.create_alignment (add-on)

@@ -11,6 +11,7 @@ export {
   MAX_SLICE_UNREAD_LINKS,
   MAX_SLICE_VERSION_DELTA_LINES,
   MAX_SLICE_VERSION_DELTA_KINDS,
+  MAX_SLICE_AS_BUILT_DIFFERENCES,
   RECENT_UNDO_CHANGESETS,
   modelAddOns,
   modelSliceSchema,
@@ -39,6 +40,7 @@ export {
   type ScriptUndoHistory,
   type IssuedAgainRow,
   type ScriptVersionDelta,
+  type ScriptAsBuiltDifferences,
   type ScriptVersionElementCounts,
   type ScriptVersionKindCounts,
   type ScriptStageAt,
@@ -82,6 +84,26 @@ export type { FloorAreaBudget, FloorAreaBudgetInput, FloorAreaBudgetRoom, FloorR
 export type { ZoneAssemblyComparison, ZoneAssemblyFact, ZoneAssemblySource, ZoneCeilingAssemblyReport, ZoneCeilingAssemblyRoom, ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 export type { SpaceRejoinEffect, SpaceRejoinList, SpaceRejoinReference, SpaceRejoinReview, SpaceRejoinSnapshot, SpaceRejoinSpec } from "./space-rejoin-review";
 export * from "./kit-documents";
+export type {
+  AsBuiltChangeCategory,
+  AsBuiltDifferencesCounts,
+  AsBuiltDifferencesReport,
+  AsBuiltDifferencesResult,
+  AsBuiltDifferencesSpec,
+  AsBuiltDimensionChange,
+  AsBuiltElementDifference,
+  AsBuiltMovement,
+  AsBuiltReason,
+  AsBuiltReasonKind,
+  AsBuiltResize,
+  AsBuiltRetype,
+  FeedbackLogEntry,
+  FeedbackLogRecordKind,
+  FeedbackLogReport,
+  FeedbackLogScheduleBlock,
+  FeedbackLogScheduleResult,
+  FeedbackLogScheduleSpec,
+} from "./kit-as-built";
 export type { BodySpot, Model3dTarget, ModelPoint3 } from "./view3d-targets";
 export type { DesignOptionBrief, DesignOptionEvidence } from "@permitzip/bim-kernel";
 export * from "./kit-markups";
