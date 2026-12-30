@@ -19,6 +19,10 @@ export interface AllocateSeatingGainsResult {
   readonly totalW: number;
 }
 
+function validAreaList(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0 && value.length <= 256;
+}
+
 /** People gains use the room's per-person split. Lighting stays separate from the people sensible component. */
 export function allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult {
   const { spaceId, source, interval, people, totalWPerPerson, sensibleWPerPerson, lightingW, areas } = spec;
@@ -28,7 +32,7 @@ export function allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSe
   const totalW = people * totalWPerPerson + lightingW;
   if (![spaceId, source, interval].every(validId) || !count(people)
     || ![totalWPerPerson, sensibleWPerPerson, lightingW, totalW].every(watts) || sensibleWPerPerson > totalWPerPerson
-    || !Array.isArray(areas) || !areas.length || areas.length > 256) {
+    || !validAreaList(areas)) {
     throw Error("Identify the room, source and interval. Supply whole people, valid watts and 1 to 256 seating areas.");
   }
   const load = (n: number, lights: number) => ({

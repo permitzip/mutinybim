@@ -26,3 +26,9 @@ it("rejects repeated seating, excess allowances and physically invalid inputs", 
     expect(() => allocateSeatingGains({ ...room, ...patch })).toThrow();
   }
 });
+
+it("refuses an array-like object and an incomplete area list", () => {
+  const invalid = { 0: room.areas[0], length: 1 };
+  expect(() => allocateSeatingGains({ ...room, areas: invalid as unknown as AllocateSeatingGainsSpec["areas"] })).toThrow(/seating areas/);
+  expect(() => allocateSeatingGains({ ...room, areas: Array<AllocateSeatingGainsSpec["areas"][number]>(2) })).toThrow(/unique ID/);
+});
