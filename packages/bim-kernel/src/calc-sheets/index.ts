@@ -12,4 +12,5 @@ export * from "./bid-packages";
 export * from "./stage-membership";
 export * from "./install-sequence";
 export * from "./gate-comparison";
+export * from "./feedback-log-schedule";
 export * from "./reference-area";
