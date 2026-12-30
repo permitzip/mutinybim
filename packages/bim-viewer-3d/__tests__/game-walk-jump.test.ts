@@ -37,6 +37,21 @@ let last: ReturnType<typeof rig> | null = null;
 const start = (walls?: readonly THREE.Mesh[]) => (last = rig(walls));
 afterEach(() => { for (const code of ["KeyW", "KeyS", "ShiftLeft", "KeyC", "Space"]) last?.key("keyup", code); last?.walk.stop(); last = null; window.matchMedia = matchMedia; });
 
+it.each(["radio", "tab", "option", "treeitem", "menuitemradio", "menuitemcheckbox"])("leaves Space to a focused %s", role => {
+  const { airborne, jump, run } = start();
+  const control = document.body.appendChild(document.createElement("div"));
+  try {
+    control.setAttribute("role", role);
+    const icon = control.appendChild(document.createElement("span"));
+    expect(icon.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true }))).toBe(true);
+    run(0.1);
+    expect(airborne()).toBe(false);
+    jump();
+    run(0.1);
+    expect(airborne()).toBe(true);
+  } finally { control.remove(); }
+});
+
 it("keeps its way through a jump when the keys come up, and stops once it lands", () => {
   const { key, run, jump, airborne } = start();
   key("keydown", "KeyW");
