@@ -3825,6 +3825,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rafter insulation", "roof insulation", "batt insulation", "rafter bay", "parallel rafters"],
   },
   {
+    name: "rafter-insulation-bays",
+    title: "Detect candidate insulation bays on a roof face",
+    builds: "Projects three unequally spaced parallel rafters onto a pitched roof face, reports the actual inner-face clear widths (520 mm and 700 mm) as a read-only preview, and passes an accepted candidate straight to building.rafterInsulation.",
+    topics: ["detect insulation bays", "candidate insulation bays", "roof insulation bays", "rafter clear width", "rafter bays", "parallel rafters"],
+  },
+  {
     name: "precast-bearing-check",
     title: "Precast bearing and a beam-column clash",
     builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Filters the trial steel tube’s short seat by finding subject (steel_connection:start), removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
