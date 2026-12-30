@@ -1901,8 +1901,15 @@ export default defineScript({
     topics: ["part type", "type parameter", "shared type", "instance impact", "every instance", "which instances", "edit type", "set_parameters", "type values", "change type value", "preview type change"],
   },
   {
+    name: "parts.addFpInlet",
+    summary: "Gives a sprinkler head type that has no ports its fire protection inlet, so a branch can end on it and the wet reads count it. Heads already placed keep their id, mark, place and values. `at` is the end of the head's thread in the part's own frame, `facing` looks toward its pipe (`\"top\"` for a pendent, `\"bottom\"` for an upright). Ratings left out stay unknown. Refused: a type that has a port already or isn't a pipe accessory; change those heads to a library type with equipment.changeType. New heads need none of this: place `builtin:fp-sprinkler-pendent@1`, `-upright@1` or `-sidewall@1`.",
+    signature: "addFpInlet(ctx: ScriptContext, partTypeRef: string, spec: FpInletSpec): { readonly typeId: string }",
+    example: kitExampleSource("sprinkler-head-inlets"),
+    topics: ["sprinkler head", "generic sprinkler", "no connector", "missing connector", "pendent", "upright", "sidewall", "sprinkler inlet", "fire protection", "FP-611"],
+  },
+  {
     name: "parts.fpDeviceType",
-    summary: "Declare a pipe accessory with a single fire protection load inlet. Pass K and minimum pressure as measures. Missing ratings stay unknown. Use documents.formSchedule with kind fp_minimum_demand bound to the wet system for per-outlet flow from stored links. No system balancing or physical fit check.",
+    summary: "Declare a pipe accessory with a single fire protection load inlet. A library head (`builtin:fp-sprinkler-pendent@1`) takes its ratings this way. Pass K and minimum pressure as measures. Missing ratings stay unknown. Use documents.formSchedule with kind fp_minimum_demand bound to the wet system for per-outlet flow from stored links. No system balancing or physical fit check.",
     signature: "fpDeviceType(base: PartTypeDefinition, kind: FpDeviceKind, k?: Measure, pressure?: Measure): PartTypeDefinition",
     example: kitExampleSource("fp-minimum-demand"),
     topics: ["fire protection", "sprinkler", "fp_minimum_demand", "K factor", "minimum pressure", "outlet demand"],

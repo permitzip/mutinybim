@@ -2881,6 +2881,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "site plan", "colour", "color", "line weight", "parcel colour", "contours", "fills", "hatching", "civil graphics", "coloured lines", "drafting colour", "civilSite", "categoryOverrides", "setSitePlanGraphics"],
   },
   {
+    name: "sprinkler-head-inlets",
+    title: "Sprinkler heads joined to a wet branch",
+    builds: "Places generic pendent, upright and sidewall heads from the library on a wet main, joins a branch to each inlet, then gives an older head with no port its inlet and joins that too. Generic shapes, no ratings. See Showcase FP-611.",
+    topics: ["sprinkler head", "generic sprinkler", "pendent", "upright", "sidewall", "missing connector", "sprinkler inlet", "FP-611"],
+  },
+  {
     name: "fp-minimum-demand",
     title: "Minimum demand at a wet sprinkler outlet",
     builds: "Declares a synthetic sprinkler using metric K and pressure, connects it to a wet branch and places its live per-outlet schedule on FP-901. See Showcase FP-601 for unrated and suppression cases.",

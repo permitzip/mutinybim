@@ -1029,6 +1029,7 @@ mechanical.thermalDesignDayBasis :: thermalDesignDayBasis(ctx: ScriptContext): M
 mechanical.unitFlows :: unitFlows(ctx: ScriptContext, options?: { units?: string[]; scheduled?: Record<string, number>; tolerance?: number }): UnitFlowsReport
 mechanical.ventilationMultiZone :: ventilationMultiZone(ctx: ScriptContext, spec: VentilationMultiZoneSpec): VentilationMultiZoneResult
 parts.addConnectors :: addConnectors(ctx: ScriptContext, partTypeRef: string, connectors: readonly ConnectorAtSpec[]): { readonly typeId: string; readonly connectors: readonly string[] }
+parts.addFpInlet :: addFpInlet(ctx: ScriptContext, partTypeRef: string, spec: FpInletSpec): { readonly typeId: string }
 parts.circle :: circle(diameter: Length, opts?: { center?: [Length, Length] }): Profile
 parts.connectorAt :: connectorAt(ctx: ScriptContext, partId: string, connectorId: string): PartConnectorRead
 parts.connectorFit :: connectorFit(ctx: ScriptContext, input: ConnectorFitInput): ConnectorFitRead
