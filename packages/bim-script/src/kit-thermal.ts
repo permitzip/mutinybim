@@ -199,6 +199,10 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
+const roomMeshOptions = knownOptionKeys<RoomMeshSpec>({
+  spaceId: true, maxCellM: true, maxCells: true,
+});
+
 export interface RoomMeshSpec {
   readonly spaceId: string;
   readonly maxCellM: number;
@@ -698,6 +702,7 @@ export const thermal = {
 
   /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
   roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
+    assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
     return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);
   },
 
