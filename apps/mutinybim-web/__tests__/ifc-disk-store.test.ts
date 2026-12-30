@@ -91,6 +91,19 @@ describe("diskIfcReferences unit boundaries", () => {
     expect(await uploads.start("user-1", "m-12345678", { name: "small.ifc", size: 1024, category: "ifc" })).toBe("full");
   });
 
+  test("simultaneous starts in different models reserve the same disk and release it on cancel", async () => {
+    const uploads = diskIfcReferences(root, { hasSpace: async bytes => bytes <= 10 }).ifcUploads!;
+    const start = (model: string) => uploads.start("user", model, { name: "small.ifc", size: 8, category: "ifc" });
+    const models = ["model-a", "model-b"];
+    const results = await Promise.all(models.map(start));
+    expect(results.filter(result => result === "full")).toHaveLength(1);
+    for (const [i, result] of results.entries()) {
+      if (result && result !== "full") await uploads.cancel("user", models[i]!, result.id);
+    }
+    expect(await start(models[results.indexOf("full")]!)).toMatchObject({ id: expect.any(String) });
+    expect(await uploads.start("user", "model-x", { name: "x.ifc", category: "ifc", size: NaN })).toBeNull();
+  });
+
   test("rejects path traversal model IDs and non-UUID file/reference IDs", async () => {
     const store = diskIfcReferences(root);
     const uploads = store.ifcUploads!;

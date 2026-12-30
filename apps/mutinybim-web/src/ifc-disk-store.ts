@@ -92,7 +92,7 @@ async function streamToFile(
         if (!chunk.byteLength) continue;
         written += chunk.byteLength;
         if (written > expectedSize) return false;
-        await handle.write(chunk);
+        await handle.writeFile(chunk);
         sinceCheck += chunk.byteLength;
         if (sinceCheck >= AUTH_CHECK_EVERY_BYTES) {
           sinceCheck = 0;
@@ -159,6 +159,14 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
   const root = path.resolve(rootDir);
   const inOrder = keyedQueue();
   const pending = new Map<string, PendingUpload>();
+  // Source uploads and generated fragments share one disk across models. Count
+  // the new bytes before awaiting free space, just as storedContent does.
+  let writingFragments = 0;
+  function reservedBytes(): number {
+    let bytes = writingFragments;
+    for (const entry of pending.values()) bytes += entry.size_bytes;
+    return bytes;
+  }
   /** Populated when listing a model's references or storing a fragment so `fragmentReader` resolves per-model folders. */
   const versionModel = new Map<string, string>();
   let lastDiskReap = 0;
@@ -283,14 +291,12 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
 
   const ifcUploads: IfcUploadStore = {
     async start(user, model, input) {
-      if (!MODEL_ID_RE.test(model) || input.category !== "ifc" || input.size <= 0 || input.size > MAX_IFC_BYTES) return null;
+      if (!MODEL_ID_RE.test(model) || input.category !== "ifc" || !Number.isSafeInteger(input.size) || input.size <= 0 || input.size > MAX_IFC_BYTES) return null;
       await pruneExpiredPending();
       if (Date.now() - lastDiskReap > 10 * 60_000) {
         lastDiskReap = Date.now();
         void reap().catch(() => {});
       }
-      const inFlightBytes = [...pending.values()].reduce((sum, p) => sum + p.size_bytes, 0);
-      if (options.hasSpace && !await options.hasSpace(inFlightBytes + input.size)) return "full";
       const id = randomUUID();
       pending.set(id, {
         id,
@@ -303,7 +309,15 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
         cancelled: false,
         committed: false,
       });
-      return managedUploadTarget(model, id);
+      let accepted = false;
+      try {
+        if (options.hasSpace && !await options.hasSpace(reservedBytes())) return "full";
+        if (!pending.has(id)) return null;
+        accepted = true;
+        return managedUploadTarget(model, id);
+      } finally {
+        if (!accepted) pending.delete(id);
+      }
     },
 
     async receive(user, model, id, size, body, authorized) {
@@ -409,19 +423,24 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
       return (await readRefs(model)).length === 0;
     },
     async putFragment(model, id, size, stream, allowed) {
-      if (options.hasSpace && !await options.hasSpace(size)) return false;
       const dest = fragmentFile(model, id);
       if (!dest) return false;
       const temp = `${dest}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-      const written = await streamToFile(temp, size, stream, allowed);
-      if (!written) return false;
+      writingFragments += size;
       try {
-        await rename(temp, dest);
-        versionModel.set(id, model);
-        return true;
-      } catch {
-        await rm(temp, { force: true }).catch(() => {});
-        return false;
+        if (options.hasSpace && !await options.hasSpace(reservedBytes())) return false;
+        const written = await streamToFile(temp, size, stream, allowed);
+        if (!written) return false;
+        try {
+          await rename(temp, dest);
+          versionModel.set(id, model);
+          return true;
+        } catch {
+          await rm(temp, { force: true }).catch(() => {});
+          return false;
+        }
+      } finally {
+        writingFragments -= size;
       }
     },
     async openFragment(id, bytes, model) {

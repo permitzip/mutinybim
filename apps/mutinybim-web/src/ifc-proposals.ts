@@ -617,6 +617,7 @@ export class WebProposals {
             return await base.createBranch(input);
           } catch (err) {
             if (err instanceof BranchRefusal && err.message === BRANCH_NAME_TAKEN) {
+              if (!await canWrite()) throw new BranchRefusal(ACCESS_LOST);
               return base.createBranch({ ...input, name: `${input.name.slice(0, 65).trimEnd()} ${run.id.slice(0, 4)}` });
             }
             throw err;
