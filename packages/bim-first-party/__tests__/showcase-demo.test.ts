@@ -4231,10 +4231,9 @@ describe("createShowcaseDemoModel", () => {
 
     // 2. Full gravity load path: Roof & Floor decks + RTU-1 equipment weight → Beams → Columns → Footings
     const lp = structuralLoadPath(model);
-    // S-501's tee-on-ledge and face-hung spandrel bearings are not yet
-    // represented (#1214). S-202 intentionally has no modeled supports.
-    // S-601's precast bay (#1226) is left out: the load path doesn't yet follow a tee onto a girder's ledge (#1214),
-    // and its concrete members have no catalogue section to weigh. Its seats are checked by struct.bearing_length.
+    // S-202 intentionally has no modeled supports.
+    // S-601's precast bay (#1226) is left out: its concrete members have no catalogue section to weigh, and its
+    // girders are drawn as plain rectangular envelopes without catalogue ledges. Its seats are checked by struct.bearing_length.
     // S-602's conceptual steel bay is left out the same way: the load path follows ends to columns only, and its
     // members state no catalogue section. struct.steel_connectivity checks its connections.
     // S-505's footings (footings of every kind drawn at their thickness) stand under no column, so they carry no load,
@@ -4287,13 +4286,41 @@ describe("createShowcaseDemoModel", () => {
     // S-522's joists touch the girder in plan, but neither end of any of its three beams
     // has a column below it. Retain each end in the load path report.
     // S-636's beam carries steel joists; its columns are not modelled, and the sheet says so.
-    const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), STEEL_DECKS.ell.supports[2], "s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
+    const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), STEEL_DECKS.ell.supports[2],
       "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt", ...STUD_SPACE_IDS.headers, ...HUNG_PANELS_IDS.purlins,
       // G-465's beam only stands over a round duct to show its clearance range; it carries nothing.
       ROUND_CLEARANCE_BEAM];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
       unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
     );
+    // S-501 precast bay (#1214): three 12DT30s bear on L42/24 and IT42/24 ledges, SP72/8 spandrels bear on PC24X24 column faces,
+    // and every member's self-weight reaches the four columns and footings with zero unsupported ends.
+    expect(lp.unsupportedBeamEnds.filter((u) => u.beamId.startsWith("s501-"))).toEqual([]);
+    for (const dt of ["s501-dt1", "s501-dt2", "s501-dt3"]) {
+      const b = lp.beams.find((x) => x.id === dt);
+      expect(b?.startSupport).toMatchObject({ kind: "girder", id: "s501-lb1" });
+      expect(b?.endSupport).toMatchObject({ kind: "girder", id: "s501-it1" });
+    }
+    expect(lp.beams.find((x) => x.id === "s501-sp1")).toMatchObject({
+      startSupport: { kind: "column", id: "s501-col-c1" },
+      endSupport: { kind: "column", id: "s501-col-c3" },
+    });
+    expect(lp.beams.find((x) => x.id === "s501-sp2")).toMatchObject({
+      startSupport: { kind: "column", id: "s501-col-c2" },
+      endSupport: { kind: "column", id: "s501-col-c4" },
+    });
+    for (const girderId of ["s501-lb1", "s501-it1"]) {
+      const g = lp.beams.find((x) => x.id === girderId);
+      expect(g?.pointLoads.map((p) => p.sourceMemberId).sort()).toEqual(["s501-dt1", "s501-dt2", "s501-dt3"]);
+    }
+    const s501FootingDead = ["c1", "c2", "c3", "c4"].reduce((sum, c) => sum + (lp.footings.find((f) => f.id === `s501-ftg-${c}`)?.load.dead ?? 0), 0);
+    const s501MemberDead =
+      ["s501-dt1", "s501-dt2", "s501-dt3", "s501-lb1", "s501-it1", "s501-sp1", "s501-sp2", "s501-tb1", "s501-tb2"].reduce((sum, id) => {
+        const b = lp.beams.find((x) => x.id === id);
+        return sum + (b ? b.uniformDead * b.span : 0);
+      }, 0) +
+      frameOf(model).columns.filter((c) => c.id.startsWith("s501-col-")).reduce((sum, c) => sum + ((c.section?.weight ?? 0) * (c.topZMm - c.baseZMm)) / 1000, 0);
+    expect(s501FootingDead).toBeCloseTo(s501MemberDead, 3);
     const s522 = BEAM_END_STRETCH_IDS;
     const receiving = lp.beams.find((b) => b.id === s522.girder);
     expect(receiving?.pointLoads).toEqual([]);
