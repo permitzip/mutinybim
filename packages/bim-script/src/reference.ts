@@ -5815,6 +5815,7 @@ export interface ScanDeviationSpec {
   readonly walls: readonly string[];
   readonly tolerance: Measure;
   readonly search?: Measure;
+  readonly gap?: Measure;
 }
 export interface WallDeviation {
   readonly wallId: string;
@@ -5824,12 +5825,17 @@ export interface WallDeviation {
   readonly p95Mm: number | null;
   readonly beyondTolerance: number;
   readonly status: "within" | "beyond" | "no_points";
+  readonly measuredMm: number;
+  readonly unmeasured: readonly { readonly fromMm: number; readonly toMm: number }[];
+  readonly facesSeen: 0 | 1 | 2;
 }
 export interface ScanDeviationReport {
   readonly link: string;
   readonly toleranceMm: number;
   readonly walls: readonly WallDeviation[];
   readonly beyond: number;
+  readonly gapMm: number;
+  readonly partlyMeasured: number;
 }
 export interface AlignWallSpec {
   readonly wall: string;
@@ -8135,6 +8141,8 @@ export interface PlanViewSpec {
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] };
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
@@ -8188,6 +8196,8 @@ export interface ViewChanges {
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. null marks every part again. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] } | null;
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
@@ -8253,6 +8263,8 @@ export interface ViewTemplateSpec {
   showLineCodes?: boolean; offsetStackedRuns?: boolean; stackedRunSpacingMm?: number; stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
   hide?: string[]; showClearanceOutlines?: boolean; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. null marks every part again. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] } | null;
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories this template hides. Applied when category_overrides is locked. */
@@ -8436,6 +8448,9 @@ export interface DaylightAnalysisSpec extends Omit<PhotometricsRunSpec, "dayligh
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
+}
+export interface RadianceExportFileSpec extends RadianceExportSpec {
+  readonly fileName?: string; readonly label?: string;
 }
 export interface EgressLightingCheckSpec {
   level?: string; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
@@ -10663,6 +10678,17 @@ export interface ClashReport {
   };
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
+  /** Which elements were looked at. whole_model false: a total of 0 does not clear the model, and whole_model_check says how to check all of it. Rules left out are in filtered_by. */
+  readonly coverage: {
+    readonly whole_model: boolean;
+    readonly limited_by?: readonly ("touched elements" | "ids" | "level" | "id prefix" | "partial read")[];
+    /** With "touched elements" or "ids": how many elements the check started from. */
+    readonly elements?: number;
+    readonly looked_at?: string;
+    /** Given when a limited check found nothing: its 0 does not clear the model. */
+    readonly note?: string;
+    readonly whole_model_check?: string;
+  };
   readonly detail: "summary" | "compact" | "full";
   /** Every finding that passes the filters, listed or not. */
   readonly total: number;
@@ -11169,6 +11195,8 @@ export interface ScriptRenderRequest {
   readonly longEdgePx?: number;
 }
 export interface ScriptExportRequest {
+  /** Format-specific settings passed to the file writer. */
+  readonly options?: Readonly<Record<string, unknown>>;
   readonly indoorRelativeHumidity?: number;
   readonly target: string;
   readonly scope:
@@ -11268,6 +11296,8 @@ export interface LayoutPointSet {
   readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
+  /** Format-specific settings passed to the file writer. */
+  readonly options?: Readonly<Record<string, unknown>>;
   /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
@@ -12375,6 +12405,8 @@ export type ConduitReview = {
 } | {
   readonly status: "within_limit" | "over_limit";
   readonly conduitType: "emt" | "fmc";
+  /** Links using a complete feeder type set with explicit neutralCount: 0. */
+  readonly phaseOnlyLinkIds: readonly string[];
   readonly conductors: number;
   readonly extraConductors: readonly (ExtraConductor & { readonly linkId: string })[];
   readonly areaIn2: number;
@@ -15380,6 +15412,11 @@ export interface CivilImportLandXmlPipeNetworksSpec {
 export interface CivilExportLandXmlSpec {
   readonly linearUnit?: "foot" | "meter"; readonly includeSurfaces?: boolean;
   readonly includeAlignments?: boolean; readonly projectName?: string;
+}
+export interface CivilExportLandXmlFileSpec extends CivilExportLandXmlSpec {
+  readonly diameterUnit?: "inch" | "millimeter" | "foot" | "meter";
+  readonly networkIds?: readonly string[];
+  readonly fileName?: string; readonly label?: string;
 }
 export type CivilSiteZonePurpose =
   | "civil.parcel" | "civil.setback" | "civil.easement" | "civil.parking_bay"
@@ -19533,7 +19570,7 @@ export interface IfcExportReportRead {
   readonly coverage: Readonly<Record<string, ExportClassCoverage>>;
   /** The writer's own words, unchanged. */
   readonly warnings: readonly string[]; readonly notes: readonly string[];
-  /** Each thing the writer would do to an element instead of writing it as the model has it, sorted by element id (an element can have two entries): kind "proxy", "predefined_type", "placeholder_body", "no_body" or "mesh"; why is the writer's words (its warning where it gives one). */
+  /** Each thing the writer would do to an element instead of writing it as the model has it, sorted by element id (an element can have two entries): kind "proxy", "predefined_type", "placeholder_body", "no_body", "mesh" or "without_recesses" (a wall written whole); why is the writer's words (its warning where it gives one). */
   readonly approximated: readonly IfcExportApproximation[];
 }
 /** One element in ifc.exportReport's approximated: the IFC class it would be written as, what the writer did, and why. */
