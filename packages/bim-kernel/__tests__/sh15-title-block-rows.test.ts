@@ -9,6 +9,7 @@
  * `titleBlockRow` and there was no key plan.
  */
 import {
+  ALIGNMENT_GUIDES_FEATURE,
   buildSheetSceneFor,
   commandSchema,
   executeCommand,
@@ -16,6 +17,7 @@ import {
   sheetDrawingArea,
   sheetPaperSize,
   titleBlockDefinitionSchema,
+  withUpgradePolicy,
   type BimElement,
   type ModelState,
   type Primitive,
@@ -83,6 +85,25 @@ const sheetOf = (m: ModelState): Sheet => {
 };
 
 describe("sh15-title-block-rows", () => {
+  it.each([true, false])("protects a saved grid from an older title block writer (current peers: %s)", currentPeers => {
+    const alignmentGuides = { columns: 3, rows: 5, centerlines: false, headerOffsetMm: 8 };
+    const saved = { ...row, definition: { ...acme, alignmentGuides } };
+    const model = withUpgradePolicy(() => true, () => run(createDemoModel(), {
+      type: "create_sheet", sheetId: "s1", number: "M-101", name: "Plan", titleBlockRow: saved,
+    }));
+    const edit = (props: Record<string, unknown>) => run(model, { type: "set_sheet_properties", sheetId: "s1", ...props });
+    const legacy = (feature: string) => feature !== ALIGNMENT_GUIDES_FEATURE;
+    // A queued copy can arrive after the old page has disconnected.
+    withUpgradePolicy(currentPeers ? () => true : legacy, () => {
+      expect(sheetOf(edit({ name: "Updated" })).props?.titleBlockRow).toEqual(saved);
+      expect(sheetOf(edit({ titleBlockRow: saved })).props?.titleBlockRow).toEqual(saved);
+      expect(() => edit({ titleBlockRow: row })).toThrow(/alignment guides/);
+    }, legacy);
+    // An aware writer can deliberately return to the default grid.
+    const reset = withUpgradePolicy(() => true, () => edit({ titleBlockRow: row }));
+    expect(sheetOf(reset).props?.titleBlockRow).toEqual(row);
+  });
+
   it("a sheet keeps the row it took: the row sets the paper, the binding-margin border and the drawing area", () => {
     const m = sheetWith(withWalls(createDemoModel()));
     const sheet = sheetOf(m);

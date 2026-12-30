@@ -14,7 +14,7 @@ import { applyKeyedTextPatch, applyTextReplaces, textReplaceOpsSchema } from "..
 import { gridArcOf } from "../datums/grid-curve";
 import { deriveForCommand, guard, recordDirectTouched, refuseMissing, type ExecuteOkBody } from "../command-core";
 import { decidingUndo, peerReads } from "../elements/feature";
-import { peersReadStoredFeature } from "../schema-version/registry";
+import { commandWriterReads, peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
@@ -1837,9 +1837,14 @@ function titleBlockSettingsRefusal(next: SheetProps, current?: SheetProps): stri
   if (styles && !peersReadStoredFeature(TITLE_BLOCK_BORDERS_FEATURE) && (!saved || canonicalJson(styles) !== canonicalJson(saved))) {
     return "Update the model server and open pages before saving title block border styles.";
   }
+  const grid = def?.alignmentGuides;
+  const previous = prior?.alignmentGuides;
+  // An older app can send back a copy without the grid even after it disconnects.
+  // Check the writer before the live peers. Returning to a built-in block is explicit.
+  if (def && previous && !grid && !commandWriterReads(ALIGNMENT_GUIDES_FEATURE)) {
+    return "This title block copy would remove saved alignment guides. Update the app and reopen the sheet before saving.";
+  }
   if (peersReadStoredFeature(ALIGNMENT_GUIDES_FEATURE)) return null;
-  const grid = next.titleBlockRow?.definition.alignmentGuides;
-  const previous = current?.titleBlockRow?.definition.alignmentGuides;
   if ((next.showAlignmentGuides !== undefined && next.showAlignmentGuides !== current?.showAlignmentGuides) ||
       (grid && (!previous || canonicalJson(grid) !== canonicalJson(previous)))) {
     return "Update the model server before saving alignment guides.";
