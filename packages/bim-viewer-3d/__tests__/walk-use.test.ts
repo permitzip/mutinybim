@@ -130,8 +130,14 @@ it("uses the part the walker faces before a door beside it, reaches for it, and 
   try {
     use.setTargets([{ ...fixture, open }]);
     use.step(.1);
+    use.show(true);
+    expect(use.hands.group.visible).toBe(true);
+    use.show(true, true);
+    expect(use.hands.group.visible).toBe(false);
     expect(report).toHaveBeenLastCalledWith("Open · Panel door", true);
     key();
+    use.show(true, true);
+    expect(use.hands.group.visible).toBe(true);
     expect(open).not.toHaveBeenCalled();
     expect(take).toHaveBeenCalledTimes(1);
     expect(take.mock.calls[0]?.[0]).toMatchObject({ grip: { kind: "press" }, frame: { position: prompt.at } });
@@ -398,4 +404,28 @@ it("says when E is offered for something, so flight leaves it the key", () => {
     expect(use.offersUse()).toBe(false);
     expect(offers).toEqual([true, false]);
   } finally { use.dispose(); }
+});
+
+it("names a repeated action once and keeps the target and custom Walk hints when distinct", () => {
+  const report = jest.fn();
+  let prompt: WalkPrompt = {
+    partId: "control", interactionId: "start", action: "Wash hands for 20 seconds",
+    name: "Wash hands for 20 seconds", at: new THREE.Vector3(0, 1, -1),
+  };
+  const controller = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, report, {
+    play: new PartPlay(() => null, () => []), facing: () => prompt, use: () => null, receive: () => false,
+  });
+  try {
+    controller.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Wash hands for 20 seconds", true);
+    prompt = { ...prompt, name: "A", action: "Grab" };
+    controller.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Grab · A", true);
+    prompt = { ...prompt, name: "Ball", action: "Pass", text: "Pass · Ball · 1°" };
+    controller.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Pass · Ball · 1°", true);
+    prompt = { ...prompt, name: "Gate", action: "Locked", text: undefined, idle: true };
+    controller.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Locked · Gate", false);
+  } finally { controller.dispose(); }
 });

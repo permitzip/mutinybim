@@ -4,7 +4,7 @@ import { GLOBAL_PARTITION, asElementId, codeOfRecordDecision, withUpgradePolicy,
 import { activePackSet, PACK_READ_POINT, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { conduitFill, conduitFillReader, conduitRules, installedConduitFill, type FeederTypeEntry, type FillConductor } from "../src";
-import { referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { loadType, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const nec = necEdition("2023");
 const wire = (size: FillConductor["size"], count: number): FillConductor => ({ size, count, insulation: "THHN", role: "phase" });
@@ -52,16 +52,29 @@ const entry: FeederTypeEntry = {
 const half: RunSize = { shape: "conduit", conduitType: "emt", tradeSizeMm: 12.7 };
 const id = "raceway-s1";
 
-function fixture() {
+function fixture(points = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 3000 }], betweenBoxes = false) {
   const b = referenceDistribution();
   b.ok({ type: "save_catalog_entry", entry });
   for (const position of [1, 3]) {
     const elementId = b.place(`device${position}`, "receptacle", { voltage: 120, load_va: 180 });
     b.ok({ type: "create_service_link", sourceId: "l1", linkId: `c${position}`, members: [{ elementId }], positions: [position], electrical: { feederType: "LT" } });
   }
+  if (betweenBoxes) {
+    const partType = loadType("Junction box", "electrical_equipment", 1);
+    partType.connectors = [1, -1].map(dx => ({
+      id: dx > 0 ? "right" : "left", label: "Hub", domain: "electrical", systemKind: "power", shape: "none",
+      position: [300 * dx, 0, 300], direction: [dx, 0, 0],
+    }));
+    b.ok({ type: "place_part", partId: "box1", typeId: "box", partType, levelId: "lvl-1", offsetMm: 2200, position: { x: -300, y: 0 } });
+    b.ok({ type: "place_part", partId: "box2", typeId: "box", levelId: "lvl-1", offsetMm: 2200, position: { x: 2700, y: 350 } });
+  }
   withUpgradePolicy(() => true, () => b.ok({
     type: "route_run", domain: "conduit", levelId: "lvl-1", system: { id: "power", kind: "power", name: "Power" },
-    size: half, idPrefix: "raceway", elevationMm: 2500, points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 3000 }],
+    size: half, idPrefix: "raceway", elevationMm: 2500, points,
+    ...(betweenBoxes ? {
+      from: { kind: "part" as const, partId: "box1", connectorId: "right" },
+      to: { kind: "part" as const, partId: "box2", connectorId: "left" },
+    } : {}),
   }));
   const first = b.el("c1"), second = b.el("c3"), segment = b.el(id);
   if (first.kind !== "service_link" || second.kind !== "service_link" || segment.kind !== "run_segment") throw new Error("fixture");
@@ -73,6 +86,63 @@ function fixture() {
 }
 
 describe("fill of a shared physical raceway", () => {
+  it("uses FMC area independently of its unknown OD and labels an overload correctly", () => {
+    const { model, segment, c3 } = fixture();
+    const size = { shape: "conduit", conduitType: "fmc", tradeSizeMm: 12.7 } as const;
+    const elements = { ...model.elements, [id]: { ...segment, size } };
+    // 6 × 0.0211 = 0.1266 in², between the half-inch EMT and FMC limits.
+    expect(conduitFillReader({ elements })(id)).toMatchObject({
+      status: "within_limit", conduitType: "fmc", conductors: 6, allowedIn2: 0.127,
+      adjustment: { currentCarrying: 4, factor: 0.8 },
+    });
+    const engine = new LintEngine([...conduitRules]);
+    engine.build({ ...model, elements }, []);
+    const findings = () => engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.rule === "conduit-fill");
+    expect(findings()).toHaveLength(0);
+    engine.advance({ ...model, elements: { ...elements, c3: { ...c3, electrical: { feederType: "LT", conductors: conductorSet("8") } } } }, [c3.id]);
+    expect(findings()).toMatchObject([{ elementIds: [id], message: expect.stringMatching(/1\/2 in FMC uses .*limit 0.1270/) }]);
+    for (const tradeSizeMm of [9.525, 127, 152.4]) {
+      expect(conduitFillReader({ elements: { ...elements, [id]: { ...segment, size: { ...size, tradeSizeMm } } } })(id).status).toBe("unverified");
+    }
+    expect(conduitFillReader({ elements: { ...elements, nec: { ...code, determination: { ...code.determination, edition: "2020" } } } })(id).status).toBe("unverified");
+  });
+
+  it("warns for four carrying wires even when all six fit, then clears after reassignment", () => {
+    const { model, c3 } = fixture();
+    const shared = { ...model, elements: { ...model.elements, c3: { ...c3, electrical: { feederType: "LT", conductors: conductorSet("12") } } } };
+    const read = conduitFillReader(shared);
+    expect(read(id)).toMatchObject({
+      status: "within_limit", conductors: 6,
+      adjustment: { status: "screen", currentCarrying: 4, factor: 0.8, cite: { edition: "2023", clause: "Table 310.15(C)(1)" } },
+    });
+    expect(read("raceway-s2")).toMatchObject({ conductors: 3, adjustment: { currentCarrying: 2, factor: 1 } });
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(shared, []);
+    const warnings = () => engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "conduit-ampacity-adjustment");
+    expect(warnings()).toMatchObject([{ elementIds: [id], message: expect.stringMatching(/4 current-carrying.*80%/) }]);
+    engine.advance({ ...model, elements: { ...model.elements, c3: { ...c3, realizedBy: [] } } }, [c3.id]);
+    expect(warnings()).toHaveLength(0);
+  });
+
+  it("keeps multipole neutral duty open without inferring balance or harmonic content", () => {
+    const b = referenceDistribution();
+    b.ok({ type: "save_catalog_entry", entry: { ...entry, poles: 3 } });
+    const { c1, segment } = fixture();
+    const feeder = { ...c1, source: { ...c1.source, positions: [1, 3, 5] } };
+    const model = { ...b.head, elements: { ...b.head.elements, c1: feeder, [id]: segment, nec: code } };
+    expect(conduitFillReader(model)(id)).toMatchObject({
+      conductors: 5, adjustment: {
+        status: "neutral_review", currentCarrying: null, factor: null, unresolvedNeutralLinkIds: ["c1"],
+        minimumCount: { currentCarrying: 3, factor: 1 }, maximumCount: { currentCarrying: 4, factor: 0.8 },
+      },
+    });
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(model, []);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toContainEqual(expect.objectContaining({
+      rule: "conduit-ampacity-adjustment", message: expect.stringMatching(/neutral.*3.*4/i),
+    }));
+  });
+
   it("counts each circuit once per segment, respects link overrides and reevaluates resizes", () => {
     const { model, segment, c3 } = fixture();
     const read = conduitFillReader(model);
@@ -86,6 +156,7 @@ describe("fill of a shared physical raceway", () => {
     const nec2020 = { ...code, determination: { ...code.determination, edition: "2020" } };
     const earlier = conduitFillReader({ elements: { ...model.elements, nec: nec2020 } })(id);
     if (earlier.status === "unverified") throw new Error(earlier.reason);
+    expect(earlier.adjustment).toMatchObject({ currentCarrying: 4, factor: 0.8, cite: { edition: "2020" } });
     expect(earlier.cite.map((c) => c.edition)).toEqual(["2020", "2020", "2020"]);
     expect(read("raceway-s2")).toMatchObject({ status: "within_limit", conductors: 3 });
     const override = { ...c3, electrical: { ...c3.electrical, conductors: conductorSet("12") } };
@@ -110,6 +181,8 @@ describe("fill of a shared physical raceway", () => {
       const result = conduitFillReader(withSize(size))(id);
       expect(result.status).toBe("unverified");
       expect(result).not.toHaveProperty("areaIn2");
+      expect(result.adjustment).toMatchObject({ status: "unverified" });
+      expect(result.adjustment).not.toHaveProperty("factor");
     }
     const engine = new LintEngine([...conduitRules]);
     engine.build(withSize("12 kcmil"), []);
@@ -132,12 +205,19 @@ describe("fill of a shared physical raceway", () => {
     const segmentId = "raceway-s2";
     const read = (patch: Partial<DeterminationElement["determination"]>) => conduitFillReader(using(patch))(segmentId);
     expect(read(recorded)).toMatchObject({ status: "within_limit", edition: "2023" });
+    const editorCode = codeOfRecordDecision({ ...nec, instrument: "NFPA 70 (NEC)" });
+    expect(read({ ...editorCode, value: "NFPA 70 (NEC) 2023" })).toMatchObject({
+      status: "within_limit", edition: "2023", adjustment: { status: "screen", currentCarrying: 2, factor: 1 },
+    });
     expect(read({ value: "NFPA 70", edition: "2020" })).toMatchObject({ status: "within_limit", edition: "2020" });
     expect(read({ value: "National Electrical Code 2023" })).toMatchObject({ status: "within_limit", edition: "2023" });
     expect(read({ inputs: [{ key: "source", value: "project record" }] }).status).toBe("within_limit");
     const amended = codeOfRecordDecision({ ...nec, amendment: { id: "local", version: "1" } });
     for (const patch of [
       amended,
+      { ...editorCode, value: "NFPA 70 (NEC) 2020" },
+      { ...editorCode, value: "NFPA 70 (NEC) 2023 amended" },
+      { ...editorCode, value: "NFPA 70 (CEC) 2023" },
       { ...recorded, inputs: [...recorded.inputs, { key: "edition", value: "2020" }] },
       { inputs: [{ key: "amendment", value: "local@1" }] },
       { ...recorded, inputs: codeOfRecordDecision({ ...nec, edition: "2020" }).inputs },
@@ -152,6 +232,78 @@ describe("fill of a shared physical raceway", () => {
     engine.build(using(amended), []);
     const findings = engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "conduit-fill");
     expect(findings).toContainEqual(expect.objectContaining({ elementIds: [segmentId], message: expect.stringMatching(/amend/i) }));
+  });
+
+  it("keeps the short FMC check independent of the EMT bend proof", () => {
+    const { model, segment } = fixture();
+    const span = { ...segment, links: {}, end: { ...segment.start, x: segment.start.x + 609.6 },
+      size: { shape: "conduit", conduitType: "fmc", tradeSizeMm: 12.7 } as const };
+    expect(conduitFillReader({ elements: { ...model.elements, [id]: span } })(id)).toMatchObject({
+      status: "unverified", reason: "For segments up to 24 inches, check possible nipple exceptions separately.",
+    });
+  });
+
+  it("screens both short offset legs through real bends with the same assigned sets", () => {
+    const { model, c1, c3 } = fixture([{ x: 400, y: 0 }, { x: 400, y: 350 }], true);
+    const ids = [id, "raceway-s2", "raceway-s3"].map(asElementId);
+    const elements = { ...model.elements, c1: { ...c1, realizedBy: ids }, c3: { ...c3, realizedBy: ids } };
+    const offset = { ...model, elements };
+    const read = activePackSet().items(PACK_READ_POINT).find(r => r.id === "electrical.conduit_fill")!;
+    // Six #10 THHN wires need 0.1266 in². Four carry current. No nipple allowance.
+    for (const segmentId of ids) expect(read.run(offset, { segmentId }, WHOLE_MODEL_READ_SCOPE)).toMatchObject({
+      segmentId, status: "over_limit", allowedIn2: 0.122, fillPercent: 40,
+      adjustment: { status: "screen", currentCarrying: 4, factor: 0.8 },
+    });
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(offset, []);
+    const warnings = (changed: readonly string[]) => engine.run({ box: null, changed, documents: [] }, { config: DEFAULT_LINT_CONFIG })
+      .filter(f => f.elementIds.includes(id)).map(f => [f.rule, f.message]);
+    expect(warnings(["raceway-f2"])).toEqual(expect.arrayContaining([
+      ["conduit-fill", expect.stringContaining("0.1266")],
+      ["conduit-ampacity-adjustment", expect.stringContaining("80%")],
+    ]));
+    const bend = model.elements["raceway-f2"];
+    if (bend?.kind !== "run_fitting") throw new Error("fixture");
+    const broken = { ...offset, elements: { ...elements, [bend.id]: { ...bend, ports: bend.ports.slice(1) } } };
+    const affected = engine.withTypedInstances([bend.id], offset, broken);
+    engine.advance(broken, [bend.id]);
+    expect(warnings(affected)).toEqual([["conduit-fill", expect.stringContaining("unverified")]]);
+    const last = model.elements["raceway-s3"];
+    if (last?.kind !== "run_segment") throw new Error("fixture");
+    for (const changes of [
+      { c3 },
+      { c3: { ...elements.c3, electrical: { feederType: "LT", conductors: { ...conductorSet("10"), sets: 2 } } } },
+      { [last.id]: { ...last, start: { ...last.start, x: last.start.x + 10 } } },
+      { [last.id]: { ...last, links: {} } },
+      { [last.id]: { ...last, size: { ...half, tradeSizeMm: 19.05 } } },
+      { [bend.id]: { ...bend, family: "other" } },
+    ]) {
+      expect(conduitFillReader({ elements: { ...elements, ...changes } })(id))
+        .toMatchObject({ status: "unverified", adjustment: { status: "unverified" } });
+    }
+  });
+
+  it("does not count bend cutbacks as straight EMT when proving more than 24 inches", () => {
+    // A 4 in radius elbow removes 4 in from each 16 in leg. The remaining
+    // straights alone cannot prove a length greater than 24 in.
+    const check = (mm: number) => {
+      const { model, c3 } = fixture([{ x: 0, y: 0 }, { x: mm, y: 0 }, { x: mm, y: mm }]);
+      return conduitFillReader({ elements: { ...model.elements, c3: { ...c3, realizedBy: [] } } })(id);
+    };
+    expect(check(406.4).status).toBe("unverified");
+    expect(check(410)).toMatchObject({ status: "within_limit", adjustment: { currentCarrying: 2, factor: 1 } });
+  });
+
+  it("checks the same installed straight length from either side of a bend crossing 24 inches", () => {
+    // The 620 mm leg alone exceeds 24 in only before the 4 in bend cutback.
+    const check = (otherMm: number) => {
+      const { model, c3 } = fixture([{ x: 0, y: 0 }, { x: 620, y: 0 }, { x: 620, y: otherMm }]);
+      const read = conduitFillReader({ elements: { ...model.elements, c3: { ...c3, realizedBy: [] } } });
+      return [read(id).status, read("raceway-s2").status];
+    };
+    // 620 + 192.8 - 2 × 101.6 = 609.6 mm, exactly 24 inches.
+    expect(check(192.8)).toEqual(["unverified", "unverified"]);
+    expect(check(193)).toEqual(["within_limit", "within_limit"]);
   });
 
   it("withholds fill at exactly 24 inches, including after a change of origin", () => {
@@ -175,6 +327,8 @@ describe("fill of a shared physical raceway", () => {
       const result = conduitFillReader({ elements: { ...model.elements, ...changes } })(id);
       expect(result.status).toBe("unverified");
       expect(result).not.toHaveProperty("areaIn2");
+      expect(result.adjustment).toMatchObject({ status: "unverified" });
+      expect(result.adjustment).not.toHaveProperty("factor");
     };
     check({ c3: { ...c3, electrical: { conductors: conductorSet("12") } } });
     check({ c3: { ...c3, electrical: { feederType: "LT", conductors: { ...conductorSet("12"), sets: 2 } } } });
@@ -183,7 +337,7 @@ describe("fill of a shared physical raceway", () => {
     check({ c3: { ...c3, source: { ...c3.source, positions: [0] } } });
     check({ c3: { ...c3, source: { ...c3.source, positions: [3, 5] } } });
     check({ [id]: { ...segment, end: { ...segment.start, x: segment.start.x + 500 } } });
-    for (const conduitType of ["ser", "seu", "rmc", "pvc", "imc", "fmc"] as const) {
+    for (const conduitType of ["ser", "seu", "rmc", "pvc", "imc"] as const) {
       check({ [id]: { ...segment, size: { shape: "conduit", conduitType, tradeSizeMm: 25.4 } } });
     }
     for (const patch of [{ status: "draft" }, { status: "superseded" }, { edition: "2017" }, { key: "jurisdiction", value: "VA" }]) {
@@ -199,6 +353,7 @@ describe("fill of a shared physical raceway", () => {
     const scope = { holdsAll: (kind: string) => kind !== missing };
     const issue = check.partialModelReadIssue?.(model, scope);
     expect(issue).toContain(missing);
+    expect(conduitRules.find((r) => r.id === "conduit-ampacity-adjustment")?.partialModelReadIssue?.(model, scope)).toEqual(issue);
     expect(read.run(model, { segmentId: id }, scope)).toEqual({ refused: issue });
     expect(check.partialModelReadIssue?.(model, WHOLE_MODEL_READ_SCOPE)).toBeNull();
   });

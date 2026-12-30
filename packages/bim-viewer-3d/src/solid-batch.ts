@@ -154,9 +154,14 @@ class PieceBatch extends THREE.BatchedMesh {
     return shape;
   }
 
+  placementVersion = 0;
+
   override setMatrixAt(piece: number, placement: THREE.Matrix4): this {
+    this.placementVersion++;
     // Three marks the matrix texture, but not the visibility list, on a move.
     this.partial = 0;
+    // A new placement may be outside the bounds used to defer distant collision checks.
+    this.boundingBox = null;
     return super.setMatrixAt(piece, placement);
   }
 
@@ -388,6 +393,10 @@ export class SolidBatch extends PieceBatch implements Outlined {
 
   elementAt(piece: number | undefined): ElementId | null {
     return this.solids[piece ?? -1]?.elementId ?? null;
+  }
+
+  drawsPiece(piece: number): boolean {
+    return this.getVisibleAt(piece) && !this.covered.has(piece);
   }
 
   override cover(piece: number, covered: boolean): void {
