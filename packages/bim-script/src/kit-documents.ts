@@ -4,6 +4,7 @@ import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
+import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
 import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
@@ -100,6 +101,7 @@ import {
   detailAssemblyCommands,
   detailComponents,
   detailsLinkedToElement,
+  diagramHintsSchema,
   diagramKinds,
   designOptionSelectedIds,
   designOptionPairSheetCommands,
@@ -856,6 +858,34 @@ export interface SheetContentLibrarySummary {
   readonly discipline: string;
   readonly subtitle: string;
   readonly assemblyId?: string;
+}
+
+const DIAGRAM_HINTS_OPTIONS = new Set<string>(Object.keys(diagramHintsSchema.shape));
+
+const LIVE_DIAGRAM_OPTIONS = knownOptionKeys<LiveDiagramSpec>({
+  name: true,
+  kind: true,
+  hints: true,
+  id: true,
+  compact: true,
+  maxWidthMm: true,
+  sheetIndex: true,
+  sheetCount: true,
+  sheetNumbers: true,
+});
+
+const SET_DIAGRAM_OPTIONS = knownOptionKeys<SetDiagramSpec>({
+  hints: true,
+  name: true,
+  discipline: true,
+  browserGroup: true,
+  sortOrder: true,
+});
+
+function validateDiagramHints(hints: DiagramHints | undefined, helper: string): void {
+  if (hints !== undefined && hints !== null && typeof hints === "object") {
+    assertKnownOptions(hints as Record<string, unknown>, DIAGRAM_HINTS_OPTIONS, `${helper} hints`);
+  }
 }
 
 function mergeDiagramHints(spec: { readonly hints?: DiagramHints } & DiagramPaginationHints): DiagramHints | undefined {
@@ -5452,6 +5482,8 @@ export const documents = {
   },
   /** Updates a live diagram view in place (merging `hints` such as `compact` / `maxWidthMm`, plus optional name/discipline/browserGroup/sortOrder). */
   setDiagram(ctx: ScriptContext, viewRef: string, spec: SetDiagramSpec): SetDiagramResult {
+    assertKnownOptions(spec, SET_DIAGRAM_OPTIONS, "documents.setDiagram");
+    validateDiagramHints(spec.hints, "documents.setDiagram");
     const view = onWorking(ctx, "documents.setDiagram", (model) => {
       const v = viewIn(model, viewRef, "diagram view");
       if (!v.props?.diagram) {
@@ -6476,6 +6508,25 @@ export const documents = {
   decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach {
     return readDecisionReach(ctx, spec);
   },
+  /**
+   * Compare a baseline design snapshot against an as-built snapshot (#2261): classifies every changed element into
+   * `moved` (planar/vertical/3D displacement in mm), `resized` (before/after dimension summary), `retyped` (before/after
+   * type names), `added`, and `removed`, and joins all linked questions/field-verify notes, divergences, finding ledger
+   * decisions, and determinations. Any changed element without a linked recorded reason explicitly reports
+   * `hasRecordedReason: false` and `reasonSummary: "no recorded reason"`. Works across host saved versions or frozen
+   * gates (`reads.asBuiltDifferences`), in-script edits (`{ compareEdits: true }`), or explicit snapshots (`{ baseline }`).
+   */
+  asBuiltDifferences(ctx: ScriptContext, spec?: AsBuiltDifferencesSpec): AsBuiltDifferencesResult {
+    return asBuiltDifferencesRead(ctx, spec);
+  },
+  /**
+   * Live status-filterable feedback log schedule (#2261): reads all questions/RFIs, finding/clash decisions, Storybook
+   * determinations, and divergences filtered by `statuses`, `kinds`, and/or `elementIds`, and builds (or places onto
+   * `sheet`) a live `kernel.feedback_log` calculation block that updates automatically whenever any record changes.
+   */
+  feedbackLogSchedule(ctx: ScriptContext, spec?: FeedbackLogScheduleSpec): FeedbackLogScheduleResult {
+    return feedbackLogScheduleRead(ctx, spec);
+  },
   /** Find every drawing sheet that draws any of `elementIds`: a placed view that would print it (level, view range, crop or cut, groups, phase, hidden categories), a detail that links it, or the sheet itself. */
   sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
     return onWorking(ctx, "documents.sheetsForElements", (model) => sheetsShowingElements(model, elementIds));
@@ -6983,6 +7034,8 @@ export const documents = {
   },
   /** A live diagram view from an active pack. See `documents.diagramKinds(ctx)`. Routed air schematics follow the model units for size and airflow. Returns the view id. */
   diagram(ctx: ScriptContext, spec: LiveDiagramSpec): string {
+    assertKnownOptions(spec, LIVE_DIAGRAM_OPTIONS, "documents.diagram");
+    validateDiagramHints(spec.hints, "documents.diagram");
     const viewId = spec.id ?? ctx.id("view");
     const hints = mergeDiagramHints(spec);
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "detail", props: { diagram: { kind: spec.kind, ...(hints ? { hints } : {}) } } });

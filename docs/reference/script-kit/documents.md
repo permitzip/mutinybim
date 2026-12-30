@@ -217,6 +217,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.recordDivergence`](#documentsrecorddivergence): Record a divergence between an approved submittal product / cut sheet and the contract design basis.
 - [`documents.coordinationTrace`](#documentscoordinationtrace): Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`, and the findings about them (#2261): each with its standing on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, a `retracted` field when the decision was taken back, and the questions and determinations it links to (as `checks.findingLedger` gives them).
 - [`documents.decisionReach`](#documentsdecisionreach): What else one decision touched, read-only (#2261): from a question (by id or number) or a determination, the elements it and the records linked to it point at, every finding whose decision cites it (or that it links to by a typed link to `{ kind: "finding", id }`) with that finding's standing, the determinations answering a question (or the questions a determination answers), and the sheets showing those elements.
+- [`documents.asBuiltDifferences`](#documentsasbuiltdifferences): Compare a baseline design snapshot against an as-built snapshot (#2261): classifies every changed element into `moved` (planar/vertical/3D mm displacement), `resized` (before/after dimensions), `retyped` (before/after type names), `added`, and `removed`, and joins all linked field-verify questions, divergences, finding decisions, and determinations.
+- [`documents.feedbackLogSchedule`](#documentsfeedbacklogschedule): Live status-filterable feedback log schedule (#2261): queries all RFIs/questions, field-verify records, finding/clash decisions, Storybook determinations, and divergences filtered by `statuses` (such as `"open"`, `"answered"`, `"accepted_known"`, `"waived"`, `"deferred_to_stage"`, `"active"`, `"superseded"`), `kinds`, and/or `elementIds`.
 - [`documents.sheetsForElements`](#documentssheetsforelements): Find every drawing sheet that draws any of `elementIds`: a placed plan, section or 3D view of its discipline that would print it (its level and view range, crop or cut, groups, phase, hidden categories and elements), a detail that links it, or the sheet itself.
 - [`documents.coordinationForSheet`](#documentscoordinationforsheet): Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.
 - [`documents.coordinationImpacts`](#documentscoordinationimpacts): Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.
@@ -245,7 +247,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.packSheet`](#documentspacksheet): Arranges a sheet's viewports in its drawing area (the editor's Arrange): packed or a grid, optionally shrinking views to a standard architect's scale that fits (1/8", then 3/32", then 1/16" = 1'-0"; minScale 384 also allows 1/32"), as one edit.
 - [`documents.diagramKinds`](#documentsdiagramkinds): Lists every live diagram kind registered by active packs (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"plumbing_riser"`, …) with its label.
 - [`documents.diagram`](#documentsdiagram): Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds).
-- [`documents.setDiagram`](#documentssetdiagram): Updates an existing live diagram view in place: merges partial `hints` into `view.props.diagram.hints` (e.g. `{ compact: true, maxWidthMm: 760 }` to fit wide risers on paper without replacing other hints) and optionally updates `name`, `discipline`, `browserGroup`, or `sortOrder`.
+- [`documents.setDiagram`](#documentssetdiagram): Updates an existing live diagram view in place: merges partial `hints` into `view.props.diagram.hints` (supporting all diagram hints including `orientation`, `hidden`, `roots`, `systemKinds`, `pipeLabels`, `showCapacity`, `highlightCriticalPath`, `compact`, `maxWidthMm`, `detail`, `showLoads`, `azimuth`, `showFloorDatums`, and `showCeilingLevels` without replacing other hints) and optionally updates `name`, `discipline`, `browserGroup`, or `sortOrder`.
 - [`documents.setDiagramLabel`](#documentssetdiagramlabel): Repositions a live diagram callout label (`textKey`) and/or customizes its leader `elbow` (with horizontal/vertical/45° snapping) and host-constrained `anchor` point (slides along the labeled pipe or equipment perimeter, in drawing mm).
 - [`documents.oneLine`](#documentsoneline): Creates a static (`diagram`) or live (`live`) one-line/riser diagram view.
 - [`documents.detailLibrary`](#documentsdetaillibrary): The 2D detail library: components (id, name, category, default size in mm, whether it stretches), hatch and line patterns, line styles and weights.
@@ -2761,13 +2763,15 @@ export default defineScript({
 
 ## documents.technicalRoomFit
 
-Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked. A variant may declare one way out (`removal`: a door, a plan path to its face, the hinge jamb and the side the leaf opens to): the report says whether the path stays in the region and reaches the door, whether the door is as wide as the equipment's narrow side, which parts stand in an aisle that wide, and what the leaf sweeps. Without every part read (`reads.kinds` with `part`), the aisle says `not_checked`. Door height, turning space, floor capacity and lifting points are not checked.
+Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked. A variant may declare one way out (`removal`: a door, a plan path to its face, the hinge jamb and the side the leaf opens to): the report says whether the path stays in the region and reaches the door, whether the door is as wide as the equipment's narrow side, which parts stand in an aisle that wide, and what the leaf sweeps. Without every part read (`reads.kinds` with `part`), the aisle says `not_checked`. Door height, turning space, floor capacity and lifting points are not checked. When proposing a plant room layout (example `assistant-plant-room-layout`), pair `documents.technicalRoomFit` with `building.roomConstraints` (before and after placement), `checks.clashes`, `building.pathOfTravel`, and `checks.doorClearance`.
 
 ```ts
 technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitSpec): TechnicalRoomFitReport
 ```
 
-Topics: technical room, equipment fit, space, service clearance, inlet, plan variants, equipment removal, door width, door swing
+Topics: technical room, plant room layout, mechanical room layout, equipment fit, space, service clearance, inlet, plan variants, equipment removal, door width, door swing, post-layout checks
+
+Search phrases: plant room layout, mechanical room layout, check equipment fit and removal path, does the air handler fit in the plant room
 
 <details><summary>Example script</summary>
 
@@ -9884,6 +9888,64 @@ export default defineScript({
 
 </details>
 
+## documents.asBuiltDifferences
+
+Compare a baseline design snapshot against an as-built snapshot (#2261): classifies every changed element into `moved` (planar/vertical/3D mm displacement), `resized` (before/after dimensions), `retyped` (before/after type names), `added`, and `removed`, and joins all linked field-verify questions, divergences, finding decisions, and determinations. Any unexplained field change explicitly reports `hasRecordedReason: false` and `reasonSummary: "no recorded reason"`. Supports saved versions or frozen gates (`reads.asBuiltDifferences`), in-script edits (`{ compareEdits: true }`), or explicit snapshots (`{ baseline }`). See the as-built-differences example.
+
+```ts
+asBuiltDifferences(ctx: ScriptContext, spec?: AsBuiltDifferencesSpec): AsBuiltDifferencesResult
+```
+
+Topics: as-built, as-built differences, field changes, moved, resized, retyped, no recorded reason, design vs as-built, saved versions, field verify, divergence, rfi, traceability
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // On a versioned server, set reads: { asBuiltDifferences: { from: "Design Record", to: "As-Built" } } and call documents.asBuiltDifferences(ctx).
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const w = building.wall(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.mm(150), height: units.ft(10) });
+    const diff = documents.asBuiltDifferences(ctx, { compareEdits: true, elementIds: [w] });
+    ctx.report("As-built differences", { counts: diff.counts, rows: diff.differences.map((d) => ({ id: d.elementId, categories: d.categories, reason: d.reasonSummary })) });
+  },
+});
+```
+
+</details>
+
+## documents.feedbackLogSchedule
+
+Live status-filterable feedback log schedule (#2261): queries all RFIs/questions, field-verify records, finding/clash decisions, Storybook determinations, and divergences filtered by `statuses` (such as `"open"`, `"answered"`, `"accepted_known"`, `"waived"`, `"deferred_to_stage"`, `"active"`, `"superseded"`), `kinds`, and/or `elementIds`. Returns the live rows, counts, and a live `kernel.feedback_log` calculation block (`block`), or places it directly onto `sheet` when `sheet` is supplied so the printed schedule updates automatically as records change. Needs `reads: { all: true }`. See the as-built-differences example.
+
+```ts
+feedbackLogSchedule(ctx: ScriptContext, spec?: FeedbackLogScheduleSpec): FeedbackLogScheduleResult
+```
+
+Topics: feedback log, feedback log schedule, status filter, filter by status, open rfi schedule, rfi log, clash decisions schedule, determinations schedule, live schedule, coordination schedule, field verify
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "G-964", name: "OPEN FEEDBACK LOG" });
+    const log = documents.feedbackLogSchedule(ctx, { statuses: ["open", "accepted_known"], sheet, at: { x: units.mm(20), y: units.mm(25) } });
+    ctx.report("Feedback log", { total: log.total, byKind: log.byKind, itemId: log.itemId });
+  },
+});
+```
+
+</details>
+
 ## documents.sheetsForElements
 
 Find every drawing sheet that draws any of `elementIds`: a placed plan, section or 3D view of its discipline that would print it (its level and view range, crop or cut, groups, phase, hidden categories and elements), a detail that links it, or the sheet itself.
@@ -10688,13 +10750,13 @@ export default defineScript({
 
 ## documents.diagram
 
-Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `faultCurrent`, `lengthMode`, `showLoads`, `minLoadRatingA`, `phaseScope`, `systemKinds`, and `pipeLabels`. On a plumbing riser, include level IDs in `hints.hidden` to omit unused floors above or below the visible piping. Occupied and intermediate floors stay on the drawing (see `fuel-gas-hybrid-pressure`). A stack named with `plumbing.manageStack` prints its number on the riser, matching its tag on the plans. On a domestic water riser, `hints: { detail: "schematic", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. On a `"plumbing_isometric"`, `hints: { azimuth: "se", showFloorDatums: true }` draws it seen from the southeast (`"sw"`, the default, `"se"`, `"nw"` or `"ne"`) and marks each floor, with its name and height, where a standing pipe passes it. `showCeilingLevels: true` adds ceiling levels to those marks and to a riser. Level IDs in `hints.hidden` leave those floors unmarked. From every corner, fixture names and pipe sizes print beside the pipes, or on a leader where there is no room. A size with no leader stands clearly nearer its own pipe than any other. Set `showLoads` in the hints to show or hide fixture loads independently. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `"air_schematic"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `"electrical_riser"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). For four equipment type views before placement use `mechanical.equipment_views` with `hints: { roots: [typeId] }` and a saved solid part. Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.
+Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `orientation` (`"vertical"` | `"horizontal"` on one-lines), `hidden` (element, system, or level IDs to omit), `roots` (subset filter: source/unit/system IDs on electrical or air diagrams, or system IDs, named stack numbers/IDs from `plumbing.manageStack` such as `["B-01"]` / `["CD-01", "CD-02"]`, or source element IDs on `"plumbing_riser"` and `"plumbing_isometric"`), `systemKinds` (including `"sanitary"`, `"vent"`, `"storm"`, `"condensate"`, `"grease_waste"`, `"indirect_waste"`, `"domestic_cold_water"`, `"domestic_hot_water"`, `"domestic_hot_water_return"`, `"natural_gas"`), `pipeLabels` (`"size"`, `"load"`, `"slope"`, `"invert"`, `"length"`), `showCapacity`, `highlightCriticalPath`, `detail`, `showLoads`, `title`, `notes`, `systemScope`, `faultCurrent`, `lengthMode`, `minLoadRatingA`, and `phaseScope`. On a plumbing riser, `compact` and `maxWidthMm` hold for every system kind (including `"condensate"`), typical load points draw with their mark and load instead of OPEN END, nothing draws below the lowest level a pipe reaches, and level IDs in `hints.hidden` omit unused upper floors while keeping occupied and intermediate floors (see `fuel-gas-hybrid-pressure`). A stack named with `plumbing.manageStack` prints its number and size on the riser, matching its tag on the plans. On a domestic water riser, `hints: { detail: "schematic", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. On a `"plumbing_isometric"`, `hints: { azimuth: "se", showFloorDatums: true }` draws it seen from the southeast (`"sw"`, the default, `"se"`, `"nw"` or `"ne"`) and marks each floor, with its name and height, where a standing pipe passes it. `showCeilingLevels: true` adds ceiling levels to those marks and to a riser. Level IDs in `hints.hidden` leave those floors unmarked. From every corner, fixture names and pipe sizes print beside the pipes, or on a leader where there is no room. A size with no leader stands clearly nearer its own pipe than any other. Set `showLoads` in the hints to show or hide fixture loads independently. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `"air_schematic"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `"electrical_riser"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). For four equipment type views before placement use `mechanical.equipment_views` with `hints: { roots: [typeId] }` and a saved solid part. Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.
 
 ```ts
 diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints): string
 ```
 
-Topics: diagram, live diagram, equipment type views, equipment views, part builder, sheet view, controls diagram, lighting controls diagram, one-line, fault current, afc, feeder length, riser, water riser, schematic water riser, hide empty floors, plumbing riser levels, hide unused levels, shorten riser, riser height, riser floor range, stack number, fixture marks, fixture loads, pipe labels, isometric, azimuth, floor marks, showFloorDatums, showCeilingLevels, air schematic, multi-sheet, fit to sheet, maxWidthMm, compact, sheetIndex, sheetCount, diagram title, diagram notes
+Topics: diagram, live diagram, equipment type views, equipment views, part builder, sheet view, controls diagram, lighting controls diagram, one-line, orientation, hidden, roots, stack subset, single stack riser, condensate riser, fault current, afc, feeder length, riser, water riser, schematic water riser, hide empty floors, plumbing riser levels, hide unused levels, shorten riser, riser height, riser floor range, stack number, fixture marks, fixture loads, pipe labels, showCapacity, highlightCriticalPath, isometric, azimuth, floor marks, showFloorDatums, showCeilingLevels, air schematic, multi-sheet, fit to sheet, maxWidthMm, compact, sheetIndex, sheetCount, diagram title, diagram notes
 
 <details><summary>Example script</summary>
 
@@ -10705,9 +10767,11 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const sld = documents.diagram(ctx, { name: "E-201 One-Line Diagram", kind: "one_line", compact: true, maxWidthMm: 780, hints: { faultCurrent: true, lengthMode: "shortest", showLoads: true } });
+    const sld = documents.diagram(ctx, { name: "E-201 One-Line Diagram", kind: "one_line", compact: true, maxWidthMm: 780, hints: { orientation: "vertical", faultCurrent: true, lengthMode: "shortest", showLoads: true } });
+    const stackRiser = documents.diagram(ctx, { name: "P-201 Condensate Stack CD-01", kind: "plumbing_riser", compact: true, maxWidthMm: 700, hints: { systemKinds: ["condensate"], roots: ["CD-01"], pipeLabels: ["size", "load", "slope"], showCapacity: true } });
     const sheet = documents.sheet(ctx, { number: "E-201", name: "Electrical Diagrams", discipline: "electrical", sortOrder: 502 });
     documents.place(ctx, sheet, sld, { x: units.mm(300), y: units.mm(300) }, 1);
+    ctx.report("Created diagrams", { sld, stackRiser });
   },
 });
 ```
@@ -10716,13 +10780,13 @@ export default defineScript({
 
 ## documents.setDiagram
 
-Updates an existing live diagram view in place: merges partial `hints` into `view.props.diagram.hints` (e.g. `{ compact: true, maxWidthMm: 760 }` to fit wide risers on paper without replacing other hints) and optionally updates `name`, `discipline`, `browserGroup`, or `sortOrder`. Returns `{ viewId, name, kind, hints }`.
+Updates an existing live diagram view in place: merges partial `hints` into `view.props.diagram.hints` (supporting all diagram hints including `orientation`, `hidden`, `roots`, `systemKinds`, `pipeLabels`, `showCapacity`, `highlightCriticalPath`, `compact`, `maxWidthMm`, `detail`, `showLoads`, `azimuth`, `showFloorDatums`, and `showCeilingLevels` without replacing other hints) and optionally updates `name`, `discipline`, `browserGroup`, or `sortOrder`. Returns `{ viewId, name, kind, hints }`.
 
 ```ts
 setDiagram(ctx: ScriptContext, viewRef: string, spec: SetDiagramSpec): SetDiagramResult
 ```
 
-Topics: diagram, set diagram, diagram hints, compact, maxWidthMm, paper fit, riser, one-line, live diagram
+Topics: diagram, set diagram, diagram hints, orientation, hidden, roots, systemKinds, pipeLabels, showCapacity, highlightCriticalPath, compact, maxWidthMm, paper fit, riser, one-line, live diagram
 
 <details><summary>Example script</summary>
 
@@ -10733,8 +10797,8 @@ export default defineScript({
   reads: { levels: true, kinds: ["view"] },
   parameters: {},
   run(ctx) {
-    const riser = documents.diagram(ctx, { name: "Water Riser", kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water"] } });
-    const updated = documents.setDiagram(ctx, riser, { discipline: "plumbing", browserGroup: "Riser Diagrams", sortOrder: 10, hints: { compact: true, maxWidthMm: 760 } });
+    const riser = documents.diagram(ctx, { name: "Sanitary Riser", kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent"] } });
+    const updated = documents.setDiagram(ctx, riser, { discipline: "plumbing", browserGroup: "Riser Diagrams", sortOrder: 10, hints: { roots: ["B-01"], hidden: [], compact: true, maxWidthMm: 700, showCapacity: true } });
     ctx.report("Updated diagram", { name: updated.name, kind: updated.kind, hints: updated.hints });
   },
 });

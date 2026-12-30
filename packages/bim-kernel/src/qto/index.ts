@@ -25,6 +25,7 @@ export * from "./coating-quantities";
 export * from "./wall-paint-takeoff";
 export * from "./fields";
 export * from "./feature";
+export * from "./stage-month-spread";
 export * from "../classification/registry";
 export * from "../classification/resolve";
 export * from "../classification/commands";

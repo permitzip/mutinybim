@@ -110,7 +110,16 @@ import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/
 import { BID_PACKAGES_SHEET_ID, bidPackagesSheetOptions, GATE_COMPARISON_SHEET_ID, gateComparisonInputFromOptions, gateComparisonSheetOptions, QUANTITY_CHANGE_SHEET_ID, quantityChangeInputFromOptions, quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { compareGateRecords, gateSummaries, type GateRecordComparison, type GateSummary } from "@permitzip/bim-kernel/lifecycle";
 import { roofEdgeTakeoff, type RoofEdgeTakeoff } from "@permitzip/bim-pack-architecture";
-import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
+import {
+  developmentCashFlow,
+  schematicProForma,
+  type CashFlowInput,
+  type CashFlowReport,
+  type CashFlowStageDateOverride,
+  type CashFlowTimingInput,
+  type ProFormaInput,
+  type ProFormaReport,
+} from "@permitzip/bim-pack-development";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { readCatalogMatch, type CatalogComponentReport, type CatalogMatchSpec } from "./kit-catalog-match";
@@ -286,6 +295,17 @@ export type {
   CostRateTableUnusedRow,
 } from "@permitzip/bim-kernel";
 export type {
+  CashFlowInput,
+  CashFlowMonthRow,
+  CashFlowReport,
+  CashFlowStageDateOverride,
+  CashFlowStageSchedule,
+  CashFlowStatus,
+  CashFlowSummary,
+  CashFlowTimingInput,
+  CashFlowUnscheduledStage,
+  CashFlowWarning,
+  IrrSolution,
   ProFormaAreaRow,
   ProFormaColumn,
   ProFormaColumnBy,
@@ -301,7 +321,9 @@ export type {
   ProFormaUseInput,
   ProFormaUseLine,
   ProFormaWarning,
+  SoftCostSpreadMode,
 } from "@permitzip/bim-pack-development";
+export type { UnscheduledStageReason } from "@permitzip/bim-kernel";
 
 /** What `cost.quantityChange` measures and a quantity change block (`cost.quantityChangeBlock`) prints. */
 export interface QuantityChangeSpec {
@@ -487,6 +509,16 @@ const TRIM_STOCK_OPTIONS = knownOptionKeys<TrimStockSpec>({ spaceIds: true, base
 const ROOM_TRIM_OPTIONS = knownOptionKeys<RoomTrimSpec>({ spaceIds: true, baseboardHeight: true, crown: true });
 const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top: true, height: true });
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
+const CASH_FLOW_INPUT_OPTIONS = knownOptionKeys<CashFlowInput>({
+  currency: true, uses: true, capRate: true, vacancy: true, opex: true, softCostShare: true,
+  land: true, targetProfit: true, ignore: true, groups: true, areaUnit: true,
+  occupancyKey: true, unitTypeKey: true, stallCountKeys: true, timing: true,
+});
+const CASH_FLOW_TIMING_OPTIONS = knownOptionKeys<CashFlowTimingInput>({
+  landMonth: true, softCostSpread: true, leaseUpMonths: true, holdMonthsAfterBuild: true,
+  saleMonth: true, sellingCostShare: true, exitCapRate: true, stageDates: true,
+});
+const CASH_FLOW_STAGE_DATE_OPTIONS = knownOptionKeys<CashFlowStageDateOverride>({ start: true, finish: true });
 
 const CASEWORK_RUN_OPTIONS = knownOptionKeys<CaseworkRunsSpec>({ elementIds: true, gapsUpTo: true });
 /** The list given, or an empty one for anything else: the takeoff itself refuses what isn't a list. */
@@ -1164,6 +1196,44 @@ export const cost = {
         }
       },
       "cost.proForma counts every floor, unit and stall in the model: set reads: { all: true } and run the script again.",
+    );
+  },
+  /**
+   * Unlevered monthly development cash flow and IRR of the working model: takes the same pro forma assumptions
+   * as `cost.proForma` plus `timing` (land month, soft-cost spread, lease-up months, hold period or sale month,
+   * selling cost share, optional exit cap rate and stage date overrides). Spreads each construction stage's hard
+   * cost evenly in whole cents across its planned calendar months so monthly totals reconcile exactly to the pro
+   * forma. Stages with cost but no planned dates are named in `unscheduledStages` instead of guessed; an IRR that
+   * does not exist or has multiple roots returns `null` with `summary.irrReason`. Nothing about money is stored in
+   * the model. Needs `reads: { all: true }`.
+   */
+  cashFlow(ctx: ScriptContext, input: CashFlowInput): CashFlowReport {
+    const helper = "cost.cashFlow";
+    if (Array.isArray(ctx) || !input || typeof input !== "object" || Array.isArray(input)) {
+      throw new ScriptRunError(`${helper}(ctx, input) takes your script's ctx, then pro forma assumptions plus timing: { currency, uses, capRate, timing: { leaseUpMonths, holdMonthsAfterBuild | saleMonth, … } }.`);
+    }
+    assertKnownOptions(input, CASH_FLOW_INPUT_OPTIONS, helper);
+    if (input.timing && typeof input.timing === "object" && !Array.isArray(input.timing)) {
+      assertKnownOptions(input.timing, CASH_FLOW_TIMING_OPTIONS, `${helper} timing`);
+      if (input.timing.stageDates && typeof input.timing.stageDates === "object" && !Array.isArray(input.timing.stageDates)) {
+        for (const [stageId, win] of Object.entries(input.timing.stageDates)) {
+          if (win && typeof win === "object" && !Array.isArray(win)) {
+            assertKnownOptions(win, CASH_FLOW_STAGE_DATE_OPTIONS, `${helper} timing.stageDates["${stageId}"]`);
+          }
+        }
+      }
+    }
+    return onCompleteWorking(
+      ctx,
+      helper,
+      (model) => {
+        try {
+          return developmentCashFlow(model, input);
+        } catch (err) {
+          throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+        }
+      },
+      "cost.cashFlow counts every floor, unit, stall and construction stage in the model: set reads: { all: true } and run the script again.",
     );
   },
   /** Capture an immutable estimator-owned `PricingBaseline` from the working model and a `PricedTakeoff`. */
