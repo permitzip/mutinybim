@@ -10,11 +10,25 @@ import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
+  changeSummary,
+  changeSummaryNoteCommands,
   isLiveElement,
   componentCatalogDigest,
   reviewComponentRatings,
+  type CarbonDelta,
+  type ChangeSummary,
+  type ChangeSummaryCarbonBlock,
+  type ChangeSummaryCarbonState,
+  type ChangeSummaryCostBlock,
+  type ChangeSummaryCostState,
+  type ChangeSummaryInput,
+  type ChangeSummaryRow,
+  type ChangeSummaryRowCarbonState,
+  type ChangeSummaryRowCostState,
+  type ChangeSummarySource,
   type ComponentRatingQuery,
   type PinnedComponentCatalog,
+  type PricedDelta,
   type SpecReferenceCensusReport,
   type SpecSheetTableSpec,
   type SpecSourceMeta,
@@ -1883,6 +1897,56 @@ export interface SiteSummarySheetSpec {
 /** The summary as printed, with the sheet it went on and whether an existing sheet was refreshed in place. */
 export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string; readonly refreshed: boolean };
 
+export type {
+  ChangeSummary,
+  ChangeSummaryCarbonBlock,
+  ChangeSummaryCarbonState,
+  ChangeSummaryCostBlock,
+  ChangeSummaryCostState,
+  ChangeSummaryRow,
+  ChangeSummaryRowCarbonState,
+  ChangeSummaryRowCostState,
+  ChangeSummarySource,
+};
+
+/** Input to `documents.changeSummarySheet`: a `cost.versionDelta` or `cost.quantityChange` read, plus opt-in pricing, optional carbon delta, and optional drawing-set attachment. */
+export interface ChangeSummarySheetSpec {
+  /** The new sheet's number, like "G-936". */
+  readonly number: string;
+  /** Sheet title. Default "CHANGE SUMMARY". */
+  readonly name?: string;
+  readonly id?: string;
+  /** Title block id (e.g. "arch_d_mutinybim", "ansi_b_mutinybim"). Defaults to the model's standard title block. */
+  readonly titleBlock?: SheetSpec["titleBlock"];
+  /** Sidebar discipline / group / sort order. Default: discipline "general", group "General". */
+  readonly discipline?: string;
+  readonly group?: string;
+  readonly sortOrder?: number;
+  /** Output of `cost.versionDelta(ctx)` or `cost.quantityChange(ctx, { added })`. */
+  readonly change: import("./kit-cost").VersionDelta | import("./kit-cost").QuantityChangeRead;
+  /** Override for the earlier version / issue label. Defaults to `change.fromName` (or "Earlier issue"). */
+  readonly from?: string;
+  /** Override for the later version / issue label. Defaults to `change.toName` (or "Later issue"). */
+  readonly to?: string;
+  /** Opt-in priced delta from `cost.priceDelta(...)`. Amounts are ONLY printed when `showAmounts: true`. */
+  readonly priced?: PricedDelta;
+  /** Print monetary amounts on the sheet. Default `false`: amounts are withheld and no money is stored in the model. */
+  readonly showAmounts?: boolean;
+  /** Optional embodied carbon A1-A3 delta from `cost.carbonDelta(change.lines, source)`. */
+  readonly carbon?: CarbonDelta;
+  /** Attach the new change summary sheet to an existing saved sheet set (by id or name), so it issues with the drawing set. */
+  readonly sheetSet?: string;
+  /** Where to insert the sheet in `sheetSet`: `"start"` or `"end"` (default `"end"`). */
+  readonly sheetSetPosition?: "start" | "end";
+}
+
+/** The generated change summary sheet metadata, plus the attached sheet set if requested. */
+export type ChangeSummarySheet = ChangeSummary & {
+  readonly sheetId: string;
+  readonly number: string;
+  readonly sheetSet?: { readonly id: string; readonly name: string; readonly sheetIds: readonly string[] };
+};
+
 /** One checked page: its sheet and the hash of what it printed. A `proofSheet` report is one. */
 export interface PageProof {
   readonly sheetNumber: string;
@@ -3099,6 +3163,23 @@ const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({
   options: true,
   units: true,
   refresh: true,
+});
+const CHANGE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<ChangeSummarySheetSpec>({
+  number: true,
+  name: true,
+  id: true,
+  titleBlock: true,
+  discipline: true,
+  group: true,
+  sortOrder: true,
+  change: true,
+  from: true,
+  to: true,
+  priced: true,
+  showAmounts: true,
+  carbon: true,
+  sheetSet: true,
+  sheetSetPosition: true,
 });
 const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
 const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
@@ -4563,6 +4644,161 @@ export const documents = {
     ctx.edit({ type: "create_sheet", sheetId, number, name, discipline: "general", group: "General" });
     for (const command of notes) ctx.edit(command);
     return { ...summary, sheetId, number, refreshed: false };
+  },
+
+  /**
+   * Builds a printable Change Summary sheet from `cost.versionDelta(ctx)` or `cost.quantityChange(ctx, { added })`
+   * (#2274), showing element counts added/modified/removed per kind, quantity delta lines with contributor counts,
+   * opt-in priced columns (`priced` + `showAmounts: true`), and optional embodied carbon A1-A3 deltas (`carbon`).
+   *
+   * By default (`showAmounts` omitted or `false`), no monetary amounts are printed and no private prices are stored
+   * in the model. When `priced` is provided with `showAmounts: false`, cost reads "withheld". Unpriced and unfactored
+   * lines are explicitly called out, never silently zeroed; missing or unfactored carbon reads "Not estimated".
+   *
+   * Every note is validated against the sheet's drawing area before creation so the sheet passes `documents.proofSheet`
+   * with zero collisions and zero note overhangs. Pass `sheetSet` (id or name of an existing saved sheet set) to
+   * attach the sheet directly to a drawing set for printing/issuing.
+   */
+  changeSummarySheet(ctx: ScriptContext, spec: ChangeSummarySheetSpec): ChangeSummarySheet {
+    const helper = "documents.changeSummarySheet";
+    if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
+      throw new ScriptRunError(
+        `${helper}(ctx, spec) takes your script's ctx, then { number, change, from?, to?, priced?, showAmounts?, carbon?, sheetSet? }.`,
+      );
+    }
+    assertKnownOptions(spec, CHANGE_SUMMARY_SHEET_OPTIONS, helper);
+    const number = typeof spec.number === "string" ? spec.number.trim() : "";
+    if (!number) throw new ScriptRunError(`${helper}: give the sheet a number, like "G-936".`);
+    const name = spec.name ?? "CHANGE SUMMARY";
+    nameFits("Sheet number", number, SHEET_NUMBER_MAX_CHARS);
+    nameFits("Sheet name", name, SHEET_NAME_MAX_CHARS);
+    if (spec.showAmounts !== undefined && typeof spec.showAmounts !== "boolean") {
+      throw new ScriptRunError(`${helper}: showAmounts must be true or false.`);
+    }
+    if (spec.sheetSetPosition !== undefined && spec.sheetSetPosition !== "start" && spec.sheetSetPosition !== "end") {
+      throw new ScriptRunError(`${helper}: sheetSetPosition must be "start" or "end".`);
+    }
+    if (spec.sheetSet !== undefined && (typeof spec.sheetSet !== "string" || spec.sheetSet.trim() === "")) {
+      throw new ScriptRunError(`${helper}: sheetSet must be the id or name of an existing saved sheet set.`);
+    }
+    const rawChange = spec.change as unknown;
+    if (
+      !rawChange ||
+      typeof rawChange !== "object" ||
+      !Array.isArray((rawChange as { lines?: unknown }).lines) ||
+      typeof (rawChange as { digest?: unknown }).digest !== "string" ||
+      !(rawChange as { elements?: unknown }).elements ||
+      typeof (rawChange as { elements?: unknown }).elements !== "object" ||
+      !Array.isArray((rawChange as { elements: { byKind?: unknown } }).elements.byKind)
+    ) {
+      throw new ScriptRunError(
+        `${helper}: change must be the result of cost.versionDelta(ctx) or cost.quantityChange(ctx, { added }).`,
+      );
+    }
+    if (spec.priced !== undefined) {
+      const p = spec.priced as unknown;
+      if (
+        !p ||
+        typeof p !== "object" ||
+        !Array.isArray((p as { lines?: unknown }).lines) ||
+        !Array.isArray((p as { noRate?: unknown }).noRate) ||
+        !(p as { source?: unknown }).source ||
+        !(p as { coverage?: unknown }).coverage
+      ) {
+        throw new ScriptRunError(`${helper}: priced must be the PricedDelta returned by cost.priceDelta(...).`);
+      }
+    }
+    if (spec.carbon !== undefined) {
+      const c = spec.carbon as unknown;
+      if (
+        !c ||
+        typeof c !== "object" ||
+        !Array.isArray((c as { lines?: unknown }).lines) ||
+        !Array.isArray((c as { unfactored?: unknown }).unfactored) ||
+        !(c as { source?: unknown }).source ||
+        !(c as { coverage?: unknown }).coverage
+      ) {
+        throw new ScriptRunError(`${helper}: carbon must be the CarbonDelta returned by cost.carbonDelta(...).`);
+      }
+    }
+
+    const isVersionDelta = "fromVersion" in spec.change && "toVersion" in spec.change;
+    const fromLabel =
+      (typeof spec.from === "string" && spec.from.trim() !== "" ? spec.from.trim() : undefined) ??
+      (isVersionDelta ? spec.change.fromName : "Earlier issue");
+    const toLabel =
+      (typeof spec.to === "string" && spec.to.trim() !== "" ? spec.to.trim() : undefined) ??
+      (isVersionDelta ? spec.change.toName : "Later issue");
+
+    const { basis, existingSet } = onWorking(ctx, helper, (model) => ({
+      basis: { modelId: model.modelId, revision: model.revision },
+      existingSet: spec.sheetSet !== undefined ? sheetSetIn(model, spec.sheetSet) : null,
+    }));
+
+    const summaryInput: ChangeSummaryInput = {
+      basis,
+      source: isVersionDelta ? "version_delta" : "quantity_change",
+      fromLabel,
+      toLabel,
+      ...(isVersionDelta
+        ? {
+            fromRevision: spec.change.fromRevision,
+            toRevision: spec.change.toRevision,
+            changedCount: spec.change.changedCount,
+          }
+        : { missing: spec.change.missing }),
+      elements: spec.change.elements,
+      lines: spec.change.lines,
+      digest: spec.change.digest,
+      ...(spec.priced !== undefined ? { priced: spec.priced } : {}),
+      ...(spec.showAmounts !== undefined ? { showAmounts: spec.showAmounts } : {}),
+      ...(spec.carbon !== undefined ? { carbon: spec.carbon } : {}),
+    };
+
+    const summary = changeSummary(summaryInput);
+    const sheetId = spec.id ?? ctx.id("sheet");
+    let notes: readonly Command[];
+    try {
+      notes = changeSummaryNoteCommands(summary, sheetId, `${sheetId}-chg`, spec.titleBlock);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new ScriptRunError(`${helper}: ${error.message}`);
+    }
+
+    ctx.edit({
+      type: "create_sheet",
+      sheetId,
+      number,
+      name,
+      ...(spec.titleBlock ? { titleBlock: spec.titleBlock } : {}),
+      discipline: spec.discipline ?? "general",
+      group: spec.group ?? "General",
+      ...(spec.sortOrder !== undefined ? { sortOrder: spec.sortOrder } : {}),
+    });
+    for (const command of notes) ctx.edit(command);
+
+    let attachedSheetSet: { readonly id: string; readonly name: string; readonly sheetIds: readonly string[] } | undefined;
+    if (existingSet) {
+      const currentIds = existingSet.sheetIds.map(String);
+      const nextIds = currentIds.includes(sheetId)
+        ? currentIds
+        : spec.sheetSetPosition === "start"
+          ? [sheetId, ...currentIds]
+          : [...currentIds, sheetId];
+      ctx.edit({
+        type: "update_sheet_set",
+        setId: existingSet.id,
+        sheetIds: nextIds,
+      });
+      attachedSheetSet = { id: existingSet.id, name: existingSet.name, sheetIds: nextIds };
+    }
+
+    return {
+      ...summary,
+      sheetId,
+      number,
+      ...(attachedSheetSet ? { sheetSet: attachedSheetSet } : {}),
+    };
   },
 
   /** Merge one reviewed batch into the preceding page register. Unreviewed pages carry forward. */
