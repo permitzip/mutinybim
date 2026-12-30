@@ -150,6 +150,9 @@ describe("a drain between equipment", () => {
     m.ok(grade({ flow: "toward_start" }));
     const backward = seg(m, "br-s1");
     expect([backward.start, falls(backward, "start")]).toEqual([joint, expect.closeTo(EIGHTH, 3)]);
+    const preview = executeCommand(m.head, grade());
+    if (!preview.ok) throw new Error(preview.error.message);
+    expect(Object.keys(preview.readSet)).toEqual(expect.arrayContaining(["br-s1", "T", "t"]));
     const fixed = m.ok(grade());
     expect(seg(m, "br-s1").start).toEqual(joint);
     expect(falls(seg(m, "br-s1"), "end")).toBeCloseTo(EIGHTH, 3);

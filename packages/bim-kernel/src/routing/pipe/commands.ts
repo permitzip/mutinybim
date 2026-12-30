@@ -268,12 +268,15 @@ const REACH_LIMIT = 200;
  * What one end of a drain runs to, through elbows, couplings and further pipe: "down" into the side of another pipe or a
  * connection the flow enters a part by, "up" to a connection the flow leaves a part by, null when nothing there says.
  */
-function drainsAt(elements: Readonly<Record<string, BimElement>>, seg: RunSegment, end: "start" | "end"): "down" | "up" | null {
+function drainsAt(elements: Readonly<Record<string, BimElement>>, seg: RunSegment, end: "start" | "end", reader?: TrackedReader): "down" | "up" | null {
   let link = seg.links[end];
   const seen = new Set<string>([seg.id]);
   while (link && !seen.has(link.elementId) && seen.size < REACH_LIMIT) {
     const at = link;
     seen.add(at.elementId);
+    // A remote fitting, outlet or connector type can reverse the proposed
+    // direction without changing the nearest segment. Track its revision too.
+    reader?.find(at.elementId);
     const el = elements[at.elementId];
     if (el?.kind === "run_segment") {
       link = at.port === "start" ? el.links.end : at.port === "end" ? el.links.start : undefined;
@@ -286,6 +289,7 @@ function drainsAt(elements: Readonly<Record<string, BimElement>>, seg: RunSegmen
       continue;
     }
     if (el?.kind !== "part") return null;
+    reader?.find(el.typeId);
     const type = elements[el.typeId];
     const c = type?.kind === "part_type" ? type.definition.connectors.find((x) => x.id === at.port) : undefined;
     if (c?.flowDirection === "in") return "down";
@@ -300,11 +304,12 @@ function drainsAt(elements: Readonly<Record<string, BimElement>>, seg: RunSegmen
  * into, away from an outlet. "unclear" when its two ends disagree; null when neither says, and for pipe that
  * doesn't drain by gravity (pressure pipe, or a pumped drain).
  */
-export function drainDirection(elements: Readonly<Record<string, BimElement>>, seg: RunSegment): "start" | "end" | "unclear" | null {
+export function drainDirection(elements: Readonly<Record<string, BimElement>>, seg: RunSegment, reader?: TrackedReader): "start" | "end" | "unclear" | null {
+  reader?.find(seg.systemId);
   const system = elements[seg.systemId];
   if (seg.domain !== "pipe" || system?.kind !== "mep_system" || !isGravity(system.systemKind) || isPumpedSegment(seg)) return null;
-  const start = drainsAt(elements, seg, "start");
-  const end = drainsAt(elements, seg, "end");
+  const start = drainsAt(elements, seg, "start", reader);
+  const end = drainsAt(elements, seg, "end", reader);
   const toEnd = end === "down" || start === "up";
   const toStart = start === "down" || end === "up";
   return toEnd && toStart ? "unclear" : toEnd ? "end" : toStart ? "start" : null;
@@ -315,9 +320,10 @@ export function pipeSlopeDownstream(
   elements: Readonly<Record<string, BimElement>>,
   seg: RunSegment,
   flow?: "toward_end" | "toward_start",
+  reader?: TrackedReader,
 ): "start" | "end" | null {
   if (flow !== undefined) return flow === "toward_end" ? "end" : "start";
-  const known = drainDirection(elements, seg);
+  const known = drainDirection(elements, seg, reader);
   if (known !== null) return known === "unclear" ? null : known;
   const fallsToEnd = seg.start.z - seg.end.z;
   if (Math.abs(fallsToEnd) > 0.1) return fallsToEnd > 0 ? "end" : "start";
@@ -364,18 +370,20 @@ function turnUpstreamLegs(reader: TrackedReader, working: Record<string, BimElem
   const seen = new Set<string>([seg.id]);
   let turned = 0;
   while (link && !seen.has(link.elementId)) {
+    reader.find(link.elementId);
     const bend = working[link.elementId];
     const entered = link.port;
     if (bend?.kind !== "run_fitting" || bend.host || bend.ports.length !== 2) break;
     seen.add(bend.id);
     const out = bend.ports.find((p) => p.id !== entered)?.link;
+    if (out) reader.find(out.elementId);
     const leg = out && working[out.elementId];
     if (leg?.kind !== "run_segment" || seen.has(leg.id) || (out?.port !== "start" && out?.port !== "end")) break;
     seen.add(leg.id);
     const far = out.port === "start" ? "end" : "start";
     const fall = leg[out.port].z - leg[far].z;
     // Plumb, level or already right: nothing to turn, here or past it.
-    if (fall <= 0.1 || Math.hypot(leg.end.x - leg.start.x, leg.end.y - leg.start.y) < 1 || drainDirection(working, leg) !== out.port) break;
+    if (fall <= 0.1 || Math.hypot(leg.end.x - leg.start.x, leg.end.y - leg.start.y) < 1 || drainDirection(working, leg, reader) !== out.port) break;
     tilt(reader, working, touched, leg, far, leg[out.port].z + fall);
     turned += 1;
     link = leg.links[far];
@@ -413,7 +421,7 @@ function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slop
   if (serviceOf(system.systemKind) === "water" || serviceOf(system.systemKind) === "gas") {
     if (cmd.inPerFt === undefined) refuse("invalid_value", `${system.name} isn't a drain; give the slope you want`, [seg.id]);
   }
-  const downstream = pipeSlopeDownstream(working, seg, cmd.flow);
+  const downstream = pipeSlopeDownstream(working, seg, cmd.flow, reader);
   if (downstream === null) {
     refuse("invalid_value", `${name} could drain either way: what its two ends join doesn't agree. Say which way it drains (flow: toward_start or toward_end)`, [seg.id]);
   }
@@ -428,7 +436,7 @@ function setSlope(model: ModelState, cmd: Extract<PipeCommand, { type: "set_slop
   // Signed: a pipe that rises toward its downstream end is wrong however well the size of its slope matches.
   const falls = ((seg[upstream].z - seg[downstream].z) / plan) * 12;
   if (Math.abs(dz) <= model.settings.connectorToleranceMm && Math.abs(falls - target) < 1e-3) {
-    const other = gravity && target > 0 && cmd.flow === undefined && drainDirection(working, seg) === null
+    const other = gravity && target > 0 && cmd.flow === undefined && drainDirection(working, seg, reader) === null
       ? `. Nothing it joins says which way it should drain; if that is backward, give flow: toward_${upstream}` : "";
     refuse("invalid_value", `${name} already slopes ${inPerFtLabel(target, unitSystemOf(model))}${target > 0 ? ` towards its ${downstream}` : ""}${other}`, [seg.id]);
   }

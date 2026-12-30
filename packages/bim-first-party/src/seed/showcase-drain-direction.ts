@@ -50,18 +50,25 @@ export function showcaseDrainDirectionSheet(model: ModelState): readonly Command
     { type: "create_group", groupId: GROUP, name: "P-163 Synthetic tank drains", description: "Separate synthetic drains; shown only on P-163.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: GROUP },
     { type: "create_view", viewId: VIEW, name: "Drains turned to run away from their tanks", viewType: "floor_plan", crop: { min: at(-4, -4), max: at(24, 13) },
-      props: { level: "Level 1", discipline: "plumbing", scale: 48, showLineCodes: false, groupDisplay: { [GROUP]: "show" } } },
+      props: { level: "Level 1", discipline: "plumbing", scale: 24, showLineCodes: false, groupDisplay: { [GROUP]: "show" } } },
     ...DRAINS.map((tag): Command => ({
       type: "add_drawing_item", itemId: `tag-${tag.id}`, ownerId: VIEW, shape: "tag", points: [at(10, tag.y + 2.5)],
       tag: { elementId: `${tag.id}-s1`, template: "fields", fields: ["pipe.size", "pipe.slope"], leader: true, anchorT: 0.5, mask: true },
     })),
+    // Place the live inverts under their physical ends even when the pipe was
+    // drawn backwards. The slope magnitude alone cannot show which way it runs.
+    ...DRAINS.flatMap(({ id, y, tankEnd }) => (["start", "end"] as const).map((end): Command => ({
+      type: "add_drawing_item", itemId: `tag-${id}-invert-${end}`, ownerId: VIEW, shape: "tag",
+      points: [at(end === tankEnd ? 4 : 16, y - 2)],
+      tag: { elementId: `${id}-s1`, template: "fields", fields: [`pipe.invert_${end}`], leader: true, anchorT: end === "start" ? 0 : 1, mask: true },
+    }))),
     { type: "create_sheet", sheetId: SHEET, number: "P-163", name: "DRAIN DIRECTION", discipline: "plumbing", group: "Plumbing", sortOrder: 663 },
-    { type: "place_viewport", viewportId: "vp-p163-drain-direction", sheetId: SHEET, viewId: VIEW, center: { x: 380, y: 300 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-p163-drain-direction", sheetId: SHEET, viewId: VIEW, center: { x: 380, y: 300 }, scale: 24 },
     { type: "create_text_note", itemId: "note-p163-drain-direction", ownerId: SHEET, at: { x: 45, y: 55 }, width: 480,
       paragraphs: [
         { runs: [{ text: "A DRAIN RUNS THE WAY IT IS CONNECTED", bold: true }] },
         { runs: [{ text: 'Both drains were graded 1/8" per ft back to their tanks, one drawn from the tank and one toward it. Setting the same 1/8" again, with no direction given, turned both round: the end at the tank held and the far end dropped.' }] },
-        { runs: [{ text: "Where nothing a drain joins shows its direction, the slope form and routes.slope ask for it. Run the drain-direction script to try it. These are synthetic pieces, not a complete drainage system." }] },
+        { runs: [{ text: "The lower tags show pipe inverts at each end. If the connections disagree, choose a direction. If neither gives a direction, check the existing fall before grading. Try the drain-direction script on these sample pieces." }] },
       ] },
   ];
 }
