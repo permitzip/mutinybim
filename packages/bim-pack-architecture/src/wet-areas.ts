@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  MATERIAL_EXTERIOR_SIDE_KEY, asElementId, elementLayerSet, elementTypeValue, elementsOfKind, hostVoidsOf, isLiveElement, planAreaCoverage, roomFloorRegions, signedPolygonArea, slabTopElevationMm,
-  wallFacePart, zoneBoundsOf, type BimElement, type ElementId, type MaterialLayerSet, type ModelState, type RoomWallFace, type Vec2, type Wall,
+  MATERIAL_EXTERIOR_SIDE_KEY, OutlineGrid, asElementId, elementLayerSet, elementTypeValue, elementsOfKind, hostVoidsOf, isLiveElement, partsHostedOnWalls, planAreaCoverage, planHostHoles, pointInPolygon, polygonBounds, roomFloorRegions, signedPolygonArea, slabTopElevationMm,
+  wallFacePart, zoneBoundsOf, type BimElement, type Component, type Slab, type ElementId, type MaterialLayerSet, type ModelState, type RoomWallFace, type Vec2, type Wall,
 } from "@permitzip/bim-kernel";
 import { measureIn } from "@permitzip/bim-units";
 import { indexRuns, slabBody, wallBody, wallDatumMm, type HostBody } from "./rated-crossings";
@@ -134,21 +134,48 @@ const isMembrane = (l: MaterialLayerSet["layers"][number]): boolean => l.functio
 function wallMembrane(model: ModelState, wall: Wall, side: "left" | "right"): { readonly reason: Extract<WetWallReason, "membrane" | "no_membrane" | "no_layers" | "side_not_stated" | "behind_structure">; readonly membrane: string | null } {
   const read = elementLayerSet(model.elements, wall);
   if ("missing" in read) return { reason: "no_layers", membrane: null };
-  const { layers } = read.set, found = layers.findIndex(isMembrane);
-  if (found < 0) return { reason: "no_membrane", membrane: null };
-  const inFront = (list: MaterialLayerSet["layers"]) => { const at = list.findIndex(isMembrane), core = list.findIndex((l) => l.function === "structure"); return core < 0 || at < core; };
-  // Layers run from the exterior in.
+  const { layers } = read.set;
+  // Layer sets run from the exterior in. The two faces can have different membranes.
+  const readFace = (list: MaterialLayerSet["layers"]) => {
+    const at = list.findIndex(isMembrane), core = list.findIndex((l) => l.function === "structure");
+    return { membrane: list[at]?.materialId ?? null, inFront: core < 0 || at < core };
+  };
+  const outside = readFace(layers);
+  if (outside.membrane === null) return { reason: "no_membrane", membrane: null };
+  const inside = readFace([...layers].reverse());
   const stated = elementTypeValue(model.elements, wall, MATERIAL_EXTERIOR_SIDE_KEY);
-  const fromOutside = inFront(layers), fromInside = inFront([...layers].reverse()), membrane = layers[found]?.materialId ?? null;
-  if (stated !== "left" && stated !== "right" && fromOutside !== fromInside) return { reason: "side_not_stated", membrane };
-  return { reason: (stated === side ? fromOutside : fromInside) ? "membrane" : "behind_structure", membrane };
+  const face = stated === side ? outside : inside;
+  if (stated === "left" || stated === "right") return { reason: face.inFront ? "membrane" : "behind_structure", membrane: face.membrane };
+  const membrane = outside.membrane === inside.membrane ? outside.membrane : null;
+  if (outside.inFront !== inside.inFront) return { reason: "side_not_stated", membrane };
+  return { reason: outside.inFront ? "membrane" : "behind_structure", membrane };
 }
 
+/** Bound the broad phase once per read. Keep full wall thickness in the candidate box,
+ * even when the centreline lies beyond the neighbouring cell. */
+function wetHosts(model: ModelState) {
+  const walls = new OutlineGrid<{ wall: Wall; outline: readonly Vec2[] }>(5000, (ring, p) => pointInPolygon(p, ring));
+  const floors = new OutlineGrid<{ floor: Slab | Component; outline: readonly Vec2[] }>(5000, (ring, p) => pointInPolygon(p, ring));
+  for (const wall of elementsOfKind(model.elements, "wall")) {
+    if (!isLiveElement(wall)) continue;
+    const { start, end } = wall, half = wall.thickness / 2;
+    walls.add({ wall, outline: [
+      { x: Math.min(start.x, end.x) - half, y: Math.min(start.y, end.y) - half },
+      { x: Math.max(start.x, end.x) + half, y: Math.max(start.y, end.y) + half },
+    ] });
+  }
+  for (const floor of [...elementsOfKind(model.elements, "slab"), ...elementsOfKind(model.elements, "component")]) {
+    if (!isLiveElement(floor) || floor.placement?.kind !== "area" || (floor.kind === "component" && floor.category !== "floor_finish")) continue;
+    floors.add({ floor, outline: floor.kind === "slab" ? floor.outline : floor.placement.outline });
+  }
+  return { walls, floors, runs: indexRuns(model.elements, []) };
+}
+type WetHosts = ReturnType<typeof wetHosts>;
+
 /** The walls whose face stands along an edge, or near it. The area is on the edge's left. */
-function wallsAlong(model: ModelState, a: Vec2, b: Vec2, z: number, heightMm: number): readonly Side[] {
+function wallsAlong(model: ModelState, hosts: WetHosts, a: Vec2, b: Vec2, z: number, heightMm: number): readonly Side[] {
   const length = Math.hypot(b.x - a.x, b.y - a.y), u = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
-  return elementsOfKind(model.elements, "wall").flatMap((wall): Side[] => {
-    if (!isLiveElement(wall)) return [];
+  return hosts.walls.candidates([a, b], NEAR_FACE_MM).flatMap(({ wall }): Side[] => {
     const p = [wall.start, wall.end].map((q) => ({ s: (q.x - a.x) * u.x + (q.y - a.y) * u.y, d: -(q.x - a.x) * u.y + (q.y - a.y) * u.x }));
     const [s0, s1] = p;
     if (!s0 || !s1 || Math.abs(s0.d - s1.d) > ON_FACE_MM * 0.4) return [];
@@ -174,8 +201,8 @@ function wallRow(model: ModelState, side: Side, a: Vec2, u: Vec2, z: number, hei
   const station = (p: Vec2): number => ((p.x - wall.start.x) * run.x + (p.y - wall.start.y) * run.y) / wallLength;
   const [s0 = 0, s1 = 0] = [station(from), station(to)].sort((x, y) => x - y);
   const openingIds = hostVoidsOf(model.elements, wall.id).filter((v) => {
-    const xs = v.profile.map((p) => p.x), ys = v.profile.map((p) => p.y);
-    return Math.max(...xs) > s0 && Math.min(...xs) < s1 && Math.min(...ys) < low + heightMm && Math.max(...ys) > low;
+    const box = polygonBounds(v.profile);
+    return box && box.max.x > s0 && box.min.x < s1 && box.min.y < low + heightMm && box.max.y > low;
   }).map((v) => v.elementId);
   if (layers === "no_membrane") return { ...row, status: "uncovered", reason: layers, uncoveredM2: neededM2, openingIds };
   if (layers !== "membrane") return { ...row, status: "not_known", reason: layers, uncoveredM2: null, openingIds };
@@ -188,24 +215,22 @@ function wallRow(model: ModelState, side: Side, a: Vec2, u: Vec2, z: number, hei
 interface FloorArea { readonly id: ElementId; readonly outline: readonly Vec2[]; readonly holes: readonly (readonly Vec2[])[]; readonly membrane: boolean | null }
 
 /** Floors and floor finishes at the area's level, and whether their layers hold a membrane. Null: they state no layers. */
-function floorsAt(model: ModelState, region: Region): FloorArea[] {
+function floorsAt(model: ModelState, hosts: WetHosts, region: Region): FloorArea[] {
   const middle = region.outline[0] ?? { x: 0, y: 0 };
-  return [...elementsOfKind(model.elements, "slab"), ...elementsOfKind(model.elements, "component")].flatMap((el): FloorArea[] => {
-    if (!isLiveElement(el) || el.placement?.kind !== "area") return [];
-    if (el.kind === "component" && el.category !== "floor_finish") return [];
+  return hosts.floors.candidates(region.outline).flatMap(({ floor: el, outline }): FloorArea[] => {
+    if (el.placement?.kind !== "area") return [];
     const level = model.elements[el.placement.levelId];
     const top = el.kind === "slab" ? slabTopElevationMm(model, el, middle) : (level?.kind === "level" ? level.elevationMm : NaN) + el.placement.offsetMm;
     if (!(Math.abs(top - region.z) <= FLOOR_BAND_MM)) return [];
-    const read = elementLayerSet(model.elements, el), outline = el.kind === "slab" ? el.outline : el.placement.outline;
-    const cut = el.kind === "slab" ? hostVoidsOf(model.elements, el.id).map((v) => v.profile) : [];
-    return [{ id: el.id, outline, holes: [...(el.placement.holes ?? []), ...cut], membrane: "missing" in read ? null : read.set.layers.some(isMembrane) }];
+    const read = elementLayerSet(model.elements, el);
+    return [{ id: el.id, outline, holes: planHostHoles(model.elements, el), membrane: "missing" in read ? null : read.set.layers.some(isMembrane) }];
   });
 }
 
-function floorRow(model: ModelState, region: Region): WetFloor {
+function floorRow(model: ModelState, hosts: WetHosts, region: Region): WetFloor {
   const needed = m2(Math.abs(signedPolygonArea(region.outline)) - region.holes.reduce((s, h) => s + Math.abs(signedPolygonArea(h)), 0));
   const none = { neededM2: needed, uncoveredM2: null, floorIds: [], status: "not_known" } as const;
-  const over = floorsAt(model, region).filter((f) => {
+  const over = floorsAt(model, hosts, region).filter((f) => {
     const cover = planAreaCoverage(region, [], [f]);
     return typeof cover === "string" || measureIn(cover.coveredArea, "m2") > GAP_M2;
   });
@@ -215,12 +240,17 @@ function floorRow(model: ModelState, region: Region): WetFloor {
   const cover = planAreaCoverage(region, [], membranes);
   if (typeof cover === "string") return { ...none, floorIds, reason: "not_measured" };
   const uncoveredM2 = measureIn(cover.uncoveredArea, "m2");
-  // Another floor there that states no layers might hold the rest.
-  if (uncoveredM2 > GAP_M2 && over.some((f) => f.membrane === null)) return { ...none, floorIds, reason: "no_layers" };
+  // Unspecified layers only matter where they could fill a measured gap.
+  const unknown = over.filter((f) => f.membrane === null);
+  if (uncoveredM2 > GAP_M2 && unknown.length > 0) {
+    const possible = planAreaCoverage(region, membranes, unknown);
+    if (typeof possible === "string") return { ...none, floorIds, reason: "not_measured" };
+    if (measureIn(possible.coveredArea, "m2") > GAP_M2) return { ...none, floorIds, reason: "no_layers" };
+  }
   return { neededM2: needed, floorIds, uncoveredM2: uncoveredM2 > GAP_M2 ? uncoveredM2 : 0, ...(uncoveredM2 > GAP_M2 ? { status: "uncovered", reason: "gap" } as const : { status: "covered", reason: "membrane" } as const) };
 }
 
-function readArea(model: ModelState, spec: WetAreaSpec, el: BimElement, region: Region, near: ReturnType<typeof indexRuns>): WetArea {
+function readArea(model: ModelState, spec: WetAreaSpec, el: BimElement, region: Region, hosts: WetHosts): WetArea {
   const ring = signedPolygonArea(region.outline) < 0 ? [...region.outline].reverse() : region.outline;
   const walls: WetWall[] = [], review: WetReviewItem[] = [];
   let unclear = false;
@@ -228,7 +258,7 @@ function readArea(model: ModelState, spec: WetAreaSpec, el: BimElement, region: 
     const b = ring[(i + 1) % ring.length] ?? a, length = Math.hypot(b.x - a.x, b.y - a.y);
     if (length < 1) return;
     const u = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
-    const all = wallsAlong(model, a, b, region.z, spec.heightMm), on = all.filter((w) => Math.abs(w.offMm) <= ON_FACE_MM);
+    const all = wallsAlong(model, hosts, a, b, region.z, spec.heightMm), on = all.filter((w) => Math.abs(w.offMm) <= ON_FACE_MM);
     const cuts = [...new Set([0, length, ...on.flatMap((w) => [w.lo, w.hi]), ...all.flatMap((w) => [w.lo, w.hi])])].sort((x, y) => x - y);
     // Join what reads the same, so an edge gives one row a wall and one a gap.
     const spans: { key: string; lo: number; hi: number; on: readonly Side[]; close: readonly Side[] }[] = [];
@@ -249,7 +279,7 @@ function readArea(model: ModelState, spec: WetAreaSpec, el: BimElement, region: 
       } else review.push({ kind: "open_edge", at, ids: [], lengthMm: long, note: "No wall here. Look at the threshold, curb or screen, and how the membrane ends." });
     }
   });
-  const floor = floorRow(model, region);
+  const floor = floorRow(model, hosts, region);
 
   walls.forEach((w, i) => {
     review.push({ kind: "joint", at: along(w.from, { x: (w.to.x - w.from.x) / w.lengthMm, y: (w.to.y - w.from.y) / w.lengthMm }, w.lengthMm / 2), ids: [w.wallId, ...floor.floorIds], lengthMm: w.lengthMm, note: "Where this wall meets the floor. The model has no detail for the turn-up." });
@@ -258,7 +288,7 @@ function readArea(model: ModelState, spec: WetAreaSpec, el: BimElement, region: 
   });
 
   const through = (body: HostBody | null, hostId: ElementId, inside: (p: Vec2 & { readonly z: number }) => boolean): void => {
-    for (const run of body ? near(body.box) : []) {
+    for (const run of body ? hosts.runs(body.box) : []) {
       const met = body?.read(run, false) ?? body?.read(run, true);
       if (!met) continue;
       const at = { x: (met.from.x + met.to.x) / 2, y: (met.from.y + met.to.y) / 2, z: (met.from.z + met.to.z) / 2 };
@@ -270,23 +300,23 @@ function readArea(model: ModelState, spec: WetAreaSpec, el: BimElement, region: 
     if (wall?.kind !== "wall") continue;
     const u = { x: (w.to.x - w.from.x) / w.lengthMm, y: (w.to.y - w.from.y) / w.lengthMm }, spot = (p: Vec2): number => (p.x - w.from.x) * u.x + (p.y - w.from.y) * u.y;
     through(wallBody(model.elements, wall), wall.id, (p) => spot(p) > 0 && spot(p) < w.lengthMm && p.z > region.z && p.z < region.z + spec.heightMm);
-    for (const part of elementsOfKind(model.elements, "part")) {
+    for (const part of partsHostedOnWalls(model.elements, model.elements, new Set([wall.id]))) {
       if (!isLiveElement(part) || part.host?.kind !== "wall_face" || part.host.elementId !== wall.id) continue;
       const s = spot(part.position), level = part.levelId ? model.elements[part.levelId] : undefined;
       const z = (level?.kind === "level" ? level.elevationMm : NaN) + (part.offsetMm ?? 0), facing = (wall.end.x - wall.start.x) * u.x + (wall.end.y - wall.start.y) * u.y > 0 ? 1 : -1;
-      if (part.host.side === facing && s > 0 && s < w.lengthMm && z < region.z + spec.heightMm) review.push({ kind: "penetration", at: { x: part.position.x, y: part.position.y }, ids: [part.id, wall.id], lengthMm: null, note: "Something is fixed to this wall. Look at its fixings and any pipe or box behind it." });
+      if (part.host.side === facing && s > 0 && s < w.lengthMm && z >= region.z && z < region.z + spec.heightMm) review.push({ kind: "penetration", at: { x: part.position.x, y: part.position.y }, ids: [part.id, wall.id], lengthMm: null, note: "Something is fixed to this wall. Look at its fixings and any pipe or box behind it." });
     }
   }
   for (const id of floor.floorIds) {
     const slab = model.elements[id];
     if (slab?.kind !== "slab") continue;
-    through(slabBody(model, slab), slab.id, (p) => { const one = planAreaCoverage({ outline: [{ x: p.x - 1, y: p.y - 1 }, { x: p.x + 1, y: p.y - 1 }, { x: p.x + 1, y: p.y + 1 }, { x: p.x - 1, y: p.y + 1 }] }, [], [region]); return typeof one !== "string" && measureIn(one.coveredArea, "mm2") > 0; });
+    through(slabBody(model, slab), slab.id, (p) => pointInPolygon(p, region.outline) && !region.holes.some((hole) => pointInPolygon(p, hole)));
   }
-  if (!spec.assembly) review.push({ kind: "no_document", at: null, ids: [], lengthMm: null, note: "No assembly or detail was named, so nothing here is compared with one." });
+  if (!spec.assembly?.trim()) review.push({ kind: "no_document", at: null, ids: [], lengthMm: null, note: "No assembly or detail was named, so nothing here is compared with one." });
 
   const all = [...walls.map((w) => w.status), floor.status];
   return {
-    id: el.id, name: "name" in el && typeof el.name === "string" && el.name !== "" ? el.name : el.id, heightMm: spec.heightMm, source: spec.source, assembly: spec.assembly ?? null,
+    id: el.id, name: "name" in el && typeof el.name === "string" && el.name !== "" ? el.name : el.id, heightMm: spec.heightMm, source: spec.source, assembly: spec.assembly?.trim() || null,
     status: all.includes("uncovered") ? "uncovered" : unclear || walls.length === 0 || all.includes("not_known") ? "not_known" : "covered",
     walls, floor, review,
   };
@@ -295,14 +325,15 @@ function readArea(model: ModelState, spec: WetAreaSpec, el: BimElement, region: 
 export function wetAreas(model: ModelState, specs: readonly WetAreaSpec[]): WetAreaReport | { readonly refused: string } {
   if (specs.length === 0) return { refused: "Name at least one wet area. None is guessed from a room's name or its tile." };
   if (specs.length > MOST_AREAS) return { refused: `Give at most ${MOST_AREAS} wet areas at a time.` };
-  const near = indexRuns(model.elements, []), areas: WetArea[] = [];
+  const areas: WetArea[] = [];
+  let hosts: WetHosts | undefined;
   for (const spec of specs) {
     if (areas.some((a) => a.id === asElementId(spec.id))) return { refused: `${spec.id} is named twice.` };
     if (!(Number.isFinite(spec.heightMm) && spec.heightMm > 0)) return { refused: `Say how high the membrane must reach in ${spec.id}.` };
     if (spec.source.trim() === "") return { refused: `Say where the height for ${spec.id} comes from.` };
     const found = regionOf(model, spec.id);
     if (typeof found === "string") return { refused: found };
-    areas.push(readArea(model, spec, found.el, found.region, near));
+    areas.push(readArea(model, spec, found.el, found.region, hosts ??= wetHosts(model)));
   }
   return { areas };
 }

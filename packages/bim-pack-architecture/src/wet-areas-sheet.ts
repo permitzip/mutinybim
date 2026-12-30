@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaText, asElementId, isLiveElement, lengthText, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { areaText, asElementId, isLiveElement, isProjectAssetRecord, lengthText, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { wetAreas, type WetArea, type WetAreaStatus, type WetFloor, type WetReviewKind, type WetWallReason } from "./wet-areas";
 
@@ -13,7 +13,7 @@ const REASON: Readonly<Record<WetWallReason | WetFloor["reason"], string>> = {
   not_measured: "It can't be measured.", no_floor: "No floor was found here.",
 };
 const REVIEW: Readonly<Record<WetReviewKind, string>> = { joint: "Joints", open_edge: "Open edges", unclear_edge: "Edges off a wall", penetration: "Things through or fixed on", no_document: "No detail named" };
-const READ_KINDS: ReadonlySet<string> = new Set(["wall", "slab", "component", "opening", "run_segment", "part", "level", "zone", "room", "space", "catalog_entry"]);
+const READ_KINDS: ReadonlySet<string> = new Set(["wall", "slab", "component", "opening", "run_segment", "part", "level", "zone", "room", "space", "element_type"]);
 
 export const WET_AREA_SHEET: CalcSheetTemplateRow = {
   id: WET_AREA_SHEET_ID,
@@ -24,7 +24,7 @@ export const WET_AREA_SHEET: CalcSheetTemplateRow = {
     if (unknown.length > 0) return { refused: `Wet areas takes ${KEYS.join(", ")}. ${unknown.join(", ")} is not an option.` };
     if (typeof o.areas !== "string" || typeof o.source !== "string" || (o.assembly !== undefined && typeof o.assembly !== "string")) return { refused: "Give areas (ids with commas between), source and assembly as text." };
     if (typeof o.heightMm !== "number") return { refused: "Give heightMm, how high the membrane must reach, as a number." };
-    const { heightMm, source, assembly } = o, ids = o.areas.split(",").map((x) => x.trim()).filter((x) => x !== "");
+    const { heightMm, source } = o, assembly = o.assembly?.trim(), ids = o.areas.split(",").map((x) => x.trim()).filter((x) => x !== "");
     const read = wetAreas(model, ids.map((id) => ({ id, heightMm, source, ...(assembly ? { assembly } : {}) })));
     if ("refused" in read) return read;
     const units = unitSystemOf(model), bare = (v: number | null): string => (v === null || v === 0 ? "" : areaText(v * 1e6, units));
@@ -41,7 +41,7 @@ export const WET_AREA_SHEET: CalcSheetTemplateRow = {
       citations: [{ section: "Read from", note: `The layers, walls, floors and runs in the model${assembly ? `, beside ${assembly}` : ""}. Covered means a membrane layer is modeled there. It doesn't say a product suits, was installed or holds water.` }],
       sections: [
         {
-          title: "Membrane", headers: ["Area", "Surface", "Status", "Uncovered", "Why"],
+          title: "Membrane", headers: ["Wet area", "Surface", "Coverage status", "Uncovered", "Why"],
           rows: read.areas.flatMap((a) => [
             ...a.walls.map((w) => [a.name, `Wall ${w.wallId}`, STATUS[w.status], bare(w.uncoveredM2), REASON[w.reason]]),
             [a.name, "Floor", STATUS[a.floor.status], bare(a.floor.uncoveredM2), REASON[a.floor.reason]],
@@ -57,5 +57,5 @@ export const WET_AREA_SHEET: CalcSheetTemplateRow = {
     };
   },
   // A wall, pipe or floor added later has no id to watch yet.
-  additionalReads: () => (el: BimElement) => isLiveElement(el) && READ_KINDS.has(el.kind),
+  additionalReads: () => (el: BimElement) => isLiveElement(el) && (READ_KINDS.has(el.kind) || isProjectAssetRecord(el)),
 };

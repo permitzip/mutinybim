@@ -28,8 +28,10 @@ describe("building.wetAreas", () => {
     const sheet = Object.values(log.head.elements).find((el) => el.kind === "sheet" && el.number === "A-1184");
     if (!sheet) throw Error("Missing the sheet");
     const svg = sceneToSvg(buildSheetSceneFor(log.head, sheet.id, { projectName: "Shower" }));
-    expect(svg).toContain("Sample shower");
-    expect(svg).not.toContain("Uncovered</");
+    expect(svg).toContain("SAMPLE SHOWER");
+    expect(svg).toContain("WALL WET-NORTH-1");
+    expect(svg.match(/>COVERED<\/text>/g)).toHaveLength(3);
+    expect(svg).toContain("RESULT: WITH A MEASURED GAP = 0");
     expect(sheetProof(log.head, sheet.id).findings).toEqual([]);
   });
 

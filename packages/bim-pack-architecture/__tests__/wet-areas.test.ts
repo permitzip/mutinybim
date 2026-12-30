@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { projectLayerSetRecordId, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { WET_AREA_SHEET, wetAreas, type WetArea, type WetAreaSpec } from "../src";
 
@@ -15,6 +15,7 @@ const SETS: readonly Raw[] = [
   // Exterior first: board, stud, board, membrane, tile.
   set("wet", [["board", 12, "substrate"], ["stud", 90, "structure"], ["board", 12, "substrate"], ["sheet", 1, "membrane"], ["tile", 10, "finish"]]),
   set("dry", [["board", 12, "substrate"], ["stud", 90, "structure"], ["board", 12, "substrate"], ["tile", 11, "finish"]]),
+  set("distinct", [["sheet", 1, "membrane"], ["stud", 90, "structure"], ["board", 1, "membrane"]]),
   set("both", [["sheet", 1, "membrane"], ["stud", 90, "structure"], ["sheet", 1, "membrane"]]),
   set("wetfloor", [["tile", 10, "finish"], ["mortar", 30, "substrate"], ["sheet", 1, "membrane"], ["deck", 60, "structure"]]),
   set("dryfloor", [["tile", 10, "finish"], ["deck", 60, "structure"]]),
@@ -77,6 +78,11 @@ describe("wetAreas", () => {
     expect(wallOf(read(model(...north("both", ""), zone())), "north")).toMatchObject({ status: "covered" });
   });
 
+  it("names the membrane on the shower side of a wall with two different membranes", () => {
+    expect(wallOf(read(model(...north("distinct"), zone())), "north")?.membrane).toBe("project.board");
+    expect(wallOf(read(model(...north("distinct", "right"), zone())), "north")?.membrane).toBe("project.sheet");
+  });
+
   it("measures what a window cuts out, up to the height that matters", () => {
     const window = (sill: number): Raw => ({ type: "create_hosted", elementId: "win", kind: "opening", openingType: "opening", hostId: "north", side: 1, s: T + 700, size: { widthMm: 600, heightMm: 500 }, values: { "opening.sill_mm": sill } });
     const low = wallOf(read(model(...north(), ...FLOOR, zone(), window(1200))), "north");
@@ -108,6 +114,11 @@ describe("wetAreas", () => {
     expect(read(model(...floor("f", rect(0, 0, W, H), "dryfloor"), zone())).floor).toMatchObject({ status: "uncovered", reason: "no_membrane", uncoveredM2: 1.5 });
   });
 
+  it("keeps a measured gap when the only unknown floor is under an existing membrane", () => {
+    const a = read(model(...floor("wet", rect(0, 0, 1000, H)), ...floor("bare", rect(1000, 0, W, H), "dryfloor"), ...floor("other", rect(0, 0, 500, H), null), zone()));
+    expect(a.floor).toMatchObject({ status: "uncovered", reason: "gap", uncoveredM2: 0.5 });
+  });
+
   it("doesn't guess which wall is meant when an edge is off its face, or two walls share one", () => {
     const off = read(model(...north(), ...west(), ...FLOOR, zone(rect(0, 0, W, H - 100))));
     expect(off.status).toBe("not_known");
@@ -127,8 +138,24 @@ describe("wetAreas", () => {
     expect(hit).toEqual([["arm", "north"], ["drain", "floor"]]);
   });
 
+  it("only lists fittings fixed to the shower face within the wet height", () => {
+    const partType = {
+      familyName: "Indicator", typeName: "Flush", category: "generic", hosting: "wall_face",
+      typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [{ kind: "box", center: [0, -20, 0], size: [80, 40, 100] }],
+      symbol: [{ kind: "rect", center: [0, 0], size: [80, 40], pen: "medium" }], tagFields: ["mark"], source: { kind: "script" },
+    };
+    const fixture = (partId: string, x: number, side: number, offsetMm: number): Raw => ({
+      type: "place_part", partId, typeId: "indicator", levelId: "L1", position: { x, y: H + (1 + side) * T / 2 }, mark: partId, offsetMm,
+      host: { kind: "wall_face", elementId: "north", stationMm: x + T, side }, ...(partId === "wet-side" ? { partType } : {}),
+    });
+    const a = read(model(...north(), zone(), fixture("wet-side", 400, -1, 1200), fixture("outside", 800, 1, 1200), fixture("high", 1200, -1, 2300)));
+    expect(a.review.filter((r) => r.kind === "penetration").map((r) => r.ids)).toEqual([["wet-side", "north"]]);
+  });
+
   it("asks for a document when none is named", () => {
-    const { assembly: _, ...bare } = SPEC, out = wetAreas(model(...north(), zone()), [bare]);
+    const m = model(...north(), zone());
+    const { assembly: _, ...bare } = SPEC, out = wetAreas(m, [bare]);
+    expect(read(m, { assembly: "   " })).toMatchObject({ assembly: null, review: expect.arrayContaining([expect.objectContaining({ kind: "no_document" })]) });
     expect("areas" in out && out.areas[0]?.review.at(-1)).toMatchObject({ kind: "no_document" });
   });
 
@@ -138,6 +165,13 @@ describe("wetAreas", () => {
   ] as const)("refuses %#", (specs, words) => {
     const out = wetAreas(model(...north(), zone()), specs);
     expect("refused" in out ? out.refused : "").toMatch(words);
+  });
+
+  it("watches the layer set when a membrane changes without a host edit", () => {
+    const m = model(...north(), ...west(), ...FLOOR, zone());
+    const options = { areas: "shower", heightMm: HIGH, source: SPEC.source };
+    const layer = m.elements[projectLayerSetRecordId("project.wet")];
+    expect(layer && WET_AREA_SHEET.additionalReads?.(m, { options })(layer)).toBe(true);
   });
 
   it("gives the same answer on a sheet, and draws again when a wall changes", () => {

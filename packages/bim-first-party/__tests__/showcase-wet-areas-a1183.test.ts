@@ -14,6 +14,10 @@ it("A-1183 finds the wall with no membrane and the window that cuts one", () => 
     ["uncovered", "covered", ["a1183-2-north", "uncovered", "no_membrane"], ["a1183-2-west", "uncovered", "gap"]],
   ]);
   const svg = sceneToSvg(buildSheetSceneFor(model, sheetId, { projectName: "Showcase" }));
-  expect(svg).toContain("Its layers hold no membrane.");
+  expect(svg).toContain("ITS LAYERS HOLD NO MEMBRANE.");
+  const rows = svg.slice(svg.indexOf(">WHY</text>"), svg.indexOf(">FOR A PERSON TO LOOK AT</text>"));
+  expect(rows.match(/>UNCOVERED<\/text>/g)).toHaveLength(2);
+  expect(rows.match(/>COVERED<\/text>/g)).toHaveLength(4);
+  expect(svg).toContain("RESULT: WITH A MEASURED GAP = 1");
   for (const units of ["imperial", "metric"] as const) expect(sheetProof(showcaseInUnits(model, units), sheetId).findings).toEqual([]);
 });
