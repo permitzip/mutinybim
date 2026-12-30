@@ -22313,7 +22313,6 @@ export function prepareDiscoveryCatalog(): void {
   for (const entry of KIT_ENTRIES) kitOptions(entry);
   for (const command of scriptCommands()) {
     commandOptions(command);
-    commandDeclaration(command);
   }
   // Every option is read now. This holds a second copy of the kit's types, over
   // a megabyte of the lookup's memory cap, and is read again if anything asks.
