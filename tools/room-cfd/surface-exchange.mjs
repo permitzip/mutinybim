@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+/** Experimental single-step interface test for #894. Never advances either engine or
+ * writes model values. Both adapters must restore their timestep checkpoint on every call.
+ * Positive flux means wall to air. Heat flow to the solid has the opposite sign. */
+export async function examineExchange(spec, adapters) {
+  const { stepId, surfaces, iterations, relaxation, toleranceK, toleranceW, maxResidualW, timeoutMs } = spec;
+  const unavailable = reason => ({ mode: "one-way", qualified: false, reason });
+  if (!adapters?.trialAir || !adapters?.trialEnvelope) return unavailable("No supported surface convection replacement hook.");
+  const positive = n => Number.isFinite(n) && n > 0;
+  if (!stepId?.trim() || !Number.isInteger(iterations) || iterations < 2 || iterations > 100 ||
+      ![relaxation,toleranceK,toleranceW,maxResidualW].every(positive) || relaxation > 1 ||
+      !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000 ||
+      !surfaces.length || surfaces.length > 256 || surfaces.some(s => !s.id.trim() || !positive(s.areaM2) || !positive(s.temperatureK)) ||
+      new Set(surfaces.map(s => s.id)).size !== surfaces.length) throw Error("Check interface faces, limits and timestep.");
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer;
+  const deadline = new Promise((_,reject) => {
+    timer = setTimeout(() => { controller.abort(); reject(Error("Exchange timed out.")); },timeoutMs);
+  });
+  const trial = async (fn,input) => {
+    const r = await Promise.race([fn({ ...input, stepId },signal),deadline]);
+    if (r.stepId !== stepId || r.advanced !== false || r.surfaces.length !== surfaces.length) throw Error("Inconsistent timestep checkpoint.");
+    const byId = new Map(r.surfaces.map(s => [s.id,s]));
+    if (surfaces.some(s => !byId.has(s.id))) throw Error("Unmatched interface faces.");
+    return surfaces.map(s => byId.get(s.id));
+  };
+  try {
+    let temperatures = surfaces.map(s => s.temperatureK);
+    let previous;
+    const history = [];
+    for (let i = 0; i < iterations; i++) {
+      const air = await trial(adapters.trialAir,{ surfaces: surfaces.map(({id},j) => ({ id, temperatureK: temperatures[j] })) });
+      const heat = air.map(({faces},j) => {
+        if (!faces.length || faces.some(f => !positive(f.areaM2) || !Number.isFinite(f.toAirWm2))) throw Error("Invalid CFD face.");
+        const area = faces.reduce((sum,f) => sum + f.areaM2,0);
+        if (Math.abs(area - surfaces[j].areaM2) > 1e-6 * surfaces[j].areaM2) throw Error("Interface area mismatch.");
+        const watts = faces.reduce((sum,f) => sum + f.areaM2 * f.toAirWm2,0);
+        if (!Number.isFinite(watts)) throw Error("Invalid integrated heat.");
+        return watts;
+      });
+      const envelope = await trial(adapters.trialEnvelope,{ replaceConvection: surfaces.map(({id},j) => ({ id, toSolidW: -heat[j] })) });
+      if (envelope.some(s => s.replaced !== true || !positive(s.temperatureK) || !Number.isFinite(s.appliedToSolidW))) {
+        throw Error("Convection replacement was not acknowledged.");
+      }
+      const residualW = envelope.reduce((total,s,j) => total + Math.abs(s.appliedToSolidW + heat[j]),0);
+      const deltaK = Math.max(...envelope.map((s,j) => Math.abs(s.temperatureK - temperatures[j])));
+      const deltaW = previous ? Math.max(...heat.map((q,j) => Math.abs(q - previous[j]))) : null;
+      history.push({ iteration: i+1, deltaK, deltaW, residualW });
+      if (deltaW !== null && deltaW <= toleranceW && deltaK <= toleranceK && residualW <= maxResidualW) {
+        return { mode: "interface-test", qualified: false, history, stepId, surfaces: surfaces.map(({id},j) =>
+          ({ id, temperatureK: temperatures[j], toAirW: heat[j] })) };
+      }
+      previous = heat;
+      temperatures = temperatures.map((v,j) => v + relaxation * (envelope[j].temperatureK - v));
+    }
+    return { ...unavailable("Iteration limit exceeded."), history };
+  } catch (error) {
+    return unavailable(String(error));
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
