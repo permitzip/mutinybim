@@ -3459,7 +3459,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "C-141") {
         // Check both surveyed beds and the uncovered area on this single-view sheet.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-        for (const label of ["Bed A, on the left", "Bed B, on the right", areaText(8e6, unitSystemOf(model)) + " has no ground"]) {
+        for (const label of ["BED A, ON THE LEFT", "BED B, ON THE RIGHT", areaText(8e6, unitSystemOf(model)) + " HAS NO GROUND"]) {
           expect(printed).toContain(label);
         }
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c141")).toBe(true);

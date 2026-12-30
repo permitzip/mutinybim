@@ -9,7 +9,7 @@ import { IMPORT_LANDXML_SURFACES, reviewAreaGround, type AreaGroundReview } from
 export const AREA_GROUND_SHEET = "sheet-c141";
 export const AREA_GROUND_SURFACE = "gs-c141-bank";
 export const AREA_GROUND_BEDS = { inside: "slab-c141-a", past: "slab-c141-b" } as const;
-const GROUP = "group-c141", E0 = 700, N0 = 392;
+const GROUP = "group-c141", E0 = 700, N0 = 420; // Keep the study beyond the G-917 footprint check (61 m).
 
 // 16 m by 10 m, its low edge 2 m below project zero. LandXML is N, E, Z.
 const BANK = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces><Surface name="C141 Bank"><Definition surfType="TIN"><Pnts>
