@@ -9114,6 +9114,57 @@ export default defineScript({
 });
 ```
 
+## Tie new branches into a vertical stack
+
+A 4 in. sanitary stack with three 2 in. branches: one drawn from its centreline, one from its face, and one already drawn up to the centreline and joined with routes.connectInto, which cuts that pipe back for the fitting. Reports each takeoff and its height.
+
+Run it: `npm run example -- stack-tie-ins`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stack-tie-ins.ts`](../../packages/bim-script/examples/stack-tie-ins.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * New branches into a vertical stack: which point to give, and how close they
+ * may sit.
+ *
+ * A branch is measured from the stack's centreline. A point on the stack's
+ * face is the same branch when it leaves straight out from that centre. A pipe
+ * already drawn up to the centreline joins too: its own end is cut back to make
+ * room for the fitting, and nothing else moves.
+ *
+ * Fittings keep their real lengths. Two too close together, or one too near the
+ * bend at the foot, are refused with both heights and the spacing they need.
+ *
+ * Run it: `npm run example -- stack-tie-ins`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const X = 2120 * 304.8;
+const Y = 1400 * 304.8;
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (xMm: number, yFt: number) => ({ x: mm(X + xMm), y: mm(Y + yFt * 304.8) });
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Tie three sanitary branches into one stack: from its centre, from its face and from a pipe drawn to its centre." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const system = { id: "stack-tie-ins-san", kind: "sanitary", name: "Sanitary (stack demo)" } as const;
+    const pipe = (inches: number) => ({ level, domain: "pipe", system, size: routes.pipe(units.in(inches), "pvc") }) as const;
+    const stack = routes.along(ctx, { ...pipe(4), id: "tie-stack", height: ft(12), points: [at(0, 0), { ...at(0, 0), height: ft(1) }] });
+
+    routes.branch(ctx, { ...pipe(2), id: "tie-centre", trunk: stack.segment(1), height: ft(4), points: [at(0, 0), at(0, 6)] });
+    routes.branch(ctx, { ...pipe(2), id: "tie-face", trunk: stack.segment(1), height: ft(6), points: [at(50, 0), at(6 * 304.8, 0)] });
+    const drawn = routes.along(ctx, { ...pipe(2), id: "tie-drawn", height: ft(8), points: [at(0, 6), at(0, 0)] });
+    routes.connectInto(ctx, { id: "tie-join", from: [{ elementId: drawn.segment(1), port: "end" }], into: stack.segment(1) });
+
+    ctx.report("takeoffs on the stack", ctx.model.ofKind("run_fitting").filter((f) => f.host?.segmentId === stack.segment(1)).map((f) => ({ fitting: f.label, heightFt: Math.round(((12 * 304.8 - (f.host?.s ?? 0)) / 304.8) * 100) / 100 })));
+  },
+});
+```
+
 ## Cast a sleeve into a wall and run a pipe through it
 
 A concrete wall with a pipe through it in a sleeve. Until the sleeve says which wall it is cast into (equipment.castIn) both it and the pipe are clashes with the wall. After, the pipe is a penetration to seal and a second pipe beside the sleeve is still a clash. A second sleeve stops 1 in. short of the far face: a cast-in-host error that says so, and its pipe still clashes.

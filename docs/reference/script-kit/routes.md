@@ -3016,7 +3016,7 @@ export default defineScript({
 
 ## routes.connectInto
 
-Join open ends to a run with its fittings and slope. For a drawn path, give one end, a named run and up to 100 points. Heights are above the run's level. The last leg meets it squarely (duct-dogleg). Name a riser to cross levels (riser-datum-taps). Nearest stays on the source level. Automatic routing can tap a level trunk above or below. Pump discharges and pumped runs skip gravity slope automatically, or set pumped: true.
+Join open ends to a run with its fittings and slope. For a drawn path, give one end, a named run and up to 100 points. Heights are above the run's level. The last leg meets it squarely (duct-dogleg). Name a riser to cross levels (riser-datum-taps). A pipe drawn up to a stack’s centreline is cut back to make room for the fitting (stack-tie-ins). Nearest stays on the source level. Automatic routing can tap a level trunk above or below. Pump discharges and pumped runs skip gravity slope automatically, or set pumped: true.
 
 ```ts
 connectInto(ctx: ScriptContext, spec: { from: readonly { elementId: string; port: string }[]; into: string; id?: string; pumped?: boolean; points?: readonly { x: Measure; y: Measure; height?: Measure }[] }): string
