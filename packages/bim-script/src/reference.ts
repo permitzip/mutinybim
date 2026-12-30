@@ -19286,7 +19286,6 @@ export interface CompileEpJsonResult {
   readonly surfaceThermalAssemblies: Readonly<Record<string, CompiledSurfaceThermalAssemblySummary>>;
   readonly buildingNorthAxisDeg: number;
 }
-/** The hours of rooms' people, lights and equipment (\`thermal.roomGainSchedule\`). */
 export interface RankThermostatsSpec {
   readonly maxBiasK: number;
   readonly cases: readonly { readonly id: string; readonly runId: string; readonly occupiedC: number; readonly weight: number }[];
@@ -19306,6 +19305,7 @@ export interface RankThermostatsResult {
   readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
 }
 
+/** The hours of rooms' people, lights and equipment (\`thermal.roomGainSchedule\`). */
 export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
   /** An operating schedule's key, "always_on" for rooms that run all night, or null to follow the unit that serves them. */
