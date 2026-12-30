@@ -145,6 +145,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setStile`](#buildingsetstile): Set the width of the stiles, the uprights beside the glass of glazed or sliding doors.
 - [`building.stile`](#buildingstile): Read the width of the stiles beside a glazed or sliding door's glass, which the rail over it matches, mm, as it is drawn: the door's own, else its type's, else 60 mm.
 - [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional door and return its id.
+- [`building.overheadDoor`](#buildingoverheaddoor): Create a commercial sectional (ohdoor.sectional: standard, high_lift, vertical_lift, follow_roof) or rolling coiling (ohdoor.rolling: hood, jamb guides, operator) overhead door with 3D tracks/hood, torsion shaft, electrical operator parameters and generic planning clearance zones (requires the @permitzip/bim-pack-ohdoor opt-in add-on).
 - [`building.doorTravel`](#buildingdoortravel): Read a door’s nominal travel in Walk.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
 - [`building.floorOpening`](#buildingflooropening): Cut a through-hole in an existing floor slab.
@@ -197,6 +198,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setSiteLocation`](#buildingsetsitelocation): Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`).
 - [`building.spaceBoundaries`](#buildingspaceboundaries): Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, virtual air-walls / adiabatic overrides via `boundaryOverride` & `adjacency.kind === "air_boundary"`, Open-to-Below voids via `spaceRole === "void_open_to_below"` + `verticalVoidLinks` + `excludedVoidAreaM2` / `occupiedFloorAreaM2`, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model. `shadingSurfaces` holds the parts of roofs, slabs and canopies past the rooms, whatever else stands on the site; `shadingOmissions` lists the freestanding walls that are left out.
 - [`building.envelopeAudit`](#buildingenvelopeaudit): Measures round wall openings by circular area, including portions split across rooms.
+- [`building.setValueBasis`](#buildingsetvaluebasis): Record where one value, or a whole record, came from (#2315).
+- [`building.valueBasisResult`](#buildingvaluebasisresult): Work out a value from model inputs and earlier results, and return it with what it depends on.
 - [`building.setUnitSystem`](#buildingsetunitsystem): Sets the model display unit system (`"imperial"` or `"metric"`) via `set_model_unit_system`, reading the current unit system automatically and acting as a no-op when already set.
 - [`building.setSiteCrs`](#buildingsetsitecrs): Sets projected CRS (`crsCode`, `crsLabel`), horizontal/vertical datum (`NAD83`/`NAVD88`), linear unit (`m`/`ft`/`ftUS`), combined grid-to-ground scale factor, and survey benchmarks on the project site. `projectBaseElevation` ties project zero to the vertical datum (`units.ft(15)`: model z = 0 reads 15.00' NAVD88), for datum views.
 - [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
@@ -6246,6 +6249,34 @@ export default defineScript({
 
 </details>
 
+## building.overheadDoor
+
+Create a commercial sectional (ohdoor.sectional: standard, high_lift, vertical_lift, follow_roof) or rolling coiling (ohdoor.rolling: hood, jamb guides, operator) overhead door with 3D tracks/hood, torsion shaft, electrical operator parameters and generic planning clearance zones (requires the @permitzip/bim-pack-ohdoor opt-in add-on). Verify all generic planning clearances against project and manufacturer submittal.
+
+```ts
+overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string
+```
+
+Topics: overhead door, sectional door, rolling door, coiling door, dock door, vertical lift, follow roof, high lift, hood, tracks, torsion shaft, jackshaft, trolley, headroom, backroom, sideroom, operator
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const highLift = building.overheadDoor(ctx, { kind: "sectional", wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(10), mark: "OHD-1", liftType: "high_lift", highLift: units.in(48), trackRadius: units.in(15), operator: "jackshaft", operatorSide: "right", operatorVoltageV: 208, operatorPhase: "3", operatorHp: 0.75 });
+    const rolling = building.overheadDoor(ctx, { kind: "rolling", wall: walls.element(1), along: units.ft(22), width: units.ft(10), height: units.ft(10), mark: "OHD-2", operator: "jackshaft", operatorSide: "right" });
+  },
+});
+```
+
+</details>
+
 ## building.doorTravel
 
 Read a door’s nominal travel in Walk. Each group turns about a plan pivot (positive degrees counterclockwise) or shifts in model mm. For overhead doors the shift gives the bottom hinge’s rise while the panels follow their tracks in Walk. An empty list means no defined travel. Face the doorway within 2.4 m and press E to open or close it.
@@ -8649,6 +8680,63 @@ export default defineScript({
   run(ctx) {
     const audit = building.envelopeAudit(ctx);
     ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length, openingFits: audit.openingGeometryIssues });
+  },
+});
+```
+
+</details>
+
+## building.setValueBasis
+
+Record where one value, or a whole record, came from (#2315). With `key` (the value's key as the record stores it: `height`, `thickness`, `widthMm`, `architecture.risers`) it sets `valueBasis[key]`; without one, the record's own basis (`provenance.basis`). `basis` gives a registered rung (`assumed` for a placeholder, `rule_of_thumb`, `calculated`, `selected`, `submitted`, `installed`, `measured`, `field_verified`, or a pack's), an optional source (`person`, `agent`, `calc`, `vendor_doc`, `survey`, `lidar`, `old_drawings`) with a `ref`, a `confidence` (high, medium, low) and an ISO time `at`. `basis: null` clears that entry only: the other entries, the record's basis and the geometry stay. Stages `set_element_basis`. Refused for an unknown rung or source, a locked element, and where the model server is older.
+
+```ts
+setValueBasis(ctx: ScriptContext, write: ValueBasisWrite): void
+```
+
+Topics: value basis, provenance, where a value came from, measured, estimated, placeholder, assumed, renovation, existing conditions, confidence, survey, old drawings, set_element_basis
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["wall", "architecture.stair"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("w-l1-s-west") || !ctx.model.find("stair-main")) { ctx.report("Value basis", "Open the Showcase: sheet G-112 lists this wall and stair."); return; }
+    building.setValueBasis(ctx, { elementId: "w-l1-s-west", key: "height", basis: { maturity: "rule_of_thumb", source: { kind: "old_drawings", ref: "1962 section A, scaled" }, confidence: "low" } });
+    building.setValueBasis(ctx, { elementId: "stair-main", basis: { maturity: "assumed", source: { kind: "person", ref: "Placeholder until surveyed" } } });
+  },
+});
+```
+
+</details>
+
+## building.valueBasisResult
+
+Work out a value from model inputs and earlier results, and return it with what it depends on. Each input is `{ elementId, key }` (a value the record stores: a field such as `height` or `widthMm`, or a stored value such as `architecture.risers`), `{ elementId }` for the whole record, or a result this returned earlier in the run. `calculate` gets the values in order. The result has `value`, `inputs` (each with its basis, its rung in words, and whether it was read from the value's own entry or the record's), `weakest` and `weakestWords` (the earliest registered rung), `placeholders` (inputs at `assumed`), `notRecorded`, `unranked` (a rung this release doesn't know, kept as stored) and `summary` in words. A value with its own basis on a record that reads weaker lists the record too: a measured width doesn't make a placeholder stair real. Refuses a key the record doesn't store, and an earlier result whose inputs changed since. Writes nothing.
+
+```ts
+valueBasisResult<T>(ctx: ScriptContext, inputs: readonly (ValueRef | ValueBasisResult)[], calculate: (values: readonly unknown[]) => T): ValueBasisResult<T>
+```
+
+Topics: value basis, provenance, placeholder, depends on, weakest, assumed, measured, estimated, evidence, result, renovation, confidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["architecture.stair"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("stair-main")) { ctx.report("Value basis", "Open the Showcase: sheet G-112 lists this stair."); return; }
+    const width = building.valueBasisResult(ctx, [{ elementId: "stair-main", key: "widthMm" }], ([w]) => Number(w));
+    const exit = building.valueBasisResult(ctx, [width], ([w]) => ({ modelledWidthMm: w }));
+    ctx.report("Exit width", { value: exit.value, weakest: exit.weakestWords, summary: exit.summary });
   },
 });
 ```

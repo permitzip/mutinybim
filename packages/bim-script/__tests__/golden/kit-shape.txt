@@ -190,6 +190,7 @@ building.occupancy :: occupancy(ctx: ScriptContext, spaces?: readonly string[]):
 building.opening :: opening(ctx: ScriptContext, spec: CasedOpeningSpec): string
 building.openingHole :: openingHole(ctx: ScriptContext, openingId: string): OpeningHole
 building.openingSill :: openingSill(ctx: ScriptContext, openingId: string): number
+building.overheadDoor :: overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string
 building.passageBottleneckEvidence :: passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence
 building.pathOfTravel :: pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult
 building.pathOfTravelInPhases :: pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult
@@ -254,6 +255,7 @@ building.setStairArrival :: setStairArrival(ctx: ScriptContext, stairId: string,
 building.setStile :: setStile(ctx: ScriptContext, ids: string | readonly string[], width: Measure | null): void
 building.setType :: setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void
 building.setUnitSystem :: setUnitSystem(ctx: ScriptContext, unitSystem: "imperial" | "metric"): void
+building.setValueBasis :: setValueBasis(ctx: ScriptContext, write: ValueBasisWrite): void
 building.setWallBase :: setWallBase(ctx: ScriptContext, wallIds: string | readonly string[], base: WallBase): void
 building.setWallEndAttachment :: setWallEndAttachment(ctx: ScriptContext, wallId: string, end: "start" | "end", target: { readonly wallId: string; readonly part: "start" | "end" | "face" } | null): void
 building.setWallSupport :: setWallSupport(ctx: ScriptContext, spec: SetWallSupportSpec): SupportStatus
@@ -292,6 +294,7 @@ building.turningSpace :: turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec
 building.unanchor :: unanchor(ctx: ScriptContext, element: string): void
 building.unbuttFooting :: unbuttFooting(ctx: ScriptContext, spec: { readonly strip: string; readonly from?: readonly string[] }): { strip: string; released: string[]; pads: string[] }
 building.unlock :: unlock(ctx: ScriptContext, elementIds: string | readonly string[]): void
+building.valueBasisResult :: valueBasisResult<T>(ctx: ScriptContext, inputs: readonly (ValueRef | ValueBasisResult)[], calculate: (values: readonly unknown[]) => T): ValueBasisResult<T>
 building.wall :: wall(ctx: ScriptContext, spec: WallSpec): string
 building.wallGapRepairPreview :: wallGapRepairPreview(ctx: ScriptContext, spec: { level: string; inside: PlanPoint }): WallGapRepairPreview
 building.wallOpening :: wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string
@@ -1364,6 +1367,7 @@ structural.woodPurchaseOf :: woodPurchaseOf(ctx: ScriptContext, id: string): Woo
 structural.woodSchedulesOf :: woodSchedulesOf(ctx: ScriptContext, id: string): WoodSchedulesInfo
 structural.woodTakeoff :: woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo
 thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult
+thermal.checkCfdMeshes :: checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult
 thermal.compareMeasured :: compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
 thermal.compareScenarios :: compareScenarios(ctx: ScriptContext, scenarios: readonly ScenarioOverlay[], opts?: CompareScenariosOptions): ScenarioComparisonReport
 thermal.compileEpJson :: compileEpJson(ctx: ScriptContext, spec?: CompileEpJsonSpec): CompileEpJsonResult
@@ -1379,8 +1383,10 @@ thermal.occupiedAirSpeed :: occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedA
 thermal.placeStagedRunChart :: placeStagedRunChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: StagedRunChartSpec): string
 thermal.placeVentilationChart :: placeVentilationChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: VentilationChartSpec): string
 thermal.planSensorCoverage :: planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult
+thermal.rankReturnSites :: rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult
 thermal.returnPlenum :: returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec): ReturnPlenumPlaced
 thermal.roomGainSchedule :: roomGainSchedule(ctx: ScriptContext, spec: RoomGainScheduleSpec): void
+thermal.roomMesh :: roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult
 thermal.runEnergyPlus :: runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest
 thermal.setTracerPassages :: setTracerPassages(ctx: ScriptContext, viewId: string, spec: { runId: string, method: string, watchedIds: string[], routes: { label: string, cells: { centerMm: [number, number, number], axis: [number, number, number], diameterMm: number, lengthMm: number }[] }[], frames: { seconds: number, bands: string }[] }): void
 thermal.setTracerSlice :: setTracerSlice(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "C/Cref", source: string, sourceColumn: number, sourceRow: number, reference: string, minutesAfterStop: number, x0Mm: number, y0Mm: number, zMm: number, dxMm: number, dyMm: number, rows: (number | null)[][], playback?: { stopSeconds: number, frames: { seconds: number, rows: (number | null)[][], remainingFraction?: number }[], outlets?: { label: string, removedFractions: number[] }[], volume?: { runId: string, nx: number, ny: number, nz: number, x0Mm: number, y0Mm: number, z0Mm: number, dxMm: number, dyMm: number, dzMm: number, sourceCell: number, outletCells: number[], mask: string, frames: string[] } }, watchedIds?: string[], replacesRunId?: string }): void
@@ -1611,6 +1617,7 @@ set_cast_in (kernel)
 set_classification (kernel)
 set_construction_stage (kernel)
 set_element_anchor (kernel)
+set_element_basis (kernel)
 set_element_class (kernel)
 set_element_linked_copy (kernel)
 set_element_locks (kernel)

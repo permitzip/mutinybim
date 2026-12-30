@@ -7,13 +7,19 @@ const sheetId = "sheet-m715";
 export function velocityPlans(): Command[] {
   return [
     { type: "create_sheet", sheetId, number: "M-715", name: "VELOCITY PLAYBACK (SYNTHETIC)", discipline: "mechanical", group: "Mechanical", sortOrder: 715 },
+    { type: "create_text_note", itemId: "note-room-mesh", ownerId: sheetId, at: { x: 58, y: 26 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Room mesh    room-mesh checks the analytical shell before building a box grid." }] }] },
     { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Occupied seats    occupied-air-speed checks all frames on the lower velocity plan." }] }] },
+    { type: "create_text_note", itemId: "note-cfd-mesh-check", ownerId: sheetId, at: { x: 58, y: 43 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Numerical checks    cfd-mesh-check compares mass balance, residuals and probe speeds." }] }] },
     ...plans.map((viewId, i): Command => ({
       type: "create_view", viewId, viewType: "floor_plan", name: i ? "Reception upper samples" : "Reception lower samples",
       props: { level: "Level 1", scale: 24, discipline: "architecture", showReferenceDisciplines: [], hiddenCategories: ["grids", "run_labels", "part_marks", "opening_tags", "space_labels"] },
       crop: { min: { x: 5200, y: -2240 }, max: { x: 10650, y: 8880 } },
     })),
+    { type: "create_text_note", itemId: "note-return-sites", ownerId: sheetId, at: { x: 297, y: 60 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Return options    return-sites compares tracer removal across grille locations." }] }] },
     { type: "create_text_note", itemId: "note-sensor-coverage", ownerId: sheetId, at: { x: 536, y: 60 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Sensor layout    sensor-coverage finds sites within both CO2 and humidity limits." }] }] },
   ];
