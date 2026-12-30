@@ -8,7 +8,7 @@ import { FINDINGS_LEDGER_FEATURE } from "@permitzip/bim-kernel/findings";
 import { GATES_RECORDS_FEATURE } from "@permitzip/bim-kernel/lifecycle";
 import { LINEAGES_ACCEPT_BACK_FEATURE, LINEAGES_REVIEW_FEATURE, LINEAGES_ROLES_FEATURE } from "@permitzip/bim-kernel/lineages";
 import { VALUES_BASIS_FEATURE } from "@permitzip/bim-kernel/basis";
-import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_EMBEDDED_BEYOND_FEATURE, VIEW_PART_MARK_FILTER_FEATURE, VIEW_RUN_LABEL_MOVES_FEATURE, VIEW_TYPE_MARK_FALLBACK_FEATURE, VIEW_HIDE_UNPLACED_MARKS_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_MARKER_LEVEL_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HATCHED_ELEMENTS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_HALFTONE_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
+import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEW_MARKUPS_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_EMBEDDED_BEYOND_FEATURE, VIEW_PART_MARK_FILTER_FEATURE, VIEW_RUN_LABEL_MOVES_FEATURE, VIEW_TYPE_MARK_FALLBACK_FEATURE, VIEW_HIDE_UNPLACED_MARKS_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_MARKER_LEVEL_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HATCHED_ELEMENTS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_HALFTONE_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
 import { PACKS_OUTSIDE_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, PARTS_HUNG_HOSTING_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE } from "@permitzip/bim-kernel";
 import { FITTING_FINISH_FEATURE, DIAGRAM_OPEN_KINDS_FEATURE, LIBRARY_ADDON_ROWS_FEATURE, ROUTING_DRAG_GRADE_FEATURE, ROUTING_INSERT_PART_FEATURE, ROUTING_TAP_OFFSET_FEATURE } from "@permitzip/bim-kernel";
@@ -270,6 +270,11 @@ export const PROTOCOL_FEATURES = {
    * older server each page plays its own.
    */
   walkRound: "presence:walk_round",
+  /**
+   * Live 3D camera pose presence (`activity.kind === "camera"`), coalesced server-side on a 10 Hz tick.
+   * Clients downgrade to `idle` when talking to an older server, and the hub omits camera frames for older peers.
+   */
+  cameraPose: "presence:camera_pose",
   /** A part type may say what else it does while people walk (`behaviors`: driven, worn, an add-on's). An older peer would drop the field on its next write, so writers refuse first. A new kind needs no new feature. Advertised by both peers. */
   partsBehaviors: PARTS_BEHAVIORS_FEATURE,
   /** A part model may hold a skin: a smooth surface that follows several bodies. An older peer can't read the feature, so writers refuse first. Advertised by both peers. */
@@ -450,6 +455,8 @@ export const PROTOCOL_FEATURES = {
   viewsTemplates: VIEW_TEMPLATES_FEATURE,
   /** Non-printing sheet review markups (`add_sheet_markup`, `update_sheet_markup`, `clear_sheet_markups`). */
   documentsSheetMarkups: SHEET_MARKUPS_FEATURE,
+  /** Non-printing review markups on 2D model views (plans, sections, elevations, details). */
+  documentsViewMarkups: VIEW_MARKUPS_FEATURE,
   /** Provenance Storybook determinations (`record_determination`, `supersede_determination`) and requirement states. */
   graphDeterminations: GRAPH_DETERMINATIONS_FEATURE,
   /** Projected CRS, horizontal/vertical datum, grid-to-ground scale factor, and benchmarks on `SiteElement` (`set_site_crs`). */
@@ -692,6 +699,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.walkOrderedUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
+  PROTOCOL_FEATURES.cameraPose,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.geometryPartSkin1,
   PROTOCOL_FEATURES.geometryPartSkin2,
@@ -724,6 +732,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsPointComponentHost,
   PROTOCOL_FEATURES.dimensionText,
   PROTOCOL_FEATURES.noteAboutElements,
+  PROTOCOL_FEATURES.documentsViewMarkups,
 ];
 
 /** Features a model server of this release stores and forwards. */
@@ -882,6 +891,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.walkOrderedUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
+  PROTOCOL_FEATURES.cameraPose,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.geometryPartSkin1,
   PROTOCOL_FEATURES.geometryPartSkin2,
@@ -914,6 +924,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsPointComponentHost,
   PROTOCOL_FEATURES.dimensionText,
   PROTOCOL_FEATURES.noteAboutElements,
+  PROTOCOL_FEATURES.documentsViewMarkups,
 ];
 
 /** A feature an earlier release's model server advertised and this release no longer does. */

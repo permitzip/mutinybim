@@ -129,6 +129,7 @@ building.daylight :: daylight(ctx: ScriptContext, spec?: DaylightStudySpec): Day
 building.deleteLoadTemplate :: deleteLoadTemplate(ctx: ScriptContext, key: string): void
 building.demolitionPhaseReview :: demolitionPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string | null }): PhaseFieldReview
 building.door :: door(ctx: ScriptContext, spec: DoorSpec): string
+building.doorHandover :: doorHandover(ctx: ScriptContext, doorIds: string | readonly string[]): readonly DoorHandoverRead[]
 building.doorTravel :: doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]
 building.duplicateFoundationType :: duplicateFoundationType(ctx: ScriptContext, typeId: string): { readonly id: string; readonly mark: string }
 building.editSpace :: editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void
@@ -899,27 +900,32 @@ ifc.mesh :: mesh(ctx: ScriptContext, elementId: string): IfcMeshRead | null
 ifc.profileRun :: profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null
 ifc.roomBody :: roomBody(ctx: ScriptContext, roomId: string): IfcRoomBodyRead
 markups.add :: add(ctx: ScriptContext, sheetRef: string, spec: AddSheetMarkupSpec): string
+markups.addOnView :: addOnView(ctx: ScriptContext, viewRef: string, spec: AddViewMarkupSpec): string
 markups.addPdf :: addPdf(ctx: ScriptContext, spec: PdfMarkupSpec): string
 markups.arrow :: arrow(ctx: ScriptContext, sheetRef: string, spec: ArrowMarkupSpec): string
 markups.attachRevision :: attachRevision(ctx: ScriptContext, markupId: string, spec: AttachMarkupRevisionSpec): void
 markups.callout :: callout(ctx: ScriptContext, sheetRef: string, spec: CalloutMarkupSpec): string
 markups.clear :: clear(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus }): void
+markups.clearView :: clearView(ctx: ScriptContext, viewRef: string, opts?: { status?: MarkupStatus }): void
 markups.cloud :: cloud(ctx: ScriptContext, sheetRef: string, spec: CloudMarkupSpec): string
 markups.comment :: comment(ctx: ScriptContext, sheetRef: string, spec: CommentMarkupSpec): string
 markups.highlight :: highlight(ctx: ScriptContext, sheetRef: string, spec: HighlightMarkupSpec): string
 markups.list :: list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | "all"; includePaperPoints?: boolean }): readonly SheetMarkupSummary[]
 markups.listPdf :: listPdf(ctx: ScriptContext, filter?: PdfMarkupFilter): readonly PdfMarkup[]
+markups.listView :: listView(ctx: ScriptContext, viewRef: string, opts?: { status?: MarkupStatus | "all"; includeModelPoints?: boolean }): readonly ViewMarkupSummary[]
 markups.markAddressed :: markAddressed(ctx: ScriptContext, markupIds: string | readonly string[], opts?: { note?: string; addressedColor?: string; highlightColor?: string }): void
 markups.orphaned :: orphaned(ctx: ScriptContext): readonly { readonly code: "orphaned_markup"; readonly markupId: string; readonly ownerId: string; readonly status: MarkupStatus; readonly reason: "missing" | "deleted" | "not_sheet"; readonly elementIds: readonly string[]; readonly message: string }[]
 markups.removePdf :: removePdf(ctx: ScriptContext, id: string, expectedVersion?: number): void
 markups.renderAllMarkedSheets :: renderAllMarkedSheets(ctx: ScriptContext, opts?: RenderAllMarkedSheetsOptions): { readonly sheets: readonly MarkedSheetSummary[]; readonly queuedRenders: readonly ScriptRenderRequest[] }
 markups.renderSheet :: renderSheet(ctx: ScriptContext, sheetRef: string, opts?: RenderSheetMarkupOptions): ScriptRenderRequest
+markups.renderView :: renderView(ctx: ScriptContext, viewRef: string, opts?: RenderViewMarkupOptions): ScriptRenderRequest
 markups.reopen :: reopen(ctx: ScriptContext, markupIds: string | readonly string[]): void
 markups.resolve :: resolve(ctx: ScriptContext, markupIds: string | readonly string[], opts?: { note?: string }): void
 markups.setNote :: setNote(ctx: ScriptContext, markupIds: string | readonly string[], note: string | null): void
 markups.setRevisionStatus :: setRevisionStatus(ctx: ScriptContext, markupId: string, revisionStatus: MarkupRevisionStatus, opts?: { appliedAtRevision?: number; addressedNote?: string; markAddressed?: boolean }): void
 markups.sheetsWithMarkups :: sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }): readonly MarkedSheetSummary[]
 markups.updatePdf :: updatePdf(ctx: ScriptContext, id: string, changes: Partial<PdfMarkupSpec>, expectedVersion?: number): void
+markups.viewsWithMarkups :: viewsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }): readonly MarkedViewSummary[]
 mechanical.airBalance :: airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): AirBalanceResult
 mechanical.compareNativeDesignDayRuns :: compareNativeDesignDayRuns(baseline: SavedNativeDesignDayRun, candidate: SavedNativeDesignDayRun): DesignDayComparison
 mechanical.connectDiffusers :: connectDiffusers(ctx: ScriptContext, spec: ConnectDiffusersSpec): ConnectDiffusersResult
