@@ -1539,6 +1539,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["cash flow", "monthly cash flow", "irr", "unlevered irr", "equity multiple", "peak cash needed", "lease up", "pro forma", "development", "construction stage", "planned dates", "feasibility"],
   },
   {
+    name: "development-cash-flow-loan",
+    title: "Development cash flow with a construction loan and levered equity IRR",
+    builds: "Draws a 24,000 SF residential building in a dated construction stage and compares unlevered cash flow against a 65% LTC construction loan (8% annual interest capitalized monthly, 1% origination fee) across 12-month and 24-month build schedules using cost.cashFlow: equity funds project costs first, then the loan draws up to commitment, interest accrues on the beginning balance each month, and lease-up NOI plus sale proceeds repay the loan before equity distributions. Reports monthly loan balances, total interest, peak equity needed, levered profit, equity multiple and levered equity IRR. Placeholder assumptions stay in the script; nothing financial is stored in the model.",
+    topics: ["construction loan", "levered irr", "levered equity irr", "loan to cost", "ltc", "capitalized interest", "loan balance", "origination fee", "cash flow", "monthly cash flow", "irr", "equity multiple", "development", "pro forma", "feasibility"],
+  },
+  {
     name: "utility-demand-letter",
     title: "Water and sewer demand for a utility service-availability letter",
     builds: "Draws eight dwelling units as spaces (Unit 1BR, Unit 2BR, Unit 3BR) with a pool and a clubhouse, saves each unit type's load template, then plumbing.serviceDemand reads the unit mix from the spaces and works total WSFU, peak gpm (ASHRAE Curve C), average-day gpd, the meter and service size, and the sewer flow by bedroom and use with its Harmon peak factor, every rate cited, and prints a preliminary utility demand summary on a sheet.",
