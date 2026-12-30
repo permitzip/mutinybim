@@ -4,6 +4,7 @@ import {
   elementsOfKind,
   outlineAreaMm2,
   localBounds,
+  partHosting,
   placedGeometry,
   querySurfaceElevation,
   type BimElement,
@@ -311,11 +312,12 @@ function exteriorEntry(model: ModelState, lum: PlacedLuminaire, buildingOutlines
       : bollard ? "bollard"
       : lum.mountKind === "pole" || pole || (!named && lum.zMm - lum.levelElevationMm > 4200) ? "pole"
       : "wall_pack";
-  // A ground insertion places the base. A high insertion already places
-  // the light. Resolve the same mounted, parameterized body as the 3D view.
-  if (mountingKind !== "wall_pack" && lum.zMm - lum.levelElevationMm < 500) {
-    const top = localBounds(placedGeometry(type, part)).max[2];
-    if (top > 300) lum = { ...lum, zMm: lum.zMm + top };
+  // A floor body modeled up from its base moves with its pedestal at
+  // every elevation. A marker centered on the light or a pole modeled
+  // down from its head already places the source at the insertion.
+  if (mountingKind !== "wall_pack" && partHosting(part.typeId, type.definition, part.mount)?.mode === "floor") {
+    const { min, max } = localBounds(placedGeometry(type, part));
+    if (min[2] === 0 && max[2] > 0) lum = { ...lum, zMm: lum.zMm + max[2] };
   }
   return { lum, mountingKind, familyName, typeName };
 }
