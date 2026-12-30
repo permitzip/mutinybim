@@ -188,6 +188,7 @@ building.occupancy :: occupancy(ctx: ScriptContext, spaces?: readonly string[]):
 building.opening :: opening(ctx: ScriptContext, spec: CasedOpeningSpec): string
 building.openingHole :: openingHole(ctx: ScriptContext, openingId: string): OpeningHole
 building.openingSill :: openingSill(ctx: ScriptContext, openingId: string): number
+building.overheadDoor :: overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string
 building.passageBottleneckEvidence :: passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence
 building.pathOfTravel :: pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult
 building.pathOfTravelInPhases :: pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult
