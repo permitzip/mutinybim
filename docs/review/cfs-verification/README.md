@@ -10,10 +10,19 @@ automated test. It is not an engineer's approval of these calculations.
 - `buckling_study.py` takes the buckling differences apart: mesh, corner shape,
   length, and how far the section changes shape. `buckling-study.json` is what
   it printed.
+- `short_columns.py` finds where a closely braced column reads high, over 225
+  sections. `short-columns.json` is what it printed.
 - `outside_programs.py` and `AisiS100Check.cs` run the same cases in three
   programs by other people. `outside-programs.json` is what they gave.
-- `packages/bim-pack-structural/__tests__/cfs-verification.test.ts` and
-  `cfs-outside-programs.test.ts` hold the program to those results and to the
+- `buckling_catalog.py` works out local buckling of 225 standard sections for the
+  Direct Strength Method, plain and beside the usual web hole. It writes
+  `buckling-catalog.json` and, from it, the table the program reads.
+  `catalog_pycufsm.py` runs the same sections in pyCUFSM.
+- `direct_strength.py` works out Direct Strength Method strengths and the
+  properties of members with holes. `DirectStrengthCheck.cs` runs its curves in
+  AISIS100.cs.
+- `packages/bim-pack-structural/__tests__/cfs-verification.test.ts`,
+  `cfs-direct-strength.test.ts` and `cfs-outside-programs.test.ts` hold the program to those results and to the
   printed examples below. They read the saved files, so running the tests needs
   no Python, .NET or other program.
 
@@ -28,19 +37,24 @@ Beside it:
 
 - [matrix.csv](matrix.csv): every comparison, one row each, with the reference,
   both numbers, the tolerance and what it leaves out. `matrix.mts` writes it.
-- [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change.
+- [EDITIONS.md](EDITIONS.md): what S240-20, S400-20 and later editions change, clause
+  by clause, and what the program does with each.
+- [SWAY.md](SWAY.md): what a wall says of the building's lean (B2), and what the
+  program does with it.
+- [S400-20-WALLS.md](S400-20-WALLS.md): which force each part of an S400-20 wall
+  has to hold, and how its rule is applied to each kind of wall.
 - [EXTERNAL-PROGRAMS.md](EXTERNAL-PROGRAMS.md): the outside projects looked at,
   their licenses and what each was used for.
 
 ## Editions and sources
 
-The program follows AISI S100-16 (reaffirmed 2020) with S2-20, S240-15,
-S400-15 and S230-19. The published numbers come from:
+The program follows AISI S100-16 (reaffirmed 2020) with S2-20, S240-15 or -20,
+S400-15 or -20, and S230-19. The published numbers come from:
 
 | Source | Used for | Read |
 | --- | --- | --- |
 | AISI Cold-Formed Steel Design Manual, 2002: Examples I-8, II-6, III-1 | effective section, column, beam-column, punched web | open copy, Missouri S&T Scholars' Mine |
-| AISI Direct Strength Method Design Guide, 2006: Figures 4 and 5 | elastic buckling of 9CS2.5x059 | the same |
+| AISI Direct Strength Method Design Guide, 2006: Figures 4 and 5, and the worked example | elastic buckling of 9CS2.5x059, and its strengths and stiffness by that method | the same |
 | CFS-NEES Building Structural Design Narrative RR01b, 2012: Appendix 3, sheet 3 | movement of OSB walls | Johns Hopkins University |
 | CUFSM's stored curves for 9CS2.5x059 (github.com/thinwalled/cufsm-git, MIT) | the finite strip analysis, at 99 lengths in each action | commit 8f105f4 |
 | sectionproperties 3.10.2 and Pynite 3.4.0 (MIT) | section properties; beams and frames | PyPI |
@@ -146,6 +160,19 @@ within 0.001 in.
    narrow section braced that closely and near its limit in compression, compare
    with a finite strip analysis.
 
+   The program now says so on the check. `short_columns.py` takes 225 standard
+   sections (2-1/2 to 12 in deep, 33 to 97 mil), braced equally every way at 3 to
+   10 ft. At 33 and 50 ksi that is 2,112 columns the program checks, and 392 read
+   more than 10% high by the same upper estimate. The caution is on a column
+   braced within 12 web depths whose web is over 55 thicknesses deep:
+
+   - It is on all 392. The most any column without it reads high is 7.8%.
+   - It is on 884, so for more than half of them the difference is under 10%.
+   - The limits were fitted to these sections. They are not from a standard, and
+     other shapes were not tried. Studs braced by sheathing, two studs acting as
+     one, and members held all along don't get it, because they were not compared.
+   - It changes no strength, ratio, status or acceptance.
+
    Splitting the strip's lowest mode into global and distortional parts was
    tried with pyCUFSM 0.2.0's constrained modes. Its results did not agree with
    beam theory for a plain long column, so none are used and the split is open.
@@ -163,8 +190,70 @@ within 0.001 in.
 Findings 1 to 3 are not departures from the standard. The first two are kept as
 decisions CFS-V1 and CFS-V2. **CFS-V1 is open again:** at 4 to 6 ft between
 braces the difference passes the 10% it was to be looked at again for. The
-equations have not changed.
+equations have not changed, and the caution doesn't settle it.
 [The ledger](../../structural-decisions/steel-verification.md) has both.
+
+## The Direct Strength Method
+
+S100 B4 lets local buckling be worked out by effective widths or by the Direct
+Strength Method. A member uses the second when its input has `directStrength`.
+Without it nothing changes: 1,109 saved results were the same before and after.
+The method replaces E3.1 and F3.1 with E3.2 and F3.2, and the deflection's
+effective section with L2. Buckling of the whole member and distortional
+buckling (E2, E4, F2, F4) are shared by the two.
+
+**Where the buckling stress comes from.** From a table of 225 lipped C-sections
+(2-1/2 to 12 in deep, 33 to 97 mil, the trade's usual lip and bends), or from an
+analysis the engineer states with its program, date and source. Either is used only for
+the section and the hole it names. Without one the check stays open. The program
+runs no solver. The table's value is the first low point of the finite strip
+curve. In 21 sections in compression and 20 in bending that point is at a longer
+wave than the plates' own, so it has some distortional buckling in it and reads low.
+Distortional buckling is still S100's closed form, so finding 1 applies here too.
+
+| Compared | With | Largest difference |
+| --- | --- | --- |
+| 9CS2.5x059: column 19.4, 19.6 and 15.2 kip, beam 94 and 93 kip-in, 0.96 of inertia | the 2006 design guide | within print |
+| Local and distortional curves, 51 points on both sides of each limit | AISIS100.cs | 1e-9. Its F4 curve runs past the yield moment, where S100 stops |
+| Table: 900 stresses, plain and beside a hole | pyCUFSM (commit 7e5a25ae) | 0.19% |
+| Ten sections, four lengths, two steels, with and without holes: Fcre, Pnl, Mnl | `direct_strength.py` | under 0.2% |
+
+The owner's limit for these differences is 0.2%.
+
+**Beside the Effective Width Method**, nominal strength over the 225 sections, 33
+and 50 ksi, braced at 2 to 13 ft:
+
+| | Least | Middle | Most |
+| --- | --- | --- | --- |
+| Compression, plain | -23% | 0% | +19% |
+| Bending, plain | -15% | 0% | +23% |
+| Compression, with punchouts | -14% | **+15%** | **+41%** |
+| Bending, with punchouts | -27% | 0% | +22% |
+
+The two are different approximations, and S100 permits both. For punched columns the
+direct method usually gives more. It takes a hole out of the strength only through
+buckling and a cap at yielding of the net section, where effective widths leave
+the hole out of the section all along. That increase was checked against the
+standard's text and a second program by the same agent. It was not checked against tests or
+a published example. Compare a punched stud near its limit with both.
+
+**What it covers.** Lipped C-sections in compression and strong-axis bending, their
+combination, and deflection, within Table B4.1-1: h/t to 500 in compression and 300 in
+bending, b/t to 160, d/t to 60, R/t to 20, lip to 0.7 of the flange, Fy 25 to 80 ksi.
+Shear and web crippling still stop at h/t of 200. S100 E2.5 asks for the holes in
+buckling of the whole member when this method is used, so averaged properties are used there.
+
+**What stays with effective widths, or is left out:** tracks, two studs acting
+as one, headers as assembled, chords of braced walls, weak-axis bending, a stud's end
+bearing in compression, a joist's stiffness for vibration, and twist with an axial load (refused). Cold work of forming and inelastic reserve are
+not counted. Each check names its clause, so a result with both methods in it says so.
+
+**Closely braced columns (finding 2)** read high by this method too, because the
+closed form for the whole member is shared. Of the same 2,112 columns 357 read more
+than 10% high, against 392. The method also takes 588 with thinner webs and flanges.
+Eight of those, with flanges over 60 thicknesses wide, got no caution at first. The
+caution now reaches 20 flange widths for such sections. The most any column without
+it reads high is 7.4%.
 
 ## Read against the standards' own text
 
@@ -177,16 +266,20 @@ not a calculation, and it doesn't show that a clause was the right one to use.
 | --- | --- | --- |
 | S100 App. 2 2.3.1.3, 2.3.3.3 | distortional buckling | agree |
 | S100 E2, F2 | whole-member buckling | agree |
+| S100 E3.2, F3.2, L2, E2.5, Table B4.1-1 (DSM column), App. 2 2.3.2, 2.3.4 | Direct Strength Method, and holes in buckling of the whole member | agree |
 | S100 G2.1, G6 | web shear, web crippling beside a hole | agree |
 | S100 H3(a), H3(b) | bending with web crippling, one web and two | agree |
 | S100 I1.2 | columns of two sections | agree |
 | S100 J4.3.1, J4.4.1, J4.4.2, J4.5 | screws | agree |
-| S240-15 B3.2.5.1(a), (b) | stud ends in track, beside openings too | coefficients, factors and stud ranges agree. The rule's limits on the track's flange (1-1/4 to 2-3/8 in), its yield and the screw size are not asked for |
+| S240-15 B3.2.5.1 | stud ends in track, beside openings too | coefficients and stud ranges agree. The factors do since two studs were given 1.90 under S240-15 too (CFS-P2-21). (c), for jambs back to back, was left out until CFS-P2-26. The rule's limits on the track's yield and the screw size are not asked for, nor its flange (1-1/4 to 2-3/8 in) except for those jambs |
 | S240-15 B3.2.5.2 | slip track | agree. The stud's least distance from the track's end is not checked |
 | S400-15 E1.3, E2.3, E6.3 | seismic factors and expected strength | agree |
 | S400-15 E3.4.1 | strap walls: grade, net section, height limit | agree |
 
-Not read this way: S230-19, S240-15's L-headers and B1.2.2, S400-15's strength
+S240-20 and S400-20 were then read beside the 2015 ones, for every clause the program
+checks. [EDITIONS.md](EDITIONS.md) says which changed. The other clauses are the same.
+
+Not read this way: S230-19, S240-15's L-headers, S400's strength
 tables (the program has none: they are typed in), and S100 clauses not listed.
 
 ## Checked elsewhere, by hand arithmetic in the tests
@@ -203,6 +296,8 @@ The same agent wrote these and the code, so they are weaker evidence.
 ## Not verified against anything independent
 
 - Slip track, and stud ends beside openings (read against the standard only).
+- The Direct Strength Method for members with holes (compared with the standard's
+  text and a program by the same agent only).
 - Pull-out, pull-over and web shear at S2-20 (compared with the standard's text
   only; shear also with the printed example above).
 - Built-up columns with their interconnection (read against the standard only),

@@ -56,6 +56,23 @@ How often each calculation runs in the first read of about 1,000 members:
 - Section and buckling values are worked out again for each member, although
   every bay here has the same few sections.
 
+## With the Direct Strength Method
+
+`--direct` designs the same bays by that method. Taken on 2026-12-29, at 5,010 and
+5,019 members, the branch before the method (66c30e4fb) and after it in turn, two runs of five samples
+each. Another machine day than the table above, so compare only within this one.
+Middle sample of each run, in ms:
+
+| | Walls: first read | Walls: one bay edited | Floors: first read | Floors: one bay edited |
+| --- | --- | --- | --- | --- |
+| Before, Effective Width | 140, 156 | 36, 42 | 2,438, 2,259 | 204, 194 |
+| After, Effective Width | 170, 142 | 40, 34 | 2,178, 2,281 | 188, 203 |
+| After, Direct Strength | 173, 197 | 37, 42 | 2,146, 2,020 | 202, 196 |
+
+The Effective Width Method costs what it did, within the spread between runs. The
+direct method may add some 30 ms to the first read of 5,000 wall members. Its table is
+28 kB of source, read once with the pack. No solver runs.
+
 ## What it doesn't show
 
 - The bays are copies, with no shared walls, joins or neighbours. A real

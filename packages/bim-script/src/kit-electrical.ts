@@ -1,24 +1,28 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { partMountState, isReadonlyArray, elementsOfKind, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
-import { measureIn, type Measure } from "@permitzip/bim-units";
+import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
 import { schoolLightingMinimum2020 } from "@permitzip/bim-library/bim-calc";
 import { officeReceptacleMinimum2020, type DemandProfileItem } from "@permitzip/bim-library";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { editElementValues } from "./output";
+import { editElementValues, type ScriptExportRequest } from "./output";
 import type { PlacedPart } from "./kit-building";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { reviewEquipmentSupply } from "./kit-equipment-supply";
 export type { EquipmentSupplyReview, EquipmentSupplySpec } from "./kit-equipment-supply";
+import { placeConduitBox as placeConduitBoxImpl, type PlacedConduitBox, type PlaceConduitBoxSpec } from "./kit-run-parts";
+export type { PlacedConduitBox, PlaceConduitBoxSpec } from "./kit-run-parts";
 import { powerScenario } from "./kit-power-scenario";
 import { comparePowerVariants } from "./kit-power-variants";
 import { loadBasis } from "./kit-load-basis";
+import { utilityBoundary } from "./kit-utility-boundary";
 import { documents } from "./kit-documents";
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
+export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -30,7 +34,7 @@ export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisRe
  * `electrical.photometrics_egress`) on the script's live working model.
  */
 
-export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
+export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter" | "self_powered";
 export type LuminaireEmergencyRole = "luminaire" | "emergency_heads" | "exit_sign";
 export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
 
@@ -201,6 +205,13 @@ export interface RadianceExportSpec {
   readonly gridSpacing?: Measure | number;
   /** Workplane elevation AFF for `sensors.pts` (length Measure or inches number; default 30"). */
   readonly workplaneHeight?: Measure | number;
+}
+
+export interface RadianceExportFileSpec extends RadianceExportSpec {
+  /** Optional download file name (`.zip` appended if omitted). */
+  readonly fileName?: string;
+  /** Optional label shown in `exported_files`. */
+  readonly label?: string;
 }
 
 export interface EgressLightingCheckSpec {
@@ -411,6 +422,10 @@ export interface BoxFillSpec {
   readonly necEdition?: "2020" | "2023";
 }
 
+const RADIANCE_FILE_OPTIONS = knownOptionKeys<RadianceExportFileSpec>({
+  skyModel: true, sunAzimuthDeg: true, sunElevationDeg: true, includeLuminaires: true,
+  gridSpacing: true, workplaneHeight: true, fileName: true, label: true,
+});
 const WIREWAY_OPTIONS = knownOptionKeys<WirewayFillSpec>({
   necEdition: true, enclosure: true, clearHeight: true, clearDepth: true, conductors: true, currentCarrying: true, additionalSpliceArea: true, targetPct: true,
 });
@@ -488,6 +503,152 @@ function scenarioInput(spec: readonly LoadScenarioSpec[]): readonly Record<strin
   });
 }
 
+/** Chapter 9 fill is separate from the current-carrying screen. Neither verifies final ampacity. */
+/** One currency. Per-metre material rates include no waste. Labor is on installed length. */
+export interface RacewayCostSpec {
+  readonly currency: string;
+  readonly rateSource: string;
+  readonly wastePct: number;
+  readonly ambientC: number;
+  readonly terminalC: 60 | 75;
+  readonly maxDropPct: number;
+  readonly circuits: readonly { readonly id: string; readonly loadA: number; readonly breakerA: number; readonly volts: number; readonly powerFactor: number }[];
+  readonly wire: readonly { readonly size: string; readonly materialMinorPerM?: number; readonly laborMinorPerM?: number }[];
+  readonly emt: readonly { readonly metric: number; readonly materialMinorPerM?: number; readonly laborMinorPerM?: number }[];
+  readonly alternatives: readonly {
+    readonly id: string;
+    /** Fixed fittings, support and hardware cost, then fixed installation and setup labor. */
+    readonly hardwareMinor?: number;
+    readonly laborMinor?: number;
+    readonly groups: readonly {
+      /** Conduit lengths from model QTO. Supply any additional length such as fitting arcs separately. */
+      readonly segmentIds: readonly string[];
+      readonly extraLengthM?: number;
+      /** NEC metric designator, e.g. 16 for half-inch EMT. */
+      readonly metric: number;
+      readonly circuits: readonly { readonly id: string; readonly size: string }[];
+    }[];
+  }[];
+}
+
+export interface RacewayCostComparison {
+  readonly edition: string;
+  readonly basis: string;
+  readonly rateSource: string;
+  readonly currency: string;
+  readonly winner: string | null;
+  readonly alternatives: readonly {
+    readonly id: string;
+    readonly issues: readonly string[];
+    readonly total: MoneyAmount | null;
+    readonly hardwareMinor?: number;
+    readonly laborMinor?: number;
+    readonly groups: readonly {
+      readonly metric: number;
+      readonly lengthM: number | null;
+      readonly currentCarrying: number;
+      readonly fill: "within_limit" | "over_limit" | "unverified";
+      readonly fillPct: number | null;
+      readonly circuits: readonly {
+        readonly id: string; readonly size: string; readonly adjustment: number;
+        readonly allowableA: number | null; readonly dropPct: number | null;
+      }[];
+    }[];
+    readonly lines: readonly {
+      readonly item: string; readonly lengthM: number; readonly purchaseM: number;
+      readonly material: MoneyAmount; readonly labor: MoneyAmount;
+    }[];
+  }[];
+}
+
+/** Additional phase-size wires on a single assigned conduit span. */
+export interface ExtraConductor {
+  readonly segmentId: string;
+  readonly role: "traveler" | "switched_hot" | "spare";
+  readonly count: number;
+  /** Number carrying current simultaneously, in addition to the base circuit. */
+  readonly currentCarrying: number;
+}
+
+export type ConduitAdjustment = {
+  readonly cite: { readonly text: string };
+  readonly assumptions: string;
+  readonly review: string;
+} & ({
+  readonly status: "screen";
+  readonly currentCarrying: number;
+  readonly factor: number;
+} | {
+  readonly status: "neutral_review";
+  readonly reason: string;
+  readonly currentCarrying: null;
+  readonly factor: null;
+  readonly unresolvedNeutralLinkIds: readonly string[];
+  readonly minimumCount: { readonly currentCarrying: number; readonly factor: number };
+  readonly maximumCount: { readonly currentCarrying: number; readonly factor: number };
+});
+
+export type ConduitReview = {
+  readonly segmentId: string;
+  readonly linkIds: readonly string[];
+  readonly edition: string | null;
+} & ({
+  readonly status: "unverified";
+  readonly reason: string;
+  /** Conditional evidence for short EMT only. Eligibility remains unverified. */
+  readonly ordinaryScreen?: {
+    readonly exceptionApplied: false;
+    readonly comparison: "within_ordinary_limit" | "above_ordinary_limit";
+    readonly conductors: number;
+    readonly inventory: readonly {
+      readonly role: string; readonly size: string; readonly insulation: string; readonly count: number;
+    }[];
+    readonly phaseOnlyLinkIds: readonly string[];
+    readonly extraConductors: readonly (ExtraConductor & { readonly linkId: string })[];
+    readonly areaIn2: number;
+    readonly allowedIn2: number;
+    readonly fillPercent: number;
+    readonly usedPct: number;
+    readonly adjustment: ConduitAdjustment;
+  };
+  readonly adjustment: { readonly status: "unverified"; readonly reason: string };
+} | {
+  readonly status: "within_limit" | "over_limit";
+  readonly conduitType: "emt" | "fmc";
+  /** Links using a complete feeder type set with explicit neutralCount: 0. */
+  readonly phaseOnlyLinkIds: readonly string[];
+  readonly conductors: number;
+  readonly extraConductors: readonly (ExtraConductor & { readonly linkId: string })[];
+  readonly areaIn2: number;
+  readonly allowedIn2: number;
+  readonly usedPct: number;
+  readonly adjustment: ConduitAdjustment;
+});
+
+/** Project copper wire sizes in AWG by breaker rating in amps, and branch voltage drop target in percent. */
+export interface BranchWireSettings {
+  readonly copper: { readonly 15: string; readonly 20: string; readonly 30: string };
+  readonly dropPct: number;
+}
+
+export interface BranchWireDecision {
+  readonly decidedBy: string;
+  /** ISO timestamp with time zone. */
+  readonly decidedAt: string;
+  readonly reasoning: string;
+}
+
+export interface BranchWireReview {
+  readonly linkId: string;
+  readonly name: string;
+  readonly ratingA: number;
+  readonly baseline: string;
+  readonly actual: string;
+  /** Estimated voltage drop in percent, or null when unavailable. */
+  readonly dropPct: number | null;
+  readonly issues: readonly string[];
+}
+
 export interface BranchWireResult {
   readonly edition: string;
   readonly minimum: string;
@@ -506,6 +667,36 @@ const BODY_OPTIONS = knownOptionKeys<Exclude<RacewayProductSpec, { kind: "sweep"
   ...RACEWAY_BASE, widthMm: true, lengthMm: true, depthMm: true, hubs: true, pullPointSource: true,
 });
 
+const RACEWAY_COST_OPTIONS = knownOptionKeys<RacewayCostSpec>({
+  currency: true, rateSource: true, wastePct: true, ambientC: true, terminalC: true,
+  maxDropPct: true, circuits: true, wire: true, emt: true, alternatives: true,
+});
+const COST_CIRCUIT_KEYS = knownOptionKeys<RacewayCostSpec["circuits"][number]>({
+  id: true, loadA: true, breakerA: true, volts: true, powerFactor: true,
+});
+const COST_WIRE_KEYS = knownOptionKeys<RacewayCostSpec["wire"][number]>({ size: true, materialMinorPerM: true, laborMinorPerM: true });
+const COST_EMT_KEYS = knownOptionKeys<RacewayCostSpec["emt"][number]>({ metric: true, materialMinorPerM: true, laborMinorPerM: true });
+type CostAlternative = RacewayCostSpec["alternatives"][number];
+type CostGroup = CostAlternative["groups"][number];
+const COST_ALTERNATIVE_KEYS = knownOptionKeys<CostAlternative>({ id: true, hardwareMinor: true, laborMinor: true, groups: true });
+const COST_GROUP_KEYS = knownOptionKeys<CostGroup>({ segmentIds: true, extraLengthM: true, metric: true, circuits: true });
+const COST_PLACEMENT_KEYS = knownOptionKeys<CostGroup["circuits"][number]>({ id: true, size: true });
+
+// Name the exact row with the typo. The pack's strict schema still checks values and shapes.
+function checkCostRows<T extends object>(rows: readonly T[], keys: ReadonlySet<string>, path: string, nested?: (row: T, label: string) => void): void {
+  if (!isReadonlyArray(rows)) return;
+  for (const [i, row] of rows.entries()) {
+    if (!row || typeof row !== "object") continue;
+    const label = `${path}[${i}]`;
+    assertKnownOptions(row, keys, label);
+    nested?.(row, label);
+  }
+}
+
+const EXTRA_CONDUCTOR_KEYS = knownOptionKeys<ExtraConductor>({ segmentId: true, role: true, count: true, currentCarrying: true });
+const BRANCH_WIRE_SETTINGS_KEYS = knownOptionKeys<BranchWireSettings>({ copper: true, dropPct: true });
+const BRANCH_COPPER_KEYS = knownOptionKeys<BranchWireSettings["copper"]>({ 15: true, 20: true, 30: true });
+const BRANCH_WIRE_DECISION_KEYS = knownOptionKeys<BranchWireDecision>({ decidedBy: true, decidedAt: true, reasoning: true });
 const BRANCH_WIRE_OPTIONS = knownOptionKeys<Parameters<typeof electrical.setBranchWire>[1]>({ linkId: true, phaseSize: true, necEdition: true });
 
 export const electrical = {
@@ -514,6 +705,37 @@ export const electrical = {
     assertKnownOptions(spec, spec.kind === "sweep" ? SWEEP_OPTIONS : BODY_OPTIONS, "electrical.racewayProduct");
     return ctx.read<PartTypeDefinition>("electrical.raceway_product", spec);
   },
+  /** Read the project's starting wire sizes before circuiting. */
+  branchWireSettings(ctx: ScriptContext): BranchWireSettings {
+    return ctx.read<BranchWireSettings>("electrical.branch_wire_settings");
+  },
+
+  /** Record the project defaults without rewriting manual conductor sets. */
+  setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void {
+    assertKnownOptions(settings, BRANCH_WIRE_SETTINGS_KEYS, "electrical.setBranchWireSettings");
+    if (settings.copper) assertKnownOptions(settings.copper, BRANCH_COPPER_KEYS, "electrical.setBranchWireSettings.copper");
+    assertKnownOptions(decision, BRANCH_WIRE_DECISION_KEYS, "electrical.setBranchWireSettings.decision");
+    const { command } = ctx.read<{ command: Command }>("electrical.branch_wire_settings", {
+      plan: { id: ctx.id("branch-wire-settings"), settings, decision },
+    });
+    ctx.edit(command);
+  },
+
+  /** Check the working copy against project sizes and voltage drop before applying edits. */
+  reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[] {
+    return ctx.read<readonly BranchWireReview[]>("electrical.branch_wire_review");
+  },
+
+  /**
+   * Puts a pull or junction box on a straight conduit already drawn. The run ends at one hub and carries on from
+   * the opposite one, so its bends count from zero again past the box (360° between pull points). The other two
+   * hubs are free to start runs from: conduit has no tee, and a run that splits, splits here. Refused where the
+   * box doesn't fit the piece, covers a branch, or has no hub the conduit's size. Box fill, angle pulls and
+   * support aren't checked.
+   */
+  placeConduitBox(ctx: ScriptContext, spec: PlaceConduitBoxSpec): PlacedConduitBox {
+    return placeConduitBoxImpl(ctx, spec);
+  },
   /** Override a single-set branch for voltage drop, keeping its breaker and material. */
   setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult {
     assertKnownOptions(spec, BRANCH_WIRE_OPTIONS, "electrical.setBranchWire");
@@ -521,6 +743,32 @@ export const electrical = {
     const { linkId, ...result } = ctx.read<BranchWireResult & { linkId: string }>("electrical.branch_wire", spec);
     ctx.edit({ type: "edit_service_link", linkId, electrical: { conductors: result.conductors } });
     return result;
+  },
+
+  /** Rank proposed two-wire groups using measured run lengths and declared rates. */
+  compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison {
+    assertKnownOptions(spec, RACEWAY_COST_OPTIONS, "electrical.compareRacewayCosts");
+    checkCostRows(spec.circuits, COST_CIRCUIT_KEYS, "electrical.compareRacewayCosts.circuits");
+    checkCostRows(spec.wire, COST_WIRE_KEYS, "electrical.compareRacewayCosts.wire");
+    checkCostRows(spec.emt, COST_EMT_KEYS, "electrical.compareRacewayCosts.emt");
+    checkCostRows(spec.alternatives, COST_ALTERNATIVE_KEYS, "electrical.compareRacewayCosts.alternatives", (alternative, path) => {
+      checkCostRows(alternative.groups, COST_GROUP_KEYS, path + ".groups", (group, groupPath) => {
+        checkCostRows(group.circuits, COST_PLACEMENT_KEYS, groupPath + ".circuits");
+      });
+    });
+    return ctx.read<RacewayCostComparison>("electrical.raceway_cost", spec);
+  },
+
+  /** Replace all extra phase-size wires on this link. Pass [] to remove them. */
+  setExtraConductors(ctx: ScriptContext, linkId: string, rows: readonly ExtraConductor[]): void {
+    for (const row of rows) assertKnownOptions(row, EXTRA_CONDUCTOR_KEYS, "electrical.setExtraConductors");
+    const { command } = ctx.read<{ command: Command }>("electrical.extra_conductors", { linkId, rows });
+    ctx.edit(command);
+  },
+
+  /** Read the modeled span and its assigned circuit inventory together. */
+  conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview {
+    return ctx.read<ConduitReview>("electrical.conduit_fill", { segmentId });
   },
 
   /** Screen one metal wireway or sheet metal auxiliary gutter section from a declared inventory. */
@@ -572,6 +820,7 @@ export const electrical = {
   reviewEquipmentSupply,
   comparePowerVariants,
   loadBasis,
+  utilityBoundary,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);
@@ -864,6 +1113,32 @@ export const electrical = {
       ...(spec.includeLuminaires !== undefined ? { includeLuminaires: spec.includeLuminaires } : {}),
       ...(gridSpacingFt !== undefined ? { gridSpacingFt } : {}),
       ...(workplaneHeightIn !== undefined ? { workplaneHeightIn } : {}),
+    });
+  },
+
+  /**
+   * Queues a downloadable LBNL Radiance scene `.zip` archive (`target: "radiance"`) through
+   * `EXPORT_TARGET_POINT` containing `sky.rad`, `materials.rad`, `geometry.rad`,
+   * `luminaires.rad`, `sensors.pts`, `commands.txt`, and `ies/*.ies` ready for `oconv` and `rtrace`.
+   */
+  exportRadianceFile(ctx: ScriptContext, spec: RadianceExportFileSpec = {}): ScriptExportRequest {
+    assertKnownOptions(spec, RADIANCE_FILE_OPTIONS, "electrical.exportRadianceFile");
+    const gridSpacingFt = asFt(spec.gridSpacing);
+    const workplaneHeightIn = asIn(spec.workplaneHeight);
+    const options: Record<string, unknown> = {
+      ...(spec.skyModel !== undefined ? { skyModel: spec.skyModel } : {}),
+      ...(spec.sunAzimuthDeg !== undefined ? { sunAzimuthDeg: spec.sunAzimuthDeg } : {}),
+      ...(spec.sunElevationDeg !== undefined ? { sunElevationDeg: spec.sunElevationDeg } : {}),
+      ...(spec.includeLuminaires !== undefined ? { includeLuminaires: spec.includeLuminaires } : {}),
+      ...(gridSpacingFt !== undefined ? { gridSpacingFt } : {}),
+      ...(workplaneHeightIn !== undefined ? { workplaneHeightIn } : {}),
+    };
+    return documents.exportModel(ctx, {
+      format: "radiance",
+      scope: "model",
+      label: spec.label?.trim() || "LBNL Radiance scene (ZIP)",
+      ...(spec.fileName !== undefined ? { fileName: spec.fileName } : {}),
+      ...(Object.keys(options).length > 0 ? { options } : {}),
     });
   },
 
