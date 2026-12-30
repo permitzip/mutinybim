@@ -208,6 +208,7 @@ building.previewFoundationTypes :: previewFoundationTypes(ctx: ScriptContext): r
 building.previewSpaceDelete :: previewSpaceDelete(ctx: ScriptContext, spaceId: string, expected?: SpaceRejoinSnapshot): SpaceDeletePreview
 building.previewSpaceRejoin :: previewSpaceRejoin(ctx: ScriptContext, spec: SpaceRejoinSpec): SpaceRejoinReview
 building.rafterInsulation :: rafterInsulation(ctx: ScriptContext, spec: { readonly id?: string; readonly roof: string; readonly facetIndex?: number; readonly rafters: readonly [string, string]; readonly startEdge: readonly [PlanPoint, PlanPoint]; readonly endEdge: readonly [PlanPoint, PlanPoint]; readonly material: string; readonly thickness: Measure }): string
+building.rafterInsulationBays :: rafterInsulationBays(ctx: ScriptContext, spec: RafterInsulationBaysSpec): RafterInsulationBaysPreview
 building.railing :: railing(ctx: ScriptContext, spec: { readonly level: string; readonly from?: PlanPoint; readonly to?: PlanPoint; readonly points?: readonly PlanPoint[]; readonly closed?: boolean; readonly height?: Measure; readonly style?: 'glass' | 'picket' | 'cable' | 'horizontal_bar' | 'solid'; readonly postSpacing?: Measure; readonly balusterSpacing?: Measure; readonly handrail?: boolean; readonly baseOffset?: Measure; readonly material?: string; readonly id?: string }): string
 building.ratedCrossings :: ratedCrossings(ctx: ScriptContext, spec?: RatedCrossingSpec): RatedCrossingReport
 building.ratedOpenings :: ratedOpenings(ctx: ScriptContext, spec: RatedOpeningsSpec): RatedOpenings
@@ -728,6 +729,7 @@ documents.reviewClarificationEvidence :: reviewClarificationEvidence(ctx: Script
 documents.reviewComponentRatings :: reviewComponentRatings(catalog: PinnedComponentCatalog, request: ComponentRatingQuery): ComponentRatingReview
 documents.reviewExternalPlot :: reviewExternalPlot(expected: ExternalPlotExpectation, evidence: ExternalPlotEvidence): ExternalPlotAssessment
 documents.reviewNativeStageDateRebase :: reviewNativeStageDateRebase(ctx: ScriptContext, input: unknown): NativeStageDateRebaseReview
+documents.reviewPdfGantt :: reviewPdfGantt(ctx: ScriptContext, layout: { readonly source: { readonly underlayId: string }; readonly rows: readonly unknown[] }): PdfGanttReview
 documents.reviewReferenceMeasurement :: reviewReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId: string; review: "accepted" | "omitted" | "pending"; observedDigest?: string; note: string }): void
 documents.reviewSourceIntake :: reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview
 documents.reviewStyledGantt :: reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview
