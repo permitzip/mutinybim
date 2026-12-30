@@ -16,6 +16,7 @@ import {
   isProjectAssetRecord,
   audienceWithheld as withheldFor,
   DEFAULT_PHASE_ID,
+  documentIndex,
   elementLevel,
   elementsOfKind,
   recordsOfKinds,
@@ -1033,8 +1034,11 @@ function sliceNow(
       }
     }
     if (roots.size) {
-      for (const set of elementsOfKind(model.elements, "sheet_set")) {
-        if (!set.deleted && set.sheetIds.some(id => roots.has(id))) elements[set.id] = set;
+      // Use the same live membership index as sheet edits and undo. Discover
+      // only one hop, even when a sibling is part of another set.
+      const { sheetSetsBySheet } = documentIndex(model);
+      for (const id of roots) {
+        for (const set of sheetSetsBySheet.get(id) ?? []) elements[set.id] ??= set;
       }
     }
   }
@@ -1057,23 +1061,30 @@ function sliceNow(
     keys?.add(sheetReferenceKey(el.number));
   }
   let sheetReads: ModelSlice["sheetReads"];
-  if (sheetIds.size > 0) {
-    let omitted = false;
-    for (const el of Object.values(model.elements)) {
-      if (keys && el.kind === "sheet" && !el.deleted && !sheetIds.has(el.id)) {
+  if (!whole && sheetIds.size > 0) {
+    const docs = documentIndex(model);
+    if (keys) {
+      let omitted = false;
+      for (const sheet of docs.sheets) {
+        if (sheetIds.has(sheet.id)) continue;
         omitted = true;
-        keys.delete(sheetReferenceKey(el.id));
-        keys.delete(sheetReferenceKey(el.number));
+        keys.delete(sheetReferenceKey(sheet.id));
+        keys.delete(sheetReferenceKey(sheet.number));
       }
-      if (el.kind === "drawing_item" && !el.deleted && el.shape === "markup" && sheetIds.has(el.ownerId)) {
-        if (!elements[el.id]) elements[el.id] = el;
-      }
-      // A callout between two views here puts a number bubble on the title it points at, so titles measure as they print.
-      if (el.kind === "drawing_item" && !el.deleted && el.shape === "callout" && el.callout?.viewId && elements[el.ownerId]?.kind === "view" && elements[el.callout.viewId]?.kind === "view") {
-        elements[el.id] ??= el;
+      sheetReads = omitted ? [...keys] : "all";
+    }
+    for (const id of sheetIds) {
+      for (const item of docs.markupsBySheet.get(id) ?? []) elements[item.id] ??= item;
+    }
+    // A callout between two views here puts a number bubble on the title it points at, so titles measure as they print.
+    for (const view of Object.values(elements)) {
+      if (view.kind !== "view") continue;
+      for (const item of docs.itemsByOwner.get(view.id) ?? []) {
+        if (item.shape === "callout" && item.callout?.viewId && elements[item.callout.viewId]?.kind === "view") {
+          elements[item.id] ??= item;
+        }
       }
     }
-    if (keys) sheetReads = omitted ? [...keys] : "all";
   }
   // Always hydrate the model's singleton `site` element (true north, shared coordinates,
   // geographic location, climate/design-day conditions) so `building.siteLocation`,

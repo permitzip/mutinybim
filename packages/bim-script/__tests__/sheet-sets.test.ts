@@ -9,6 +9,7 @@
 import {
   DEFAULT_SETTINGS,
   DOCUMENTS_SHEET_SETS_FEATURE,
+  SHEET_MARKUPS_FEATURE,
   asRevision,
   commandSchema,
   executeCommand,
@@ -186,6 +187,25 @@ describe("BIMScript native sheet sets", () => {
     expect(Object.keys(slice.elements).sort()).toEqual(["detail", "pair", "plan"]);
     expect(slice.sheetReads).toEqual(expect.arrayContaining(["x1", "detail"]));
     expect(slice.sheetReads).not.toContain("x2");
+
+    const marked = withUpgradePolicy((feature) => feature === SHEET_MARKUPS_FEATURE, () =>
+      executeCommand(model, {
+        type: "add_sheet_markup", sheetId: "detail", itemId: "review",
+        points: [{ x: 280, y: 230 }, { x: 320, y: 270 }],
+        markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "open", note: "Coordinate detail" },
+      }));
+    if (!marked.ok) throw new Error(marked.error.message);
+    const reads = { ids: ["plan"] };
+    const live = [...FEATURES, SHEET_MARKUPS_FEATURE];
+    expect(sliceModel(marked.model, reads, [], live).elements.review?.kind).toBe("drawing_item");
+    expect(sliceModel(marked.model, { ids: ["X2"] }, [], live).elements.plan).toBeUndefined();
+
+    const allSets = sliceModel(model, { kinds: ["sheet_set"] }, [], FEATURES);
+    expect(allSets.sheetReads).toBe("all");
+    expect(Object.keys(allSets.elements).sort()).toEqual(["X2", "detail", "more", "pair", "plan"]);
+    const withoutPair = applySteps(model, [{ type: "delete_sheet_set", setId: "pair" }]);
+    const single = sliceModel(withoutPair, { ids: ["plan"] }, [], FEATURES);
+    expect(Object.keys(single.elements)).toEqual(["plan"]);
 
     const missing = { ...model.elements };
     delete missing.detail;
