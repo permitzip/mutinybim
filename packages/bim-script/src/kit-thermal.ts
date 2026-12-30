@@ -34,6 +34,7 @@ import {
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
+  occupiedAirSpeed, type OccupiedAirSpeedSpec, type OccupiedAirSpeedResult,
   RETURN_AIR_PATH_PARAM,
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
@@ -356,6 +357,8 @@ export interface RoomGainScheduleSpec {
 }
 
 /** A ceiling return plenum over rooms on one level (`thermal.returnPlenum`). */
+export type { OccupiedAirSpeedSpec, OccupiedAirSpeedResult };
+
 export interface ReturnPlenumSpec {
   /** The rooms under it, all on one level. Each takes `ceilingHeight` as its ceiling. */
   readonly rooms: readonly string[];
@@ -1056,6 +1059,11 @@ export const thermal = {
     });
     ctx.edit(plan.command);
     return plan.data;
+  },
+
+  /** Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance. */
+  occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult {
+    return onCompleteWorking(ctx, "thermal.occupiedAirSpeed", model => occupiedAirSpeed(model, spec));
   },
 
   /**
