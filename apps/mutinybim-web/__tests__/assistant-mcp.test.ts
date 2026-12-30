@@ -629,6 +629,38 @@ test("an approval's title names the model and what changes, never the model's id
   expect(approvalTitle({ summary: "save 2 part types (Fan, Coil) and the script version to the library", modelId: "", modelName: "your script library" })).toBe("Save 2 part types (Fan, Coil) and the script version to the library");
 });
 
+test("an assistant can find a shared model after 40 owned models and loses it when sharing ends", async () => {
+  const owner = await signUp("owner@example.test", "Alex");
+  const viewer = await signUp("viewer@example.test", "Bea");
+  const ownerId = (await app?.db.userByEmail("owner@example.test"))?.id;
+  const userId = (await app?.db.userByEmail("viewer@example.test"))?.id;
+  if (!app || !ownerId || !userId) throw new Error("Missing fixture accounts");
+  // Only the shared model needs a drawing. Fill the first page with catalog rows.
+  for (let i = 0; i < 40; i++) {
+    await app.db.createModel({ id: `m-owned-${i}`, ownerId: userId, name: `Office ${i}` });
+  }
+  const modelId = await makeModel(owner, "Shared hall");
+  await app.db.share({ modelId, userId, role: "view", invitedBy: ownerId });
+  const { access } = await signInAssistant(viewer);
+  const client = await connect(access);
+  const summary = (model_id: string) => client.callTool({ name: "bim_model_summary", arguments: { model_id } });
+  try {
+    const first = textOf(await summary("list"));
+    expect(first.match(/Office /g)).toHaveLength(40);
+    expect(first).not.toContain(modelId);
+    expect(first).toContain("list:2");
+    expect(client.getInstructions()).toContain("list:2");
+    const second = textOf(await summary("list:2"));
+    expect(second).toContain(`Shared hall (model_id ${modelId}, view only, shared by Alex)`);
+    expect(second).not.toMatch(/Office |list:3/);
+    expect((await summary(modelId)).isError).toBeFalsy();
+    await app.db.unshare(modelId, userId, ownerId);
+    expect(textOf(await summary("list"))).not.toContain("list:2");
+    expect(textOf(await summary("list:2"))).toContain('model_id "list"');
+    expect((await summary(modelId)).isError).toBe(true);
+  } finally { await client.close(); }
+}, 30_000);
+
 test("an assistant lists East plant once and reads its new role in the same session", async () => {
   const alex = await signUp("alex@example.test", "Alex");
   const bea = await signUp("bea@example.test", "Bea");
