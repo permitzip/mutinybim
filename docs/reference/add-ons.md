@@ -67,7 +67,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 4 |
+| Add-on library rows | 5 |
 | Agent tools | 3 |
 | Block tables | 1 |
 | Built-in part types | 134 |
@@ -75,6 +75,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Calculations | 16 |
 | Catalog record types | 2 |
 | Commands | 4 |
+| Connection fields | 2 |
 | Connection quantity checks | 1 |
 | Connector end types | 20 |
 | Design limit defaults | 9 |
@@ -95,7 +96,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 1 |
-| Pack reads | 9 |
+| Pack reads | 10 |
 | Parameter sets | 2 |
 | Pipe products | 16 |
 | Pipe run checks | 2 |
@@ -246,7 +247,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Commands | 6 |
 | Derived-zone rules | 1 |
 | Detailed part models | 83 |
-| Element classes | 52 |
+| Element classes | 54 |
 | Element completion on drawing | 1 |
 | Element kinds | 3 |
 | Field providers | 4 |
@@ -257,7 +258,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Linked model elements as reference geometry | 2 |
 | Lint rules | 59 |
 | Materials | 12 |
-| Measure rules | 8 |
+| Measure rules | 9 |
 | Network adapters | 1 |
 | Pack reads | 2 |
 | Parameter sets | 1 |
@@ -300,7 +301,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 7 |
 | Network adapters | 1 |
-| Pack reads | 32 |
+| Pack reads | 33 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 3 |
