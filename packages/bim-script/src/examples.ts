@@ -2940,6 +2940,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["internal gains", "people", "lights", "equipment", "server room", "always on", "occupancy schedule", "operating schedule", "design day", "peak cooling load", "EnergyPlus", "thermal.roomGainSchedule"],
   },
   {
+    name: "hood-tracer-balance", title: "Audit hood tracer capture and spill over one interval", fixture: "showcase",
+    builds: "Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.",
+    topics: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
+  },
+  {
     name: "room-heat-gains",
     title: "Heat of a room's people, lights and equipment",
     fixture: "showcase",

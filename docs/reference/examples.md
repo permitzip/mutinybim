@@ -49811,6 +49811,30 @@ export default defineScript({
 });
 ```
 
+## Audit hood tracer capture and spill over one interval
+
+Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.
+
+Run it: `npm run example -- hood-tracer-balance --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/hood-tracer-balance.ts`](../../packages/bim-script/examples/hood-tracer-balance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Illustrative integrated tracer measurements. Never substitute net kitchen heat from the room load table.
+    const run = { hoodId: "H-1", applianceId: "F-1", interval: "Cooking peak", durationS: 60,
+      source: "Synthetic hood trial", emittedG: 100, capturedG: 80, initialG: 0, finalG: 8, toleranceG: 1 };
+    ctx.report("Measured escape", thermal.hoodTracerBalance({ ...run, basis: "gross_tracer", escapedG: 12 }));
+    ctx.report("Unaccounted spill requires review", thermal.hoodTracerBalance({ ...run, basis: "gross_tracer", escapedG: 0 }));
+  },
+});
+```
+
 ## Heat of a room's people, lights and equipment
 
 On Showcase, states the heat per person and the light mounting of the conference room, vents a share of the print room's equipment heat and keeps that equipment on all day (mechanical.setSpaceThermalLoads, thermal.roomGainSchedule with only), then reads the EnergyPlus objects back.

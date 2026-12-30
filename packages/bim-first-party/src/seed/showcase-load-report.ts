@@ -28,6 +28,8 @@ export function showcaseLoadReportSheet(): readonly Command[] {
   return [
     { type: "create_sheet", sheetId: LOAD_REPORT_SHEET, number: "M-310", name: "LOAD CALCULATION REPORT", discipline: "mechanical", group: "Mechanical", sortOrder: 410 },
     table("summary", { x: 45, y: 45 }),
+    { type: "create_text_note", itemId: "note-m310-hood-tracer-balance", ownerId: LOAD_REPORT_SHEET, at: { x: 302, y: 25 }, width: 244, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Hood capture    hood-tracer-balance checks spill and storage using gross tracer mass." }] }] },
     table("rooms", { x: 422, y: 45 }),
     table("assumptions", { x: 422, y: 230 }),
   ];

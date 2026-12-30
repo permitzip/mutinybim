@@ -1366,6 +1366,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("sampled-airflow"),
   },
   {
+    name: "thermal.hoodTracerBalance",
+    summary: "Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.",
+    topics: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
+    searchPhrases: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
+    signature: "hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanceResult",
+    example: kitExampleSource("hood-tracer-balance"),
+  },
+  {
     name: "thermal.importDesignDay",
     summary: "Save one external EnergyPlus design day on placed equipment. Use reads: { all: true }. Pass an unquoted two-column eplusout.csv extract with Date/Time and one KEY:Variable [unit](TimeStep) column (W, C, m3/s, %, or empty), 96 rows MM/DD HH:MM:00 ending 00:15 through 24:00. controllerId defaults to equipmentId and must own sequenceId (a step). Create a chart once using the returned data with hour and value fields. Reimport the same equipment, controller, step and seriesId to refresh in place. Use separate seriesIds for summer, winter or other variables. Keep the same EnergyPlus object, variable and units on refresh. The external run and its mapping are supplied by you. Only linked inputs and site changes since import are checked.",
     topics: ["thermal", "energyplus", "design day", "thermal.design_day", "chart", "eplusout.csv", "sequence"],
@@ -19472,6 +19480,38 @@ export interface CompareScenariosOptions {
   readonly defaultHeatingEfficiency?: number;
   readonly occupiedHoursPerYear?: number;
 }
+export interface HoodTracerBalanceSpec {
+  readonly hoodId: string;
+  readonly applianceId: string;
+  readonly source: string;
+  readonly basis: "gross_tracer";
+  readonly interval: string;
+  readonly durationS: number;
+  readonly emittedG: number;
+  readonly capturedG: number;
+  readonly escapedG: number;
+  readonly initialG: number;
+  readonly finalG: number;
+  readonly toleranceG: number;
+}
+
+export interface HoodTracerBalanceResult {
+  readonly hoodId: string;
+  readonly applianceId: string;
+  readonly source: string;
+  readonly interval: string;
+  readonly durationS: number;
+  readonly emittedG: number;
+  readonly capturedG: number;
+  readonly escapedG: number;
+  readonly accumulationG: number;
+  readonly residualG: number;
+  readonly toleranceG: number;
+  readonly balanced: boolean;
+  readonly captureFraction: number | null;
+  readonly review: string;
+}
+
 export interface EnergyPerformanceOptions {
   readonly scenario?: ScenarioOverlay;
   readonly meterCsv?: string;
