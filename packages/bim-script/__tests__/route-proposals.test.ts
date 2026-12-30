@@ -122,6 +122,16 @@ describe("routes.reviewProposals", () => {
     expect(edits(out)).toBe(0);
   });
 
+  it("keeps named missing files and the inventory warning together", async () => {
+    const { value } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx, {
+      checks: { fall: meets, vent: meets, support: meets, linked_models: meets },
+    })), [{ modelId: "S1", label: "Library", elements: [] }], true);
+    const link = of(value, "round").subjects.find(s => s.subject === "linked_models");
+    expect(link?.outcome).toBe("unknown");
+    expect(link?.detail).toContain("Library");
+    expect(link?.detail).toMatch(/incomplete/i);
+  });
+
   it("cannot mark an empty linked model checked by supplying an answer", async () => {
     const { value } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx, {
       checks: { fall: meets, vent: meets, support: meets, linked_models: meets },
