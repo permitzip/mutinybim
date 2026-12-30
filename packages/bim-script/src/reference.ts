@@ -10807,11 +10807,12 @@ export interface GameStopSpec {
   readonly say: string;
   /** What is in the way. The game keeps the first 16 by name and counts the others. */
   readonly elementIds?: readonly string[];
+  /** Exact required and available distances in millimetres. Compare these numeric values rather than rounding \`say\` into a decision. */
   readonly needsMm?: number;
   readonly hasMm?: number;
   /** Objectives nobody can do because of it, by id. Those after them can't be done either. Another objective that uses the same thing, and that no stop names, still can. Left out: it stops everyone. */
   readonly objectives?: readonly string[];
-  /** false: nobody could measure it, and \`say\` says why. It stops no one, and counts neither as passed nor as failed. */
+  /** false: nobody could measure it, and \`say\` says why. Not proven and not permission to perform an action; exploratory game play intentionally does not block this entry, and it counts neither as passed nor as failed. */
   readonly checked?: boolean;
 }
 /** One of several ways to win: all of its objectives done is enough. */
@@ -11065,13 +11066,14 @@ export interface ServiceCallSpec {
 
 /** Something the design keeps people from doing. */
 export interface ServiceStop {
-  /** One sentence, with both measurements in it. */
+  /** One sentence, with both measurements in it. Compare exact \`needsMm\` / \`hasMm\` rather than rounding this text into a decision. */
   readonly says: string;
   readonly part: string;
   /** Absent: it can't be carried, or doesn't reach. */
   readonly use?: string;
   /** What is in the way. */
   readonly elementIds: readonly string[];
+  /** Exact required and available distances in millimetres. */
   readonly needsMm?: number;
   readonly hasMm?: number;
   /** The steps nobody can do because of it, by label. */
@@ -11083,11 +11085,11 @@ export interface ServiceCall {
   readonly view: string;
   /** What will stop them, measured on the complete current model before this game's edits. Empty: nothing measured does. The way there isn't measured. */
   readonly stops: readonly ServiceStop[];
-  /** What nobody could measure, and why. It is neither passed nor failed. */
+  /** What nobody could measure, and why. Neither passed nor failed; consumers reporting a proven use should preserve each unknown reason. */
   readonly notChecked: readonly ServiceStop[];
   readonly ways: readonly {
     readonly label: string;
-    /** false: something on it was measured, and can't be done. null: nothing measured is in the way, but something on it couldn't be checked. */
+    /** false: something on it was measured, and can't be done. null: not proven (not permission to perform an action); its \`game.stops\` entry has \`checked: false\` and exploratory game play intentionally does not block it. Consumers reporting a proven use should require \`possible === true\`, preserve unknown reasons, and separately check travel/access as needed; this is not a design sign-off. */
     readonly possible: boolean | null;
     /** The names of what goes on each trip from the vehicle. */
     readonly trips: readonly (readonly string[])[];
@@ -11448,11 +11450,13 @@ export interface MoveSequenceAnswer extends Pick<MoveAnswer, "state" | "basis"> 
   /** In order. Null: not asked, because an earlier step is blocked or has no readable end. */
   steps: readonly (MoveAnswer | TurnMoveAnswer | null)[];
 }
+/** Straight travel reports touching as contact (\`basis.contact: "closed"\`, \`toleranceMm: 0\`) and excludes a limiting contact/uncertainty endpoint (\`prefix.includesLimit: false\`), whereas separated clear travel has \`prefix.includesLimit: true\`. Unlike \`checks.uses\`, which measures intrusion and does not block flush touching. */
 export interface MoveAnswer {
   state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
   /** One row for each unbroken span in which an obstacle might be met. */
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
+  /** Proven clear travel prefix from the requested start. \`includesLimit\` is \`false\` when the endpoint touches a witness or uncertainty limit, and \`true\` when separated and clear. */
   prefix: {distanceMm:number;includesLimit:boolean;limits:readonly {kind:"witness"|"uncertainty";obstacleId:string}[]};
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
@@ -11536,17 +11540,18 @@ export interface UseCheckSpec {
   /** Someone standing there to work it. Without z, on what the part stands on. */
   person?: { at: { x: Measure; y: Measure; z?: Measure } };
 }
+/** \`checks.uses\` measures intrusion: touching alone (flush, 0 mm intrusion) is not blocked, unlike \`checks.move\` straight travel which treats touching as contact (\`prefix.includesLimit: false\`). */
 export interface UseMoveAnswer {
   kind: "use"; partId: string;
   /** Named even when it couldn't be measured. Empty when nothing says which of several was meant. */
   use: string;
   /** What it was tried to: a state by name, or a level's value. Left out for a clear space, and when nothing says which. */
   to?: string | number;
-  /** blocked and clear are both proven. not-proven is neither: notChecked, or an obstacle that isn't sure, says why. */
+  /** blocked and clear are both proven (flush touching with 0 mm intrusion is not blocked). not-proven is neither: notChecked, or an obstacle that isn't sure, says why. */
   state: "clear" | "blocked" | "not-proven";
   /** How far it goes in all, and the share of that proven free. */
   opens: { share: number; of: number; unit: "mm" | "deg" } | null;
-  /** The room it takes to go all the way, and the room there is, both measured the way the piece sets off. hasMm is null when nothing straight ahead stops it. */
+  /** Exact required and available room in millimetres, both measured the way the piece sets off. hasMm is null when nothing straight ahead stops it. Compare these exact numeric values rather than rounding \`says\` into a decision. */
   needsMm: number | null; hasMm: number | null;
   /** Nearest first. share is how much of the way is free of it. sure is false when only its outline is known. */
   inTheWay: readonly { obstacleId: string; share: number; hasMm: number | null; sure: boolean }[];
