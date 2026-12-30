@@ -37,7 +37,7 @@ describe("Showcase A-1159 FF&E schedule", () => {
     expect(svg).toContain("ITEMS WITH A BLANK: ITEM CODE 1, FABRIC 2.");
     expect(svg).toContain("TC-200");
     expect(svg).toContain("LEAD TIME");
-    expect(svg).toContain("DK-1 is stale: it uses Example quote Q-204 rev. A, and rev. B is current.");
+    expect(svg).toContain("DK-1 IS STALE: IT USES EXAMPLE QUOTE Q-204 REV. A, AND REV. B IS CURRENT.");
     expect(svg.match(/\(VENDOR\)/g)).toHaveLength(3);
     expect(sheetProof(switched, SHEET).findings).toEqual([]);
   });
