@@ -8708,6 +8708,59 @@ export interface DaylightSpec {
   enabled?: boolean; skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number;
   sunAzimuthDeg?: number; sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
+export interface DetectionSpec {
+  /** Left out: only the inventory. */
+  readonly requirements?: readonly DetectionRequirementSpec[];
+}
+export interface DetectionResult {
+  readonly note: string;
+  readonly spaces: readonly { readonly spaceId: string; readonly space: string; readonly devices: readonly DetectionDeviceRow[] }[];
+  readonly outsideAnySpace: readonly DetectionDeviceRow[];
+  readonly planned: readonly string[];
+  readonly demolished: readonly string[];
+  readonly requirements: readonly DetectionAnswerRow[];
+  readonly spacesWithNoRequirement: readonly string[];
+}
+export interface DetectionRequirementSpec {
+  /** The space: its id, number or name. */
+  readonly space: string;
+  readonly senses: readonly DetectionSense[];
+  /** How many devices for each sense. Default 1. */
+  readonly count?: number;
+  /** Where the requirement comes from, with its edition. */
+  readonly source: string;
+  /** How far below the ceiling the device may be, to its placement point. */
+  readonly belowCeiling?: { readonly min?: Measure; readonly max?: Measure };
+  /** Least distance from the edge of the space, for a device that isn't on a wall. */
+  readonly fromWall?: Measure;
+}
+export interface DetectionDeviceRow {
+  readonly id: string;
+  readonly mark: string;
+  readonly senses: readonly DetectionSense[];
+  readonly listing: string | null;
+  readonly onWall: boolean;
+  readonly belowCeilingMm: number | null;
+  readonly ceilingSloped: boolean;
+  readonly fromWallMm: number | null;
+}
+export interface DetectionAnswerRow {
+  readonly spaceId: string;
+  readonly space: string;
+  readonly sense: DetectionSense;
+  readonly source: string;
+  readonly needed: number;
+  readonly status: "as_stated" | "not_as_stated" | "unknown";
+  readonly meets: readonly string[];
+  readonly others: readonly {
+    readonly id: string;
+    readonly mark: string;
+    readonly problems: readonly ("too_close_to_ceiling" | "too_far_below_ceiling" | "too_close_to_wall" | "listing_not_stated" | "no_ceiling_over_it" | "sloped_ceiling" | "no_single_outline")[];
+  }[];
+}
+export type DetectionSense = "smoke" | "co";
+
+
 export type FireAlarmCircuitTypeId = "SLC" | "NAC" | "IDC";
 export interface FireAlarmCircuitSpec {
   readonly type: FireAlarmCircuitTypeId; readonly panel: string; readonly devices?: readonly string[]; readonly name?: string;
@@ -8800,6 +8853,45 @@ export interface DaylightAnalysisSpec extends Omit<PhotometricsRunSpec, "dayligh
   skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number; sunAzimuthDeg?: number;
   sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
+export interface TransformerCandidatesSpec {
+  /** The board to feed, or a transformer already placed: its mark or id, or the placed part. */
+  readonly panel: string | PlacedPart;
+  /** The board it would be fed from. Absent: the primary voltage and the fault current aren't checked. */
+  readonly source?: string | PlacedPart;
+  /** Part types to compare, by library id (\`builtin:transformer-45kva@1\`) or by id in the model. Absent: every transformer type in the model. */
+  readonly types?: readonly string[];
+  readonly necEdition?: "2020" | "2023";
+  /** The rest are the demand choices \`ctx.read("electrical.loads", …)\` takes. */
+  readonly occupancy?: string;
+  readonly method?: string;
+  readonly profile?: string | Readonly<Record<string, unknown>>;
+  readonly facts?: Readonly<Record<string, number>>;
+}
+export type TransformerCandidatesResult = { readonly refused: string } | {
+  readonly refused?: undefined;
+  readonly for: string;
+  readonly source: string | null;
+  readonly basis: { readonly demandVa: number; readonly continuousVa: number; readonly system: string; readonly notes: readonly string[] };
+  readonly rules: { readonly id: string; readonly label: string; readonly placeholder: boolean };
+  /** Smallest rating first. The order isn't a recommendation. */
+  readonly candidates: readonly {
+    readonly typeId: string;
+    readonly name: string;
+    readonly kva: number | null;
+    readonly primary: string | null;
+    readonly secondary: string | null;
+    readonly result: TransformerCandidateCheck;
+    readonly checks: { readonly secondary: TransformerCandidateCheck; readonly primary: TransformerCandidateCheck; readonly load: TransformerCandidateCheck };
+    readonly reasons: readonly string[];
+    readonly loadingPercent: number | null;
+    readonly fullLoadA: { readonly primary: number; readonly secondary: number } | null;
+    readonly impedancePercent: number | null;
+    readonly secondaryFaultA: number | null;
+  }[];
+  readonly unresolved: readonly string[];
+};
+export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
+
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
@@ -17814,6 +17906,91 @@ export interface CompartmentReport {
   /** Rooms on the same levels that no compartment of this purpose holds. */
   readonly unassignedRoomIds: readonly string[];
 }
+
+export interface WetAreasSpec { readonly areas: readonly WetAreaInput[] }
+export interface WetAreaReport { readonly areas: readonly WetArea[] }
+/** One wet area for \`building.wetAreas(ctx, spec)\`. */
+export interface WetAreaInput {
+  /** A zone drawn round the wet area on the faces of its walls, or a room. */
+  readonly id: string;
+  /** How high the membrane must reach on the walls, above the area's floor. */
+  readonly height: Measure;
+  /** Where that height comes from. */
+  readonly source: string;
+  /** The assembly or detail it is built to: a document and its edition. Left out, the review list says none was named. */
+  readonly assembly?: string;
+}
+export interface WetArea {
+  readonly id: ElementId;
+  readonly name: string;
+  readonly heightMm: number;
+  readonly source: string;
+  readonly assembly: string | null;
+  /** \`uncovered\` when any surface has a measured gap, else \`not_known\` when any surface or edge couldn't be read. \`covered\` speaks of modeled layers only. */
+  readonly status: WetAreaStatus;
+  readonly walls: readonly WetWall[];
+  readonly floor: WetFloor;
+  readonly review: readonly WetReviewItem[];
+}
+export type ElementId = string & { readonly __brand: "ElementId" };
+/** \`not_known\` means the model doesn't say. It is never folded into the other two. */
+export type WetAreaStatus = "covered" | "uncovered" | "not_known";
+export interface WetWall {
+  readonly wallId: ElementId;
+  readonly from: Vec2;
+  readonly to: Vec2;
+  readonly lengthMm: number;
+  readonly status: WetAreaStatus;
+  readonly reason: WetWallReason;
+  readonly membrane: string | null;
+  readonly neededM2: number;
+  /** Null when the status is \`not_known\`. */
+  readonly uncoveredM2: number | null;
+  readonly openingIds: readonly ElementId[];
+}
+export interface WetFloor {
+  readonly status: WetAreaStatus;
+  /** \`no_floor\`: no floor was found there. */
+  readonly reason: "membrane" | "no_membrane" | "gap" | "no_layers" | "no_floor" | "not_measured";
+  /** The floors with a membrane layer that were counted. */
+  readonly floorIds: readonly ElementId[];
+  readonly neededM2: number;
+  readonly uncoveredM2: number | null;
+}
+/** Something the model can't settle, for a person to look at. */
+export interface WetReviewItem { readonly kind: WetReviewKind; readonly at: Vec2 | null; readonly ids: readonly ElementId[]; readonly lengthMm: number | null; readonly note: string }
+export interface Vec2 {
+  readonly x: number;
+  readonly y: number;
+}
+export type WetWallReason =
+  /** The membrane layer is on this side and no opening or short wall leaves a gap. */
+  | "membrane"
+  /** The wall states its layers and none is a membrane. */
+  | "no_membrane"
+  /** An opening cuts the membrane, or the wall doesn't fill the height. \`uncoveredM2\` is measured. */
+  | "gap"
+  /** Nothing says what the wall is made of. */
+  | "no_layers"
+  /** The layers aren't the same both ways round and nothing says which side is the exterior. */
+  | "side_not_stated"
+  /** The membrane is behind the wall's structure, seen from the area. */
+  | "behind_structure"
+  /** An opening on it can't be placed. */
+  | "opening_not_placed"
+  /** Its height or body can't be read. */
+  | "not_measured";
+export type WetReviewKind =
+  /** Two walls meet, or a wall meets the floor. */
+  | "joint"
+  /** An edge with no wall: the way in, a curb or a screen. */
+  | "open_edge"
+  /** A wall stands close to an edge but not on it, or two do. */
+  | "unclear_edge"
+  /** A pipe, duct, conduit or fixture goes through, or is fixed to, a surface that needs the membrane. */
+  | "penetration"
+  /** No assembly document was named. */
+  | "no_document";
 
 export interface RatedCrossingSpec {
   /** Only these walls and floors. Default: every one with a fire rating. */

@@ -3239,6 +3239,13 @@ export default defineScript({
     example: kitExampleSource("fire-compartments"),
   },
   {
+    name: "building.wetAreas",
+    summary: "Reads whether the walls and floor of each wet area you name carry a membrane layer, and how much of them has none. Name a zone drawn on the faces of the walls round a shower or tub (or a room), how high the membrane must reach and where that height comes from. No wet area is guessed from a room's name, and tile is never taken as waterproofing: only a layer whose function is \"membrane\" counts, on the side of the wall's framing that faces the area. Each wall and the floor is covered, uncovered (measured, with uncoveredM2 and the reason: no_membrane or gap) or not_known (the model doesn't say: no_layers, side_not_stated, behind_structure). review lists what the model can't settle, for a person to look at: joints, open_edge (thresholds, curbs, screens), unclear_edge (a wall near the edge but not on it, or two walls), penetrations up to that height, and no_document when no assembly is named. Covered speaks of the modeled layers: it doesn't say a product suits, was installed or holds water. Ceilings, benches, niches and linked models are not read. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.wet_areas\", at, { options: { areas, heightMm, source, assembly } }) with the ids in areas separated by commas. Set reads: { all: true }. Edits nothing.",
+    signature: "wetAreas(ctx: ScriptContext, spec: WetAreasSpec): WetAreaReport",
+    topics: ["wet area", "waterproofing", "waterproof membrane", "shower", "tub surround", "shower pan", "bathroom membrane", "wet zone", "tile backer", "A-1183"],
+    example: kitExampleSource("wet-areas"),
+  },
+  {
     name: "building.ratedCrossings",
     summary: "Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in). Give evidenceKey, the parameter where you type each firestop note such as a tested system number, to get status documented or missing; the note on the hole counts before the one on the run, and sharedNotes names a run whose one note stands for several walls. Without evidenceKey status is not_assessed. Give listings, the limits you typed from each listing a note names (hours, kinds of wall and run, materials, largest size, insulation, least space), and each noted crossing gets listing.match: within, outside (outside names the limits it is past), not_known, or no_listing when the note names none of them. Because it reads the model as it stands, a wall raised to more hours or a larger pipe shows up as outside. It compares with what you typed, never with the listing itself: it holds no listings, and nothing here says a firestop is right or was installed. Give compartmentIds to read only the rated walls round those compartments; bounds then names them on each wall, and a side with no wall or no rating is in notRead. Fittings, electrical boxes, joints, linked models and walls with no rating typed are not read, and flexible duct is in notRead. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.rated_crossings\", at, { options: { evidenceKey: \"fire.firestop_note\" } }). Set reads: { all: true }. Edits nothing.",
     signature: "ratedCrossings(ctx: ScriptContext, spec?: RatedCrossingSpec): RatedCrossingReport",
@@ -5143,6 +5150,13 @@ export default defineScript({
     topics: ["utility boundary", "service point", "point of demarcation", "service entrance", "utility side", "customer side", "receiving equipment", "utility charge", "estimate", "engineering handoff", "source pin", "outstanding inputs"],
   },
   {
+    name: "electrical.transformerCandidates",
+    summary: "Compare transformer types with what a board needs: its demand under the rules you name, its voltage and phases, and its source's voltage when you give one. types takes library ids or ids in the model; leave it out to compare every transformer type in the model. Each type comes back with its loading as a percent of its kVA, full-load amps each side, its %Z when the type gives one, the fault current at its secondary terminals when the source's is known, a result (matches, differs or not_known) and the reasons. A result of matches covers only the checks made: with no source, checks.primary stays not_known. Read only. It picks none, adds no spare capacity and doesn't size the overcurrent protection; unresolved lists what is still open. A board with incomplete loads, or none, comes back as { refused }.",
+    signature: "transformerCandidates(ctx: ScriptContext, spec: TransformerCandidatesSpec): TransformerCandidatesResult",
+    example: kitExampleSource("transformer-candidates"),
+    topics: ["transformer selection", "transformer candidates", "transformer size", "transformer kVA", "step-down transformer", "impedance", "percent Z", "secondary fault current", "full-load amps", "transformer loading"],
+  },
+  {
     name: "electrical.officeReceptacleMinimum2020",
     summary: "Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K). Give the positive area served and the actual count of ordinary single or duplex yokes. Count each duplex once. The higher of 1 VA/ft² and 180 VA per yoke sets minimumVa. Use only where the office building rule applies and all general receptacles use this yoke rate. Verify scope and adopted rates. This check leaves connected loads, schedules and demand unchanged.",
     signature: "officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum",
@@ -5225,6 +5239,13 @@ export default defineScript({
     signature: "addDevices(ctx: ScriptContext, circuitId: string, devices: readonly string[]): void",
     example: kitExampleSource("fire-alarm-circuits"),
     topics: ["fire alarm", "fire-alarm circuit", "add devices", "SLC", "NAC", "IDC"],
+  },
+  {
+    name: "fireAlarm.detection",
+    summary: "Smoke and carbon monoxide devices by space: what each senses, the listing it states, how far it is below the ceiling and from the edge of the space. With requirements, compares each space with what you say it needs and answers as_stated, not_as_stated or unknown for smoke and co apart, naming each device that doesn't meet it and why (too_close_to_ceiling, too_far_below_ceiling, too_close_to_wall, listing_not_stated, no_ceiling_over_it, sloped_ceiling, no_single_outline). No code rule is held: which spaces need a device, how many and how it is mounted come from you, each with a source. A space with no requirement gets no verdict and is listed in spacesWithNoRequirement. A device senses what its type's fire_alarm_senses says (\"smoke\", \"co\" or \"smoke, co\"), or what its role means; its listing is fire_alarm_listing, as written and never looked up. Devices with a demolition phase aren't counted. Circuits are a separate check. Reads: every ceiling, level, part, part_type, room and space.",
+    signature: "detection(ctx: ScriptContext, spec?: DetectionSpec): DetectionResult",
+    example: kitExampleSource("detection-review"),
+    topics: ["smoke detector", "smoke alarm", "carbon monoxide", "CO alarm", "CO detector", "detector placement", "distance from ceiling", "missing detector", "listing", "life safety", "E-943"],
   },
   {
     name: "electrical.saveDemandProfile",

@@ -1679,6 +1679,7 @@ describe("createShowcaseDemoModel", () => {
     const mullionSheet = "A-1112";
     const glassSheet = "A-1113";
     const storefrontInWallSheet = "A-1114";
+    const wetAreaSheet = "A-1183";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     const firestopSheet = "A-1179";
@@ -1818,6 +1819,7 @@ describe("createShowcaseDemoModel", () => {
       "E-207",
       "E-208",
       "E-209",
+      "E-943",
       "FP-601",
       "FP-602",
       "FP-604",
@@ -2200,6 +2202,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1125",
       "A-1130",
       "A-1140",
+      wetAreaSheet,
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -2609,6 +2612,14 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("PATH OF TRAVEL: LEVEL 1 ROOMS TO D101, D105 AND D107");
         expect(text).toContain("IN DOORWAY D102");
+      } else if (sh.number === wetAreaSheet) {
+        // Two small showers in plan. Only the second has a bare wall and a window cutting the membrane.
+        const printed = flat(sceneToSvg(scene));
+        expect(printed).toContain("WET AREAS (LIVE)");
+        expect(printed).toContain("WALL A1183-2-NORTH UNCOVERED 32 sq ft ITS LAYERS HOLD NO MEMBRANE.");
+        expect(printed).toContain("WALL A1183-2-WEST UNCOVERED 3 sq ft AN OPENING");
+        expect(printed).toContain("RESULT: WITH A MEASURED GAP = 1");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1100") {
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WALK PROFILE");
@@ -3353,6 +3364,12 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.some((p) => p.kind === "text" && p.text === "LIVE DRAWING INDEX" && p.anchor === "start")).toBe(true);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g063-drawing-index")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "E-943") {
+        const svg = sceneToSvg(scene).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        expect(svg).toContain("SMOKE AND CO DEVICES AGAINST A STATED REQUIREMENT");
+        expect(svg).toContain("NO LISTING STATED");
+        expect(svg).toContain("NO DEVICE FOR IT IN THE ROOM");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-209") {
         // One live block: the lighting sheet check, drawn from E-203 (showcase-lighting-sheet-check.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
@@ -3444,6 +3461,8 @@ describe("createShowcaseDemoModel", () => {
         // The third table: the utility service boundary at MDP, read on the saved model (showcase-utility-boundary.test.ts in the script kit).
         for (const text of ["UTILITY SERVICE BOUNDARY", "SERVICE POINT", "STILL MISSING"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-utility-boundary")).toBe(true);
+        // The fourth table compares transformer candidates for LP-1 without selecting one.
+        for (const text of ["TRANSFORMERS COMPARED FOR LP-1", "FAULT AT SECONDARY", "OF 45 kVA", "OF 75 kVA", "OF 112.5 kVA"]) expect(printed).toContain(text);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-947") {
         // One small plan of G-940's rooms, each boxed where Issue 2 changed it and labeled with both counts (risk-report-showcase.test.ts).

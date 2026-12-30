@@ -306,6 +306,7 @@ building.wallRecesses :: wallRecesses(ctx: ScriptContext, wall: string): WallRec
 building.wallSupport :: wallSupport(ctx: ScriptContext, wallId: string): SupportStatus
 building.wallType :: wallType(ctx: ScriptContext, spec: WallTypeSpec): string
 building.walls :: walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle
+building.wetAreas :: wetAreas(ctx: ScriptContext, spec: WetAreasSpec): WetAreaReport
 building.window :: window(ctx: ScriptContext, spec: WindowSpec): string
 building.woodTruss :: woodTruss(ctx: ScriptContext, spec: WoodTrussSpec): WoodTrussInfo
 building.woodTrussData :: woodTrussData(ctx: ScriptContext, id: string): WoodTrussRecord
@@ -888,6 +889,7 @@ electrical.setStandbyRole :: setStandbyRole(ctx: ScriptContext, equipment: strin
 electrical.setSupplyStandard :: setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
 electrical.supplyFromHost :: supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]
 electrical.supplyStandard :: supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
+electrical.transformerCandidates :: transformerCandidates(ctx: ScriptContext, spec: TransformerCandidatesSpec): TransformerCandidatesResult
 electrical.utilityBoundary :: utilityBoundary(ctx: ScriptContext, spec: UtilityBoundarySpec): UtilityBoundaryReport
 electrical.wirewayFill :: wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult
 equipment.castIn :: castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void
@@ -906,6 +908,7 @@ equipment.setHost :: setHost(ctx: ScriptContext, spec: { parts: string | PlacedP
 equipment.setPosition :: setPosition(ctx: ScriptContext, partIds: string | readonly string[], position: string): void
 fireAlarm.addCircuit :: addCircuit(ctx: ScriptContext, spec: FireAlarmCircuitSpec): string
 fireAlarm.addDevices :: addDevices(ctx: ScriptContext, circuitId: string, devices: readonly string[]): void
+fireAlarm.detection :: detection(ctx: ScriptContext, spec?: DetectionSpec): DetectionResult
 games.data :: data(ctx: ScriptContext, view: string): WalkGame
 games.finds :: finds(ctx: ScriptContext, view: string, check?: GameCheckSpec): readonly GameFindStatus[]
 games.fromFindings :: fromFindings(ctx: ScriptContext, spec: FindingGameSpec): FindingGame
