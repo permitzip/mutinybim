@@ -10438,6 +10438,72 @@ export default defineScript({
 });
 ```
 
+## A wall opening from one line of a linked DXF
+
+Links a synthetic architect's plan in millimetres on its own level, models the wall, and places one unfilled opening from the single line on layer A-OPENING with documents.openingFromCad: the line gives the width and centre, the script gives the height and sill. A wall face line on A-WALL and one chord of an arc on A-OPENING are refused with their reasons, and nothing is placed for them. Showcase A-1263 shows the same opening.
+
+Run it: `npm run example -- opening-from-cad`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-from-cad.ts`](../../packages/bim-script/examples/opening-from-cad.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Place a wall opening from one line of a linked DXF.
+ *
+ * Links a small synthetic architect's plan (in millimetres) on its own level, away from any building, with the wall
+ * on layer A-WALL and the opening drawn as a short line on layer A-OPENING along the wall's centreline. Models the
+ * wall, then asks documents.openingFromCad for an opening from that one line: the line gives the width and centre,
+ * the script gives the height and sill. Two controls show what is refused and why: a wall face line (not an opening
+ * layer) and a short arc drawn on A-OPENING (a chain of lines, not one straight line). Nothing is placed for them.
+ *
+ * Run it: `npm run example -- opening-from-cad`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+// Where the drawing's 0,0 lands in the model: well away from the Showcase campus.
+const AT = { x: -300_000, y: 760_000 };
+const OPENING_LINE = { from: { x: 2400, y: 0 }, to: { x: 3500, y: 0 } };
+// A short arc on A-OPENING, stored as four chords joined end to end.
+const arcPoint = (i: number) => ({ x: Math.round(4500 + 300 * Math.cos(Math.PI * i / 4)), y: Math.round(300 * Math.sin(Math.PI * i / 4)) });
+const arc = [0, 1, 2, 3].map((i) => ({ from: arcPoint(i), to: arcPoint(i + 1) }));
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["wall", "opening", "drawing_underlay"] },
+  notes: { publicNote: "Place one wall opening from a line on the A-OPENING layer of a linked synthetic DXF, and show two lines it refuses." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "DXF opening example", elevation: units.mm(0) });
+    const drawing = documents.linkCad(ctx, {
+      name: "A-201_Level_2_synthetic.dxf", format: "dxf", host: { kind: "level", level }, cadUnit: "mm",
+      modelAt: { x: units.mm(AT.x), y: units.mm(AT.y) },
+      vectors: {
+        unit: "mm",
+        layers: [{ name: "A-WALL" }, { name: "A-OPENING" }],
+        segments: [
+          { x1: 0, y1: -100, x2: 6000, y2: -100, layer: "A-WALL" },
+          { x1: 0, y1: 100, x2: 6000, y2: 100, layer: "A-WALL" },
+          { x1: OPENING_LINE.from.x, y1: 0, x2: OPENING_LINE.to.x, y2: 0, layer: "A-OPENING" },
+          ...arc.map(({ from, to }) => ({ x1: from.x, y1: from.y, x2: to.x, y2: to.y, layer: "A-OPENING" })),
+        ],
+      },
+    });
+    const wall = building.wall(ctx, {
+      level, from: { x: units.mm(AT.x), y: units.mm(AT.y) }, to: { x: units.mm(AT.x + 6000), y: units.mm(AT.y) },
+      height: units.mm(3000), thickness: units.mm(200),
+    });
+    const common = { underlay: drawing, wall, openingLayers: ["A-OPENING"], height: units.mm(1100), sill: units.mm(300) };
+    const placed = documents.openingFromCad(ctx, { ...common, line: OPENING_LINE, id: "dxf-opening-example", mark: "OP-1" });
+    ctx.report("Opening from the A-OPENING line", placed.status === "staged"
+      ? { opening: placed.openingId, layer: placed.layer, alongMm: units.in_(placed.along, "mm"), widthMm: units.in_(placed.width, "mm") }
+      : placed);
+    const face = documents.openingFromCad(ctx, { ...common, line: { from: { x: 0, y: 100 }, to: { x: 6000, y: 100 } } });
+    const curve = documents.openingFromCad(ctx, { ...common, line: { from: arcPoint(1), to: arcPoint(2) } });
+    ctx.report("Refused, nothing placed", { wallFace: face, arc: curve });
+    ctx.label(placed.status === "staged" ? "Place one wall opening from a linked DXF line" : `Opening not placed: ${placed.reason}`);
+  },
+});
+```
+
 ## Straight pipes read from a PCF piping file, nothing placed
 
 Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.
@@ -31873,6 +31939,64 @@ export default defineScript({
 });
 ```
 
+## Fewer bends into a drain
+
+Synthetic 2 in. drains that join a 4 in. trunk straight into a wye and through one bend, a 60° turn off a 45° leg, and the list of ways in the fittings allow, with a refusal where none does.
+
+Run it: `npm run example -- drainage-angles`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drainage-angles.ts`](../../packages/bim-script/examples/drainage-angles.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic drains: read which takeoffs reach a trunk, then route the one with the fewest bends. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Synthetic pipe that shows takeoff and elbow angles. Not a complete drainage system." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Synthetic angled drains", elevation: ft(110), buildingStory: false });
+    const system = { id: "example-angle-drain", kind: "sanitary", name: "Synthetic angled drain" } as const;
+    const at = (x: number, y: number) => ({ x: ft(4000 + x), y: ft(4000 + y) });
+    const fall = { rise: units.in(0.25), per: ft(1) };
+    const base = { level, domain: "pipe" as const, system, slope: fall };
+    const small = routes.pipe(units.in(2), "pvc");
+
+    // The trunk falls east.
+    const main = routes.along(ctx, { ...base, id: "example-angle-main", size: routes.pipe(units.in(4), "pvc"), height: ft(8), flow: "with_points", points: [at(0, 0), at(40, 0)] });
+    const trunk = main.segment(1);
+
+    // 1. Free to leave any way: both takeoffs run straight in. The wye comes in at 45°, with no elbow.
+    const straight = routes.branchOptions(ctx, { trunk, from: at(8, 6), size: small });
+    const wye = straight.options.find((o) => o.angleDeg === 45);
+    if (!wye) throw new Error("No wye reaches the trunk from there.");
+    routes.branch(ctx, { ...base, id: "example-angle-wye", trunk, size: small, angleDeg: wye.angleDeg, points: wye.points });
+
+    // 2. The pipe already heads 67½° clockwise from east: a 22½° bend turns it into a wye or square.
+    const headed = routes.branchOptions(ctx, { trunk, from: at(24, 8), size: small, headingDeg: -67.5, leg: ft(3) });
+    const one = headed.options[0];
+    if (!one) throw new Error(headed.refused.map((r) => r.reason).join(" "));
+    routes.branch(ctx, { ...base, id: "example-angle-bend", trunk, size: small, angleDeg: one.angleDeg, points: one.points });
+
+    // 3. No elbow makes a 40° or 85° turn, so the answer is a reason instead of a route.
+    const none = routes.branchOptions(ctx, { trunk, from: at(24, 8), size: small, headingDeg: -5 });
+
+    // 4. A 60° bend after a 45° leg. The leg heads 105°, where the elbow puts it.
+    const c = Math.cos(Math.PI / 4) * 10;
+    const r = (105 * Math.PI) / 180;
+    routes.along(ctx, { ...base, id: "example-angle-turn", size: small, height: ft(8), flow: "with_points",
+      points: [at(0, -40), at(c, c - 40), at(c + Math.cos(r) * 10, c - 40 + Math.sin(r) * 10)] });
+
+    ctx.report("Straight in", straight.options.map((o) => ({ angleDeg: o.angleDeg, bends: o.bends })));
+    ctx.report("Heading 67.5 degrees below east", headed.options.map((o) => ({ angleDeg: o.angleDeg, turnDeg: o.turnDeg })));
+    ctx.report("No route", none.refused.map((x) => x.reason));
+  },
+});
+```
+
 ## Signed drain fall
 
 One drain with explicit upstream and downstream ends. Compare its fall with a design target and the target with a separate synthetic minimum.
@@ -49687,8 +49811,8 @@ export default defineScript({
       items: [{ label: "Bath group", service: "sanitary", values: { dfu: 5, sizes: { w: '3"' } } }],
     });
 
-    // The building drain under Level 1, falling west to the street; each stack rises from a wye on it.
-    const drain = routes.along(ctx, { level: ground, domain: "pipe", size: pipe(4), system: sanitary, height: ft(-3), slope: { rise: inch(0.125), per: ft(1) }, flow: "against_points", points: [{ x: ft(x0 - 10), y: ft(y0) }, { x: ft(x0 + 32), y: ft(y0) }] });
+    // The 6 in. building drain falls west to the street. Size the vent header on the three 4 in. stacks.
+    const drain = routes.along(ctx, { level: ground, domain: "pipe", size: pipe(6), system: sanitary, height: ft(-3), slope: { rise: inch(0.125), per: ft(1) }, flow: "against_points", points: [{ x: ft(x0 - 10), y: ft(y0) }, { x: ft(x0 + 32), y: ft(y0) }] });
     // 1/8 in per ft is the code's least slope for 3 in. and larger: say so before laying 4 in. pipe at it.
     plumbing.setSystemDesign(ctx, sanitary.id, { slopes: [{ maxNominalIn: 2.5, inPerFt: 0.25 }, { maxNominalIn: 12, inPerFt: 0.125 }] });
     const stackXs = [0, 15, 30];

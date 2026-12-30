@@ -306,6 +306,7 @@ import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
 import { showcasePlanReadSetup, showcasePlanReadSheet } from "./showcase-plan-read";
+import { showcaseCadOpeningSetup, showcaseCadOpeningSheet } from "./showcase-cad-opening";
 import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront, showcaseWindowGlass } from "./showcase-storefront";
 import { showcaseCurtainWallPanels } from "./showcase-curtain-wall-panels";
 import { showcaseStorefrontInWall } from "./showcase-storefront-in-wall";
@@ -535,6 +536,7 @@ import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showc
 import { OPEN_ENDS_SYSTEM, showcaseDeleteOpenEnds, showcaseDeleteOpenEndsRuns, showcaseDeleteOpenEndsSheet } from "./showcase-delete-open-ends";
 import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
+import { showcaseDrainageAnglesRuns, showcaseDrainageAnglesSheet, DRAINAGE_ANGLES_SYSTEM } from "./showcase-drainage-angles";
 import { PIPE_PLAN_HEADINGS_SYSTEM, showcasePipePlanHeadingsRuns, showcasePipePlanHeadingsSheet } from "./showcase-pipe-plan-headings";
 import { PIPE_GROUND_SYSTEM, showcasePipeGroundModel, showcasePipeGroundSheet } from "./showcase-pipe-ground";
 import { showcaseCadRegradeNote, showcaseCadRevisionDrawings, showcaseCadRevisionNote } from "./showcase-cad-utility-revision";
@@ -3922,7 +3924,7 @@ function buildShowcase(modelId: string): ModelState {
     DWV_RULES_SYSTEM, DWV_MATERIAL_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM,
     VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
     VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, IFC_FITTINGS_DRAIN_SYSTEM_ID, IFC_PITCHED_REDUCER_SYSTEM_ID, HOUSE_IDS.plumbing.drain,
-    MEDITERRANEAN_DRAIN_SYSTEM, PIPE_GRADE_SYSTEM, PIPE_GROUND_SYSTEM, ...SERVICE_NETWORKS_DRAINS, RUN_PARTS_STORM_SYSTEM,
+    MEDITERRANEAN_DRAIN_SYSTEM, PIPE_GRADE_SYSTEM, DRAINAGE_ANGLES_SYSTEM, PIPE_GROUND_SYSTEM, ...SERVICE_NETWORKS_DRAINS, RUN_PARTS_STORM_SYSTEM,
   ];
   // Fire-alarm connectivity on Level 1: a control panel, two smoke detectors, a pull station and a horn/strobe,
   // an SLC for the initiating devices and an NAC for the notification appliance. Free-standing in the open
@@ -9457,6 +9459,9 @@ function buildShowcase(modelId: string): ModelState {
       return err instanceof Error ? err.message : String(err);
     }
   }));
+  // A-1263: a wall opening placed from one line of a linked DXF, with two lines it refuses.
+  m = runCmds(m, showcaseCadOpeningSetup());
+  m = runCmds(m, showcaseCadOpeningSheet(m));
   // A-1105: the wall over an opening, in a ceiling plan beside the floor plan and elevation of the same wall.
   m = runCmds(m, showcaseCeilingPlanHeaders());
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.
@@ -9943,6 +9948,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRunEndMeasureSheet(m));
   m = runCmds(m, showcasePipePlanHeadingsRuns());
   m = runCmds(m, showcasePipePlanHeadingsSheet(m));
+  // P-151 (#382): drains joined through a wye with no elbow and with one, and a 45° bend off a 30° leg.
+  m = runCmds(m, showcaseDrainageAnglesRuns());
+  m = runCmds(m, showcaseDrainageAnglesSheet(m));
   // C-303 (#2383): ground, crown and invert at stations along a sanitary pipe, read from a terrain with a gap and drawn as a profile.
   m = runCmds(m, showcasePipeGroundModel());
   m = runCmds(m, showcasePipeGroundSheet(m));

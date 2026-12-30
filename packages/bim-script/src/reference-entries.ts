@@ -1659,6 +1659,13 @@ export default defineScript({
     topics: ["route angles", "elbow angles", "snap", "legal angles", "piping", "duct", "conduit"],
   },
   {
+    name: "routes.branchOptions",
+    summary: "The ways a pipe can join a trunk from a point: straight into a 45° wye or a square takeoff, or with one elbow. Fewest bends come first, with `angleDeg` and `points` ready for `routes.branch`. Only angles a fitting is made at for this service, material and size are offered; `refused` says why each other takeoff has no route. Give `headingDeg` when the pipe already heads one way. It reads the plan only: the fall, the fittings' lengths and clashes are checked when the branch is routed. See the drainage-angles example.",
+    signature: "branchOptions(ctx: ScriptContext, spec: BranchOptionsSpec): BranchOptions",
+    example: route(`    const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), slope: { rise: units.in(0.25), per: units.ft(1) }, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    const found = routes.branchOptions(ctx, { trunk: main.segment(1), from: { x: units.ft(10), y: units.ft(6) }, size: routes.pipe(units.in(2), "pvc") });\n    ctx.report("ways in", found.options.map((o) => ({ angleDeg: o.angleDeg, bends: o.bends })));`),
+    topics: ["wye", "45 degree", "takeoff angle", "fewer bends", "fewest elbows", "drainage angle", "branch angle", "lateral", "22.5 degree", "60 degree", "plan heading", "straight into it", "drain", "condensate"],
+  },
+  {
     name: "routes.planLRoute",
     summary: "Computes a clean in-plane orthogonal route (1 straight leg, 2-leg L-bend, or 3-leg Z-jog) between two plan points, optionally honoring connector exit/entry directions.",
     signature: "planLRoute(from: { x: Measure; y: Measure }, to: { x: Measure; y: Measure }, opts?: { startDir?: { x: number; y: number }; endDir?: { x: number; y: number }; workFrameDeg?: number; minLeg?: Measure }): readonly { x: Measure; y: Measure }[] | null",
@@ -5606,6 +5613,13 @@ export default defineScript({
     signature: "reviewUnderlayOpeningImpacts(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly openingIds: readonly string[]; readonly grid: Measure }): UnderlayOpeningImpactReport",
     example: layout(`    const before = ctx.model.ofKind("drawing_underlay").find((el) => el.id === "plan-r1");\n    const after = ctx.model.ofKind("drawing_underlay").find((el) => el.id === "plan-r2");\n    const opening = ctx.model.ofKind("opening").find((el) => el.id === "door-entry");\n    if (before && after && opening) {\n      ctx.report("Opening revision contacts", documents.reviewUnderlayOpeningImpacts(ctx, before.id, after.id, { openingIds: [opening.id], grid: units.mm(1) }));\n    } else {\n      ctx.report("Opening revision contacts", "Choose two saved underlays and a saved opening on their level.");\n    }`, '{ levels: true, kinds: ["drawing_underlay", "opening", "wall"] }'),
     topics: ["underlay", "revision compare", "opening", "drawing changes"],
+  },
+  {
+    name: "documents.openingFromCad",
+    summary: "Places one unfilled opening in a wall from one line of a linked DXF or DWG. Give the line by its two ends in drawing units, exactly as the drawing has them, and name the opening layers: the line must be a stored line on one of them, not part of an arc or polyline (a layer name alone never makes an opening). Both ends, mapped through the drawing's saved scale and placement, must lie on the wall's centreline within tolerance (default 5 mm). The line gives the width and centre; give height and sill. Otherwise returns not_placed with the reason and stages nothing. The opening keeps the drawing, layer and line ends in its values; documents.reviewUnderlayOpeningImpacts flags it when a later revision moves the line. Usual preview and approval apply.",
+    signature: "openingFromCad(ctx: ScriptContext, spec: OpeningFromCadSpec): OpeningFromCadResult",
+    example: kitExampleSource("opening-from-cad"),
+    topics: ["underlay", "dxf", "dwg", "opening", "wall opening", "cad line", "opening layer"],
   },
   {
     name: "documents.reviewUnderlayVectorMarks",

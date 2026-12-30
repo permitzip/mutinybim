@@ -459,6 +459,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "plan-read-rooms", title: "Walls and rooms from a linked vector PDF plan",
     builds: "Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.",
     topics: ["vector PDF", "PDF plan", "readPlan", "read walls from PDF", "rooms from labels", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "grid controls", "underlay", "linked drawing", "spaceInWalls", "takeoff from drawing", "redraw walls"] },
+  { name: "opening-from-cad", title: "A wall opening from one line of a linked DXF",
+    builds: "Links a synthetic architect's plan in millimetres on its own level, models the wall, and places one unfilled opening from the single line on layer A-OPENING with documents.openingFromCad: the line gives the width and centre, the script gives the height and sill. A wall face line on A-WALL and one chord of an arc on A-OPENING are refused with their reasons, and nothing is placed for them. Showcase A-1263 shows the same opening.",
+    topics: ["DXF", "DWG", "linked drawing", "underlay", "opening from drawing", "wall opening", "opening layer", "A-OPENING", "openingFromCad", "unfilled opening", "line ends", "arc", "polyline", "A-1263"] },
   { name: "pcf-linework", title: "Straight pipes read from a PCF piping file, nothing placed",
     builds: "Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.",
     topics: ["PCF", "piping component file", "Isogen", "pcfLinework", "pipe", "piping", "reference linework", "centreline", "nominal bore", "units", "elbow skipped", "not read", "linked drawing", "underlay frame", "coordination"] },
@@ -1757,6 +1760,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "3 in. drain at its least slope",
     builds: "A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, with the project's code basis and minimum slopes.",
     topics: ["plumbing", "drain slope", "minimum slope", "704.1", "3 inch drain", "sanitary"],
+  },
+  {
+    name: "drainage-angles",
+    title: "Fewer bends into a drain",
+    builds: "Synthetic 2 in. drains that join a 4 in. trunk straight into a wye and through one bend, a 60° turn off a 45° leg, and the list of ways in the fittings allow, with a refusal where none does.",
+    topics: ["plumbing", "drainage angles", "wye", "fewer bends", "takeoff angle", "branchOptions"],
   },
   {
     name: "signed-drain-fall",
