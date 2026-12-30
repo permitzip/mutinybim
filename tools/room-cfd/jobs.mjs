@@ -54,11 +54,18 @@ export function createBoxQueue(solve, prepare = prepareBox) {
         if (read().status === "stale") return;
         controller.signal.throwIfAborted();
         record.status = "running";
-        const result = await solve(input,controller.signal);
+        const result = structuredClone(await solve(structuredClone(input), controller.signal));
         controller.signal.throwIfAborted();
+        const { vectors } = result;
+        const mismatch = "Solver output mismatched the approved room.";
         if (result.spaceId !== input.spaceId || JSON.stringify(result.counts) !== JSON.stringify(counts) ||
-            result.vectors.length !== counts.reduce((a,b) => a*b,1) ||
-            result.vectors.some(v => v.length !== 3 || !v.every(Number.isFinite))) throw Error("Solver output mismatched the approved room.");
+            JSON.stringify(result.originM) !== JSON.stringify(input.originM) ||
+            JSON.stringify(result.dimensionsM) !== JSON.stringify(input.dimensionsM) ||
+            !Array.isArray(vectors) || vectors.length !== counts.reduce((a,b) => a*b,1)) throw Error(mismatch);
+        for (const vector of vectors) {
+          if (!Array.isArray(vector) || vector.length !== 3 ||
+              !Number.isFinite(vector[0]) || !Number.isFinite(vector[1]) || !Number.isFinite(vector[2])) throw Error(mismatch);
+        }
         record = { ...record, status: "succeeded", metrics: result, warnings: [result.warning] };
       } catch (err) {
         if (record.status !== "stale") record = { ...record, status: "failed", error: controller.signal.aborted ? "Cancelled" : String(err) };
