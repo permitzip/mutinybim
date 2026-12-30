@@ -2,6 +2,8 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
+import example from "../examples/route-proposals";
 import { defineScript, routes, runScript, sliceModel, units, type RouteCheckAnswer, type RouteProposalReview, type RouteReviewSpec, type ScriptContext } from "../src";
 
 installFirstPartyAddOns();
@@ -117,10 +119,60 @@ describe("routes.useProposal", () => {
     expect(edits(out)).toBe(1);
   });
 
+  it("keeps the verified draw without another callback that could edit the building", async () => {
+    const { out } = await run(MODEL, (ctx) => {
+      let calls = 0;
+      const spec = { clearance: mm(50), proposals: [{ name: "round", draw: () => {
+        pipe(ctx, ROUND)();
+        if (++calls > 2) ctx.edit({ type: "delete_elements", ids: ["C1"], policy: "cascade" });
+      } }] };
+      const picked = of(routes.reviewProposals(ctx, spec), "round");
+      routes.useProposal(ctx, spec, picked);
+      expect(calls).toBe(2);
+      expect(ctx.model.get("C1")?.kind).toBe("column");
+    });
+    expect(edits(out)).toBe(1);
+  });
+
+  it("refuses a shifted route of equal length and a changed clearance without leaving edits", async () => {
+    const { out } = await run(MODEL, (ctx) => {
+      const picked = of(routes.reviewProposals(ctx, two(ctx)), "round");
+      const shifted = ROUND.map(([x, y]) => [x, y + 2000] as const);
+      expect(() => routes.useProposal(ctx, two(ctx, { proposals: [{ name: "round", draw: pipe(ctx, shifted) }] }), picked)).toThrow("doesn't read as it did");
+      expect(() => routes.useProposal(ctx, two(ctx, { clearance: mm(51) }), picked)).toThrow("doesn't read as it did");
+    });
+    expect(edits(out)).toBe(0);
+  });
+
+  it("rolls back a check that edits the route's surroundings", async () => {
+    const { out } = await run(MODEL, (ctx) => {
+      const spec = two(ctx, { checks: { fall: () => {
+        ctx.edit({ type: "delete_elements", ids: ["C1"], policy: "cascade" });
+        return meets();
+      } } });
+      expect(() => routes.reviewProposals(ctx, spec)).toThrow("checks may only read");
+      expect(ctx.model.get("C1")?.kind).toBe("column");
+    });
+    expect(edits(out)).toBe(0);
+  });
+
   it("refuses after the model has changed under it, and draws nothing", async () => {
     const { value: review } = await run(MODEL, (ctx) => routes.reviewProposals(ctx, two(ctx)));
     const moved = build([column("C9", 5000, 1500)], MODEL);
     const { out } = await run(moved, (ctx) => { expect(() => routes.useProposal(ctx, two(ctx), of(review, "round"))).toThrow("can't be used"); });
     expect(edits(out)).toBe(0);
   });
+});
+
+it("runs the drain example, committing only the selected quarter-inch fall", async () => {
+  const preview = (use: string) => runScript(example, { slice: sliceModel(MODEL, example.manifest.reads, [], Object.values(PROTOCOL_FEATURES)), values: { use }, scriptHash: "route-proposals" });
+  const drawn = async (use: string) => {
+    const out = await preview(use);
+    if (out.kind !== "edits") throw new Error("Expected at least the example column");
+    const result = build(out.batches.flatMap((batch) => batch.commands), MODEL);
+    return Object.values(result.elements).filter((e) => e.kind === "run_segment").map((e) => e.id);
+  };
+  expect(await drawn("")).toEqual([]);
+  expect(await drawn("round at 1/4")).toEqual(["rp-quarter-s1", "rp-quarter-s2", "rp-quarter-s3"]);
+  await expect(preview("round at 1/8")).rejects.toThrow("can't be used");
 });

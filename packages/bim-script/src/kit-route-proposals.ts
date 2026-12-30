@@ -3,9 +3,9 @@ import { canonicalJson, elbowFrame, isGravity, isPumpedSegment, sha256HexOf, str
 import { activeLintRules, type Finding } from "@permitzip/bim-lint";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { runClashCheck } from "./kit-checks";
+import { evaluateClashes, runClashCheck } from "./kit-checks";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking, ScriptBuildError, withWorkingEdits } from "./working";
+import { onCompleteWorking, ScriptBuildError, sliceOf, withWorkingEdits } from "./working";
 
 /**
  * `routes.reviewProposals` / `useProposal` (#225): several ways to run one service, side by side, before any is drawn.
@@ -97,7 +97,9 @@ const RULE_SUBJECT: Readonly<Record<string, RouteSubject>> = {
 type Run = Extract<BimElement, { kind: "run_segment" }>;
 const MAY_DRAW: ReadonlySet<string> = new Set(["run_segment", "run_fitting", "mep_system", "part", "part_type", "text", "tag"]);
 /** The rollback of a trial that went well. */
-class TrialDone extends Error {}
+class TrialDone extends Error {
+  constructor(readonly result: Omit<RouteProposalResult, "rank">) { super(); }
+}
 /** The proposal drew something a route may not. */
 class RouteScopeError extends Error {}
 
@@ -128,7 +130,21 @@ function serviceNeeds(model: ModelState, run: Run): readonly RouteSubject[] {
 const round = (v: number): number => Math.round(v * 10) / 10;
 const sentence = (text: string): string => text.trim().replace(/\.$/, "");
 
+/** Compare the physical route, including service and size, without relying on fresh ids from ctx.id(). */
+function routeShape(before: ModelState, model: ModelState, pieces: readonly string[], removed: readonly string[]): string {
+  return canonicalJson([[...removed].sort(), pieces.map((id) => {
+    const piece = model.elements[id];
+    if (piece?.kind !== "run_segment" && piece?.kind !== "run_fitting") return null;
+    const system = model.elements[piece.systemId];
+    const common = [before.elements[id] ? id : null, piece.levelId, piece.domain, before.elements[piece.systemId] ? piece.systemId : null, system?.kind === "mep_system" ? system.systemKind : null];
+    return piece.kind === "run_segment"
+      ? [...common, piece.start, piece.end, piece.size, piece.insulation, piece.flex, piece.widthAxis]
+      : [...common, piece.fittingType, piece.position, piece.family, piece.params, piece.insulation, piece.ports.map((p) => [p.position, p.direction, p.size])];
+  }).map(canonicalJson).sort()]);
+}
+
 interface Read {
+  readonly shape: string;
   readonly own: ReadonlySet<string>;
   readonly near: readonly Finding[];
   readonly lengthMm: number;
@@ -137,10 +153,10 @@ interface Read {
   readonly unreadLinks: readonly string[];
 }
 
-/** Runs with the proposal on the working copy. */
 /** The model's own checks, less those that draw whole views and sheets: how a trial would look on paper isn't how it runs. */
-const checksOn = (ctx: ScriptContext, spec: RouteReviewSpec, on: { readonly ids: readonly string[]; readonly involving?: boolean }): readonly Finding[] =>
-  runClashCheck(ctx, { ruleset: "default", minSeverity: "warning", softClearance: spec.clearance, structureClearance: spec.clearance, skipRules: activeLintRules().filter((r) => r.scope === "document").map((r) => r.id), ...on });
+const checkOptions = () => ({
+  ruleset: "default", minSeverity: "warning", skipRules: activeLintRules().filter((r) => r.scope === "document").map((r) => r.id),
+} as const);
 
 function readDrawn(ctx: ScriptContext, helper: string, before: ModelState, spec: RouteReviewSpec, name: string): Read {
   const drawn = onCompleteWorking(ctx, helper, (model) => {
@@ -151,12 +167,12 @@ function readDrawn(ctx: ScriptContext, helper: string, before: ModelState, spec:
     const pieces = changed.filter((id) => isRun(model.elements[id])), removed = gone.filter((id) => isRun(before.elements[id]));
     const turns = (m: ModelState, ids: readonly string[]) => ids.filter((id) => { const el = m.elements[id]; return el?.kind === "run_fitting" && elbowFrame(el, m.elements) !== null; }).length;
     return {
-      pieces, removed, needs: needsOf(model, pieces),
+      model, shape: routeShape(before, model, pieces, removed), pieces, removed, needs: needsOf(model, pieces),
       lengthMm: lengthOf(model, pieces) - lengthOf(before, [...pieces, ...removed]), bends: turns(model, pieces) - turns(before, [...pieces, ...removed]),
     };
   });
   if (!drawn.pieces.length) throw new RouteScopeError("it draws no duct, pipe or conduit");
-  const near = checksOn(ctx, spec, { ids: drawn.pieces });
+  const near = runClashCheck(ctx, { ...checkOptions(), ids: drawn.pieces, softClearance: spec.clearance, structureClearance: spec.clearance });
   const answers = new Map<RouteSubject, RouteCheckAnswer | null>(drawn.needs.map((s) => [s, null]));
   for (const subject of Object.keys(spec.checks ?? {}) as RouteSubject[]) {
     const check = spec.checks?.[subject];
@@ -166,31 +182,46 @@ function readDrawn(ctx: ScriptContext, helper: string, before: ModelState, spec:
     answers.set(subject, said);
   }
   const unreadLinks = ctx.model.linkedModels().filter((l) => l.source !== "host" || !l.elementCount).map((l) => l.name);
-  return { own: new Set(drawn.pieces), near, lengthMm: drawn.lengthMm, bends: drawn.bends, answers, unreadLinks };
+  if (onCompleteWorking(ctx, helper, (model) => model) !== drawn.model) throw new ScriptBuildError(`${helper}: checks may only read the drawn proposal.`);
+  return { shape: drawn.shape, own: new Set(drawn.pieces), near, lengthMm: drawn.lengthMm, bends: drawn.bends, answers, unreadLinks };
 }
 
-/** Draws one proposal, reads it, takes it off, then leaves out what the model already said without it. */
-function reviewOne(ctx: ScriptContext, helper: string, spec: RouteReviewSpec, proposal: RouteProposal): Omit<RouteProposalResult, "rank"> {
+/** Roll back every trial except the exact draw rechecked by useProposal.
+ * Replaying a callback after validation could stage a different route or unrelated edits. */
+function reviewOne(ctx: ScriptContext, helper: string, spec: RouteReviewSpec, proposal: RouteProposal, chosen?: { readonly basis: string }): Omit<RouteProposalResult, "rank"> {
   const before = onCompleteWorking(ctx, helper, (model) => model);
-  let read: Read | undefined, drew = false;
+  let drew = false;
   try {
-    withWorkingEdits(ctx, helper, () => {
+    return withWorkingEdits(ctx, helper, () => {
       const back: unknown = proposal.draw();
       if (back instanceof Promise) throw new ScriptBuildError(`${helper}: ${proposal.name}'s draw can't wait for anything. Read what it needs first.`);
       drew = true;
-      read = readDrawn(ctx, helper, before, spec, proposal.name);
-      throw new TrialDone();
+      const read = readDrawn(ctx, helper, before, spec, proposal.name);
+      const result = resultOf(ctx, before, spec, proposal, read);
+      if (!chosen) throw new TrialDone(result);
+      if (result.status === "fails") throw new ScriptRunError(`${helper}: ${proposal.name} can't be used. ${result.reasons[0] ?? ""}`.trim());
+      if (result.basis !== chosen.basis) throw new ScriptRunError(`${helper}: ${proposal.name} doesn't read as it did when it was reviewed. The model, the proposal or a check has changed. Review it again.`);
+      return result;
     });
   } catch (err) {
-    // Past here a check stopped, which is the script's to put right, not the route's fault.
-    if (err instanceof RouteScopeError || (!drew && err instanceof ScriptRunError)) return refusedResult(proposal.name, err.message);
-    if (!(err instanceof TrialDone)) throw err;
+    if (err instanceof TrialDone) return err.result;
+    if (err instanceof RouteScopeError || (!drew && err instanceof ScriptRunError)) {
+      if (chosen) throw new ScriptRunError(`${helper}: ${proposal.name} can't be used. ${err.message}`);
+      return refusedResult(proposal.name, err.message);
+    }
+    throw err;
   }
-  if (!read) throw new ScriptRunError(`${helper}: ${proposal.name} wasn't read.`);
+}
+
+function resultOf(ctx: ScriptContext, before: ModelState, spec: RouteReviewSpec, proposal: RouteProposal, read: Read): Omit<RouteProposalResult, "rank"> {
   const { own, near, answers, unreadLinks } = read;
   const nearby = near.filter((f) => !f.elementIds.some((id) => own.has(id)));
   const named = [...new Set(nearby.flatMap((f) => f.elementIds))].filter((id) => before.elements[id]);
-  const standing = new Set(named.length ? checksOn(ctx, spec, { ids: named, involving: true }).map((f) => f.id) : []);
+  // Compare against the snapshot from before this draw, in the same pack and link scope.
+  const clearanceIn = measureIn(spec.clearance, "in");
+  const standing = new Set(named.length ? onCompleteWorking(ctx, "routes.reviewProposals", () => evaluateClashes(before, {
+    ...checkOptions(), ids: named, involving: true, softClearanceIn: clearanceIn, structureClearanceIn: clearanceIn,
+  }, [], sliceOf(ctx))).map((f) => f.id) : []);
   const found = near.filter((f) => !standing.has(f.id));
   const findings = found.map((f): RouteProposalFinding => ({
     rule: f.rule, severity: f.severity === "error" ? "error" : "warning", message: f.message, with: [...f.elementIds.filter((id) => before.elements[id] && !own.has(id)), ...(f.linked ?? []).map((l) => l.globalId)],
@@ -209,11 +240,11 @@ function reviewOne(ctx: ScriptContext, helper: string, spec: RouteReviewSpec, pr
   const open = subjects.some((s) => s.outcome === "unknown" || s.outcome === "not_checked");
   const status: RouteProposalStatus = reasons.length ? "fails" : open ? "open" : "checked";
   const result = { name: proposal.name, status, length: measure("length", round(read.lengthMm), "mm"), bends: read.bends, findings, subjects, reasons };
-  return { ...result, basis: basisOf(result) };
+  return { ...result, basis: basisOf(result, read.shape, measureIn(spec.clearance, "mm")) };
 }
 /** New pieces get new ids each time they are drawn, so ids of its own never count. */
-const basisOf = (r: Omit<RouteProposalResult, "rank" | "basis">): string =>
-  sha256HexOf(canonicalJson([r.name, r.status, round(measureIn(r.length, "mm")), r.bends, r.findings.map((f) => [f.rule, f.severity, f.with]), r.subjects.map((s) => [s.subject, s.outcome, s.detail])])).slice(0, 20);
+const basisOf = (r: Omit<RouteProposalResult, "rank" | "basis">, shape?: string, clearanceMm?: number): string =>
+  sha256HexOf(canonicalJson([shape, clearanceMm, r.name, r.status, round(measureIn(r.length, "mm")), r.bends, r.findings.map((f) => [f.rule, f.severity, f.with]), r.subjects.map((s) => [s.subject, s.outcome, s.detail])])).slice(0, 20);
 function refusedResult(name: string, why: string): Omit<RouteProposalResult, "rank"> {
   const result = { name, status: "refused" as const, length: measure("length", 0, "mm"), bends: 0, findings: [], subjects: [], reasons: [`It can't be drawn: ${sentence(why)}.`] };
   return { ...result, basis: basisOf(result) };
@@ -228,7 +259,7 @@ function checkSpec(helper: string, spec: RouteReviewSpec): void {
   if (spec.proposals.some((p) => typeof p.draw !== "function")) throw new ScriptBuildError(`${helper}: each proposal's draw is a function that draws it, like () => { routes.along(ctx, …); }.`);
   const clear = spec.clearance?.kind === "length" ? measureIn(spec.clearance, "mm") : NaN;
   if (!Number.isFinite(clear) || clear < 0) throw new ScriptBuildError(`${helper}: state the clearance to keep, like units.in(2). There is no default.`);
-  const unknown = Object.keys(spec.checks ?? {}).find((k) => !(k in SUBJECTS));
+  const unknown = Object.keys(spec.checks ?? {}).find((k) => !Object.hasOwn(SUBJECTS, k));
   if (unknown) throw new ScriptBuildError(`${helper}: "${unknown}" isn't a subject to check. Use ${Object.keys(SUBJECTS).join(", ")}.`);
 }
 
@@ -251,9 +282,5 @@ export function useRouteProposal(ctx: ScriptContext, spec: RouteReviewSpec, chos
   checkSpec(helper, spec);
   const proposal = spec.proposals.find((p) => p.name === chosen?.name);
   if (!proposal) throw new ScriptRunError(`${helper}: no proposal is named "${String(chosen?.name)}".`);
-  const now = reviewOne(ctx, helper, spec, proposal);
-  if (now.status === "refused" || now.status === "fails") throw new ScriptRunError(`${helper}: ${proposal.name} can't be used. ${now.reasons[0] ?? ""}`.trim());
-  if (now.basis !== chosen.basis) throw new ScriptRunError(`${helper}: ${proposal.name} doesn't read as it did when it was reviewed. The model, the proposal or a check has changed. Review it again.`);
-  withWorkingEdits(ctx, helper, () => { proposal.draw(); });
-  return { ...now, rank: 1 };
+  return { ...reviewOne(ctx, helper, spec, proposal, chosen), rank: 1 };
 }
