@@ -96,9 +96,11 @@ const SHEATHED_2020 = {
   "chord.designation": "600S162-68", "chord.count": 2, "chord.fyKsi": 50, "chord.fuKsi": 65, "chord.materialSource": SYN, "chord.gravityLb": 1500, "chord.leastGravityLb": 800, "chord.lyIn": 48, "chord.ltIn": 48, "chord.bracingSource": SYN, "chord.end.kind": "connector", "chord.end.source": SYN,
   "holdDown.availableLb": 14_000, "holdDown.stretchIn": 0.1, "holdDown.source": SYN, "shearAnchorage.availableLb": 12_000, "shearAnchorage.source": SYN, "collector.share": 0.5, "collector.availableLb": 6000, "collector.source": SYN, "drift.amplify": 4, "drift.limitIn": 2.7, "drift.source": SYN,
 };
+/** Thin sections that can be had in 50 ksi steel, each confirmed by itself. */
+export const inGrade50 = (...sections: readonly string[]) => sections.map((section) => ({ section, fyKsi: 50, fuKsi: 65, source: "Synthetic supplier's quote 12" }));
 /** Studs compared for the south wall. None passes: the strapped bay is open whatever the studs are. */
 export const STEEL_WALL_CHOICES: CfsKeptSearch = { search: { studs: ["600S162-33", "600S162-43", "600S162-54"], spacingsMm: [16 * IN, 24 * IN], carries: {
-  studLoad: SYN, steel: "Synthetic: every section listed is ordered in 50 ksi steel",
+  studLoad: SYN, steel: inGrade50("600S162-33", "600T125-33", "600S162-43", "600T125-43"),
   evidence: [{ of: ["bracing", "opening_bracing", "opening_track_ends", "header_detail", "header_ends", "hold_downs", "opening_ties", "anchor_offset", "anchors", "separately.connections"], for: "listed", why: "Synthetic: worked out for every size and spacing listed" }],
 } } };
 type Ends = readonly [readonly [number, number], readonly [number, number]];

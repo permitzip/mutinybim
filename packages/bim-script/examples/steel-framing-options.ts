@@ -34,16 +34,16 @@ const SAMPLE = "SAMPLE: stated by the engineer for this example";
 const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
 const elsewhere = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, `SAMPLE: calculation ${k}`]));
 const holds = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: SAMPLE });
-const ORDERED = "SAMPLE: every section listed is ordered in 50 ksi steel";
+/** Thin sections are usually stocked at 33 ksi. Each that can be had stronger is confirmed by itself, with its grade and a source. */
+const ordered = (...sections: string[]) => sections.map((section) => ({ section, fyKsi: 50, fuKsi: 65, source: "SAMPLE: supplier's quote 12, item by item" }));
 const FOR_ALL = "SAMPLE: worked out for every size and spacing listed";
 const SCREWS = "SAMPLE: the same screws and hangers fit the sizes named";
 const WALL_ELSEWHERE = ["connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"];
 const DECK_ELSEWHERE = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"];
 const separately = (keys: readonly string[]) => keys.map((k) => `separately.${k}`);
 /** What is stated for each as it stands and holds for other choices too: which, for which of them, and why. */
-const wallCarries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", steel: ORDERED, evidence: [{ of: ["bracing", ...separately(WALL_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }] };
+const wallCarries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", steel: ordered("600S162-33", "600T125-33", "600S162-43", "600T125-43"), evidence: [{ of: ["bracing", ...separately(WALL_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }] };
 const deckCarries = (connections: readonly string[], sections: Readonly<Record<string, readonly string[] | { readonly leastMils: number }>>) => ({
-  steel: ORDERED,
   evidence: [{ of: ["bracing", "carrier_bracing", "pair_ties", ...separately(DECK_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }, { of: connections, for: sections, why: SCREWS }],
 });
 const STEEL = { method: "ASD", fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", loadSource: SAMPLE } as const;

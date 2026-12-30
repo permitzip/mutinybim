@@ -2,6 +2,7 @@
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
 import { canRoll, selectedProduct, type CfsProduct, type CfsRollFormer } from "./cfs-catalog";
 import { carriedEvidence, cfsEvidence } from "./cfs-evidence";
+import { steelOf, steelSupply } from "./cfs-supply";
 import { cfsStated, changesOf } from "./cfs-search";
 import { cfsWallOf, cfsWallTrial } from "./cfs-wall-from-model";
 import type { CfsWallSettingsInput } from "./cfs-wall-settings";
@@ -71,6 +72,7 @@ export function cfsWallOptions(
     const no: string[] = tried.design.filter((r) => r.status === "over").map((r) => `${r.target}: ${r.why}`);
     const open: string[] = [...tried.design.filter((r) => r.status === "not_checked").map((r) => `${r.target}: ${r.why}`), ...(design ? [] : ["No loads are stated."]),
       ...(loaded ? [`The load is stated on each stud at the spacing the wall has now${ratio > 1 ? ", and is taken here as spread along the wall" : ""}. structural.optimizeSteelFraming takes the engineer's word for it (carries.studLoad).`] : []), ...unproven(o)];
+    if (design) open.push(...steelSupply([...new Set(tried.members.filter((m) => m.role !== "strap" && m.role !== "bridging").map((m) => m.designation))].sort().map((x) => steelOf(x, design, products)), products, []).open.map((x) => `${x}. structural.optimizeSteelFraming takes the confirmation`));
     for (const d of used) {
       const product = selectedProduct(products as CfsProduct[], d);
       if (limits.verifiedOnly && product?.status !== "verified") no.push(`${d}: no verified product is selected for it`);

@@ -5,6 +5,7 @@ import type { BimElement } from "@permitzip/bim-kernel";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { cfsRollFormerSchema, selectedProduct, type CfsProduct } from "./cfs-catalog";
 import { CFS_FLOOR_CLASS, CFS_ROOF_CLASS, cfsDeckKind, readCfsDeckSettings, type CfsDeckDesign, type CfsDeckKind, type CfsDeckSettings, type CfsFloorSettingsInput, type CfsRoofSettingsInput } from "./cfs-deck-settings";
+import { cfsSupplySchema } from "./cfs-supply";
 import { carriedEvidence, cfsClaimsSchema, cfsEvidence, type CfsDiffers } from "./cfs-evidence";
 import { cfsGenericSections, designationKey, parseCfsDesignation, type CfsKind } from "./cfs-section";
 import { CFS_WALL_CLASS, isCfsWall, readCfsWallSettings, type CfsWallDesign, type CfsWallSettings, type CfsWallSettingsInput } from "./cfs-wall-settings";
@@ -52,8 +53,8 @@ const common = {
   carries: z.strictObject({
     /** Walls: the load on each stud is spread along the wall. It is taken up or down with the spacing either way, and without this the result stays open. */
     studLoad: words.optional(),
-    /** The steel stated can be had in the thin sections listed, 33 and 43 mil, which are usually sold with a yield strength of 33 ksi. */
-    steel: words.optional(),
+    /** Thin sections that can be had in steel over 33 ksi, one by one, each with its grade and where that is confirmed. */
+    steel: cfsSupplySchema.optional(),
     /** Strengths, bracing and the like, each for the choices it holds for. */
     evidence: cfsClaimsSchema.optional(),
   }).optional(),
@@ -276,7 +277,6 @@ export function settingsFor(s: CfsFramingSettings, q: CfsSearch, change: CfsChan
   const has = (key: string) => change[key] !== undefined;
   const size = (key: string) => nameOf(change[key]);
   const changed = changesOf(s, change, q);
-  const differs = changed.map((x) => x.key);
 
   // A named product is the one selected for its designation, in place of any other.
   const picks = Object.values(change).filter((v): v is Exclude<CfsSectionChoice, string> => typeof v === "object");
@@ -298,10 +298,6 @@ export function settingsFor(s: CfsFramingSettings, q: CfsSearch, change: CfsChan
   // Loads named by a member's number belong to where that member stood.
   const named = [...Object.keys(d.members), ...("stiffeners" in d ? Object.keys(d.stiffeners ?? {}) : [])];
   if (moved && named.length) unproven.push(`Loads or stiffeners are stated for ${named.slice(0, 3).join(", ")} by name, and another spacing or direction puts other members there`);
-  // A thin section is usually sold weaker. A product says its own strength; a generic section has the one the framing states.
-  const fy = steelNow?.fyKsi ?? d.fyKsi;
-  const thin = [...new Set(differs.map((k) => designationKey(size(k))).filter((x) => { const p = parseCfsDesignation(x); return p.ok && p.shape.mils < 54 && fy > 33 && !selectedProduct(products, x); }))].sort();
-  if (thin.length) (q.carries?.steel ? carried : unproven).push(q.carries?.steel ? `${thin.join(", ")} at ${fy} ksi: ${q.carries.steel}` : `${thin.join(", ")} at ${fy} ksi: sections this thin are usually sold at 33 ksi. carries.steel says where ${fy} ksi comes from, or list a steel of 33 ksi`);
   const evidence = carriedEvidence(cfsEvidence(s, (key) => cfsStated(s, key), braced?.bracing === null ? "gone" : braced?.bracing ? "braced" : "kept"), changed, q.carries?.evidence ?? []);
   unproven.push(...evidence.unproven);
   carried.push(...evidence.carried);

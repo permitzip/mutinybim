@@ -159,9 +159,8 @@ export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: Cf
   } },
 };
 
-/** What a person says holds for the other framing compared as well as for this one, by name: what braces it and what is settled elsewhere for every choice, and its connections for the steel they were stated for. */
+/** What a person says holds for the other framing compared as well as for this one, by name: what braces it and what is settled elsewhere for every choice, and its connections for the steel they were stated for. Nobody has confirmed that the 43 mil sections can be had in 50 ksi steel. */
 const holdsFor = (d: { readonly separately?: object; readonly connections?: object }, sections: Readonly<Record<string, { readonly leastMils: number }>>, more: readonly string[] = []) => ({
-  steel: "Synthetic: every section listed is ordered in 50 ksi steel",
   evidence: [
     { of: ["bracing", "carrier_bracing", "pair_ties", ...more, ...Object.keys(d.separately ?? {}).map((k) => `separately.${k}`)], for: "listed" as const, why: "Synthetic: worked out for every size and spacing listed" },
     { of: Object.keys(d.connections ?? {}), for: sections, why: "Synthetic: the same screws, in steel no thinner" },

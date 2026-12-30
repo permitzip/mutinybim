@@ -3,7 +3,7 @@
 What the program does to find lighter framing for one wall, floor or roof, what was
 there before, and what was checked. Written 2026-12-30 by one coding agent. The
 decisions are [CFS-P5-01 to -11](../../structural-decisions/steel-verification.md#lighter-framing).
-The owner approved CFS-P5-05 on 2026-12-30, and the rest are proposed. #144, separate verification, is open for all of it.
+The owner approved CFS-P5-05 and -06 on 2026-12-30, and the rest are proposed. #144, separate verification, is open for all of it.
 
 It adds no strength equation. A choice is framed and checked by the code that
 frames and checks the wall, floor or roof itself.
@@ -89,12 +89,21 @@ is left uncovered makes the choice incomplete and is printed by name. A choice p
 on by a claim keeps it, and the reason, with the framing. If another search is kept there,
 it asks before taking its place.
 
-`carries.steel` is about something else: that thin sections can be had in the stated
-grade.
+**Thin steel in strong grades** (CFS-P5-06). Sections of 33 and 43 mil are usually
+stocked at 33 ksi. AISI's strength rules don't forbid more, but a framing nobody can buy
+isn't an answer. So a generic section thinner than 54 mil in steel over 33 ksi stays
+incomplete until that section is confirmed in that grade:
+
+```ts
+carries: { steel: [{ section: "600S162-43", fyKsi: 50, fuKsi: 65, source: "Supplier's quote 12" }] }
+```
+
+It holds for no other section, thickness or grade, so the track needs its own. A verified
+product goes by its maker's document and needs none. One nobody checked does.
 
 ## What was checked
 
-All inputs are synthetic. Tests are in `cfs-optimize` and `cfs-evidence`.
+All inputs are synthetic. Tests are in `cfs-optimize`, `cfs-evidence` and `cfs-supply`.
 
 | Case | What was found |
 | --- | --- |
@@ -103,6 +112,7 @@ All inputs are synthetic. Tests are in `cfs-optimize` and `cfs-evidence`.
 | Spacing changes the load | A stud's 900 lb at 16 in is 1,350 lb at 24 and 675 lb at 12: 675 lb a foot each time. A joist's moment goes with its spacing, and the floor's weight on its walls stays within 0.5% |
 | Another section | A joist from 54 to 68 mil passes only with a claim for its hanger, bracing and ties. One for 97 mil, or for half of the change, isn't enough |
 | Another connection | A changed girder asks for its seat, its posts and the joists' hangers. A changed header asks for its ends, screws and load split. A product's least thickness covers a thicker joist, not a wider one or another header |
+| Thin steel at 50 ksi | 43 mil studs and track pass only with a confirmation for each. One for another flange, depth, thickness or grade, or for the stud alone, isn't enough. Ratios and weight are the same either way |
 | Missing evidence | A connection with no strength stays open whatever is claimed. New bridging that says nothing of what it holds doesn't get the old bracing |
 | Bearing governs | That wall's king studs in their track, 1.13 of what they hold |
 | Deflection governs | A floor held to span/720: 68 mil joists at 24 in fail on it alone |
@@ -143,6 +153,7 @@ model each time they print.
   the framing's own weight, and isn't lowered for lighter framing.
 - A claim is somebody's word. The program checks that it covers the choice, not that
   it is right. The gap at a stud's end is taken as the project's tolerance, and stays.
+- A confirmation of supply is taken as stated. The program doesn't read the quote.
 - A connection's strength is asked about even where the framing has no such joint.
 - Nothing is priced. Weight, pieces, cuts, sections, screws and waste stay separate.
 - Waste packs the longest pieces first into the stock lengths listed, with no saw

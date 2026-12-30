@@ -14,7 +14,7 @@ import { cfsDeckTrial } from "../src/cfs/cfs-deck-from-model";
 import { CFS_EVIDENCE } from "../src/cfs/cfs-evidence";
 import { cfsFramingSettings, readCfsSearch, settingsFor, type CfsChange, type CfsMade } from "../src/cfs/cfs-search";
 import { cfsWallTrial } from "../src/cfs/cfs-wall-from-model";
-import { ask, CARRIES, compare, connections, HOLDS, S, steelFloor, steelWall, strength } from "./fixtures/steel-choices";
+import { ask, CARRIES, compare, connections, HOLDS, S, SUPPLY, steelFloor, steelWall, strength } from "./fixtures/steel-choices";
 import { edit, failure, FT, IN } from "./fixtures/steel-deck";
 
 type Candidate = SteelFramingComparison["candidates"][number];
@@ -29,7 +29,7 @@ const allBut = (...not: string[]): Claims => claim("listed", ...[...CFS_EVIDENCE
 const asked = (c: Candidate) => c.reasons.flatMap((x) => /carries\.evidence, of (.+), says for which/.exec(x)?.[1]?.split(", ") ?? []).sort();
 const own = (c: Candidate) => asked(c).filter((x) => !x.startsWith("separately."));
 const only = async (m: ModelState, set: string, search: SteelFramingSearch, evidence: Claims = []): Promise<Candidate> =>
-  (await compare(m, set, { ...search, carries: { studLoad: S, steel: S, ...(evidence.length ? { evidence } : {}) } })).candidates[0]!;
+  (await compare(m, set, { ...search, carries: { studLoad: S, steel: SUPPLY, ...(evidence.length ? { evidence } : {}) } })).candidates[0]!;
 const made = (m: ModelState, set: string, search: object, change: CfsChange): CfsMade => {
   const s = cfsFramingSettings(m.elements[set]!)!.settings;
   const q = readCfsSearch(s.kind, search);

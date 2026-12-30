@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS, planCommit, playCopy, withUpgradePolicy, type Changes
 import { structural, type SteelFramingComparison } from "@permitzip/bim-script";
 import { cfsDeckOf, cfsKeptSearch, cfsWallOf, stockWaste } from "../src";
 import { CFS_OPTIONS_SHEET } from "../src/cfs/cfs-options-sheet";
-import { ask, CARRIES, compare, connections, HOLDS, S, SETTLED, steelFloor, steelWall, strength, wallSpec } from "./fixtures/steel-choices";
+import { ask, CARRIES, compare, connections, HOLDS, S, SUPPLY, SETTLED, steelFloor, steelWall, strength, wallSpec } from "./fixtures/steel-choices";
 import { edit, failure, FT, IN, roof, ROOF_DESIGN, run } from "./fixtures/steel-deck";
 
 const MM = (inches: number) => inches * IN;
@@ -54,13 +54,13 @@ describe("choosing", () => {
     for (const c of wall.candidates) {
       const [, mil, at] = /^600S162-(\d\d), at (\d\d)"/.exec(c.label)!;
       const drawn = await steelWall({ stud: `600S162-${mil}`, track: `600T125-${mil}`, spacingMm: MM(Number(at)) }, { ...WIND, studAxialLb: (100 * Number(at)) / 16 });
-      expect([c.label, flat(c)]).toEqual([c.label, flat((await compare(drawn, "SW", { studs: [`600S162-${mil}`] })).current)]);
+      expect([c.label, flat(c)]).toEqual([c.label, flat((await compare(drawn, "SW", { studs: [`600S162-${mil}`], carries: { steel: SUPPLY } })).current)]);
     }
     const floor = await compare(await steelFloor(), "SF", { ...FLOOR, ...all });
     for (const c of floor.candidates) {
       const [, mil, at] = /^1000S162-(\d\d), at (\d\d)"/.exec(c.label)!;
       const drawn = await steelFloor({}, { joist: `1000S162-${mil}`, rim: `1000T200-${mil}`, spacingMm: MM(Number(at)) });
-      expect([c.label, flat(c)]).toEqual([c.label, flat((await compare(drawn, "SF", { joists: [`1000S162-${mil}`] })).current)]);
+      expect([c.label, flat(c)]).toEqual([c.label, flat((await compare(drawn, "SF", { joists: [`1000S162-${mil}`], carries: { steel: SUPPLY } })).current)]);
     }
     expect(Math.min(wall.candidates.length, floor.candidates.length)).toBeGreaterThan(4);
   }, 60_000);
@@ -175,7 +175,7 @@ describe("what the engineer stated for the framing as it is", () => {
 
   it("asks where strong thin sheet comes from", async () => {
     const wall = await compare(await steelWall(), "SW", { studs: ["600S162-43"], carries: { evidence: HOLDS } });
-    expect(wall.candidates[0]!.reasons).toEqual([expect.stringMatching(/600S162-43, 600T125-43 at 50 ksi: sections this thin are usually sold at 33 ksi/)]);
+    expect(wall.candidates[0]!.reasons).toEqual([expect.stringMatching(/^Not known to be available: 600S162-43 with Fy 50 and Fu 65 ksi, 600T125-43 with Fy 50 and Fu 65 ksi\. .*about supply, not a limit on its strength/)]);
     const graded = await compare(await steelWall(), "SW", { studs: ["600S162-43"], steels: [{ name: "Grade 33", fyKsi: 33, fuKsi: 45, trackFuKsi: 45, source: S }], carries: { evidence: HOLDS } });
     expect(graded.candidates[0]).toMatchObject({ standing: "feasible", sections: expect.arrayContaining([expect.objectContaining({ designation: "600S162-43", fyKsi: 33 })]) });
   });
@@ -376,7 +376,7 @@ describe("on a sheet and in a guest's copy", () => {
 
   it("gives a guest none of the choices, their sources or their results", async () => {
     const SECRET = "Private quote 5519";
-    const m = await edit(await steelWall(), (ctx) => { structural.keepSteelFramingSearch(ctx, "SW", { studs: ["600S162-43"], carries: { ...CARRIES, steel: SECRET } }); });
+    const m = await edit(await steelWall(), (ctx) => { structural.keepSteelFramingSearch(ctx, "SW", { studs: ["600S162-43"], carries: { ...CARRIES, steel: [{ section: "600S162-43", fyKsi: 50, fuKsi: 65, source: SECRET }] } }); });
     expect(JSON.stringify(m.elements)).toContain(SECRET);
     const guest = playCopy(m).model as ModelState;
     expect(JSON.stringify(guest)).not.toMatch(/Private quote|cfs_search/);
