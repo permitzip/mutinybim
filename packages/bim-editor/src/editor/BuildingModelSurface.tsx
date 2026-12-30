@@ -4037,6 +4037,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     linkUnavailableReason: linkUnavailableReason(linkSources, hostCapabilities.hostName),
     ifcExportUnavailableReason: ifcExportUnavailableReason(host.data, hostCapabilities),
     drawingSetsUnavailableReason: drawingSetsUnavailableReason(host.data, hostCapabilities),
+    browserPrintSets: hostCapabilities.browserPrintSets === true,
     openConnectAgent: () => setConnectAgentOpen(true),
     addLevel: () => setLevelRequest('add'),
     addMountingPlane: () => setPlaneDialogOpen(true),
@@ -6724,6 +6725,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             sheets={index?.sheets ?? []}
             selectedIds={selectedIds}
             readSavedExportModel={readSavedExportModel}
+            browserPrintInputs={{ title: sheetTitle, backgrounds: printBackgrounds, images: sheetImages.source }}
             meshReferenceIds={request?.kind === 'export_3d' ? currentReferences.map((reference) => reference.id) : undefined}
             save={setSaveState}
             canEdit={canEdit}
