@@ -59,4 +59,31 @@ test("check the field and the final iteration independently", { skip: process.pl
   const flat = await replay("uniform (0.15 0 0)");
   assert.deepEqual(flat.vectors, good.vectors);
   assert.notEqual(flat.vectors[0], flat.vectors[1]);
+
+  const request = structuredClone(input);
+  const pending = solveBox(request);
+  request.originM[0] = 10;
+  request.dimensionsM[2] = 9;
+  const snapshot = await pending;
+  assert.deepEqual(snapshot.originM, input.originM);
+  assert.deepEqual(snapshot.dimensionsM, input.dimensionsM);
+});
+
+test("refuse a missing geometry component before worker dispatch", async t => {
+  const old = { PATH: process.env.PATH, WM_PROJECT_VERSION: process.env.WM_PROJECT_VERSION };
+  t.after(() => {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.PATH = "";
+  process.env.WM_PROJECT_VERSION = "14";
+  for (const key of ["originM", "dimensionsM"]) {
+    const request = structuredClone(input);
+    request[key] = new Array(3);
+    request[key][0] = 1;
+    request[key][2] = 2;
+    await assert.rejects(solveBox(request), /Check dimensions/);
+  }
 });

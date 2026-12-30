@@ -64,8 +64,13 @@ function residualsAt(log, iterations) {
 /** Constant-density laminar whole-face benchmark. No arbitrary case files or dynamic code. */
 export async function solveBox(input, signal) {
   if (process.env.WM_PROJECT_VERSION !== "14") throw Error("Source the OpenFOAM Foundation 14 environment.");
-  const { dimensionsM, originM, speedMps, iterations, spaceId, maxCellM, maxCells } = input;
-  if (!Array.isArray(dimensionsM) || !Array.isArray(originM) ||
+  const { speedMps, iterations, spaceId, maxCellM, maxCells } = input;
+  // Snapshot the three coordinates before starting the asynchronous solve.
+  const triple = v => Array.isArray(v) && v.length === 3 && [0, 1, 2].every(i => Object.hasOwn(v, i))
+    ? [v[0], v[1], v[2]] : [];
+  const dimensionsM = triple(input.dimensionsM);
+  const originM = triple(input.originM);
+  if (dimensionsM.length !== 3 || originM.length !== 3 || !originM.every(Number.isFinite) ||
       dimensionsM.some(n => !Number.isFinite(n) || n < 0.01 || n > 100) ||
       !Number.isFinite(speedMps) || speedMps <= 0 || speedMps > 5 ||
       !Number.isInteger(iterations) || iterations < 1 || iterations > 500 || maxCells > 50000) {
