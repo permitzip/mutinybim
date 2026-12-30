@@ -23,7 +23,8 @@ const FAR = 1.4;
 /** S100 Eq. C2.2.1-3: the force at each flange that keeps a uniformly loaded C-section from twisting. `armIn`: from its shear center to the load. */
 export const uniformBraceForce = (armIn: number, depthIn: number, plf: number, reachFt: number): number => UNIFORM * (armIn / depthIn) * plf * reachFt;
 /** The part of a load at one place that a brace answers for, `apart` from it, with braces `spacing` apart on that side. */
-export const pointShare = (apart: number, spacing: number): number => (apart <= NEAR * spacing ? 1 : apart < spacing ? FAR * (1 - apart / spacing) : 0);
+export const pointShare = (apart: number, spacing: number): number =>
+  apart <= NEAR * spacing + 8 * Number.EPSILON * Math.max(1, spacing) ? 1 : apart < spacing ? FAR * (1 - apart / spacing) : 0;
 
 /** S100 C2.3: the stiffness, lb per in, that makes `n` points along a compressed member braces, `spacingIn` apart. */
 export const braceStiffness = (axialLb: number, n: number, spacingIn: number, method: CfsMethod): number =>
@@ -31,11 +32,53 @@ export const braceStiffness = (axialLb: number, n: number, spacingIn: number, me
 /** Part of its compression a braced member pushes sideways with: S240 B3.4.1.2 for walls, and S100 Eq. C2.3-1. */
 export const [WALL_BRACE_SHARE, COLUMN_BRACE_SHARE] = [0.02, 0.01] as const;
 
-/** The most any brace takes where braces are only known by their spacing: a uniform load over it, and each load at a place taken as standing at a brace with the rest where they are. */
+/** With only the spacing known the critical brace can fall between point loads.
+ * Sweep the four breakpoints of each C2.2.1(b) share. Between them the sum
+ * is linear. At 0.3 spacings the full share applies on BOTH sides, even when
+ * one load enters its full-share interval exactly where another leaves it.
+ * Sorting once avoids comparing every load with every other load. */
+function peakPointLoad(points: readonly { readonly atFt: number; readonly lb: number }[], spacing: number): number {
+  if (points.length < 2) return Math.max(0, points[0]?.lb ?? 0);
+  const near = NEAR * spacing;
+  const events: { at: number; slope: number; enter: number; leave: number }[] = [];
+  for (const { atFt, lb } of points) {
+    const rate = FAR * lb / spacing;
+    const jump = lb * (1 - FAR * (1 - NEAR));
+    events.push(
+      { at: atFt - spacing, slope: rate, enter: 0, leave: 0 },
+      { at: atFt - near, slope: -rate, enter: jump, leave: 0 },
+      { at: atFt + near, slope: -rate, enter: 0, leave: jump },
+      { at: atFt + spacing, slope: rate, enter: 0, leave: 0 },
+    );
+  }
+  events.sort((a, b) => a.at - b.at);
+  let last = 0, value = 0, slope = 0, peak = 0;
+  for (let i = 0; i < events.length;) {
+    const at = events[i]!.at;
+    value += slope * (at - last);
+    last = at;
+    // Coincident breakpoints can differ by a few ulps after subtracting distances.
+    const epsilon = 8 * Number.EPSILON * Math.max(1, Math.abs(at), spacing);
+    let enter = 0, leave = 0;
+    while (i < events.length && events[i]!.at - at <= epsilon) {
+      const turn = events[i++]!;
+      slope += turn.slope;
+      enter += turn.enter;
+      leave += turn.leave;
+    }
+    peak = Math.max(peak, value, value + enter, value + enter - leave);
+    value += enter - leave;
+  }
+  // Roundoff in the slope sweep must not put a full-share group a fraction
+  // above a connection rated for exactly its entire downward load.
+  return Math.min(peak, points.reduce((sum, p) => sum + Math.max(0, p.lb), 0));
+}
+
+/** The largest brace force for any location at the stated spacing. */
 export function worstBraceForce(s: CfsShape, plf: number, points: readonly { readonly atFt: number; readonly lb: number }[], spacingIn: number): number {
   const arm = cfsGross(s).mIn;
   const a = spacingIn / 12;
-  const gathered = Math.max(0, ...points.map((p) => points.reduce((sum, q) => sum + q.lb * pointShare(Math.abs(q.atFt - p.atFt), a), 0)));
+  const gathered = peakPointLoad(points, a);
   return uniformBraceForce(arm, s.depthIn, plf, a) + (arm / s.depthIn) * gathered;
 }
 

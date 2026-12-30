@@ -12,6 +12,7 @@ import {
   parseCfsDesignation, type CfsBearingInput, type CfsBracingInput, type CfsCheck, type CfsScrewInput, type CfsShape, type CfsSpansInput,
 } from "../src";
 import { cfsFlats } from "../src/cfs/cfs-section";
+import { worstBraceForce } from "../src/cfs/cfs-bracing";
 import { cripplingCase, webCrippling, type CfsStrength, type CripplingCase } from "../src/cfs/cfs-strength";
 import { fullStiffener, stiffenedBearing, thinStiffener, clipAngleStiffener, cfsClipAngleSchema, cfsStiffenerSchema } from "../src/cfs/cfs-stiffener";
 import { DESIGN, floor, FT, read } from "./fixtures/steel-deck";
@@ -84,8 +85,20 @@ describe("braces (S100 C2, S240 B2.6 and B3.4.1)", () => {
     const at = (atFt: number) => run("800S162-54", { points: [{ atFt, loadLb: 1000 }] }).forceLb;
     const all = at(8);
     near(at(8 - 0.299 * 8), all);
+    expect(at(10.4)).toBeCloseTo(all, 8);
     near(at(8 - 0.31 * 8) / all, 1.4 * 0.69);
     expect(at(0)).toBeCloseTo(0, 6);
+  });
+  it("finds the critical brace between two point loads, including coincident full-share limits", () => {
+    const name = "800S162-54";
+    const at = (a: number, b: number) => worstBraceForce(shape(name), 0, [{ atFt: b, lb: 1000 }, { atFt: a, lb: 1000 }], 96);
+    const one = run(name, { points: [{ atFt: 8, loadLb: 1000 }] }).forceLb;
+    // Both are within 0.3 spacings of the brace at 8 ft. Testing only at 6 or 10 ft would count just 1.7 loads.
+    expect(at(6, 10)).toBeCloseTo(2 * one, 8);
+    expect(at(5.6, 10.4)).toBeCloseTo(2 * one, 8);
+    // 0.75 spacings apart, the second load is 0.45 spacings away where the first just counts in full.
+    expect(at(5, 11)).toBeCloseTo((1 + 1.4 * 0.55) * one, 8);
+    expect(at(0, 16)).toBeCloseTo(one, 8);
   });
   it("holds a deck-braced joist's other flange every 8 ft, and in 2020 only where the members are near enough", () => {
     const deck = { detail: S, meets: true as const };
@@ -337,6 +350,20 @@ describe("in a steel floor", () => {
   const holds = { strengthLb: 400, connectionLb: 300, membersPerAnchor: 10, anchorLb: 2000, source: S };
   const bracing = { topIn: "held" as const, bottomIn: 48, source: S };
   const at = async (design: object) => read(await floor({ spec: { design: { ...DESIGN, ...design } as never } }), "SF");
+  it("checks the joist's connection and anchorage for two loads reaching the same brace", async () => {
+    const joist = (await at({})).members.find((m) => m.key.startsWith("J1:"))!;
+    const demand = async (stations: number[]) => {
+      const points = stations.map((x) => ({ atMm: x * FT, loadLb: 1000 / stations.length, bearingIn: 2 }));
+      const r = await at({ bracing: { ...bracing, holds: { ...holds, connectionLb: 1 } }, members: { [joist.beam]: { points, source: S } } });
+      const row = r.rows.find((d) => d.governs === joist.beam)!;
+      return ["brace", "brace_connection", "brace_anchor"].map((key) => find(row, key)!.demand!);
+    };
+    // Each load is 1 ft from the brace, inside 0.3 of the 4 ft spacing.
+    const together = await demand([8]);
+    const split = await demand([7, 9]);
+    expect(together[0]).toBeGreaterThan(0);
+    split.forEach((v, i) => expect(v).toBeCloseTo(together[i]!, 6));
+  });
   it("says what the braces have to hold, and checks them once someone says what they are", async () => {
     const [quiet, said, weak] = [await at({ bracing }), await at({ bracing: { ...bracing, holds } }), await at({ bracing: { ...bracing, holds: { ...holds, anchorLb: 1 } } })];
     expect(quiet.findings.find((f) => f.code === "brace-force")).toMatchObject({ severity: "info", message: expect.stringMatching(/48 in.*holds/) });
