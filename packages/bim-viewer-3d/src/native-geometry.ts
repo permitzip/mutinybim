@@ -37,6 +37,7 @@ import {
   importedBodiesEpoch,
   fileShapesLoaded,
   partMaterialMeshes,
+  PartModelError,
   partDrawnMeshes,
   partDrawnSkins,
   partSkinSteps,
@@ -81,6 +82,7 @@ import {
   levelOf as kernelLevelOf,
   asCeiling,
   ceilingBody,
+  soffitSkirtBodies,
   hostElevation,
   hostSolidBlocks,
   wallBodyProfile,
@@ -404,7 +406,16 @@ function localMeshToSceneSolid(
  * buffers are shared by every part of the same size and mount.
  */
 function modeledPartSolids(part: PartInstance, type: PartTypeElement, levelElevationMm: number, base: PartSolidBase): Solid[] {
-  const buckets = partMaterialMeshes(type.definition, part.values, "fine");
+  // An invalid parametric sketch must not abort the session's first draw.
+  // Leave saved definitions, validation and export behavior unchanged.
+  let buckets: ReturnType<typeof partMaterialMeshes>;
+  try {
+    buckets = partMaterialMeshes(type.definition, part.values, "fine");
+  } catch (error) {
+    if (!(error instanceof PartModelError)) throw error;
+    console.warn("3D skipped an invalid part", part.id, error.message);
+    return [];
+  }
   if (buckets.length <= 1) {
     const single = buckets[0];
     const local = single ? single.mesh : partMesh(type.definition, part.values, "fine");
@@ -1136,8 +1147,12 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       if (!c || !body) return [];
       const tilt = body.tilt;
       const blocks: PrismBlock[] = [{ outline: body.outline, holes: body.holes, z0: body.z0, z1: body.z1, ...(tilt ? { tilt0: tilt, tilt1: tilt } : {}) }];
-      // Architectural soffit ceiling (`form: "soffit"`): close the drop edge vertically up to the underside of structure above.
-      if (c.form === "soffit") {
+      if (c.form === "soffit" && !tilt) {
+        for (const skirt of soffitSkirtBodies(model, c, body, baseZ + rules.floorToFloorMm)) {
+          blocks.push({ outline: skirt.outline, holes: skirt.holes, z0: skirt.z0, z1: skirt.z1, ...(skirt.topTilt ? { tilt1: skirt.topTilt } : {}) });
+        }
+      } else if (c.form === "soffit") {
+        // A newer file may slope the board itself. Keep following its underside.
         const nextLevelZ = nextLevelAboveMm(model, baseZ) ?? baseZ + rules.floorToFloorMm;
         const cx = c.outline.reduce((s, p) => s + p.x, 0) / c.outline.length;
         const cy = c.outline.reduce((s, p) => s + p.y, 0) / c.outline.length;

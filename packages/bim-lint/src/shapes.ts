@@ -71,6 +71,7 @@ import {
   type HollowPrism,
   type JoinedPrisms,
   type ModelState,
+  type UnitSystem,
   type PartInstance,
   type PartTypeElement,
   type ResolvedPrimitive,
@@ -80,7 +81,7 @@ import {
   type RunSize,
   type SweepState,
   type Vec3,
-  partTypeIsSlab,
+  partTypeIsFabric,
 } from "@permitzip/bim-kernel";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
 import { storedDuct, storedEquipment, storedMark } from "./stored-mechanical";
@@ -1007,9 +1008,9 @@ function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: Wall
  */
 export function partBodyRole(elements: Elements, part: PartInstance, type: PartTypeElement): BodyRole {
   if (elementViewCategory(elements, part) === "structure") return "structure";
-  // Building fabric, as a native slab is: a slab brought in from IFC as its exact shape (written back as the slab it
-  // was) is checked against, and starts no clash of its own where it rests on a wall or meets the next plate.
-  if (partTypeIsSlab(type)) return "architecture";
+  // Building fabric, as a native slab is: a slab or a member brought in from IFC as its exact shape (written back as
+  // what it was) is checked against, and starts no clash of its own where it rests on a wall or meets the next piece.
+  if (partTypeIsFabric(type)) return "architecture";
   const category = type.definition.category;
   return category === "mechanical_equipment" || category === "electrical_equipment" || category === "plumbing_fixture" ? "equipment" : "mep";
 }
@@ -1481,7 +1482,7 @@ function addOnKindShape(elements: Elements, el: BimElement, levelElevationByName
 }
 
 /** What people call an element, short. */
-export function elementName(elements: Elements, el: BimElement): string {
+export function elementName(elements: Elements, el: BimElement, units?: UnitSystem): string {
   const marked = storedMark(el);
   if (marked) return marked.mark || marked.typeName;
   switch (el.kind) {
@@ -1491,7 +1492,7 @@ export function elementName(elements: Elements, el: BimElement): string {
     case "run_fitting": {
       const system = elements[el.systemId];
       const sys = system?.kind === "mep_system" ? `${system.name} ` : "";
-      return `${sys}${runLabel(elements, el)}`.trim();
+      return `${sys}${runLabel(elements, el, units)}`.trim();
     }
     case "wall":
       return `wall ${el.wallType}`.trim();
