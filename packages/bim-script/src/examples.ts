@@ -1009,6 +1009,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
   },
   {
+    name: "region-colours",
+    title: "Independent outline and hatch/fill colours on 2D regions",
+    builds: "A plan placed on a sheet with a red-hatched setback region under an independent blue dashed outline and a green solid-filled zone under an orange outline, keeping Black-only print monochrome.",
+    topics: ["region colour", "region color", "hatch colour", "hatch color", "fill colour", "fill color", "outline colour", "setback hatch", "filled region", "drafting.region", "colour", "fillColour", "monochrome"],
+  },
+  {
     name: "duct-dogleg",
     title: "VAV duct connection on a drawn path",
     builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",
@@ -1765,6 +1771,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.",
     topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
+  },
+  {
+    name: "extra-conductors",
+    title: "Add three-way travelers on one conduit span",
+    fixture: "showcase",
+    builds: "Preview two lighting spans on a fresh Showcase. Add two travelers only on the second span and compare fill and adjustment for one simultaneous traveler.",
+    topics: ["electrical.setExtraConductors", "travelers", "switched hot", "spare wire", "segment inventory", "extra conductors"],
   },
   {
     name: "phase-only-fill",
@@ -3184,6 +3197,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["recess", "wall recess", "niche", "alcove", "notch in wall", "cut part way into a wall", "pocket in wall", "cabinet in wall", "recessed panel", "recessed cabinet", "hose cabinet", "fire extinguisher cabinet", "thinner wall", "building.wallRecess", "building.wallRecesses", "wall volume", "architecture"],
   },
   {
+    name: "door-in-recess",
+    title: "Run a pocket the full width of a wall with a door in it",
+    builds: "An 8 in. wall with a door. building.wallRecess cuts a recess 2 in. deep and 8 ft high from end to end, and the door stays hosted in the 6 in. of wall behind, its frame set in that wall. building.wallOpening then cuts a hole right through the full width over the recess. Reports the door before and after, the wall's volume, and the refusals for a recess that stops at mid-door and a hole right through where the door is.",
+    topics: ["recess", "pocket", "pocket opening", "full-width pocket", "full-width recess", "wall with a door", "door in a recess", "opening over a door", "would overlap", "cut away the wall", "building.wallRecess", "building.wallOpening", "frameDepth", "opening.fill_offset_mm", "architecture"],
+  },
+  {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
     builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and a drain arm that comes in through one face and turns down between them. It says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
@@ -3442,6 +3461,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported partition on Showcase G-912: every property and quantity set its IFC file gave it (a list, a range, a choice, a table, a group and its base quantities, its type's sets merged under its own), one value by set and name, and whether its kept quantities still describe it. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "property set", "pset", "quantity set", "qto", "IfcElementQuantity", "type properties", "kept data", "source data", "round trip"],
+  },
+  {
+    name: "imported-object-disciplines",
+    title: "See whose plans draw an imported object in ink",
+    builds: "Draws the objects imported on Showcase G-921 on an architectural, a structural and a plumbing plan and reports, for each object, the discipline it is stored under, the disciplines its IFC class belongs to and its tone on each plan. The planters and the boulder, which their file calls only objects, are in ink on all three; the roof plate, an IFC slab, is grey on the plumbing plan.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "generic model", "discipline", "trade", "halftone", "grey", "faded", "plan visibility", "drawnFor", "IfcBuildingElementProxy", "IfcSlab"],
   },
   {
     name: "ifc-mesh",

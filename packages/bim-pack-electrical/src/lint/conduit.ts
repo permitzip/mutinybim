@@ -1,7 +1,7 @@
-import { fineLengthText, linksOf, resolveFitting, unitSystemOf, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { asElementId, fineLengthText, linksOf, resolveFitting, serviceLinksByRun, unitSystemOf, type BimElement, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { conduitLabel } from "../calc/nec";
-import { conduitFillReader, conduitFillReadIssue } from "../calc/modeled-fill";
+import { conduitFillReader, conduitFillReadIssue, hasExtraConductors } from "../calc/modeled-fill";
 import { undersizedBendMessage } from "../conduit/fittings";
 import { conduitProduct, conduitSizeIssue, racewayBendCodeCitation, racewayMinBendRadiusMm, type ConduitBendMethod } from "../conduit/products";
 
@@ -24,9 +24,20 @@ function numericParam(params: Readonly<Record<string, number | string>> | undefi
 // Follow the actual run links only. Never fan out through a panel or box.
 const connectedLegs: NonNullable<RuleDef["readersOf"]> = function* ({ model }, changed) {
   const pending = new Set(changed);
+  // Invalid additions make the whole assignment unverified, even on a
+  // disconnected span of the same circuit. Use only explicit assignments.
+  let assignments: ReturnType<typeof serviceLinksByRun> | undefined;
+  const visited = new Set<string>();
   for (const id of changed) {
     const part = model[id];
     if (part?.kind === "part") for (const [, link] of linksOf(part)) pending.add(link.elementId);
+    if (part && part.kind !== "run_segment") continue;
+    assignments ??= serviceLinksByRun(model);
+    for (const link of assignments.get(asElementId(id)) ?? []) {
+      if (visited.has(link.id) || !hasExtraConductors(link)) continue;
+      visited.add(link.id);
+      for (const segmentId of link.realizedBy ?? []) pending.add(segmentId);
+    }
   }
   for (const id of pending) {
     const el = model[id];

@@ -3848,6 +3848,9 @@ export default defineScript({
       grilles: revised.terminals,
       runCfm: sized.segments[0]?.cfm,
       suggested: sized.segments[0]?.suggested,
+      // Which criteria are general values nobody chose for this project, and what the size leaves out.
+      basis: sized.segments[0]?.basis,
+      notCovered: sized.notCovered,
     });
     ctx.label(`${grilles.length} bath exhaust grilles at ${BATH_CFM} CFM each on the ERV exhaust run`);
   },
@@ -23247,6 +23250,73 @@ export default defineScript({
 });
 ```
 
+## Independent outline and hatch/fill colours on 2D regions
+
+A plan placed on a sheet with a red-hatched setback region under an independent blue dashed outline and a green solid-filled zone under an orange outline, keeping Black-only print monochrome.
+
+Run it: `npm run example -- region-colours`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/region-colours.ts`](../../packages/bim-script/examples/region-colours.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Independent outline and hatch/fill colours on 2D drafted regions (#525).
+ *
+ * Draws a red-hatched setback region with a navy dashed outline and a teal
+ * solid-filled zone with a dark outline on a plan view placed on a sheet.
+ * Outline colour (`colour`) and hatch/fill colour (`fillColour`) stay
+ * independent, and Black-only print mode renders both in monochrome.
+ */
+import { building, defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const xy = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Draw 2D filled regions with independent outline and hatch/fill colours." },
+  reads: { levels: true, kinds: ["view", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const plan = documents.planView(ctx, {
+      level,
+      name: "Setback Plan",
+      scale: 100,
+      crop: { from: xy(0, 0), to: xy(60, 40) },
+    });
+    const sheet = documents.sheet(ctx, { number: "C-101", name: "Setback Colours", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: mm(260), y: mm(200) });
+
+    // Red diagonal hatch with an independent blue dashed outline.
+    const setbackId = drafting.region(ctx, {
+      view: plan,
+      rect: { corner: xy(5, 5), opposite: xy(28, 25) },
+      hatch: "diagonal",
+      pattern: "dashed",
+      colour: "#2563eb",
+      fillColour: "#dc2626",
+    });
+
+    // Green solid fill with an independent dark-orange outline.
+    const zoneId = drafting.region(ctx, {
+      view: plan,
+      rect: { corner: xy(32, 5), opposite: xy(55, 25) },
+      hatch: "solid",
+      colour: "#ea580c",
+      fillColour: "#16a34a",
+    });
+
+    ctx.report("Coloured regions", {
+      viewId: plan,
+      sheetId: sheet,
+      setback: { id: setbackId, outlineColour: "#2563eb", fillColour: "#dc2626", hatch: "diagonal" },
+      zone: { id: zoneId, outlineColour: "#ea580c", fillColour: "#16a34a", hatch: "solid" },
+    });
+    ctx.label("Add 2D regions with independent outline and hatch/fill colours");
+  },
+});
+```
+
 ## VAV duct connection on a drawn path
 
 A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.
@@ -31845,6 +31915,52 @@ export default defineScript({
     const review = electrical.conduitReview(ctx, segmentId);
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
+  },
+});
+```
+
+## Add three-way travelers on one conduit span
+
+Preview two lighting spans on a fresh Showcase. Add two travelers only on the second span and compare fill and adjustment for one simultaneous traveler.
+
+Run it: `npm run example -- extra-conductors --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/extra-conductors.ts`](../../packages/bim-script/examples/extra-conductors.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview two possible spans on a fresh Showcase. No switch layout is inferred. */
+import { defineScript, electrical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const linkId = "ckt-hp-ltg2";
+    if (!ctx.model.find(linkId) || !ctx.model.find("L1")) {
+      ctx.report("Lighting", "Open a fresh Showcase to preview the lighting circuit.");
+      return;
+    }
+    const design = routes.serviceDesign(ctx, linkId, "electrical");
+    if (ctx.model.find("etype:feeder:LT20") || routes.serviceRuns(ctx, linkId).length ||
+        (design && typeof design === "object" && ("conductors" in design || "feederType" in design || "extraConductors" in design))) {
+      throw new Error("Use a fresh Showcase with no LT20 type, conductor selection or assigned spans on this circuit.");
+    }
+    ctx.note({ publicNote: "Preview an ordinary lighting circuit with an extra pair of three-way travelers on the second span." });
+    ctx.edit({ type: "save_catalog_entry", entry: {
+      type: "feeder_type", mark: "LT20", ratingA: 20, poles: 1, insulation: "THHN", description: "Lighting",
+      conductors: { sets: 1, material: "cu", phaseSize: "10", neutralSize: "10", groundSize: "10" },
+      conduit: { type: "emt", tradeSize: "1/2" }, conduitBelowGrade: null,
+    } });
+    const run = routes.along(ctx, {
+      level: "L1", domain: "conduit", size: routes.conduit(units.in(0.5), "emt"),
+      system: { id: "lt20-power", kind: "power", name: "Lighting" }, height: units.ft(9),
+      points: ([[2, 4], [2, 8], [7, 8]] as const).map(([x, y]) => ({ x: units.ft(x), y: units.ft(y) })),
+    });
+    const first = run.segment(1), second = run.segment(2);
+    ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: "LT20" }, realizedBy: [first, second] });
+    // Count both for fill and takeoff. This example assumes one energized at a time.
+    electrical.setExtraConductors(ctx, linkId, [{ segmentId: second, role: "traveler", count: 2, currentCarrying: 1 }]);
+    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id));
   },
 });
 ```
@@ -52197,6 +52313,94 @@ export default defineScript({
 });
 ```
 
+## Run a pocket the full width of a wall with a door in it
+
+An 8 in. wall with a door. building.wallRecess cuts a recess 2 in. deep and 8 ft high from end to end, and the door stays hosted in the 6 in. of wall behind, its frame set in that wall. building.wallOpening then cuts a hole right through the full width over the recess. Reports the door before and after, the wall's volume, and the refusals for a recess that stops at mid-door and a hole right through where the door is.
+
+Run it: `npm run example -- door-in-recess`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-in-recess.ts`](../../packages/bim-script/examples/door-in-recess.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A pocket the full width of a wall that has a door in it.
+ *
+ * There are two kinds of pocket. `building.wallRecess` goes part way into one
+ * face, so some wall is left behind it. When it takes the door in whole, past both
+ * jambs, the head and the foot, the door stands in that wall and nothing about it
+ * changes. `building.wallOpening` goes right through. Where the door is, that
+ * would take away the wall that holds the door, so it is refused; over the door's
+ * head it can run the full width.
+ *
+ * This wall is 20 ft long, 10 ft high and 8 in. thick, with a 3 x 7 ft door. The
+ * recess is 2 in. deep and 8 ft high from end to end, which leaves 6 in. behind it.
+ * The door's frame is made 6 in. deep and set 1 in. off the wall's middle, away
+ * from the recess, so it sits in the wall that is left. The hole through is 1 ft
+ * high, from 8 ft 6 in. up.
+ *
+ * Worked by hand: the wall is 200 sq ft less a 21 sq ft door, 8 in. thick:
+ * 119.33 cu ft. The recess takes 160 - 21 = 139 sq ft x 2 in. = 23.17 cu ft, and
+ * the hole 20 sq ft x 8 in. = 13.33 cu ft.
+ *
+ * Whether the wall over the hole and the door's anchors still work is the
+ * engineer's: this checks where things are, not what they carry.
+ *
+ * Run it: `npm run example -- door-in-recess`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3200 + xFt), y: ft(1600 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Cut a full-width recess that takes a door in whole, and a full-width hole over it." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // Runs east, so its left face is the north one.
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(20, 0), thickness: inch(8), height: ft(10), values: { mark: "W-1" } });
+    const door = building.door(ctx, {
+      wall, along: ft(8), width: ft(3), height: ft(7), mark: "D1",
+      frameDepth: inch(6), values: { "opening.fill_offset_mm": -25.4 },
+    });
+
+    const cubicFeet = () => Math.round(units.in_(building.wallRecesses(ctx, wall).volume, "ft3") * 100) / 100;
+    const doorNow = () => {
+      const el = ctx.model.get(door);
+      return el?.kind === "opening" ? { wall: el.hostId === wall, alongMm: el.offset, widthMm: el.width, heightMm: el.height } : null;
+    };
+    const refusal = (cut: () => void): string => {
+      try {
+        cut();
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+    const before = { wallCuFt: cubicFeet(), door: doorNow() };
+    const refused = [
+      // Stops at the middle of the door.
+      refusal(() => building.wallRecess(ctx, { wall, id: "half", face: "left", to: ft(8), bottom: ft(0), top: ft(8), depth: inch(2) })),
+      // Right through, where the door is.
+      refusal(() => building.wallOpening(ctx, { wall, along: ft(10), width: ft(20), height: ft(4), sill: ft(4) })),
+    ];
+
+    // No `from` or `to`: it runs from end to end.
+    building.wallRecess(ctx, { wall, id: "end-to-end", face: "left", bottom: ft(0), top: ft(8), depth: inch(2) });
+    const withRecess = { wallCuFt: cubicFeet(), door: doorNow() };
+    building.wallOpening(ctx, { wall, along: ft(10), width: ft(20), height: ft(1), sill: ft(8.5), mark: "P-1" });
+
+    ctx.report("A door in a full-width recess", {
+      before, withRecess, withHole: { wallCuFt: cubicFeet(), door: doorNow() },
+      problems: building.wallRecesses(ctx, wall).problems, refused,
+    });
+    ctx.label("Run a pocket the full width of a wall with a door in it");
+  },
+});
+```
+
 ## Posts and pipes inside a stud wall
 
 A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and a drain arm that comes in through one face and turns down between them. It says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.
@@ -54336,6 +54540,64 @@ export default defineScript({
     ctx.report("Transmission loss (a table)", ifc.keptValue(ctx, WALL, "Pset_FieldData", "TransmissionLoss"));
     ctx.report("Net side area", ifc.keptValue(ctx, WALL, "Qto_WallBaseQuantities", "NetSideArea"));
     ctx.report("Quantities still describe the wall", kept.quantitiesCurrent);
+  },
+});
+```
+
+## See whose plans draw an imported object in ink
+
+Draws the objects imported on Showcase G-921 on an architectural, a structural and a plumbing plan and reports, for each object, the discipline it is stored under, the disciplines its IFC class belongs to and its tone on each plan. The planters and the boulder, which their file calls only objects, are in ink on all three; the roof plate, an IFC slab, is grey on the plumbing plan.
+
+Run it: `npm run example -- imported-object-disciplines --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/imported-object-disciplines.ts`](../../packages/bim-script/examples/imported-object-disciplines.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- imported-object-disciplines --showcase
+ *
+ * Whose plans draw an imported object in ink?
+ *
+ * An IFC object that fits no category comes in as a generic model, stored under
+ * the discipline "general". A view drawn for one discipline still shows it as
+ * that discipline's own work when its IFC class belongs there. Showcase sheet
+ * G-921 has four such objects: two planters and a boulder their file calls only
+ * "an object", which every discipline draws in ink, and a roof plate, an IFC
+ * slab, which is the architect's and the structural engineer's.
+ *
+ * The script draws the four on a plan for each of three disciplines and reads
+ * `documents.planVisibility`: `discipline` is what is stored and never changes,
+ * `drawnFor` lists whose plans draw the object in ink, `tone` is how this plan
+ * prints it. On an empty model the objects aren't there, so it says so and stops.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+const OBJECTS = ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003", "imp.showcase-mesh.3mEsH0RoofPlate0000004"];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003", "imp.showcase-mesh.3mEsH0RoofPlate0000004"] },
+  parameters: {},
+  run(ctx) {
+    const objects = OBJECTS.flatMap((id) => ctx.model.find(id) ?? []);
+    if (objects.length === 0) {
+      ctx.report("No imported objects", "This model has none of the objects on G-921. Run with --showcase.");
+      return;
+    }
+    const reports = ["architecture", "structure", "plumbing"].map((discipline) => {
+      const plan = documents.planView(ctx, { level: "Level 1", name: `Imported objects - ${discipline}`, discipline, scale: 100 });
+      return { discipline, elements: documents.planVisibility(ctx, plan).elements };
+    });
+    for (const { id } of objects) {
+      const seen = reports.map(({ discipline, elements }) => ({ discipline, found: elements.find((e) => e.id === id) }));
+      const first = seen[0]?.found;
+      ctx.report(first?.mark ?? id, {
+        storedUnder: first?.discipline,
+        drawnFor: first?.drawnFor,
+        tones: Object.fromEntries(seen.map(({ discipline, found }) => [discipline, found?.tone ?? "not drawn"])),
+      });
+    }
+    ctx.label("Whose plans draw the imported objects in ink");
+    ctx.note({ publicNote: "Adds an architectural, a structural and a plumbing plan of Level 1 to compare how each draws the imported objects." });
   },
 });
 ```

@@ -154,3 +154,33 @@ test("raceway declarations respect read scope and refuse a PVC schedule on EMT",
   const result = await run(script, [ELEMENTS_CORE_FEATURE]);
   expect(result).toMatchObject({ kind: "edits", steps: 2 });
 });
+
+test("extra conductor edits are repeatable and preserve the active design through sparse edits and clearing", async () => {
+  const run = site();
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const link = "f-h1";
+      const spare = { segmentId: "span-s1", role: "spare", count: 1, currentCarrying: 0 } as const;
+      const design = () => routes.serviceDesign(ctx, link, "electrical");
+      expect(() => electrical.setExtraConductors(ctx, link, [spare])).toThrow(/inventory/);
+      ctx.edit({ type: "save_catalog_entry", entry: {
+        type: "feeder_type", mark: "F225", poles: 3, ratingA: 225, description: "Feeder", insulation: "THHN",
+        conductors: { sets: 1, phaseSize: "4/0", neutralSize: "4/0", groundSize: "4", material: "cu" },
+        conduit: { type: "emt", tradeSize: "2-1/2" }, conduitBelowGrade: null,
+      } });
+      expect(() => electrical.setExtraConductors(ctx, link, [{ ...spare, segmentId: "other-s1" }])).toThrow(/Assign each/);
+      expect(() => electrical.setExtraConductors(ctx, link, [spare, spare])).toThrow(/one extra/);
+      expect(() => electrical.setExtraConductors(ctx, link, [{ ...spare, currentCarrying: 1 }])).toThrow(/spares/);
+      electrical.setExtraConductors(ctx, link, [spare]);
+      electrical.setExtraConductors(ctx, link, [spare]);
+      ctx.edit({ type: "edit_service_link", linkId: link, electrical: { lengthFt: 60 } });
+      const baseline = { feederType: "F225", ratingA: 225, lengthFt: 60 };
+      expect(design()).toEqual({ ...baseline, extraConductors: { version: 1, rows: [spare] } });
+      routes.assignServiceRuns(ctx, link, []);
+      electrical.setExtraConductors(ctx, link, []);
+      expect(design()).toEqual(baseline);
+    },
+  });
+  await expect(run(script)).resolves.toMatchObject({ kind: "edits" });
+});
