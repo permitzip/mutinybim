@@ -181,9 +181,9 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
     name: "schedule.assetRegister",
-    summary: "Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, its systems (joined runs' systems, and for a panel, transformer, switchboard or device the power feeder chain read up its served-from circuit and feeders: 'Power: MDP-2,4,6 > T-1'), manufacturer, model, warranty end, expected life and maintenance tasks. Each value has a basis: type, instance, inferred or missing. missing counts each field; summary says what share of rows lacks it; problems lists stored values it can't read, served-from links it can't read (gone, or not listing the part back) or chains that stop early, and parts whose type is gone. Nothing is guessed. Reads part, part_type, level, space, room, run_segment, run_fitting, mep_system and service_link.",
+    summary: "Asset register for handover: one row per placed part the filter takes (categories, families, spaces, optional commissioningTemplates; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, its systems (joined runs' systems, and for a panel, transformer, switchboard or device the power feeder chain read up its served-from circuit and feeders: 'Power: MDP-2,4,6 > T-1'), manufacturer, model, warranty end, expected life, maintenance tasks, and commissioning completion status (commissioningStatus: passed | failed | in_progress | not_tested, plus passed/failed/total step counts and lastRecordedOn). Each value has a basis: type, instance, inferred or missing. missing counts each field; summary says what share of rows lacks it; problems lists stored values it can't read, served-from links it can't read (gone, or not listing the part back) or chains that stop early, and parts whose type is gone. Nothing is guessed. Reads part, part_type, level, space, room, run_segment, run_fitting, mep_system and service_link.",
     signature: "assetRegister(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetRegister",
-    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "basis", "missing", "fed from", "feeder chain", "electrical system"],
+    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "basis", "missing", "fed from", "feeder chain", "electrical system", "commissioning status", "commissioning handover"],
     example: kitExampleSource("asset-register"),
   },
   {
@@ -273,9 +273,9 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   },
   {
     name: "documents.assetRegisterSchedule",
-    summary: "Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks. A value the model doesn't hold prints MISSING; the grand total counts the gaps. Prints the same rows as schedule.assetRegister and reads back with documents.scheduleRows. Returns the view id.",
+    summary: "Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance, commissioning status (CX STATUS) and what each row lacks. A value the model doesn't hold prints MISSING; the grand total counts the gaps. Prints the same rows as schedule.assetRegister and reads back with documents.scheduleRows. Returns the view id.",
     signature: "assetRegisterSchedule(ctx: ScriptContext, input?: AssetRegisterReadOptions & { name?: string; id?: string }): string",
-    topics: ["asset register", "schedule", "handover", "cobie", "warranty", "maintenance", "equipment list"],
+    topics: ["asset register", "schedule", "handover", "cobie", "warranty", "maintenance", "equipment list", "commissioning status"],
     example: kitExampleSource("asset-register"),
   },
   {
@@ -294,16 +294,37 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   },
   {
     name: "documents.commissioningChecklist",
-    summary: "Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps. Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Also lists parts whose type is missing, parts not placed, named ids not in the model and named ids no template takes. Reads part and part_type in full. Read only.",
+    summary: "Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps (with optional default tolerance). Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read live from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Any recorded field test result (documents.recordCommissioningResult) is evaluated live against the current design target and tolerance, returning deviation, deviationPercent, withinTolerance, and passConflictsWithTolerance when a recorded pass is out of tolerance. Reads part and part_type in full.",
     signature: "commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist",
-    topics: ["commissioning", "commissioning checklist", "functional test", "prefunctional", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "handover"],
+    topics: ["commissioning", "commissioning checklist", "functional test", "prefunctional", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "handover", "measured", "tolerance", "deviation"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
+    name: "documents.recordCommissioningResult",
+    summary: "Record or update a commissioning field test result on a placed part's step through the normal edit spine (one undo step, synced, merged, in history). Takes element (part id or unique mark), templateId, stepKey, status (pass | fail | not_tested), and optional measured value + unit, tolerance ({ percent } or { absolute, unit? }), recordedBy, recordedOn (YYYY-MM-DD), and note. Does not modify design values: design targets remain live and deviation / withinTolerance / passConflictsWithTolerance are evaluated whenever the checklist or summary is read or drawn. Passing status: \"not_tested\" with no other fields clears the step's stored result.",
+    signature: "recordCommissioningResult(ctx: ScriptContext, input: CommissioningResultInput): { readonly elementId: string }",
+    topics: ["commissioning", "record commissioning result", "commissioning result", "test result", "measured", "tolerance", "pass", "fail", "deviation", "out of tolerance", "functional test", "field test", "balancing"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
+    name: "documents.commissioningSummary",
+    summary: "Commissioning progress summary grouped by system: rolls up covered equipment and applicable checklist steps by each connected run system (mep_system) and served-from supply link (service_link), plus an explicit \"Unassigned\" bucket for equipment linked to no system (never drops unlinked units). Reports per system: equipmentCount, totalSteps, passed, failed, outOfTolerance, passToleranceConflicts, notTested, and completionPercent ((passed + failed) / totalSteps * 100 — pure tested-step counts, never a fabricated pass grade). Also returns unique totals across all covered equipment. Reads part, part_type, run_segment, run_fitting, mep_system and service_link in full.",
+    signature: "commissioningSummary(ctx: ScriptContext, options: CommissioningSummaryReadOptions): CommissioningSystemSummary",
+    topics: ["commissioning", "commissioning summary", "commissioning by system", "system summary", "system readiness", "unassigned", "completion", "out of tolerance", "functional test", "handover", "progress"],
     example: kitExampleSource("commissioning-checklist"),
   },
   {
     name: "documents.commissioningChecklistBlock",
-    summary: "A live commissioning checklist for a sheet (Showcase M-710). Pass one template and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores the template and reads the model each time the sheet draws or prints: which parts it takes, which steps drop out and each design target, so a changed value, a retyped or deleted part, or an undo, changes the print.",
+    summary: "A live commissioning checklist for a sheet (Showcase M-710). Pass one template and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores the template and reads the model each time the sheet draws or prints: which parts it takes, which steps drop out, each live design target, and any recorded field measurements, deviations, tolerance pass/fail and pass/tolerance conflicts.",
     signature: "commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock",
     topics: ["commissioning", "commissioning checklist", "live block", "calc block", "sheet", "placeCalcBlock", "M-710"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
+    name: "documents.commissioningSummaryBlock",
+    summary: "A live commissioning summary by system for a sheet (Showcase M-713). Pass template or templates and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores only the templates and reads covered equipment, connected systems, Unassigned equipment, and live pass/fail/out-of-tolerance counts each time the sheet draws or prints.",
+    signature: "commissioningSummaryBlock(spec: CommissioningSummaryBlockSpec): CommissioningSummaryBlock",
+    topics: ["commissioning", "commissioning summary", "summary block", "by system", "live block", "calc block", "sheet", "placeCalcBlock", "M-713"],
     example: kitExampleSource("commissioning-checklist"),
   },
   {

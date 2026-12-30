@@ -29,9 +29,9 @@ export type AssetRegisterReadOptions = AssetRegisterOptions;
 /** The kinds the register reads in full: without one, a space or system would read missing when it isn't. */
 const KINDS = ["part", "part_type", "level", "space", "room", "run_segment", "run_fitting", "mep_system", "service_link"] as const;
 
-type ScheduleOptions = AssetRegisterReadOptions & { readonly name?: string; readonly id?: string };
+type ScheduleOptions = Omit<AssetRegisterReadOptions, "commissioningTemplates"> & { readonly name?: string; readonly id?: string };
 const filters = { categories: true, families: true, spaces: true } as const;
-const READ_OPTIONS = knownOptionKeys<AssetRegisterReadOptions>(filters);
+const READ_OPTIONS = knownOptionKeys<AssetRegisterReadOptions>({ ...filters, commissioningTemplates: true });
 const SCHEDULE_OPTIONS = knownOptionKeys<ScheduleOptions>({ ...filters, name: true, id: true });
 
 function checked(helper: string, options: AssetRegisterReadOptions, keys: ReadonlySet<string>): AssetRegisterOptions {
@@ -43,6 +43,7 @@ function checked(helper: string, options: AssetRegisterReadOptions, keys: Readon
     ...(options.categories !== undefined ? { categories: options.categories } : {}),
     ...(options.families !== undefined ? { families: options.families } : {}),
     ...(options.spaces !== undefined ? { spaces: options.spaces } : {}),
+    ...(options.commissioningTemplates !== undefined ? { commissioningTemplates: options.commissioningTemplates } : {}),
   };
 }
 
@@ -89,5 +90,5 @@ export function assetRegisterSchedule(ctx: ScriptContext, input: ScheduleOptions
 
 export type {
   AssetHandoverCell, AssetHandoverSheet, AssetHandoverWorkbook,
-  AssetBasis, AssetCareInput, AssetRegister, AssetRegisterField, AssetRegisterProblem, AssetRegisterRow, AssetFeedStep, AssetSpace, AssetSystem, AssetValue, MaintenanceTask,
+  AssetBasis, AssetCareInput, AssetCommissioningStatus, AssetCommissioningSummary, AssetRegister, AssetRegisterField, AssetRegisterProblem, AssetRegisterRow, AssetFeedStep, AssetSpace, AssetSystem, AssetValue, MaintenanceTask,
 } from "@permitzip/bim-kernel";

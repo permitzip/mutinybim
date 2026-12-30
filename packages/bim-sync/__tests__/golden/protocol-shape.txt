@@ -23,6 +23,7 @@ branchesStateBroadcast = branches:state_broadcast
 cameraPose = presence:camera_pose
 changesetPatch = changeset:patch
 columnsHeadCut = columns:head_cut
+commissioningResults = commissioning:results
 constructionInstallStatus = construction:install_status
 diagramsFaultCurrent = diagrams:fault_current
 diagramsFilters = diagrams:filters
@@ -267,6 +268,7 @@ blocks:calc
 columns:head_cut
 commands:exact-batch-copy-generation
 commands:exact-batch-revision
+commissioning:results
 construction:install_status
 construction:stages
 diagrams:fault_current
@@ -490,6 +492,7 @@ branches:state_broadcast
 columns:head_cut
 commands:exact-batch-copy-generation
 commands:exact-batch-revision
+commissioning:results
 construction:install_status
 construction:stages
 diagrams:fault_current

@@ -39,6 +39,7 @@ import {
   type PlayLeftOut,
   type Revision,
   timedWork,
+  withCommissioningResults,
   withInstallRecord,
   withoutInternalNotesOnWire,
   writeModelSettings,
@@ -1754,11 +1755,13 @@ export class SyncHub {
     const behind = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkBehind);
     const wear = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkWear);
     const status = !peerHas(peer, PROTOCOL_FEATURES.constructionInstallStatus);
-    if (!behind && !wear && !status) return null;
+    const cxResults = !peerHas(peer, PROTOCOL_FEATURES.commissioningResults);
+    if (!behind && !wear && !status && !cxResults) return null;
     return (el) => {
       const own = behind ? lowerWalkBehindForOlderPeer(el) : el;
       const view = wear ? lowerWalkWearForOlderPeer(own) : own;
-      return status ? withInstallRecord(view, null) : view;
+      const inst = status ? withInstallRecord(view, null) : view;
+      return cxResults ? withCommissioningResults(inst, null) : inst;
     };
   }
 

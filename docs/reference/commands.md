@@ -162,6 +162,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`place_underlay`](#place_underlay) | kernel |
 | [`place_viewport`](#place_viewport) | kernel |
 | [`plan_part`](#plan_part) | kernel |
+| [`record_commissioning_result`](#record_commissioning_result) | kernel |
 | [`record_determination`](#record_determination) | kernel |
 | [`record_divergence`](#record_divergence) | kernel |
 | [`record_finding_disposition`](#record_finding_disposition) | kernel |
@@ -1598,6 +1599,19 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - levelHint?: string
 - spaceHint?: string
 - discipline?: string
+- note?: string
+
+## record_commissioning_result
+
+- elementId: string
+- templateId: string
+- stepKey: string
+- status: "pass"|"fail"|"not_tested"
+- measured?: number
+- unit?: string
+- tolerance?: { percent: number } | { absolute: number; unit?: string }
+- recordedBy?: string
+- recordedOn?: string
 - note?: string
 
 ## record_determination

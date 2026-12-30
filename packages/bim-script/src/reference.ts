@@ -17988,6 +17988,12 @@ export interface AssetIntakeReview {
   readonly notChecked: readonly string[];
 }
 
+/** Commissioning completion rollup status on a placed asset (#2287). */
+export type AssetCommissioningStatus = "passed" | "failed" | "in_progress" | "not_tested";
+/** Commissioning step counts and latest test date for one asset (#2287). */
+export interface AssetCommissioningSummary {
+  readonly status: AssetCommissioningStatus; readonly passed: number; readonly failed: number; readonly notTested: number; readonly total: number; readonly lastRecordedOn: string | null;
+}
 /** One asset. assetId: the part's element id (stable). missing: the fields with no value, in register order. */
 export interface AssetRegisterRow {
   readonly assetId: string; readonly elementId: string; readonly mark: string | null;
@@ -17998,13 +18004,15 @@ export interface AssetRegisterRow {
   readonly manufacturer: AssetValue<string>; readonly model: AssetValue<string>;
   readonly warrantyStart: AssetValue<string>; readonly warrantyYears: AssetValue<number>; readonly warrantyEnd: AssetValue<string>;
   readonly expectedLifeYears: AssetValue<number>; readonly maintenance: AssetValue<readonly MaintenanceTask[]>;
+  readonly commissioning: AssetCommissioningSummary;
+  readonly commissioningStatus: AssetCommissioningStatus;
   readonly missing: readonly AssetRegisterField[];
 }
 export interface AssetRegisterProblem { readonly elementId: string; readonly message: string }
 /** missing: rows lacking each field (all listed). summary: one sentence per field some rows lack. notPlaced: parts the filter takes that aren't placed yet. */
 export interface AssetRegister { readonly rows: readonly AssetRegisterRow[]; readonly missing: Readonly<Record<AssetRegisterField, number>>; readonly summary: readonly string[]; readonly problems: readonly AssetRegisterProblem[]; readonly notPlaced: readonly string[] }
-/** schedule.assetRegister / documents.assetRegisterSchedule filter. Each list: omitted takes all, an empty list none. spaces: space or room ids. */
-export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[] }
+/** schedule.assetRegister / documents.assetRegisterSchedule filter. Each list: omitted takes all, an empty list none. spaces: space or room ids. commissioningTemplates: optional templates to compute per-asset commissioning completion over applicable steps. */
+export interface AssetRegisterReadOptions { readonly categories?: readonly string[]; readonly families?: readonly string[]; readonly spaces?: readonly string[]; readonly commissioningTemplates?: readonly CommissioningTemplate[] }
 /** schedule.assetHandover cell: text, or a number a spreadsheet can add up. */
 export type AssetHandoverCell = string | number;
 /** One handover workbook sheet: its tab name, column names and rows of cells in column order. */
@@ -18059,35 +18067,73 @@ export interface DesignMetricsChange { readonly from: { readonly modelId: string
 export interface CommissioningCondition { readonly connector?: string; readonly systemKind?: string; readonly section?: string; readonly param?: string; readonly equals?: string | number | boolean }
 /** The design value a step checks against: the first named parameter the part (or its type) has a value for. unit: a unit code to show it in; another unit of the same quantity is converted, another quantity withheld. */
 export interface CommissioningTarget { readonly param: string | readonly string[]; readonly unit?: string }
-/** A checklist step. when: every condition must hold; unless: none may; otherwise the step drops out, with the reason listed. */
-export interface CommissioningStep { readonly key: string; readonly text: string; readonly when?: readonly CommissioningCondition[]; readonly unless?: readonly CommissioningCondition[]; readonly target?: CommissioningTarget }
+/** Allowed deviation from a design target: percent of target magnitude (0..100), or absolute value (with optional unit code). */
+export type CommissioningTolerance = { readonly percent: number } | { readonly absolute: number; readonly unit?: string };
+/** Recorded outcome for one commissioning step. */
+export type CommissioningResultStatus = "pass" | "fail" | "not_tested";
+/** A checklist step. when: every condition must hold; unless: none may; otherwise the step drops out, with the reason listed. tolerance: optional default tolerance for comparing field measurements. */
+export interface CommissioningStep { readonly key: string; readonly text: string; readonly when?: readonly CommissioningCondition[]; readonly unless?: readonly CommissioningCondition[]; readonly target?: CommissioningTarget; readonly tolerance?: CommissioningTolerance }
 /** Which placed parts a template is for. Each list: omitted takes all, empty none; give at least one. families: whole names, case-insensitive. */
 export interface CommissioningApplies { readonly categories?: readonly string[]; readonly families?: readonly string[] }
 /** A supplied commissioning template (never bundled): id, label, the equipment it is for and its steps (at most 40). */
 export interface CommissioningTemplate { readonly id: string; readonly label: string; readonly applies: CommissioningApplies; readonly steps: readonly CommissioningStep[] }
 /** documents.commissioningChecklist options: template or templates (at most 10), and elements (part ids: omitted all, empty none). */
 export interface CommissioningChecklistReadOptions { readonly template?: CommissioningTemplate; readonly templates?: readonly CommissioningTemplate[]; readonly elements?: readonly string[] }
+/** documents.commissioningSummary options: template or templates (at most 10), and optional elements. */
+export type CommissioningSummaryReadOptions = CommissioningChecklistReadOptions;
 /** none: the step names no target. no-unit: read, but the parameter states no unit. withheld: can't be compared with the step's unit. */
 export type CommissioningTargetStatus = "none" | "read" | "no-unit" | "missing" | "withheld";
 /** basis: instance (the part's own value), type, default or formula. unit: null when the parameter states none. */
 export interface CommissioningTargetValue { readonly value: string | number | boolean; readonly unit: string | null; readonly param: string; readonly basis: "instance" | "type" | "default" | "formula" }
+/** Recorded field test result evaluated live against the row's design target and tolerance. passConflictsWithTolerance flags a recorded "pass" whose measurement is outside tolerance. */
+export interface CommissioningRowResult {
+  readonly status: CommissioningResultStatus; readonly measured: number | null; readonly unit: string | null; readonly tolerance: CommissioningTolerance | null;
+  readonly recordedBy: string | null; readonly recordedOn: string | null; readonly note: string | null;
+  readonly deviation: number | null; readonly deviationUnit: string | null; readonly deviationPercent: number | null;
+  readonly withinTolerance: boolean | null; readonly passConflictsWithTolerance: boolean; readonly comparisonNote?: string;
+}
+/** documents.recordCommissioningResult input. element: placed part id or unique mark. */
+export interface CommissioningResultInput {
+  readonly element: string; readonly templateId: string; readonly stepKey: string; readonly status: CommissioningResultStatus;
+  readonly measured?: number; readonly unit?: string; readonly tolerance?: CommissioningTolerance;
+  readonly recordedBy?: string; readonly recordedOn?: string; readonly note?: string;
+}
 export interface CommissioningChecklistRow {
   readonly elementId: string; readonly mark: string | null; readonly type: { readonly id: string; readonly label: string; readonly category: string };
   readonly template: string; readonly step: { readonly key: string; readonly text: string };
   readonly targetStatus: CommissioningTargetStatus; readonly target: CommissioningTargetValue | null; readonly reason?: string;
+  readonly result: CommissioningRowResult | null;
 }
 export interface CommissioningSkippedStep { readonly elementId: string; readonly mark: string | null; readonly template: string; readonly step: string; readonly because: string }
 export interface CommissioningChecklistProblem { readonly elementId: string; readonly message: string }
-/** rows: per part and step that applies. skipped: steps that dropped out and why. counts cover only these rows. problems: parts whose type isn't in the model. unknownElements: named ids not in the model. notCovered: named ids no template takes. */
+/** rows: per part and step that applies. skipped: steps that dropped out and why. counts cover targets/steps; resultCounts cover recorded results. problems: parts whose type isn't in the model or unreadable results. unknownElements: named ids not in the model. notCovered: named ids no template takes. */
 export interface CommissioningChecklist {
   readonly rows: readonly CommissioningChecklistRow[]; readonly skipped: readonly CommissioningSkippedStep[]; readonly equipment: readonly string[];
   readonly counts: { readonly equipment: number; readonly steps: number; readonly targetsRead: number; readonly targetsMissing: number; readonly targetsUnconfirmed: number; readonly targetsWithheld: number; readonly skipped: number };
+  readonly resultCounts: { readonly passed: number; readonly failed: number; readonly notTested: number; readonly outOfTolerance: number; readonly passToleranceConflicts: number };
   readonly problems: readonly CommissioningChecklistProblem[]; readonly notPlaced: readonly string[]; readonly unknownElements: readonly string[]; readonly notCovered: readonly string[];
+}
+/** One system group in documents.commissioningSummary. Unlinked equipment appears in "Unassigned" (systemId: null). completionPercent = (passed + failed) / totalSteps * 100 (pure count, no pass grade). */
+export interface CommissioningSystemGroup {
+  readonly systemId: string | null; readonly systemName: string; readonly via: "run" | "served_from" | "unassigned";
+  readonly equipmentIds: readonly string[]; readonly equipmentCount: number; readonly totalSteps: number;
+  readonly passed: number; readonly failed: number; readonly outOfTolerance: number; readonly passToleranceConflicts: number; readonly notTested: number; readonly completionPercent: number;
+}
+/** Commissioning summary grouped by system (documents.commissioningSummary). */
+export interface CommissioningSystemSummary {
+  readonly systems: readonly CommissioningSystemGroup[];
+  readonly totals: { readonly systems: number; readonly equipmentCount: number; readonly unassignedEquipmentCount: number; readonly totalSteps: number; readonly passed: number; readonly failed: number; readonly outOfTolerance: number; readonly passToleranceConflicts: number; readonly notTested: number; readonly completionPercent: number };
+  readonly checklist: CommissioningChecklist;
+  readonly systemProblems: readonly CommissioningChecklistProblem[];
 }
 /** documents.commissioningChecklistBlock input: one template per block, elements as for the read. */
 export interface CommissioningChecklistBlockSpec { readonly template: CommissioningTemplate; readonly elements?: readonly string[] }
 /** Hand template and options to documents.placeCalcBlock. */
 export interface CommissioningChecklistBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
+/** documents.commissioningSummaryBlock input: one template or templates (at most 10), elements as for the read. */
+export interface CommissioningSummaryBlockSpec { readonly template?: CommissioningTemplate; readonly templates?: readonly CommissioningTemplate[]; readonly elements?: readonly string[] }
+/** Hand template and options to documents.placeCalcBlock. */
+export type CommissioningSummaryBlock = CommissioningChecklistBlock;
 /** parts.setAssetCare input. Fields left out keep what is stored; an empty maintenance list clears it. warrantyYears in whole months (1.5 = 18 months). */
 export interface AssetCareInput {
   readonly warrantyStart?: string; readonly warrantyYears?: number; readonly expectedLifeYears?: number;

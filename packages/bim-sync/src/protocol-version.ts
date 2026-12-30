@@ -1,4 +1,4 @@
-import { INSTALL_STATUS_FEATURE, MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE, PARTS_SAVED_OPERATIONS_FEATURE } from "@permitzip/bim-kernel";
+import { COMMISSIONING_RESULTS_FEATURE, INSTALL_STATUS_FEATURE, MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE, PARTS_SAVED_OPERATIONS_FEATURE } from "@permitzip/bim-kernel";
 import { DISCIPLINES_REGISTRY_FEATURE, ORGANIZATION_SETUP_FEATURE, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, LINKS_DESIGN_FEATURE, PARTITION_DISCIPLINES_FEATURE, PARTS_LINE_HOST_FEATURE, PARTS_BEAM_FOLLOW_XY_FEATURE, PARTS_PART_HOST_FEATURE, PARTS_POINT_COMPONENT_HOST_FEATURE, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_IFC_MEASURED_GEOMETRY_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_UNIT_CODES_FEATURE, PARTS_LINKED_WALL_FACE_FEATURE, PARTS_WALL_FACE_HOST_FEATURE, SPACES_BUILTIN_USE_FEATURE, SPACES_OCCUPANTS_BASIS_FEATURE, SPACES_PARAMETER_RATES_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, gatedRecordFeatures } from "@permitzip/bim-kernel";
 import { PACKS_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { QUESTION_ANSWERS_FEATURE, QUESTION_CUSTODY_FEATURE, QUESTION_DOCUMENT_REFS_FEATURE, QUESTION_FORWARD_PERSON_FEATURE, QUESTION_THREADS_FEATURE, SUBMITTAL_DIVERGENCE_FEATURE, SUBMITTAL_RECORDS_FEATURE, VALIDITY_RELIANCE_FEATURE } from "@permitzip/bim-kernel";
@@ -340,6 +340,8 @@ export const PROTOCOL_FEATURES = {
   schedulesFooterNotes: SCHEDULES_FOOTER_NOTES_FEATURE,
   /** Dec 2026 (#2291): an element's recorded installed and inspected days (`installStatus`, `set_install_status`). A writer refuses unless every peer advertises it, so an older peer is never sent the field. Advertised by both peers. */
   constructionInstallStatus: INSTALL_STATUS_FEATURE,
+  /** Dec 2026 (#2287): recorded commissioning test results on placed parts (`commissioningResults`, `record_commissioning_result`). A writer refuses unless every peer advertises it, so an older peer is never sent the field. Advertised by both peers. */
+  commissioningResults: COMMISSIONING_RESULTS_FEATURE,
   /** Nov 2026 batch 16-C: the "+" on every run kind, an elbow right at a continued end, and a route finished with flex. No new records; advertised by both peers. */
   routingPlusEveryRun: ROUTING_PLUS_EVERY_RUN_FEATURE,
   /** Dec 2026: `elbow_to_tee`'s `runOn: "shortest"` (a riser's top elbow made a tee with the vent continuing just above it). No new records; advertised by both peers. */
@@ -637,6 +639,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.schedulesListFilters,
   PROTOCOL_FEATURES.schedulesFooterNotes,
   PROTOCOL_FEATURES.constructionInstallStatus,
+  PROTOCOL_FEATURES.commissioningResults,
   PROTOCOL_FEATURES.projectParameters,
   PROTOCOL_FEATURES.routingPlusEveryRun,
   PROTOCOL_FEATURES.routingTeeRunOn,
@@ -840,6 +843,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.schedulesListFilters,
   PROTOCOL_FEATURES.schedulesFooterNotes,
   PROTOCOL_FEATURES.constructionInstallStatus,
+  PROTOCOL_FEATURES.commissioningResults,
   PROTOCOL_FEATURES.projectParameters,
   PROTOCOL_FEATURES.routingPlusEveryRun,
   PROTOCOL_FEATURES.routingTeeRunOn,

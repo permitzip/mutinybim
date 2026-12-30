@@ -1159,9 +1159,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "commissioning-checklist",
-    title: "Commissioning checklists for a fan and a pump",
-    builds: "Places two exhaust fans and a pump with design values on their types, reads a checklist from two supplied templates (steps that drop out by what each unit has, each listed with the reason, and design targets read from the model, MISSING where the model holds none), then places the fan checklist on a new sheet as a live block.",
-    topics: ["commissioning", "commissioning checklist", "functional test", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "live block", "handover"],
+    title: "Commissioning checklists, test results, system summary and asset register handover",
+    builds: "Places two exhaust fans and a pump with design values on their types, records field test results against design targets and tolerances (pass within tolerance and fail out of tolerance), reads the checklist with live deviation and tolerance checks, reads the commissioning summary by system (with Unassigned for unlinked units) and checks commissioning status in the asset register, then places live checklist and summary blocks on sheets.",
+    topics: ["commissioning", "commissioning checklist", "commissioning result", "commissioning summary", "functional test", "start-up", "fan", "pump", "design target", "tolerance", "deviation", "by system", "asset register", "airflow at design", "equipment checklist", "live block", "handover"],
   },
   {
     name: "record-set",

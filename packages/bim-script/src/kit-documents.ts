@@ -439,7 +439,13 @@ import { ffeScheduleView } from "./kit-ffe";
 import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
 import { spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
-import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
+import {
+  commissioningChecklistBlock,
+  commissioningChecklistRead,
+  commissioningSummaryBlock,
+  commissioningSummaryRead,
+  recordCommissioningResult,
+} from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
 import { checklistRead, checklistSchedule } from "./kit-checklists";
 import { installSequenceRead, installSheet } from "./kit-install-sheet";
@@ -4370,10 +4376,16 @@ export const documents = {
   checklist: checklistRead,
   /** Creates a live checklist schedule: one row per element the template takes, a box per check, NO ROOM / NO SHEET where the model has none. */
   checklistSchedule,
-  /** A commissioning checklist from supplied templates: one row per placed part and step that applies, each design target read from the model (or MISSING), and every step that dropped out with the reason. */
+  /** A commissioning checklist from supplied templates: one row per placed part and step that applies, each design target read from the model (or MISSING), any recorded field result with deviation & tolerance check, and every step that dropped out with the reason. */
   commissioningChecklist: commissioningChecklistRead,
+  /** Record or update a commissioning test result (`pass`, `fail`, `not_tested`, optional measured value, unit, tolerance, recorder, date, note) on a placed part's step. */
+  recordCommissioningResult,
+  /** Commissioning step counts grouped by system (`mep_system` and served-from supply links, plus `"Unassigned"` for unlinked equipment). Pure counts, no pass grade. */
+  commissioningSummary: commissioningSummaryRead,
   /** A live commissioning checklist block for `documents.placeCalcBlock`: stores one template (and optionally the parts) and reads the model each time the sheet draws. */
   commissioningChecklistBlock,
+  /** A live commissioning summary block by system for `documents.placeCalcBlock`: stores one or several templates (and optionally parts) and reads live systems and results each draw. */
+  commissioningSummaryBlock,
   /** Reads an assembly's install sequence against the model: each step's parts list, and what doesn't add up. */
   installSequence: installSequenceRead,
   /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
