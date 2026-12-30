@@ -8,7 +8,7 @@ import { middleBase, voidBase, voidBox } from "../../geometry/wall-cuts";
 import { heldToStructure, isMemberPart } from "../../body-pairs";
 import { boxGap, depthText, enoughDepthMm, leastNeighborGapMm, measureNeighborPair, moveOutText } from "../../measure-bodies";
 import { nearPlumb, type BodyRecord } from "../../index-state";
-import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, measuredFinding, measuredOnOutline, partMaterialPieces, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
+import { clashSize, boreEntries, componentMissingClassBody, convexHull2, isHollowBody, isHollowPart, measuredFinding, measuredOnOutline, partMaterialPieces, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
 import { storedDuct } from "../../stored-mechanical";
 import { linkedMountOf, type LinkedMount } from "../../linked-mount";
 import { FIT_SLACK_MM, fitInStudSpace, squareToWall, studExitWords, studOverrunWords, type StudExit, withinWallHeights, type StudOverrun } from "../../stud-space";
@@ -884,7 +884,12 @@ function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" 
   const c = contact ?? sharedCentre(body.box, p.other.box);
   const other = p.other.elementId ? ctx.model.elements[p.other.elementId] : undefined;
   const parts = [...(el.kind === "part" ? [body.pieces()] : []), ...(other?.kind === "part" ? [p.other.pieces()] : [])];
-  const nominal = usesNominalDiameter(el) || usesNominalDiameter(other) ? "nominal pipe diameter" : undefined;
+  const basis = [
+    usesNominalDiameter(el) || usesNominalDiameter(other) ? "nominal pipe diameter" : undefined,
+    body.assumed,
+    p.other.assumed,
+  ].filter((x): x is string => Boolean(x));
+  const nominal = basis.length > 0 ? [...new Set(basis)].join("; ") : undefined;
   const found = measuredFinding(severity, message, parts, nominal);
   ctx.emit({
     rule,
@@ -1328,6 +1333,10 @@ export const coordinationRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment", "slab", "component", "beam"],
     pairObstacles: { kinds: ["slab", "component", "beam"] },
+    notChecked: {
+      skips: (model, el) => componentMissingClassBody(model.elements, el) !== null,
+      words: (n) => `not checked: ${n} structural component${n === 1 ? " has" : "s have"} no clash solid because a required dimension (such as footing thickness) is not stated`,
+    },
     prepare: pairSteps,
     onUnreadBody: unreadClash("clash-hard"),
     run: (ctx, el) => {
