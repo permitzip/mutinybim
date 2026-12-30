@@ -6,6 +6,15 @@ import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checks, defineScript, parseScriptOutput, runScript, sliceModel, units, type FloorFinishCoverage, type FloorFinishCoverageSpec, type FloorFinishCoverageValidation, type ModelSlice } from "../src";
 
+it("reports missing options from untyped scripts before accessing the working model", () => {
+  const ctx = {} as Parameters<typeof checks.validateFloorFinishCoverage>[0];
+  for (const missing of [null, undefined]) {
+    expect(checks.validateFloorFinishCoverage(ctx, missing as never)).toMatchObject({ status: "not_verified" });
+    expect(() => checks.configureFloorFinishCoverage(ctx, missing as never)).toThrow(/checks.configureFloorFinishCoverage accepts/);
+    expect(() => checks.confirmFloorFinishExclusion(ctx, missing as never)).toThrow(/checks.confirmFloorFinishExclusion accepts/);
+  }
+});
+
 const rect = (left: number, right: number, bottom = 0, top = 3000) => [
   { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }, { x: left, y: top },
 ];

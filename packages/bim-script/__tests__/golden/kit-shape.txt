@@ -1148,6 +1148,7 @@ routes.rect :: rect(width: Measure, height: Measure): RunSize
 routes.removeBranch :: removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: "disconnect" | "cascade"; openEnds?: "refuse" | "cap" | "leave"; keepTakeoff?: boolean }): { removedIds: readonly string[]; openPorts: readonly { elementId: string; port: string }[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
 routes.resize :: resize(ctx: ScriptContext, opts: ResizeRunsOptions): void
 routes.reviewPipeBody :: reviewPipeBody(size: RunSize, drawnDiameter: Measure): { readonly status: "matches" | "review_required" | "incompatible"; readonly product: string; readonly nominalMm: number; readonly drawnMm: number; readonly outsideMm: number; readonly clearanceLossMm: number } | null
+routes.reviewProposals :: reviewProposals(ctx: ScriptContext, spec: RouteReviewSpec): RouteProposalReview
 routes.reviewSelection :: reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview
 routes.riser :: riser(ctx: ScriptContext, riser: string | RouteHandle): RiserCollection
 routes.round :: round(diameter: Measure): RunSize
@@ -1167,6 +1168,7 @@ routes.suggestConduit :: suggestConduit(ctx: ScriptContext, spec: ConduitRouteSu
 routes.supportedRun :: supportedRun(ctx: ScriptContext, partId: string): string | null
 routes.tracePath :: tracePath(ctx: ScriptContext, segmentIds: readonly string[]): PathTrace
 routes.trimExtend :: trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions): void
+routes.useProposal :: useProposal(ctx: ScriptContext, spec: RouteReviewSpec, chosen: { readonly name: string; readonly basis: string }): RouteProposalResult
 schedule.addStage :: addStage(ctx: ScriptContext, spec: AddScheduleStageSpec): string
 schedule.analyzeGantt :: analyzeGantt(ctx: ScriptContext, options?: { readonly dataDate?: string }): GanttScheduleAnalysis
 schedule.assetHandover :: assetHandover(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetHandoverWorkbook
@@ -1396,6 +1398,7 @@ thermal.motorHeatBalance :: motorHeatBalance(spec: MotorHeatBalanceSpec): MotorH
 thermal.occupiedAirSpeed :: occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult
 thermal.placeStagedRunChart :: placeStagedRunChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: StagedRunChartSpec): string
 thermal.placeVentilationChart :: placeVentilationChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: VentilationChartSpec): string
+thermal.planRoomExchange :: planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan
 thermal.planSensorCoverage :: planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult
 thermal.rankReturnSites :: rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult
 thermal.rankSupplyLayouts :: rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult

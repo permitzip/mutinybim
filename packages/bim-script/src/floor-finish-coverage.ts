@@ -227,12 +227,12 @@ export function validateFloorFinishCoverage(
   ctx: ScriptContext,
   spec: FloorFinishCoverageValidationSpec,
 ): FloorFinishCoverageValidation {
+  if (!spec || typeof spec !== "object") {
+    return { status: "not_verified", reason: "Use target, targetId, finishIds, phaseId, exclusions and tolerance for this check." };
+  }
   assertKnownOptions(spec, validationSpecKeys, "checks.validateFloorFinishCoverage");
   return onWorking(ctx, "checks.validateFloorFinishCoverage", (model) => {
     const slice = workingSlice(ctx, "checks.validateFloorFinishCoverage");
-    if (!spec || typeof spec !== "object") {
-      return { status: "not_verified", reason: "Use target, targetId, finishIds, phaseId, exclusions and tolerance for this check." };
-    }
     const org = organizationOf(model);
     let configured: SurfaceCoverageTarget | undefined;
     if (spec.targetId !== undefined) {
@@ -328,10 +328,10 @@ export function configureFloorFinishCoverage(
   ctx: ScriptContext,
   spec: FloorFinishCoverageTargetSpec,
 ): { readonly targetId: string; readonly phaseId: string; readonly finishIds: readonly string[] } {
-  assertKnownOptions(spec, targetSpecKeys, "checks.configureFloorFinishCoverage");
   if (!spec || typeof spec !== "object") {
     throw new ScriptBuildError("checks.configureFloorFinishCoverage accepts id, label, target, phaseId, finishIds, exclusions and tolerance.");
   }
+  assertKnownOptions(spec, targetSpecKeys, "checks.configureFloorFinishCoverage");
   if (!validId(spec.id)) throw new ScriptBuildError("checks.configureFloorFinishCoverage requires a non-empty target id.");
   const target = convertTarget(spec.target);
   if (typeof target === "string") throw new ScriptBuildError(`checks.configureFloorFinishCoverage: ${target}`);
@@ -377,10 +377,10 @@ export function confirmFloorFinishExclusion(
   ctx: ScriptContext,
   spec: FloorFinishExclusionConfirmationSpec,
 ): { readonly targetId: string; readonly digest: string } {
-  assertKnownOptions(spec, confirmSpecKeys, "checks.confirmFloorFinishExclusion");
   if (!spec || typeof spec !== "object") {
     throw new ScriptBuildError("checks.confirmFloorFinishExclusion accepts targetId, digest, exclusions, persistExclusions and reason.");
   }
+  assertKnownOptions(spec, confirmSpecKeys, "checks.confirmFloorFinishExclusion");
   const exclusions = spec.exclusions !== undefined ? convertExclusions(spec.exclusions) : undefined;
   if (typeof exclusions === "string") throw new ScriptBuildError(`checks.confirmFloorFinishExclusion: ${exclusions}`);
   const candidate: SurfaceCoverageConfirmation = {
