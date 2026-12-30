@@ -3508,7 +3508,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "S-702") {
         expect(scene.primitives.length).toBeGreaterThan(100);
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const text of ["WIND MWFRS PRESSURES (SYNTHETIC CASE)", "20.144", "-19.04 (+GCPI)"]) expect(printed.toUpperCase()).toContain(text);
+        for (const text of ["WIND MWFRS PRESSURES (SYNTHETIC CASE)", "23.699", "-19.04 (+GCPI)"]) expect(printed.toUpperCase()).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s702-wind-mwfrs")).toBe(true);
       } else if (sh.number === "S-703") {
         expect(scene.primitives.length).toBeGreaterThan(100);

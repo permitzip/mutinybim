@@ -65,14 +65,14 @@ describe("struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27)", () => {
   };
 
   it("computes qh, qz, both ±GCpi cases, and governing envelope: hand check", () => {
-    // qh = 0.00256 × 0.70 × 1.0 × 0.85 × 1.0 × 115² = 20.14432 psf (20.14 psf)
-    // qh·|GCpi| = 20.14432 × 0.18 = 3.62598 psf (3.63 psf)
-    // Windward wall: 20.14432 × 0.85 × 0.8 = 13.69814 → +10.07 psf (+GCpi), +17.32 psf (-GCpi)
+    // qh = 0.00256 × 0.70 × 1.0 × 1.0 × 115² = 23.6992 psf (23.70 psf)
+    // Kd·qh·|GCpi| = 0.85 × 23.6992 × 0.18 = 3.62598 psf (3.63 psf)
+    // Windward wall: 0.85 × 23.6992 × 0.85 × 0.8 = 13.69814 → +10.07 psf (+GCpi), +17.32 psf (-GCpi)
     // Leeward wall: -8.56134 → -12.19 psf (+GCpi), -4.94 psf (-GCpi)
     // Side wall: -11.98587 → -15.61 psf (+GCpi), -8.36 psf (-GCpi)
     // Roof: -15.41040 → -19.04 psf (+GCpi, governs overall), -11.78 psf (-GCpi)
     const r = run("struct.asce7_wind_mwfrs_directional", BASE);
-    expect([val(r, "qh"), unitOf(r, "qh")]).toEqual([20.14, "psf"]);
+    expect([val(r, "qh"), unitOf(r, "qh")]).toEqual([23.7, "psf"]);
     expect(val(r, "internal_pressure")).toBe(3.63);
     expect(val(r, "surface_1_p_pos_gcpi")).toBe(10.07);
     expect(val(r, "surface_1_p_neg_gcpi")).toBe(17.32);
@@ -97,10 +97,23 @@ describe("struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27)", () => {
     expect(r.issues.filter((i) => i.severity === "warning")).toEqual([]);
   });
 
+  it("applies Kd once to both pressure terms, never to qh or qz, and keeps one-sided envelopes directional", () => {
+    const calc = "struct.asce7_wind_mwfrs_directional";
+    const inward = run(calc, { ...BASE, kd: s(1), surfaces: BASE.surfaces.slice(0, 1) });
+    expect(val(inward, "qh")).toBe(23.7);
+    expect(val(inward, "surface_1_q")).toBe(23.7);
+    expect(val(inward, "internal_pressure")).toBe(4.27);
+    expect(val(inward, "max_positive_pressure")).toBe(20.38);
+    expect(val(inward, "max_suction_pressure")).toBe(0);
+    const roof = run(calc, { ...BASE, surfaces: BASE.surfaces.slice(-1) });
+    expect(val(roof, "max_positive_pressure")).toBe(0);
+    expect(val(roof, "max_suction_pressure")).toBe(-19.04);
+  });
+
   it("uses conservative Ke = 1.0 with a Not checked warning when Ke is omitted", () => {
     const { ke: _drop, ...noKe } = BASE;
     const r = run("struct.asce7_wind_mwfrs_directional", noKe);
-    expect(val(r, "qh")).toBe(20.14);
+    expect(val(r, "qh")).toBe(23.7);
     expect(r.issues.some((i) => i.severity === "warning" && i.message.startsWith("Not checked: Ground elevation factor Ke"))).toBe(true);
   });
 
@@ -118,10 +131,10 @@ describe("struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27)", () => {
         { name: "Windward 60 ft", kind: "windward_wall", z_ft: 60, kz: s(1.13), cp: s(0.8) },
       ],
     });
-    expect(val(r, "qh")).toBe(46.75);
-    expect(val(r, "surface_1_q")).toBe(35.17);
+    expect(val(r, "qh")).toBe(55);
+    expect(val(r, "surface_1_q")).toBe(41.37);
     expect(val(r, "surface_1_p_neg_gcpi")).toBe(32.33);
-    expect(val(r, "surface_2_q")).toBe(46.75);
+    expect(val(r, "surface_2_q")).toBe(55);
     expect(val(r, "surface_2_p_neg_gcpi")).toBe(40.2);
   });
 
@@ -167,9 +180,9 @@ describe("struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27)", () => {
     if ("refused" in spec) throw new Error(spec.refused);
     const ev = evaluateCalcSheet({ elements: {} }, spec, { tables: { table: () => null }, limits: {} });
     if ("refused" in ev) throw new Error(ev.refused);
-    expect(ev.values.qh).toBeCloseTo(20.14432, 4);
+    expect(ev.values.qh).toBeCloseTo(23.6992, 4);
     const rendered = renderCalcSheet(spec, ev).text;
-    expect(rendered).toContain("20.144");
+    expect(rendered).toContain("23.699");
     expect(rendered).toContain("-19.04 (+GCpi)");
     expect(rendered).toContain("17.32 (-GCpi)");
     // No input or step label contains a literal pipe separator that would split table columns.
@@ -191,6 +204,7 @@ describe("struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27)", () => {
     });
     if ("refused" in indexedSpec) throw new Error(indexedSpec.refused);
     expect(indexedSpec.sections?.[0]?.rows).toEqual(spec.sections?.[0]?.rows);
+    expect(windMwfrsSheetSpec({ options: { surface_1: "{}", surface_3: "{}" } })).toEqual({ refused: expect.stringContaining("Missing surface_2") });
     expect(windMwfrsSheetSpec({ options: { v_mph: 115, v_mph_source: SRC, surfaces: "[]", surface_1: "{}" } })).toEqual({ refused: expect.stringContaining("not both") });
     // Unknown option and invalid JSON refused
     expect(windMwfrsSheetSpec({ options: { bogus: 1 } })).toEqual({ refused: expect.stringContaining("doesn't take bogus") });
@@ -396,6 +410,7 @@ describe("struct.shear_wall_unit_shear", () => {
     });
     if ("refused" in indexedSw) throw new Error(indexedSw.refused);
     expect(indexedSw.sections?.[0]?.rows).toEqual(spec.sections?.[0]?.rows);
+    expect(shearWallUnitShearSheetSpec({ options: { segment_1: "{}", segment_3: "{}" } })).toEqual({ refused: expect.stringContaining("Missing segment_2") });
     expect(shearWallUnitShearSheetSpec({ options: { story_shear_kip: 12, segments: "[]", segment_1: "{}" } })).toEqual({ refused: expect.stringContaining("not both") });
     expect(shearWallUnitShearSheetSpec({ options: { story_shear_kip: 12, segments: "{bad" } })).toEqual({ refused: expect.stringContaining("valid JSON array") });
     expect(shearWallUnitShearSheetSpec({ options: { story_shear_kip: 12, unknown: 1 } })).toEqual({ refused: expect.stringContaining("doesn't take unknown") });

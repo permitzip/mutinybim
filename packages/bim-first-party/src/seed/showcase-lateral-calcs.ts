@@ -76,7 +76,7 @@ export function showcaseLateralCalcsSheets(): readonly Command[] {
       type: "create_text_note", itemId: WIND_MWFRS_NOTE, ownerId: WIND_MWFRS_SHEET_EL, at: { x: 19, y: 20 }, width: 112, textSize: 2.4,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: WIND MWFRS PRESSURES", bold: true }] },
-        { runs: [{ text: "ASCE 7-22 Ch. 26 & Ch. 27 directional procedure velocity pressures qz / qh (Eq. 26.10-1) and net design wind pressures p = q G Cp - qh (+/-GCpi) (Eq. 27.3-1) across named surfaces." }] },
+        { runs: [{ text: "ASCE 7-22 Ch. 26 & Ch. 27 directional procedure velocity pressures qz / qh (Eq. 26.10-1) and net design wind pressures p = Kd [q G Cp - qh (+/-GCpi)] (Eq. 27.3-1) across named surfaces." }] },
         { runs: [{ text: "SYNTHETIC CASE: V, Kd, Kzt, Ke, Kh, G, GCpi and surface Cp values are typed on the block for illustration. They describe no building drawn in this model.", bold: true }] },
         { runs: [{ text: "Nothing is built in. Every site or table coefficient carries its source. Both +GCpi and -GCpi internal pressure cases are printed for every surface. Omit Ke and conservative 1.0 (26.9) is used with a warning." }] },
         { runs: [{ text: "Run it: ctx.calc({ calc: \"struct.asce7_wind_mwfrs_directional\", inputs }) and documents.placeCalcBlock. See the lateral-wind-diaphragm-shearwall example." }] },

@@ -58,11 +58,11 @@ describe("S-702 wind MWFRS and S-703 diaphragm & shear wall", () => {
       },
     });
     if (!run.ok) throw new Error(run.reason);
-    expect(run.run.values.find((v) => v.key === "qh")?.value).toBe(20.14);
+    expect(run.run.values.find((v) => v.key === "qh")?.value).toBe(23.7);
     expect(run.run.values.find((v) => v.key === "governing_pressure")?.value).toBe(-19.04);
 
     const text = renderFieldBlock(model, blockOf(model, WIND_MWFRS_BLOCK)).text;
-    expect(text).toContain("20.144");
+    expect(text).toContain("23.699");
     expect(text).toContain("-19.04 (+GCpi)");
     expect(text).toContain("17.32 (-GCpi)");
     expect(text).toContain("ASCE 7-22 Table 26.6-1");

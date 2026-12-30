@@ -1,4 +1,4 @@
-import type { CalcSheetBuildRequest, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
+import { readOptionRecords, type CalcSheetBuildRequest, type CalcSheetInput, type CalcSheetSpec, type CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { CalcRangeError, roundTo, type Sourced } from "./calc-inputs";
 import { printableCalcText } from "./calc-words";
 import { ASCE7_22_WIND_EQ as EQ, WIND_MWFRS_CALC_ID, WIND_MWFRS_INPUTS_NOTE, WIND_MWFRS_SCOPE_NOTE, runWindMwfrsDirectional, windMwfrsInputSchema } from "./wind-mwfrs";
@@ -15,64 +15,26 @@ export const WIND_MWFRS_SHEET_ID = WIND_MWFRS_CALC_ID;
 
 export const WIND_MWFRS_SOURCED_KEYS = ["v_mph", "kd", "kzt", "ke", "kh", "g", "gcpi"] as const;
 const KNOWN = new Set<string>([...WIND_MWFRS_SOURCED_KEYS, ...WIND_MWFRS_SOURCED_KEYS.map((k) => `${k}_source`), "surfaces", "mark", "useBuiltinFallback"]);
-const INDEXED_SURFACE_KEY = /^surface_([1-9]|[12]\d|30)$/;
-
 const fmt = (v: number, places = 2) => roundTo(v, places).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
 const text = (s: string) => printableCalcText(s).replace(/≥/g, ">=").replace(/≤/g, "<=").replace(/±/g, "+/-").replace(/§/g, "");
 
 export function windMwfrsInputsFromOptions(options: Readonly<Record<string, unknown>> | undefined): { readonly inputs: Record<string, unknown> } | { readonly refused: string } {
   const opts = options ?? {};
-  const indexed: Array<[number, string]> = [];
-  const unknown: string[] = [];
-  for (const key of Object.keys(opts)) {
-    if (KNOWN.has(key)) continue;
-    const match = INDEXED_SURFACE_KEY.exec(key);
-    if (match) indexed.push([Number(match[1]), key]);
-    else unknown.push(key);
-  }
+  const unknown = Object.keys(opts).filter((key) => !KNOWN.has(key) && !key.startsWith("surface_"));
   if (unknown.length > 0) {
     unknown.sort();
     return {
       refused: `The wind MWFRS directional block doesn't take ${unknown.join(", ")}: give ${WIND_MWFRS_SOURCED_KEYS.join(", ")} each with a <key>_source, plus surfaces (JSON array) or surface_1..surface_30 (one JSON object each)`,
     };
   }
-  if (opts.surfaces !== undefined && indexed.length > 0) {
-    return { refused: "The wind MWFRS directional block takes either surfaces (JSON array) or surface_1..surface_30, not both" };
-  }
-  const inputs: Record<string, unknown> = {};
+  const list = readOptionRecords(opts, "surfaces", "surface_", 30);
+  if ("refused" in list) return list;
+  const inputs: Record<string, unknown> = { surfaces: list.records };
   for (const key of WIND_MWFRS_SOURCED_KEYS) {
     const value = opts[key];
     const source = opts[`${key}_source`];
     if (value === undefined && source === undefined) continue;
     inputs[key] = { value, source };
-  }
-  if (indexed.length > 0) {
-    indexed.sort((a, b) => a[0] - b[0]);
-    const list: unknown[] = [];
-    for (const [, key] of indexed) {
-      const raw = opts[key];
-      if (typeof raw === "string") {
-        try {
-          list.push(JSON.parse(raw) as unknown);
-        } catch {
-          return { refused: `The wind MWFRS directional block's ${key} option must be a valid JSON object` };
-        }
-      } else {
-        list.push(raw);
-      }
-    }
-    inputs.surfaces = list;
-  } else {
-    const rawSurfaces = opts.surfaces;
-    if (typeof rawSurfaces === "string") {
-      try {
-        inputs.surfaces = JSON.parse(rawSurfaces) as unknown;
-      } catch {
-        return { refused: "The wind MWFRS directional block's surfaces option must be a valid JSON array of named surfaces" };
-      }
-    } else if (rawSurfaces !== undefined) {
-      inputs.surfaces = rawSurfaces;
-    }
   }
   return { inputs };
 }
@@ -139,13 +101,17 @@ export function windMwfrsSheetSpec(request: CalcSheetBuildRequest): CalcSheetSpe
     inputs,
     lookups: [],
     steps: [
-      { key: "qh", label: `Velocity pressure qh (Eq. ${EQ.velocityPressure})`, formula: "0.00256 * {kh} * {kzt} * {kd} * {ke} * {v_mph} * {v_mph}", unit: "psf" },
-      { key: "internal_p", label: "Internal pressure qh x GCpi", formula: "{qh} * {gcpi}", unit: "psf" },
+      { key: "qh", label: `Velocity pressure qh (Eq. ${EQ.velocityPressure})`, formula: "0.00256 * {kh} * {kzt} * {ke} * {v_mph} * {v_mph}", unit: "psf" },
+      { key: "internal_p", label: "Internal pressure Kd x qh x GCpi", formula: "{kd} * {qh} * {gcpi}", unit: "psf" },
     ],
     checks: [],
     citations: [
-      { section: `ASCE/SEI 7 26.10.2, Eq. ${EQ.velocityPressure}`, edition: "7-22", note: "Velocity pressure qz = 0.00256 Kz Kzt Kd Ke V^2 (psf)" },
-      { section: `ASCE/SEI 7 27.3.1, Eq. ${EQ.designPressure}`, edition: "7-22", note: "MWFRS directional design pressure p = q G Cp - qh (+/-GCpi)" },
+      { section: `ASCE/SEI 7 26.10.2, Eq. ${EQ.velocityPressure}`, edition: "7-22", note: "Velocity pressure qz = 0.00256 Kz Kzt Ke V^2 (psf)" },
+      { section: `ASCE/SEI 7 27.3.1, Eq. ${EQ.designPressure}`, edition: "7-22", note: "MWFRS directional design pressure p = Kd [q G Cp - qh (+/-GCpi)]" },
+      ...i.surfaces.map((surface) => ({
+        section: text(surface.name),
+        note: text(`Cp: ${surface.cp.source}${surface.kz ? `, Kz: ${surface.kz.source}` : ""}`),
+      })),
       { section: "Envelope", note: text(`Max inward +${fmt(r.maxPositivePsf, 2)} psf; max suction ${fmt(r.maxSuctionPsf, 2)} psf; governing ${fmt(r.governingPressurePsf, 2)} psf on ${r.governingSurface} (${r.governingCase})`) },
       { section: "Basis", note: text(WIND_MWFRS_INPUTS_NOTE) },
       { section: "Not checked here", note: text(WIND_MWFRS_SCOPE_NOTE) },

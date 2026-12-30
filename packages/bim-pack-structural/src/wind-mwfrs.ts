@@ -1,5 +1,6 @@
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { windVelocityPressurePsf } from "./wind-velocity";
 import { CalcRangeError, givenCite, notChecked, roundTo, sourced, type CalcCitation, type CalcIssueRow, type CalcStepRow, type CalcValueRow } from "./calc-inputs";
 import { WIND_MWFRS_CALC_ID, WIND_MWFRS_CALC_VERSION } from "./wind-mwfrs-id";
 import { WIND_MWFRS_REFERENCES } from "./wind-mwfrs-references";
@@ -9,11 +10,11 @@ import { WIND_MWFRS_REFERENCES } from "./wind-mwfrs-references";
  * directional procedure design wind pressures.
  *
  * Velocity pressure (Eq. 26.10-1):
- *   qz = 0.00256 · Kz · Kzt · Kd · Ke · V²  (psf, V in mph)
- *   qh = 0.00256 · Kh · Kzt · Kd · Ke · V²  (psf, at mean roof height h)
+ *   qz = 0.00256 · Kz · Kzt · Ke · V²  (psf, V in mph)
+ *   qh = 0.00256 · Kh · Kzt · Ke · V²  (psf, at mean roof height h)
  *
  * Net design wind pressure on each named surface (Eq. 27.3-1):
- *   p = q · G · Cp - qh · (±GCpi)
+ *   p = Kd · [q · G · Cp - qh · (±GCpi)]
  * where q = qz for windward walls and q = qh for leeward walls, side walls and
  * roofs. Both positive (+GCpi) and negative (-GCpi) internal pressure cases are
  * evaluated for every surface.
@@ -35,15 +36,15 @@ const asce = (clause: string, detail: string): CalcCitation => ({
 });
 
 export const ASCE7_22_WIND_EQ = {
-  /** Velocity pressure qz = 0.00256·Kz·Kzt·Kd·Ke·V² (psf). */
+  /** Velocity pressure qz = 0.00256·Kz·Kzt·Ke·V² (psf). */
   velocityPressure: "26.10-1",
-  /** MWFRS directional design wind pressure p = q·G·Cp - qi·(GCpi). */
+  /** MWFRS directional design wind pressure p = Kd·[q·G·Cp - qi·(GCpi)]. */
   designPressure: "27.3-1",
 } as const;
 const EQ = ASCE7_22_WIND_EQ;
 
-export const WIND_VELOCITY_PRESSURE = asce(`§26.10.2, Eq. ${EQ.velocityPressure}`, "velocity pressure qz = 0.00256·Kz·Kzt·Kd·Ke·V² (psf)");
-export const WIND_DESIGN_PRESSURE = asce(`§27.3.1, Eq. ${EQ.designPressure}`, "MWFRS directional design wind pressure p = q·G·Cp - qh·(±GCpi)");
+export const WIND_VELOCITY_PRESSURE = asce(`§26.10.2, Eq. ${EQ.velocityPressure}`, "velocity pressure qz = 0.00256·Kz·Kzt·Ke·V² (psf)");
+export const WIND_DESIGN_PRESSURE = asce(`§27.3.1, Eq. ${EQ.designPressure}`, "MWFRS directional design wind pressure p = Kd·[q·G·Cp - qh·(±GCpi)]");
 export const WIND_KE_DEFAULT = asce("§26.9, Table 26.9-1", "ground elevation factor Ke permitted to be taken as 1.0 conservatively for all elevations");
 
 /** Said on every run: what the calc takes on trust and what to compare it with. */
@@ -121,9 +122,9 @@ export interface WindMwfrsSurfaceResult {
   readonly qPsf: number;
   readonly cp: number;
   readonly pExternalPsf: number;
-  /** Net pressure with positive internal pressure (+GCpi): q·G·Cp - qh·(+|GCpi|). */
+  /** Net pressure with positive internal pressure (+GCpi): Kd·[q·G·Cp - qh·(+|GCpi|)]. */
   readonly pPosGcpiPsf: number;
-  /** Net pressure with negative internal pressure (-GCpi): q·G·Cp - qh·(-|GCpi|). */
+  /** Net pressure with negative internal pressure (-GCpi): Kd·[q·G·Cp - qh·(-|GCpi|)]. */
   readonly pNegGcpiPsf: number;
   /** Most positive (inward) net pressure for this surface. */
   readonly pMaxPsf: number;
@@ -147,8 +148,6 @@ export interface WindMwfrsDirectionalResult {
   readonly governingCase: "+GCpi" | "-GCpi";
 }
 
-const VELOCITY_PRESSURE_CONSTANT = 0.00256;
-
 /** The arithmetic of ASCE 7-22 Eq. 26.10-1 and Eq. 27.3-1 on plain numbers (mph, psf). */
 export function windMwfrsDirectional(i: z.output<typeof windMwfrsInputSchema>): WindMwfrsDirectionalResult {
   const v = i.v_mph.value;
@@ -160,10 +159,9 @@ export function windMwfrsDirectional(i: z.output<typeof windMwfrsInputSchema>): 
   const g = i.g.value;
   const gcpi = i.gcpi.value;
 
-  const baseFactor = VELOCITY_PRESSURE_CONSTANT * kzt * kd * keUsed * v * v;
-  const qhPsf = baseFactor * kh;
-  const internalPressurePsf = qhPsf * gcpi;
-  if (![baseFactor, qhPsf].every((n) => Number.isFinite(n) && n > 0) || !Number.isFinite(internalPressurePsf)) {
+  const qhPsf = windVelocityPressurePsf(v, kh, kzt, keUsed);
+  const internalPressurePsf = kd * qhPsf * gcpi;
+  if (!Number.isFinite(qhPsf) || qhPsf <= 0 || !Number.isFinite(internalPressurePsf)) {
     throw new CalcRangeError();
   }
 
@@ -171,9 +169,9 @@ export function windMwfrsDirectional(i: z.output<typeof windMwfrsInputSchema>): 
     const isWindward = surf.kind === "windward_wall";
     const kzUsed = isWindward && surf.kz ? surf.kz.value : kh;
     const pressureBasis: "qz" | "qh" = isWindward ? "qz" : "qh";
-    const qPsf = isWindward ? baseFactor * kzUsed : qhPsf;
+    const qPsf = isWindward ? windVelocityPressurePsf(v, kzUsed, kzt, keUsed) : qhPsf;
     const cp = surf.cp.value;
-    const pExternalPsf = qPsf * g * cp;
+    const pExternalPsf = kd * qPsf * g * cp;
     const pPosGcpiPsf = pExternalPsf - internalPressurePsf;
     const pNegGcpiPsf = pExternalPsf + internalPressurePsf;
     const pMaxPsf = Math.max(pPosGcpiPsf, pNegGcpiPsf);
@@ -204,8 +202,9 @@ export function windMwfrsDirectional(i: z.output<typeof windMwfrsInputSchema>): 
 
   const firstSurface = surfaces[0];
   if (!firstSurface) throw new CalcRangeError();
-  let maxPositivePsf = firstSurface.pMaxPsf;
-  let maxSuctionPsf = firstSurface.pMinPsf;
+  // Envelope the two directions separately. One-sided surfaces have zero demand in the opposite direction.
+  let maxPositivePsf = 0;
+  let maxSuctionPsf = 0;
   let gov = firstSurface;
   for (const surf of surfaces) {
     if (surf.pMaxPsf > maxPositivePsf) maxPositivePsf = surf.pMaxPsf;
@@ -240,24 +239,24 @@ export function runWindMwfrsDirectional(i: z.output<typeof windMwfrsInputSchema>
     g: givenCite("G", i.g, "code"),
     gcpi: givenCite("|GCpi|", i.gcpi, "code"),
   };
-  const qhCites = [WIND_VELOCITY_PRESSURE, given.kh, given.kzt, given.kd, given.ke, given.v];
-  const internalCites = [WIND_DESIGN_PRESSURE, given.gcpi, ...qhCites];
+  const qhCites = [WIND_VELOCITY_PRESSURE, given.kh, given.kzt, given.ke, given.v];
+  const internalCites = [WIND_DESIGN_PRESSURE, given.kd, given.gcpi, ...qhCites];
 
   const values: CalcValueRow[] = [
     { key: "qh", label: `Velocity pressure at mean roof height qh (Eq. ${EQ.velocityPressure})`, value: roundTo(r.qhPsf, 2), unit: "psf", cite: qhCites },
-    { key: "internal_pressure", label: "Internal pressure magnitude qh·|GCpi|", value: roundTo(r.internalPressurePsf, 2), unit: "psf", cite: internalCites },
+    { key: "internal_pressure", label: "Internal pressure magnitude Kd·qh·|GCpi|", value: roundTo(r.internalPressurePsf, 2), unit: "psf", cite: internalCites },
   ];
 
   const steps: CalcStepRow[] = [
     {
       label: "Velocity pressure qh",
-      detail: `Eq. ${EQ.velocityPressure}: qh = 0.00256 × ${i.kh.value} × ${i.kzt.value} × ${i.kd.value} × ${r.keUsed}${r.keAssumed ? " (conservative §26.9)" : ""} × ${i.v_mph.value}² = ${roundTo(r.qhPsf, 2)} psf`,
+      detail: `Eq. ${EQ.velocityPressure}: qh = 0.00256 × ${i.kh.value} × ${i.kzt.value} × ${r.keUsed}${r.keAssumed ? " (conservative §26.9)" : ""} × ${i.v_mph.value}² = ${roundTo(r.qhPsf, 2)} psf`,
       cite: qhCites,
     },
     {
       label: "Internal pressure",
-      detail: `±qh·|GCpi| = ±(${roundTo(r.qhPsf, 2)} × ${i.gcpi.value}) = ±${roundTo(r.internalPressurePsf, 2)} psf`,
-      cite: [WIND_DESIGN_PRESSURE, given.gcpi],
+      detail: `±Kd·qh·|GCpi| = ±(${i.kd.value} × ${roundTo(r.qhPsf, 2)} × ${i.gcpi.value}) = ±${roundTo(r.internalPressurePsf, 2)} psf`,
+      cite: internalCites,
     },
   ];
 
@@ -267,8 +266,8 @@ export function runWindMwfrsDirectional(i: z.output<typeof windMwfrsInputSchema>
     if (!s) return;
     const cpCite = givenCite(`Cp (${s.name})`, inputSurf.cp, "code");
     const kzCite = inputSurf.kz ? givenCite(`Kz (${s.name})`, inputSurf.kz, "code") : given.kh;
-    const qCites = [WIND_VELOCITY_PRESSURE, kzCite, given.kzt, given.kd, given.ke, given.v];
-    const pCites = [WIND_DESIGN_PRESSURE, cpCite, given.g, given.gcpi, kzCite];
+    const qCites = [WIND_VELOCITY_PRESSURE, kzCite, given.kzt, given.ke, given.v];
+    const pCites = [...internalCites, cpCite, given.g, ...(inputSurf.kz ? [kzCite] : [])];
     allSurfaceCites.push(cpCite);
     if (inputSurf.kz) allSurfaceCites.push(kzCite);
 
@@ -282,12 +281,12 @@ export function runWindMwfrsDirectional(i: z.output<typeof windMwfrsInputSchema>
     );
     steps.push({
       label: `${s.name} (${s.kind.replace("_", " ")})`,
-      detail: `Eq. ${EQ.designPressure}: ${s.pressureBasis} = ${roundTo(s.qPsf, 2)} psf, ${s.pressureBasis}·G·Cp = ${roundTo(s.pExternalPsf, 2)} psf → p(+GCpi) = ${roundTo(s.pPosGcpiPsf, 2)} psf, p(-GCpi) = ${roundTo(s.pNegGcpiPsf, 2)} psf; governs ${roundTo(s.pGoverningPsf, 2)} psf (${s.governingCase})`,
+      detail: `Eq. ${EQ.designPressure}: ${s.pressureBasis} = ${roundTo(s.qPsf, 2)} psf, Kd·${s.pressureBasis}·G·Cp = ${roundTo(s.pExternalPsf, 2)} psf → p(+GCpi) = ${roundTo(s.pPosGcpiPsf, 2)} psf, p(-GCpi) = ${roundTo(s.pNegGcpiPsf, 2)} psf; governs ${roundTo(s.pGoverningPsf, 2)} psf (${s.governingCase})`,
       cite: pCites,
     });
   });
 
-  const govCites = [WIND_DESIGN_PRESSURE, ...allSurfaceCites];
+  const govCites = [...internalCites, given.g, ...allSurfaceCites];
   values.push(
     { key: "max_positive_pressure", label: "Maximum inward (positive) design pressure", value: roundTo(r.maxPositivePsf, 2), unit: "psf", cite: govCites },
     { key: "max_suction_pressure", label: "Maximum outward (suction) design pressure", value: roundTo(r.maxSuctionPsf, 2), unit: "psf", cite: govCites },
@@ -331,7 +330,7 @@ export const WIND_MWFRS_CALC = defineCalc({
   domain: "struct",
   title: "Wind MWFRS directional pressures (ASCE 7-22 Ch. 27)",
   summary:
-    "ASCE 7-22 Ch. 26 & Ch. 27 directional procedure: velocity pressures qz and qh (Eq. 26.10-1) and net design wind pressures p = q·G·Cp - qh·(±GCpi) (Eq. 27.3-1) for both +GCpi and -GCpi across named windward, leeward, side wall and roof surfaces. Every wind speed and code coefficient is an input with its source; none are built in.",
+    "ASCE 7-22 Ch. 26 & Ch. 27 directional procedure: velocity pressures qz and qh (Eq. 26.10-1) and net design wind pressures p = Kd·[q·G·Cp - qh·(±GCpi)] (Eq. 27.3-1) for both +GCpi and -GCpi across named windward, leeward, side wall and roof surfaces. Every wind speed and code coefficient is an input with its source; none are built in.",
   codeFamily: null,
   needsModel: false,
   input: windMwfrsInputSchema,

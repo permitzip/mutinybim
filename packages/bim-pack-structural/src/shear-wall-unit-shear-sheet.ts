@@ -1,4 +1,4 @@
-import type { CalcSheetBuildRequest, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
+import { readOptionRecords, type CalcSheetBuildRequest, type CalcSheetInput, type CalcSheetSpec, type CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { CalcRangeError, roundTo, type Sourced } from "./calc-inputs";
 import { printableCalcText } from "./calc-words";
 import { SHEAR_WALL_INPUTS_NOTE, SHEAR_WALL_SCOPE_NOTE, SHEAR_WALL_UNIT_SHEAR_CALC_ID, runShearWallUnitShear, shearWallUnitShearInputSchema } from "./shear-wall-unit-shear";
@@ -22,31 +22,21 @@ const KNOWN = new Set<string>([
   "mark",
   "useBuiltinFallback",
 ]);
-const INDEXED_SEGMENT_KEY = /^segment_([1-9]|[12]\d|30)$/;
-
 const fmt = (v: number, places = 2) => roundTo(v, places).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
 const text = (s: string) => printableCalcText(s).replace(/≥/g, ">=").replace(/≤/g, "<=").replace(/γ/g, "gamma_").replace(/§/g, "");
 
 export function shearWallUnitShearInputsFromOptions(options: Readonly<Record<string, unknown>> | undefined): { readonly inputs: Record<string, unknown> } | { readonly refused: string } {
   const opts = options ?? {};
-  const indexed: Array<[number, string]> = [];
-  const unknown: string[] = [];
-  for (const key of Object.keys(opts)) {
-    if (KNOWN.has(key)) continue;
-    const match = INDEXED_SEGMENT_KEY.exec(key);
-    if (match) indexed.push([Number(match[1]), key]);
-    else unknown.push(key);
-  }
+  const unknown = Object.keys(opts).filter((key) => !KNOWN.has(key) && !key.startsWith("segment_"));
   if (unknown.length > 0) {
     unknown.sort();
     return {
       refused: `The shear wall unit shear block doesn't take ${unknown.join(", ")}: give story_shear_kip, segments (JSON array) or segment_1..segment_30 (one JSON object each), and optional ${SHEAR_WALL_SOURCED_KEYS.join(", ")} each with <key>_source`,
     };
   }
-  if (opts.segments !== undefined && indexed.length > 0) {
-    return { refused: "The shear wall unit shear block takes either segments (JSON array) or segment_1..segment_30, not both" };
-  }
-  const inputs: Record<string, unknown> = {};
+  const list = readOptionRecords(opts, "segments", "segment_", 30);
+  if ("refused" in list) return list;
+  const inputs: Record<string, unknown> = { segments: list.records };
   if (opts.story_shear_kip !== undefined) inputs.story_shear_kip = opts.story_shear_kip;
   if (opts.load_basis !== undefined) inputs.load_basis = opts.load_basis;
   for (const key of SHEAR_WALL_SOURCED_KEYS) {
@@ -54,34 +44,6 @@ export function shearWallUnitShearInputsFromOptions(options: Readonly<Record<str
     const source = opts[`${key}_source`];
     if (value === undefined && source === undefined) continue;
     inputs[key] = { value, source };
-  }
-  if (indexed.length > 0) {
-    indexed.sort((a, b) => a[0] - b[0]);
-    const list: unknown[] = [];
-    for (const [, key] of indexed) {
-      const raw = opts[key];
-      if (typeof raw === "string") {
-        try {
-          list.push(JSON.parse(raw) as unknown);
-        } catch {
-          return { refused: `The shear wall unit shear block's ${key} option must be a valid JSON object` };
-        }
-      } else {
-        list.push(raw);
-      }
-    }
-    inputs.segments = list;
-  } else {
-    const rawSegments = opts.segments;
-    if (typeof rawSegments === "string") {
-      try {
-        inputs.segments = JSON.parse(rawSegments) as unknown;
-      } catch {
-        return { refused: "The shear wall unit shear block's segments option must be a valid JSON array of wall segments" };
-      }
-    } else if (rawSegments !== undefined) {
-      inputs.segments = rawSegments;
-    }
   }
   return { inputs };
 }
@@ -148,6 +110,10 @@ export function shearWallUnitShearSheetSpec(request: CalcSheetBuildRequest): Cal
     checks: [],
     citations: [
       { section: "Segmented shear wall statics", note: "v = V / Sum(L), M_ot = v L_i h_i, M_r = gamma_D w_D L_i^2 / 2, T_hd = max(0, (M_ot - M_r) / L_i)" },
+      ...i.segments.flatMap((segment) => [
+        ...(segment.unit_shear_cap_plf ? [{ section: text(segment.id), note: text(`Shear capacity ${segment.unit_shear_cap_plf.value} plf from ${segment.unit_shear_cap_plf.source}`) }] : []),
+        ...(segment.hold_down_cap_kip ? [{ section: text(segment.id), note: text(`Hold-down capacity ${segment.hold_down_cap_kip.value} kip from ${segment.hold_down_cap_kip.source}`) }] : []),
+      ]),
       { section: "Governing hold-down", note: text(`${r.governingSegment}: T_hd = ${fmt(r.maxHoldDownTensionKip, 2)} kip`) },
       ...(i.load_basis ? [{ section: "Load basis", note: `${i.load_basis} (no load-factor conversion applied)` }] : []),
       { section: "Basis", note: text(SHEAR_WALL_INPUTS_NOTE) },

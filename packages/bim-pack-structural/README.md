@@ -65,7 +65,7 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   by hand. The calculation uses the unrounded Cs.
 - **Wind MWFRS directional pressures** (`struct.asce7_wind_mwfrs_directional`):
   ASCE 7-22 Ch. 26 & Ch. 27 directional procedure velocity pressures `qz` / `qh`
-  (Eq. 26.10-1) and net design wind pressures `p = q·G·Cp - qh·(±GCpi)`
+  (Eq. 26.10-1) and net design wind pressures `p = Kd·[q·G·Cp - qh·(±GCpi)]`
   (Eq. 27.3-1) for both positive and negative internal pressure across named
   windward, leeward, side wall and roof surfaces, run with `ctx.calc` and as a
   live block (Showcase S-702). Every wind speed and code coefficient goes in
