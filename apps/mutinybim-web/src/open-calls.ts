@@ -90,6 +90,11 @@ export class OpenCalls {
   handOver(res: ServerResponse, owner: object): boolean {
     if (res.writableEnded || res.destroyed) return false;
     const waiting = this.waiting.get(res);
+    // Session restoration can finish after shutdown started but before the grace period ends.
+    if (waiting && this.restarting) {
+      this.finish(res);
+      return false;
+    }
     if (waiting) waiting.owner = owner;
     return true;
   }

@@ -96,6 +96,15 @@ it("does not start a save whose body finishes arriving after the restart drain",
   expect(answer).toMatchObject({ id: 8, result: { isError: true, content: [{ text: expect.stringContaining("It hadn't started") }] } });
 });
 
+it("declines an unstarted request during the restart grace period", async () => {
+  const { res, reply } = await send(tool(18, "bim_apply_output"), false);
+  const stopping = calls.restart(50, 500);
+  const handed = calls.handOver(res, owner);
+  await stopping;
+  expect(handed).toBe(false);
+  expect(await (await reply).json()).toMatchObject({ id: 18, result: { isError: true, content: [{ text: expect.stringContaining("hadn't started") }] } });
+});
+
 it("waits a bounded time for calls about to end, and no longer than they take", async () => {
   const quick = await send(tool(1, "bim_run_script"));
   const stuck = await send(tool(2, "bim_run_script"));
