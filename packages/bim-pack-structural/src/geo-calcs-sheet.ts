@@ -101,13 +101,19 @@ export function geoBearingCapacitySheetSpec(request: CalcSheetBuildRequest): Cal
     typed("b", "Footing width B", "ft", i.b_ft, "Typed on the block"),
     typed("l", "Footing length L", "ft", i.l_ft, "Typed on the block"),
     typed("df", "Embedment depth Df", "ft", i.df_ft, "Typed on the block"),
-    ...(i.e_b_ft > 0 || i.e_l_ft > 0 ? [typed("b_eff", "Effective width B'", "ft", r.bEffFt, `B - 2 eB (eB = ${i.e_b_ft} ft, eL = ${i.e_l_ft} ft)`, 4)] : []),
+    ...(i.e_b_ft > 0 || i.e_l_ft > 0 ? [
+      typed("b_eff", "Effective width B'", "ft", r.bEffFt, `min(B - 2 eB, L - 2 eL) with eB = ${i.e_b_ft} ft and eL = ${i.e_l_ft} ft`, 4),
+      typed("l_eff", "Effective length L'", "ft", r.lEffFt, "max(B - 2 eB, L - 2 eL)", 4),
+    ] : []),
+    ...(i.beta_deg > 0 ? [typed("beta", "Load inclination from vertical", "deg", i.beta_deg, "Typed on the block")] : []),
     given("c", "Cohesion c", "psf", i.c_psf),
     given("phi", "Friction angle phi", "deg", i.phi_deg),
     given("gamma_above", "Unit weight above base", "lb/ft3", i.gamma_above_pcf),
     given("gamma_below", "Unit weight below base", "lb/ft3", i.gamma_below_pcf),
     ...(i.zw_ft ? [given("zw", "Groundwater depth zw", "ft", i.zw_ft)] : []),
-    typed("q_eff", "Effective overburden q", "psf", r.qOverburdenPsf, i.zw_ft ? `Adjusted for zw = ${i.zw_ft.value} ft (gamma_w = ${WATER_UNIT_WEIGHT_PCF} pcf)` : "No water-table reduction (zw not given)", 2),
+    i.phi_deg.value === 0
+      ? typed("q_eff", "Total overburden q", "psf", r.qOverburdenPsf, "Undrained clay uses total stress, gamma_above x Df", 2)
+      : typed("q_eff", "Effective overburden q", "psf", r.qOverburdenPsf, i.zw_ft ? `Adjusted for zw = ${i.zw_ft.value} ft (gamma_w = ${WATER_UNIT_WEIGHT_PCF} pcf)` : "No water-table reduction (zw not given)", 2),
     typed("gamma_eff", "Effective unit weight below base", "lb/ft3", r.gammaEffPcf, i.zw_ft ? `Groundwater case: ${r.waterTableCase.replace(/_/g, " ")}` : "No water-table reduction (zw not given)", 2),
     given("fs", "Factor of safety FS", "1", i.fs),
     typed("term_c", "Cohesion term c Nc sc dc ic", "psf", r.cohesionTermPsf, `${i.c_psf.value} x ${fmt(r.nc, 4)} x ${fmt(r.sc, 4)} x ${fmt(r.dc, 4)} x ${fmt(r.ic, 4)}`, 2),
@@ -193,6 +199,7 @@ export function geoConsolidationSettlementInputsFromOptions(options: Readonly<Re
   }
   const pieces = readOptionPieces(opts, "layers_json_");
   if (pieces !== null && typeof pieces === "object" && "refused" in pieces) return pieces;
+  if (pieces !== null && opts.layers_json !== undefined) return { refused: "Provide either layers_json or its numbered pieces, not both." };
   const rawLayers = pieces ?? (typeof opts.layers_json === "string" ? opts.layers_json : null);
   if (rawLayers === null) return { refused: "The consolidation settlement block requires layers_json (or layers_json_0, ...)" };
   let layers: unknown;
@@ -215,19 +222,22 @@ export function geoConsolidationSettlementSheetSpec(request: CalcSheetBuildReque
     return { refused: `The consolidation settlement block's options aren't complete: ${first ? `${first.path.join(".") || "options"}: ${first.message}` : "check them"}` };
   }
   const i = parsed.data;
-  let r: ReturnType<typeof runGeoConsolidationSettlement>["detail"];
+  let output: ReturnType<typeof runGeoConsolidationSettlement>;
   try {
-    r = runGeoConsolidationSettlement(i).detail;
+    output = runGeoConsolidationSettlement(i);
   } catch (error) {
     if (error instanceof CalcRangeError) return { refused: error.message };
     throw error;
   }
 
+  const r = output.detail;
+  const soilSources = output.values.find((row) => row.key === "total_settlement")?.cite.filter((c) => c.source === "design_criteria") ?? [];
   const mark = request.options?.mark;
   const inputs: CalcSheetInput[] = [
     typed("b", "Footing width B", "ft", i.b_ft, "Typed on the block"),
     typed("l", "Footing length L", "ft", i.l_ft, "Typed on the block"),
     typed("df", "Embedment depth Df", "ft", i.df_ft, "Typed on the block"),
+    ...(i.influence_depth_ft !== undefined ? [typed("influence_depth", "Influence depth below base", "ft", i.influence_depth_ft, "Typed on the block")] : []),
     typed("delta_q", "Net applied pressure delta_q", "psf", i.delta_q_psf, "Typed on the block"),
     ...r.layers.map((layer, idx) =>
       typed(
@@ -260,6 +270,7 @@ export function geoConsolidationSettlementSheetSpec(request: CalcSheetBuildReque
       { section: "Stress distribution", note: i.stress_method === "two_to_one" ? "2:1 approximate trapezoidal spread" : "Boussinesq center of rectangle (Newmark 1935)" },
       { section: "Utilization", note: i.s_allow_in !== undefined ? `Compared against s_allow = ${i.s_allow_in} in` : "Not checked: s_allow_in not given" },
       { section: "Basis", note: text(GEO_CONSOLIDATION_SETTLEMENT_INPUTS_NOTE) },
+      ...soilSources.map((c) => ({ section: "Soil data", note: text(c.text) })),
     ],
     sections: [
       {
@@ -348,7 +359,7 @@ export function geoImmediateSettlementSheetSpec(request: CalcSheetBuildRequest):
     given("nu", "Poisson's ratio nu", "1", i.nu),
     i.is_factor
       ? given("is_factor", "Influence factor I_s", "1", i.is_factor)
-      : typed("is_factor", "Influence factor I_s", "1", r.isFactor, `Computed for ${i.footing_rigidity.replace(/_/g, " ")}, L/B = ${fmt(r.aspectRatio, 3)}`, 6),
+      : typed("is_factor", "Influence factor I_s", "1", r.isFactor, `Computed for ${i.footing_rigidity === "rigid" ? "rigid (approx. 0.93 x flexible average)" : i.footing_rigidity.replace(/_/g, " ")}, L/B = ${fmt(r.aspectRatio, 3)}`, 6),
     i.if_factor
       ? given("if_factor", "Embedment depth factor I_f", "1", i.if_factor)
       : typed("if_factor", "Embedment depth factor I_f", "1", r.ifFactor, "Surface half-space default (no embedment factor given)", 4),

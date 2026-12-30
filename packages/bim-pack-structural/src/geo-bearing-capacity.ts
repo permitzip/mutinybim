@@ -39,8 +39,8 @@ export const GEO_BC_SHAPE_MEYERHOF = methodCite("Meyerhof (1963)", "Shape factor
 export const GEO_BC_DEPTH_VESIC = methodCite("Hansen (1970) / Vesic (1973)", "Depth factors", "dc = 1 + 0.4·k, dq = 1 + 2·tan(phi)·(1 - sin(phi))^2·k, dgamma = 1.0, k = Df/B (or atan(Df/B) rad for Df/B > 1)");
 export const GEO_BC_DEPTH_MEYERHOF = methodCite("Meyerhof (1963)", "Depth factors", "dc = 1 + 0.2·sqrt(Kp)·(Df/B); dq = dgamma = 1 + 0.1·sqrt(Kp)·(Df/B) for phi > 10° (1.0 otherwise)");
 export const GEO_BC_INCLINATION = methodCite("Meyerhof (1963)", "Load inclination factors", "ic = iq = (1 - beta°/90°)^2; igamma = max(0, 1 - beta°/phi°)^2 for phi > 0 (1.0 when beta = 0 or phi = 0)");
-export const GEO_BC_WATER_TABLE = methodCite("Das, Principles of Foundation Engineering", "Water table modification", "gamma_w = 62.4 pcf; q = gamma_above·Df - gamma_w·max(0, Df - zw); gamma_eff = gamma_below - gamma_w (zw <= Df), interpolated over Df < zw < Df + B', or gamma_below (zw >= Df + B')");
-export const GEO_BC_ECCENTRICITY = methodCite("Meyerhof (1953)", "Effective area method", "B' = B - 2·eB, L' = L - 2·eL");
+export const GEO_BC_WATER_TABLE = methodCite("Das, Principles of Foundation Engineering", "Water table modification", "gamma_w = 62.4 pcf; undrained (phi = 0) uses total q = gamma_above·Df; drained q = gamma_above·Df - gamma_w·max(0, Df - zw); gamma_eff = gamma_below - gamma_w (zw <= Df), interpolated over Df < zw < Df + B', or gamma_below (zw >= Df + B')");
+export const GEO_BC_ECCENTRICITY = methodCite("Meyerhof (1953)", "Effective area method", "B' and L' are the smaller and larger of B - 2·eB and L - 2·eL");
 export const GEO_BC_ALLOWABLE = methodCite("Allowable stress design", "Bearing capacity safety factor", "q_allow = q_u / FS (gross); q_net_allow = (q_u - q) / FS (net)");
 
 export const GEO_BEARING_CAPACITY_INPUTS_NOTE =
@@ -67,7 +67,7 @@ export const geoBearingCapacityInputSchema = z
     /** Depth of groundwater table below ground surface zw, ft. Omit if deep/dry (no buoyancy reduction). */
     zw_ft: sourced(z.number().finite().min(0).max(1000)).optional(),
     /** Factor of safety FS applied to ultimate bearing capacity. */
-    fs: sourced(z.number().finite().positive().max(20)),
+    fs: sourced(z.number().finite().min(1).max(20)),
     /** Applied gross bearing pressure q_applied, psf. Optional; omit to leave utilization unchecked. */
     q_applied_psf: z.number().finite().positive().max(1e7).optional(),
     /** Bearing capacity, shape and depth factor formulation: "vesic" (default) or "meyerhof". */
@@ -147,14 +147,16 @@ export function geoBearingCapacity(i: z.output<typeof geoBearingCapacityInputSch
   let nq: number;
   let nc: number;
   let ngamma: number;
-  if (phiDeg === 0) {
+  if (tanPhi === 0) {
     nq = 1;
     nc = 2 + Math.PI;
     ngamma = 0;
   } else {
-    nq = Math.exp(Math.PI * tanPhi) * kp;
-    nc = (nq - 1) / tanPhi;
-    ngamma = i.method === "vesic" ? 2 * (nq + 1) * tanPhi : (nq - 1) * Math.tan(1.4 * phiRad);
+    // log(Kp) = 2 asinh(tan(phi)). Avoid loss of significance in Nc near zero.
+    const nqMinusOne = Math.expm1(Math.PI * tanPhi + 2 * Math.asinh(tanPhi));
+    nq = 1 + nqMinusOne;
+    nc = nqMinusOne / tanPhi;
+    ngamma = i.method === "vesic" ? 2 * (nq + 1) * tanPhi : nqMinusOne * Math.tan(1.4 * phiRad);
   }
 
   let sc: number;
@@ -193,26 +195,24 @@ export function geoBearingCapacity(i: z.output<typeof geoBearingCapacityInputSch
   }
 
   let waterTableCase: GeoBearingCapacityResult["waterTableCase"];
-  let qOverburdenPsf: number;
+  // Undrained clay uses total stress. Only drained analyses deduct pore pressure.
+  const porePressurePsf = phiDeg > 0 && i.zw_ft ? WATER_UNIT_WEIGHT_PCF * Math.max(0, i.df_ft - i.zw_ft.value) : 0;
+  const qOverburdenPsf = i.gamma_above_pcf.value * i.df_ft - porePressurePsf;
   let gammaEffPcf: number;
   if (i.zw_ft === undefined) {
     waterTableCase = "not_given";
-    qOverburdenPsf = i.gamma_above_pcf.value * i.df_ft;
     gammaEffPcf = i.gamma_below_pcf.value;
   } else {
     const zw = i.zw_ft.value;
     if (zw <= i.df_ft) {
       waterTableCase = "above_or_at_base";
-      qOverburdenPsf = i.gamma_above_pcf.value * i.df_ft - WATER_UNIT_WEIGHT_PCF * (i.df_ft - zw);
       gammaEffPcf = i.gamma_below_pcf.value - WATER_UNIT_WEIGHT_PCF;
     } else if (zw < i.df_ft + bEffFt) {
       waterTableCase = "within_b_below_base";
       const d = zw - i.df_ft;
-      qOverburdenPsf = i.gamma_above_pcf.value * i.df_ft;
       gammaEffPcf = i.gamma_below_pcf.value - WATER_UNIT_WEIGHT_PCF * (1 - d / bEffFt);
     } else {
       waterTableCase = "below_influence";
-      qOverburdenPsf = i.gamma_above_pcf.value * i.df_ft;
       gammaEffPcf = i.gamma_below_pcf.value;
     }
   }
@@ -291,7 +291,7 @@ export function runGeoBearingCapacity(i: z.output<typeof geoBearingCapacityInput
     { key: "ic", label: "Inclination factor ic", value: roundTo(r.ic, 4), unit: "ratio", cite: [GEO_BC_INCLINATION] },
     { key: "iq", label: "Inclination factor iq", value: roundTo(r.iq, 4), unit: "ratio", cite: [GEO_BC_INCLINATION] },
     { key: "igamma", label: "Inclination factor igamma", value: roundTo(r.igamma, 4), unit: "ratio", cite: [GEO_BC_INCLINATION, given.phi] },
-    { key: "q_overburden", label: "Effective overburden pressure at footing base q", value: roundTo(r.qOverburdenPsf, 2), unit: "psf", cite: [given.gammaAbove, ...wtCites] },
+    { key: "q_overburden", label: i.phi_deg.value === 0 ? "Total overburden pressure at footing base q (undrained)" : "Effective overburden pressure at footing base q", value: roundTo(r.qOverburdenPsf, 2), unit: "psf", cite: [given.gammaAbove, ...wtCites] },
     { key: "gamma_eff", label: "Effective unit weight below footing gamma_eff", value: roundTo(r.gammaEffPcf, 2), unit: "lb/ft3", cite: [given.gammaBelow, ...wtCites] },
     { key: "q_ult", label: "Ultimate gross bearing capacity q_ult", value: roundTo(r.qUltPsf, 2), unit: "psf", cite: [GEO_BC_EQUATION, factorsCite, shapeCite, depthCite, given.c, given.phi, given.gammaAbove, given.gammaBelow, ...(given.zw ? [given.zw] : [])] },
     { key: "q_allow", label: "Allowable gross bearing capacity q_allow", value: roundTo(r.qAllowPsf, 2), unit: "psf", cite: [GEO_BC_ALLOWABLE, GEO_BC_EQUATION, given.fs] },

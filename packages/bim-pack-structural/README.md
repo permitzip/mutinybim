@@ -68,11 +68,16 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   standalone shallow-foundation calcs run with `ctx.calc` (no model needed) and
   as live calculation sheet blocks. General bearing capacity implements Vesic
   (1973) and Meyerhof (1963) with shape, depth, inclination, eccentricity and
-  groundwater adjustments; primary consolidation sums 1D Terzaghi settlement
+  groundwater adjustments. Undrained clay (zero friction angle) uses total
+  overburden. The safety factor must be at least one. Primary consolidation
+  sums 1D Terzaghi settlement
   across clay layers (NC, OC below `pc'`, and OC crossing `pc'`) with 2:1 or
-  Boussinesq center stress distribution; immediate settlement computes elastic
+  Boussinesq center stress distribution. Supply nonoverlapping layers with
+  OCR at least one. Split layers at the influence depth and give each part
+  its own midpoint stresses. Immediate settlement computes elastic
   half-space settlement with closed-form Timoshenko & Goodier / Steinbrenner /
-  Giroud influence factors or an explicit sourced `I_s`. Every soil parameter
+  Giroud influence factors, a rigid-footing approximation (0.93 times the
+  flexible average) or an explicit sourced `I_s`. Every soil parameter
   and safety factor is given as `{ value, source }`: none are built in, and
   omitted optional checks return `null` with a "Not checked" warning. Three
   hand-worked reference cases ship with each calc.

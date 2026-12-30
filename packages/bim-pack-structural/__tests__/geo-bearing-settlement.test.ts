@@ -93,14 +93,22 @@ describe("struct.geo_bearing_capacity_general", () => {
     expect(JSON.stringify(r).toLowerCase()).not.toContain("licensed");
   });
 
+  it("uses total overburden for undrained clay below the water table and preserves the limit of Nc near zero", () => {
+    const clay = { ...SAND_BASE, l_ft: 6, c_psf: s(1000), phi_deg: s(0), gamma_above_pcf: s(115), gamma_below_pcf: s(115), zw_ft: s(0) };
+    const r = run("struct.geo_bearing_capacity_general", clay);
+    expect(value(r, "q_overburden")).toBe(345);
+    expect(value(r, "q_ult")).toBe(7714.91);
+    expect(value(run("struct.geo_bearing_capacity_general", { ...clay, phi_deg: s(1e-15) }), "nc")).toBeCloseTo(Math.PI + 2, 4);
+  });
+
   it("sand (phi = 30 deg, Vesic) with water table within B below footing base: hand check", () => {
     // zw = 6 ft => d = 3 ft, d/B = 0.5 => gamma_eff = 120 - 62.4*0.5 = 88.8 pcf.
-    // q_ult = 10206.56 + 4535.69 = 14742.25 psf; q_allow = 4914.08 psf; q_net_allow = 4794.08 psf.
+    // q_ult = 10206.5354 + 4535.6970 = 14742.23 psf; q_allow = 4914.08 psf; q_net_allow = 4794.08 psf.
     const r = run("struct.geo_bearing_capacity_general", SAND_BASE);
     expect(value(r, "nq")).toBeCloseTo(18.4011, 4);
     expect(value(r, "ngamma")).toBeCloseTo(22.4025, 4);
     expect([value(r, "gamma_eff"), unit(r, "gamma_eff")]).toEqual([88.8, "lb/ft3"]);
-    expect(value(r, "q_ult")).toBeCloseTo(14742.25, 1);
+    expect(value(r, "q_ult")).toBeCloseTo(14742.23, 1);
     expect(value(r, "q_allow")).toBeCloseTo(4914.08, 1);
     expect(value(r, "q_net_allow")).toBeCloseTo(4794.08, 1);
     expect(value(r, "utilization")).toBeCloseTo(0.7122, 4);
@@ -143,6 +151,7 @@ describe("struct.geo_bearing_capacity_general", () => {
   });
 
   it("refuses invalid geometry, bare unsourced soil values, negative cohesion/FS, and submerged unit weight <= water", () => {
+    expect(refused("struct.geo_bearing_capacity_general", { ...SAND_BASE, fs: s(0.5) })).toContain("fs");
     expect(refused("struct.geo_bearing_capacity_general", { ...SAND_BASE, l_ft: 4 })).toContain("l_ft");
     expect(refused("struct.geo_bearing_capacity_general", { ...SAND_BASE, b_ft: 0 })).toContain("b_ft");
     expect(refused("struct.geo_bearing_capacity_general", { ...SAND_BASE, phi_deg: 30 })).toContain("phi_deg");
@@ -175,7 +184,7 @@ describe("struct.geo_consolidation_settlement", () => {
     expect(value(r, "layer_1_settlement")).toBeCloseTo(2.269, 3);
     expect(value(r, "layer_2_z_mid")).toBe(19);
     expect(value(r, "layer_2_delta_sigma_v")).toBeCloseTo(386.47, 2);
-    expect(value(r, "layer_2_regime")).toBe("NC (sigma_v0' >= pc')");
+    expect(value(r, "layer_2_regime")).toBe("NC (sigma_v0' = pc')");
     expect(value(r, "layer_2_settlement")).toBeCloseTo(1.566, 3);
     expect([value(r, "total_settlement"), unit(r, "total_settlement")]).toEqual([3.8351, "in"]);
     expect(value(r, "utilization")).toBeCloseTo(0.9588, 4);
@@ -214,6 +223,19 @@ describe("struct.geo_consolidation_settlement", () => {
     expect(value(r, "layer_2_delta_sigma_v")).toBe(0);
     expect(value(r, "layer_2_regime")).toBe("Below influence depth (0)");
     expect(value(r, "total_settlement")).toBeCloseTo(2.8607, 3);
+  });
+
+  it("preserves touching layers in input order and refuses double counting or a partial layer without new midpoint stresses", () => {
+    const id = "struct.geo_consolidation_settlement";
+    const upper = TWO_LAYER_BASE.layers[0]!;
+    const lower = TWO_LAYER_BASE.layers[1]!;
+    const reordered = run(id, { ...TWO_LAYER_BASE, layers: [lower, upper] });
+    expect(value(reordered, "total_settlement")).toBe(3.8351);
+    expect(value(reordered, "layer_1_z_mid")).toBe(19);
+    expect(value(run(id, { ...TWO_LAYER_BASE, influence_depth_ft: 10 }), "total_settlement")).toBe(2.269);
+    expect(refused(id, { ...TWO_LAYER_BASE, influence_depth_ft: 9 })).toContain("Split layer");
+    expect(refused(id, { ...TWO_LAYER_BASE, layers: [{ ...lower, top_depth_ft: 13 }, upper] })).toContain("overlaps");
+    expect(refused(id, { ...TWO_LAYER_BASE, layers: [{ ...upper, pc_psf: s(800) }] })).toContain("pc_psf");
   });
 
   it("refuses OC layer without cr, missing stress history, conflicting pc_psf/ocr, layer above Df, and empty layers", () => {
@@ -358,7 +380,7 @@ describe("live calculation sheet blocks agree with ctx.calc and refuse bad optio
     if ("refused" in spec) throw new Error(spec.refused);
     const ev = evaluateCalcSheet({ elements: {} }, spec, ctx);
     if ("refused" in ev) throw new Error(ev.refused);
-    expect(ev.values.q_ult).toBeCloseTo(14742.25, 1);
+    expect(ev.values.q_ult).toBeCloseTo(14742.23, 1);
     expect(ev.values.q_allow).toBeCloseTo(4914.08, 1);
     expect(ev.values.q_net_allow).toBeCloseTo(4794.08, 1);
     expect(ev.values.utilization).toBeCloseTo(0.7122, 3);
@@ -393,6 +415,8 @@ describe("live calculation sheet blocks agree with ctx.calc and refuse bad optio
     const rendered = renderCalcSheet(spec, ev).text;
     expect(rendered).toContain("Upper OC clay");
     expect(rendered).toContain("Lower NC clay");
+    expect(rendered).toContain(SRC);
+    expect(geoConsolidationSettlementSheetSpec({ options: { ...opts, layers_json: "[]" } })).toEqual({ refused: expect.stringContaining("not both") });
     expect(geoConsolidationSettlementSheetSpec({ options: { layers_json: "not json" } })).toEqual({ refused: expect.stringContaining("valid JSON") });
   });
 

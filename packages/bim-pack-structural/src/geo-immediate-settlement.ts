@@ -34,7 +34,7 @@ export const GEO_IMMED_EQUATION = methodCite("Timoshenko & Goodier (1951) / Bowl
 export const GEO_IMMED_IS_FLEX_CORNER = methodCite("Timoshenko & Goodier (1951) / Steinbrenner (1934)", "Influence factor, flexible corner", "I_s = (1/pi)·[ln(sqrt(1 + m^2) + m) + m·ln((sqrt(1 + m^2) + 1)/m)], m = L/B");
 export const GEO_IMMED_IS_FLEX_CENTER = methodCite("Timoshenko & Goodier (1951) / Steinbrenner (1934)", "Influence factor, flexible center", "I_s = 2·I_s,corner(L/B) for a uniformly loaded B x L rectangle");
 export const GEO_IMMED_IS_FLEX_AVG = methodCite("Giroud (1968) / Bowles Table 5-2", "Influence factor, flexible average", "I_s,avg = I_s,center(m) - (2/(3·pi·m))·((1 + m^2)^(3/2) - 1 - m^3)");
-export const GEO_IMMED_IS_RIGID = methodCite("Bowles, Foundation Analysis and Design Table 5-2 / NAVFAC DM-7.1", "Influence factor, rigid rectangular footing", "I_s,rigid = 0.93 · I_s,avg(L/B)");
+export const GEO_IMMED_IS_RIGID = methodCite("Bowles, Foundation Analysis and Design Table 5-2 / NAVFAC DM-7.1", "Influence factor, rigid rectangular footing", "Approximation: I_s,rigid = 0.93 · I_s,avg(L/B)");
 export const GEO_IMMED_IF_SURFACE = methodCite("Elastic half-space surface assumption", "Embedment depth factor If", "I_f = 1.0 when no Fox (1948) embedment factor is supplied");
 export const GEO_IMMED_LIMIT = methodCite("Serviceability check", "Immediate settlement utilization", "utilization = S_e / s_allow");
 
@@ -125,7 +125,7 @@ const IS_LABEL: Readonly<Record<GeoImmediateSettlementResult["isBasis"], string>
   flexible_center: "flexible footing, center (Timoshenko & Goodier)",
   flexible_corner: "flexible footing, corner (Timoshenko & Goodier)",
   flexible_average: "flexible footing, average (Giroud 1968)",
-  rigid: "rigid rectangular footing (0.93 x I_s,avg)",
+  rigid: "rigid rectangular footing (approx. 0.93 x I_s,avg)",
 };
 
 type Output = CalcOutput<GeoImmediateSettlementResult>;

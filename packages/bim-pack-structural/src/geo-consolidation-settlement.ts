@@ -84,6 +84,13 @@ export const consolidationLayerSchema = z
       }
     }
     const pc = layer.pc_psf ? layer.pc_psf.value : (layer.ocr?.value ?? 1) * layer.sigma_v0_psf.value;
+    if (pc < layer.sigma_v0_psf.value * (1 - 1e-9)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["pc_psf"],
+        message: `Layer "${layer.name}" has pc_psf below sigma_v0_psf. This method requires normally consolidated or overconsolidated soil (OCR >= 1).`,
+      });
+    }
     if (pc > layer.sigma_v0_psf.value * (1 + 1e-9) && layer.cr === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -107,7 +114,7 @@ export const geoConsolidationSettlementInputSchema = z
     layers: z.array(consolidationLayerSchema).min(1).max(20),
     /** Vertical stress distribution method: "two_to_one" (default) or "boussinesq_center". */
     stress_method: z.enum(["two_to_one", "boussinesq_center"]).default("two_to_one"),
-    /** Optional stress influence depth below footing base, ft. Layers with midpoint below Df + influence_depth_ft are reported with zero settlement. */
+    /** Optional stress influence depth below footing base, ft. Split at Df + influence_depth_ft. Layers entirely below that boundary contribute zero. */
     influence_depth_ft: z.number().finite().positive().max(1000).optional(),
     /** Optional allowable primary consolidation settlement limit, in. Omit to leave utilization unchecked. */
     s_allow_in: z.number().finite().positive().max(100).optional(),
@@ -117,7 +124,26 @@ export const geoConsolidationSettlementInputSchema = z
     if (i.l_ft < i.b_ft) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["l_ft"], message: "Footing length l_ft must be at least width b_ft" });
     }
-    i.layers.forEach((layer, idx) => {
+    // Preserve input order for reports. Only compare physical intervals in depth order.
+    const ordered = i.layers.map((layer, idx) => ({ layer, idx })).sort((a, b) => a.layer.top_depth_ft - b.layer.top_depth_ft);
+    const cutoff = i.influence_depth_ft === undefined ? undefined : i.df_ft + i.influence_depth_ft;
+    const depthToleranceFt = 1e-9;
+    ordered.forEach(({ layer, idx }, position) => {
+      const previous = ordered[position - 1]?.layer;
+      if (previous && previous.top_depth_ft + previous.thickness_ft > layer.top_depth_ft + depthToleranceFt) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["layers", idx, "top_depth_ft"],
+          message: `Layer "${layer.name}" overlaps "${previous.name}". Use nonoverlapping depth intervals to avoid counting settlement twice.`,
+        });
+      }
+      if (cutoff !== undefined && layer.top_depth_ft < cutoff - depthToleranceFt && layer.top_depth_ft + layer.thickness_ft > cutoff + depthToleranceFt) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["influence_depth_ft"],
+          message: `Split layer "${layer.name}" at ${cutoff} ft below ground and supply midpoint stresses for each part. The influence depth cuts through this layer.`,
+        });
+      }
       if (layer.top_depth_ft < i.df_ft) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -265,7 +291,7 @@ export function geoConsolidationSettlement(i: z.output<typeof geoConsolidationSe
 }
 
 const REGIME_LABEL: Readonly<Record<ConsolidationRegime, string>> = {
-  normally_consolidated: "NC (sigma_v0' >= pc')",
+  normally_consolidated: "NC (sigma_v0' = pc')",
   overconsolidated_below_pc: "OC below pc' (Cr only)",
   overconsolidated_crossing_pc: "OC crossing pc' (Cr + Cc)",
   below_influence_depth: "Below influence depth (0)",
