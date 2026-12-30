@@ -31,9 +31,11 @@ import {
   velocityPlaybackKeys,
   velocityPlaybackCommand,
   type DesignDayImport,
+  checkCfdMeshes, type CheckCfdMeshesSpec, type CheckCfdMeshesResult,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
+  occupiedAirSpeed, type OccupiedAirSpeedSpec, type OccupiedAirSpeedResult,
   RETURN_AIR_PATH_PARAM,
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
@@ -367,6 +369,8 @@ export interface CompileEpJsonResult {
   readonly buildingNorthAxisDeg: number;
 }
 
+export type { CheckCfdMeshesSpec, CheckCfdMeshesResult };
+
 /** The hours of rooms' people, lights and equipment (`thermal.roomGainSchedule`). */
 export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
@@ -375,6 +379,8 @@ export interface RoomGainScheduleSpec {
   /** Only the people, the lights or the equipment. With null they follow the room's shared hours again. Left out: the shared hours of all three. */
   readonly only?: "people" | "lighting" | "equipment";
 }
+
+export type { OccupiedAirSpeedSpec, OccupiedAirSpeedResult };
 
 /** A ceiling return plenum over rooms on one level (`thermal.returnPlenum`). */
 export interface ReturnPlenumSpec {
@@ -497,6 +503,8 @@ const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
+const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
+const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
 /** What `placeStagedRunChart` draws. */
@@ -1048,6 +1056,12 @@ export const thermal = {
     });
   },
 
+  /** Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only. */
+  checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult {
+    assertKnownOptions(spec, CFD_MESH_CHECK_OPTIONS, "thermal.checkCfdMeshes");
+    return checkCfdMeshes(spec);
+  },
+
   /** Store supplied XYZ samples on a dedicated plan. Scrubbing in Thermal Loads leaves the print selection unchanged. */
   importVelocityFrames(ctx: ScriptContext, viewId: string, spec: VelocityPlaybackInput): void {
     const what = "thermal.importVelocityFrames";
@@ -1083,6 +1097,12 @@ export const thermal = {
     });
     ctx.edit(plan.command);
     return plan.data;
+  },
+
+  /** Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance. */
+  occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult {
+    assertKnownOptions(spec, OCCUPIED_AIR_SPEED_OPTIONS, "thermal.occupiedAirSpeed");
+    return onCompleteWorking(ctx, "thermal.occupiedAirSpeed", model => occupiedAirSpeed(model, spec));
   },
 
   /**

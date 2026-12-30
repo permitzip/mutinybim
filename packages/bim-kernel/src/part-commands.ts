@@ -79,6 +79,8 @@ import { catalogEntryName } from "./catalog/model";
 import { adoptPartStarterConnectionType } from "./load-points/adopt-starter";
 import { isKernelElementKind } from "./registry/element-kinds";
 import { isPartMount, mountCarrier, MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partOnPartFrame, partsFollowingBeams, partsHostedOn, resolveMovedWallFacePart, linkedWallFrame, wallFaceFrame } from "./spatial";
+import { VALUES_BASIS_FEATURE } from "./basis/types";
+import { peersReadStoredFeature } from "./schema-version/registry";
 import { elementCoreWritable, peerReads } from "./elements/feature";
 import { sheetsWithoutViews } from "./commands/sheet-placements";
 import { standingHost } from "./commands/standing-host";
@@ -1759,6 +1761,13 @@ function changedSettingsKeys(change: Changeset): string[] {
   });
 }
 
+/** Compare only the two stored inputs, without inferring a basis from the record's other fields. */
+function storedBasisOf(el: BimElement | undefined): string {
+  const provenance = el && storedField(el, "provenance");
+  const basis = provenance && typeof provenance === "object" ? storedField(provenance, "basis") : null;
+  return canonicalJson([basis ?? null, el ? storedField(el, "valueBasis") ?? null : null]);
+}
+
 /**
  * Collaborative undo: apply the inverse of one of your own changes against the
  * current revision. Refused, and nothing changes, when anyone has changed any
@@ -1800,7 +1809,11 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
       }
       continue;
     }
-    const refusal = documentRestoreRefusal(prior, reader.find(id));
+    const current = reader.find(id);
+    if (!peersReadStoredFeature(VALUES_BASIS_FEATURE) && storedBasisOf(prior) !== storedBasisOf(current)) {
+      refuse("undo_refused", "Update the model server and all open pages before undoing a change to where a value came from.", [id]);
+    }
+    const refusal = documentRestoreRefusal(prior, current);
     if (refusal) refuse("undo_refused", refusal, [id]);
     working[id] = prior;
     restored.push(id);

@@ -3909,6 +3909,43 @@ export default defineScript({
 });
 ```
 
+## Compare duct detours by cost and pressure drop
+
+Rank the existing service route planner’s clear duct detours by estimated installed cost or pressure loss at a stated airflow. Supply project rates and an equivalent length per bend. Keeps rejection reasons. To stage a choice, pass the search and chosen route to structural.useServiceRoute.
+
+Run it: `npm run example -- duct-route-options --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/duct-route-options.ts`](../../packages/bim-script/examples/duct-route-options.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true, linked: true },
+  parameters: {
+    elementId: { type: "text", label: "Duct segment ID", default: "s627-square-s1", maxLength: 200 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the duct segment ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // S-627. These are example rates in dollars and a trial flow, not project defaults.
+    const result = mechanical.compareDuctRoutes(ctx, {
+      search: { run: values.elementId, clearance: units.in(1) },
+      cfm: 60, equivalentLengthPerBend: units.ft(10),
+      costs: { perFt: 22, perBend: 65, perHole: 30 }, rankBy: "cost",
+    });
+    ctx.report("Supply detours at 60 CFM", {
+      status: result.search.status, reason: result.search.message, limits: result.limits,
+      options: result.options.map((o) => ({ geometryRank: o.route.rank, feet: o.lengthFt, bends: o.route.bends,
+        dollars: o.estimatedCost, lossInWc: o.estimatedLossInWc })),
+      rejected: result.search.rejected.map((r) => r.reasons), notChecked: result.search.notChecked,
+    });
+  },
+});
+```
+
 ## Psychrometric charts
 
 An air handler's process (return, outdoor, mixed, off the coil, supply) placed from dry bulb and wet bulb, and a day of room and supply air placed from relative humidity and dew point, both with charts.create on the mechanical add-on's psychrometric axes with a 60% relative humidity limit that follows its curve. Places both on M-601 and reads the humidity ratios back with charts.values. The states are typed, so both print TYPED VALUES.
@@ -4052,6 +4089,72 @@ export default defineScript({
 });
 ```
 
+## Review occupied-zone speeds in saved velocity frames
+
+Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance.
+
+Run it: `npm run example -- occupied-air-speed --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/occupied-air-speed.ts`](../../packages/bim-script/examples/occupied-air-speed.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const viewId = "plan-m715-low";
+    if (!ctx.model.find(viewId)) {
+      ctx.report("Input", "Import velocity playback and select its run and occupied cells, or use Showcase M-715.");
+      return;
+    }
+    ctx.report("Reception seats, illustrative speed limit", thermal.occupiedAirSpeed(ctx, {
+      viewId, runId: "demo", limitMps: 0.2, cells: [[1, 1, 0], [2, 4, 0]],
+    }));
+  },
+});
+```
+
+## Trace a terminal change to the trunk and fan
+
+Try new terminal flows on one routed system. Report changed duct flows, size advice and fan pressure before and after. Restore the working model even on refusal. Call setTerminalAirflow separately to stage the chosen change.
+
+Run it: `npm run example -- airflow-change-impact --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/airflow-change-impact.ts`](../../packages/bim-script/examples/airflow-change-impact.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true, calc: ["mech.pressurization", "mech.duct_system_pressure"] },
+  parameters: {
+    elementId: { type: "text", label: "Air terminal ID", default: "m404-s-101", maxLength: 200 },
+    systemId: { type: "text", label: "Duct system ID", default: "sys-m404-sa", maxLength: 200 },
+    airflow: { type: "number", label: "Trial CFM", default: 750, min: 1, max: 200000 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the air terminal ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // M-404, S-101. SF-1 also serves S-102, whose demand stays at 200 CFM.
+    const result = mechanical.previewAirflowChange(ctx, {
+      system: values.systemId, terminals: [{ id: values.elementId, cfm: values.airflow }],
+    });
+    ctx.report("Trial airflow", {
+      terminals: result.terminals,
+      ducts: result.changed, beforeEspInWc: result.before.requiredEspInWc, afterEspInWc: result.after.requiredEspInWc,
+      criticalEnd: result.after.criticalEnd, missingDrops: result.after.partsWithoutDrop,
+      reviewSizes: result.sizing?.segments.filter((s) => s.changed).map((s) => s.segmentId),
+      skipped: result.sizing?.skipped, limits: result.limits,
+    });
+  },
+});
+```
+
 ## Air terminal design airflow
 
 Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.
@@ -4132,6 +4235,62 @@ export default defineScript({
       notCovered: sized.notCovered,
     });
     ctx.label(`${grilles.length} bath exhaust grilles at ${BATH_CFM} CFM each on the ERV exhaust run`);
+  },
+});
+```
+
+## Check convergence across room meshes
+
+Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only.
+
+Run it: `npm run example -- cfd-mesh-check --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/cfd-mesh-check.ts`](../../packages/bim-script/examples/cfd-mesh-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const base = { caseId: "reception", inletKgS: 1, outletKgS: 0.999, residuals: { p: 0.0001, U: 0.0002 } };
+    ctx.report("Mesh screen", thermal.checkCfdMeshes({
+      limits: { residual: 0.001, relativeImbalance: 0.01, speedDeltaMps: 0.02 },
+      runs: [
+        { ...base, runId: "coarse", cells: 8000, speedMps: { desk: 0.24 } },
+        { ...base, runId: "fine", cells: 64000, speedMps: { desk: 0.31 } },
+      ],
+    }));
+  },
+});
+```
+
+## Would a smaller duct meet the limits?
+
+Compare the drawn duct with an exact alternative at the same carried airflow. Signed margins show which design limits each misses, including the liner effect. Read only. M-404 uses the future outlet.
+
+Run it: `npm run example -- compare-duct-size --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/compare-duct-size.ts`](../../packages/bim-script/examples/compare-duct-size.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "part_type", "load_point"] },
+  parameters: {
+    elementId: { type: "text", label: "Duct segment ID", default: "m404-future-s1", maxLength: 200 },
+    diameter: { type: "number", label: "Alternative diameter in inches", default: 8, min: 2, max: 96 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the duct segment ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // M-404, future S-3. Keep the drawn 10 inch duct in place.
+    ctx.report("Check the proposed diameter", mechanical.compareDuctSize(ctx, values.elementId, routes.round(units.in(values.diameter))));
   },
 });
 ```
@@ -11135,7 +11294,7 @@ Run it: `npm run example -- services-in-wall`, or paste it to an assistant conne
 ```ts
 /**
  * Before cutting a wall: what is inside it. An 8 in. wall with a cold water
- * pipe through it, a 3/4 in. conduit and a receptacle on panel circuit LP-1-3 in
+ * pipe and tee through it, a 3/4 in. conduit and a receptacle on panel circuit LP-1-3 in
  * it, and a supply duct running 3 in. off its north face. The script plans a
  * 12 in. square opening where a new duct should pass and lists what that
  * opening would cut, then reads the whole wall from its north face.
@@ -11159,10 +11318,16 @@ export default defineScript({
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
     const wall = building.wall(ctx, { level, from: p(0, 0), to: p(20, 0), thickness: inch(8), height: ft(10) });
 
-    routes.along(ctx, {
+    const main = routes.along(ctx, {
       level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4), insulation: null,
       system: { id: "services-in-dcw", kind: "domestic_cold_water", name: "Domestic cold water" },
       points: [p(5, -3), p(5, 3)],
+    });
+    // The wall contains the tee's body even though its branch port sits on the main's axis.
+    routes.branch(ctx, {
+      level, domain: "pipe", trunk: main.segment(1), size: routes.pipe(inch(0.5), "copper"), insulation: null,
+      system: { id: "services-in-dcw", kind: "domestic_cold_water" },
+      points: [p(5, 0), p(2, 0)],
     });
     const conduit = routes.along(ctx, {
       level, domain: "conduit", size: routes.conduit(inch(0.75), "emt"), height: ft(4.5),
@@ -11589,7 +11754,7 @@ Run it: `npm run example -- dwv-fitting-rules`, or paste it to an assistant conn
 // Sanitary details that need real fitting rules: a 45° wye branch, a short
 // stub, a trunk resized while its branch fitting slides clear of the elbow,
 // and back-to-back lavatories sharing one riser through a double sanitary tee.
-import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+import { building, checks, defineScript, equipment, plumbing, routes, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
@@ -11627,7 +11792,7 @@ export default defineScript({
     // 3. A square branch 450 mm short of the trunk's elbow. At 6" the elbow and the branch fitting are both
     //    longer and would overlap: slideHosted moves the fitting the least it needs, and its branch follows.
     //    Without it the edit is refused, naming the fitting, the direction and the distance.
-    routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
+    const branch = routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
     routes.resize(ctx, { id: "demo-dwv-resize", segments: [trunk.segment(1), trunk.segment(2)], size: pvc(6), slideHosted: slide_hosted });
 
     // 4. Back-to-back lavatories (#1176). Their drains reach a 2" riser in the wall from opposite sides at the
@@ -11656,11 +11821,17 @@ export default defineScript({
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
     ctx.report("Back-to-back lavatories", { fitting: double, venting_findings: venting.total, messages: (venting.findings ?? []).map((f) => f.message) });
 
-    // Bridge two existing ends at 1 in 48. The gap is 2400 mm and the downstream end is 50 mm lower.
+    // Join fixed ends through a bend. At 1 in 48 the two legs fall 10 mm and 40 mm.
     const drain = { ...base, size: pvc(2), slope: { rise: units.in(0.25), per: units.ft(1) } };
-    const high = routes.along(ctx, { ...drain, height: units.mm(1010), points: [pt(0, 4000), pt(480, 4000)] });
-    const low = routes.along(ctx, { ...drain, height: units.mm(950), points: [pt(2880, 4000), pt(3360, 4000)] });
-    routes.along(ctx, { ...drain, from: routes.atRunEnd(high.segment(1), "end"), to: routes.atRunEnd(low.segment(1), "start"), points: [] });
+    const high = routes.along(ctx, { ...drain, height: units.mm(1010), points: [pt(480, 3040), pt(480, 3520)] });
+    const low = routes.along(ctx, { ...drain, height: units.mm(950), points: [pt(2400, 4000), pt(2880, 4000)] });
+    const join = routes.along(ctx, { ...drain, from: routes.atRunEnd(high.segment(1), "end"), to: routes.atRunEnd(low.segment(1), "start"), points: [pt(480, 4000)] });
+
+    // Each horizontal 90° bend needs access on its own drain. Check the final layout with the project's rules.
+    plumbing.placeAccessory(ctx, { segment: trunk.segment(2), at: units.mm(760), kind: "cleanout_wye" });
+    plumbing.placeAccessory(ctx, { segment: branch.segment(2), at: units.mm(500), kind: "cleanout_wye" });
+    plumbing.placeAccessory(ctx, { segment: join.segment(2), at: units.mm(760), kind: "cleanout_wye" });
+    ctx.report("Drain cleanout review", checks.clashReport(ctx, { onlyRules: ["cleanout-required-missing"], scope: "touched", detail: "compact" }));
 
     ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
     ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
@@ -52948,6 +53119,57 @@ export default defineScript({
 });
 ```
 
+## Remove a collector, keep its stacks, and join them to a new one
+
+Draws a condensate collector with two stacks, previews its removal (routes.previewDelete), removes it with the stacks kept (routes.deleteRun includeSubBranches: false), and joins the stacks to a new collector. Or removes the stacks too.
+
+Run it: `npm run example -- keep-stacks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/keep-stacks.ts`](../../packages/bim-script/examples/keep-stacks.ts).
+
+```ts
+/** Take a collector out and keep the stacks that drop into it, then join them to a new one. See Showcase P-150. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {
+    stacks: {
+      type: "choice", label: "The stacks that drop into the collector", default: "keep",
+      choices: [
+        { value: "keep", label: "Keep them and join them to a new collector" },
+        { value: "remove", label: "Remove them with the collector" },
+      ],
+    },
+  },
+  run(ctx, { stacks }) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const pipe = { level, domain: "pipe", system: { id: ctx.id("cond"), kind: "condensate" } } as const;
+    const at = (x: number, y: number) => ({ x: units.ft(x - 260), y: units.ft(y - 240) });
+    const collector = (name: string, y: number, height: number) => routes.along(ctx, { ...pipe, id: ctx.id(name), size: routes.pipe(units.in(4), "pvc"), height: units.ft(height), slope: { rise: units.in(1 / 8), per: units.ft(1) }, points: [at(0, y), at(30, y)] });
+    const old = collector("old", 0, 5);
+    for (const x of [10, 20]) {
+      const stack = routes.along(ctx, { ...pipe, id: ctx.id(`stack-${x}`), size: routes.pipe(units.in(2), "pvc"), height: units.ft(8.5), points: [{ ...at(x, 8), height: units.ft(8.5) }, { ...at(x, 8), height: units.ft(7) }] });
+      routes.connectInto(ctx, { from: [{ elementId: stack.segment(1), port: "end" }], into: old.segment(1), id: ctx.id(`join-${x}`) });
+    }
+
+    const spec = { handle: old, includeSubBranches: stacks === "remove" };
+    const preview = routes.previewDelete(ctx, spec);
+    ctx.report("Goes with the collector", preview.alsoRemoved.map((piece) => piece.label));
+    ctx.report("Stays", preview.kept.map((run) => `${run.label}, ${run.runIds.length} pieces`));
+    ctx.report("Ends it opens", preview.opens.map((end) => end.label));
+    ctx.report("Tags that go", preview.tags.map((tag) => tag.id));
+    if (preview.refused) throw new Error(preview.refused);
+    routes.deleteRun(ctx, spec);
+
+    if (preview.opens.length > 0) {
+      const next = collector("new", -2, 4);
+      for (const end of preview.opens) routes.connectInto(ctx, { from: [end], into: next.segment(1) });
+    }
+    ctx.note({ publicNote: "Remove a collector and choose whether the stacks that drop into it stay." });
+  },
+});
+```
+
 ## Remove a pipe extension and settle the end it opens
 
 Draws a cold-water main with an extension, removes the extension, and caps, leaves or refuses to open the main's end (routes.deleteRun openEnds). Reports the main's open ends.
@@ -62363,6 +62585,68 @@ export default defineScript({
     ctx.report("Every source the decision cites", cited.rows.map((r) => ({ n: r.n, supports: r.supports, where: r.where, assetRef: r.assetRef, digest: r.digest })));
     ctx.report("Files opened", cited.sourceBytes);
     ctx.label("List every page and cell a synthetic clearance decision cites");
+  },
+});
+```
+
+## Where each value came from, carried into a result
+
+Records a wall's measured thickness, its height scaled off an old section, and a placeholder stair with a measured width, then works out the modelled stair width from them and from an earlier result. Each result lists every input's basis, the weakest rung and the placeholder it depends on. On Showcase it reads the wall and stair of sheet G-112.
+
+Run it: `npm run example -- value-basis`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/value-basis.ts`](../../packages/bim-script/examples/value-basis.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Record where each value came from, and carry it into a result.
+ *
+ * A renovation: a wall's thickness was measured on site and its height scaled off an old section; the stair is a
+ * placeholder until it is surveyed, though its width was measured at the opening. `building.setValueBasis` records
+ * each one (a rung, a source, a confidence). `building.valueBasisResult` works a value out from model inputs and
+ * returns it with their bases, the weakest rung and every placeholder it depends on. A result can feed another, so
+ * the placeholder stair is still named two steps later. The result is the modelled width only: no code check.
+ *
+ * On Showcase it reads the wall and stair sheet G-112 lists. On a fresh model it draws its own and records them.
+ * Run it: `npm run example -- value-basis` (or `--showcase`).
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "architecture.stair"] },
+  parameters: {},
+  notes: { publicNote: "Record where a wall's and a stair's values came from, and say what a result using them depends on." },
+  run(ctx) {
+    let wall = "w-l1-s-west";
+    let stair = "stair-main";
+    const fresh = !ctx.model.find(wall) || !ctx.model.find(stair);
+    if (fresh) {
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      const topLevel = ctx.model.levels()[1]?.id ?? building.level(ctx, { name: "Level 2", elevation: units.mm(3600) });
+      wall = building.wall(ctx, { level, from: { x: units.mm(0), y: units.mm(0) }, to: { x: units.mm(6000), y: units.mm(0) }, thickness: units.mm(250), height: units.mm(3400) });
+      stair = building.stair(ctx, { level, topLevel, form: "u_shape", width: units.mm(1100), risers: 22,
+        from: { x: units.mm(500), y: units.mm(2000) }, to: { x: units.mm(3500), y: units.mm(2000) } });
+    }
+    // Record each basis once: a second run only reads.
+    const recorded = (id: string, key?: string) => {
+      if (fresh) return false;
+      const el = ctx.model.get(id) as { readonly valueBasis?: Readonly<Record<string, unknown>>; readonly provenance?: { readonly basis?: unknown } };
+      return key === undefined ? el.provenance?.basis !== undefined : el.valueBasis?.[key] !== undefined;
+    };
+    if (!recorded(wall, "thickness")) building.setValueBasis(ctx, { elementId: wall, key: "thickness", basis: { maturity: "measured", source: { kind: "survey", ref: "Site visit" }, confidence: "high" } });
+    if (!recorded(wall, "height")) building.setValueBasis(ctx, { elementId: wall, key: "height", basis: { maturity: "rule_of_thumb", source: { kind: "old_drawings", ref: "Old section, scaled" }, confidence: "low" } });
+    if (!recorded(stair)) building.setValueBasis(ctx, { elementId: stair, basis: { maturity: "assumed", source: { kind: "person", ref: "Placeholder until surveyed" } } });
+    if (!recorded(stair, "widthMm")) building.setValueBasis(ctx, { elementId: stair, key: "widthMm", basis: { maturity: "measured", source: { kind: "survey", ref: "Opening measured" } } });
+
+    const wallHeight = building.valueBasisResult(ctx, [{ elementId: wall, key: "height" }, { elementId: wall, key: "thickness" }],
+      ([height, thickness]) => ({ heightMm: height, thicknessMm: thickness }));
+    ctx.report("Wall", { value: wallHeight.value, weakest: wallHeight.weakestWords, summary: wallHeight.summary });
+    const width = building.valueBasisResult(ctx, [{ elementId: stair, key: "widthMm" }], ([w]) => Number(w));
+    // Uses the earlier results: the placeholder stair is named here too.
+    const exit = building.valueBasisResult(ctx, [width, wallHeight], ([w]) => ({ modelledWidthMm: w }));
+    ctx.report("Exit width (modelled only)", { value: exit.value, weakest: exit.weakestWords, placeholders: exit.placeholders.map((p) => p.elementId), summary: exit.summary });
+    ctx.report("Inputs", exit.inputs.map((i) => ({ element: i.elementId, key: i.key ?? "(record)", basis: i.words, source: i.basis?.source?.ref ?? null, readFrom: i.from })));
+    ctx.label("Record where a wall's and a stair's values came from");
   },
 });
 ```
