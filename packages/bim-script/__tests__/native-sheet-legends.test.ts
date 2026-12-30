@@ -27,6 +27,12 @@ it.each(["Symbols and abbreviations", "Electrical symbol legend", "Plan graphics
   },
 );
 
+it.each(["See legend", "Refer to symbol legend", "Consult electrical legend"])(
+  "ignores a cross-reference ending in legend (%s)", title => {
+    expect(warnings(title)).toEqual([]);
+  },
+);
+
 it("keeps labels, drawing geometry and an actual legend heading on the same owner", () => {
   expect(warnings("Symbols and abbreviations", true)).toEqual([]);
   expect(warnings("See symbol legend on E1")).toEqual([]);

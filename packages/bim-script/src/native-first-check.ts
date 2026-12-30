@@ -139,7 +139,7 @@ interface Point2 {
 
 // Recognize a stand-alone heading, including a numbered section. A reference
 // in prose ("see legend on sheet ...") doesn't identify a hand-drawn key.
-const LEGEND_HEADING = /^(?:\d+\s*[/.:–-]\s*)?(?:(?:[\w-]+\s+){0,3}legend|symbols?\s+(?:and|&)\s+abbreviations|symbol key|plan graphics)$/i;
+const LEGEND_HEADING = /^(?:\d+\s*[/.:–-]\s*)?(?:(?!(?:see|refer\s+to|consult)\s)(?:[\w-]+\s+){0,3}legend|symbols?\s+(?:and|&)\s+abbreviations|symbol key|plan graphics)$/i;
 
 interface OwnerDrawingStats {
   legendHeading?: boolean;
