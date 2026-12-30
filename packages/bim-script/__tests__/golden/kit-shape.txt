@@ -1241,6 +1241,7 @@ structural.adoptConnector :: adoptConnector(ctx: ScriptContext, id: string, reco
 structural.applyHeaderDesign :: applyHeaderDesign(ctx: ScriptContext, framing: string, opening: string, opts?: { readonly replaceOverride?: boolean }): { readonly changed: boolean; readonly size: string }
 structural.applyHouseFraming :: applyHouseFraming(ctx: ScriptContext, items: readonly HouseFramingItem[], options?: ApplyHouseFramingOptions): Readonly<Record<string, string>>
 structural.applyPadFootingAssembly :: applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec): PadFootingApplyResult
+structural.applySteelFraming :: applySteelFraming(ctx: ScriptContext, idOrHost: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelFramingSearch; readonly keep?: boolean }): string
 structural.catalogHoleRules :: catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }
 structural.checkWoodAnchorage :: checkWoodAnchorage(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
 structural.checkWoodBearing :: checkWoodBearing(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
@@ -1293,6 +1294,7 @@ structural.gravityTransferOf :: gravityTransferOf(ctx: ScriptContext, id: string
 structural.gravityTransfers :: gravityTransfers(ctx: ScriptContext): GravityTransferInfo[]
 structural.holeRules :: holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void
 structural.issueWoodPieces :: issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void
+structural.keepSteelFramingSearch :: keepSteelFramingSearch(ctx: ScriptContext, idOrHost: string, search: SteelFramingSearch | null): void
 structural.lateralSystem :: lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string
 structural.lateralSystemOf :: lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo
 structural.lateralSystems :: lateralSystems(ctx: ScriptContext): LateralSystemInfo[]
@@ -1311,10 +1313,12 @@ structural.masonryWallOf :: masonryWallOf(ctx: ScriptContext, id: string): Mason
 structural.masonryWalls :: masonryWalls(ctx: ScriptContext): MasonryWallInfo[]
 structural.metalDeckChecks :: metalDeckChecks(ctx: ScriptContext, deckIds?: string | readonly string[]): MetalDeckCheck[]
 structural.ndsCodeOfRecord :: ndsCodeOfRecord(ctx: ScriptContext): NdsCodeOfRecordInfo
+structural.optimizeSteelFraming :: optimizeSteelFraming(ctx: ScriptContext, idOrHost: string, search?: SteelFramingSearch): SteelFramingComparison
 structural.padFootingAssembly :: padFootingAssembly(ctx: ScriptContext, input: PadFootingAssemblyInputSpec): PadFootingAssemblyResult
 structural.padFootingAssemblyFromModel :: padFootingAssemblyFromModel(ctx: ScriptContext, spec: PadFootingFromModelSpec): PadFootingFromModelResult
 structural.padFootingAssemblyStale :: padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult
 structural.pathMembers :: pathMembers(ctx: ScriptContext, transfer: string): readonly string[]
+structural.previewSteelFraming :: previewSteelFraming(ctx: ScriptContext, idOrHost: string, id: string, search?: SteelFramingSearch): SteelFramingPreview
 structural.proposeHouseFraming :: proposeHouseFraming(ctx: ScriptContext, spec: ProposeHouseFramingSpec): readonly HouseFramingItem[]
 structural.proposeStudPacks :: proposeStudPacks(ctx: ScriptContext, transfer: string, spec: StudPackDesignSpec): readonly StudPackProposal[]
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void

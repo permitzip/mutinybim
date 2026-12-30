@@ -46,8 +46,13 @@ export function cfsWallOptions(
     const products = (o.products ?? s.products) as readonly CfsProduct[];
     // Openings with their own header, jacks or kings keep them unless the option names one.
     const openings = Object.fromEntries(Object.entries(layout.openings).map(([id, x]) => [id, { ...x, ...(o.header ? { header: o.header } : {}), ...(o.jacks ? { jacks: o.jacks } : {}), ...(o.kings ? { kings: o.kings } : {}) }]));
+    // The load is stated on each stud at the spacing it has. Studs further apart take more of it, and whether it is spread evenly is the engineer's to say.
+    const ratio = (o.spacingMm ?? layout.spacingMm) / layout.spacingMm;
+    const loaded = Math.abs(ratio - 1) > 1e-9 && !!design && (design.studAxialLb > 0 || !!s.systems?.uplift);
+    const wider = Math.max(1, ratio);
+    const uplift = s.systems?.uplift;
     const tried = cfsWallTrial(elements, el, {
-      wallId, products, ...(design ? { design } : {}),
+      wallId, products, ...(design ? { design: { ...design, studAxialLb: design.studAxialLb * wider } } : {}), ...(s.systems ? { systems: { ...s.systems, ...(uplift ? { uplift: { ...uplift, studLb: uplift.studLb * wider } } : {}) } } : {}),
       layout: { ...layout, openings, stud: o.stud ?? layout.stud, track: o.track ?? layout.track, spacingMm: o.spacingMm ?? layout.spacingMm, ...(o.header ? { header: o.header } : {}), ...(o.jacks ? { jacks: o.jacks } : {}), kings: o.kings ?? layout.kings },
     }, units);
     const none = { name: o.name, weightLb: null, governs: null };
@@ -55,7 +60,8 @@ export function cfsWallOptions(
     if (!tried.complete) return { ...none, verdict: "rejected", reasons: tried.findings.filter((f) => f.severity === "error" || f.incomplete).map((f) => f.message).slice(0, 5) };
     const used = [...new Set(tried.members.filter((m) => m.role !== "strap").map((m) => m.designation))].sort();
     const no: string[] = tried.design.filter((r) => r.status === "over").map((r) => `${r.target}: ${r.why}`);
-    const open: string[] = [...tried.design.filter((r) => r.status === "not_checked").map((r) => `${r.target}: ${r.why}`), ...(design ? [] : ["No loads are stated."])];
+    const open: string[] = [...tried.design.filter((r) => r.status === "not_checked").map((r) => `${r.target}: ${r.why}`), ...(design ? [] : ["No loads are stated."]),
+      ...(loaded ? [`The load is stated on each stud at the spacing the wall has now${ratio > 1 ? ", and is taken here as spread along the wall" : ""}. structural.optimizeSteelFraming takes the engineer's word for it (carries.studLoad).`] : [])];
     for (const d of used) {
       const product = selectedProduct(products as CfsProduct[], d);
       if (limits.verifiedOnly && product?.status !== "verified") no.push(`${d}: no verified product is selected for it`);

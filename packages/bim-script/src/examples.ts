@@ -2767,6 +2767,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "bridging", "punchout", "cut list", "joist", "screw"],
   },
   {
+    name: "steel-framing-options",
+    title: "Lighter cold-formed steel framing, compared",
+    builds: "A wall with a door, a floor with a hole and a gable roof in cold-formed steel, each compared among listed sections, spacings and ridge sizes by the weight of all its steel and checked to AISI S100-16 from stated SAMPLE loads. The lightest that passes is previewed and put on the wall and the roof, the floor keeps what it has, and the wall compared with nothing carried over stays incomplete.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "optimize", "lightest", "weight", "alternatives", "spacing", "stud", "joist", "rafter", "ridge", "preview", "apply"],
+  },
+  {
     name: "steel-floor-framing",
     title: "Cold-formed steel floor framing",
     builds: "Two floors framed in cold-formed steel from their outlines: joists, rim and band track, a stair hole's headers, trimmers and tails, a girder on posts, blocking and strap bridging in one, and an L-shaped floor turned 30 degrees whose joists hang on a flush W10 beam. Members checked to AISI S100-16 from stated SAMPLE loads, connections kept open until their strength is stated, an acceptance that a heavier load makes stale, a wood set on the same floor refused, and the framing saved as parts.",
