@@ -53,18 +53,20 @@ function peakPointLoad(points: readonly { readonly atFt: number; readonly lb: nu
   }
   events.sort((a, b) => a.at - b.at);
   let last = 0, value = 0, slope = 0, peak = 0;
-  for (let i = 0; i < events.length;) {
-    const at = events[i]!.at;
+  let i = 0;
+  let turn = events[i];
+  while (turn) {
+    const at: number = turn.at;
     value += slope * (at - last);
     last = at;
     // Coincident breakpoints can differ by a few ulps after subtracting distances.
     const epsilon = 8 * Number.EPSILON * Math.max(1, Math.abs(at), spacing);
     let enter = 0, leave = 0;
-    while (i < events.length && events[i]!.at - at <= epsilon) {
-      const turn = events[i++]!;
+    while (turn && turn.at - at <= epsilon) {
       slope += turn.slope;
       enter += turn.enter;
       leave += turn.leave;
+      turn = events[++i];
     }
     peak = Math.max(peak, value, value + enter, value + enter - leave);
     value += enter - leave;
