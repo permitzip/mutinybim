@@ -366,6 +366,11 @@ export interface DuctRouteComparisonSpec {
   readonly rankBy: "cost" | "pressure";
 }
 
+const DUCT_ROUTE_OPTIONS = knownOptionKeys<DuctRouteComparisonSpec>({
+  search: true, cfm: true, equivalentLengthPerBend: true, costs: true, rankBy: true,
+});
+const DUCT_RATE_OPTIONS = knownOptionKeys<DuctRouteComparisonSpec["costs"]>({ perFt: true, perBend: true, perHole: true });
+
 export interface DuctRouteComparison {
   readonly search: ServiceRouteSuggestions;
   readonly frictionInPer100Ft: number;
@@ -3140,6 +3145,8 @@ export const mechanical = {
     if (!costs || [costs.perFt, costs.perBend, costs.perHole].some((v) => !Number.isFinite(v) || v < 0)) {
       throw new ScriptRunError(helper + ": supply non-negative costs per foot, bend and hole in one currency.");
     }
+    assertKnownOptions(spec, DUCT_ROUTE_OPTIONS, helper);
+    assertKnownOptions(costs, DUCT_RATE_OPTIONS, helper + ".costs");
     const bendFt = spec.equivalentLengthPerBend?.kind === "length" ? measureIn(spec.equivalentLengthPerBend, "ft") : NaN;
     if (!Number.isFinite(bendFt) || bendFt < 0) throw new ScriptRunError(helper + ": state a non-negative equivalent length per bend.");
     const { frictionInPer100Ft } = onCompleteWorking(ctx, helper, (model) => {
@@ -3151,6 +3158,7 @@ export const mechanical = {
         flow: spec.cfm, size: run.size, insulation: run.insulation, design: system.design,
       });
     });
+    if (!Number.isFinite(frictionInPer100Ft) || frictionInPer100Ft < 0) throw new ScriptRunError(helper + ": check the airflow and duct friction.");
     const search = serviceRoutes.suggestServiceRoutes(ctx, spec.search);
     const options = search.suggestions.map((route) => {
       const lengthFt = measureIn(route.length, "ft");
