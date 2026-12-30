@@ -7,7 +7,7 @@ import { modelLevels, viewFloorMm } from "./levels";
 import { levelOf } from "./fields/providers/level-room";
 import { slabTopRange } from "./placement/slab-top";
 import { readSlabEdgeThickenings } from "./placement/slab-edge-thickening";
-import { componentBaseMm, storedComponentHeightMm } from "./elements/component-box";
+import { componentBaseMm, flatFinishSkin, storedComponentHeightMm } from "./elements/component-box";
 import { elementSlots, elementValues, freezeElements } from "./store";
 import { activePackSet } from "./packs/scope";
 import type { PackSet } from "./packs/set";
@@ -440,6 +440,8 @@ function drawnBodyHeights(el: BimElement, floorMm: number): readonly [number, nu
     return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : null;
   }
   if (el.kind === "component") {
+    const skin = flatFinishSkin(el, floorMm);
+    if (skin) return [skin.z0, skin.z1];
     const height = storedComponentHeightMm(el);
     if (height === null) return null;
     const base = floorMm + componentBaseMm(el);

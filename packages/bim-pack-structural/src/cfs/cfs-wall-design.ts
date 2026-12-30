@@ -182,7 +182,7 @@ export function designCfsWall(
     return { ...(end ? { end } : {}), ...(slip ? { top: slip } : {}) };
   };
   const slipOpen = l.slipGapMm > 0 && !slip ? "State the slip track's yield strength (trackFyKsi): its leg bends under the stud's reaction." : null;
-  const common = { ...(s240 === "2020" ? { edition: s240 } : {}), method: d.method, combination: d.combination, loadSource: d.loadSource, flangeBraced: false, axialLb: 0, uniformPlf: 0, momentLbFt: 0, count: 1 as const };
+  const common = { ...(s240 === "2020" ? { edition: s240 } : {}), ...(d.directStrength ? { directStrength: d.directStrength } : {}), method: d.method, combination: d.combination, loadSource: d.loadSource, flangeBraced: false, axialLb: 0, uniformPlf: 0, momentLbFt: 0, count: 1 as const };
   const service = (psf: number | undefined, tributaryMm: number) => (psf !== undefined && d.spanOver ? { service: { uniformPlf: (psf * tributaryMm) / FT, spanOver: d.spanOver, source: d.loadSource } } : {});
 
   // Bracing: what each counted piece must hold, against what the engineer states it can.
