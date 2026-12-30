@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ratingOf } from "@permitzip/bim-kernel/rated-routes";
 import {
+  clipSegmentToPolygon,
   elementsOfKind,
+  polygonOverlapAreaMm2,
   lengthText,
   levelOf,
   pointInPolygon,
@@ -23,7 +25,6 @@ import {
   readStringValue,
   ringCenter,
   retained,
-  ringsOverlapXY,
   stands,
   wallUnitAxes,
   type Elements,
@@ -103,26 +104,43 @@ function effectiveRoomScope(elements: Elements, room: Room): "irc_dwelling" | "a
   return undefined;
 }
 
-function adjacentRoomsAtPoint(
-  elements: Elements,
-  wall: Wall,
-  pt: { readonly x: number; readonly y: number },
-  rooms: readonly Room[],
-): { readonly garages: readonly Room[]; readonly dwellings: readonly Room[] } {
-  const { normal } = wallUnitAxes(wall);
-  const probeDist = Math.max(wall.thickness / 2, 100) + 150;
-  const sideA = { x: pt.x + normal.x * probeDist, y: pt.y + normal.y * probeDist };
-  const sideB = { x: pt.x - normal.x * probeDist, y: pt.y - normal.y * probeDist };
-  const garages = new Map<string, Room>();
-  const dwellings = new Map<string, Room>();
-  for (const room of rooms) {
-    const touches = pointInPolygon(sideA, room.outline, OUTLINE_TOL_MM) || pointInPolygon(sideB, room.outline, OUTLINE_TOL_MM);
-    if (!touches) continue;
-    const scope = effectiveRoomScope(elements, room);
-    if (scope === "accessory_garage") garages.set(room.id, room);
-    else if (scope === "irc_dwelling") dwellings.set(room.id, room);
+interface Separation {
+  readonly start: number;
+  readonly end: number;
+  readonly garage: Room;
+  readonly dwelling: Room;
+}
+
+/** Clip both wall faces to room outlines. Only overlapping lengths on opposite
+ * sides separate two rooms. A short shared section can fall between sample points. */
+function garageSeparations(elements: Elements, wall: Wall, rooms: readonly Room[]): Separation[] {
+  const { tangent, normal } = wallUnitAxes(wall);
+  const station = (p: Vec2) => (p.x - wall.start.x) * tangent.x + (p.y - wall.start.y) * tangent.y;
+  const garages = rooms.filter((room) => effectiveRoomScope(elements, room) === "accessory_garage");
+  if (!garages.length) return [];
+  const dwellings = rooms.filter((room) => effectiveRoomScope(elements, room) === "irc_dwelling");
+  const spans = (group: readonly Room[], offset: number) => {
+    const point = (p: Vec2) => ({ x: p.x + normal.x * offset, y: p.y + normal.y * offset });
+    const a = point(wall.start);
+    const b = point(wall.end);
+    return group.flatMap((room) => clipSegmentToPolygon(a, b, room.outline)
+      .map(([from, to]) => ({ room, start: station(from), end: station(to) })));
+  };
+  const pairs: Separation[] = [];
+  const distance = wall.thickness / 2 + OUTLINE_TOL_MM;
+  for (const side of [-distance, distance]) {
+    const inside = spans(garages, side);
+    if (!inside.length) continue;
+    const outside = spans(dwellings, -side);
+    for (const g of inside) {
+      for (const d of outside) {
+        const start = Math.max(g.start, d.start);
+        const end = Math.min(g.end, d.end);
+        if (end - start > 1) pairs.push({ start, end, garage: g.room, dwelling: d.room });
+      }
+    }
   }
-  return { garages: [...garages.values()], dwellings: [...dwellings.values()] };
+  return pairs;
 }
 
 function hasHabitableRoomAbove(elements: Elements, idx: IrcExtraIndex, garage: Room): boolean {
@@ -134,7 +152,7 @@ function hasHabitableRoomAbove(elements: Elements, idx: IrcExtraIndex, garage: R
     if (elev <= garageElev + 100) continue;
     for (const room of rooms) {
       const habitable = readBooleanValue(elements, room, RESIDENTIAL_PARAM.isHabitable);
-      if ((habitable ?? effectiveRoomScope(elements, room) === "irc_dwelling") && ringsOverlapXY(garage.outline, room.outline)) {
+      if ((habitable ?? effectiveRoomScope(elements, room) === "irc_dwelling") && polygonOverlapAreaMm2(garage.outline, room.outline) > 0) {
         return true;
       }
     }
@@ -184,22 +202,12 @@ export const GARAGE_DWELLING_SEPARATION_RULE: RuleDef = {
     const { lengthMm } = wallUnitAxes(el);
     if (lengthMm <= 1) return;
 
-    const sampleCount = Math.max(3, Math.min(9, Math.ceil(lengthMm / 1000)));
-    const garageMap = new Map<string, Room>();
-    const dwellingMap = new Map<string, Room>();
-    for (let i = 0; i < sampleCount; i++) {
-      const t = (i + 0.5) / sampleCount;
-      const pt = { x: el.start.x + (el.end.x - el.start.x) * t, y: el.start.y + (el.end.y - el.start.y) * t };
-      const adj = adjacentRoomsAtPoint(elements, el, pt, rooms);
-      if (adj.garages.length === 0 || adj.dwellings.length === 0) continue;
-      for (const g of adj.garages) garageMap.set(g.id, g);
-      for (const d of adj.dwellings) dwellingMap.set(d.id, d);
-    }
-
-    if (garageMap.size === 0 || dwellingMap.size === 0) return;
+    const pairs = garageSeparations(elements, el, rooms);
+    const first = pairs[0];
+    if (!first) return;
 
     const units = unitSystemOf(ctx.model);
-    const mid = { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
+    const mid = liveOpeningWorldPoint(el, { offset: (first.start + first.end) / 2 });
     const reqGypsumMm = GARAGE_WALL_GYPSUM_MM;
     const gypsumMm = readNumberValue(elements, el, ENERGY_REMODEL_PARAM.garageSeparationGypsumMm);
 
@@ -208,7 +216,7 @@ export const GARAGE_DWELLING_SEPARATION_RULE: RuleDef = {
       emitFinding(ctx, el, {
         rule: ENERGY_REMODEL_LINT.garageDwellingSeparation,
         severity: "error",
-        elementIds: [el.id, ...garageMap.keys(), ...dwellingMap.keys()],
+        elementIds: [el.id, ...new Set(pairs.flatMap(({ garage, dwelling }) => [garage.id, dwelling.id]))],
         at: mid,
         message: `Garage-to-dwelling wall ${el.id} requires at least ${lengthText(reqGypsumMm, units)} ${spec} on the garage side (IRC R302.6); current value is ${gypsumMm !== undefined ? lengthText(gypsumMm, units) : "unstated"}.`,
       });
@@ -218,10 +226,10 @@ export const GARAGE_DWELLING_SEPARATION_RULE: RuleDef = {
     for (const op of hosted) {
       if (op.openingType !== "door") continue;
       const pt = liveOpeningWorldPoint(el, op);
-      const adj = adjacentRoomsAtPoint(elements, el, pt, rooms);
-      if (adj.garages.length === 0 || adj.dwellings.length === 0) continue;
+      const serving = pairs.filter(({ start, end }) => op.offset >= start && op.offset <= end);
+      if (!serving.length) continue;
       const label = op.mark ? `door ${op.mark}` : `door ${op.id}`;
-      const sleeping = adj.dwellings.find((d) => isSleepingRoom(elements, d));
+      const sleeping = serving.find(({ dwelling }) => isSleepingRoom(elements, dwelling))?.dwelling;
       if (sleeping) {
         emitFinding(ctx, op, {
           rule: ENERGY_REMODEL_LINT.garageDwellingSeparation,

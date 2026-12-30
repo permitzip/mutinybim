@@ -541,6 +541,14 @@ describe("Slice 5: residential energy, IRC extra rules, and kernel-phase-native 
     expect(badGarFindings.some((f) => f.message.includes("sleeping room"))).toBe(true);
     expect(badGarFindings.some((f) => f.message.includes("gypsum"))).toBe(true);
 
+    // The 4 ft shared length on a 100 ft wall ends before the first of nine old samples.
+    const longWall = wall("w_long", 20 * FT, 0, 20 * FT, 100 * FT);
+    const shortRoom = room("short", "Bedroom", 20, 0, 34, 4, { values: { "residential.is_sleeping_room": true } });
+    const endDoor = opening("end_door", longWall, "door", 2 * FT, 32 * IN, 80 * IN, {});
+    const shortFindings = findingsOf(ENERGY_REMODEL_LINT.garageDwellingSeparation, [LV1, garage, shortRoom, longWall, endDoor]);
+    expect(shortFindings.some((f) => f.message.includes("sleeping room"))).toBe(true);
+    expect(shortFindings.some((f) => f.message.includes("gypsum"))).toBe(true);
+
     const sepWallGood = wall("w_sep", 20 * FT, 0, 20 * FT, 20 * FT, {
       values: { [ENERGY_REMODEL_PARAM.garageSeparationGypsumMm]: 12.7 },
     });
@@ -580,6 +588,8 @@ describe("Slice 5: residential energy, IRC extra rules, and kernel-phase-native 
     expect(aboveFindings).toHaveLength(1);
     expect(aboveFindings[0]?.message).toContain("Type X");
     expect(aboveFindings[0]?.elementIds).toEqual([garage.id]);
+    const nextDoor = room("rm_next", "Bedroom", 20, 0, 34, 12, { level: LV2 });
+    expect(findingsOf(ENERGY_REMODEL_LINT.garageDwellingSeparation, [LV1, LV2, garage, nextDoor])).toEqual([]);
     const protectedGarage = { ...garage, values: {
       ...garage.values, [ENERGY_REMODEL_PARAM.garageCeilingTypeX]: true, [ENERGY_REMODEL_PARAM.garageSeparationGypsumMm]: 15.875,
     } };
