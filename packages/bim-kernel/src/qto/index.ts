@@ -16,6 +16,7 @@ export * from "./hosted";
 export * from "./delta";
 export * from "./delta-reads";
 export * from "./delta-price";
+export * from "./delta-carbon";
 export * from "./takeoff";
 export * from "./carbon";
 export * from "./design-metrics";

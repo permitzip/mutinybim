@@ -30827,6 +30827,190 @@ export default defineScript({
 });
 ```
 
+## Change summary sheet with opt-in pricing, carbon delta and drawing-set attachment
+
+Reads quantity changes, prices them privately with cost.priceDelta, computes embodied carbon A1-A3 deltas with cost.carbonDelta, builds a printable Change Summary sheet with documents.changeSummarySheet (amounts withheld unless showAmounts is true, unpriced and unfactored lines called out explicitly), attaches it to a saved drawing set, and verifies 0 collisions and 0 overhangs with documents.proofSheet.
+
+Run it: `npm run example -- change-summary-sheet`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-summary-sheet.ts`](../../packages/bim-script/examples/change-summary-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A printable Change Summary sheet with opt-in pricing, embodied carbon A1-A3
+ * deltas, Print Proof, and drawing-set attachment (#2274).
+ *
+ * Reads the quantity change for the Showcase C-101 storm network with
+ * `cost.quantityChange` (use `cost.versionDelta` identically for two saved
+ * versions on a model server). Evaluates an illustrative private price book
+ * with `cost.priceDelta` and an illustrative A1-A3 factor source with
+ * `cost.carbonDelta` — both stay in memory and are never stored in the model.
+ *
+ * By default (`showAmounts: false`), monetary amounts are withheld from the
+ * printed sheet. Set `showAmounts: true` to opt in to printing the priced
+ * columns and subtotal; unpriced and unfactored lines are called out explicitly
+ * and never silently zeroed. Attaches the new sheet to a saved drawing set and
+ * runs `documents.proofSheet` to verify zero collisions and zero overhangs.
+ *
+ * Run it: npm run example -- change-summary-sheet --showcase
+ */
+import {
+  cost,
+  defineScript,
+  documents,
+  type CarbonFactorSourceDef,
+  type CostSourceDef,
+} from "@permitzip/bim-script";
+
+const PARTY = { kind: "gc" as const, id: "illustrative-gc", label: "Illustrative Estimator (Made Up)" };
+
+// PLACEHOLDER rates for illustration only. Replace with your own private price book.
+const ILLUSTRATIVE_BOOK: CostSourceDef = {
+  id: "illustrative-storm-book",
+  party: PARTY,
+  visibility: { kind: "party_only" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  rates: () => [
+    {
+      groupKey: "class:civil.storm_inlet",
+      measure: "qto.count",
+      per: "ea",
+      unitRate: { minor: 420_000, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    {
+      groupKey: "class:civil.manhole",
+      measure: "qto.count",
+      per: "ea",
+      unitRate: { minor: 680_000, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    {
+      classId: "mep.pipe",
+      measure: "qto.length",
+      per: "ft",
+      unitRate: { minor: 12_500, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    // Outfall is intentionally left unpriced so the sheet calls it out instead of printing $0.
+  ],
+};
+
+// PLACEHOLDER A1-A3 carbon factors for illustration only. Replace with project EPDs or ICE/EC3 data.
+const ILLUSTRATIVE_CARBON: CarbonFactorSourceDef = {
+  id: "illustrative-a1-a3-2026",
+  source: "Illustrative A1-A3 factors (made up)",
+  version: "2026.1",
+  effectiveDate: "2026-12-01",
+  factors: () => [
+    {
+      id: "fac-inlet",
+      groupKey: "class:civil.storm_inlet",
+      measure: "qto.count",
+      per: "ea",
+      kgCO2ePerUnit: 480,
+      module: "A1-A3",
+      description: "Precast concrete storm inlet (illustrative)",
+    },
+    {
+      id: "fac-manhole",
+      groupKey: "class:civil.manhole",
+      measure: "qto.count",
+      per: "ea",
+      kgCO2ePerUnit: 920,
+      module: "A1-A3",
+      description: "Precast concrete manhole (illustrative)",
+    },
+    {
+      id: "fac-rcp",
+      classId: "mep.pipe",
+      measure: "qto.length",
+      per: "m",
+      kgCO2ePerUnit: 64,
+      module: "A1-A3",
+      description: "Reinforced concrete storm pipe per metre (illustrative)",
+    },
+    // Outfall is intentionally left unfactored so the sheet reports partial coverage honestly.
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: {
+    publicNote:
+      "Build a printable Change Summary sheet with optional opt-in pricing, embodied carbon A1-A3 delta, drawing-set attachment, and Print Proof.",
+  },
+  parameters: {
+    added: {
+      type: "text",
+      label: "Elements the later issue added (ids, comma-separated)",
+      default: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1",
+      maxLength: 400,
+    },
+    from: { type: "text", label: "Earlier issue name", default: "Issue 1 (before storm)", maxLength: 80 },
+    to: { type: "text", label: "Later issue name", default: "Issue 2 (storm network)", maxLength: 80 },
+    showAmounts: { type: "boolean", label: "Opt in to print cost amounts on the sheet", default: false },
+  },
+  run(ctx, { added, from, to, showAmounts }) {
+    const ids = added
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id !== "");
+    const change = cost.quantityChange(ctx, { added: ids });
+    if (change.present.length === 0) {
+      ctx.label("None of the named elements is in this model: nothing placed");
+      ctx.report("Change summary", { created: false, reason: "None of the named elements exist in this model." });
+      return;
+    }
+
+    const priced = cost.priceDelta(ctx, change.lines, ILLUSTRATIVE_BOOK.id, PARTY.id, {
+      sources: [ILLUSTRATIVE_BOOK],
+    });
+    const carbon = cost.carbonDelta(change.lines, ILLUSTRATIVE_CARBON);
+
+    // Ensure a drawing set exists to attach the Change Summary sheet to.
+    const existingSheets = documents.sheets(ctx, { order: "number" });
+    const baseSheets = existingSheets.slice(0, 2).map((s) => s.id);
+    const setId = documents.sheetSet(ctx, {
+      name: "Issue 2 Revised Set",
+      purpose: "Revised drawing set with Change Summary",
+      sheets: baseSheets,
+    });
+
+    const page = documents.changeSummarySheet(ctx, {
+      number: "G-936A",
+      name: "CHANGE SUMMARY (OPT-IN COST & CARBON)",
+      change,
+      from,
+      to,
+      priced,
+      showAmounts,
+      carbon,
+      sheetSet: setId,
+    });
+
+    const proof = documents.proofSheet(ctx, page.sheetId);
+    ctx.label(`Change Summary sheet ${page.number} (${page.cost.state}, carbon ${page.carbon.state})`);
+    ctx.report("Change summary", {
+      sheetId: page.sheetId,
+      sheetNumber: page.number,
+      elements: page.elements,
+      costState: page.cost.state,
+      costTotal: page.cost.totalText,
+      unpricedLines: page.cost.unpricedLabels,
+      carbonState: page.carbon.state,
+      carbonTotalKgCO2e: page.carbon.totalKgCO2e,
+      unfactoredLines: page.carbon.unfactoredLabels,
+      attachedSheetSet: page.sheetSet,
+      proofCounts: proof.counts,
+      printHash: proof.printHash,
+    });
+  },
+});
+```
+
 ## Construction stage of elements at saved versions
 
 Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt: per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.
@@ -42013,6 +42197,98 @@ export default defineScript({
 });
 ```
 
+## Add a new surveyed site pipe from CAD and join it to an open end
+
+Lays an existing 8" PVC site water main and links a 3D DXF survey revision containing a new surveyed extension on layer W-NEW. civil.addCadSurveyPipe places the new pipe copying size, material, service/system and OD from the existing water pipe, records start and end inverts, and leaves both ends unconnected. civil.joinCadSurveyPipe then joins its matching collinear start end to the existing main's open end via connect_runs.
+
+Run it: `npm run example -- cad-survey-add-join-pipe`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cad-survey-add-join-pipe.ts`](../../packages/bim-script/examples/cad-survey-add-join-pipe.ts).
+
+```ts
+/**
+ * Add a new surveyed site pipe from a revised CAD utility drawing (left unconnected), then join it
+ * to one named open end of an existing site pipe when both ends already meet, face each other, and
+ * match in service/system and size. All edits go through the normal script preview and approval.
+ * All geometry is synthetic.
+ *
+ * Run: npm run example -- cad-survey-add-join-pipe
+ */
+import { building, civil, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const m = units.m;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "mep_system", "drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Add a new surveyed water pipe and join it to the existing open end");
+    ctx.note({ publicNote: "Place the new surveyed water pipe from layer W-NEW (unconnected), then join its start to the existing water main's open end. Preview it, then apply." });
+
+    const level = building.level(ctx, { name: "Survey datum", elevation: m(0) });
+    const existingRun = routes.along(ctx, {
+      id: "water-existing",
+      level,
+      domain: "pipe",
+      size: routes.pipe(units.in(8), "pvc"),
+      system: { id: "site-water", kind: "civil.water", name: "Site Water" },
+      height: m(-1.2),
+      points: [{ x: m(0), y: m(0) }, { x: m(10), y: m(0) }],
+    });
+    const existingPipe = existingRun.segment(1);
+
+    // Linked 3D DXF revision with a new surveyed 8" water main extension on layer W-NEW,
+    // meeting the existing pipe's open end at (10 m, 0 m, -1.2 m centerline).
+    const survey = documents.linkCad(ctx, {
+      id: "cad-water-survey-rev-b",
+      name: "water-survey-rev-b.dxf",
+      format: "dxf",
+      cadUnit: "m",
+      host: { kind: "level", level },
+      vectors: {
+        cadUnit: "m" as const,
+        layers: [{ name: "W-NEW", color: "#2563eb" }],
+        segments: [],
+        segments3d: [[10, 0, -1.2, 22, 0, -1.2, 0] as const],
+        bounds: { minX: 10, minY: 0, maxX: 22, maxY: 0, minZ: -1.5, maxZ: -1.0 },
+      },
+    });
+
+    // Step 2: Add the surveyed pipe copying size, material, service/system and OD from the existing water pipe.
+    // Both ends start unconnected; start and end inverts are recorded from the survey.
+    const added = civil.addCadSurveyPipe(ctx, {
+      id: "water-survey-new-1",
+      underlay: survey,
+      unit: "m",
+      layer: "W-NEW",
+      z: "centerline",
+      templateSegment: existingPipe,
+    });
+
+    // Step 3: Join the new pipe's open start end to the existing water main's open end.
+    const joined = civil.joinCadSurveyPipe(ctx, {
+      from: { segment: added.segmentId, end: "start" },
+      to: { segment: existingPipe, end: "end" },
+    });
+
+    ctx.report("Surveyed water pipe added and joined", {
+      existingPipe,
+      newPipe: added.segmentId,
+      addedConnectedInitially: added.connected,
+      invertsMm: added.invertsMm,
+      outerDiameterMm: added.template.outerDiameterMm,
+      planLengthMm: added.planLengthMm,
+      joined: {
+        from: joined.from,
+        to: joined.to,
+        gapMm: joined.gapMm,
+        angleOffDeg: joined.angleOffDeg,
+        connected: joined.connected,
+      },
+    });
+  },
+});
+```
+
 ## Check terrain against an exterior wall
 
 Checks a 50 mm setback in the terrain along one stretch of wall and a 150 mm dip below a sloping design line along another.
@@ -51090,6 +51366,186 @@ export default defineScript({
       warnings: bearingNoDemand.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
     });
     ctx.report("Reference cases", refCounts);
+  },
+});
+```
+
+## Modeled shear wall check (from modeled walls and openings)
+
+Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, sourced dead load and uplift, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.
+
+Run it: `npm run example -- modeled-shear-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/modeled-shear-wall.ts`](../../packages/bim-script/examples/modeled-shear-wall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Modeled shear wall check (`struct.shear_wall_from_model`) fed directly from
+ * modeled `wall` elements and their hosted `opening` elements, then placed as
+ * a live calculation sheet block on a new sheet.
+ *
+ * Builds a level with two walls along Grid Line A (y = 0): a 24 ft wall with a
+ * hosted 3 ft door and 4 ft window (deriving 8 ft, 5 ft, and 4 ft solid piers)
+ * plus a 12 ft solid wall. Runs `ctx.calc({ calc: "struct.shear_wall_from_model" })`
+ * by `wall_ids` and by `level` + `axis` + `axis_coord_ft`, shows `"Not checked"`
+ * when capacity is omitted, and places a live block on a new sheet.
+ *
+ * Run it: `npm run example -- modeled-shear-wall`
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const DEMAND_SRC = "Synthetic diaphragm reaction for example (use project lateral analysis)";
+const DEAD_SRC = "Synthetic roof and wall dead load per foot of solid pier";
+const FACTOR_SRC = "ASCE 7-22 2.4.1 ASD wind stability example";
+const UPLIFT_SRC = "Synthetic factored roof uplift per foot of solid pier";
+const CAP_SRC = "SDPWS 2021 Table 4.3A, wood structural panel shear wall (example value)";
+const ASPECT_SRC = "SDPWS 2021 Table 4.3.4, unreduced aspect ratio limit (example value)";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["struct.shear_wall_from_model"] },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-792", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Modeled shear wall check on a new sheet");
+    ctx.note({
+      publicNote:
+        "Model a two-wall shear line with a hosted door and window, run struct.shear_wall_from_model from the modeled walls, and place the live calc block on a new sheet.",
+    });
+
+    const level = building.level(ctx, { name: "Shear Wall Study L1", elevation: ft(0), buildingStory: true });
+    // Wall 1: 24 ft x 10 ft along X (y = 0) with a 3 ft door at 9.5 ft and a 4 ft window at 18 ft.
+    // Subtracting openings yields 8 ft, 5 ft, and 4 ft piers; 4 ft (h/L = 2.5) is excluded when limit = 2.0.
+    const w1 = building.walls(ctx, {
+      level,
+      height: ft(10),
+      thickness: units.in(5.5),
+      points: [{ x: ft(0), y: ft(0) }, { x: ft(24), y: ft(0) }],
+      label: "SW-A1",
+      values: { mark: "SW-A1" },
+    }).element(1);
+    building.door(ctx, { wall: w1, along: ft(9.5), width: ft(3), height: ft(7), mark: "D1" });
+    building.window(ctx, { wall: w1, along: ft(18), width: ft(4), height: ft(4), sill: ft(3), mark: "W1" });
+
+    // Wall 2: 12 ft x 10 ft solid wall along the same X line (y = 0), from x = 30 ft to 42 ft.
+    const w2 = building.walls(ctx, {
+      level,
+      height: ft(10),
+      thickness: units.in(5.5),
+      points: [{ x: ft(30), y: ft(0) }, { x: ft(42), y: ft(0) }],
+      label: "SW-A2",
+      values: { mark: "SW-A2" },
+    }).element(1);
+
+    const shown = (values: readonly { key: string; value: number | string | boolean | null; unit: string | null }[], key: string) => {
+      const v = values.find((x) => x.key === key);
+      if (!v) return "missing";
+      if (v.value === null) return "not checked";
+      return `${v.value}${v.unit && v.unit !== "ratio" && v.unit !== "ea" ? ` ${v.unit}` : ""}`;
+    };
+
+    // 1. Check by explicit wall_ids (single wall with door + window openings)
+    const byIds = ctx.calc({
+      calc: "struct.shear_wall_from_model",
+      inputs: {
+        wall_ids: [w1],
+        line_shear_kip: { value: 13, source: DEMAND_SRC },
+        dead_load_plf: { value: 200, source: DEAD_SRC },
+        dead_load_factor: { value: 0.6, source: FACTOR_SRC },
+        load_basis: "ASD",
+        uplift_plf: { value: 100, source: UPLIFT_SRC },
+        hold_down_offset_in: 6,
+        unit_shear_capacity_plf: { value: 1200, source: CAP_SRC },
+        aspect_ratio_limit: { value: 2.0, source: ASPECT_SRC },
+      },
+    });
+    if (!byIds.ok) throw new Error(byIds.reason);
+
+    // 2. Check the full shear line by level + axis + axis_coord_ft (picks up both SW-A1 and SW-A2)
+    const byAxis = ctx.calc({
+      calc: "struct.shear_wall_from_model",
+      inputs: {
+        level,
+        axis: "x",
+        axis_coord_ft: 0,
+        line_shear_kip: { value: 25, source: DEMAND_SRC },
+        dead_load_plf: { value: 200, source: DEAD_SRC },
+        dead_load_factor: { value: 0.6, source: FACTOR_SRC },
+        load_basis: "ASD",
+        uplift_plf: { value: 100, source: UPLIFT_SRC },
+        hold_down_offset_in: 6,
+        unit_shear_capacity_plf: { value: 1250, source: CAP_SRC },
+        aspect_ratio_limit: { value: 2.0, source: ASPECT_SRC },
+      },
+    });
+    if (!byAxis.ok) throw new Error(byAxis.reason);
+
+    // 3. Omit unit_shear_capacity_plf -> utilization is null ("not checked") with warning
+    const noCap = ctx.calc({
+      calc: "struct.shear_wall_from_model",
+      inputs: {
+        wall_ids: [w2],
+        line_shear_kip: { value: 6, source: DEMAND_SRC },
+      },
+    });
+    if (!noCap.ok) throw new Error(noCap.reason);
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.shear_wall_from_model")?.references.count ?? 0;
+
+    ctx.report("Single modeled wall with openings (SW-A1)", {
+      openings: shown(byIds.run.values, "opening_count"),
+      segments: shown(byIds.run.values, "segment_count"),
+      counted_segments: shown(byIds.run.values, "counted_segment_count"),
+      effective_shear_length: shown(byIds.run.values, "effective_shear_length"),
+      unit_shear: shown(byIds.run.values, "unit_shear"),
+      max_hold_down_tension: shown(byIds.run.values, "max_hold_down_tension"),
+      utilization: shown(byIds.run.values, "utilization"),
+      reference_cases: refCount,
+    });
+
+    ctx.report("Full shear line by level + axis (SW-A1 + SW-A2)", {
+      walls: shown(byAxis.run.values, "wall_count"),
+      counted_segments: shown(byAxis.run.values, "counted_segment_count"),
+      effective_shear_length: shown(byAxis.run.values, "effective_shear_length"),
+      unit_shear: shown(byAxis.run.values, "unit_shear"),
+      max_overturning_moment: shown(byAxis.run.values, "max_overturning_moment"),
+      utilization: shown(byAxis.run.values, "utilization"),
+    });
+
+    ctx.report("Omitted capacity (SW-A2)", {
+      unit_shear: shown(noCap.run.values, "unit_shear"),
+      utilization: shown(noCap.run.values, "utilization"),
+      warnings: noCap.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
+    });
+
+    // Place a live modeled shear wall calc block reading the full line on a new sheet
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MODELED SHEAR WALL CHECK (LINE A)" });
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      "struct.shear_wall_from_model",
+      { x: mm(25), y: mm(25) },
+      {
+        title: "MODELED SHEAR WALL CHECK — LINE A",
+        options: {
+          mark: "Line A (SW-A1 + SW-A2)",
+          wall_ids: `${w1},${w2}`,
+          line_shear_kip: 25,
+          line_shear_kip_source: DEMAND_SRC,
+          dead_load_plf: 200,
+          dead_load_plf_source: DEAD_SRC,
+          dead_load_factor: 0.6,
+          dead_load_factor_source: FACTOR_SRC,
+          load_basis: "ASD",
+          uplift_plf: 100,
+          uplift_plf_source: UPLIFT_SRC,
+          hold_down_offset_in: 6,
+          unit_shear_capacity_plf: 1250,
+          unit_shear_capacity_plf_source: CAP_SRC,
+          aspect_ratio_limit: 2.0,
+          aspect_ratio_limit_source: ASPECT_SRC,
+        },
+      },
+    );
   },
 });
 ```
