@@ -1051,7 +1051,7 @@ What is inside or behind a wall, a floor or a ceiling before anyone cuts or core
 servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult
 ```
 
-Topics: hidden services, what is inside the wall, behind the wall, before cutting, before coring, cut a wall, core drill, wall opening, planned opening, pipes in wall, ducts in wall, conduit in wall, live cable, circuit, panel, depth from face, services in zone, zone read, penetration, chase wall, what is in the floor, core the slab, slab opening, floor opening, above the ceiling, ceiling access panel, plenum, services in floor, services above ceiling
+Topics: hidden services, what is inside the wall, behind the wall, before cutting, before coring, cut a wall, core drill, wall opening, planned opening, pipes in wall, ducts in wall, conduit in wall, live cable, circuit, panel, depth from face, services in zone, zone read, penetration, chase wall, what is in the floor, core the slab, slab opening, floor opening, above the ceiling, ceiling access panel, plenum, services in floor, services above ceiling, pipe cap clearance, duct cap clearance, holes for pipe caps
 
 <details><summary>Example script</summary>
 
