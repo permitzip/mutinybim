@@ -1532,6 +1532,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const stations = thermal.listWeatherStations();\n    ctx.report("Built-in EPW stations", { count: stations.length, zones: stations.map((s) => s.climateZone) });\n  },\n});\n`,
   },
   {
+    name: "thermal.allocateSeatingGains",
+    summary: "Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.",
+    topics: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
+    searchPhrases: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
+    signature: "allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult",
+    example: kitExampleSource("seating-gains"),
+  },
+  {
     name: "thermal.siteClimate",
     summary: "The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning). Show `warning` beside any number that uses the zone.",
     topics: ["thermal", "climate zone", "climate", "latitude", "longitude", "weather", "station", "assumed", "warning", "ashrae 169", "iecc"],
@@ -17352,6 +17360,40 @@ export interface CostSourceDef {
   rates(): readonly CostRate[];
 }
 export type ReaderCostSources = readonly CostSourceDef[];
+/** cost.sourceFromTable: the table's column names for each field. description and currency are optional. */
+export interface CostRateTableColumns { readonly code: string; readonly measure: string; readonly per: string; readonly rate: string; readonly description?: string; readonly currency?: string }
+/** What the code column holds: codes in one classification system, or one native selector's values. */
+export type CostRateTableTarget = { readonly system: string } | { readonly selector: "classId" | "groupKey" | "typeId" | "sizeGroup" | "systemKind" };
+export interface CostRateTableSpec {
+  readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string;
+  /** ISO 4217, like USD. Rates are read to its minor units. */
+  readonly currency: string;
+  /** ISO 8601 date, like 2027-03-01. */
+  readonly effectiveDate: string;
+  readonly visibility: { readonly kind: "party_only" } | { readonly kind: "shared_with"; readonly parties: readonly string[] };
+  readonly columns: CostRateTableColumns; readonly target: CostRateTableTarget;
+  /** Your own spellings for units, mapped to bim-units codes ({ LF: "ft", SF: "ft2" }). Nothing else is guessed. */
+  readonly unitSpellings?: Readonly<Record<string, string>>;
+  /** "comma" or "tab". Left out: tab when the header row has a tab, else comma. */
+  readonly delimiter?: "comma" | "tab";
+  /** A digest recorded earlier (sha384: or sha512: and lowercase hex). A table that doesn't match is refused. */
+  readonly digest?: string;
+}
+/** A row left out, by its row number in the table (the header is row 1), and why. */
+export interface CostRateTableRejection { readonly row: number; readonly code: string; readonly why: string }
+export interface CostRateTableReport {
+  readonly rows: number; readonly accepted: number;
+  /** Accepted rates with more decimals than the currency's minor unit, rounded half away from zero. */
+  readonly rounded: number;
+  readonly delimiter: "comma" | "tab";
+  /** sha384: of the table text, line endings made \n, a byte-order mark and trailing newlines removed. */
+  readonly digest: string;
+  readonly rejected: readonly CostRateTableRejection[];
+  /** Rows that repeat an earlier row's code, measure and rate exactly: left out, the earlier row prices. */
+  readonly repeated: readonly { readonly row: number; readonly sameAs: number }[];
+  readonly spellings: readonly { readonly from: string; readonly to: string; readonly rows: readonly number[] }[];
+}
+export interface CostRateTableImport { readonly source: CostSourceDef; readonly report: CostRateTableReport }
 /** Which rooms cost.roomWallFinishes measures. Default: every room. */
 export interface RoomWallFinishesSpec {
   readonly spaceIds?: readonly string[];
@@ -17523,6 +17565,86 @@ export interface EgressReport {
   readonly linkedNearIds: readonly string[];
   /** Linked models that were not fully read. */
   readonly linkedUnread: readonly string[];
+}
+
+/** Pieces of one size to find places for. */
+export interface LayoutItemSpec {
+  /** Names the pieces: "desk" gives desk-1, desk-2. */
+  readonly key: string;
+  readonly label?: string;
+  readonly count: number;
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly height: Measure;
+  /** Its bottom above the floor. Default 0. */
+  readonly baseOffset?: Measure;
+  /** \`wall\`: its back on a wall, facing the room. \`open\`: anywhere on the floor, nearest the middle first. */
+  readonly place: "wall" | "open";
+  /** Floor to keep free of bodies in front of it, and on each side. Default 0. */
+  readonly clearFront?: Measure;
+  readonly clearSides?: Measure;
+  /** Default furniture. */
+  readonly category?: "furniture" | "casework";
+}
+export interface LayoutProposalSpec {
+  /** The room, by id or number. */
+  readonly space: string;
+  /** Names this layout. Ids start with it, so a second run finds the pieces placed before. */
+  readonly name: string;
+  readonly items: readonly LayoutItemSpec[];
+  /** Between the places tried. Default 150 mm. A smaller step finds tighter arrangements and takes longer. */
+  readonly step?: Measure;
+  /** Placed parts to treat as pieces too, by id. */
+  readonly also?: readonly string[];
+  /** Ids to read as not there. */
+  readonly setAside?: readonly string[];
+  /** How deep a door's clear path reaches into the room. Default 48 in., a layout default and not a code value. */
+  readonly approach?: Measure;
+  /** How far a piece may overlap something and still only touch it. Default 1 mm, at most 50 mm. */
+  readonly touch?: Measure;
+}
+/** What to give building.furniture for one piece. */
+export interface LayoutPlacement {
+  readonly id: string;
+  readonly level: string;
+  readonly at: PlanPoint;
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly height: Measure;
+  readonly baseOffset: Measure;
+  readonly rotationDeg: number;
+  readonly category: "furniture" | "casework";
+  readonly label: string;
+}
+export interface LayoutProposalPiece {
+  readonly item: string;
+  /** kept: in the model already, and left where it stands. */
+  readonly state: "new" | "kept";
+  readonly place: LayoutPlacement;
+  /** The floor it needs, its own included. */
+  readonly clearZone: readonly PlanPoint[];
+}
+export interface LayoutProposalItem {
+  readonly item: string;
+  readonly wanted: number;
+  readonly kept: number;
+  /** Places tried, and how many hold one piece by itself. */
+  readonly tried: number;
+  readonly fits: number;
+  /** What stopped the other places, most often first. A place stopped by two things counts under each. */
+  readonly against: readonly { readonly what: RoomLayoutClash["kind"] | "unread"; readonly places: number }[];
+}
+export interface LayoutProposalResult {
+  readonly space: string;
+  readonly number: string;
+  readonly name: string;
+  /** none_found: no arrangement among the places tried. stopped: the search reached its limit first. kept_piece_problem: see problems. */
+  readonly status: "found" | "none_found" | "stopped" | "kept_piece_problem";
+  readonly step: Measure;
+  readonly pieces: readonly LayoutProposalPiece[];
+  readonly items: readonly LayoutProposalItem[];
+  /** Pieces placed before that no longer match their item or no longer fit. */
+  readonly problems: readonly { readonly id: string; readonly why: string }[];
 }
 
 /** A piece to try in a room before you place it: a box turned about its middle. */
@@ -17998,27 +18120,38 @@ export interface SunHoursResult {
   /** What casts no shade in this count, in words. */
   readonly notCounted: readonly string[];
 }
-/** FF&E values for a furniture type (building.ffeValues). Every field optional; give at least one. vendorSize is the vendor's stated size, kept apart from the modelled box. No prices. */
+/** FF&E values for a furniture type. Every field is optional; give at least one. Sizes are the vendor's, kept apart from the modelled box. */
 export interface FfeValuesSpec {
-  readonly tag?: string; readonly vendor?: string; readonly itemCode?: string; readonly finish?: string; readonly fabric?: string;
+  readonly tag?: string;
+  readonly vendor?: string;
+  readonly itemCode?: string;
+  readonly finish?: string;
+  readonly fabric?: string;
   readonly vendorSize?: { readonly width?: Measure; readonly depth?: Measure; readonly height?: Measure };
+  /** Order to delivery, like units.of("time", 8, "wk"). Needs \`source\`: no lead time is guessed. */
+  readonly leadTime?: Measure;
+  /** Where the vendor's values came from: a quote number, a catalogue page. */
+  readonly source?: string;
+  /** The revision or date of that source. Needs \`source\`. */
+  readonly sourceRevision?: string;
 }
-/** building.ffeSchedule options. rooms: space ids or numbers; absent, every piece of furniture. */
-export interface FfeScheduleSpec { readonly rooms?: readonly string[] }
-/** A field an FF&E row counts when blank. */
-export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
-/** One FF&E item: a furniture type with the same values and modelled size. rooms are inferred from where each piece stands. missing: the fields it has no value for. */
-export interface FfeScheduleRow {
-  readonly tag: string | null; readonly name: string; readonly typeId: string | null;
-  readonly vendor: string | null; readonly itemCode: string | null; readonly finish: string | null; readonly fabric: string | null;
-  readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
-  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
-  readonly quantity: number; readonly ids: readonly string[];
-  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
-  readonly inNoRoom: number; readonly missing: readonly FfeField[];
+export interface FfeScheduleSpec {
+  /** Only pieces standing in these rooms, by space id or number. Absent: every piece of furniture. */
+  readonly rooms?: readonly string[];
+  /** The revision each source is at now, as you know it. An item quoting an older one reads "stale"; a source you leave out reads "not_checked". */
+  readonly current?: readonly { readonly source: string; readonly revision: string }[];
 }
 /** rows sorted by tag (untagged last). missing: how many rows have no value for each field; a blank is counted, never filled. */
-export interface FfeScheduleResult { readonly rows: readonly FfeScheduleRow[]; readonly quantity: number; readonly missing: Readonly<Record<FfeField, number>> }
+export interface FfeScheduleResult {
+  readonly rows: readonly FfeScheduleRow[];
+  readonly quantity: number;
+  /** How many rows have no value for each field: tag, vendor, itemCode, finish, fabric, vendorSize. */
+  readonly missing: Readonly<Record<FfeField, number>>;
+  /** Tags more than one item carries. */
+  readonly sharedTags: readonly { readonly tag: string; readonly items: number }[];
+  /** How many rows lack each procurement value, and how many quote a source that is no longer current. */
+  readonly procurement: { readonly missing: Readonly<Record<FfeProcurementField, number>>; readonly stale: number };
+}
 
 export type SpaceAdjacencyRelation =
   | "required"
@@ -19508,6 +19641,26 @@ export interface CompileEpJsonSpec {
 /** What a space's load numbers cover: the coil (room plus outdoor air, sensible and latent) or the room's sensible load alone. */
 export type ThermalLoadBasis = "coil_with_ventilation" | "zone";
 export type DesignOutdoorAirSource = "authored" | "space_use" | "load_point" | "ashrae_default" | "ventilation_calc";
+export interface AllocateSeatingGainsSpec {
+  readonly spaceId: string;
+  readonly interval: string;
+  readonly source: string;
+  readonly people: number;
+  readonly totalWPerPerson: number;
+  readonly sensibleWPerPerson: number;
+  readonly lightingW: number;
+  readonly areas: readonly { readonly id: string; readonly people: number; readonly lightingW: number }[];
+}
+
+export interface AllocateSeatingGainsResult {
+  readonly spaceId: string;
+  readonly interval: string;
+  readonly source: string;
+  readonly areas: readonly { readonly id: string; readonly people: number; readonly sensibleW: number; readonly latentW: number; readonly lightingW: number }[];
+  readonly remaining: { readonly people: number; readonly sensibleW: number; readonly latentW: number; readonly lightingW: number };
+  readonly totalW: number;
+}
+
 export interface CompiledDesignOutdoorAir {
   readonly spaceId: string;
   readonly zoneName: string;
@@ -20321,6 +20474,12 @@ export interface CreateMechanicalSchematicViewResult {
   readonly name: string;
   readonly kind: MechanicalSchematicViewKind;
 }
+/** One request per layout script. Supply UUIDs from the host, with a fresh requestId for each new save. */
+export type ShowcaseRequest =
+  | { action: "status" }
+  | { action: "save"; requestId: string; title: string; description?: string; organization?: string; slug?: string; file?: string }
+  | { action: "publish"; id: string; listed: boolean; portfolio: boolean; consent: true }
+  | { action: "withdraw"; id: string; link: string };
 export type RenderingMaterialPattern = "solid" | "concrete" | "brick" | "wood" | "metal" | "glass" | "tile" | "gypsum" | "insulation" | "earth" | "stone" | "fabric" | "foliage" | "water";
 export interface RenderingMaterialTextureMaps {
   readonly albedo?: string; readonly normal?: string; readonly roughness?: string; readonly ao?: string;
@@ -21346,85 +21505,44 @@ export interface FirestopComparison {
 /** \`within\`: inside every limit typed. \`outside\`: past at least one. \`not_known\`: past none, and at least one couldn't be read. \`no_listing\`: no listing given has that name. */
 export type FirestopMatch = "within" | "outside" | "not_known" | "no_listing";
 export type FirestopLimit = "hours" | "host_kind" | "host_thickness" | "run_kind" | "material" | "size" | "insulation" | "space" | "way";
-/** Pieces of one size to find places for. */
-export interface LayoutItemSpec {
-  /** Names the pieces: "desk" gives desk-1, desk-2. */
-  readonly key: string;
-  readonly label?: string;
-  readonly count: number;
-  readonly width: Measure;
-  readonly depth: Measure;
-  readonly height: Measure;
-  /** Its bottom above the floor. Default 0. */
-  readonly baseOffset?: Measure;
-  /** \`wall\`: its back on a wall, facing the room. \`open\`: anywhere on the floor, nearest the middle first. */
-  readonly place: "wall" | "open";
-  /** Floor to keep free of bodies in front of it, and on each side. Default 0. */
-  readonly clearFront?: Measure;
-  readonly clearSides?: Measure;
-  /** Default furniture. */
-  readonly category?: "furniture" | "casework";
-}
-export interface LayoutProposalSpec {
-  /** The room, by id or number. */
-  readonly space: string;
-  /** Names this layout. Ids start with it, so a second run finds the pieces placed before. */
+/** The fields a row counts when blank. */
+export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
+export type FfeProcurementField = "leadTime" | "source" | "sourceRevision";
+export interface FfeScheduleRow {
+  readonly tag: string | null;
+  /** The element type's name, else the piece's own type name. */
   readonly name: string;
-  readonly items: readonly LayoutItemSpec[];
-  /** Between the places tried. Default 150 mm. A smaller step finds tighter arrangements and takes longer. */
-  readonly step?: Measure;
-  /** Placed parts to treat as pieces too, by id. */
-  readonly also?: readonly string[];
-  /** Ids to read as not there. */
-  readonly setAside?: readonly string[];
-  /** How deep a door's clear path reaches into the room. Default 48 in., a layout default and not a code value. */
-  readonly approach?: Measure;
-  /** How far a piece may overlap something and still only touch it. Default 1 mm, at most 50 mm. */
-  readonly touch?: Measure;
+  readonly typeId: string | null;
+  readonly vendor: string | null;
+  readonly itemCode: string | null;
+  readonly finish: string | null;
+  readonly fabric: string | null;
+  /** As the vendor states it. Each is null when not given. */
+  readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
+  /** The modelled box as placed. The vendor's size never changes it. */
+  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
+  readonly quantity: number;
+  readonly ids: readonly string[];
+  /** The rooms they stand in, worked out from where each stands (basis "inferred"). */
+  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
+  readonly inNoRoom: number;
+  /** The fields this item has no value for. */
+  readonly missing: readonly FfeField[];
+  /** What the vendor states about supply. \`leadTime\` is null when none is given or it has no source (then \`unsourcedLeadTime\` holds it). */
+  readonly procurement: {
+    readonly leadTime: Measure | null;
+    readonly unsourcedLeadTime: Measure | null;
+    readonly source: string | null;
+    readonly sourceRevision: string | null;
+    readonly sourceStatus: FfeSourceStatus;
+    readonly missing: readonly FfeProcurementField[];
+  };
 }
-/** What to give building.furniture for one piece. */
-export interface LayoutPlacement {
-  readonly id: string;
-  readonly level: string;
-  readonly at: PlanPoint;
-  readonly width: Measure;
-  readonly depth: Measure;
-  readonly height: Measure;
-  readonly baseOffset: Measure;
-  readonly rotationDeg: number;
-  readonly category: "furniture" | "casework";
-  readonly label: string;
-}
-export interface LayoutProposalPiece {
-  readonly item: string;
-  /** kept: in the model already, and left where it stands. */
-  readonly state: "new" | "kept";
-  readonly place: LayoutPlacement;
-  /** The floor it needs, its own included. */
-  readonly clearZone: readonly PlanPoint[];
-}
-export interface LayoutProposalItem {
-  readonly item: string;
-  readonly wanted: number;
-  readonly kept: number;
-  /** Places tried, and how many hold one piece by itself. */
-  readonly tried: number;
-  readonly fits: number;
-  /** What stopped the other places, most often first. A place stopped by two things counts under each. */
-  readonly against: readonly { readonly what: RoomLayoutClash["kind"] | "unread"; readonly places: number }[];
-}
-export interface LayoutProposalResult {
-  readonly space: string;
-  readonly number: string;
-  readonly name: string;
-  /** none_found: no arrangement among the places tried. stopped: the search reached its limit first. kept_piece_problem: see problems. */
-  readonly status: "found" | "none_found" | "stopped" | "kept_piece_problem";
-  readonly step: Measure;
-  readonly pieces: readonly LayoutProposalPiece[];
-  readonly items: readonly LayoutProposalItem[];
-  /** Pieces placed before that no longer match their item or no longer fit. */
-  readonly problems: readonly { readonly id: string; readonly why: string }[];
-}`;
+/**
+ * How an item's source compares with the revisions the caller says are current. \`not_checked\`: the caller gave no current
+ * revision for this source, or the item records none. \`no_source\`: the item doesn't say where its values came from.
+ */
+export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
@@ -21543,7 +21661,7 @@ export function referenceMarkdown(): string {
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
-    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. Only the owner can create or end links in the hosted editor.",
+    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. On hosted Main the owner can request status, save privately, publish or withdraw with `rendering.showcaseRelease(ctx, request)`. See the `showcase-release` example.",
     "",
     "## Start here: whole example scripts",
     "",
