@@ -5158,6 +5158,13 @@ export default defineScript({
     topics: ["conduit fill", "current carrying conductors", "CCC", "conduit derating", "shared raceway", "ampacity adjustment", "neutral duty", "phase only", "no neutral", "zero neutrals", "neutralCount", "phaseOnlyLinkIds", "310.15(C)(1)", "EMT", "FMC", "FMC fill", "flexible metal conduit", "flexible conduit fill", "nec.conduit_fill", "electrical.conduit_fill"],
   },
   {
+    name: "electrical.setExtraConductors",
+    summary: "Replace all extra wires on one electrical link, or clear with []. Use reads.all. First assign conduit segments with routes.assignServiceRuns. Supply only additions beyond a complete single set. They follow its phase size, material and insulation. One row per segmentId and role. Give positive count and explicit currentCarrying for simultaneous use (all switched hots, at least one traveler, zero for spares). Verify the switching assumptions separately. electrical.conduitReview counts each extra for fill and only currentCarrying for adjustment. Takeoff adds each wire's straight segment length once. Update rows after reassigning spans. No switch or route inference.",
+    signature: "setExtraConductors(ctx: ScriptContext, linkId: string, rows: readonly ExtraConductor[]): void",
+    example: kitExampleSource("extra-conductors"),
+    topics: ["extra conductors", "extra wires", "additional conductors", "three-way travelers", "3-way travelers", "travellers", "traveler wires", "switched hot", "spare wire", "per segment conductors", "conductor takeoff", "electrical.extra_conductors"],
+  },
+  {
     name: "electrical.wirewayFill",
     summary: "Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366. Use clear internal lengths and the insulated conductor inventory including grounds. Set additionalSpliceArea to zero for no splices or taps. Checks 20% conductor fill, 75% splice fill and an optional tighter targetPct. Reports minimum_in2 for fill only and flags over 30 current-carrying conductors for ampacity review. Repeat at each section. Verify bend and pull space, listing, access, amendments and wire areas separately. Read only.",
     signature: "wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult",

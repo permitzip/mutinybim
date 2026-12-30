@@ -460,6 +460,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     topics: ["list view annotations", "view-annotations", "annotation IDs", "drawing items", "ownerId", "sheet annotations", "detail lines", "tags", "dimensions", "notes", "page", "paging", "bim_list_view_annotations"],
   },
+  { name: "condensate-pump-lift", title: "Lift condensate with a generic pump",
+    builds: "Drains a low fan coil unit by gravity into the generic condensate pump and lifts the pump's discharge to an overhead condensate drain with routes.connectInto. The pump is not a product: its size is a placeholder and it states no rating. The script types the flow it needs and where that came from.",
+    topics: ["condensate pump", "condensate lift", "lift", "pump", "condensate", "fan coil", "pumped discharge", "routes.connectInto", "equipment.place", "builtin:plumbing-condensate-pump@1"] },
   { name: "condensate-stack", title: "Condensate stack", builds: "Read the Stacks list on Showcase P-001 or name a synthetic condensate stack CD-1 on a new model.",
     topics: ["condensate stack", "plumbing", "CD", "riser"] },
   { name: "door-type-tag", title: "Assigned door type", builds: "Places a door type tag on a plan and reads the same type from the door schedule.",
@@ -1771,6 +1774,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.",
     topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
+  },
+  {
+    name: "extra-conductors",
+    title: "Add three-way travelers on one conduit span",
+    fixture: "showcase",
+    builds: "Preview two lighting spans on a fresh Showcase. Add two travelers only on the second span and compare fill and adjustment for one simultaneous traveler.",
+    topics: ["electrical.setExtraConductors", "travelers", "switched hot", "spare wire", "segment inventory", "extra conductors"],
   },
   {
     name: "phase-only-fill",

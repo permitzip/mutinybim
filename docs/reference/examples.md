@@ -10331,6 +10331,70 @@ export default defineScript({
 });
 ```
 
+## Lift condensate with a generic pump
+
+Drains a low fan coil unit by gravity into the generic condensate pump and lifts the pump's discharge to an overhead condensate drain with routes.connectInto. The pump is not a product: its size is a placeholder and it states no rating. The script types the flow it needs and where that came from.
+
+Run it: `npm run example -- condensate-pump-lift`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/condensate-pump-lift.ts`](../../packages/bim-script/examples/condensate-pump-lift.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A fan coil unit whose drain can't fall to a receptor, lifted by a generic condensate pump.
+ *
+ * The unit drains by gravity into the pump. The pump's discharge rises to an
+ * overhead condensate drain that falls away again. Only the discharge may
+ * rise: the drain into the pump keeps its slope.
+ *
+ * The pump is generic. Its size and connections are placeholders, and it
+ * states no rating. The lift below is measured from the pipe drawn. The flow
+ * is an example: use your unit's own figure, then pick a pump rated for both.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- condensate-pump-lift`.
+ */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(600 + x), y: ft(690 + y) });
+const UNIT = "example.low-fan-coil";
+const FLOW_GPM = 0.05;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Lift a fan coil unit's condensate to an overhead drain with a generic pump." },
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const body = parts.part("Sample fan coil unit", { category: "mechanical_equipment", type: "Floor standing" });
+    body.box({ length: inch(36), width: inch(12), height: inch(24) });
+    body.connector("front", { id: "condensate", label: "Condensate drain", domain: "pipe", systemKind: "condensate", shape: "round", diameter: inch(0.75), flowDirection: "out" });
+    ctx.edit({ type: "save_part_types", label: "Sample fan coil unit", types: [{ typeId: UNIT, definition: body.build() }] });
+
+    const system = { id: "lift-example-cd", kind: "condensate", name: "Condensate (lift example)" } as const;
+    const slope = { rise: inch(0.25), per: ft(1) };
+    const small = routes.pipe(inch(0.75), "pvc");
+
+    // The overhead drain, falling east, and the unit low on the floor.
+    const main = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1.25), "pvc"), system, height: ft(9), slope, points: [at(2, 6), at(20, 6)] });
+    const unit = equipment.place(ctx, { level, type: UNIT, at: at(0, 0), height: ft(1), mark: "FCU-L1" });
+
+    const pump = equipment.place(ctx, {
+      level, type: "builtin:plumbing-condensate-pump@1", at: at(6, 0), height: inch(12), mark: "CP-L1",
+      values: { serves: "FCU-L1", pump_flow_needed_gpm: FLOW_GPM, pump_duty_source: "Example only" },
+    });
+    // Into the pump by gravity, then up and over to the drain. The discharge port is pumped, so the pipe may rise.
+    routes.along(ctx, { level, domain: "pipe", size: small, system, slope, from: unit.connector("condensate"), to: pump.connector("in"), points: [] });
+    const lift = routes.connectInto(ctx, { from: [{ elementId: pump.id, port: "out" }], into: main.segment(1) });
+    ctx.report("condensate-pump", { pump: pump.id, lift });
+    ctx.label("FCU-L1 drains to pump CP-L1, which lifts to the overhead drain");
+  },
+});
+```
+
 ## Condensate stack
 
 Read the Stacks list on Showcase P-001 or name a synthetic condensate stack CD-1 on a new model.
@@ -31915,6 +31979,52 @@ export default defineScript({
     const review = electrical.conduitReview(ctx, segmentId);
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
+  },
+});
+```
+
+## Add three-way travelers on one conduit span
+
+Preview two lighting spans on a fresh Showcase. Add two travelers only on the second span and compare fill and adjustment for one simultaneous traveler.
+
+Run it: `npm run example -- extra-conductors --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/extra-conductors.ts`](../../packages/bim-script/examples/extra-conductors.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview two possible spans on a fresh Showcase. No switch layout is inferred. */
+import { defineScript, electrical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const linkId = "ckt-hp-ltg2";
+    if (!ctx.model.find(linkId) || !ctx.model.find("L1")) {
+      ctx.report("Lighting", "Open a fresh Showcase to preview the lighting circuit.");
+      return;
+    }
+    const design = routes.serviceDesign(ctx, linkId, "electrical");
+    if (ctx.model.find("etype:feeder:LT20") || routes.serviceRuns(ctx, linkId).length ||
+        (design && typeof design === "object" && ("conductors" in design || "feederType" in design || "extraConductors" in design))) {
+      throw new Error("Use a fresh Showcase with no LT20 type, conductor selection or assigned spans on this circuit.");
+    }
+    ctx.note({ publicNote: "Preview an ordinary lighting circuit with an extra pair of three-way travelers on the second span." });
+    ctx.edit({ type: "save_catalog_entry", entry: {
+      type: "feeder_type", mark: "LT20", ratingA: 20, poles: 1, insulation: "THHN", description: "Lighting",
+      conductors: { sets: 1, material: "cu", phaseSize: "10", neutralSize: "10", groundSize: "10" },
+      conduit: { type: "emt", tradeSize: "1/2" }, conduitBelowGrade: null,
+    } });
+    const run = routes.along(ctx, {
+      level: "L1", domain: "conduit", size: routes.conduit(units.in(0.5), "emt"),
+      system: { id: "lt20-power", kind: "power", name: "Lighting" }, height: units.ft(9),
+      points: ([[2, 4], [2, 8], [7, 8]] as const).map(([x, y]) => ({ x: units.ft(x), y: units.ft(y) })),
+    });
+    const first = run.segment(1), second = run.segment(2);
+    ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: "LT20" }, realizedBy: [first, second] });
+    // Count both for fill and takeoff. This example assumes one energized at a time.
+    electrical.setExtraConductors(ctx, linkId, [{ segmentId: second, role: "traveler", count: 2, currentCarrying: 1 }]);
+    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id));
   },
 });
 ```

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { necCite, necNameOnly, noTablesForCode, parseConductorSize, resolveNecEdition, type NecEdition } from "@permitzip/bim-calc";
 import {
-  fittingBody, isKnownServiceRole, isLiveElement, linkAdapterId, readRecordedCode, samePoint, sameSize,
+  fittingBody, isKnownServiceRole, isLiveElement, linkAdapterId, linkDesign, readRecordedCode, samePoint, sameSize,
   segmentLength3, serviceLinksByRun, straightPiece, type ModelState, type RunPoint, type RunSegment, type ServiceLink,
 } from "@permitzip/bim-kernel";
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-kernel/packs";
@@ -73,10 +73,12 @@ function inventory(elements: Elements, link: ServiceLink): FillConductor[] | str
 /** Conditional Table 310.15(C)(1) screen for the same complete sets used for
  * fill. Count each phase and each 1P return. EGCs occupy space only. For a
  * multipole circuit, pole count alone cannot resolve 310.15(E) neutral duty. */
-function carryingScreen(nec: NecEdition, count: number, unresolvedNeutralLinkIds: readonly string[]) {
+function carryingScreen(nec: NecEdition, count: number, unresolvedNeutralLinkIds: readonly string[], extras: readonly Extra[]) {
+  count += extras.reduce((sum, row) => sum + row.currentCarrying, 0);
   const basis = {
     cite: necCite(nec, "ccc_adjustment"),
-    assumptions: "All assigned sets simultaneous. Count phases and single-pole returns. Exclude equipment grounds. No exceptions applied.",
+    assumptions: "All assigned sets simultaneous. Count phases and single-pole returns. Exclude equipment grounds. No exceptions applied." +
+      (extras.length ? " Include declared simultaneous counts for extra conductors." : ""),
     review: "Check route continuity, exceptions, ambient correction and terminal limits separately. Final ampacity unverified.",
   };
   const at = (currentCarrying: number) => ({ currentCarrying, factor: adjustmentFactor(nec, currentCarrying) });
@@ -164,6 +166,7 @@ function continuousEmt(elements: Elements, assignments: ReturnType<typeof servic
 export function conduitFillReader(model: Pick<ModelState, "elements">) {
   const { elements } = model;
   const assignments = serviceLinksByRun(elements);
+  const extrasByLink = new Map<ServiceLink, ReturnType<typeof extraInventory>>();
   const partOfLongRun = continuousEmt(elements, assignments);
   const nec = recordedNec(elements);
   const outsideNec = modelCodeOutsideNec(model);
@@ -197,6 +200,7 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
       return unknown("Cannot confirm more than 24 inches of continuous EMT. Check the bends, assignments and possible nipple exceptions.");
     }
     const conductors: FillConductor[] = [];
+    const extraConductors: (Extra & { linkId: string })[] = [];
     let carrying = 0;
     const phaseOnlyLinkIds: string[] = [];
     const unresolvedNeutralLinkIds: string[] = [];
@@ -209,12 +213,106 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
       if (!wires.some(w => w.role === "neutral")) phaseOnlyLinkIds.push(link.id);
       else if (poles === 1) carrying++;
       else unresolvedNeutralLinkIds.push(link.id);
+      if (hasExtraConductors(link)) {
+        if (!extrasByLink.has(link)) extrasByLink.set(link, extraInventory(elements, link));
+        const additions = extrasByLink.get(link);
+        if (typeof additions === "string") return unknown(`${link.id}: ${additions}`);
+        if (!additions) continue;
+        for (const extra of additions.bySegment.get(segmentId) ?? []) {
+          conductors.push({ ...additions.phase, role: extra.role, count: extra.count });
+          extraConductors.push({ linkId: link.id, ...extra });
+        }
+      }
     }
     const result = installedConduitFill(nec, conduitType, trade.metric, conductors);
     if (result.status === "unverified") return { ...unknown(result.reason), conduitType };
-    return { ...subject, conduitType, ...result, phaseOnlyLinkIds, adjustment: carryingScreen(nec, carrying, unresolvedNeutralLinkIds) };
+    return { ...subject, conduitType, ...result, phaseOnlyLinkIds, extraConductors, adjustment: carryingScreen(nec, carrying, unresolvedNeutralLinkIds, extraConductors) };
   };
 }
+
+const id = z.string().min(1).max(200).refine(value => value.trim() === value);
+const row = z.object({
+  segmentId: id,
+  role: z.enum(["traveler", "switched_hot", "spare"]),
+  count: z.number().int().positive().max(1000),
+  currentCarrying: z.number().int().nonnegative(),
+}).strict().refine(r => {
+  if (r.role === "spare") return r.currentCarrying === 0;
+  if (r.role === "switched_hot") return r.currentCarrying === r.count;
+  return r.currentCarrying > 0 && r.currentCarrying <= r.count;
+});
+const additions = z.object({ version: z.literal(1), rows: z.array(row).min(1).max(10000) }).strict();
+type Extra = z.infer<typeof row>;
+
+function rawExtras(link: ServiceLink): unknown {
+  const design = linkDesign(link, "electrical");
+  return design && typeof design === "object" && "extraConductors" in design ? design.extraConductors : undefined;
+}
+
+/** QTO must invalidate even when a previously unreadable span becomes measurable. */
+export function hasExtraConductors(link: ServiceLink): boolean {
+  return rawExtras(link) !== undefined;
+}
+
+/** Same construction as the phase on one complete assigned set. A whole-link
+ * replacement keeps a repeated edit idempotent. Never ignore a stale row. */
+export function extraInventory(elements: Elements, link: ServiceLink) {
+  const raw = rawExtras(link);
+  if (raw === undefined) return null;
+  const parsed = additions.safeParse(raw);
+  if (!parsed.success) return "Check the extra conductor roles, counts and simultaneous current-carrying counts.";
+  const wires = inventory(elements, link);
+  if (typeof wires === "string") return wires;
+  const phase = wires.find(w => w.role === "phase");
+  if (!phase) return "Confirm phase construction before adding extra conductors.";
+  const assigned = new Set<string>(link.realizedBy);
+  const bySegment = new Map<string, Extra[]>();
+  let lengthMm = 0;
+  for (const extra of parsed.data.rows) {
+    const segment = elements[extra.segmentId];
+    if (!assigned.has(extra.segmentId) || !isLiveElement(segment) || segment.kind !== "run_segment" || segment.domain !== "conduit" ||
+        segment.size.shape !== "conduit" || conduitProduct(segment.size.conduitType)?.isCable) {
+      return "Assign each extra conductor to a conduit segment on this link. Remove stale rows after reassigning runs.";
+    }
+    const rows = bySegment.get(segment.id) ?? [];
+    if (rows.some(previous => previous.role === extra.role)) return "Give one extra conductor count per role and segment.";
+    rows.push(extra);
+    bySegment.set(segment.id, rows);
+    const length = segmentLength3(segment);
+    if (!Number.isFinite(length) || length <= 0) return "Check the length of each segment carrying extra conductors.";
+    lengthMm += length * extra.count;
+  }
+  return { bySegment, phase, lengthMm };
+}
+
+const editInput = z.object({ linkId: id, rows: z.array(row).max(10000) }).strict();
+export const EXTRA_CONDUCTOR_PLAN: PackReadDef = {
+  id: "electrical.extra_conductors",
+  label: "Plan extra phase-size conductors on assigned conduit segments",
+  run({ elements }, input, scope) {
+    if (!["service_link", "service_catalog", "run_segment"].every(kind => scope?.holdsAll(kind))) {
+      return { refused: "Include service_link, service_catalog and run_segment in reads.kinds or use reads.all." };
+    }
+    const parsed = editInput.safeParse(input);
+    if (!parsed.success) return { refused: "Give linkId and rows with segmentId, role, positive count and currentCarrying. Count all switched hots, at least one traveler and no spares." };
+    const { linkId, rows } = parsed.data;
+    const link = elements[linkId];
+    if (link?.kind !== "service_link" || linkAdapterId(link) !== "electrical" || link.trade !== "electrical") {
+      return { refused: "Choose an electrical circuit or feeder." };
+    }
+    const current = linkDesign(link, "electrical");
+    if (current !== undefined && (!current || typeof current !== "object" || Array.isArray(current))) {
+      return { refused: "Check the electrical design before editing extra conductors." };
+    }
+    const electrical: Record<string, unknown> = { ...current };
+    if (rows.length) electrical.extraConductors = { version: 1, rows };
+    else delete electrical.extraConductors;
+    const design = { electrical };
+    const result = extraInventory(elements, { ...link, design });
+    if (typeof result === "string") return { refused: result };
+    return { command: { type: "edit_service_link", linkId, design } };
+  },
+};
 
 const fillInput = z.object({ segmentId: z.string().trim().min(1).max(200) }).strict();
 
