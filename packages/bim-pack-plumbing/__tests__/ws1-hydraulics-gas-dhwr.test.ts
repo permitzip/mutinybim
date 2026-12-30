@@ -744,13 +744,28 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     ]);
   }
 
-  function ratedLoop(rating: Record<string, number>, maxVelocityFps = 10) {
+  function ratedLoop(rating: Record<string, number | string>, maxVelocityFps = 10) {
     const pump = { ...RECIRC_PUMP(25), typeValues: { external_pump: true, ...rating } };
     const model = buildDhwr(25, { designFlowGpm: 2, maxVelocityFps }, pump);
     const report = pipeSystemReportOf(model.elements, "sys-dhwr");
     if (report?.kind !== "water") throw Error("Expected a return pressure report");
     return { report, sizing: runSizeSystem(model, "sys-dhwr") };
   }
+
+  it("requires the pump curve to cover the design flow, including its endpoints", () => {
+    const check = (lo: number, hi: number) => ratedLoop({
+      pump_curve: JSON.stringify({ kind: "table_lookup", independent: [lo, hi], dependent: [35, 30], interpolation: "linear" }),
+    });
+    for (const { report, sizing } of [check(0, 1), check(3, 5)]) {
+      expect(report.pass).toBeNull();
+      expect(report.dhwr?.pump?.availableHeadAtDutyFt).toBeNull();
+      expect(report.unverified).toContainEqual(expect.stringMatching(/curve covering 2 gpm/i));
+      expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+      expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "pump_duty_unknown" }));
+    }
+    expect(check(0, 2).report.pass).toBe(true);
+    expect(check(2, 4).report.pass).toBe(true);
+  });
 
   it("withholds a pass for a connected pump with no curve or complete duty rating", () => {
     const incomplete: Record<string, number>[] = [{}, { rated_gpm: 5 }, { rated_head_ft: 30 }];

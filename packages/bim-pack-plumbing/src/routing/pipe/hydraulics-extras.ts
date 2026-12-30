@@ -251,6 +251,11 @@ export function evaluatePumpCurve(elements: Elements, part: PartInstance, flowGp
     null;
   if (curve) {
     const ev = evaluatePerformanceCurve(curve, Math.max(0, flowGpm));
+    // A clamped endpoint (or a polynomial outside its stated range) is
+    // not a measured pump duty. Do not infer either a pass or a shortfall.
+    if (ev.extrapolated) {
+      return { curve, ratedGpm, ratedHeadFt, availableHeadAtDutyFt: null, meetsDuty: null, extrapolated: true };
+    }
     const head = Math.max(0, ev.value);
     return {
       curve,
@@ -351,6 +356,9 @@ export function dhwrPumpIssue(pump: DhwrPumpMetadata, flowGpm: number, headFt: n
     return pump.hasCurve
       ? `${pump.label} delivers ${pump.availableHeadAtDutyFt} ft at ${r(flowGpm, 2)} gpm, less than the ${r(headFt, 2)} ft loop head required`
       : `${pump.label} is rated for ${pump.ratedGpm} gpm at ${pump.ratedHeadFt} ft of head. The loop needs ${duty}.`;
+  }
+  if (pump.hasCurve && pump.availableHeadAtDutyFt === null) {
+    return `Cannot verify ${pump.label}. Provide a pump curve covering ${r(flowGpm, 2)} gpm.`;
   }
   // A missing fitting loss can also withhold a pass. It has its own finding.
   return pump.meetsDuty === null && pump.availableHeadAtDutyFt === null
