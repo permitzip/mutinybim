@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.compareDuctSize`](#mechanicalcompareductsize): Compare the drawn duct with an exact alternative at the same carried airflow.
 - [`mechanical.sizeDucts`](#mechanicalsizeducts): Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`.
 - [`mechanical.airBalance`](#mechanicalairbalance): Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system.
+- [`mechanical.compareDuctRoutes`](#mechanicalcompareductroutes): Rank the existing service route planner’s clear duct detours by estimated installed cost or pressure loss at a stated airflow.
 - [`mechanical.setPressureDrop`](#mechanicalsetpressuredrop): Enter the air pressure drop of placed parts on a duct system so the fan's external static pressure counts them: inline balancing, fire and smoke dampers, sound attenuators, filters and coils, and the diffuser, grille, register or louver a path ends on. `drop` is a pressure measure or a number in inches of water (in. w.g.), with `atCfm` when it is rated at another airflow (the report scales it by the square of the flow ratio); or give `lossCoefficient` (C on the velocity pressure at the part's fan-side duct connector).
 - [`mechanical.mountRegister`](#mechanicalmountregister): Mount a duct-mounted register, grille or diffuser directly on exposed round, rectangular or flat oval duct without a branch segment.
 - [`mechanical.placeDamper`](#mechanicalplacedamper): Inserts an inline volume, fire, smoke, combination fire/smoke, or backdraft damper on a straight duct segment (`at`, `fromEnd`, or `fraction`), matched to the duct size and air service (see mixed-system-dampers) and tagged with `damper_kind` for rated-wall checks.
@@ -162,6 +163,51 @@ export default defineScript({
     equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@2", at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });
     const bal = mechanical.airBalance(ctx, { scope: "model" });
     ctx.report("Air balance", bal.building);
+  },
+});
+```
+
+</details>
+
+## mechanical.compareDuctRoutes
+
+Rank the existing service route planner’s clear duct detours by estimated installed cost or pressure loss at a stated airflow. Supply project rates and an equivalent length per bend. Keeps rejection reasons. To stage a choice, pass the search and chosen route to structural.useServiceRoute.
+
+```ts
+compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison
+```
+
+Topics: compare duct routes, duct route options, cheapest duct route, duct detour, route pressure loss, duct routing optimizer, S-627
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true, linked: true },
+  parameters: {
+    elementId: { type: "text", label: "Duct segment ID", default: "s627-square-s1", maxLength: 200 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the duct segment ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // S-627. These are example rates in dollars and a trial flow, not project defaults.
+    const result = mechanical.compareDuctRoutes(ctx, {
+      search: { run: values.elementId, clearance: units.in(1) },
+      cfm: 60, equivalentLengthPerBend: units.ft(10),
+      costs: { perFt: 22, perBend: 65, perHole: 30 }, rankBy: "cost",
+    });
+    ctx.report("Supply detours at 60 CFM", {
+      status: result.search.status, reason: result.search.message, limits: result.limits,
+      options: result.options.map((o) => ({ geometryRank: o.route.rank, feet: o.lengthFt, bends: o.route.bends,
+        dollars: o.estimatedCost, lossInWc: o.estimatedLossInWc })),
+      rejected: result.search.rejected.map((r) => r.reasons), notChecked: result.search.notChecked,
+    });
   },
 });
 ```

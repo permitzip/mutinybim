@@ -1,3 +1,4 @@
+import { serviceRoutes, type ServiceRoutesSpec, type ServiceRouteCandidate, type ServiceRouteSuggestions } from "./kit-service-routes";
 import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { moistAirInputKJPerKg } from "./moist-air-input";
 import { DAMPER_LABELS, roundDamperType, type DamperKind } from "@permitzip/bim-library";
@@ -376,6 +377,33 @@ export interface AirPressureStep {
   /** What it adds along this path, and the running total from the fan, in. w.g. */
   readonly lossInWc: number;
   readonly cumulativeInWc: number;
+}
+
+export interface DuctRouteComparisonSpec {
+  readonly search: ServiceRoutesSpec;
+  /** Design case, including runs without a connected terminal. */
+  readonly cfm: number;
+  readonly equivalentLengthPerBend: Measure;
+  readonly costs: { readonly perFt: number; readonly perBend: number; readonly perHole: number };
+  readonly rankBy: "cost" | "pressure";
+}
+
+const DUCT_ROUTE_OPTIONS = knownOptionKeys<DuctRouteComparisonSpec>({
+  search: true, cfm: true, equivalentLengthPerBend: true, costs: true, rankBy: true,
+});
+const DUCT_RATE_OPTIONS = knownOptionKeys<DuctRouteComparisonSpec["costs"]>({ perFt: true, perBend: true, perHole: true });
+
+export interface DuctRouteComparison {
+  readonly search: ServiceRouteSuggestions;
+  readonly frictionInPer100Ft: number;
+  readonly options: readonly {
+    readonly route: ServiceRouteCandidate;
+    readonly lengthFt: number;
+    readonly equivalentFt: number;
+    readonly estimatedCost: number;
+    readonly estimatedLossInWc: number;
+  }[];
+  readonly limits: string;
 }
 
 export interface SetPressureDropSpec {
@@ -3207,6 +3235,44 @@ export const mechanical = {
       issues: res.run.issues.map((i) => ({ severity: i.severity, message: i.message })),
       raw: res,
     };
+  },
+
+  /** Compare only routes that passed the existing geometry checks. Preserve their identities for review. */
+  compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison {
+    const helper = "mechanical.compareDuctRoutes";
+    if (spec) assertKnownOptions(spec, DUCT_ROUTE_OPTIONS, helper);
+    if (!spec?.search?.run || !Number.isFinite(spec.cfm) || spec.cfm <= 0) throw new ScriptRunError(helper + " needs a duct run and positive design CFM.");
+    if (spec.rankBy !== "cost" && spec.rankBy !== "pressure") throw new ScriptRunError(helper + ": rank by cost or pressure.");
+    const costs = spec.costs;
+    if (costs) assertKnownOptions(costs, DUCT_RATE_OPTIONS, helper + ".costs");
+    if (!costs || [costs.perFt, costs.perBend, costs.perHole].some((v) => !Number.isFinite(v) || v < 0)) {
+      throw new ScriptRunError(helper + ": supply non-negative costs per foot, bend and hole in one currency.");
+    }
+    const bendFt = spec.equivalentLengthPerBend?.kind === "length" ? measureIn(spec.equivalentLengthPerBend, "ft") : NaN;
+    if (!Number.isFinite(bendFt) || bendFt < 0) throw new ScriptRunError(helper + ": state a non-negative equivalent length per bend.");
+    const { frictionInPer100Ft } = onCompleteWorking(ctx, helper, (model) => {
+      const run = model.elements[spec.search.run];
+      if (run?.kind !== "run_segment" || run.domain !== "duct") throw new ScriptRunError(helper + ": select a duct segment.");
+      const system = model.elements[run.systemId];
+      if (system?.kind !== "mep_system") throw new ScriptRunError(helper + ": missing duct system.");
+      return ctx.read<{ frictionInPer100Ft: number }>("run_performance", {
+        flow: spec.cfm, size: run.size, insulation: run.insulation, design: system.design,
+      });
+    });
+    if (!Number.isFinite(frictionInPer100Ft) || frictionInPer100Ft < 0) throw new ScriptRunError(helper + ": check the airflow and duct friction.");
+    const search = serviceRoutes.suggestServiceRoutes(ctx, spec.search);
+    const options = search.suggestions.map((route) => {
+      const lengthFt = measureIn(route.length, "ft");
+      const equivalentFt = lengthFt + route.bends * bendFt;
+      const estimatedCost = lengthFt * costs.perFt + route.bends * costs.perBend + route.holes * costs.perHole;
+      const estimatedLossInWc = equivalentFt * frictionInPer100Ft / 100;
+      if (!Number.isFinite(estimatedCost) || !Number.isFinite(estimatedLossInWc)) throw new ScriptRunError(helper + ": check the airflow, lengths and rates.");
+      return { route, lengthFt, equivalentFt, estimatedCost, estimatedLossInWc };
+    });
+    const metric = spec.rankBy === "cost" ? "estimatedCost" : "estimatedLossInWc";
+    options.sort((a, b) => a[metric] - b[metric] || a.route.bends - b.route.bends || a.lengthFt - b.lengthFt);
+    return { search, frictionInPer100Ft, options,
+      limits: "Screening estimate for one run. Rate times equivalent length includes the stated bend allowance. Verify actual fittings, full fan pressure and costs before choosing. Search limits still apply." };
   },
 
   /**

@@ -29,7 +29,7 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { drawingCaps, activeClassRegistry, spaceRoleOf, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { fittingBody, drawingCaps, activeClassRegistry, spaceRoleOf, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
@@ -681,9 +681,19 @@ describe("createShowcaseDemoModel", () => {
     expect(model.elements["p001-aav-lav2-f2"]).toBeUndefined();
     const tee = Object.values(model.elements).find((el) => el.kind === "run_fitting" && el.host?.segmentId === riser.id);
     expect(tee).toMatchObject({ family: "dwv.sanitary_tee", systemId: "sys-p001-aav-sanitary", position: { z: 2 * 304.8 } });
-    expect(vent.end.z - 2 * 304.8).toBeCloseTo(6 * 25.4, 3);
-    // The riser runs on 100 mm past the arm, then 1½" vent straight up into the valve.
-    expect(riser.end.z - 2 * 304.8).toBeCloseTo(100, 0);
+    expect(vent.end.z - 2 * 304.8).toBeCloseTo(10 * 25.4, 3);
+    // The riser runs on 100 mm plus four inches past the arm, then 1½" vent straight up into the valve.
+    expect(riser.end.z - 2 * 304.8).toBeCloseTo(100 + 4 * 25.4, 3);
+    expect(vent.end.z - vent.start.z).toBeCloseTo(6 * 25.4 - 100, 3);
+    // Clearance is between the actual hubs on the shared vertical axis.
+    const reducer = riser.links.end && model.elements[riser.links.end.elementId];
+    if (tee?.kind !== "run_fitting" || reducer?.kind !== "run_fitting") throw new Error("Missing tee or reducer");
+    expect(reducer).toMatchObject({ fittingType: "transition", id: vent.links.start?.elementId });
+    const top = fittingBody(model.elements, tee).tubes.flatMap((t) => t.rings.map((r) => r.center.z + Math.hypot(r.a.z, r.b.z)));
+    const bottom = fittingBody(model.elements, reducer).tubes.flatMap((t) => t.rings.map((r) => r.center.z - Math.hypot(r.a.z, r.b.z)));
+    expect(top.length).toBeGreaterThan(0);
+    expect(bottom.length).toBeGreaterThan(0);
+    expect(Math.min(...bottom) - Math.max(...top)).toBeGreaterThanOrEqual(25.4);
     expect(vent).toMatchObject({ systemId: "sys-p001-aav-top-vent", links: { end: { elementId: valve.id, port: "vent_in" } } });
     expect([vent.start.x - riser.end.x, vent.start.y - riser.end.y, vent.start.z - riser.end.z, vent.end.x - vent.start.x, vent.end.y - vent.start.y]).toEqual([0, 0, 0, 0, 0]);
     expect(openEndsOf(model.elements, { ids: [valve.id] })).toEqual([]);

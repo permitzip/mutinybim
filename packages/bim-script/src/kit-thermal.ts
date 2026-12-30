@@ -35,6 +35,7 @@ import {
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
+  occupiedAirSpeed, type OccupiedAirSpeedSpec, type OccupiedAirSpeedResult,
   RETURN_AIR_PATH_PARAM,
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
@@ -358,6 +359,8 @@ export interface RoomGainScheduleSpec {
   readonly only?: "people" | "lighting" | "equipment";
 }
 
+export type { OccupiedAirSpeedSpec, OccupiedAirSpeedResult };
+
 /** A ceiling return plenum over rooms on one level (`thermal.returnPlenum`). */
 export interface ReturnPlenumSpec {
   /** The rooms under it, all on one level. Each takes `ceilingHeight` as its ceiling. */
@@ -480,6 +483,7 @@ const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
+const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
 /** What `placeStagedRunChart` draws. */
@@ -1066,6 +1070,12 @@ export const thermal = {
     });
     ctx.edit(plan.command);
     return plan.data;
+  },
+
+  /** Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance. */
+  occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult {
+    assertKnownOptions(spec, OCCUPIED_AIR_SPEED_OPTIONS, "thermal.occupiedAirSpeed");
+    return onCompleteWorking(ctx, "thermal.occupiedAirSpeed", model => occupiedAirSpeed(model, spec));
   },
 
   /**

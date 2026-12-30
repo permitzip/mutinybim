@@ -12,6 +12,7 @@ export * from "./epjson/run-input-refusal";
 export * from "./epjson/room-capacitance";
 export * from "./epjson/staged-unit-export";
 export * from "./epjson/ventilation-export";
+export * from "./airflow/occupied-air-speed";
 export * from "./epjson/hvac-topology";
 export * from "./epjson/hvac-product-data";
 export * from "./epjson/cooling-capacity-table";

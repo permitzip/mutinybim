@@ -3057,8 +3057,9 @@ function buildShowcase(modelId: string): ModelState {
       points: [
         { x: Math.round(13.5 * FT) + 102, y: Math.round(20.6 * FT), elevationMm: Math.round(6.0 * FT) },
         { x: Math.round(13.5 * FT) + 102, y: Math.round(20.6 * FT), elevationMm: 700 },
-        { x: Math.round(15.8 * FT), y: Math.round(20.6 * FT), elevationMm: 700 },
-        { x: Math.round(15.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
+        // Leave the adjacent riser tee its full hub and an inch of clearance.
+        { x: Math.round(15.9 * FT), y: Math.round(20.6 * FT), elevationMm: 700 },
+        { x: Math.round(15.9 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
         { x: Math.round(17.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
         { x: Math.round(17.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 916 },
       ],
