@@ -18,6 +18,7 @@ branchesImport = branches:import
 branchesMerge = branches:merge
 branchesSessions = branches:sessions
 branchesStateBroadcast = branches:state_broadcast
+cameraPose = presence:camera_pose
 changesetPatch = changeset:patch
 constructionInstallStatus = construction:install_status
 diagramsFaultCurrent = diagrams:fault_current
@@ -37,6 +38,7 @@ documentsSheetMarkups = documents:sheet_markups
 documentsSheetPdf = documents:sheet_pdf
 documentsSheetSets = documents:sheet_sets
 documentsTitleBlockBorders = documents:title_block_borders
+documentsViewMarkups = documents:view_markups
 draftingCadStandards = drafting:cad_standards
 draftingCallouts = drafting:callouts
 draftingComponentOptions = drafting:component_options
@@ -84,6 +86,7 @@ materialsPaint2 = materials:paint_2
 meetings = presence:meetings
 modelPerformanceData = organization:performance_data_1
 modelWriteAccess = model:write_access
+noteAboutElements = annotation:note_about_elements
 noteLeaderRefs = annotation:leader_refs
 organizationElementLocks = organization:element_locks
 organizationSetup = organization:setup
@@ -238,6 +241,7 @@ annotation:dimension_text
 annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
+annotation:note_about_elements
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -265,6 +269,7 @@ documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
 documents:title_block_borders
+documents:view_markups
 documents:viewport_north_arrow_offset
 documents:viewport_title
 drafting:cad_standards
@@ -349,6 +354,7 @@ parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
 placement:anchors
+presence:camera_pose
 presence:walk_drive
 presence:walk_ordered_uses
 presence:walk_round
@@ -444,6 +450,7 @@ annotation:dimension_text
 annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
+annotation:note_about_elements
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -472,6 +479,7 @@ documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
 documents:title_block_borders
+documents:view_markups
 documents:viewport_north_arrow_offset
 documents:viewport_title
 drafting:cad_standards
@@ -559,6 +567,7 @@ parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
 placement:anchors
+presence:camera_pose
 presence:meetings
 presence:walk_drive
 presence:walk_ordered_uses
