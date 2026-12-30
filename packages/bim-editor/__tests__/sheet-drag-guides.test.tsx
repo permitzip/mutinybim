@@ -6,10 +6,10 @@ import { TooltipProvider } from '../src/ui/tooltip'
 
 jest.mock('../src/editor/views-sheets/notes/note-fonts', () => ({ useNoteFonts: () => 'fallback' }))
 
-function sheet(showAlignmentGuides = true, noteWidth = 40, lineX = 100) {
+function sheet(showAlignmentGuides = true, noteWidth = 40) {
   const m = twoLevels('guide-drag')
   m.ok({ type: 'create_sheet', sheetId: 's', number: 'A-1', name: 'Notes', showAlignmentGuides })
-  m.ok({ type: 'add_drawing_item', itemId: 'line', ownerId: 's', shape: 'line', points: [{ x: lineX, y: 50 }, { x: lineX, y: 100 }] })
+  m.ok({ type: 'add_drawing_item', itemId: 'line', ownerId: 's', shape: 'line', points: [{ x: 100, y: 50 }, { x: 100, y: 100 }] })
   m.ok({ type: 'create_text_note', itemId: 'n', ownerId: 's', at: { x: 100, y: 120 }, width: noteWidth, textSize: 2.5, paragraphs: [{ runs: [{ text: 'Lobby' }] }] })
   const submit = jest.fn(() => null)
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
@@ -35,12 +35,6 @@ function sheet(showAlignmentGuides = true, noteWidth = 40, lineX = 100) {
   }
 }
 
-test('straight sheet drags keep the stationary coordinate even beside a guide', () => {
-  // Move a vertical line next to the margin, then slide it up the sheet.
-  const submit = sheet(true, 40, 26)('drawn-line', 0, false, 13)
-  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ points: [{ x: 26, y: 63 }, { x: 26, y: 113 }] }), expect.anything())
-})
-
 test('a vertical line lands on the ARCH D margin even when its hit area extends past it', () => {
   const submit = sheet()('drawn-line', -74)
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ points: [{ x: 26.925, y: 50 }, { x: 26.925, y: 100 }] }), expect.anything())
@@ -49,6 +43,12 @@ test('a vertical line lands on the ARCH D margin even when its hit area extends 
 test.each([[true, false, 26.925], [true, true, 26], [false, false, 26]] as const)('note drag with guides %s and Alt %s', (visible, alt, x) => {
   const submit = sheet(visible)('note-hit-n', -74, alt)
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ type: 'move_text_note', at: { x: expect.closeTo(x, 5), y: 120 } }), expect.anything())
+})
+
+test('sliding a note vertically keeps its right edge beside a column guide', () => {
+  // The right edge starts at 204 mm, within reach of the 204.725 mm guide.
+  const submit = sheet(true, 104)('note-hit-n', 0, false, 13)
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ type: 'move_text_note', at: { x: 100, y: 133 } }), expect.anything())
 })
 
 test.each([[true, false, 104.725], [true, true, 104], [false, false, 104]] as const)('a note right grip uses the clear guide with visibility %s and Alt %s', (visible, alt, width) => {
