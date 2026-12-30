@@ -274,6 +274,12 @@ const manifestReferenceSchema = z.object({
   views: z.array(z.string().trim().min(1).max(200)).max(200).optional(),
 });
 
+// A drawing set records references across every sheet. Read its page-to-view
+// mapping only for an individual link, leaving the Files manifest contract intact.
+const issuedViewMap = z.object({
+  sheets: z.array(z.object({ views: z.array(z.string().trim().min(1)) })),
+});
+
 const fullIssuedManifestSchema = issueManifestSchema.extend({
   references: z.array(manifestReferenceSchema).max(64).optional(),
   linkedSourceRevisions: z.array(manifestReferenceSchema).max(64).optional(),
@@ -347,7 +353,27 @@ export function resolveIssuedArtifactBinding(
     return { ok: false, status: 400, error: "Enter a sheet number or explicitly select the entire issued set." };
   }
   const rawRefs = [...(manifest.references ?? []), ...(manifest.linkedSourceRevisions ?? [])];
-  const linkedSourceRevisions = normalizeLinkedReferences(rawRefs);
+  const unavailable = { ok: false, status: 409, error: "The issue does not identify linked versions for this selection." } as const;
+  const scoped: z.infer<typeof manifestReferenceSchema>[] = [];
+  if (sheetRequested && manifest.sheets.length > 1 && rawRefs.length) {
+    const index = manifest.sheets.findIndex(sheet => sheet.number === sheetRequested);
+    if (index < 0) return { ok: false, status: 400, error: 'Sheet "' + sheetRequested + '" is not in this issued set.' };
+    const map = issuedViewMap.safeParse(parsedRaw);
+    if (!map.success) return unavailable;
+    const selected = new Set(map.data.sheets[index]?.views);
+    const others = new Set(map.data.sheets.flatMap((sheet, i) => i === index ? [] : sheet.views));
+    for (const ref of rawRefs) {
+      if (!ref.views?.length || ref.views.some(view => !selected.has(view) && !others.has(view))) return unavailable;
+      const views = ref.views.filter(view => selected.has(view));
+      if (views.some(view => others.has(view))) return unavailable;
+      if (views.length) scoped.push({ ...ref, views });
+    }
+  } else {
+    scoped.push(...rawRefs);
+  }
+  const linkedSourceRevisions = normalizeLinkedReferences(scoped);
+  if (linkedSourceRevisions.length !== scoped.length ||
+      linkedSourceRevisions.some(ref => ref.revision == null && !ref.versionId && !ref.sha256)) return unavailable;
   const issueDir = file.storage_key.slice(0, file.storage_key.lastIndexOf("/"));
 
   if (sheetRequested) {

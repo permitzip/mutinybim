@@ -42,8 +42,8 @@ import { openDb } from "../src/db";
 import { openSupabaseStore } from "../src/db-supabase";
 import { createModelFileStore } from "../src/model-file-store";
 import { migrateSqliteToSupabase } from "../src/migrate-sqlite";
-import { MAX_INTEGRITY_BUFFER_BYTES } from "../src/issued-sheet-shares";
-import { modelFileId } from "../src/model-files";
+import { MAX_INTEGRITY_BUFFER_BYTES, resolveIssuedArtifactBinding } from "../src/issued-sheet-shares";
+import { modelFileId, type ModelFile } from "../src/model-files";
 
 useModelFilesHost();
 
@@ -880,4 +880,64 @@ test("Supabase RPC adapter and SQLite-to-Supabase migration preserve issued_shee
       recipient_email: "sub@firm-b.example",
     }),
   ]);
+});
+
+describe("one sheet per link", () => {
+  const capturedAt = "2026-12-01T10:00:00.000Z";
+  const file: ModelFile = {
+    id: "file", model_id: "model", created_by: null, created_by_name: null, kind: "issued_set",
+    name: "Set", content_type: "application/pdf", size_bytes: 100, sha256: "a".repeat(64),
+    revision: 4, created_at: capturedAt, storage_key: "owner/sets/project/issues/issued/set.pdf",
+  };
+  const manifest = {
+    kind: "drawing_set", issueId: "issued", modelId: "model", modelRevision: 4,
+    pdfFile: "set.pdf", pdfSha256: file.sha256, capturedAt,
+    sheets: [{ number: "A", views: ["Plan"] }, { number: "B", views: ["Section"] }],
+    sheetFiles: [{ number: "A", file: "sheets/A.pdf", sha256: "b".repeat(64) }],
+  };
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
+
+  test("requires a number instead of sharing the whole issue", () => {
+    expect(resolveIssuedArtifactBinding(file, encode(manifest))).toMatchObject({ ok: false, status: 400 });
+  });
+
+  test.each([null, encode({}), encode({ ...manifest, issueId: "other" })])("requires a matching issue manifest, case %#", (bytes) => {
+    expect(resolveIssuedArtifactBinding(file, bytes, "A")).toMatchObject({ ok: false, status: 409 });
+  });
+
+  test("rejects ambiguous sheet numbers", () => {
+    const sheets = [{ number: "A" }, { number: "A" }];
+    expect(resolveIssuedArtifactBinding(file, encode({ ...manifest, sheets }), "A")).toMatchObject({ ok: false, status: 409 });
+  });
+
+  test("keeps only the selected sheet's source revisions and view names", () => {
+    const references = [
+      { id: "shared", revision: 4, views: ["Plan", "Section"] },
+      { id: "other", revision: 2, views: ["Section"] },
+    ];
+    expect(resolveIssuedArtifactBinding(file, encode({ ...manifest, references }), "A")).toMatchObject({
+      ok: true, binding: { linkedSourceRevisions: [{ id: "shared", revision: 4, views: ["Plan"] }] },
+    });
+  });
+
+  test("withholds a linked sheet without captured source identity", () => {
+    const references = [{ id: "unversioned", views: ["Plan"] }];
+    expect(resolveIssuedArtifactBinding(file, encode({ ...manifest, references }), "A")).toMatchObject({ ok: false, status: 409 });
+  });
+
+  test("retains every captured source for an explicitly shared whole set", () => {
+    const references = [
+      { id: "shared", revision: 4, views: ["Plan", "Section"] },
+      { id: "walls", revision: 2, views: ["Section"] },
+    ];
+    expect(resolveIssuedArtifactBinding(file, encode({ ...manifest, references }), null, true)).toMatchObject({
+      ok: true, binding: { storageKey: file.storage_key, linkedSourceRevisions: references },
+    });
+  });
+
+  test("withholds ambiguous source membership when two views share a name", () => {
+    const references = [{ id: "shared", revision: 4, views: ["Plan"] }];
+    const sheets = [{ number: "A", views: ["Plan"] }, { number: "B", views: ["Plan"] }];
+    expect(resolveIssuedArtifactBinding(file, encode({ ...manifest, references, sheets }), "A")).toMatchObject({ ok: false, status: 409 });
+  });
 });

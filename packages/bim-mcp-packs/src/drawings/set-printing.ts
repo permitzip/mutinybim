@@ -379,8 +379,10 @@ export async function issueDrawingSetFor(ctx: DrawingSetContext, open: OpenSessi
       issuedAt = saved.data.capturedAt;
     }
     // V10: each sheet's own PDF (the files Verify recognises), then their fingerprints, before the issue is listed.
-    if (ctx.verify && sheetCodes) {
+    if (ctx.files.keepIssuedSheets || (ctx.verify && sheetCodes)) {
       for (const f of files.sheetFiles) await ctx.files.put(`${issueDir}/sheets/${f.name}`, f.bytes, "application/pdf");
+    }
+    if (ctx.verify && sheetCodes) {
       await ctx.verify.record({
         projectId: ctx.projectId,
         modelId: ctx.modelId,

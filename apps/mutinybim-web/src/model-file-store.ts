@@ -334,6 +334,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       });
       const hosted: DrawingSetFiles = {
         ...files,
+        keepIssuedSheets: true,
         async put(relative, bytes, contentType) {
           const folder = SET_MODEL_FOLDER.exec(relative)?.[1];
           if (folder && !await publishable(sourceOfFolder(folder))) throw new Error(NOT_PUBLISHABLE);
