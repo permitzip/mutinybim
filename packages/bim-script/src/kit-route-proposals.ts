@@ -5,6 +5,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { evaluateClashes, runClashCheck } from "./kit-checks";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { routeLinksIncomplete } from "./route-link-coverage";
 import { onCompleteWorking, ScriptBuildError, sliceOf, withWorkingEdits } from "./working";
 
 /**
@@ -199,7 +200,7 @@ function readDrawn(ctx: ScriptContext, helper: string, before: ModelState, spec:
   const slice = sliceOf(ctx);
   const missing = ctx.model.linkedModels().filter((l) => l.source !== "host" || !l.elementCount).map((l) => l.name);
   const unreadLinks = [...new Set([...missing, ...(slice?.linkedUnread ?? [])])];
-  if (slice?.linkedIncomplete && !unreadLinks.length) unreadLinks.push("incomplete linked geometry");
+  if (!unreadLinks.length && routeLinksIncomplete(slice)) unreadLinks.push("incomplete linked geometry");
   if (onCompleteWorking(ctx, helper, (model) => model) !== drawn.model) throw new ScriptBuildError(`${helper}: checks may only read the drawn proposal.`);
   return { shape: drawn.shape, own: new Set(drawn.pieces), near, lengthMm: drawn.lengthMm, bends: drawn.bends, answers, unreadLinks };
 }
