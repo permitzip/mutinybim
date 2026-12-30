@@ -591,7 +591,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
         continue;
       }
       if (read.system === "trusses") {
-        if (!read.complete) findings.push({ code: "framing-incomplete", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} is incomplete: a truss that is over no listed wall, or can't be read, carries no load here, so the path is incomplete. Fix the framing's own findings first.` });
+        if (!read.complete) findings.push({ code: "framing-incomplete", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} is incomplete: check each truss and its bearing on the listed walls or beams. Fix the framing's own findings first.` });
         for (const t of read.trusses) dependsOn.add(t.partId);
         trussSets.push({ id, fits: read.trusses });
         framing.push({ id, kind: "roof", levelId: levelOf(elements, set)?.id ?? null, members: read.trusses.length, carried: read.trusses.length > 0 });
@@ -628,14 +628,14 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
         if (m.role !== "post") continue;
         posts.push({ kind: "post", id: m.id, label: m.key, setId: id, at: m.a, baseZ: m.zBottom ?? m.zMin, topZ: m.zTop ?? m.zMax, size: m.assembly ?? m.size, widthMm: m.widthMm, depthMm: m.depthMm });
       }
-      if (read.members.some((m) => m.role === "ridge_board") && read.members.some((m) => m.role === "purlin")) findings.push({ code: "purlin-ridge-board", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} has purlins and a ridge board: how much each purlin takes depends on the ties, so none is given to it here and the rafters' whole load is on their low walls. Use a ridge beam, or work the purlins out by hand.` });
+      if (read.members.some((m) => m.role === "ridge_board") && read.members.some((m) => m.role === "purlin")) findings.push({ code: "purlin-ridge-board", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} has purlins and a ridge board: how much each purlin takes depends on the ties, so none is given to it here and the rafters' whole load is on their lower supports. Use a ridge beam, or work the purlins out by hand.` });
       const boards = read.members.filter((m) => m.role === "ridge_board");
       if (boards.length) ridgeBoards.set(id, boards);
       for (const board of boards) {
         const runs = read.members.filter((m) => m.role === "rafter" && m.bearsOn?.[1] === board.key && m.spanMm).map((m) => m.spanMm ?? 0);
-        if (runs.length && Math.max(...runs) > 1.1 * Math.min(...runs)) findings.push({ code: "ridge-board-uneven", severity: "warning", ids: [el.id, id], message: `The rafters each side of ridge board ${board.key} have different runs, so they share their load through it and each wall's reaction is not just its own side's, as taken here. structural.designRafterTies gives the reactions of a pair.` });
+        if (runs.length && Math.max(...runs) > 1.1 * Math.min(...runs)) findings.push({ code: "ridge-board-uneven", severity: "warning", ids: [el.id, id], message: `The rafters each side of ridge board ${board.key} have different runs, so they share their load through it and each support's reaction is not just its own side's, as taken here. structural.designRafterTies gives the reactions of a pair.` });
       }
-      if (read.members.some((m) => m.role === "ridge_board")) findings.push({ code: "ridge-board-ties", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} has a ridge board: each rafter's load is put on its low wall, which holds only if ties (ceiling joists or rafter ties) take the thrust. ${read.members.some((m) => m.role === "rafter_tie") ? "It has rafter ties: structural.designRafterTies gives their force." : "None are framed here."} The ties are not checked here.` });
+      if (read.members.some((m) => m.role === "ridge_board")) findings.push({ code: "ridge-board-ties", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} has a ridge board: each rafter's load is put on its lower support, which holds only if ties (ceiling joists or rafter ties) take the thrust. ${read.members.some((m) => m.role === "rafter_tie") ? "It has rafter ties: structural.designRafterTies gives their force." : "None are framed here."} The ties are not checked here.` });
       framing.push({ id, kind: slopedFloors.has(id) ? "floor" : "roof", levelId: levelOf(elements, set)?.id ?? null, members: read.members.length, carried: true });
     } else {
       findings.push({ code: "not-framing", severity: "error", ids: [el.id, id], message: `${id} is not a floor or roof framing set in the model, so it carries nothing. Remove it from the transfer, or frame it first.` });
@@ -1003,7 +1003,12 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   for (const t of trussSets) {
     const mine: TrussNode[] = [];
     for (const fit of t.fits) {
-      const r = trussNodeOf(fit, t.id, (wall) => (wall && wallNode(wall) ? { kind: "node", id: wall } : { kind: "missing", why: "the roof framing found no listed wall under this truss bearing" }), units);
+      const r = trussNodeOf(fit, t.id, (id) => {
+        const target = id ? elements[id] : undefined;
+        if (id && target?.kind === "wall" && wallNode(id)) return { kind: "node", id };
+        if (id && target?.kind === "beam") { dependsOn.add(id); handoffLabels.set(id, id); return { kind: "handoff", id }; }
+        return { kind: "missing", why: "the roof framing found no listed wall or beam under this truss bearing" };
+      }, units);
       for (const f of r.findings) findings.push({ ...f, ids: [el.id, t.id, fit.partId], ...(fit.bearings[0] ? { at: fit.bearings[0].at, z: fit.bearings[0].zMm } : {}) });
       if (r.node) mine.push(r.node);
     }

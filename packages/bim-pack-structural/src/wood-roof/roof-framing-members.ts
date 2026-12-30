@@ -787,7 +787,7 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
     const width = stock.widthMm * stock.plies;
     const one = { ...stock, plies: 1 };
     if (ridge.kind === "board") {
-      findings.push(finding("ridge-board-thrust", "warning", `The rafters meet ridge board ${id}: a ridge board carries nothing, so they push out at the walls. ${input.rafterTies ? "The rafter ties framed here must hold that push: structural.designRafterTies gives their force." : "They need rafter ties or ceiling joists at the plates, which are not framed or checked here."}${input.collarTies && !input.rafterTies ? " Collar ties don't hold it: they are too near the ridge." : ""}`));
+      findings.push(finding("ridge-board-thrust", "warning", `The rafters meet ridge board ${id}: a ridge board carries nothing, so they push out at their supports. ${input.rafterTies ? "The rafter ties framed here must hold that push: structural.designRafterTies gives their force." : "They need rafter ties or ceiling joists at the plates, which are not framed or checked here."}${input.collarTies && !input.rafterTies ? " Collar ties don't hold it: they are too near the ridge." : ""}`));
       members.push(memberOf({ key: id, role: "ridge_board", stock: one, a: pt(r.a), b: pt(r.b), top, widthMm: width, ...(stock.plies > 1 ? { extra: { assembly: stock.label } } : {}) }));
       return;
     }
@@ -902,7 +902,7 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
     const first = sups[0];
     const last = sups[sups.length - 1];
     if (!first || !last || sups.length < 2) {
-      findings.push(finding(`${code}-unsupported`, "error", `${x.name} ${id} needs a listed wall or a post under each end: state its posts, or list the walls under its ends as supports.`, { incomplete: true }));
+      findings.push(finding(`${code}-unsupported`, "error", `${x.name} ${id} needs a listed wall or a post under each end unless it rests on a beam. State the posts or list the supporting walls or beams.`, { incomplete: true }));
     } else {
       const over = Math.max(first.s0, L - last.s1);
       if (over > BEARING_REACH) findings.push(finding(`${code}-overhang`, "warning", `${x.name} ${id} runs ${say(over)} past its end support: the overhang is not checked here.`));
@@ -934,7 +934,7 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
   if (input.ridge && ridges.length && input.ridge.stock.depthMm + 0.5 < cut) findings.push(finding("ridge-shallow", "warning", `The ridge (${input.ridge.stock.label}) is shallower than the ${say(cut)} plumb cut of the rafters framing into it: use a deeper ridge.`));
   if (input.hip && hips.length && input.hip.depthMm + 0.5 < cut) findings.push(finding("hip-shallow", "warning", `The hips (${input.hip.label}) are shallower than the ${say(cut)} plumb cut of the jacks framing into them: use deeper hips.`));
   if (missing.length) {
-    findings.push(finding("missing-support", "error", `No listed wall under ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? `, ${missing.length - 6} more` : ""}: every rafter must bear on a wall at its low end (and its high end, on a shed roof). Cantilevers are not framed here.`, { incomplete: true }));
+    findings.push(finding("missing-support", "error", `No listed wall under ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? `, ${missing.length - 6} more` : ""} and no listed beam provides a seat. Every rafter must bear on a wall or beam at its low end (and its high end, on a shed roof). Cantilevers are not framed here.`, { incomplete: true }));
   }
   for (const [id, texts] of why) {
     const used = members.some((m) => m.bearsOn?.includes(id));
