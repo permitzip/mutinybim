@@ -103,6 +103,8 @@ export class Approvals implements EditorApprovalsPort {
   refresh = (): void => void this.check();
 
   async answer(id: string, answer: ApprovalAnswer): Promise<{ readonly ok: boolean; readonly words: string }> {
+    // The meeting and the approval bar have separate buttons but share this inbox.
+    if (this.state.busy !== null) return { ok: false, words: "Another answer is being saved. Try again when it finishes." };
     this.reading?.abort();
     this.reading = null;
     this.set({ busy: id });
