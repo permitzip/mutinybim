@@ -21249,15 +21249,120 @@ export interface ScenarioComparisonReport {
   readonly warnings: readonly string[];
 }
 export type DesignOptionMetric = "energy" | "quantities" | "cost" | "carbon" | "maintenance";
+export interface DesignOptionCarbonFactor {
+  readonly id?: string;
+  readonly materialId?: string;
+  readonly typeId?: string;
+  readonly classId?: string;
+  readonly classification?: ClassificationAssignment;
+  readonly measure?: string;
+  readonly kgCo2ePerUnit: number;
+  readonly per: string;
+  readonly source: string;
+  readonly version?: string;
+  readonly module?: string;
+  readonly description?: string;
+}
+export interface DesignOptionCarbonSource {
+  readonly id: string;
+  readonly label?: string;
+  readonly effectiveDate?: string;
+  readonly module?: string;
+  readonly factors: readonly DesignOptionCarbonFactor[] | (() => readonly DesignOptionCarbonFactor[]);
+}
+export interface DesignOptionCarbonInput {
+  readonly source: DesignOptionCarbonSource;
+}
+export type DesignOptionCarbonCoverageStatus = "complete" | "partial" | "unfactored";
+export interface DesignOptionCarbonCoverage {
+  readonly status: DesignOptionCarbonCoverageStatus;
+  readonly factoredCount: number;
+  readonly unfactoredCount: number;
+}
+export interface DesignOptionCarbonLine {
+  readonly basis: "layer" | "takeoff";
+  readonly label: string;
+  readonly target: string;
+  readonly quantity: number;
+  readonly per: string;
+  readonly kgCo2ePerUnit: number;
+  readonly kgCo2e: number;
+  readonly elementCount: number;
+  readonly factorSource: string;
+  readonly factorId?: string;
+  readonly factorVersion?: string;
+  readonly module: string;
+}
+export interface DesignOptionCarbon {
+  readonly sourceId: string;
+  readonly module: string;
+  readonly totalKgCo2e: number;
+  readonly totalTCo2e: number;
+  readonly deltaKgCo2e: number;
+  readonly deltaTCo2e: number;
+  readonly coverage: DesignOptionCarbonCoverage;
+  readonly missingCount: number;
+  readonly unfactored: readonly string[];
+  readonly lines: readonly DesignOptionCarbonLine[];
+}
+export interface DesignOptionMaintenanceRate {
+  readonly typeId?: string;
+  readonly task?: string;
+  readonly costPerOccurrenceMinor?: number;
+  readonly annualCostMinor?: number;
+  readonly replacementCostMinor?: number;
+  readonly source: string;
+}
+export interface DesignOptionMaintenanceInput {
+  readonly filter?: AssetRegisterReadOptions;
+  readonly currency?: string;
+  readonly rates?: readonly DesignOptionMaintenanceRate[] | (() => readonly DesignOptionMaintenanceRate[]);
+  readonly sourceId?: string;
+}
+export type DesignOptionMaintenanceMode = "cost_and_schedule" | "schedule_only";
+export type DesignOptionMaintenanceCoverageStatus = "complete" | "partial" | "unrated";
+export interface DesignOptionMaintenanceCost {
+  readonly sourceId?: string;
+  readonly currency: string;
+  readonly preventiveMinorPerYr: number;
+  readonly replacementMinorPerYr: number;
+  readonly totalMinorPerYr: number;
+  readonly deltaMinorPerYr: number;
+}
+export interface DesignOptionMaintenanceCoverage {
+  readonly status: DesignOptionMaintenanceCoverageStatus;
+  readonly assetsTotal: number;
+  readonly assetsWithTasks: number;
+  readonly assetsMissingTasks: number;
+  readonly assetsWithExpectedLife: number;
+  readonly assetsMissingExpectedLife: number;
+  readonly ratedItems: number;
+  readonly unratedItems: number;
+}
+export interface DesignOptionMaintenance {
+  readonly mode: DesignOptionMaintenanceMode;
+  readonly taskCount: number;
+  readonly annualTaskEvents: number;
+  readonly deltaAnnualTaskEvents: number;
+  readonly annualReplacementCycles: number | null;
+  readonly deltaAnnualReplacementCycles: number | null;
+  readonly annualCost?: DesignOptionMaintenanceCost;
+  readonly coverage: DesignOptionMaintenanceCoverage;
+  readonly unrated: readonly string[];
+}
 export interface CompareOptionsSpec {
   /** One to four options, each with its own scenario.id (not "baseline"). */
   readonly options: readonly ScenarioOverlay[];
-  /** Default ["energy", "quantities", "cost"]. An empty list is refused. */
+  /** Default ["energy", "quantities", "cost"], plus "carbon" when carbon is given and "maintenance" when maintenance is given. An empty list is refused. */
   readonly metrics?: readonly DesignOptionMetric[];
   /** Your own price book, read in memory only. Without it cost is "not compared". */
   readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
   /** Passed to thermal.compareScenarios as is. */
   readonly energy?: CompareScenariosOptions;
+  /** Your own embodied carbon factor source, read in memory only. Without it carbon is "not compared". */
+  readonly carbon?: DesignOptionCarbonInput;
+  /** Optional handover filter and/or your own maintenance rates, read in memory only and never stored. */
+  readonly maintenance?: DesignOptionMaintenanceInput;
 }
 export interface DesignOptionNotCompared { readonly metric: DesignOptionMetric; readonly reason: string }
 export interface DesignOptionEnergy {
@@ -21293,6 +21398,8 @@ export interface DesignOptionRow {
   readonly energy?: DesignOptionEnergy;
   readonly quantities?: readonly QuantityDelta[];
   readonly cost?: DesignOptionCost;
+  readonly carbon?: DesignOptionCarbon;
+  readonly maintenance?: DesignOptionMaintenance;
   readonly notCompared: readonly DesignOptionNotCompared[];
 }
 export interface DesignOptionComparison {
@@ -21301,7 +21408,12 @@ export interface DesignOptionComparison {
   readonly baseline: DesignOptionRow;
   readonly rows: readonly DesignOptionRow[];
   /** Per metric, lowest first; rows not compared on a metric are left out. No blended score. */
-  readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[] };
+  readonly rankedBy: {
+    readonly energy?: readonly string[];
+    readonly cost?: readonly string[];
+    readonly carbon?: readonly string[];
+    readonly maintenance?: readonly string[];
+  };
   readonly warnings: readonly string[];
 }
 export type DesignValueColumn = "quantities" | "firstCost" | "annualEnergy" | "annualEnergyCost" | "payback" | "carbon";
