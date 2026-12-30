@@ -326,6 +326,7 @@ export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, 
 type CreateElements = Extract<Command, { type: "create_elements" }>;
 type CreateHosted = Extract<Command, { type: "create_hosted" }>;
 type CreateSpace = Extract<Command, { type: "create_space" }>;
+type EditRoom = Extract<Command, { type: "edit_room" }>;
 type EditSpace = Extract<Command, { type: "edit_space" }>;
 type RedrawSpacesInRegion = Extract<Command, { type: "redraw_spaces_in_region" }>;
 type CreateElement = Extract<Command, { type: "create_element" }>;
@@ -1681,6 +1682,13 @@ export type SpaceRegionLayoutReport =
     readonly editBasis?: SpaceRegionEditBasis;
     readonly carried?: { readonly adoptedSpaceIds: readonly string[]; readonly fromRevision: number; readonly toRevision: number } };
 
+export interface RoomEditSpec {
+  /** New room number (trimmed; empty string clears the number). Omit to keep the current number. */
+  readonly number?: string;
+  /** New room name (trimmed, non-empty). Omit to keep the current name. */
+  readonly name?: string;
+}
+
 export interface SpaceEditSpec {
   /** With a complete read, recover the boundary of an unsplit room using its saved seed. */
   readonly retrace?: true;
@@ -1910,6 +1918,7 @@ const TRIM_PROFILE_OPTIONS = knownOptionKeys<{ readonly projection?: Measure; re
 const LEVEL_OPTIONS = knownOptionKeys<LevelSpec>({ name: true, elevation: true, buildingStory: true, id: true });
 const SPACE_IN_WALLS_OPTIONS = knownOptionKeys<SpaceInWallsSpec>({ level: true, inside: true, number: true, name: true, use: true, occupants: true, occupantsBasis: true, id: true });
 const CHAIN_OPTIONS = knownOptionKeys<ChainSpec>({ level: true, points: true, closed: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
+const ROOM_EDIT_OPTIONS = knownOptionKeys<RoomEditSpec>({ number: true, name: true });
 const SPACE_EDIT_OPTIONS = knownOptionKeys<SpaceEditSpec>({ retrace: true, number: true, name: true, level: true, outline: true, use: true, occupants: true, occupantsBasis: true, ceilingHeight: true, slabToSlab: true, note: true });
 const WALL_OPTIONS = knownOptionKeys<WallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
 const STRUCTURAL_WALL_OPTIONS = knownOptionKeys<StructuralWallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, values: true, label: true, id: true, kind: true, mark: true, fc: true, reinforcementNotes: true });
@@ -2590,6 +2599,17 @@ export const building = {
       }],
     });
     return roomId;
+  },
+  /** Changes an existing room's number, name, or both in place, keeping its id, outline, tags, and history. Call multiple times in one script to renumber or swap rooms in one atomic step and one undo. */
+  editRoom(ctx: ScriptContext, roomId: string, changes: RoomEditSpec): void {
+    assertKnownOptions(changes, ROOM_EDIT_OPTIONS, "editRoom");
+    const command: EditRoom = {
+      type: "edit_room",
+      roomId,
+      ...(changes.number !== undefined ? { number: changes.number } : {}),
+      ...(changes.name !== undefined ? { name: changes.name } : {}),
+    };
+    ctx.edit(command);
   },
   /**
    * Read only. Finds unclaimed/overlapping plan area on one slab of any straight-edged outline (notched, with openings, diagonal or sloped), considering only the supplied rooms.

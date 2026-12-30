@@ -138,6 +138,7 @@ building.door :: door(ctx: ScriptContext, spec: DoorSpec): string
 building.doorHandover :: doorHandover(ctx: ScriptContext, doorIds: string | readonly string[]): readonly DoorHandoverRead[]
 building.doorTravel :: doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]
 building.duplicateFoundationType :: duplicateFoundationType(ctx: ScriptContext, typeId: string): { readonly id: string; readonly mark: string }
+building.editRoom :: editRoom(ctx: ScriptContext, roomId: string, changes: RoomEditSpec): void
 building.editSpace :: editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void
 building.egressRoutes :: egressRoutes(ctx: ScriptContext, spec: EgressRoutesSpec): EgressReport
 building.elements :: elements(ctx: ScriptContext, kind: string, spec: ChainSpec): ChainHandle
@@ -1613,6 +1614,7 @@ edit_field_block (kernel)
 edit_load_point (kernel)
 edit_local_rule (kernel)
 edit_question (kernel)
+edit_room (kernel)
 edit_schedule (kernel)
 edit_service_link (kernel)
 edit_space (kernel)

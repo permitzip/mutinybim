@@ -2188,7 +2188,8 @@ function buildShowcase(modelId: string): ModelState {
     // Stair 1 on L1 rises 12'-0" to L2 ("Level to level"; the L1 ceiling datum isn't a storey);
     // Roof Mechanical has no storey above, so it gets 9'-0" for display only and an export warning.
     // Its duct shaft stays open, so the room's net area comes back on import. Sheets A-101 and A-106.
-    { type: "add_architecture", levelId: "L1", walls: [], openings: [], casework: [], rooms: [{ roomId: "rm-stair-1", number: "S1", name: "Stair 1", outline: stairwellHole }] },
+    { type: "add_architecture", levelId: "L1", walls: [], openings: [], casework: [], rooms: [{ roomId: "rm-stair-1", number: "ST-01", name: "Stairwell", outline: stairwellHole }] },
+    { type: "edit_room", roomId: "rm-stair-1", number: "S1", name: "Stair 1" },
     { type: "add_architecture", levelId: "ROOF", walls: [], openings: [], casework: [], rooms: [{ roomId: "rm-roof-mech", number: "R1", name: "Roof Mechanical", outline: [pt(4 * FT, 6 * FT), pt(14 * FT, 6 * FT), pt(14 * FT, 14 * FT), pt(4 * FT, 14 * FT)] }] },
     {
       type: "set_element_placement",

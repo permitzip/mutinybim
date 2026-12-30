@@ -4400,6 +4400,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Places a panelboard protected by an inherited parent edit lock, routes a supply duct clearing solids into or around its NEC 110.26 working space, and evaluates checks.feasibility for pass, fail (citing both duct and panel IDs) or explicit unknown when links are unread.",
     topics: ["feasibility", "inherited edit locks", "indirect write", "checkpoint policy", "working space", "panel clearance", "cross-trade", "baseline finding", "authorized exception", "missing link", "unknown evidence"],
   },
+  {
+    name: "edit-room",
+    title: "Rename and renumber rooms in place",
+    builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
+    topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

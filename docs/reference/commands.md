@@ -119,6 +119,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`edit_load_point`](#edit_load_point) | kernel |
 | [`edit_local_rule`](#edit_local_rule) | kernel |
 | [`edit_question`](#edit_question) | kernel |
+| [`edit_room`](#edit_room) | kernel |
 | [`edit_schedule`](#edit_schedule) | kernel |
 | [`edit_service_link`](#edit_service_link) | kernel |
 | [`edit_space`](#edit_space) | kernel |
@@ -1248,6 +1249,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - closeBy?: string | null
 - answeredBy?: { elementId: string; field: string } | null
 - externalRefs?: { provider: string; ref: string }[]
+
+## edit_room
+
+- roomId: string
+- number?: string
+- name?: string
 
 ## edit_schedule
 

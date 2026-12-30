@@ -344,6 +344,7 @@ export * from "./charts";
 export * from "./organization/typicals";
 export * from "./propose";
 export * from "./commands/architecture";
+export * from "./commands/rooms";
 export * from "./registry";
 export * from "./categories";
 

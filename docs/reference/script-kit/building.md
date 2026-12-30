@@ -220,6 +220,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.addSurveyBenchmark`](#buildingaddsurveybenchmark): Stages one site benchmark from a `new_point` row of `building.reviewSurveyControl`, through the normal preview and approval.
 - [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
 - [`building.room`](#buildingroom): Draw a room on a level for schedules, receptacle spacing and circuit templates.
+- [`building.editRoom`](#buildingeditroom): Changes an existing room's `number`, `name`, or both in place (`edit_room`).
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.previewAssetBasis`](#buildingpreviewassetbasis): Generates an explicitly dimensioned candidate on an asset-neutral grid.
 - [`building.compareAssetBases`](#buildingcompareassetbases): Compares two distinct revisions of one asset.
@@ -9870,6 +9871,88 @@ export default defineScript({
     const room = building.room(ctx, { level, number: "EX-101", name: "Office", outline, height });
     ctx.report("Room body for IFC export", ifc.roomBody(ctx, room));
     ctx.label("Draw a 2.7 m high office");
+  },
+});
+```
+
+</details>
+
+## building.editRoom
+
+Changes an existing room's `number`, `name`, or both in place (`edit_room`). Keeps the room's id, outline, room tags, hosted references, and history so room tags and schedules immediately read the updated values. Refuses missing ids, non-room ids, locked rooms, and no-op edits where neither number nor name changes. Duplicate room numbers on one level are allowed so renumbering passes and multi-room swaps can land in one atomic step and undo in one step: call `building.editRoom` for each room in the same script.
+
+```ts
+editRoom(ctx: ScriptContext, roomId: string, changes: RoomEditSpec): void
+```
+
+Topics: edit room, rename room, renumber room, room number, room name, change room number, change room name, swap room numbers, room in place, edit_room, room, rooms
+
+Search phrases: rename a room, renumber a room, change room number, change room name, swap room numbers, edit room in place
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Rename and renumber rooms in place without deleting and redrawing them.
+ *
+ * Creates two rooms (101 Office and 102 Storage) with tags on a floor plan,
+ * then swaps their numbers and renames room 101 to "Meeting room" in one step.
+ * Both rooms keep their original IDs, outlines, and room tags; tags and
+ * schedules read the new numbers and names immediately, and one undo brings
+ * the original numbers and names back.
+ *
+ * Run locally with `npm run example -- edit-room`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["room", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const plan = documents.planView(ctx, { id: "view-edit-room-plan", level, name: "Level 1 Room Renumber Plan", scale: 96 });
+
+    const officeId = building.room(ctx, {
+      id: "rm-edit-101",
+      level,
+      number: "101",
+      name: "Office",
+      outline: [
+        { x: ft(0), y: ft(0) },
+        { x: ft(16), y: ft(0) },
+        { x: ft(16), y: ft(12) },
+        { x: ft(0), y: ft(12) },
+      ],
+    });
+    const storageId = building.room(ctx, {
+      id: "rm-edit-102",
+      level,
+      number: "102",
+      name: "Storage",
+      outline: [
+        { x: ft(16), y: ft(0) },
+        { x: ft(28), y: ft(0) },
+        { x: ft(28), y: ft(12) },
+        { x: ft(16), y: ft(12) },
+      ],
+    });
+
+    const officeTag = documents.tag(ctx, { view: plan, element: officeId, at: { x: ft(8), y: ft(6) }, template: "name_number" });
+    const storageTag = documents.tag(ctx, { view: plan, element: storageId, at: { x: ft(22), y: ft(6) }, template: "name_number" });
+
+    // Swap room numbers and rename 101 Office -> 102 Meeting room in place (one atomic batch, one undo).
+    building.editRoom(ctx, officeId, { number: "102", name: "Meeting room" });
+    building.editRoom(ctx, storageId, { number: "101" });
+
+    ctx.report("Updated rooms", [
+      { id: officeId, tagId: officeTag, number: "102", name: "Meeting room" },
+      { id: storageId, tagId: storageTag, number: "101", name: "Storage" },
+    ]);
+    ctx.label("Renumber and rename rooms in place");
   },
 });
 ```

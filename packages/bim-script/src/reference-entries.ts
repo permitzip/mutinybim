@@ -6487,6 +6487,14 @@ export default defineScript({
     topics: ["room", "rooms", "room outline", "room number", "room height", "floor to ceiling", "IfcSpace"],
   },
   {
+    name: "building.editRoom",
+    summary: "Changes an existing room's `number`, `name`, or both in place (`edit_room`). Keeps the room's id, outline, room tags, hosted references, and history so room tags and schedules immediately read the updated values. Refuses missing ids, non-room ids, locked rooms, and no-op edits where neither number nor name changes. Duplicate room numbers on one level are allowed so renumbering passes and multi-room swaps can land in one atomic step and undo in one step: call `building.editRoom` for each room in the same script.",
+    signature: "editRoom(ctx: ScriptContext, roomId: string, changes: RoomEditSpec): void",
+    example: kitExampleSource("edit-room"),
+    searchPhrases: ["rename a room", "renumber a room", "change room number", "change room name", "swap room numbers", "edit room in place"],
+    topics: ["edit room", "rename room", "renumber room", "room number", "room name", "change room number", "change room name", "swap room numbers", "room in place", "edit_room", "room", "rooms"],
+  },
+  {
     name: "building.surfacesAt",
     summary: "The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm). The model's own surfaces; linked models' slabs are the host's. A part set on one of the model's roofs (from the roof's underside, its level's datum, up) stands on that roof: its floor and roof are the roof's top. The coordination check's placement rules (outside-building, floating-equipment) read roofs the same way.",
     signature: "surfacesAt(ctx: ScriptContext, target: { element: string } | { at: PlanPoint; level?: string; elevation?: Measure }): SurfacesAt",
