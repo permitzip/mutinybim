@@ -46,7 +46,7 @@ function jumpFromEdge(landing?: THREE.Mesh, moving = false) {
   const camera = new THREE.PerspectiveCamera();
   camera.position.y = 1.65;
   const controller = new GameWalkController();
-  const scene = [floor(-2, 0.5, 0)];
+  const scene: THREE.Mesh[] = [floor(-2, 0.5, 0)];
   if (landing && !moving) scene.push(landing);
   controller.start(camera, null, () => scene);
   try {
