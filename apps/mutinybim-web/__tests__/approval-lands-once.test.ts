@@ -346,6 +346,43 @@ test("a waiting call stops when its request can never be approved again, and not
 const planPanel = { level: "Level 1", before: "", after: "M1.00 1.00L2.00 2.00", unchanged: "" };
 const planOf = (over: Readonly<Record<string, unknown>> = {}) => ({ format: "script-plan/v1", baseRevision: 5, plan: { omitted: 0, panels: [planPanel] }, touchedIds: ["finish"], recipientGrant: "connection", work: "same-script", ...over });
 
+test("the approvals page shares one access check per model without reusing it on the next poll", async () => {
+  let allowed = true;
+  const canReview = jest.fn(async (_user: string, modelId: string) => allowed && modelId === ask.modelId);
+  const book = new ApprovalBook(db, canReview);
+  const closed = await book.create(script);
+  await book.answer(person, closed.id, false);
+  jest.advanceTimersByTime(1);
+  const first = await book.create({ ...script, landing: planOf() });
+  jest.advanceTimersByTime(1);
+  const second = await book.create({ ...script, key: "second", landing: planOf() });
+  await book.create({ ...script, modelId: "different-branch", landing: planOf() });
+  canReview.mockClear();
+  const list = jest.spyOn(db, "assistantApprovalsOf");
+  const { pending, waiting } = await book.forPage(person);
+  expect(pending.map(row => row.id)).toEqual([second.id, first.id, closed.id]);
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(canReview).toHaveBeenCalledTimes(2);
+  expect(waiting.map(row => row.id)).toEqual([first.id, second.id]);
+  allowed = false;
+  expect(await book.waiting(person)).toEqual([]);
+  expect(canReview).toHaveBeenCalledTimes(4);
+  expect(list).toHaveBeenLastCalledWith(person, "waiting");
+  expect((await db.assistantApprovalsOf(person, "waiting")).some(row => row.id === closed.id)).toBe(false);
+});
+
+test("submitting a decision does not wait for a new list of unrelated requests", async () => {
+  const book = open();
+  const current = await book.create(edit);
+  const list = jest.spyOn(db, "assistantApprovalsOf").mockRejectedValue(new Error("Unrelated list unavailable"));
+  const changed = jest.fn();
+  book.onChange(changed);
+  expect(await book.answer(person, current.id, true)).toMatchObject({ state: "landed" });
+  expect(landed).toHaveLength(1);
+  expect(changed).toHaveBeenCalledWith(person);
+  expect(list).not.toHaveBeenCalled();
+});
+
 test("saving a script closes its older previews with the revision, and nothing else", async () => {
   const book = open();
   const request = async (key: string, landing: unknown, modelId = ask.modelId) => {

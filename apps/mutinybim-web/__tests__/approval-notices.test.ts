@@ -116,3 +116,23 @@ test("an answer this page can't read is a problem, never an empty list", async (
   expect(await screen.findByRole("alert")).toHaveTextContent("can't read the server's answer");
   jest.restoreAllMocks();
 });
+
+test("a slow inbox poll finishes across timer ticks and a confirmed answer leaves before the next poll", async () => {
+  const poll = Promise.withResolvers<unknown>();
+  const after = Promise.withResolvers<unknown>();
+  let current = poll.promise;
+  serve(() => current);
+  const approvals = new Approvals();
+  approvals.refresh();
+  approvals.refresh();
+  approvals.refresh();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  poll.resolve({ waiting: [{ ...request, id: "one", href: "/approvals/one" }] });
+  await waitFor(() => expect(approvals.waiting()).toHaveLength(1));
+  current = after.promise;
+  approvals.refresh();
+  await approvals.answer("one", "decline");
+  expect(approvals.waiting()).toEqual([]);
+  expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+  after.resolve({ waiting: [] });
+});
