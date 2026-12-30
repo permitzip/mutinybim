@@ -308,6 +308,14 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   }
   // The spacing is between takeoffs on one face. Takeoffs on other faces only clash where their bodies meet (#1247).
   for (const pair of takeoffPairs(elements, el, clear.spacing)) {
+    if (pair.relation === "same_face" && pair.bodiesOverlap) {
+      issues.push({
+        code: "tap_spacing",
+        message: `Two branch openings on the same face of ${runLabel(elements, el)} overlap. Move them farther apart along the run or choose smaller openings`,
+        elementIds: [pair.a, pair.b],
+      });
+      continue;
+    }
     if (pair.relation === "same_face") {
       issues.push({ code: "tap_spacing", message: `Two branches would be closer than ${lengthText(clear.spacing, unitSystemOf(settings), { round: "up" })} on the same face of ${runLabel(elements, el)}`, elementIds: [pair.a, pair.b] });
     } else if (pair.bodiesOverlap) {

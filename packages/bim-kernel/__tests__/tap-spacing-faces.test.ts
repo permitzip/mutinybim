@@ -116,6 +116,49 @@ describe("takeoff fit on a square duct", () => {
   });
 });
 
+describe("openings on one face of a duct", () => {
+  const north = { x: 0, y: 1 };
+  const tall: RunSize = { ...R4x4, height: 700 };
+
+  it("refuses intersecting openings beyond the default spacing and accepts a clear gap", () => {
+    const m = ok(riser(), branch("N1", tall, north, H - 700));
+    const overlap = submit(m, branch("N2", tall, north, H - 50));
+    expect(overlap).toMatchObject({ ok: false, error: { code: "tap_spacing", message: expect.stringMatching(/openings.*overlap/) } });
+    expect(submit(m, branch("N2", tall, north, H + 1)).ok).toBe(true);
+    expect(submit(m, branch("S", tall, { x: 0, y: -1 }, H - 50)).ok).toBe(true);
+  });
+
+  it("uses the flared conical rim even when the two 4-inch necks clear", () => {
+    const model = riser();
+    const round: RunSize = { shape: "round", diameter: 4 * IN };
+    const m = ok({ ...model, settings: { ...model.settings, minTapSpacingMm: 100 } }, branch("N1", round, north));
+    // A conical tap adds 2 inches to the diameter at the riser.
+    expect(submit(m, branch("N2", round, north, H + 5 * IN))).toMatchObject({ ok: false, error: { code: "tap_spacing" } });
+    expect(submit(m, branch("N2", round, north, H + 6 * IN + 1)).ok).toBe(true);
+  });
+
+  it("checks width on a level main even with an opposite takeoff between the two", () => {
+    const base = { type: "route_run", levelId: "lvl-1", domain: "duct", elevationMm: H, system: EA } as const;
+    const main = ok(riser(), { ...base, idPrefix: "main", size: R8x8, points: [{ x: 5 * FT, y: 0 }, { x: 20 * FT, y: 0 }] });
+    const tap = (idPrefix: string, x: number, y: number): Command => ({
+      ...base, idPrefix, size: { shape: "rect", width: 700, height: 4 * IN },
+      from: { kind: "run_branch", segmentId: "main-s1" }, points: [{ x, y: 0 }, { x, y }],
+    });
+    const first = ok(main, tap("A", 10 * FT, 4 * FT));
+    const m = ok(first, tap("B", 10 * FT + 300, -4 * FT));
+    expect(submit(m, tap("C", 10 * FT + 650, 4 * FT))).toMatchObject({ ok: false, error: { code: "tap_spacing" } });
+    expect(submit(m, tap("C", 10 * FT + 701, 4 * FT)).ok).toBe(true);
+  });
+
+  it("rechecks the opening when a branch grows and leaves the original network clear", () => {
+    const first = ok(riser(), branch("N1", tall, north, H - 700));
+    const m = ok(first, branch("N2", R4x4, north, H - 50));
+    const resized = submit(m, { type: "resize_stretch", idPrefix: "grow", segmentIds: ["N2-s1"], size: tall });
+    expect(resized).toMatchObject({ ok: false, error: { code: "tap_spacing" } });
+    expect(validateModel(m)).toEqual([]);
+  });
+});
+
 describe("duct takeoff spacing reads which face each takeoff leaves (#1247)", () => {
   it("accepts two branches leaving opposite faces of a plumb riser at the same height", () => {
     let m = riser();
