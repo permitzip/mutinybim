@@ -20063,24 +20063,24 @@ export interface PricedDelta {
   readonly unchanged: readonly { readonly work?: "demolition"; readonly group: string; readonly label: string; readonly ratedBy: readonly string[] }[];
   readonly total: Money; readonly coverage: PricingCoverage;
 }
-export type CarbonModule = "A1-A3";
-export interface CarbonFactor {
+export type DeltaCarbonModule = "A1-A3";
+export interface DeltaCarbonFactor {
   readonly id: string; readonly work?: "demolition";
   readonly classification?: { readonly system: string; readonly code: string };
   readonly classId?: string; readonly groupKey?: string; readonly stageId?: string;
   readonly typeId?: string; readonly sizeGroup?: string; readonly systemId?: string; readonly systemKind?: string;
   readonly measure: string; readonly per: string; readonly kgCO2ePerUnit: number;
-  readonly module?: CarbonModule; readonly description?: string;
+  readonly module?: DeltaCarbonModule; readonly description?: string;
 }
-export interface CarbonFactorSourceDef {
+export interface DeltaCarbonFactorSourceDef {
   readonly id: string; readonly source: string; readonly version: string; readonly effectiveDate?: string;
-  factors(): readonly CarbonFactor[];
+  factors(): readonly DeltaCarbonFactor[];
 }
 export type CarbonCoverageStatus = "complete" | "partial" | "unfactored";
 export interface CarbonCoverage { readonly status: CarbonCoverageStatus; readonly factoredCount: number; readonly unfactoredCount: number }
 export interface CarbonDeltaLine {
   readonly work?: "demolition"; readonly group: string; readonly measure: string; readonly label: string;
-  readonly factorId: string; readonly module: CarbonModule; readonly quantity: number; readonly per: string;
+  readonly factorId: string; readonly module: DeltaCarbonModule; readonly quantity: number; readonly per: string;
   readonly kgCO2ePerUnit: number; readonly kgCO2e: number; readonly description?: string;
 }
 export interface UnfactoredCarbonLine {
@@ -20088,7 +20088,7 @@ export interface UnfactoredCarbonLine {
 }
 export interface CarbonDelta {
   readonly source: { readonly id: string; readonly source: string; readonly version: string; readonly effectiveDate?: string };
-  readonly module: CarbonModule; readonly lines: readonly CarbonDeltaLine[];
+  readonly module: DeltaCarbonModule; readonly lines: readonly CarbonDeltaLine[];
   readonly unfactored: readonly UnfactoredCarbonLine[];
   readonly unchanged: readonly { readonly work?: "demolition"; readonly group: string; readonly label: string; readonly factoredBy: readonly string[] }[];
   readonly existing?: readonly { readonly group: string; readonly label: string }[];

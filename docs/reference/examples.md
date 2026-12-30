@@ -30857,7 +30857,7 @@ import {
   cost,
   defineScript,
   documents,
-  type CarbonFactorSourceDef,
+  type DeltaCarbonFactorSourceDef,
   type CostSourceDef,
 } from "@permitzip/bim-script";
 
@@ -30898,7 +30898,7 @@ const ILLUSTRATIVE_BOOK: CostSourceDef = {
 };
 
 // PLACEHOLDER A1-A3 carbon factors for illustration only. Replace with project EPDs or ICE/EC3 data.
-const ILLUSTRATIVE_CARBON: CarbonFactorSourceDef = {
+const ILLUSTRATIVE_CARBON: DeltaCarbonFactorSourceDef = {
   id: "illustrative-a1-a3-2026",
   source: "Illustrative A1-A3 factors (made up)",
   version: "2026.1",
