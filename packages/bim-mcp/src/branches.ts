@@ -148,6 +148,7 @@ export interface CallerBranchActions {
     /** Display only, from the caller's visible branches. */
     readonly parentName?: string | undefined;
     readonly userId: string;
+    readonly target?: string;
     readonly summary?: string;
     /** The plan the person approved (from `planProposal`). A host saves exactly it or refuses as stale. */
     readonly plan?: BranchProposalPlan;
@@ -157,7 +158,7 @@ export interface CallerBranchActions {
    * `bim_run_script` and the words of its approval. Optional: a host whose review store computes the
    * proposal itself supplies it, and the approved plan is passed back to `proposeMerge`.
    */
-  planProposal?(input: { readonly session: AgentSession }): Promise<BranchProposalPlanResult>;
+  planProposal?(input: { readonly session: AgentSession; readonly target?: string }): Promise<BranchProposalPlanResult>;
   /**
    * #850: what `branches.approveMerge` would approve and land into Main (or the branch's parent),
    * computed read-only without mutating Main, the branch, or any approval records. Refuses
@@ -1057,7 +1058,7 @@ export function sessionBranchActions(
         return { ...result, thread: store ? "not_switched" : "no_thread" };
       },
 
-      async proposeMerge({ session, summary, userId, parentName }) {
+      async proposeMerge({ session, target, summary, userId, parentName }) {
         if (!session.branchesAvailable()) {
           return { status: "refused", message: NO_BRANCHES_MESSAGE };
         }
@@ -1078,12 +1079,31 @@ export function sessionBranchActions(
         if (!session.mergeAvailable()) {
           return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
         }
+        let targetId: string | undefined;
+        let destinationName = parentName ?? "its parent";
+        if (target !== undefined) {
+          const visible = await listSessionBranches(session);
+          const resolved = resolveBranchTarget(visible, target);
+          if (!resolved.ok) return { status: "refused", message: resolved.message };
+          if (resolved.branch) {
+            if (!branchAcceptsEdits(resolved.branch.state)) {
+              return { status: "refused", message: `Destination branch "${resolved.branch.name}" (${resolved.branch.branchId}) is ${resolved.branch.state}. Choose an open sibling branch from the same parent.` };
+            }
+            targetId = resolved.branch.branchId;
+            destinationName = `"${resolved.branch.name}"`;
+          } else {
+            destinationName = "Main";
+          }
+        }
         const revision = session.revision();
-        const answer = await session.mergeRequest({ type: "merge_preview" });
+        const answer = await session.mergeRequest({ type: "merge_preview", ...(targetId ? { targetId } : {}) });
         if (answer.type === "merge_refused") {
           return { status: "refused", message: answer.message };
         }
         const preview = answer.type === "merge_preview_result" ? answer.preview : null;
+        if (targetId && preview && preview.targetId !== targetId) {
+          return { status: "refused", message: `This model server could not preview a merge into ${destinationName}.` };
+        }
         await partGeometryForChecks(session.model());
         // Check the branch head. Findings do not prevent recording the proposal.
         const changed = await branchChangedIds(session, current, preview);
@@ -1116,7 +1136,7 @@ export function sessionBranchActions(
         return {
           status: "proposed",
           proposalId: saved.id,
-          message: `This server recorded a proposal to merge branch "${current.name}" (${current.branchId}) into ${parentName ?? "its parent"}${note}. No model changes were applied.` +
+          message: `This server recorded a proposal to merge branch "${current.name}" (${current.branchId}) into ${destinationName}${note}. No model changes were applied.` +
             ` Automated checks: ${checks.words} Check the target branch rules before merging.`,
           checks,
         };

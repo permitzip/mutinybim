@@ -2143,7 +2143,7 @@ function proposalParentName(source: BranchRef | undefined, visible: readonly Bra
   return source.parentBranchId ? visible.find(b => b.branchId === source.parentBranchId)?.name : "Main";
 }
 
-function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction, run: RunOnModel, closing?: BranchRef, extra?: string): string {
+function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction, run: RunOnModel, closing?: BranchRef, extra?: string, destination?: string): string {
   const current = run.branchRef;
   if (action.action === "pull_comment") {
     const target = action.purpose === "request_review" ? "request review from the assigned reviewers"
@@ -2182,7 +2182,8 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
   }
   if (action.action === "approve_merge") {
     const targetName = closing ? `"${closing.name}" (${closing.branchId})` : action.branch ? `"${action.branch}"` : current ? `"${current.name}" (${current.branchId})` : "current branch";
-    return `approve and merge hosted branch ${targetName} on model ${modelId}${extra ? ` (${extra})` : ""}${action.note ? `. Note: ${action.note}` : ""}`;
+    const into = destination ? ` into ${destination === "Main" ? "Main" : `"${destination}"`}` : "";
+    return `approve and merge hosted branch ${targetName}${into} on model ${modelId}${extra ? ` (${extra})` : ""}${action.note ? `. Note: ${action.note}` : ""}`;
   }
   const name = current ? `"${current.name}" (${current.branchId})` : "current branch";
   if (action.action === "rebase_from_main") {
@@ -2192,7 +2193,12 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
   }
   const visible = run.branches ?? [];
   const parent = proposalParentName(visible.find(b => b.modelId === current?.modelId), visible);
-  return `save a proposal to merge branch ${name} into ${parent ?? "its parent"} on model ${modelId}${extra ? ` (${extra})` : ""}${action.summary ? `: ${action.summary}` : ""}`;
+  const dest = destination
+    ? (destination === "Main" ? "Main" : `"${destination}"`)
+    : action.target
+      ? (action.target.toLowerCase() === "main" ? "Main" : `"${action.target}"`)
+      : (parent ?? "its parent");
+  return `save a proposal to merge branch ${name} into ${dest} on model ${modelId}${extra ? ` (${extra})` : ""}${action.summary ? `: ${action.summary}` : ""}`;
 }
 
 /** The script names branches. Only the model server's preview knows which copies and revisions it would merge. */
@@ -2368,11 +2374,11 @@ async function planBranchMerge(
 }
 
 /** The host's plan for a proposal from the target's branch (nothing saved), or null for a host that plans none. */
-async function planBranchProposal(helpers: ScriptToolHelpers, extra: unknown, projectId: string, target: ModelArgs, pinSessionRevision = true): Promise<BranchProposalPlanResult | null> {
+async function planBranchProposal(helpers: ScriptToolHelpers, extra: unknown, projectId: string, target: ModelArgs, pinSessionRevision = true, destination?: string): Promise<BranchProposalPlanResult | null> {
   const actions = await helpers.branches?.(extra as Extra, projectId);
   const plan = actions?.planProposal?.bind(actions);
   if (!plan) return null;
-  const planned = await duringBranchChecks(() => helpers.withModel(extra, target, (session) => plan({ session })));
+  const planned = await duringBranchChecks(() => helpers.withModel(extra, target, (session) => plan({ session, ...(destination !== undefined ? { target: destination } : {}) })));
   if (pinSessionRevision && planned.status === "planned") {
     const { branchHead } = planned.plan;
     pinRunFreshness((reader) => helpers.withModel(reader, target, async (session) => session.model().revision === branchHead), "revision");
@@ -2439,22 +2445,24 @@ const comparison = Symbol("branch comparison");
 async function checkedBranchPreview(
   helpers: ScriptToolHelpers, extra: unknown, target: ModelArgs, run: RunOnModel, callerId: string,
   retry: { args: unknown; hash: string; startedAt: number } | null,
+  destination?: string,
 ): Promise<{ planned: BranchProposalPlanResult | null; runId?: string } | { answer: ToolResult }> {
   const resume = helpers.applyResume;
   if (!retry || !resume?.scopeId || !resume.proposals) {
-    return { planned: await planBranchProposal(helpers, extra, target.project_id, target) };
+    return { planned: await planBranchProposal(helpers, extra, target.project_id, target, true, destination) };
   }
   const access = scriptLandingAccess(run, callerId);
   const key = createHash("sha384").update(canonicalJson({
     kind: "proposal", grant: resume.scopeId, access, args: retry.args, output: retry.hash,
     revision: run.slice.revision, branchName: run.branchRef?.name, baseRevision: run.branchRef?.baseRevision,
+    ...(destination !== undefined ? { destination } : {}),
   })).digest("hex");
   const answer = await resume.proposals.ledger.answer({
     key, callerId, extra, modelId: target.model_id, left: callerLeft(helpers, extra), elapsedMs: Date.now() - retry.startedAt,
     stillAllowed: async original => !!original && await canReplayLanding(helpers, extra, target, original) === true,
     work: async () => {
       pinApplyAccess(access);
-      const planned = await planBranchProposal(helpers, extra, target.project_id, target, false);
+      const planned = await planBranchProposal(helpers, extra, target.project_id, target, false, destination);
       return { ...json({ status: "checked" }), [comparison]: planned };
     },
   });
@@ -4568,7 +4576,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (got.check.ok && liveProblem === null && effectiveModelId && got.output.branchAction.action === "propose_merge") {
             const target = { project_id: args.project_id, model_id: effectiveModelId, ...(effectiveBranch ? { branch: effectiveBranch } : {}) };
             const result = await checkedBranchPreview(helpers, extra, target, run, lib.callerId,
-              explicit ? { args, hash: boundHash, startedAt } : null);
+              explicit ? { args, hash: boundHash, startedAt } : null, got.output.branchAction.target);
             if ("answer" in result) return result.answer;
             const { planned, runId } = result;
             checkRunId = runId;
@@ -4601,7 +4609,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }
           const ok = got.check.ok && liveProblem === null && mergeProblem === null;
           const previewAct = got.output.branchAction;
-          const previewRule = ok && eligibleBranchAction(previewAct)
+          const previewRule = ok && eligibleBranchAction(previewAct, run)
             ? await branchRuleFor(helpers, extra, args.project_id, run.head.modelId, mergePreview?.result)
             : undefined;
           const ownerWarning = ok && !args.level && !args.zone && got.output.branchAction.action === "rebase_from_main"
@@ -5034,7 +5042,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           } else if (branchAction.action === "propose_merge") {
             const carried = await helpers.withModel(extra, sessionArgs, async (session) => carriedBranchNames(session));
             // The person approves the proposal as it stands now; the host saves exactly it or refuses.
-            const planned = await planBranchProposal(helpers, extra, normArgs.project_id, sessionArgs);
+            const planned = await planBranchProposal(helpers, extra, normArgs.project_id, sessionArgs, true, branchAction.target);
             if (planned?.status === "refused") return json({ status: "refused", kind: "branch_action", action: "propose_merge", message: planned.message, nothing_changed: true });
             approvedProposal = planned?.plan ?? null;
             const words = [
@@ -5053,14 +5061,15 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(approvedMergePlan ? { mergePlan: approvedMergePlan } : {}),
           });
           // #1402: a merge between branches, or a rebase of a branch, is branch work the model's branch rule may let land without asking.
-          const branchRule = !args.ask_first && eligibleBranchAction(branchAction) ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge) : undefined;
+          const branchRule = !args.ask_first && eligibleBranchAction(branchAction, run) ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge) : undefined;
           const ruleApproved: { by?: string } = {};
           const declined = await gate(helpers, server, extra, {
             tool: SCRIPT_APPLY_TOOL,
             projectId: normArgs.project_id,
             modelId: onLine(normArgs, run.head.modelId).model_id,
-            summary: branchActionApprovalSummary(onLine(normArgs, run.head.modelId).model_id, branchAction, run, got.closeTarget?.branch ?? (got.reopenTarget?.ok ? got.reopenTarget.branch : undefined) ?? got.approveMergeTarget?.branch, approvalExtra),
+            summary: branchActionApprovalSummary(onLine(normArgs, run.head.modelId).model_id, branchAction, run, got.closeTarget?.branch ?? (got.reopenTarget?.ok ? got.reopenTarget.branch : undefined) ?? got.approveMergeTarget?.branch, approvalExtra, approvedProposal?.targetName ?? approvedMergePlan?.targetName),
             ...(branchAction.action === "pull_comment" ? { pullComment: true as const } : {}),
+            ...(branchAction.action === "pull_comment" && branchRule ? { pullSourceBranchId: commentSource(branchAction, run) } : {}),
             ...(branchAction.action === "pull_comment" && branchAction.image ? { pullPicture: branchAction.image } : {}),
             ...(branchAction.action === "approve_merge" ? { approvesBranchMerge: true as const } : {}),
             tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "approve_merge" || branchAction.action === "close" || branchAction.action === "reopen" || branchAction.action === "merge_into" ? "ask_every_time" : "session_allowed",
@@ -5085,6 +5094,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           return withRuleNote(await (async (): Promise<ToolResult> => {
           if (branchAction.action === "pull_comment") {
             if (!helpers.pullRequests) return json({ status: "refused", message: "Model reviews are unavailable here.", nothing_changed: true });
+            // Comments go straight to the review store, outside the branch session below.
+            if (ruleApproved.by === "branch_rule" && (!branchRule ||
+                !(await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId)))) {
+              return json({ status: "refused", message: RULE_CHANGED, nothing_changed: true });
+            }
             try {
               const saved = await helpers.pullRequests.comment(run.head.modelId, branchAction);
               return json({ status: "saved", kind: "branch_action", action: "pull_comment", pull_id: saved.id, version: saved.version });
@@ -5188,6 +5202,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 session,
                 parentName: proposalParentName(source, visible),
                 userId: lib.callerId,
+                ...(branchAction.target ? { target: branchAction.target } : {}),
                 ...(branchAction.summary ? { summary: branchAction.summary } : {}),
                 ...(approvedProposal ? { plan: approvedProposal } : {}),
               });
@@ -6195,8 +6210,20 @@ function touchedIdsOf(changedIds: readonly string[], reads: ScriptReads | undefi
 /** How to run work too big for one undo step: in parts, each its own preview and apply. */
 const SPLIT_WORDS = `Run it in parts: give the script start and count parameters (values: { start: 0, count: ${MAX_EDIT_BATCH_STEPS} }), make only items start to start + count - 1, and preview and apply each part.`;
 
+/** A request for human review notifies other people and still asks. */
+function commentSource(action: Extract<ScriptBranchAction, { action: "pull_comment" }>, run: RunOnModel): string | undefined {
+  if (action.purpose === "request_review" || run.slice.reads.pullRequests !== action.id) return undefined;
+  const pull = run.slice.pullRequests?.find(p => p.id === action.id);
+  return pull?.canComment && pull.version === action.version && (pull.status === "draft" || pull.status === "open")
+    ? pull.branchId : undefined;
+}
+
 /** Branch actions an agent may take on a branch without a per-step approval under the branch rule; proposing a merge and closing always ask. */
-function eligibleBranchAction(action: ScriptBranchAction): boolean {
+function eligibleBranchAction(action: ScriptBranchAction, run: RunOnModel): boolean {
+  if (action.action === "pull_comment") {
+    const source = commentSource(action, run);
+    return !!source && source === parseBranchModelId(run.head.modelId)?.branchId;
+  }
   return (action.action === "merge_into" && !action.closeSource) || action.action === "rebase" || action.action === "rebase_from_main";
 }
 
@@ -6307,7 +6334,7 @@ function editsProposal(
     modelId: args.model_id,
     ...(change.branchApprovalChange ? { changesBranchApprovals: true as const } : {}),
     summary: (change.branchApprovalChange === "none"
-      ? "Allow unattended agent edits, deletes, merges and rebases on eligible development branches of this model. Main still requires approval. "
+      ? "Allow unattended agent edits, deletes, merges and rebases on eligible development branches of this model, including comments and pictures on their own pull requests. Main and requests for review still require approval. "
       : change.branchApprovalChange === "each_step" ? "Require approval for every agent edit on this model’s branches. " : "") +
       `land "${label}" (the agent's description) in model ${args.model_id} as one undo step: ${s.creates} new, ${s.edits} changed, ${s.deletes} deleted${postSteps.length ? `, then ${postSteps.join(" and ")}` : ""}`,
     tier: exports.length > 0 || hasAnalysisWriteback ? "ask_every_time" : change.tier.tier,

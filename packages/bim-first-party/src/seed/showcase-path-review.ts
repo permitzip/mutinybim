@@ -8,8 +8,8 @@ import { IMPORT_LANDXML_SURFACES, reviewPaths, type PathInput, type PathReview }
  * The note is read from the model, as `civil.pathReview` reads it. The limits are made up for the drawing.
  */
 export const PATH_REVIEW_SHEET = "sheet-c149";
-// Stay beyond the 61 m footprint check around the G-917 sample floor.
-const SURFACE = "gs-c149-ground", GROUP = "group-c149", E0 = 740, N0 = 410;
+// Stay west of the G-937 fittings study and beyond the G-917 floor search.
+const SURFACE = "gs-c149-ground", GROUP = "group-c149", E0 = 720, N0 = 410;
 const PAVING = { main: "slab-c149-main", branch: "slab-c149-branch" } as const;
 
 // Level for 10 m, then up 0.8 m in the next 10 m. LandXML is N, E, Z.

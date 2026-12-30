@@ -594,7 +594,19 @@ export function setPackTagStyleDefaults(read: () => PackTagStyleDefaults): void 
   packTagStyles = read;
 }
 
-const cache = new WeakMap<object, { readonly key: object; readonly org: Organization }>();
+/** Graphic styles the add-ons in force build in. Nothing is stored for them; `key` changes with the set in force. */
+export interface PackGraphicStyleDefaults {
+  readonly key: object;
+  readonly styles: ReadonlyArray<{ readonly id: string; readonly entry: GraphicStyleEntry }>;
+}
+const NO_PACK_GRAPHIC_STYLES: PackGraphicStyleDefaults = { key: {}, styles: [] };
+let packGraphicStyles: () => PackGraphicStyleDefaults = () => NO_PACK_GRAPHIC_STYLES;
+/** Set once by the graphics profile module, which reads the presets; kept here so this file never imports it. */
+export function setPackGraphicStyleDefaults(read: () => PackGraphicStyleDefaults): void {
+  packGraphicStyles = read;
+}
+
+const cache = new WeakMap<object, { readonly key: object; readonly graphicKey: object; readonly org: Organization }>();
 
 function merge<E extends OrganizationEntry>(defaults: ReadonlyArray<{ id: string; entry: E }>, stored: ReadonlyMap<string, OrganizationElementRecord>, type: E["type"]): Resolved<E>[] {
   const out: Resolved<E>[] = [];
@@ -623,12 +635,14 @@ function order(entry: OrganizationEntry): number {
  */
 export function organizationOf(model: Pick<ModelState, "elements" | "connections">): Organization {
   const packStyles = packTagStyles();
+  const builtInGraphics = packGraphicStyles();
+  const current = (c: { key: object; graphicKey: object } | undefined): boolean => c !== undefined && c.key === packStyles.key && c.graphicKey === builtInGraphics.key;
   const known = cache.get(model.elements);
-  if (known && known.key === packStyles.key) return known.org;
+  if (known && current(known)) return known.org;
   // Asked of a view that notes what is read: it notes the kind, and the model's own answer serves.
   const elements = readingKinds(model.elements, ["organization"]);
   const cached = cache.get(elements);
-  if (cached && cached.key === packStyles.key) return cached.org;
+  if (cached && current(cached)) return cached.org;
   const stored = new Map<string, OrganizationElementRecord>();
   for (const el of partitionMembers({ elements, connections: model.connections }, (p) => p.zone === ORGANIZATION_ZONE)) {
     if (el.kind === "organization") stored.set(el.id, el);
@@ -653,7 +667,7 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
     tagStyleById: new Map(tagStyles.map((s) => [s.id, s])),
     textStyles,
     textStyleById: new Map(textStyles.map((s) => [s.id, s])),
-    graphicStyleById: new Map(merge<GraphicStyleEntry>([], stored, "graphic_style").map((s) => [s.id, s])),
+    graphicStyleById: new Map(merge<GraphicStyleEntry>(builtInGraphics.styles, stored, "graphic_style").map((s) => [s.id, s])),
     graphicStyleSetById: new Map(merge<GraphicStyleSetEntry>([], stored, "graphic_style_set").map((s) => [s.id, s])),
     activeGroupId: groupById.has(settings.activeGroupId) ? settings.activeGroupId : DEFAULT_GROUP_ID,
     activePhaseId: phaseIndex.has(settings.activePhaseId) ? settings.activePhaseId : (phases[phases.length - 1]?.id ?? DEFAULT_PHASE_ID),
@@ -696,7 +710,7 @@ export function organizationOf(model: Pick<ModelState, "elements" | "connections
     })(),
     stored,
   };
-  cache.set(model.elements, { key: packStyles.key, org });
+  cache.set(model.elements, { key: packStyles.key, graphicKey: builtInGraphics.key, org });
   return org;
 }
 

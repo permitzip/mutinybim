@@ -24,6 +24,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "open-web-steel-joists", title: "Open-web steel joists and joist girders",
+    builds: "Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.",
+    topics: ["structural.steelJoist", "open web steel joist", "joist girder", "SJI", "bar joist", "joist loads", "OWSJ"] },
+  { name: "timber-joint-bevel", title: "Define, verify, and bevel a post head under a sloped rafter",
+    builds: "Builds an 80 × 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise sloped rafter, explicitly defines a flush bearing joint, verifies the 47.4 mm overlap and 47.4 mm gap before cutting, previews the bevel geometry, applies the head bevel, and confirms zero gap/overlap in Coordination.",
+    topics: ["timber joint", "post to rafter", "bevel post head", "flush bearing", "memberJoint", "verifyMemberJoint", "previewMemberJoint", "applyMemberJoint", "setColumnHeadCut", "sloped rafter", "gable framing", "notch"] },
   { name: "network-400-230v", title: "400/230 V three-phase network and loads",
     builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
     topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
@@ -92,6 +98,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "foundation-types", title: "Foundation types, type-based schedules and concrete quantity summary",
     builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
     topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "pile cap schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
+  {
+    name: "asset-intake",
+    title: "Products looked over before they go into the model",
+    builds: "Saves two sample basin types, places two of the first and reviews five product records with rendering.reviewAssetIntake: one with every source, one entered twice, one with no rights shown and one that would replace the placed basins and lose a port. Reports what holds each back. Places no new product.",
+    topics: ["rendering", "asset intake", "product", "sku", "license", "rights", "duplicate", "replace", "connectors", "quantities", "rendering.reviewAssetIntake", "A-1185"],
+  },
   { name: "structural-visual-assets", title: "Structural pieces drawn in detail, placed from the library",
     builds: "Lists the structural visual library by category, then frames one synthetic floor bay from it: a glulam beam on two posts with post bases, and I-joists in hangers. Saves a wider hanger as its own type, attaches the library's detail to it, and shows a post cap's detail refused on a hanger. Generic illustrations; nothing is designed.",
     topics: ["visual asset", "structural", "framing", "joist hanger", "post base", "glulam", "i-joist", "hold-down", "detailed model", "connector", "S-660", "rendering.visualAssets", "rendering.attachLibraryAsset", "equipment.place"] },
@@ -667,7 +679,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
-  { name: "walk-map", title: "Floor plan on the Walk minimap", fixture: "showcase", builds: "Reports the floor, bounds and number of outlines and wall runs at a chosen height in the building.", topics: ["walk map", "minimap", "floor plan", "walk together", "wayfinding", "meeting map"] },
+  { name: "walk-map", title: "Floor plan on the Walk minimap", fixture: "showcase", builds: "Reports two default Walk starts and headings, plus the floor, bounds and number of outlines and wall runs at a chosen height.", topics: ["walk map", "minimap", "floor plan", "walk together", "wayfinding", "meeting map"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-articulated-yard", title: "Replay a changing-articulation yard vehicle beside two posts", fixture: "showcase", builds: "G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.", topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "turning circle", "checks.articulatedYard", "G-473"] },
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
@@ -717,7 +729,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "storefront-panels", title: "Schedule a storefront's panes", builds: "A storefront with a door, its panes listed by size with the glass to order for a 12 mm bite, and the same list as a live block on a new sheet beside the elevation. It then moves a mullion and lists the panes again.", topics: ["storefront", "curtain wall", "glass schedule", "panel schedule", "pane", "glazing", "mullion", "glass bite", "live block", "A-1132"] },
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "window-glass", title: "Glass materials", builds: "Three windows and a glazed door: the usual glass, clear glass from the window type, a tinted glass saved in the model, and clear glass in the door. Each frame keeps its own finish.", topics: ["window", "glass material", "glazing", "clear glass", "tinted glass", "door", "materials"] },
-  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A manual vertical-lift dock door with straight 3 in tracks and a 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "manual dock door", "vertical lift", "overhead door", "clearance", "headroom", "duct", "coordination"] },
   { name: "the-garage", fixture: "showcase", title: "The Garage · moving door panels", builds: "Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.", topics: ["Moves", "Garage", "sectional door", "OH-1", "duct", "A-109"] },
   {
     name: "cross-sheet-keynotes",
@@ -975,6 +987,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Add a sheet that matches the set",
     builds: "One sheet with the title block most of the model's sheets already print with, or the built-in ARCH D when there are none.",
     topics: ["documents.titleBlocksInUse", "sheets", "title block", "office template", "firm standard", "match the set"],
+  },
+  {
+    name: "sheet-project-fields",
+    title: "Share project data across disciplines",
+    builds: "Two sheets with a shared project parameter and different discipline labels.",
+    topics: ["documents.setProjectParameters", "project information", "title block fields", "sheet discipline", "design conditions"],
   },
   {
     name: "sheet-guides",
@@ -1644,6 +1662,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
   },
   {
+    name: "model-access",
+    title: "Prepare a hosted model or company access request",
+    builds: "Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model"],
+  },
+  {
     name: "branch-close",
     title: "Close a finished hosted branch",
     builds: "Lists the model's hosted branches and which can be closed, then (step \"close\") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.",
@@ -1664,7 +1688,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "branch-approval-rule",
     title: "Branch approval rule",
-    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
+    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
     topics: ["branch", "branches", "approval", "approvals", "protected branch", "branch protection", "no approval on branch", "owner", "settings"],
   },
   {
@@ -1712,7 +1736,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-pull-requests",
     title: "Review a hosted model pull request",
-    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
+    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. Check lands_without_approval on the review’s own branch. The host records the assistant alongside the account holder.",
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {
@@ -1801,6 +1825,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["energy performance", "client energy report", "monthly energy use", "end use shares", "annual energy cost"],
   },
   {
+    name: "pv-battery-heat-pump",
+    title: "Integrated PV, battery storage, and heat pump simulation",
+    builds: "Simulates rooftop PV generation, heat pump electric demand, and battery dispatch on a shared 8,760-hour timeline, compares scenarios under configurable tariffs, runs a PV + battery sizing sweep, and places a live energy balance calculation sheet.",
+    topics: ["pv", "solar", "battery", "storage", "heat pump", "self-consumption", "tariff", "energy balance", "lifetime cost"],
+  },
+  {
     name: "measured-energy",
     title: "Measured energy against predicted",
     builds: "One office unit, a synthetic energy run's monthly results and a synthetic year of bills: each month's predicted, measured, difference and percent per fuel in kWh, a missing month skipped and named, the source of every reading, the typical-year weather flagged, and the electricity meter on a sheet as a live block against the model's own estimate.",
@@ -1872,6 +1902,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fewer bends into a drain",
     builds: "Synthetic 2 in. drains that join a 4 in. trunk straight into a wye and through one bend, a 60° turn off a 45° leg, and the list of ways in the fittings allow, with a refusal where none does.",
     topics: ["plumbing", "drainage angles", "wye", "fewer bends", "takeoff angle", "branchOptions"],
+  },
+  {
+    name: "unequal-drain-sizes",
+    title: "Drains of different sizes",
+    builds: "A synthetic 1½ in. drain made 3 in. before a 3 in. drain joins it, and a 1½ in. drop that grows through a reducer into a 3 in. drain.",
+    topics: ["plumbing", "drain size", "reducer", "larger downstream", "704.2", "unequal drains"],
   },
   {
     name: "signed-drain-fall",
@@ -2139,7 +2175,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "structural-load-path",
     title: "Structural load path and beam deflection",
     builds: "A two-beam steel frame (two W16x26 beams on four W10x33 columns and pad footings, under an office floor deck), then reads it back with ctx.read(\"struct.load_path\") and reports each beam's end reactions and deflection and each footing's load.",
-    topics: ["structural", "load path", "reactions", "beam", "column", "footing", "check beam deflection", "gravity load", "struct.load_path", "S-301", "column loads", "unsupported beam ends", "add-on read"],
+    topics: ["structural", "load path", "reactions", "beam", "column", "footing", "check beam deflection", "gravity load", "struct.load_path", "S-301", "S-501", "column loads", "unsupported beam ends", "add-on read", "precast ledge bearing", "double tee on ledge", "inverted tee", "L-beam ledge", "spandrel column face", "eccentric bearing"],
   },
   {
     name: "structural-3d-discipline",
@@ -2327,6 +2363,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   { name: "plant-list", title: "Check a plant list against the plants", builds: "A small bed of grass and a palm, a count of what is planted with what each plant is missing, the blanks filled in, and the list as a live block on a new sheet.", topics: ["plant list", "count plants", "plant schedule", "landscape", "missing plant data", "duplicate plants", "live block", "C-124"] },
   { name: "path-network", title: "Review a network of walks", builds: "A main walk with a branch over ground that isn't level, paved with slabs. The review finds the join, the loose ends, the length that is too steep for the limits given and the part with no paving, then the paving is widened and its quantity changes.", topics: ["civil.pathReview", "path network", "walkway", "hardscape", "running slope", "cross slope", "paving quantity"] },
+  { name: "planting-along", title: "Plant beside a path", builds: "Two rows of a weighted mix beside a bent path, standing on sloping ground, with a bench kept clear and the places the ground doesn't reach left empty. A second run plants nothing. Then the mulch for one bed at a stated depth.", topics: ["civil.plantingAlong", "civil.mulch", "path planting", "plants along a path", "row of plants", "slope", "terrain", "mulch", "C-142"] },
   { name: "planting-mix", title: "Plant a bed with a weighted mix of plants", builds: "A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.", topics: ["planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant", "plant spacing", "groundcover", "C-128"] },
   { name: "slope-tie-in", title: "Slope a pad out to existing ground", builds: "A sample pad above level ground, its slopes out to the ground, the daylight line where they land, the graded surface and its fill, and a live table on a new sheet.", topics: ["daylight", "daylight line", "tie-in", "side slope", "embankment", "grading", "earthwork", "pad", "live block", "C-126"] },
   {
@@ -2374,7 +2411,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-detail-styles",
     title: "Structural details under graphic styles",
-    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
+    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name graphic styles: the built-in structural styles for cut concrete outlines, earth and the grade line, and one stored style for the centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
     topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
   },
   {
@@ -2770,6 +2807,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "AISI S400", "AISI S230", "header", "uplift", "hold-down", "strap", "shear wall", "Type II", "built-up", "continuous", "torsion", "prescriptive"],
   },
   {
+    name: "steel-bracing-and-bearing",
+    title: "A steel girder's braces, bearings and joints",
+    builds: "Checks around one steel floor girder that its own bending leaves out, from SAMPLE loads: the web under each joist that sits on it and where one lands over a support, the same bearing with a stiffener, a joist's end with a clip angle to its rim track, the force each line of blocking has to hold with its connection and anchorage, and the same blocking when it is only drawn. Then a flat strap with close screws, told apart as screw, sheet and strap, and a hold-down to concrete with the result of its anchorage calculation.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "girder", "web crippling", "bearing stiffener", "clip angle", "bracing", "blocking", "bridging", "torsion", "anchorage", "screw", "strap", "hold-down"],
+  },
+  {
     name: "residential-foundation-layout",
     title: "House footings laid out from named bearing walls and posts",
     builds: "The foundation of a small house from the walls and posts named as bearing: strip footings that butt at corners and tees so concrete is counted once, 8 in stem walls, pads with pedestals under two posts, and a footing that steps down under a garden wall. Reads the concrete, checks soil pressure and footing strength from stated SAMPLE soil, bars and loads, shows a layout it refuses, and leaves an unnamed partition alone.",
@@ -3081,8 +3124,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "vent-header-stacks",
     title: "Vent header joining three stacks",
-    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, and plumbing.sizeSystem's vent proposal: each stack vent sized by Table 906.1 on its stack's DFU at the base and its developed length to the open air (906.1), the header on the sum of the stacks and the length from the base of the most distant stack (904.5), each pipe naming its ventKind.",
-    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "stack", "size system"],
+    builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, plumbing.sizeSystem's vent proposal (Table 906.1 on each stack's base DFU and 904.5 on the sum of connected stacks), and a vent schedule reading stack.vented_dfu and the vents_stacks relationship (listing and counting the drainage stacks served).",
+    topics: ["plumbing", "vent", "vent sizing", "stack vent", "vent stack", "vent header", "header", "904.5", "906.1", "906.2", "table 906.1", "developed length", "dfu", "vented_dfu", "stack.vented_dfu", "vents_stacks", "vented_by", "vtr", "vent schedule", "stack", "size system"],
   },
   {
     name: "project-materials-assemblies",
@@ -3155,6 +3198,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["site safety", "safety zones", "4d", "4d schedule", "construction stage", "series", "period", "time window", "crane swing", "excavation", "worker tracking", "geofence", "geojson", "site-zones-geojson", "civil.safetyZoneSeries", "site_safety.stage", "C-129"],
   },
   {
+    name: "site-safety-zone-moves",
+    title: "Site-safety zones with time windows and audience rules checked against moves",
+    builds: "Creates a 22 t excavator's 2.83 m tail-swing circle (swing_sector, trigger slewing, excluding people while permitting a signaller) and a yard pedestrian route (excluding machines), then runs checks.safetyZones to report breaches with the zone as witness, permitted roles, and clearances outside the live time window.",
+    topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "move check", "reversing", "slewing", "Pset_Risk", "IfcSpatialZone", "civil.createSafetyZone", "checks.safetyZones"],
+  },
+  {
     name: "questions-bcf",
     title: "Questions as a BCF 3.0 file",
     fixture: "showcase",
@@ -3206,6 +3255,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Construction stages in an IFC file as a work schedule",
     builds: "Export the saved model as IFC 4.3 with include4d: one IfcWorkSchedule, an IfcTask per construction stage with its planned dates, the stage links as IfcRelSequence with their lag, and the elements built in each stage. The counts come back in metadata.counts.",
     topics: ["ifc", "export ifc", "4d", "4d schedule", "include4d", "work schedule", "IfcWorkSchedule", "IfcTask", "IfcRelSequence", "construction stages", "gantt", "contractor", "sequence"],
+  },
+  {
+    name: "ifc-check-ids",
+    title: "Check the IFC export against IDS files",
+    builds: "Checks the exported doors against three buildingSMART IDS documents without writing a file. On a model with walls or openings it reports the checks shown on G-944 without editing. With neither present it creates a sample level, wall and two doors for the checks.",
+    topics: ["ifc", "ids", "IDS 1.0", "information delivery specification", "buildingSMART", "check ifc", "validate ifc", "door", "property set", "G-944"],
   },
   {
     name: "ifc-export-report",
@@ -3364,8 +3419,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "see-inside",
     title: "What is inside this wall here",
-    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
-    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill"],
+    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe measured end to end and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
+    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill", "building.measureDistance", "walk measurement"],
   },
   {
     name: "wall-layer-joints",
@@ -4238,6 +4293,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Independent sheet numbering scopes for separate drawing packages",
     builds: "Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.",
     topics: ["numbering scope", "sheet numbering scope", "numberingScope", "same sheet number", "duplicate sheet number", "independent packages", "drawing packages", "documents.sheet", "documents.sheets"],
+  },
+  {
+    name: "cross-trade-feasibility",
+    title: "Inherited edit locks and cross-trade checkpoint feasibility",
+    builds: "Places a panelboard protected by an inherited parent edit lock, routes a supply duct clearing solids into or around its NEC 110.26 working space, and evaluates checks.feasibility for pass, fail (citing both duct and panel IDs) or explicit unknown when links are unread.",
+    topics: ["feasibility", "inherited edit locks", "indirect write", "checkpoint policy", "working space", "panel clearance", "cross-trade", "baseline finding", "authorized exception", "missing link", "unknown evidence"],
   },
 ];
 
