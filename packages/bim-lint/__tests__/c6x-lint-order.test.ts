@@ -101,6 +101,7 @@ const ADDED_ENVELOPE = [
   "envelope-missing-space-height",
   "envelope-missing-thermal-data",
   "envelope-opening-geometry",
+  "envelope-opening-past-top",
   "envelope-missing-thermal-zone",
 ];
 
@@ -184,6 +185,10 @@ const LOST_ANCHOR: Row = [
   "annotation-lost-anchor", "warning", "documents", 1, undefined,
   "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, a note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a note standing outside its view's crop",
 ];
+const NOTE_ABOUT_MISSING: Row = [
+  "note-about-missing-element", "warning", "documents", 1, undefined,
+  "A text note that names an element that was deleted",
+];
 const PARALLEL_SUPPLY: Row = [
   "parallel-supply-flow", "warning", "systems", 2, undefined,
   "Stored pipe flow counts from one source on a shared supply header",
@@ -194,7 +199,7 @@ const WATER_DROP: Row = [
 ];
 const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => {
   if (row[0] === "stale-print-before-issue") return [WATER_DROP, row];
-  if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR];
+  if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR, NOTE_ABOUT_MISSING];
   if (row[0] === "system-without-terminals") return [row, PARALLEL_SUPPLY];
   return [row];
 });
