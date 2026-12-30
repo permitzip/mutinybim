@@ -214,7 +214,7 @@ export function checkCfsBeam(i: CfsSpansParsed, framed: CfsFramedBeam = {}): Cfs
     const moved = placings(served);
     // The least effective section anywhere serves for the whole length, which overstates the movement.
     const servedMoment = most(moved.flatMap((r) => r.stations), (p) => Math.abs(p.moment));
-    const stiff = direct ? [i.braces.topIn, i.braces.bottomIn].map((flange) => directInertia(shape, servedMoment, between(flange, longest), { hole, kPhi, direct, braced: flange === "held" })) : [{ ixIn4: serviceInertia(shape, servedMoment, hole) }];
+    const stiff = direct ? [i.braces.topIn, i.braces.bottomIn].map((flange) => directInertia(shape, servedMoment, between(flange, longest), { hole, kPhi, direct, material: m, braced: flange === "held" })) : [{ ixIn4: serviceInertia(shape, servedMoment, hole) }];
     const inertia = Math.min(...stiff.map((x) => ("missing" in x ? NaN : x.ixIn4)));
     const lacking = stiff.find((x) => "missing" in x);
     let worst = { ratio: 0, sag: 0, limit: 1 };

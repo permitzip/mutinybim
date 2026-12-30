@@ -166,6 +166,16 @@ describe("a buckling stress is used for its own section and hole, and no other",
     // 12 ksi entered as MPa.
     expect(directCompression(s, G50, HELD, { direct: { stated: [stated({ localKsi: 82.7 })] } })).toMatchObject({ ok: false, reason: expect.stringMatching(/more than this section's plates could have/) });
   });
+  it("leaves conflicting analyses open regardless of which one is listed first", () => {
+    const high = stated({ localKsi: 12 });
+    const low = stated({ localKsi: 6 });
+    expect(elasticBuckling(s, "compression", undefined, { stated: [high, high] })).toMatchObject({ localKsi: 12 });
+    for (const values of [[high, low], [low, high]]) {
+      const direct = { stated: values };
+      expect(directCompression(s, G50, HELD, { direct })).toMatchObject({ ok: false, open: true, reason: expect.stringMatching(/more than one/i) });
+      expect(directBending(s, G50, HELD, { direct })).toMatchObject({ ok: true });
+    }
+  });
   it("a stated distortional stress stands in for Appendix 2's", () => {
     const at = (distortionalKsi?: number) => ok(directCompression(s, G50, HELD, { direct: { stated: [stated(distortionalKsi ? { distortionalKsi } : {})] } }));
     expect(at(8)).toMatchObject({ clause: "E4" });
@@ -222,6 +232,15 @@ describe("a member by the Direct Strength Method", () => {
     for (const key of ["compression", "bending", "deflection"]) expect(check(r, key)).toMatchObject({ status: "not_checked", ratio: null });
     expect([r.passes, r.complete]).toEqual([false, false]);
   });
+  it("does not report passing service deflection for a punched web outside the hole limits", () => {
+    const hole = { depthIn: 1.5, lengthIn: 4, spacingIn: 12, endClearIn: 12 };
+    const r = member({ directStrength: {}, hole });
+    expect(check(r, "bending").status).toBe("unsupported");
+    expect(check(r, "deflection")).toMatchObject({ status: "not_checked", demand: null, ratio: null, how: expect.stringContaining("closer than 24") });
+  });
+  it("keeps service checks open outside the method's steel range", () => {
+    expect(check(member({ fyKsi: 24, directStrength: {} }), "deflection")).toMatchObject({ status: "not_checked", ratio: null, how: expect.stringContaining("outside 25 to 80") });
+  });
   it("says cold work is not counted, and doesn't count it", () => {
     const worked = member({ directStrength: {}, coldWork: { source: "test" } });
     expect(check(worked, "compression").capacity).toBe(check(member({ directStrength: {} }), "compression").capacity);
@@ -250,9 +269,15 @@ it("a run over several supports uses it for both flanges, and its deflection", (
   expect(clauses(direct!)).toMatch(/F3\.2|F4/);
   expect(direct!.checks.find((c) => c.key === "deflection")!.how).toContain("Direct Strength Method");
   expect(width!.checks.find((c) => c.key === "deflection")!.how).not.toContain("Direct");
+  const invalid = checkCfsSpans(cfsSpansSchema.parse({ ...example, fyKsi: 24, directStrength: {} }));
+  if ("refused" in invalid) throw new Error(invalid.refused);
+  expect(invalid.deflectionIn).toBeNull();
+  expect(invalid.checks.find(c => c.key === "sagging")?.status).toBe("unsupported");
+  expect(invalid.checks.find(c => c.key === "deflection")).toMatchObject({ status: "not_checked", how: expect.stringContaining("outside 25 to 80") });
   const open = checkCfsSpans(cfsSpansSchema.parse({ ...example, designation: "725S162-54", directStrength: {} }));
   if ("refused" in open) throw new Error(open.refused);
   expect(open.passes).toBe(false);
+  expect(open.checks.find(c => c.key === "sagging")).toMatchObject({ status: "not_checked", capacity: null, clause: "F3.2" });
   expect(open.checks.find((c) => c.key === "deflection")!.status).toBe("not_checked");
 });
 function cfsSpansExample() { return jest.requireActual<typeof import("../src/cfs/cfs-system-calcs")>("../src/cfs/cfs-system-calcs").CFS_SPANS_CALC.info.example as Record<string, unknown>; }
