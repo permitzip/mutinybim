@@ -785,10 +785,10 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
   if (moves) moves.next += count;
   const hand = moves?.hand;
   const moveOf = (i: number) => moves?.by[first + i] ?? moves?.by.all;
-  const asideOf = (i: number) => (hand ? (moves?.aside[first + i] ?? moves?.aside.all) || 0 : 0);
+  const asideOf = (i: number) => (hand ? moves?.aside[first + i] ?? moves?.aside.all : undefined);
   const leftOut = (from: number, to: number) => {
     if (!hand?.placed) return;
-    for (let i = from; i < to; i++) if (moveOf(i) !== undefined || asideOf(i)) hand.placed(first + i, "outside_crop");
+    for (let i = from; i < to; i++) if (moveOf(i) !== undefined || asideOf(i) !== undefined) hand.placed(first + i, "outside_crop");
   };
   let iStart = 0;
   let iEnd = count - 1;
@@ -874,6 +874,10 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
         }
       }
       hand.placed?.(first + index, centerDist === undefined ? "outside_crop" : centerDist === preferred && !atEnd(index) ? "placed" : "nudged");
+    } else if (aside === 0 && hand?.placed) {
+      // Zero returns this code to automatic placement. Report its actual spot without forcing a gap.
+      if (centerDist !== undefined) hand.placed(first + index, centerDist === preferred ? "placed" : "nudged");
+      else if (!hand.inCrop(add(a, scale(u, preferred)))) hand.placed(first + index, "outside_crop");
     }
     if (centerDist === undefined) continue;
     const halfGap = gap * scaleMmPerPaperMm / 2;

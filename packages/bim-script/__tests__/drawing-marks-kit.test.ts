@@ -301,6 +301,18 @@ describe("a run's own labels moved in one view (#329)", () => {
     expect(viewOf(back, "plan").props?.runLabelMoves).toBeUndefined();
   });
 
+  it("reports the first code back in line after only its perpendicular offset returns to zero", async () => {
+    const before = await model();
+    const moved = await run(before, (ctx) => { documents.moveRunLabel(ctx, { view: "plan", run: runId, aside: mm(7), which: 1 }); });
+    expect(codes(moved)).not.toEqual(codes(before));
+    const returned = await run(moved, (ctx) => {
+      documents.moveRunLabel(ctx, { view: "plan", run: runId, aside: mm(0), which: 1 });
+      expect(documents.runLabelMoves(ctx, { view: "plan" })).toEqual([{ runId, label: "code", which: 1, result: "placed" }]);
+    });
+    expect(codes(returned)).toEqual(codes(before));
+    expect(svg(returned, "m-101")).toBe(svg(before, "m-101"));
+  });
+
   it("prints a code off its pipe on the view, SVG and PDF, says what became of it, and puts it back (#415)", async () => {
     const before = await model();
     const was = codes(before);

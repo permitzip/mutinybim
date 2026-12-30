@@ -113,6 +113,42 @@ describe("a code off its pipe", () => {
     expect(allButOne.codes.filter((c) => Math.abs(c.at.y - (was[0]?.at.y ?? NaN)) < 1e-6)).toHaveLength(1);
   });
 
+  it("reports an explicit zero offset as printed only when there is room for an inline code", () => {
+    const base = plan();
+    const inline = move(base, { "cw-s1": { aside: { all: 0 } } });
+    expect(only(read(inline).codes).at).toEqual(only(read(base).codes).at);
+    expect(only(read(inline).gaps)).toBeDefined();
+    expect(movedRunLabels(inline, viewOf(inline))).toEqual([{ runId: "cw-s1", label: "code", which: 1, result: "placed" }]);
+    const short = move(plan(400), { "cw-s1": { aside: { all: 0 } } });
+    expect(count(short)).toBe(0);
+    expect(states(short)).toEqual(["not_printed"]);
+  });
+
+  it("keeps the earlier inline edit when an older peer cannot read the offset", () => {
+    const base = plan();
+    const prior = move(base, { "cw-s1": { code: { all: 2 } } });
+    const edit = { type: "set_view_properties", viewId: "v", props: { runLabelMoves: { "cw-s1": { aside: { all: 5 } } } } } as Command;
+    const result = withUpgradePolicy((feature) => feature !== "views:run_label_aside", () => executeCommand(prior, edit));
+    expect(result.ok ? "" : result.error.message).toMatch(/older version/);
+    expect(viewOf(prior).props?.runLabelMoves).toEqual({ "cw-s1": { code: { all: 2 } } });
+  });
+
+  it("keeps automatic gaps and ink when a zero offset meets a clear, shifted or blocked run", () => {
+    const crossing = (mm: number, i: number) => pipe(`hw${i}`, at(mm * SCALE, -1500), at(mm * SCALE, 1500), "domestic_hot_water", 2000);
+    const blocked = plan(1500, 0, [-14, -9, -4, 1, 6, 11].map(crossing));
+    const shifted = plan(4000, 0, [crossing(0, 0)]);
+    expect(count(blocked)).toBe(0);
+    const auto = read(shifted);
+    expect(only(auto.codes).at.x).not.toBeCloseTo(auto.paper(at(0, 0)).x, 3);
+    for (const base of [plan(), shifted, blocked]) {
+      const inline = move(base, { "cw-s1": { aside: { all: 0 } } });
+      expect(print(inline, "s-v").primitives).toEqual(print(base, "s-v").primitives);
+      expect(read(inline).gaps).toEqual(read(base).gaps);
+    }
+    expect(states(move(shifted, { "cw-s1": { aside: { all: 0 } } }))).toEqual(["nudged"]);
+    expect(states(move(blocked, { "cw-s1": { aside: { all: 0 } } }))).toEqual(["not_printed"]);
+  });
+
   it("changes only its own view, no pipe, and undoes to the same drawing", () => {
     const base = plan();
     const m = move(base, { "cw-s1": { code: { all: 3 }, aside: { all: 6 } } });
