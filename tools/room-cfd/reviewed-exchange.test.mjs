@@ -58,6 +58,29 @@ test("withdraw approval on revision, case, weather, access or model changes",asy
   }
 });
 
+test("completion access rechecks authorization even after a previous read",async () => {
+  const data = binding();
+  const job = reviewedExchange(plan,{current:() => data,review:() => "decline"});
+  assert.equal((await job.done).status,"declined");
+  delete data.model;
+  assert.deepEqual(await job.done,{status:"stale"});
+  assert.deepEqual(job.read(),{status:"stale"});
+});
+
+test("access revocation also withdraws a pending human review",async () => {
+  const data = binding();
+  let pending;
+  const job = reviewedExchange(plan,{current:() => data,review:(_,signal) => {
+    pending = signal;
+    return new Promise(resolve => signal.addEventListener("abort",() => resolve("cancelled"),{once:true}));
+  }});
+  assert.equal(pending.aborted,false);
+  delete data.model;
+  assert.deepEqual(job.read(),{status:"stale"});
+  assert.equal(pending.aborted,true);
+  assert.deepEqual(await job.done,{status:"stale"});
+});
+
 test("opposing face changes cannot hide behind zero net heat",() => {
   const study = q => ({steps:[{stepId:"A",durationS:60,
     air:{meanK:300,energyJ:{xMin:q,xMax:-q,yMin:0,yMax:0,zMin:0,zMax:0}},
@@ -83,4 +106,5 @@ test("reference cavity, occupied room and post-run revocation", {skip:process.en
   assert.equal(result.steps.length,spec.intervals);
   data.model.revision++;
   assert.deepEqual(job.read(),{status:"stale"});
+  assert.deepEqual(await job.done,{status:"stale"});
 });

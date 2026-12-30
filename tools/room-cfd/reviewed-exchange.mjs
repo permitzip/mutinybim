@@ -124,17 +124,18 @@ export function reviewedExchange(plan,{current,review},signal = new AbortControl
     }
     return structuredClone(state);
   };
-  const done = (async () => {
+  const authorized = AbortSignal.any([signal,cancel.signal]);
+  const settled = (async () => {
     try {
       signal.throwIfAborted();
-      const approval = await review(structuredClone(receipt),signal);
+      const approval = await review(structuredClone(receipt),authorized);
       if (read().status !== "review") return;
       if (approval !== fingerprint) {
         state = {status:"declined"};
         return;
       }
       state = {status:"running",fingerprint};
-      const deadline = AbortSignal.any([signal,cancel.signal,AbortSignal.timeout(1800000)]);
+      const deadline = AbortSignal.any([authorized,AbortSignal.timeout(1800000)]);
       const result = await run(receipt,deadline);
       deadline.throwIfAborted();
       if (read().status === "running") state = {status:"complete",fingerprint,result};
@@ -142,6 +143,7 @@ export function reviewedExchange(plan,{current,review},signal = new AbortControl
       if (read().status !== "stale") state = {status:signal.aborted ? "cancelled" : "failed",
         reason:"Check approval, reference cavity, engine versions, case and runtime budget. No coupled result."};
     }
-  })().then(read);
-  return {read,done};
+  })();
+  // Cache completion only. A later access must not replay a result after revocation.
+  return {read,get done() { return settled.then(read); }};
 }
