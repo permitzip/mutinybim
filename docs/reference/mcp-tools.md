@@ -26,7 +26,7 @@ Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`?, `sel
 
 Preview a script on this thread's sealed machine (no network, 1 GB memory, 30 s, 2 MB output) without saving edits. Review changes, requested clashes and planned exports. Keep script_id and apply_with for later calls. Read-only scripts can export the saved revision. If a limit stops the run, change the script or values before retrying.
 
-Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `selection_context`?, `clashes`?, `request`?
+Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `selection_context`?, `clashes`?, `resume_render`?, `request`?
 
 ### bim_apply_output
 
