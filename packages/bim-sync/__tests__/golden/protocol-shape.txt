@@ -35,6 +35,7 @@ documentsPrintCapitals = documents:print_capitals
 documentsPrintCapitalsOptOut = documents:print_capitals_opt_out
 documentsSheetInlineImages = documents:sheet_inline_images
 documentsSheetMarkups = documents:sheet_markups
+documentsSheetNumberingScope = documents:sheet_numbering_scope
 documentsSheetPdf = documents:sheet_pdf
 documentsSheetSets = documents:sheet_sets
 documentsTitleBlockBorders = documents:title_block_borders
@@ -274,6 +275,7 @@ documents:print_capitals
 documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
+documents:sheet_numbering_scope
 documents:sheet_pdf
 documents:sheet_sets
 documents:title_block_borders
@@ -493,6 +495,7 @@ documents:print_capitals
 documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
+documents:sheet_numbering_scope
 documents:sheet_pdf
 documents:sheet_sets
 documents:title_block_borders
