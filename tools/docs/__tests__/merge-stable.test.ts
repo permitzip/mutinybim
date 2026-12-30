@@ -10,7 +10,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { KitEntry } from "@permitzip/bim-script";
@@ -107,11 +107,19 @@ function makeInventoryCounts(examples: number, kitFunctions: number): ReferenceI
   };
 }
 
-function runGit(cwd: string, args: readonly string[]): string {
-  return execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], {
+// A hook can export the caller's repo and index. Changing cwd alone would
+// let the fixture configure, stage or commit work in that repository.
+function fixtureGitOptions(cwd: string, inherited: NodeJS.ProcessEnv = process.env) {
+  const env = Object.fromEntries(Object.entries(inherited).filter(([name]) => !/^GIT_/i.test(name)));
+  return {
     cwd,
-    encoding: "utf8",
-  });
+    encoding: "utf8" as const,
+    env: { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull },
+  };
+}
+
+function runGit(cwd: string, args: readonly string[]): string {
+  return execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], fixtureGitOptions(cwd));
 }
 
 function writeFileMap(dir: string, files: ReadonlyMap<string, string>): void {
@@ -165,14 +173,19 @@ function commitBranch(dir: string, branch: string, files: ReadonlyMap<string, st
 
 function mergeBranch(dir: string, target: string, source: string): { readonly ok: boolean; readonly output: string } {
   runGit(dir, ["checkout", "-q", target]);
-  const res = spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "merge", "--no-edit", "--no-verify", source], {
-    cwd: dir,
-    encoding: "utf8",
-  });
+  const res = spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "merge", "--no-edit", "--no-verify", source], fixtureGitOptions(dir));
   return { ok: res.status === 0, output: `${res.stdout}${res.stderr}` };
 }
 
 describe("three-way git merges stay conflict-free and totals stay accurate (#1203)", () => {
+  it("isolates the temporary repo from the caller's Git hook and configuration", () => {
+    const { env } = fixtureGitOptions("fixture", {
+      PATH: "bin", GIT_DIR: "parent/.git", GIT_WORK_TREE: "parent",
+      GIT_INDEX_FILE: "parent/.git/index", GIT_CONFIG_GLOBAL: "user-config",
+    });
+    expect(env).toEqual({ PATH: "bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull });
+  });
+
   const baseEntries: readonly KitEntry[] = [
     makeEntry("units.mm"),
     makeEntry("building.wall"),
