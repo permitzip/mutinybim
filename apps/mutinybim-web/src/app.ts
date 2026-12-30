@@ -6,10 +6,12 @@
  * One Node process, no framework; see README.md.
  */
 import { mainDrawing } from "./model-file-store";
-import { canRepresent, drawing, draftFields, freezeWalk, Showcases } from "./showcases";
+import { drawing, Showcases } from "./showcases";
+import { ReleaseRefusal, showcaseActions } from "./showcase-actions";
+import { showcaseRequestSchema } from "@permitzip/bim-script";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
-import { byteRange, mediaType, uploadInput } from "./uploads";
+import { byteRange, canReadUpload, mediaType, uploadAudienceChange, uploadInput } from "./uploads";
 import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
 import { promisify } from "node:util";
@@ -550,6 +552,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const summaryOf = async (modelId: string) => models.summaryOf ? models.summaryOf(modelId) : summarize(await models.head(modelId));
   const revisionOf = async (baseModelId: string, modelId: string) => models.revisionOf
     ? models.revisionOf(baseModelId, modelId) : (await models.headFor(baseModelId, modelId))?.revision ?? null;
+  const releaseActions = showcaseActions({ origin: config.origin, db, models, revisionOf, fileStore, meshFiles,
+    releases: showcases, allowSave: (id) => releaseWrites.allow(id) });
   const canReviewPlan = async (personId: string, modelId: string): Promise<boolean> => {
     const baseId = baseModelOf(modelId);
     const found = await db.accessTo(personId, baseId);
@@ -1512,7 +1516,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
 
     const reference = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads\/ifc(?:\/([a-f0-9-]{36}))?$/);
-    const upload = reference ?? pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel|content))?)?$/);
+    const upload = reference ?? pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel|content|audience))?)?$/);
     if (uploads && upload?.[1]) {
       // Bearer access is limited to this route and the named Main model.
       // Never fall back to ambient cookies when a bearer grant is invalid.
@@ -1588,7 +1592,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           let body: unknown;
           try { body = JSON.parse(raw); } catch { throw new Refusal(400, "Invalid file details."); }
           const input = uploadInput.safeParse(body);
-          if (!input.success) throw new Refusal(400, "Choose a supported file up to 512 MiB or an IFC up to 150 MiB.");
+          if (!input.success) throw new Refusal(400, "Choose a supported file up to 512 MiB, an IFC up to 150 MiB, or a plain-text brief (.txt) up to 1 MiB.");
           const target = await uploads.start(actor.id, model, input.data);
           if (target === "full") throw new Refusal(413, "There isn’t enough upload space for this file.");
           if (!target || !await canWrite()) throw new Refusal(404, NO_FILE);
@@ -1599,10 +1603,28 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           return json(res, 200, { cancelled: true });
         }
         if (action === "commit") {
-          const item = await uploads.find(model, id, actor.id);
+          const item = await uploads.find(model, id, access.access, actor.id);
           if (!item) throw new Refusal(404, NO_FILE);
-          if (!await uploads.finish(actor.id, item, canWrite)) throw new Refusal(409, "Upload expired, incomplete or access changed.");
+          const finished = await uploads.finish(actor.id, item, canWrite);
+          if (finished === "invalid_text") throw new Refusal(400, "Plain-text briefs must be valid UTF-8 text without binary bytes.");
+          if (finished !== "ok") throw new Refusal(409, "Upload expired, incomplete or access changed.");
           return json(res, 200, { id });
+        }
+        if (action === "audience") {
+          const raw = await readBody(req);
+          let body: unknown;
+          try { body = JSON.parse(raw); } catch { throw new Refusal(400, "Invalid audience details."); }
+          const parsed = uploadAudienceChange.safeParse(body);
+          if (!parsed.success) throw new Refusal(400, "Choose audience 'all' or 'editors'.");
+          const item = await uploads.find(model, id, access.access);
+          if (!item) throw new Refusal(404, NO_FILE);
+          if (item.audience === "editors" && parsed.data.audience === "all" && parsed.data.confirm !== true) {
+            throw new Refusal(409, "Confirm making this restricted file visible to all model readers before changing its audience.");
+          }
+          const updated = await uploads.setAudience(actor.id, model, id, parsed.data.audience, canWrite);
+          if (updated === "denied") throw new Refusal(403, "Edit access is required.");
+          if (updated === "missing") throw new Refusal(404, NO_FILE);
+          return json(res, 200, { id, audience: parsed.data.audience });
         }
       }
       async function canWrite() {
@@ -1610,35 +1632,49 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         return !!current && current.access !== "view";
       }
       if (method === "GET" && !id) {
-        const files = await uploads.list(model, uploadPage(url));
-        if (!await grant()) throw new Refusal(404, NO_FILE);
-        return json(res, 200, { more: files.length > 100, files: files.slice(0, 100).map(({ id, name, category, size_bytes }) => ({ id, name, category, sizeBytes: size_bytes })) });
+        const files = await uploads.list(model, access.access, uploadPage(url));
+        const after = await grant();
+        if (!after || (after.access === "view" && files.some(f => f.audience === "editors"))) throw new Refusal(404, NO_FILE);
+        return json(res, 200, {
+          more: files.length > 100,
+          files: files.slice(0, 100).map(({ id, name, category, size_bytes, audience }) => ({
+            id, name, category, sizeBytes: size_bytes, audience,
+          })),
+        });
       }
       if ((method === "GET" || method === "HEAD") && id && !action) {
-        const item = await uploads.find(model, id);
+        const item = await uploads.find(model, id, access.access);
         if (!item) throw new Refusal(404, NO_FILE);
+        const stillReadable = async () => {
+          const current = await grant();
+          return !!current && canReadUpload(item.audience, current.access);
+        };
         // Panel links expire when the reference is switched or unlinked. Ordinary Files downloads stay independent.
         const pinned = url.searchParams.has("referenceId") || url.searchParams.has("versionId");
         const currentSource = async () => !pinned || !!await ifc?.isCurrentSource(model, item, url.searchParams);
         if (!await currentSource()) throw new Refusal(404, NO_FILE);
         if (method === "GET" && url.searchParams.has("metadata")) {
-          if (!await grant()) throw new Refusal(404, NO_FILE);
-          return json(res, 200, { id, name: item.name, sizeBytes: item.size_bytes, category: item.category });
+          if (!await stillReadable()) throw new Refusal(404, NO_FILE);
+          return json(res, 200, { id, name: item.name, sizeBytes: item.size_bytes, category: item.category, audience: item.audience });
         }
         const total = item.size_bytes;
         const range = req.headers.range ? byteRange(req.headers.range, total) : undefined;
         if (range === null) return send(res, 416, "application/octet-stream", "", { "content-range": `bytes */${total}` });
-        const type = mediaType(item.name) ?? (/\.png$/i.test(item.name) ? "image/png" : /\.jpe?g$/i.test(item.name) ? "image/jpeg" : undefined);
+        const isBrief = item.category === "brief";
+        const inlineType = isBrief ? undefined : (mediaType(item.name) ?? (/\.png$/i.test(item.name) ? "image/png" : /\.jpe?g$/i.test(item.name) ? "image/jpeg" : undefined));
         const headers = {
-          "content-type": type ?? "application/octet-stream", "accept-ranges": "bytes",
-          "content-disposition": type && !url.searchParams.has("download") ? "inline" : uploadAttachment(item.name),
-          "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin",
+          "content-type": isBrief ? "text/plain; charset=utf-8" : (inlineType ?? "application/octet-stream"),
+          "accept-ranges": "bytes",
+          "content-disposition": inlineType && !url.searchParams.has("download") ? "inline" : uploadAttachment(item.name),
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+          "cross-origin-resource-policy": "same-origin",
           ...(range && { "content-range": `bytes ${range.start}-${range.end}/${total}` }),
         };
         const stored = await uploads.open(item, range);
         if (!stored) throw new Refusal(404, NO_FILE);
-        // Opening remote storage can outlast a version change or unlink.
-        if (!await currentSource().catch(() => false) || !await grant().catch(() => null)) {
+        // Opening remote storage can outlast a version change, unlink, demotion or revocation.
+        if (!await currentSource().catch(() => false) || !await stillReadable().catch(() => false)) {
           await stored.body.cancel();
           throw new Refusal(404, NO_FILE);
         }
@@ -2398,55 +2434,32 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const releaseRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/releases$/);
     if (releaseRoute?.[1] && (method === "GET" || method === "POST")) {
       if (!user) throw new Refusal(401, "Sign in to manage releases.");
-      const model = await ownModel(user, releaseRoute[1]);
-      if (model.is_template) throw new Refusal(404, NOT_YOURS);
-      const items = showcases.mine(model.id, user.id);
+      const modelId = releaseRoute[1];
       if (method === "GET") {
-        const revision = await reviewRevision(user, model.id, null);
-        const files = [];
-        for (const file of await db.files.of(model.id)) {
-          if (drawing(file, model.id, revision) && await mainDrawing(fileStore, file)) files.push(file);
-        }
-        const groups = (await db.organizations.read(user.id, model.id)).groups.filter(canRepresent);
+        const { model, revision, files, groups, items } = await releaseActions.options(user, modelId);
         return html(res, 200, releasesPage(config, user, model, revision, files, groups, items));
       }
       if (req.headers.origin !== config.origin) throw new Refusal(403, "Open releases in this app.");
       const form = await readForm(req);
       const action = form.get("action");
+      const id = form.get("id");
       const stale = new Refusal(409, "The snapshot or access changed. Reload releases and check again.");
-      if (action === "save") {
-        if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email first.");
-        if (!releaseWrites.allow(user.id)) throw new Refusal(429, "Wait a minute before saving another snapshot.");
-        const input = draftFields.safeParse({
-          title: form.get("title"), description: form.get("description"), organization: form.get("organization"),
-          slug: form.get("slug"), revision: Number(form.get("revision") ?? -1), file: form.get("file"),
-        });
-        if (!input.success) throw new Refusal(400, "Check the release title, description and project slug.");
-        const fields = input.data;
-        const group = fields.organization ? (await db.organizations.read(user.id, model.id)).groups.find(g =>
-          g.id === fields.organization && canRepresent(g)) : null;
-        if (fields.organization && !group) throw stale;
-        const file = fields.file ? await db.files.byId(fields.file) : null;
-        if (fields.file && (!file || !drawing(file, model.id, fields.revision) || !await mainDrawing(fileStore, file))) throw stale;
-        const source = await models.head(model.id);
-        if (source.revision !== fields.revision) throw stale;
-        const walk = await freezeWalk(source, meshFiles);
-        if (!walk) throw new Refusal(422, "Some shapes are missing or this walk exceeds the snapshot size limit.");
-        if (!await models.confirmSavedRevision(model.id, fields.revision)) throw stale;
-        await ownModel(user, model.id);
-        if (!showcases.save(model.id, user.id, { ...fields, company: group?.name ?? "", fileName: file?.name ?? "",
-          fileHash: file?.sha256 ?? "", omissions: walk.omissions }, walk)) {
-          throw new Refusal(409, "Snapshot storage is full. Remove an old snapshot and try again.");
-        }
+      if (action === "discard") {
+        await releaseActions.owner(user, modelId);
+        const item = showcases.mine(modelId, user.id).find(r => r.id === id);
+        if (!item || !showcases.discard(item)) throw stale;
       } else {
-        const item = items.find(r => r.id === form.get("id"));
-        if (!item) throw stale;
-        if (action === "publish") {
-          if (form.get("consent") !== "yes" || item.link || !await showcases.authorized(item)) throw stale;
-          if (!showcases.publish(item, form.get("listed") === "yes", form.get("portfolio") === "yes")) throw stale;
-        } else if (action === "withdraw") {
-          if (!item.link || item.link !== form.get("link") || !showcases.withdraw(item)) throw stale;
-        } else if (action !== "discard" || !showcases.discard(item)) throw stale;
+        const request = showcaseRequestSchema.safeParse(action === "save" ? {
+          action, requestId: form.get("requestId") ?? randomUUID(), title: form.get("title"), description: form.get("description"),
+          organization: form.get("organization") || undefined, slug: form.get("slug"), file: form.get("file") || undefined,
+        } : action === "publish" ? {
+          action, id, consent: form.get("consent") === "yes", listed: form.get("listed") === "yes", portfolio: form.get("portfolio") === "yes",
+        } : { action, id, link: form.get("link") });
+        if (!request.success) {
+          if (action === "save") throw new Refusal(400, "Check the release title, description and project slug.");
+          throw stale;
+        }
+        await releaseActions.run(user, modelId, Number(form.get("revision") ?? -1), request.data, true, async () => {});
       }
       return redirect(res, pathname);
     }
@@ -2649,12 +2662,18 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const page = uploadPage(url);
       const [details, items, usage, sheetGrants] = await Promise.all([
         fileStore.describe(files),
-        uploads?.list(model.id, page),
+        uploads?.list(model.id, access, page),
         uploads?.usage(user.id),
         user.email_confirmed_at && access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
       ]);
-      const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
+      let current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
+      let visibleItems = items;
+      if (uploads && items && current.access === "view" && access !== "view") {
+        visibleItems = await uploads.list(model.id, current.access, page);
+        current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
+        if (!current) throw new Refusal(404, NO_FILE);
+      }
       const sheetShares = current.access !== "view" && sheetGrants
         ? {
             grants: sheetGrants,
@@ -2664,7 +2683,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           }
         : undefined;
       const pageHeaders = formOutcome?.createdLink ? { ...TOKEN_PAGE, "cache-control": "private, no-store" } : {};
-      return html(res, formOutcome?.status ?? 200, filesPage(config, user, current.model, current.access, files, details, undefined, items && usage ? { items, usage, page } : undefined, sheetShares), pageHeaders, uploads?.origin);
+      return html(res, formOutcome?.status ?? 200, filesPage(config, user, current.model, current.access, files, details, undefined, visibleItems && usage ? { items: visibleItems, usage, page } : undefined, sheetShares), pageHeaders, uploads?.origin);
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);
@@ -3483,7 +3502,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const answered = startRequest(req);
     track(requestWithSession(req, res).finally(answered).catch(async (err: unknown) => {
       if (err instanceof ModelsBusy) err = new Refusal(503, err.message);
-      if (err instanceof Refusal) {
+      if (err instanceof Refusal || err instanceof ReleaseRefusal) {
         const user = await sessionUser(req).catch(() => null);
         if ((req.url ?? "").startsWith("/api/")) return json(res, err.status, { error: err.words });
         return html(res, err.status, messagePage(config, user, err.status === 404 ? "Not found" : "That didn't work", err.words, { href: user ? "/models" : "/", label: user ? "Back to my models" : "Home" }));
@@ -3923,6 +3942,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     canEditCopy: async (personId, modelId, access) => models.copyAdmission(baseModelOf(modelId), modelId, personId, access !== "view"),
     keepCopyExportBasis: (modelId, revision) => models.keepExactCopyRevision(baseModelOf(modelId), modelId, revision),
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
+    showcase: releaseActions.run,
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     bearerExportDownloads: !options.withVerifiedSession,
     describeFiles: fileStore.describe,
