@@ -3177,11 +3177,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       } else if (tool !== 'select') chooseTool('select')
       else void session?.clearSelection()
     }
-    const onKeyUp = (e: KeyboardEvent) => {
+    const releaseWalkKey = (e: KeyboardEvent) => {
       // A walk key came up wherever the focus is by then (a field too): the camera must not keep walking.
       const walker = sessionRef.current?.viewer
       if (walker?.walking()) walker.walkKey(e.code, false)
       walker?.lookKey?.(e.code, false)
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
       nudgeKeys.current.delete(e.code)
       if (e.key === 'Shift') sessionRef.current?.setShiftHeld(false)
       if (e.key === 'Alt') {
@@ -3204,10 +3206,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       sessionRef.current?.setAltHeld(false)
     }
     window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', releaseWalkKey, true)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', releaseWalkKey, true)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
