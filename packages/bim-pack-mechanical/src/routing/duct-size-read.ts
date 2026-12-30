@@ -64,7 +64,7 @@ function ductSizeRead(model: ModelState, input: unknown) {
       return { refused: "Compare with element_id and compare_size only. Read the system and its carried flow." };
     }
     // Pressure on a flex connection uses the flex surface even on a sheet-metal system.
-    const air = seg.flex ? { ...design, material: "flexible" as const } : design;
+    const air = seg.flex ? { ...ownDesign, material: "flexible" as const } : ownDesign;
     const check = (size: RunSize) => {
       if (size.shape !== "rect" && size.shape !== "round") return { refused: "Compare round or rectangular ducts only." };
       const issue = insulation && insulationIssue(size, insulation);

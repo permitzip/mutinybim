@@ -57,6 +57,8 @@ it("distinguishes flexible duct from an equal rigid size at the friction limit",
       const rigid = mechanical.compareDuctSize(ctx, "branch-s1", routes.round(units.in(8)));
       const flex = mechanical.compareDuctSize(ctx, "flex", routes.round(units.in(8)));
       // At 200 CFM, 20 °C and sea level, Colebrook for 0.09 mm vs 3 mm surfaces.
+      expect(rigid.method).toContain("(colebrook)");
+      expect(flex.method).toContain("(colebrook)");
       expect(rigid.drawn.frictionInPer100Ft).toBeCloseTo(0.071832, 5);
       expect(rigid.drawn.withinCriteria).toBe(true);
       expect(flex.drawn.frictionInPer100Ft).toBeCloseTo(0.137024, 5);
@@ -70,4 +72,26 @@ it("distinguishes flexible duct from an equal rigid size at the friction limit",
     slice: sliceModel(model, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "duct-pressure",
   });
   expect(result).toMatchObject({ kind: "edits", steps: 0, batches: [] });
+
+  apply({ type: "set_system_design", systemId: "sys", design: { frictionMethod: "altshul_tsal" } });
+  const trial = defineScript({
+    kind: "route", reads: { all: true }, parameters: {},
+    run(ctx: ScriptContext) {
+      const rigid = mechanical.compareDuctSize(ctx, "branch-s1", routes.round(units.in(10)));
+      const flex = mechanical.compareDuctSize(ctx, "flex", routes.round(units.in(10)));
+      expect(rigid.method).toContain("(altshul_tsal)");
+      expect(flex.method).toContain("(altshul_tsal)");
+      // At 200 CFM, Re ≈ 39,274 (8 in) and 31,419 (10 in). Darcy loss
+      // with f = 0.11 (roughness / diameter + 68 / Re)^0.25, in. w.g. / 100 ft.
+      expect(rigid.drawn.frictionInPer100Ft).toBeCloseTo(0.072958, 5);
+      expect(rigid.alternative.frictionInPer100Ft).toBeCloseTo(0.024802, 5);
+      expect(flex.drawn.frictionInPer100Ft).toBeCloseTo(0.121082, 5);
+      expect(flex.alternative.frictionInPer100Ft).toBeCloseTo(0.038066, 5);
+      ctx.report("Check", "Read only");
+    },
+  });
+  const checked = await runScript(trial, {
+    slice: sliceModel(model, trial.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "duct-altshul",
+  });
+  expect(checked).toMatchObject({ kind: "edits", steps: 0, batches: [] });
 });
