@@ -7,6 +7,10 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
+    if (!ctx.model.find("m404-s-101")) {
+      ctx.report("Input", "Select a supply diffuser with a documented profile or use Showcase M-404.");
+      return;
+    }
     ctx.report("Illustrative local jets only", thermal.diffuserJets(ctx, {
       elementId: "m404-s-101", connectorId: "neck", typeId: "builtin:supply-diffuser-24@1",
       manufacturer: "Synthetic", product: "Two-way example", source: "Fictitious teaching table A",
