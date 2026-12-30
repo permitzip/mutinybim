@@ -36,6 +36,8 @@ describe("civil.roadPoints", () => {
     await expect(run(asking({ road: "gone" }))).rejects.toThrow(/at or along, one of the two/);
     await expect(run(asking({ road: "gone", at, along: { offset: units.ft(0), every: units.ft(1) } }))).rejects.toThrow(/at or along, one of the two/);
     await expect(run(asking({ road: "gone", at: [{ station: 5, offset: units.ft(0) }] }))).rejects.toThrow(/station 1 must be a length/);
+    await expect(run(asking({ road: "gone", at: [null] }))).rejects.toThrow(/station and offset for point 1/);
+    await expect(run(asking({ road: "gone", along: { offset: units.ft(0), every: units.ft(1), from: 0 } }))).rejects.toThrow(/from must be a length/);
     await expect(run(asking({ road: "gone", along: { offset: units.ft(0), spacing: 3 } }))).rejects.toThrow(/spacing/);
   });
 });

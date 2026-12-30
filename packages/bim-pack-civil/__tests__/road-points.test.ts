@@ -60,6 +60,29 @@ describe("points beside a road", () => {
     expect([left?.x, left?.y, left?.headingDeg].map((v) => Math.round(v ?? NaN))).toEqual([3 * M, 10 * M, 90]);
   });
 
+  it("stops at the requested station, even with fractional millimetres or a single point", () => {
+    const stations = (everyMm: number, toMm: number) => points(main, { roadId: "m", along: { offsetMm: 0, everyMm, fromMm: 0, toMm } }).map((p) => p.stationMm);
+    expect(stations(0.5, 0)).toEqual([0]);
+    expect(stations(0.1, 0.3)).toEqual([0, 0.1, 0.2, 0.3]);
+    expect(stations(1000, 2999.9)).toEqual([0, 1000, 2000]);
+    expect(stations(1, 999)).toHaveLength(1000);
+    expect(points(main, { roadId: "m", at: [{ stationMm: 100000.1, offsetMm: 0 }] })[0]?.status).toBe("off_road");
+  });
+
+  it.each([-1, 1])("uses the inner strip at a shared edge, on side %s", (side) => {
+    const at = [3499.9, 3500, 3500.1, 3650, 3650.1, 5500, 5500.1].map((d) => ({ stationMm: 0, offsetMm: d * side }));
+    expect(points(main, { roadId: "m", at }).map((p) => p.use)).toEqual(["lane", "lane", "curb", "curb", "sidewalk", "sidewalk", null]);
+  });
+
+  it("uses the local tangent and radius on a quarter circle", () => {
+    const arc = { ...line("arc", []), points: [{ x: 0, y: 0 }, { x: 100 * M, y: 0, radiusMm: 30 * M }, { x: 100 * M, y: 100 * M }] };
+    const m = model("points-arc", LEVEL, arc, road("bend", "arc"));
+    const [p] = points(m, { roadId: "bend", at: [{ stationMm: (70 + 30 * Math.PI / 4) * M, offsetMm: 2 * M }] });
+    expect(p?.headingDeg).toBeCloseTo(45, 6);
+    expect(p?.x).toBeCloseTo((70 + 28 / Math.SQRT2) * M, 4);
+    expect(p?.y).toBeCloseTo((30 - 28 / Math.SQRT2) * M, 4);
+  });
+
   it("says where a junction has opened the strip, on its side of the road only", () => {
     const tee = TEE.reduce<ModelState>((m, step) => commit(m, step), main);
     const at = (offsetMm: number) => points(tee, { roadId: "m", at: [40, 41.5, 50, 58.5, 60].map((s) => ({ stationMm: s * M, offsetMm })) }).map((p) => p.status);
@@ -80,6 +103,8 @@ describe("points beside a road", () => {
     expect(ask(main, { roadId: "x", at: [{ stationMm: 0, offsetMm: 0 }] })).toEqual({ refused: "There's no road x in this model." });
     expect(ask(main, { roadId: "m", along: { offsetMm: 0, everyMm: 10 } })).toEqual({ refused: "That's 10001 points. Ask for 1000 or fewer." });
     expect(ask(main, { roadId: "m", along: { offsetMm: 0, everyMm: 10, fromMm: 5, toMm: 1 } })).toEqual({ refused: "The last station comes before the first." });
+    expect(ask(main, { roadId: "m", at: Array(1001).fill({ stationMm: 0, offsetMm: 0 }) })).toHaveProperty("refused");
+    expect(ask(main, { roadId: "m", along: { everyMm: -1, offsetMm: 0 } })).toHaveProperty("refused");
     const read = (input: unknown, scope: unknown = WHOLE_MODEL_READ_SCOPE) => withModelStatePacks(main, () => CIVIL_ROAD_POINTS_READ.run(main, input, scope as never));
     expect(read({ roadId: "m", along: { offsetMm: 0, everyMm: 0 } })).toEqual({ refused: expect.stringMatching(/a spacing above zero/) });
     expect(read({ roadId: "m", at: [{ stationMm: 0, offsetMm: 0 }] })).toMatchObject({ roadId: "m" });

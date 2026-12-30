@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** `civil.roadPoints` (#221): where to put a sign, a light or a tree beside a road. */
+import { isReadonlyArray } from "@permitzip/bim-kernel";
 import type { Measure } from "@permitzip/bim-units";
 import { measureIn } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -47,8 +48,10 @@ export function pointsBesideRoad(ctx: ScriptContext, spec: RoadPointsSpec): Road
     }
   };
   if ((spec.at === undefined) === (spec.along === undefined)) throw new ScriptRunError(`${helper} takes at or along, one of the two.`);
-  if (spec.at) {
+  if (spec.at !== undefined) {
+    if (!isReadonlyArray(spec.at)) throw new ScriptRunError(`${helper}: give at as a list of stations and offsets.`);
     return ctx.read<RoadPoints>("civil.road_points", { roadId: spec.road, at: spec.at.map((p, i) => {
+      if (!p || typeof p !== "object") throw new ScriptRunError(`${helper}: give a station and offset for point ${i + 1}.`);
       assertKnownOptions(p, AT_OPTIONS, `${helper} at ${i + 1}`);
       return { stationMm: mm(p.station, `station ${i + 1}`), offsetMm: mm(p.offset, `offset ${i + 1}`) };
     }) });
@@ -58,6 +61,6 @@ export function pointsBesideRoad(ctx: ScriptContext, spec: RoadPointsSpec): Road
   assertKnownOptions(along, ALONG_OPTIONS, `${helper} along`);
   return ctx.read<RoadPoints>("civil.road_points", { roadId: spec.road, along: {
     offsetMm: mm(along.offset, "offset"), everyMm: mm(along.every, "every"),
-    ...(along.from ? { fromMm: mm(along.from, "from") } : {}), ...(along.to ? { toMm: mm(along.to, "to") } : {}),
+    ...(along.from !== undefined ? { fromMm: mm(along.from, "from") } : {}), ...(along.to !== undefined ? { toMm: mm(along.to, "to") } : {}),
   } });
 }
