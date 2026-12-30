@@ -4273,6 +4273,23 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(result.report).toEqual([{ label: "Door trim", value: { mark: "TRIM-1", trim: "20.00 ft" } }]);
   }, 120_000);
 
+  it("grouped-lengths: reads the grouped metric width from the A-103 Window Schedule", async () => {
+    const { showcaseInUnits } = await import("@permitzip/bim-first-party/seed");
+    const start = showcaseInUnits(freshShowcase(), "metric");
+    const revision = start.revision;
+    expect(start.elements["vp-sched-windows"]).toMatchObject({ sheetId: "sheet-a103", viewId: "view-sched-windows" });
+    const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["grouped-lengths"]!, {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true },
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result.preview ?? result.checked));
+    expect(result.preview).toMatchObject({
+      status: "reported",
+      report: [{ label: "Grouped lengths", value: { text: "1 524 mm", widthMm: 1524, distanceFt: 1250.5 } }],
+    });
+    expect(result.applied).toBeNull();
+    expect(result.model.revision).toBe(revision);
+  }, 120_000);
+
   describe("A-103 Door Schedule examples", () => {
     // The Showcase schedule filters rows by group_id, which reads the model's organization.
     let start: ModelState;
