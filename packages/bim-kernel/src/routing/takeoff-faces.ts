@@ -1,6 +1,6 @@
 import type { BimElement, ElementId } from "../types";
 import { takeoffRimSpan } from "./fittings/geometry";
-import { dist3, dot3, hostHalfWidth, p3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
+import { dir3, dist3, dot3, hostHalfWidth, p3, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
 import { sizeHeight, sizeWidth } from "./rules";
 import type { RunFitting, RunPoint, RunSegment } from "./types";
 
@@ -22,6 +22,8 @@ export interface TakeoffPair {
   readonly relation: TakeoffRelation;
   /** Aligned openings overlap on one face, or adjacent openings meet at a corner. Always false for `opposite`. */
   readonly bodiesOverlap: boolean;
+  /** Extra separation along the run needed for overlapping rims on the same face. */
+  readonly rimAdvanceMm?: number;
 }
 
 /** One takeoff's opening on its trunk: where it is and how big, in the trunk's frame. */
@@ -37,7 +39,7 @@ interface Opening {
   /** Half the opening's extent along the trunk, mm. */
   readonly alongHalf: number;
   /** Rim of a perpendicular takeoff, in stations along the trunk. Includes any flare. */
-  readonly rim: { start: number; end: number } | null;
+  readonly rim: { start: number; end: number; centre: RunPoint } | null;
   /** The opening's two in-face axes and half extents (to measure how far it reaches toward another face). */
   readonly u: RunPoint;
   readonly hu: number;
@@ -74,15 +76,23 @@ function openingOf(elements: Elements, trunk: RunSegment, axis: RunPoint, f: Run
   const onAxis = p3(trunk.start.x + axis.x * f.host.s, trunk.start.y + axis.y * f.host.s, trunk.start.z + axis.z * f.host.s);
   const centre = sub3(port.position, onAxis);
   const faceOff = dot3(normal, centre) / slant;
-  const rim = Math.abs(dot3(n, axis)) < 1e-7 ? takeoffRimSpan(elements, trunk, f) : null;
+  // hostedPoints stores a rounded unit direction and seats the tap relative to
+  // a rounded axis point. Compare in that same frame on rotated level runs.
+  // route_run also normalises that stored direction when constructing a port.
+  const storedNormal = dir3(normal);
+  const square = Math.abs(dot3(n, axis)) < 1e-7 || dist3(port.direction, storedNormal) === 0 || dist3(port.direction, dir3(storedNormal)) === 0;
+  const span = square ? takeoffRimSpan(elements, trunk, f) : null;
+  const rim = span ? { ...span, centre: sub3(port.position, round3(onAxis)) } : null;
   return { id: f.id, s: f.host.s, centre, faceOff, normal, alongHalf, rim, u, hu, v, hv };
 }
 
 /** The 45° spacing group alone cannot prove contact. Require the same line
  * of centres on the face and a positive intersection of the actual rims. */
-function rimsOverlap(a: Opening, b: Opening): boolean {
-  return !!a.rim && !!b.rim && dist3(a.centre, b.centre) < 1e-6 &&
-    Math.min(a.rim.end, b.rim.end) - Math.max(a.rim.start, b.rim.start) > 1e-6;
+function rimAdvance(a: Opening, b: Opening): number {
+  if (!a.rim || !b.rim || dist3(a.rim.centre, b.rim.centre) >= 1e-6) return 0;
+  const overlap = Math.min(a.rim.end, b.rim.end) - Math.max(a.rim.start, b.rim.start);
+  // For a contained opening, the intersection length alone would be too short.
+  return overlap > 1e-6 ? a.rim.end - b.rim.start : 0;
 }
 
 /** How far `o`'s opening reaches out along `normal`, from the trunk's centre line. */
@@ -140,8 +150,9 @@ export function takeoffPairs(elements: Elements, trunk: RunSegment, windowMm: nu
         const bn = b.opening.normal;
         const nearest = !facesSeen.some((n) => dot3(n, bn) > SAME_FACE_DOT);
         if (nearest) facesSeen.push(bn);
-        const bodiesOverlap = rimsOverlap(a.opening, b.opening);
-        if ((nearest && gapMm < windowMm) || bodiesOverlap) pairs.push({ a: a.id, b: b.id, gapMm, relation, bodiesOverlap });
+        const rimAdvanceMm = rimAdvance(a.opening, b.opening);
+        if (rimAdvanceMm > 0) pairs.push({ a: a.id, b: b.id, gapMm, relation, bodiesOverlap: true, rimAdvanceMm });
+        else if (nearest && gapMm < windowMm) pairs.push({ a: a.id, b: b.id, gapMm, relation, bodiesOverlap: false });
         continue;
       }
       const alongOverlap = gapMm <= a.opening.alongHalf + b.opening.alongHalf + TOUCH_MM;

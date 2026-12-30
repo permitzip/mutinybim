@@ -128,6 +128,47 @@ describe("openings on one face of a duct", () => {
     expect(submit(m, branch("S", tall, { x: 0, y: -1 }, H - 50)).ok).toBe(true);
   });
 
+  it.each([
+    { dx: 1, first: 1500, overlap: 1960, clear: 2010 },
+    { dx: 2, first: 1000, overlap: 1290, clear: 1320 },
+    { dx: 4, first: 500, overlap: 657, clear: 675 },
+  ])("checks square taps on a rotated $dx:1 main at stored point and direction precision", ({ dx, first, overlap, clear }) => {
+    const base = { type: "route_run", levelId: "lvl-1", domain: "duct", elevationMm: H, system: EA } as const;
+    const at = (t: number) => ({ x: 5000 + dx * t, y: t });
+    const main = ok(riser(), { ...base, idPrefix: "main", size: R8x8, points: [at(0), at(5000)] });
+    const tap = (idPrefix: string, t: number): Command => ({
+      ...base, idPrefix, size: { ...R4x4, width: 700 },
+      from: { kind: "run_branch", segmentId: "main-s1" },
+      points: [at(t), { x: at(t).x - 1000, y: t + 1000 * dx }],
+    });
+    const gap = (t: number) => Math.hypot(dx, 1) * (t - first);
+    expect(gap(overlap)).toBeGreaterThan(600);
+    expect(gap(overlap)).toBeLessThan(700);
+    expect(gap(clear)).toBeGreaterThan(700);
+    const m = ok(main, tap("A", first));
+    expect(validateModel(ok(m, tap("B", clear)))).toEqual([]);
+    const rejected = submit(m, tap("B", overlap));
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.error).toMatchObject({ code: "tap_spacing", message: expect.stringMatching(/openings.*overlap/) });
+  });
+
+  it("reports both limits when spacing and aligned openings fail together", () => {
+    const model = riser();
+    const metric = { ...model, settings: { ...model.settings, unitSystem: "metric" as const, minTapSpacingMm: 600 } };
+    const m = ok(metric, branch("N1", tall, north, H - 700));
+    const second = (gap: number) => submit(m, branch("N2", tall, north, H - 700 + gap));
+    const d = second(500);
+    expect(d.ok).toBe(false);
+    if (d.ok) return;
+    expect(d.error.code).toBe("tap_spacing");
+    expect(d.error.message).toMatch(/openings.*overlap/);
+    expect(d.error.message).toContain("500 mm apart");
+    expect(d.error.message).toContain("600 mm");
+    expect(d.error.message).toContain("at least 200 mm");
+    expect(second(699).ok).toBe(false);
+    expect(second(700).ok).toBe(true);
+  });
+
   it("uses the flared conical rim even when the two 4-inch necks clear", () => {
     const model = riser();
     const round: RunSize = { shape: "round", diameter: 4 * IN };
