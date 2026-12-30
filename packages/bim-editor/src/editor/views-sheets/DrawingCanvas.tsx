@@ -1969,6 +1969,11 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
           setDrag(null)
           break
         }
+        // Returning to the press point cancels the move, even beside a guide.
+        if (at.x === drag.from.x && at.y === drag.from.y) {
+          setDrag({ ...drag, to: drag.from })
+          break
+        }
         const orthoOn = draft.settings.ortho || e.shiftKey
         let snappedTo = dragTo(drag.from, at, orthoOn, trackBaseDeg)
         // Soft orthogonal alignment guide when dragging freely (snaps cleanly to pure H/V within 1.5 mm paper).
@@ -2183,6 +2188,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         }
         return
       }
+      if (d.to.x === d.from.x && d.to.y === d.from.y) return
       // One tag dragged away from what it tags gets an elbow leader; near it, the plain move.
       const lone = d.ids.length === 1 ? items.find((i) => i.id === d.ids[0]) : undefined
       const head = lone?.tag ? lone.points[0] : undefined
