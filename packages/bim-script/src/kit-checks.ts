@@ -1436,7 +1436,8 @@ function compareMergeClashes(
   const loaded = sources.filter(source => source.elements.length);
   const linkedUnread = links?.linkedUnread ?? [];
   const unloadedModelIds = sources.filter(s => !s.elements.length).map(s => s.modelId).sort();
-  const incomplete = links?.linkedIncomplete || linkedUnread.length > 0 || unloadedModelIds.length > 0;
+  const incomplete = links?.linkedIncomplete || linkedUnread.length > 0 || unloadedModelIds.length > 0 ||
+    sources.some(s => s.partlyRead);
   const ids = merged.writes.map(write => write.elementId);
   const reuse: ClashIndexReuse = { changedIds: new Set(ids) };
   // A type write reshapes its instances. Compare the same affected subjects on both sides.
