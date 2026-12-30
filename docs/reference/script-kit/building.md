@@ -181,8 +181,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.groupAssignmentReview`](#buildinggroupassignmentreview): Preview assigning eligible selected elements to an existing group.
 - [`building.creationPhaseReview`](#buildingcreationphasereview): Preview setting Built in (the phase an element is created in) on a mixed selection.
 - [`building.demolitionPhaseReview`](#buildingdemolitionphasereview): Preview setting Demolished in on a mixed selection, or clearing it with phase: null.
+- [`building.bulkParameterReview`](#buildingbulkparameterreview): Preview setting one registered instance field (an acoustic rating, is external, a door's swing) on a mixed selection of up to 64 ids, or clearing each record's own value with value: null.
 - [`building.spaceInWalls`](#buildingspaceinwalls): A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id.
 - [`building.wallGapRepairPreview`](#buildingwallgaprepairpreview): Finds one short straight wall-end extension that closes the room around the picked point, or explains why it cannot suggest one.
+- [`building.hostReview`](#buildinghostreview): Is what is mounted on a wall, slab, roof or another part still on it after edits?
 - [`building.reviewHostedFinish`](#buildingreviewhostedfinish): Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story.
 - [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D, sections or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id.
 - [`building.setCeilingThickness`](#buildingsetceilingthickness): Set an existing ceiling's own thickness, up from its underside: its height (the underside a room reads) stays where it is. `null` takes its own thickness away, so it is drawn 20 mm thick as before.
@@ -4881,13 +4883,13 @@ export default defineScript({
 
 ## building.ratedCrossings
 
-Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in). Give evidenceKey, the parameter where you type each firestop note such as a tested system number, to get status documented or missing; the note on the hole counts before the one on the run, and sharedNotes names a run whose one note stands for several walls. Without evidenceKey status is not_assessed. A note is never checked against a listing, and nothing here says a firestop is right or was installed. Fittings, electrical boxes, joints, linked models and walls with no rating typed are not read, and flexible duct is in notRead. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", at, { options: { evidenceKey: "fire.firestop_note" } }). Set reads: { all: true }. Edits nothing.
+Lists every pipe, duct, conduit and tray that goes through a modeled wall or floor with a fire rating: the wall or floor and its hours, the run, its size, system and insulation, where it goes through, the hole modeled there and the space left round the run in it (below 0 it doesn't fit), and way: through, inside (it ends or runs along in there) or edge (part of its section cuts in). Give evidenceKey, the parameter where you type each firestop note such as a tested system number, to get status documented or missing; the note on the hole counts before the one on the run, and sharedNotes names a run whose one note stands for several walls. Without evidenceKey status is not_assessed. Give listings, the limits you typed from each listing a note names (hours, kinds of wall and run, materials, largest size, insulation, least space), and each noted crossing gets listing.match: within, outside (outside names the limits it is past), not_known, or no_listing when the note names none of them. Because it reads the model as it stands, a wall raised to more hours or a larger pipe shows up as outside. It compares with what you typed, never with the listing itself: it holds no listings, and nothing here says a firestop is right or was installed. Give compartmentIds to read only the rated walls round those compartments; bounds then names them on each wall, and a side with no wall or no rating is in notRead. Fittings, electrical boxes, joints, linked models and walls with no rating typed are not read, and flexible duct is in notRead. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", at, { options: { evidenceKey: "fire.firestop_note" } }). Set reads: { all: true }. Edits nothing.
 
 ```ts
 ratedCrossings(ctx: ScriptContext, spec?: RatedCrossingSpec): RatedCrossingReport
 ```
 
-Topics: firestop, firestop schedule, rated penetration, penetration schedule, pipe through rated wall, duct through fire wall, through penetration, annular space, fire barrier penetration, sleeve, A-1147
+Topics: firestop, firestop schedule, rated penetration, penetration schedule, pipe through rated wall, duct through fire wall, through penetration, annular space, fire barrier penetration, sleeve, firestop listing, listed system, compartment penetrations, A-1147, A-1179
 
 <details><summary>Example script</summary>
 
@@ -4896,7 +4898,8 @@ Topics: firestop, firestop schedule, rated penetration, penetration schedule, pi
  * What goes through a fire-rated wall and floor, before and after a firestop note is typed for one of them.
  *
  * The report finds the pipes and ducts. It never says a firestop is right: you type the note, such as the tested
- * system's number from your submittal, and it lists the crossings that still have none.
+ * system's number from your submittal, and it lists the crossings that still have none. Then it compares the pipe
+ * with limits typed for that note, and again after the wall is raised to 3 hours. The limits here are made up.
  *
  * Run it: `npm run example -- rated-crossings`.
  */
@@ -4934,6 +4937,14 @@ export default defineScript({
     tell("Before");
     ctx.edit({ type: "set_element_values", elementIds: [bore], values: { [NOTE]: params.note } });
     tell("After the pipe's note is typed");
+    const listings = [{ id: params.note, source: "Made up for this example", hours: 2, hosts: ["wall" as const], runs: ["pipe" as const], materials: ["copper"], maxSize: mm(110), insulated: "no" as const, minSpace: mm(10) }];
+    const compare = (title: string) => {
+      const read = building.ratedCrossings(ctx, { hostIds: [wall], evidenceKey: NOTE, listings });
+      ctx.report(title, read.hosts.flatMap((h) => h.crossings.map((c) => ({ hours: h.hours, run: c.domain, match: c.listing?.match ?? "no note", outside: c.listing?.outside ?? [] }))));
+    };
+    compare("Against the limits typed");
+    ctx.edit({ type: "set_element_values", elementIds: [wall], values: { "arch.fire_resistance": 3 } });
+    compare("With the wall raised to 3 hours");
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "RATED CROSSINGS", discipline: "architecture" });
     documents.placeCalcBlock(ctx, sheet, "architecture.rated_crossings", { x: mm(20), y: mm(20) }, { title: "SAMPLE CROSSINGS", options: { hostIds: wall, evidenceKey: NOTE } });
@@ -7908,6 +7919,55 @@ export default defineScript({
 
 </details>
 
+## building.bulkParameterReview
+
+Preview setting one registered instance field (an acoustic rating, is external, a door's swing) on a mixed selection of up to 64 ids, or clearing each record's own value with value: null. The field must be registered for each record's own class and written by set_element_values; types, geometry and phases are out. Each selected id gets a row: eligible, already_set, locked, unavailable, incompatible (not a field of its class, or the value doesn't fit there) or refused (the model refuses it, or it would change more than this field), with the reason. A quantity takes a measure (units.mm(150)). Returns one set_element_values command for the eligible ones, already checked against the model to change only that field. Requires a complete model read and never writes: apply the command only after the person reviews it.
+
+```ts
+bulkParameterReview(ctx: ScriptContext, spec: { ids: readonly string[]; field: string; value: string | boolean | Measure | null }): InstanceFieldReview
+```
+
+Topics: instance field, parameter, bulk edit, set values, lock, selection, mixed selection, acoustic rating
+
+<details><summary>Example script</summary>
+
+```ts
+/** Preview one instance field (an acoustic rating) for a mixed selection, with a reason for every record left out. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+const FIELD = "architecture.acoustic_rating";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review one acoustic rating for selected walls");
+    ctx.note({ publicNote: "Preview one field on a mixed selection: eligible, locked, already set, and a level that has no such field." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = (id: string, y: number) => building.wall(ctx, { id, level, from: at(230_000, y), to: at(234_000, y), thickness: units.mm(150), height: units.mm(3000) });
+    const eligible = wall("sample-field-eligible", 0);
+    const locked = wall("sample-field-locked", 1800);
+    const already = wall("sample-field-already", 3600);
+    ctx.edit({ type: "set_element_values", elementIds: [already], values: { [FIELD]: "STC 50" } });
+    ctx.edit({ type: "create_group", groupId: "sample-field-held", name: "Sample field held" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "sample-field-held", ids: [locked] });
+    ctx.edit({ type: "lock_group", groupId: "sample-field-held", locked: true });
+
+    // The level has no acoustic rating, the locked wall can't change, and one wall already has it: each gets its reason.
+    const review = building.bulkParameterReview(ctx, { ids: [eligible, locked, already, level], field: FIELD, value: "STC 50" });
+    if (!review.ok || review.command?.elementIds.join() !== eligible || review.locked !== 1 || review.unchanged !== 1 || review.incompatible !== 1) {
+      throw new Error("The field review should allow only the eligible wall.");
+    }
+    ctx.report("Acoustic rating, not applied", review);
+    // After the person reviews it: if (review.command) ctx.edit(review.command);
+  },
+});
+```
+
+</details>
+
 ## building.spaceInWalls
 
 A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id. Supports optional `use` (catalog id or `PinnedSpaceUse`) and `occupants` with its `occupantsBasis`. Walls ending at or below their level do not bound the room above. See room-rejoin-review. It traces the walls in the script's model, so read them (reads.kinds: ["wall"]) unless the script draws them first; the kit stops with "you didn't read walls" otherwise.
@@ -7956,6 +8016,70 @@ export default defineScript({
   run(ctx) {
     const review = building.wallGapRepairPreview(ctx, { level: "L1", inside: { x: units.ft(9), y: units.ft(6) } });
     ctx.report("Wall gap repair", review);
+  },
+});
+```
+
+</details>
+
+## building.hostReview
+
+Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, over_opening, off_slab (the slab was cut back from under it), past_wall_end, above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.
+
+```ts
+hostReview(ctx: ScriptContext, spec?: HostReviewSpec): HostReview
+```
+
+Topics: stale host, detached equipment, mounted part check, wall mounted, roof accessory, host moved, wall shortened, opening behind device, floating equipment, A-1175
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- host-review
+ * Hangs two boxes on a wall and stands one on a slab, checks them, then edits the wall and the slab and checks again.
+ * The review only reads. It says what an edit left behind, and you choose the fix.
+ */
+import { building, defineScript, equipment, units } from "@permitzip/bim-script";
+
+const box = (typeName: string, hosting?: "wall_face") => ({
+  familyName: "Sample box", typeName, category: "generic" as const, ...(hosting ? { hosting } : {}),
+  typeParams: [], typeValues: {}, instanceParams: [], tagFields: ["mark"], connectors: [],
+  geometry: [{ kind: "box" as const, center: [0, hosting ? 100 : 0, 100] as [number, number, number], size: [300, 200, 200] as [number, number, number] }],
+  symbol: [{ kind: "rect" as const, center: [0, hosting ? 100 : 0] as [number, number], size: [300, 200] as [number, number] }],
+  source: { kind: "script" as const },
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { mm, m } = units;
+    ctx.note({ publicNote: "Mount three sample boxes, edit what they are on, and list the ones left behind." });
+    const level = building.level(ctx, { name: "Host review level", elevation: m(100) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "host-review.wall", definition: box("On a wall", "wall_face") }, { typeId: "host-review.floor", definition: box("On a slab") }] });
+    const wall = building.wall(ctx, { level, from: { x: m(0), y: m(0) }, to: { x: m(6), y: m(0) }, thickness: mm(150), height: m(3) });
+    const area = (east: number) => [{ x: 0, y: 1000 }, { x: east, y: 1000 }, { x: east, y: 5000 }, { x: 0, y: 5000 }];
+    const slab = ctx.id("slab");
+    ctx.edit({ type: "create_element", elementId: slab, kind: "slab", levelId: level, placement: { kind: "area", outline: area(6000) }, size: { thicknessMm: 150 } });
+    const hang = (mark: string, along: number) => equipment.place(ctx, { level, type: "host-review.wall", onWall: { wall, along: mm(along), side: 1 }, height: mm(1200), mark }).id;
+    hang("B-1", 2000);
+    hang("B-2", 5500);
+    const floor = equipment.place(ctx, { level, type: "host-review.floor", at: { x: m(5), y: m(3) }, mark: "B-3" }).id;
+    ctx.edit({ type: "set_part_host", ids: [floor], host: { kind: "slab", elementId: slab } });
+    const tell = (title: string) => {
+      const review = building.hostReview(ctx);
+      ctx.report(title, { counts: review.counts, items: review.items.map(({ mark, status, reason, byMm }) => ({ mark, status, reason, byMm })) });
+    };
+    tell("As mounted");
+
+    building.door(ctx, { wall, along: m(2), width: mm(900), height: mm(2100) });
+    ctx.edit({ type: "set_element_placement", elementId: wall, placement: { kind: "line", levelId: level, start: { x: 0, y: 0 }, end: { x: 4000, y: 0 }, startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom" } });
+    ctx.edit({ type: "set_element_placement", elementId: slab, placement: { kind: "area", levelId: level, outline: area(3000), offsetMm: 0, vertical: "top" } });
+    tell("After a door, a shorter wall and a smaller slab");
+    ctx.label("Find mounts left behind");
   },
 });
 ```

@@ -368,6 +368,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
     expect(report["This core would cut"]).toEqual([expect.objectContaining({ kind: "duct", carries: "Supply air", depthFromFaceIn: 11 })]);
     expect((report["In the riser's opening"] as { carries: string }[]).every((i) => i.carries === "Domestic cold water")).toBe(true);
+    const cap = ofKind(result.model, "run_fitting").find(f => f.kind === "run_fitting" && f.fittingType === "cap" && f.systemId === "services-in-floor-dcw");
+    expect(cap).toBeDefined();
+    expect(report["Just above the riser end"]).toEqual([expect.objectContaining({ id: cap?.id, kind: "pipe" })]);
     const over = report["Over the ceiling under the core, from its underside"] as { kind: string; circuits: string[] }[];
     expect(over.map((i) => i.kind).sort()).toEqual(["duct", "lighting_fixture"]);
     expect(over.find((i) => i.kind === "lighting_fixture")?.circuits).toEqual(["LP-1-5"]);
@@ -711,7 +714,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const value = <T>(label: string) => report.find((r) => r.label === label)?.value as T;
     const sources = value<{ id: string; kind: string }[]>("Standby sources");
     expect(sources.find(s => s.id === "dc-ups-a1")).toMatchObject({ kind: "ups", declared: true });
-    expect(sources.filter((s) => s.kind === "generator").map((s) => s.id).sort()).toEqual(["dc-gen-a", "dc-gen-b"]);
+    expect(sources.filter((s) => s.kind === "generator").map((s) => s.id).sort()).toEqual(["dc-gen-a", "dc-gen-b", "e162-gen"]);
     expect(sources.filter((s) => s.kind === "ups").map((s) => s.id).sort()).toEqual([
       "dc-ups-a1", "dc-ups-a2", "dc-ups-b1", "dc-ups-b2",
     ]);
@@ -1058,6 +1061,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     const page = result.model.elements["underlay-g929-floor-plate"] as { referenceMeasurements?: readonly { label: string; deductions?: unknown[]; review: string }[] } | undefined;
     expect(page?.referenceMeasurements?.map((r) => [r.label, r.deductions?.length ?? 0, r.review])).toEqual([
       ["Level 2 floor plate less the shaft", 1, "accepted"], ["Floor plate less the shaft (script)", 1, "pending"],
+    ]);
+  }, 120_000);
+
+  it("reference-region-scale measures shaft S1's width in G-956's Detail 3 at the detail's scale", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-region-scale"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    // The measurement and its Storybook note.
+    expect(result.steps).toBe(2);
+    expect(result.report).toMatchObject([
+      { label: "Shaft S1 width from Detail 3", value: { region: "Detail 3", scale: "1:57", mmPerPageUnit: 20, widthM: 1.4, review: "pending" } },
+    ]);
+    const page = result.model.elements["underlay-g956-plan-and-detail"] as { referenceMeasurements?: readonly { label: string; region?: { name: string }; review: string }[] } | undefined;
+    expect(page?.referenceMeasurements?.map((r) => [r.label, r.region?.name ?? null, r.review])).toEqual([
+      ["Room 101 floor, on the plan", null, "accepted"], ["Shaft S1 opening, in Detail 3", "Detail 3", "accepted"], ["Shaft S1 width, in Detail 3 (script)", "Detail 3", "pending"],
     ]);
   }, 120_000);
 

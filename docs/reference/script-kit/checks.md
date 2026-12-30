@@ -455,13 +455,13 @@ export default defineScript({
 
 ## checks.loadedHandover
 
-Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. Pass { witness } to replay a receipt against the current declaration.
+Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. When feeding derived structural reactions into `loadN`, pass producer-side outward bounds from `structural.simpleBeamReactionBounds(...).startReactionN` or `.endReactionN` so straddling bounds report `not_proven` without relaxing capacity comparison. Pass { witness } to replay a receipt against the current declaration.
 
 ```ts
 loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>
 ```
 
-Topics: loaded handover, support overlap, crate, capacity, checks.loadedHandover, G-456
+Topics: loaded handover, support overlap, crate, capacity, reaction bounds, loadN, checks.loadedHandover, G-456
 
 <details><summary>Example script</summary>
 
@@ -1051,7 +1051,7 @@ What is inside or behind a wall, a floor or a ceiling before anyone cuts or core
 servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult
 ```
 
-Topics: hidden services, what is inside the wall, behind the wall, before cutting, before coring, cut a wall, core drill, wall opening, planned opening, pipes in wall, ducts in wall, conduit in wall, live cable, circuit, panel, depth from face, services in zone, zone read, penetration, chase wall, what is in the floor, core the slab, slab opening, floor opening, above the ceiling, ceiling access panel, plenum, services in floor, services above ceiling
+Topics: hidden services, what is inside the wall, behind the wall, before cutting, before coring, cut a wall, core drill, wall opening, planned opening, pipes in wall, ducts in wall, conduit in wall, live cable, circuit, panel, depth from face, services in zone, zone read, penetration, chase wall, what is in the floor, core the slab, slab opening, floor opening, above the ceiling, ceiling access panel, plenum, services in floor, services above ceiling, pipe cap clearance, duct cap clearance, holes for pipe caps
 
 <details><summary>Example script</summary>
 
