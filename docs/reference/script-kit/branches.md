@@ -15,6 +15,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.checkout`](#branchescheckout): Requests switching this connection onto an existing open branch (by branch id or exact name), or `"main"` to return to Main.
 - [`branches.proposeMerge`](#branchesproposemerge): Request a merge proposal for the whole current hosted branch.
 - [`branches.approveMerge`](#branchesapprovemerge): Requests an approval-gated hosted branch merge into Main (or the branch's parent branch).
+- [`branches.reverseMerge`](#branchesreversemerge): Requests a reviewed reversal of a specific historical merge revision on Main while keeping later unrelated work and preserving the original merge and review history.
 - [`branches.rebaseFromMain`](#branchesrebasefrommain): Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge.
 - [`branches.mergeInto`](#branchesmergeinto): Requests merging one hosted branch into another.
 - [`branches.setApprovals`](#branchessetapprovals): A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step.
@@ -25,6 +26,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.discardChanges`](#branchesdiscardchanges): Discard this branch's changes to these elements: each goes back to the parent’s version at the branch base (Main or a parent branch).
 - [`branches.ownRevisions`](#branchesownrevisions): Your own saved revisions on this branch, newest first, from the history the script declared with `reads: { undo: true }` (the branch's last 100 saves) or `reads: { undo: <revision> }` (from that revision on): each with its command, label, time, element count and whether a standing undo took it back.
 - [`branches.undo`](#branchesundo): Undo one of your own saved revisions on this branch (default: your newest one that isn't an undo and still stands): the kernel's collaborative undo, previewed like any result (restored, edited and removed elements listed, original ids kept) and applied through `bim_apply_output` as one undo step.
+- [`branches.modelAccess`](#branchesmodelaccess): Prepare arguments for a separate hosted bim_run_script call.
 
 ## branches.current
 
@@ -294,6 +296,38 @@ export default defineScript({
 
 </details>
 
+## branches.reverseMerge
+
+Requests a reviewed reversal of a specific historical merge revision on Main while keeping later unrelated work and preserving the original merge and review history. Pass `{ revision, name?, summary? }`, where `revision` is the Main revision number of the landed merge (`merge_branch_part`). Preview (`bim_run_script`) computes the three-way reverse merge (`base = after merge`, `ours = Main now`, `theirs = before merge`) without changing Main or creating any branch, reporting which source branch, revision, and elements would be removed, reverted, or restored, which later revisions on Main stay untouched (`kept_later_revisions`), and any conflicting later edits (`conflicts`). Conflicts or already-reversed merges are refused cleanly. Applying (`bim_apply_output`) requires approval, re-verifies Main has not moved (`stale_preview` if Main advanced), and creates a new open reversal branch forked from Main's current head containing the reversal commit. Main stays unchanged until that reversal branch passes the same branch comparison, affected drawings, automated checks, access, and review rules (`branches.proposeMerge` / Pull requests) as any other merge. Run in its own script without model edits.
+
+```ts
+reverseMerge(ctx: ScriptContext, spec: BranchReverseMergeSpec): void
+```
+
+Topics: reverse merge, revert merge, undo merge, merge reversal, history, pull request
+
+Search phrases: reverseMerge, branches.reverseMerge, reverse merge, revert merge, undo merge, roll back merge, backout merge, reverse a merge from history, reviewed merge reversal, propose merge reversal, undo a specific merge, revert branch merge
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    branches.reverseMerge(ctx, {
+      revision: 2,
+      summary: "Reverse lobby merge while keeping later roof edits",
+    });
+    ctx.label("Propose reversal of merge Rev 2");
+  },
+});
+```
+
+</details>
+
 ## branches.rebaseFromMain
 
 Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. A stored record it carries unchanged is kept with a `warnings` entry, as `branches.rebase`. Run in its own script without model edits. Supply up to 2000 resolutions in one request within the script output size limit. Older servers may still allow only 500.
@@ -365,7 +399,7 @@ export default defineScript({
 
 ## branches.setApprovals
 
-A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step. Choosing `none` allows all authorized editors’ agents to apply edits, deletes, rebases and merges into the active development branch unattended. Only verified open development branches qualify. Check `lands_without_approval` in the preview. Main, sign-offs, locks, library writes, exports, proposals to Main and closing a branch still require approval. Read the rule on Main with `branches.approvals(ctx)`.
+A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step. Choosing `none` allows all authorized editors’ agents to apply edits, deletes, rebases and merges into the active development branch unattended. This covers comments, replies and findings with pictures on that branch’s own pull requests. Requests for review still ask. Only verified open development branches qualify. Check `lands_without_approval` in the preview. Main, sign-offs, locks, library writes, exports, proposals to Main and closing a branch still require approval. Read the rule on Main with `branches.approvals(ctx)`.
 
 ```ts
 setApprovals(ctx: ScriptContext, spec: BranchApprovalsSpec): void
@@ -603,6 +637,34 @@ export default defineScript({
     }
     const revision = branches.undo(ctx, { revision: latest.revision });
     ctx.label(`Undo Rev ${revision}`);
+  },
+});
+```
+
+</details>
+
+## branches.modelAccess
+
+Prepare arguments for a separate hosted bim_run_script call. The helper itself reads no account data and changes nothing. Send { model_id: "new", script: { key: "host.model-access", version: "1" }, values: { action: "status" } } to list organizations. To create, use "new" with { action: "create", requestId: freshUUID, name, start: "blank" | "sample" }. Reuse the same UUID and values on retry. Leave the model private or add both organization (UUID) and grant ("view" or "edit"). As owner, use the Main model id for status to see current grants, then { action: "share", organization, previous, grant } with previous from status and grant "none" to remove access. Review each change and apply only with approval. Check status again. Sharing with a company is separate from publishing a showcase.
+
+```ts
+modelAccess(ctx: ScriptContext, request: ModelAccessRequest, modelId?: string): ModelAccessCall
+```
+
+Topics: model-access, host.model-access, model access, company, organizations, sharing
+
+Search phrases: create hosted model, create model, new model, list organizations, share with company, remove company access, grant edit access, create sample project, unshare model, share model, create blank model, list companies
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Arguments for hosted bim_run_script", branches.modelAccess(ctx, { action: "status" }));
   },
 });
 ```

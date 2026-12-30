@@ -255,6 +255,7 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       "branches.checkout",
       "branches.proposeMerge",
       "branches.approveMerge",
+      "branches.reverseMerge",
       "branches.rebaseFromMain",
       "branches.mergeInto",
       "branches.setApprovals",
@@ -265,6 +266,7 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       "branches.discardChanges",
       "branches.ownRevisions",
       "branches.undo",
+      "branches.modelAccess",
     ]);
     expect((byNamespace.recipes as { name: string }[]).map((r) => r.name)).toContain("Hosted model branching");
 

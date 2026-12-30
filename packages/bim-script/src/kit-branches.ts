@@ -1,4 +1,5 @@
 import type { ScriptContext } from "./context";
+import { z } from "zod";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptBranchMergeIntoResolution, ScriptBranchRebaseResolution } from "./output";
 import { isReadonlyArray, branchApprovalsOf, type CompareToBaseOption, hasMergeResolutionValue, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, MAX_MERGE_RESOLUTIONS, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
@@ -27,6 +28,36 @@ import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } fr
  */
 
 export { ScriptBuildError };
+
+const accessGrant = z.enum(["none", "view", "edit"]);
+export const modelAccessScriptRef = { key: "host.model-access", version: "1" } as const;
+export const modelAccessIdSchema = z.string().regex(/^[a-z0-9-]{1,120}$/);
+/** Values for host.model-access. Ownership and current membership are checked by the host. */
+export const modelAccessRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("status") }),
+  z.strictObject({
+    action: z.literal("create"),
+    requestId: z.uuid(),
+    name: z.string().trim().min(1).max(120),
+    start: z.enum(["blank", "sample"]),
+    organization: z.uuid().optional(),
+    grant: z.enum(["view", "edit"]).optional(),
+  }).refine(r => (r.organization === undefined) === (r.grant === undefined),
+    "Supply both organization and grant, or leave both out to create a private model."),
+  z.strictObject({
+    action: z.literal("share"),
+    organization: z.uuid(),
+    previous: accessGrant,
+    grant: accessGrant,
+  }),
+]);
+
+export type ModelAccessRequest = z.infer<typeof modelAccessRequestSchema>;
+export interface ModelAccessCall {
+  readonly model_id: string;
+  readonly script: typeof modelAccessScriptRef;
+  readonly values: ModelAccessRequest;
+}
 
 /** One of your own saved revisions on this branch, from the history `reads.undo` read (newest first). */
 export interface OwnRevision {
@@ -141,6 +172,17 @@ export interface BranchApproveMergeSpec {
 
 const APPROVE_MERGE_OPTIONS = knownOptionKeys<BranchApproveMergeSpec>({ branch: true, proposalId: true, note: true });
 const REOPEN_OPTIONS = knownOptionKeys<BranchReopenSpec>({ target: true });
+
+export interface BranchReverseMergeSpec {
+  /** The merge revision on Main (`merge_branch_part`) to reverse. */
+  readonly revision: number;
+  /** Optional name for the proposed reversal branch (default: `Reverse merge r<revision> (<source>)`). */
+  readonly name?: string;
+  /** Optional reason/summary explaining why this merge is being reversed. */
+  readonly summary?: string;
+}
+
+const REVERSE_MERGE_OPTIONS = knownOptionKeys<BranchReverseMergeSpec>({ revision: true, name: true, summary: true });
 
 /** Said when `branches.approveMerge` names Main as the branch to merge. */
 export const MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR =
@@ -293,6 +335,23 @@ function validateMergeIntoResolutions(raw: BranchMergeIntoSpec["resolutions"]) {
 }
 
 export const branches = {
+  /** Prepare the arguments for a separate hosted bim_run_script call. No account data enters the sandbox. */
+  modelAccess(_ctx: ScriptContext, request: ModelAccessRequest, modelId = "new"): ModelAccessCall {
+    const result = modelAccessRequestSchema.safeParse(request);
+    if (!result.success) {
+      const issue = result.error.issues[0];
+      throw new ScriptBuildError(`branches.modelAccess: invalid ${issue?.path.join(".") || "request"}. ${issue?.message}`);
+    }
+    const values = result.data;
+    if (values.action === "create" && modelId !== "new") {
+      throw new ScriptBuildError('Use model id "new" to create a model.');
+    }
+    if (!modelAccessIdSchema.safeParse(modelId).success || (values.action === "share" && modelId === "new")) {
+      throw new ScriptBuildError('Supply the Main model id from bim_model_summary({ model_id: "list" }).');
+    }
+    return { model_id: modelId, script: { ...modelAccessScriptRef }, values };
+  },
+
   /** Returns the current hosted branch metadata for this script run (with its open merge `proposal` and that proposal's automated `checks`), or `null` when on Main. */
   current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null {
     const slice = workingSlice(ctx, "branches.current");
@@ -510,6 +569,33 @@ export const branches = {
       ...(branch !== undefined ? { branch } : {}),
       ...(proposalId !== undefined ? { proposalId } : {}),
       ...(note !== undefined ? { note } : {}),
+    });
+  },
+
+  /**
+   * Requests a reviewed reversal of a specific historical merge revision on Main (#1488).
+   * Preview (`bim_run_script`) computes the three-way reverse merge against Main's live head —
+   * showing which branch, revision, and elements would change, which later work stays untouched,
+   * and any conflicting later edits — without modifying Main or creating any branch.
+   * Applying (`bim_apply_output`) starts a new open reversal branch forked from Main's current
+   * head with the reversal commit; Main stays unchanged until that branch passes the same branch
+   * comparison, affected drawings, checks, access, and review approval rules as any other merge.
+   */
+  reverseMerge(ctx: ScriptContext, spec: BranchReverseMergeSpec): void {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+      throw new ScriptBuildError("branches.reverseMerge requires { revision, name?, summary? }.");
+    }
+    assertKnownOptions(spec, REVERSE_MERGE_OPTIONS, "branches.reverseMerge");
+    if (typeof spec.revision !== "number" || !Number.isInteger(spec.revision) || spec.revision < 1) {
+      throw new ScriptBuildError("branches.reverseMerge revision must be a positive integer merge revision on Main.");
+    }
+    const name = spec.name !== undefined ? validateBranchText(spec.name, "Reversal branch name", 80) : undefined;
+    const summary = spec.summary !== undefined ? validateBranchText(spec.summary, "Reversal summary", 400) : undefined;
+    recordBranchAction(ctx, "branches.reverseMerge", {
+      action: "reverse_merge",
+      revision: spec.revision,
+      ...(name !== undefined ? { name } : {}),
+      ...(summary !== undefined ? { summary } : {}),
     });
   },
 
