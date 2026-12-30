@@ -1,6 +1,6 @@
 import type { BimElement, ClassPlanGraphicsRow, PlanGraphic, PlanGraphicsContext } from "@permitzip/bim-kernel";
 import { OHDOOR_CLASS } from "./ids";
-import { framePoint, frameRectCCW, openingFrameOf, resolveRollingSpec, resolveSectionalSpec } from "./spec";
+import { framePoint, frameRectCCW, openingFrameOf, resolveRollingSpec, resolveSectionalSpec } from "./door-spec";
 
 function sectionalPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): readonly PlanGraphic[] | null {
   if (el.kind !== "opening" || el.openingType !== "door" || el.classId !== OHDOOR_CLASS.sectional) return null;

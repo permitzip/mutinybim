@@ -1,6 +1,6 @@
 import type { BimElement, ClassSolidPart, ClassSolidsRow, KindSolidContext, RunPoint } from "@permitzip/bim-kernel";
 import { OHDOOR_CLASS } from "./ids";
-import { framePoint, frameRectCCW, openingFrameOf, resolveRollingSpec, resolveSectionalSpec, type OpeningFrame } from "./spec";
+import { framePoint, frameRectCCW, openingFrameOf, resolveRollingSpec, resolveSectionalSpec, type OpeningFrame } from "./door-spec";
 
 const PANEL_GAP_MM = 8;
 const CURTAIN_THICKNESS_MM = 32;

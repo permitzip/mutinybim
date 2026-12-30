@@ -13,7 +13,7 @@ import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { ohdoorRollingCommands, ohdoorSectionalCommands } from "./commands";
 import { OHDOOR_CLASS, OHDOOR_DEFAULT_BASIS, OHDOOR_READ } from "./ids";
-import { resolveRollingSpec, resolveSectionalSpec } from "./spec";
+import { resolveRollingSpec, resolveSectionalSpec } from "./door-spec";
 
 type Field = NonNullable<FieldProvider["fields"]>[number];
 const ALL_OHDOOR_CLASSES = [OHDOOR_CLASS.sectional, OHDOOR_CLASS.rolling] as const;

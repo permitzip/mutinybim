@@ -1,6 +1,6 @@
 import type { BimElement, ClassClearancesRow, ClassClearanceZone, ModelState } from "@permitzip/bim-kernel";
 import { OHDOOR_CLASS } from "./ids";
-import { frameRectCCW, openingFrameOf, resolveRollingSpec, resolveSectionalSpec } from "./spec";
+import { frameRectCCW, openingFrameOf, resolveRollingSpec, resolveSectionalSpec } from "./door-spec";
 
 const SIDEROOM_DEPTH_MM = 600;
 

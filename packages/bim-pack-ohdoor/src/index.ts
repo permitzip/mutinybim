@@ -31,7 +31,7 @@ export {
   type OperatorElectricalSpec,
   type ResolvedSectionalSpec,
   type ResolvedRollingSpec,
-} from "./spec";
+} from "./door-spec";
 export { OHDOOR_CLASS_SOLIDS } from "./bodies";
 export { OHDOOR_CLASS_CLEARANCES } from "./clearances";
 export { OHDOOR_PLAN_GRAPHICS } from "./graphics";
