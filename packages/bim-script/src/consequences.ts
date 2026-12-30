@@ -109,6 +109,7 @@ export const OPERATION_FAMILIES: Readonly<Record<string, OperationFamily>> = {
   "set_beam_depth": "geometry", "set_branch_system": "geometry", "set_opening_size": "geometry", "set_part_host": "geometry", "set_part_level": "geometry", "set_run_level": "geometry",
   "set_part_position": "geometry", "set_pipe_sizes": "geometry", "set_project_origin": "geometry",
   "set_slab_edge_thickening": "geometry", "set_slope": "geometry", "set_straight_slider": "geometry",
+  "set_saved_operation": "property", "remove_saved_operation": "property",
   "set_survey_point": "geometry", "set_true_north": "geometry", "set_wall_cut": "geometry", "set_wall_end_attachment": "geometry",
   "slide_branch": "geometry", "split_run": "geometry", "stretch_to_side": "geometry",
   "struct.set_w_beam_section": "geometry", "swap_fitting": "geometry",

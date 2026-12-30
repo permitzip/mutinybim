@@ -9023,6 +9023,113 @@ export interface RegisterComparison {
   readonly summary: string;
 }
 
+export interface SavedOperationPayload {
+  readonly lengthMm: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly startOffsetMm?: readonly [number, number, number];
+}
+export interface SavedOperationStep {
+  readonly label?: string;
+  readonly deltaMm: readonly [number, number, number];
+  readonly frame?: "local" | "world";
+  readonly removedElementIds?: readonly string[];
+}
+export type SavedOperationDestination =
+  | { readonly kind: "element"; readonly elementId: string }
+  | { readonly kind: "point"; readonly pointMm: readonly [number, number, number]; readonly toleranceMm?: number };
+export interface SavedOperation {
+  readonly id: string;
+  readonly name: string;
+  readonly payload?: SavedOperationPayload;
+  readonly steps: readonly SavedOperationStep[];
+  readonly destination?: SavedOperationDestination;
+}
+export interface SaveOperationPayloadSpec {
+  readonly length: Measure;
+  readonly width: Measure;
+  readonly height: Measure;
+  readonly startOffset?: readonly [Measure, Measure, Measure];
+}
+export interface SaveOperationStepSpec {
+  readonly label?: string;
+  readonly delta: readonly [Measure, Measure, Measure];
+  readonly frame?: "local" | "world";
+  readonly removedElementIds?: readonly string[];
+}
+export type SaveOperationDestinationSpec =
+  | { readonly kind: "element"; readonly elementId: string }
+  | { readonly kind: "point"; readonly point: readonly [Measure, Measure, Measure]; readonly tolerance?: Measure };
+export interface SaveOperationSpec {
+  readonly partId: string;
+  readonly id?: string;
+  readonly name: string;
+  readonly payload?: SaveOperationPayloadSpec;
+  readonly steps: readonly SaveOperationStepSpec[];
+  readonly destination?: SaveOperationDestinationSpec;
+}
+export interface SavedOperationSummary {
+  readonly partId: string;
+  readonly operationId: string;
+  readonly name: string;
+  readonly stepCount: number;
+  readonly removedElementIds: readonly string[];
+  readonly destinationElementId: string | null;
+}
+export interface SavedOperationEntry {
+  readonly partId: string;
+  readonly partName: string;
+  readonly operation: SavedOperation;
+}
+export interface CheckOperationsSpec {
+  readonly partId?: string;
+  readonly operationId?: string;
+  readonly tolerance?: Measure;
+  readonly includeLinked?: boolean;
+}
+export type SavedOperationStatus = "clear" | "blocked" | "unchecked";
+export interface SavedOperationBlocker {
+  readonly elementId: string | null;
+  readonly linked: { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string } | null;
+  readonly name: string;
+  readonly enterMm: number;
+  readonly exitMm: number;
+  readonly contactPointMm: { readonly x: number; readonly y: number; readonly z: number };
+}
+export interface SavedOperationStepResult {
+  readonly stepIndex: number;
+  readonly stepNumber: number;
+  readonly label: string;
+  readonly status: SavedOperationStatus;
+  readonly distanceMm: number;
+  readonly startCenterMm: { readonly x: number; readonly y: number; readonly z: number };
+  readonly endCenterMm: { readonly x: number; readonly y: number; readonly z: number };
+  readonly sweptBounds: { readonly min: { readonly x: number; readonly y: number; readonly z: number }; readonly max: { readonly x: number; readonly y: number; readonly z: number } };
+  readonly removedElementIds: readonly string[];
+  readonly blockers: readonly SavedOperationBlocker[];
+  readonly uncheckedReasons: readonly string[];
+}
+export interface SavedOperationEvaluation {
+  readonly partId: string;
+  readonly partName: string;
+  readonly operationId: string;
+  readonly operationName: string;
+  readonly status: SavedOperationStatus;
+  readonly blockedStepNumber: number | null;
+  readonly blockedStepIndex: number | null;
+  readonly blockers: readonly SavedOperationBlocker[];
+  readonly uncheckedReasons: readonly string[];
+  readonly missingElementIds: readonly string[];
+  readonly steps: readonly SavedOperationStepResult[];
+  readonly totalBounds: { readonly min: { readonly x: number; readonly y: number; readonly z: number }; readonly max: { readonly x: number; readonly y: number; readonly z: number } } | null;
+  readonly obstructionCenterMm: { readonly x: number; readonly y: number; readonly z: number } | null;
+}
+export interface SavedOperationsReport {
+  readonly revision: number;
+  readonly summary: { readonly total: number; readonly clear: number; readonly blocked: number; readonly unchecked: number };
+  readonly operations: readonly SavedOperationEvaluation[];
+}
+
 /** checks.buildingCode: which rules (ids from checks.rules), which stairs and slabs, which results, how many items. */
 export interface BuildingCodeSpec { readonly rules?: readonly string[]; readonly ids?: readonly string[]; readonly status?: readonly ("fail" | "pass" | "unverified")[]; readonly maxItems?: number; }
 /** One measured subject: a flight, a stair, a slab edge, a garage deck or tier. fail and pass carry measured and required; unverified says what could not be measured. Stairs in a linked model have no elementIds; linked names them. at is a marker in feet. */

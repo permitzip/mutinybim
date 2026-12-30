@@ -6456,6 +6456,38 @@ export default defineScript({
     topics: ["compare registers", "rows only in one list", "compare door schedule", "crosswalk", "two readers", "join by mark", "reconcile schedule", "second register", "agree differ"],
   },
   {
+    name: "checks.saveOperation",
+    summary:
+      "Save an ordered 3D straight-line move sequence on a placed part (such as replacing a fan, pulling a coil, bringing in a transformer, or installing an assembly). Stores payload dimensions (or derives them from the subject), ordered 3D steps, elements temporarily removed per step (hatches, covers, panels), and an optional destination element or point. Later model edits automatically recheck the continuous swept volume via the saved-operation-blocked lint rule.",
+    signature: "saveOperation(ctx: ScriptContext, spec: SaveOperationSpec): SavedOperationSummary",
+    example: layout(`    const part = ctx.model.ofKind("part")[0];\n    if (!part) { ctx.report("saved operation", "No placed parts in this model yet."); return; }\n    const saved = checks.saveOperation(ctx, {\n      partId: part.id,\n      name: "Replace service assembly",\n      payload: { length: units.mm(500), width: units.mm(500), height: units.mm(400) },\n      steps: [\n        { label: "Pull straight out", delta: [units.mm(1200), units.mm(0), units.mm(0)] },\n        { label: "Slide sideways", delta: [units.mm(0), units.mm(2400), units.mm(0)] },\n        { label: "Lower to floor", delta: [units.mm(0), units.mm(0), units.mm(-1400)] },\n      ],\n    });\n    ctx.report("saved operation", saved);`, "{ kinds: [\"part\", \"part_type\", \"level\"] }"),
+    topics: ["save operation", "saved operation", "equipment removal", "replacement sequence", "fan replacement", "pull coil", "transformer route", "maintenance access", "removal path", "swept move", "hatch", "blocked operation"],
+  },
+  {
+    name: "checks.checkOperations",
+    summary:
+      "Check saved operations against the current model using exact continuous 3D swept-volume collision tests along every straight move segment (catching obstacles halfway along a step even when both endpoints are clear). Reports status ('clear', 'blocked', or 'unchecked'), blocked step number, blocking elements, contact travel range, and missing or unavailable geometry. Requires reads: { all: true } for a complete clear verdict.",
+    signature: "checkOperations(ctx: ScriptContext, spec?: CheckOperationsSpec): SavedOperationsReport",
+    example: layout(`    const report = checks.checkOperations(ctx);\n    ctx.report("saved operations", { summary: report.summary, operations: report.operations.map((o) => ({ name: o.operationName, status: o.status, blockedStep: o.blockedStepNumber, blockers: o.blockers.map((b) => b.name) })) });`, "{ all: true }"),
+    topics: ["check saved operations", "check operation", "saved operation", "blocked step", "swept volume", "equipment removal", "removal clearance", "recheck operation", "unchecked geometry"],
+  },
+  {
+    name: "checks.listOperations",
+    summary:
+      "List every saved 3D move operation stored on placed parts in the model, or filter to one partId. Returns each operation's id, name, payload, ordered steps, per-step removed element ids, and destination.",
+    signature: "listOperations(ctx: ScriptContext, partId?: string): readonly SavedOperationEntry[]",
+    example: layout(`    const ops = checks.listOperations(ctx);\n    ctx.report("saved operations", ops.map((e) => ({ partId: e.partId, name: e.operation.name, steps: e.operation.steps.length })));`, "{ kinds: [\"part\"] }"),
+    topics: ["list saved operations", "list operations", "saved operation", "equipment removal", "removal sequences"],
+  },
+  {
+    name: "checks.removeOperation",
+    summary:
+      "Remove a saved operation by its operationId from a placed part. Emits a remove_saved_operation edit command.",
+    signature: "removeOperation(ctx: ScriptContext, partId: string, operationId: string): void",
+    example: layout(`    const entry = checks.listOperations(ctx)[0];\n    if (!entry) { ctx.report("removed operation", "No saved operations in this model yet."); return; }\n    checks.removeOperation(ctx, entry.partId, entry.operation.id);\n    ctx.label("Remove saved operation");`, "{ kinds: [\"part\"] }"),
+    topics: ["remove saved operation", "delete saved operation", "saved operation", "clear operation"],
+  },
+  {
     name: "checks.orphanRuns",
     summary: "Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link). Check this before deleting 'orphan' runs. Note: ctx.model.ofKind records are flat (mark, typeId, levelId, position, values, links on parts; shape, points, tag on drawing items) — there is no `facts` object as in bim_query_elements.",
     signature: "orphanRuns(ctx: ScriptContext, options?: OrphanRunsOptions): OrphanRunsReport",

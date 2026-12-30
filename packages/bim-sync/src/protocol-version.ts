@@ -1,4 +1,4 @@
-import { INSTALL_STATUS_FEATURE, MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE } from "@permitzip/bim-kernel";
+import { INSTALL_STATUS_FEATURE, MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE, PARTS_SAVED_OPERATIONS_FEATURE } from "@permitzip/bim-kernel";
 import { DISCIPLINES_REGISTRY_FEATURE, ORGANIZATION_SETUP_FEATURE, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, LINKS_DESIGN_FEATURE, PARTITION_DISCIPLINES_FEATURE, PARTS_LINE_HOST_FEATURE, PARTS_BEAM_FOLLOW_XY_FEATURE, PARTS_PART_HOST_FEATURE, PARTS_POINT_COMPONENT_HOST_FEATURE, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_IFC_MEASURED_GEOMETRY_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_UNIT_CODES_FEATURE, PARTS_LINKED_WALL_FACE_FEATURE, PARTS_WALL_FACE_HOST_FEATURE, SPACES_BUILTIN_USE_FEATURE, SPACES_OCCUPANTS_BASIS_FEATURE, SPACES_PARAMETER_RATES_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, gatedRecordFeatures } from "@permitzip/bim-kernel";
 import { PACKS_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { QUESTION_ANSWERS_FEATURE, QUESTION_CUSTODY_FEATURE, QUESTION_DOCUMENT_REFS_FEATURE, QUESTION_FORWARD_PERSON_FEATURE, QUESTION_THREADS_FEATURE, SUBMITTAL_DIVERGENCE_FEATURE, SUBMITTAL_RECORDS_FEATURE, VALIDITY_RELIANCE_FEATURE } from "@permitzip/bim-kernel";
@@ -363,6 +363,8 @@ export const PROTOCOL_FEATURES = {
   /** A part's solid may be marked `support` (a hanger wire or rod its clearance zones aren't measured from). An older peer would drop the mark, so writers refuse first. Advertised by both peers. */
   partsSupportSolids: PARTS_SUPPORT_SOLIDS_FEATURE,
   partsSavedSlider: PARTS_SAVED_SLIDER_FEATURE,
+  /** Ordered 3D straight-line move sequences saved on placed parts (`PartInstance.savedOperations`). */
+  partsSavedOperations: PARTS_SAVED_OPERATIONS_FEATURE,
   /** A part mounted on another part (`PartHost` kind `part`): it follows the part it is on. Advertised by both peers. */
   partsPartHost: PARTS_PART_HOST_FEATURE,
   partsPointComponentHost: PARTS_POINT_COMPONENT_HOST_FEATURE,
@@ -721,6 +723,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsPointComponentHost,
   PROTOCOL_FEATURES.dimensionText,
   PROTOCOL_FEATURES.noteAboutElements,
+  PROTOCOL_FEATURES.partsSavedOperations,
 ];
 
 /** Features a model server of this release stores and forwards. */
@@ -910,6 +913,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsPointComponentHost,
   PROTOCOL_FEATURES.dimensionText,
   PROTOCOL_FEATURES.noteAboutElements,
+  PROTOCOL_FEATURES.partsSavedOperations,
 ];
 
 /** A feature an earlier release's model server advertised and this release no longer does. */

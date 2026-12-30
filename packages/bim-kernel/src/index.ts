@@ -19,6 +19,7 @@ export * from "./solver";
 export * from "./commands";
 export * from "./parts";
 export * from "./straight-slider";
+export * from "./saved-operations";
 export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";

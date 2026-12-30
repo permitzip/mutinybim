@@ -1,4 +1,5 @@
 import type { StraightSliderAttachment } from "./straight-slider";
+import type { SavedOperation } from "./saved-operations";
 import type { DrawingItem, SheetProps, ViewProps, ViewTemplateElement, ViewType, Viewport } from "./documents";
 import { readStoredPackPins, storedPackPin } from "./packs/pin";
 
@@ -736,6 +737,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly kind: "part";
   /** Optional child-owned named slider relation, separate from its actual parked geometry. */
   readonly straightSlider?: StraightSliderAttachment;
+  /** Optional ordered 3D straight-line move sequences stored on this part. */
+  readonly savedOperations?: readonly SavedOperation[];
   readonly typeId: ElementId;
   readonly levelId: ElementId;
   /** Insertion point in plan. Authored. */

@@ -55,6 +55,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.historyGraph`](#checkshistorygraph): Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges` including fork and full/partial merge curves, ahead/behind counts) from Main and branch commits.
 - [`checks.collapseHistoryRows`](#checkscollapsehistoryrows): Collapse consecutive repetitive micro-commits on the same lane and actor into expandable groups while preserving branch tips, tags, fork points, and merge endpoints.
 - [`checks.compareRegisters`](#checkscompareregisters): Join two registers of the same documents (the model's schedule rows and a second reading of the sheets) by a key column such as a door mark or equipment tag, and sort every key into agree, differ (each differing cell) and only in one register.
+- [`checks.saveOperation`](#checkssaveoperation): Save an ordered 3D straight-line move sequence on a placed part (such as replacing a fan, pulling a coil, bringing in a transformer, or installing an assembly).
+- [`checks.checkOperations`](#checkscheckoperations): Check saved operations against the current model using exact continuous 3D swept-volume collision tests along every straight move segment (catching obstacles halfway along a step even when both endpoints are clear).
+- [`checks.listOperations`](#checkslistoperations): List every saved 3D move operation stored on placed parts in the model, or filter to one partId.
+- [`checks.removeOperation`](#checksremoveoperation): Remove a saved operation by its operationId from a placed part.
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
 - [`checks.groupedClashReport`](#checksgroupedclashreport): Read-only lint findings on the script's native working model, grouped by rule and level.
 - [`checks.findingLedger`](#checksfindingledger): The finding ledger for some elements, read-only (#2261): each finding about them (clashes checked near them, the model's own sources such as blocking open questions and requirements, and every decision on file that names them), where it stands on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version` for a decision on an older check version, `lapsed`), who decided, when and why, a `retracted` field when the latest decision took an earlier one back (the finding reads open again), and the questions and determinations it links to: an RFI its decision's reason cites by number or id (whole word), one linked by a typed link to `{ kind: "finding", id }`, and a determination linked to a cited question. `found` is true when a source reported it this run, false when its source was read and didn't, null when its source wasn't read. `sources` picks source ids (`"lint_rule"` is the clash check; an unknown id is refused); `open: true` keeps only those still needing someone.
@@ -2635,6 +2639,127 @@ export default defineScript({
     const sheet = [{ mark: "D1", rating: "45 min" }, { mark: "D2", rating: "45 min" }, { mark: "D4", rating: "NR" }];
     const r = checks.compareRegisters(ctx, { a: { name: "model", rows: model }, b: { name: "door schedule", rows: sheet }, key: "mark" });
     ctx.report("crosswalk", { summary: r.summary, differences: r.differences, onlyInModel: r.onlyA, onlyOnSheet: r.onlyB });
+  },
+});
+```
+
+</details>
+
+## checks.saveOperation
+
+Save an ordered 3D straight-line move sequence on a placed part (such as replacing a fan, pulling a coil, bringing in a transformer, or installing an assembly). Stores payload dimensions (or derives them from the subject), ordered 3D steps, elements temporarily removed per step (hatches, covers, panels), and an optional destination element or point. Later model edits automatically recheck the continuous swept volume via the saved-operation-blocked lint rule.
+
+```ts
+saveOperation(ctx: ScriptContext, spec: SaveOperationSpec): SavedOperationSummary
+```
+
+Topics: save operation, saved operation, equipment removal, replacement sequence, fan replacement, pull coil, transformer route, maintenance access, removal path, swept move, hatch, blocked operation
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "level"] },
+  parameters: {},
+  run(ctx) {
+    const part = ctx.model.ofKind("part")[0];
+    if (!part) { ctx.report("saved operation", "No placed parts in this model yet."); return; }
+    const saved = checks.saveOperation(ctx, {
+      partId: part.id,
+      name: "Replace service assembly",
+      payload: { length: units.mm(500), width: units.mm(500), height: units.mm(400) },
+      steps: [
+        { label: "Pull straight out", delta: [units.mm(1200), units.mm(0), units.mm(0)] },
+        { label: "Slide sideways", delta: [units.mm(0), units.mm(2400), units.mm(0)] },
+        { label: "Lower to floor", delta: [units.mm(0), units.mm(0), units.mm(-1400)] },
+      ],
+    });
+    ctx.report("saved operation", saved);
+  },
+});
+```
+
+</details>
+
+## checks.checkOperations
+
+Check saved operations against the current model using exact continuous 3D swept-volume collision tests along every straight move segment (catching obstacles halfway along a step even when both endpoints are clear). Reports status ('clear', 'blocked', or 'unchecked'), blocked step number, blocking elements, contact travel range, and missing or unavailable geometry. Requires reads: { all: true } for a complete clear verdict.
+
+```ts
+checkOperations(ctx: ScriptContext, spec?: CheckOperationsSpec): SavedOperationsReport
+```
+
+Topics: check saved operations, check operation, saved operation, blocked step, swept volume, equipment removal, removal clearance, recheck operation, unchecked geometry
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const report = checks.checkOperations(ctx);
+    ctx.report("saved operations", { summary: report.summary, operations: report.operations.map((o) => ({ name: o.operationName, status: o.status, blockedStep: o.blockedStepNumber, blockers: o.blockers.map((b) => b.name) })) });
+  },
+});
+```
+
+</details>
+
+## checks.listOperations
+
+List every saved 3D move operation stored on placed parts in the model, or filter to one partId. Returns each operation's id, name, payload, ordered steps, per-step removed element ids, and destination.
+
+```ts
+listOperations(ctx: ScriptContext, partId?: string): readonly SavedOperationEntry[]
+```
+
+Topics: list saved operations, list operations, saved operation, equipment removal, removal sequences
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part"] },
+  parameters: {},
+  run(ctx) {
+    const ops = checks.listOperations(ctx);
+    ctx.report("saved operations", ops.map((e) => ({ partId: e.partId, name: e.operation.name, steps: e.operation.steps.length })));
+  },
+});
+```
+
+</details>
+
+## checks.removeOperation
+
+Remove a saved operation by its operationId from a placed part. Emits a remove_saved_operation edit command.
+
+```ts
+removeOperation(ctx: ScriptContext, partId: string, operationId: string): void
+```
+
+Topics: remove saved operation, delete saved operation, saved operation, clear operation
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part"] },
+  parameters: {},
+  run(ctx) {
+    const entry = checks.listOperations(ctx)[0];
+    if (!entry) { ctx.report("removed operation", "No saved operations in this model yet."); return; }
+    checks.removeOperation(ctx, entry.partId, entry.operation.id);
+    ctx.label("Remove saved operation");
   },
 });
 ```

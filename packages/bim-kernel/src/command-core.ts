@@ -202,6 +202,8 @@ export function authoredFieldValue(el: BimElement, field: string): AuthoredValue
       return el.kind === "part" ? canonicalJson(el.intakes ?? null) : undefined;
     case "straightSlider":
       return el.kind === "part" ? canonicalJson(el.straightSlider ?? null) : undefined;
+    case "savedOperations":
+      return el.kind === "part" ? canonicalJson(el.savedOperations ?? null) : undefined;
     case "connectorDispositions":
       return el.kind === "part" ? canonicalJson(el.connectorDispositions ?? null) : undefined;
     case "elevationMm":
