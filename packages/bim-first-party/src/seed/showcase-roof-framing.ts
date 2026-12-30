@@ -31,6 +31,8 @@ export const ROOF_FRAMING_IDS = {
   roof: "s610-roof",
   walls: ["s610-w-south", "s610-w-north"],
   beam: "s610-eave-beam",
+  posts: ["s610-eave-west", "s610-eave-east"],
+  strip: "s610-eave-footing",
   framing: "s610-roof-framing",
   plan: "view-s610-plan",
   section: "view-s610-section",
@@ -83,11 +85,21 @@ export function showcaseRoofFraming(): readonly Command[] {
   if ("refused" in encoded) throw new Error(`S-610: ${encoded.refused}`);
   const wall = (elementId: string, yIn: number, heightIn = WALL_H_IN): Command => ({
     type: "create_element", elementId, levelId: "L1", kind: "wall",
-    placement: { kind: "line", start: at(0, yIn), end: at(360, yIn) },
+    placement: { kind: "line", start: at(elementId === south ? 5.5 : 0, yIn), end: at(elementId === south ? 354.5 : 360, yIn) },
     size: { thicknessMm: 5.5 * IN, heightMm: heightIn * IN },
   });
   return [
-    // Keep the top bearing elevation unchanged. The south beam rests on the lowered wall.
+    // The eave beam bears on timber posts at the ends of the lowered wall. All three sit on one strip.
+    {
+      type: "create_element", elementId: ids.strip, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad",
+      placement: { kind: "point", position: at(180, 2.75) }, size: { widthMm: 384 * IN, depthMm: 24 * IN },
+      values: { mark: "S610-F1", "struct.footing_thickness_mm": 10 * IN },
+    },
+    ...ids.posts.map((elementId, i): Command => ({
+      type: "create_element", elementId, levelId: "L1", kind: "column", material: "timber",
+      placement: { kind: "point", position: at(i === 0 ? 2.75 : 357.25, 2.75) },
+      size: { widthMm: 5.5 * IN, depthMm: 5.5 * IN, heightMm: (WALL_H_IN - 9.25) * IN },
+    })),
     wall(south, 2.75, WALL_H_IN - 9.25),
     {
       type: "create_element", elementId: ids.beam, levelId: "L1", kind: "beam", material: "architecture.wood",
@@ -129,7 +141,7 @@ export function showcaseRoofFramingSheet(model: ModelState): readonly Command[] 
     design(S610_RAFTER, { ...S610_RAFTER_LOADS, bearing_seat_in: 2 }),
     design(S610_RIDGE, S610_RIDGE_LOADS),
     { type: "create_group", groupId: ROOF_FRAMING_GROUP, name: "S-610 Wood Roof Framing", description: "A synthetic gable roof, its eave beam and walls and its derived wood roof framing; shown only on S-610.", defaultVisibility: "hide" },
-    { type: "assign_elements_to_group", groupId: ROOF_FRAMING_GROUP, ids: [ids.roof, ...ids.walls, ids.beam, ids.framing] },
+    { type: "assign_elements_to_group", groupId: ROOF_FRAMING_GROUP, ids: [ids.roof, ...ids.walls, ids.beam, ...ids.posts, ids.strip, ids.framing] },
     { type: "create_view", viewId: ids.plan, name: "Roof Framing Plan", viewType: "floor_plan", crop: { min: at(-24, -36), max: at(384, 324) }, props: { ...show, discipline: "structure", level: "Level 1", scale: 48, detailLevel: "fine" } },
     {
       // Across the ridge between two rafters' lines: the rafters' seats on the beam and wall, the ridge beam and its middle post.

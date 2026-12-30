@@ -516,7 +516,12 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
     for (const s of input.supports) {
       const span = convexStripSpan(s.footprint, a, dir, L, drawnWidth(width));
       if (!span) continue;
-      const [s0, s1] = span;
+      // A wood notch needs continuous support across its width. Uncut steel
+      // still needs that full footprint, but its axis meets the low face of
+      // a skew wall before it reaches the inset edge of the full-width strip.
+      const contact = steel ? convexStripSpan(s.footprint, a, dir, L) : span;
+      if (!contact) continue;
+      const [s0, s1] = contact;
       const zb = (x: number) => planeZ(top, add(a, mul(dir, x))) - drop;
       const zw = s.topAt(add(a, mul(dir, (s0 + s1) / 2)));
       const note = (text: string) => { const set = why.get(s.id) ?? new Set<string>(); set.add(text); why.set(s.id, set); };
