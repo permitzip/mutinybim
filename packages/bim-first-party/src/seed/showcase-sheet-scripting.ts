@@ -169,7 +169,8 @@ export function showcaseSheetScripting(): readonly Command[] {
         { runs: [{ text: "Design criteria rows edited with documents.editStaticTable." }] },
         { runs: [{ text: "This note: drafting.note on the sheet, at its top-left corner (238, 150)." }] },
         { runs: [{ text: "Try the sheet-layout-edits example." }] },
-        { runs: [{ text: "The next sheet can match this set: documents.titleBlocksInUse, example sheet-matching-set." }] },
+        { runs: [{ text: "Match this set with documents.titleBlocksInUse (sheet-matching-set)." }] },
+        { runs: [{ text: "Try model-access to create or share. Print G-061 on Main. Use showcase-release to set a cover, publish or withdraw." }] },
       ],
     },
   ];

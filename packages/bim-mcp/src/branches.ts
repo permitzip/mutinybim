@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { partGeometryForChecks } from "@permitzip/bim-editor/contracts/bim/part-geometry";
 import { branchAcceptsEdits, branchCreator, branchModelId, openRebaseChild, MODEL_SETTINGS_MERGE_ID, parseBranchModelId, type BranchRef, type MergeConflict, type RecordNotDeleted } from "@permitzip/bim-kernel";
-import { MERGE_INTO_MAIN_SCRIPT_ERROR, mergeProposalChecksAsync, type MergeProposalChecks, type ScriptPullRequest, type ScriptBranchMergeIntoResolution, type ScriptBranchRebaseResolution, type SliceBranchInfo, type SliceBranchProposal } from "@permitzip/bim-script";
-import { FORK_MAIN_FROM_BRANCH, type AgentSession, type BranchMergeIntoResult } from "@permitzip/bim-sync";
+import { MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR, MERGE_INTO_MAIN_SCRIPT_ERROR, mergeProposalChecksAsync, type MergeProposalChecks, type ScriptPullRequest, type ScriptBranchMergeIntoResolution, type ScriptBranchRebaseResolution, type SliceBranchInfo, type SliceBranchProposal } from "@permitzip/bim-script";
+import { FORK_MAIN_FROM_BRANCH, type AgentSession, type BranchMergeIntoResult, type BranchReverseMergeResult } from "@permitzip/bim-sync";
 import { NO_AREA } from "./area";
 import type { Extra } from "./caller";
 import type { ModelAccess, ModelArgs, ToolResult } from "./host";
@@ -57,6 +57,11 @@ export type AgentBranchResult =
       readonly message: string;
     }
   | {
+      readonly status: "reopened";
+      readonly branch: BranchRef;
+      readonly message: string;
+    }
+  | {
       readonly status: "closed";
       /** The branch as the model server saved it (`state: "closed"`): history kept, read-only. */
       readonly branch: BranchRef;
@@ -80,8 +85,27 @@ export type AgentBranchResult =
       readonly message: string;
     }
   | {
+      /** #1488: a reviewed merge reversal: `preview` (nothing created), `created` (reversal branch opened, Main unchanged), `conflict` or `already_reversed`. */
+      readonly status: "reverse_merge";
+      readonly result: BranchReverseMergeResult;
+      readonly message: string;
+    }
+  | {
+      /** #850: approval-gated hosted branch merge execution landed on Main or the branch's parent. */
+      readonly status: "merged";
+      readonly branch: { readonly id: string; readonly name: string; readonly state: string };
+      readonly target: { readonly id: string | null; readonly name: string; readonly revision?: number };
+      readonly proposalId?: string;
+      readonly allLanded: boolean;
+      readonly landed: readonly { readonly discipline: string; readonly elementCount: number; readonly revision: number }[];
+      readonly waiting: readonly { readonly discipline: string; readonly words: string }[];
+      readonly message: string;
+    }
+  | {
       readonly status: "refused";
       readonly message: string;
+      readonly blockers?: readonly string[];
+      readonly conflicts?: readonly { readonly elementId: string; readonly words: string }[];
     };
 
 /** The branch actions open to one caller, behind approval. */
@@ -115,6 +139,8 @@ export interface CallerBranchActions {
   }): Promise<AgentBranchResult>;
   /** #1339: merge a branch into another branch (never Main). Optional for custom hosts; the tool falls back to `mergeIntoBranchSession`. */
   mergeInto?(input: MergeIntoSessionInput): Promise<AgentBranchResult>;
+  /** #1488: preview or start a reviewed reversal branch for a specific historical merge revision on Main. Optional for custom hosts; falls back to `reverseMergeBranchSession`. */
+  reverseMerge?(input: ReverseMergeSessionInput): Promise<AgentBranchResult>;
   /**
    * Close a branch (by id, composite id or exact name): it keeps its history and becomes read-only.
    * Never a delete. Optional for custom hosts; the tool falls back to `closeBranchSession`.
@@ -130,6 +156,7 @@ export interface CallerBranchActions {
     /** Display only, from the caller's visible branches. */
     readonly parentName?: string | undefined;
     readonly userId: string;
+    readonly target?: string;
     readonly summary?: string;
     /** The plan the person approved (from `planProposal`). A host saves exactly it or refuses as stale. */
     readonly plan?: BranchProposalPlan;
@@ -139,7 +166,29 @@ export interface CallerBranchActions {
    * `bim_run_script` and the words of its approval. Optional: a host whose review store computes the
    * proposal itself supplies it, and the approved plan is passed back to `proposeMerge`.
    */
-  planProposal?(input: { readonly session: AgentSession }): Promise<BranchProposalPlanResult>;
+  planProposal?(input: { readonly session: AgentSession; readonly target?: string }): Promise<BranchProposalPlanResult>;
+  /**
+   * #850: what `branches.approveMerge` would approve and land into Main (or the branch's parent),
+   * computed read-only without mutating Main, the branch, or any approval records. Refuses
+   * conflicts, missing changes, stale proposals, unauthorized actors, and unmet policy blockers.
+   */
+  planMerge?(input: {
+    readonly session: AgentSession;
+    readonly branchId: string;
+    readonly proposalId?: string;
+    readonly userId: string;
+  }): Promise<BranchMergePlanResult>;
+  /**
+   * #850: execute an explicitly human-approved hosted branch merge through the host's authorized
+   * merge handler, re-verifying actor identity, merge permissions, policy, zero conflicts, and
+   * exact pinned revisions under lock before recording the approval and landing onto Main/parent.
+   */
+  approveMerge?(input: {
+    readonly session: AgentSession;
+    readonly plan: BranchMergePlan;
+    readonly userId: string;
+    readonly note?: string;
+  }): Promise<AgentBranchResult>;
   /**
    * Open merge proposals on the session's model, newest first, each with the automated checks run when it was
    * proposed (a script reads them on the branch's `proposal` in `branches.list`). Optional: a host that keeps
@@ -179,6 +228,62 @@ export type BranchProposalPlanResult =
   // Findings describe the preview. Keep them out of the plan that binds approval.
   | { readonly status: "planned"; readonly plan: BranchProposalPlan; readonly checkResults?: ScriptPullRequest["checks"]; readonly left?: Pick<ScriptPullRequest, "notDeleted" | "notDeletedCount" | "checkCutShort"> }
   | { readonly status: "refused"; readonly message: string };
+
+/**
+ * #850: exact read-only plan for `branches.approveMerge`, binding the approving human's decision
+ * to the exact source branch, target line, base/source/target revisions, part digests, and open
+ * proposal/pull request version.
+ */
+export interface BranchMergePlan {
+  readonly branchId: string;
+  readonly branchName: string;
+  /** Target branch id when merging into a nested parent branch; absent for Main. */
+  readonly targetId?: string;
+  /** `"Main"`, or the parent branch's name for a nested branch. */
+  readonly targetName: string;
+  readonly baseRevision: number;
+  readonly branchHead: number;
+  readonly targetHead: number;
+  readonly parts: readonly { readonly discipline: string; readonly elementIds: readonly string[]; readonly deltaDigest: string }[];
+  readonly conflicts: readonly { readonly elementId: string; readonly words: string }[];
+  /** Existing open proposal or pull request id being approved and merged, if any. */
+  readonly proposalId?: string;
+  /** Hosted pull request id and discussion version when pinning a native PR. */
+  readonly pull?: { readonly id: string; readonly version: number };
+  /** True when executing this approval will also record the approving person's approval decision before landing. */
+  readonly recordsApproval?: boolean;
+  readonly checksWords?: string;
+}
+
+export type BranchMergePlanResult =
+  | {
+      readonly status: "planned";
+      readonly plan: BranchMergePlan;
+      readonly checkResults?: ScriptPullRequest["checks"];
+      readonly left?: Pick<ScriptPullRequest, "notDeleted" | "notDeletedCount" | "checkCutShort">;
+    }
+  | {
+      readonly status: "refused";
+      readonly message: string;
+      readonly blockers?: readonly string[];
+      readonly conflicts?: readonly { readonly elementId: string; readonly words: string }[];
+    };
+
+/** Host-provided executor for approval-gated branch merges on standalone/local servers (`sessionBranchActions`). */
+export interface BranchMergeExecutor {
+  planMerge(input: {
+    readonly baseModelId: string;
+    readonly branchId: string;
+    readonly userId: string;
+    readonly proposalId?: string;
+  }): Promise<BranchMergePlanResult>;
+  approveMerge(input: {
+    readonly baseModelId: string;
+    readonly plan: BranchMergePlan;
+    readonly userId: string;
+    readonly note?: string;
+  }): Promise<AgentBranchResult>;
+}
 
 /** A merge proposal a host keeps: the branch's proposal as scripts read it, and which branch it is. */
 export type MergeProposalRecord = Omit<SliceBranchProposal, "state"> & {
@@ -257,6 +362,12 @@ export const NO_BRANCHES_MESSAGE =
  */
 export const MERGE_REVIEWS_UNAVAILABLE_MESSAGE =
   "Merge reviews aren't available on this model server, so no merge proposal was made. Ask the model server administrator to connect an approval provider. The branch and its work are unchanged.";
+
+/** Said when a host does not configure approval-gated branch merge execution (`branches.approveMerge`). */
+export const MERGE_EXECUTION_UNAVAILABLE_MESSAGE =
+  "Approval-gated hosted branch merge execution isn't available on this model server, so nothing was merged. Use branches.proposeMerge(ctx) to submit a proposal for review in the editor, or connect a host with merge approval support.";
+
+export const MAIN_CANNOT_APPROVE_MERGE_WORDS = MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR;
 
 /**
  * Validates `model_id` + optional `branch` without rewriting a composite
@@ -412,6 +523,45 @@ export function resolveBranchSource(
 
 export const MAIN_CANNOT_CLOSE_MESSAGE =
   "Main can't be closed. Name the branch to close (its id or exact name); see branches.list(ctx).";
+
+/**
+ * Resolves `branches.approveMerge`'s branch target (explicit `branch` or current branch)
+ * and refuses Main, an unknown or ambiguous branch, a foreign composite id, or a branch
+ * already merged or closed.
+ */
+export function resolveApproveMergeTarget(
+  branches: readonly BranchRef[],
+  current: BranchRef | null,
+  rawBranch: string | undefined,
+  baseModelId?: string,
+): { readonly ok: true; readonly branch: BranchRef } | { readonly ok: false; readonly message: string } {
+  if (rawBranch === undefined) {
+    if (!current) {
+      return { ok: false, message: "Cannot merge Main into Main. Name the branch to merge with branch, or switch to it first." };
+    }
+    const live = branches.find((b) => b.modelId === current.modelId) ?? current;
+    if (!branchAcceptsEdits(live.state)) {
+      return { ok: false, message: `Branch "${live.name}" (${live.branchId}) is ${live.state} and cannot be merged.` };
+    }
+    return { ok: true, branch: live };
+  }
+  const trimmed = rawBranch.trim();
+  const composite = parseBranchModelId(trimmed);
+  if (composite && baseModelId !== undefined && composite.baseModelId !== baseModelId) {
+    return { ok: false, message: `"${trimmed}" is a branch of model ${composite.baseModelId}, not ${baseModelId}.` };
+  }
+  const resolved = resolveBranchTarget(branches, trimmed, baseModelId);
+  if (!resolved.ok) return resolved;
+  if (!resolved.branch) return { ok: false, message: MAIN_CANNOT_APPROVE_MERGE_WORDS };
+  const branch = resolved.branch;
+  if ((composite && branch.modelId !== trimmed) || (baseModelId !== undefined && branch.baseModelId !== baseModelId)) {
+    return { ok: false, message: "That branch isn't available on this model. Check branches.list(ctx) and preview again." };
+  }
+  if (!branchAcceptsEdits(branch.state)) {
+    return { ok: false, message: `Branch "${branch.name}" (${branch.branchId}) is ${branch.state}; only an open branch can be merged.` };
+  }
+  return { ok: true, branch };
+}
 
 /**
  * Resolves `branches.close`'s target and refuses what can't be closed: Main, an unknown or
@@ -752,6 +902,72 @@ export async function mergeIntoBranchSession(input: MergeIntoSessionInput): Prom
   return { status: "merge_into", result: reply, message: reply.message };
 }
 
+export interface ReverseMergeSessionInput {
+  readonly session: AgentSession;
+  readonly revision: number;
+  readonly preview?: boolean;
+  readonly name?: string;
+  readonly summary?: string;
+  readonly expectMainHead?: number;
+}
+
+export const REVERSE_MERGE_UNAVAILABLE_WORDS =
+  "Reversing a merge from history isn't available on this model server yet. Ask your administrator to update the server.";
+
+/** Preview or start a reviewed reversal branch for a Main merge revision (`branch_reverse_merge`, #1488). */
+export async function reverseMergeBranchSession(input: ReverseMergeSessionInput): Promise<AgentBranchResult> {
+  const { session } = input;
+  if (!session.branchesAvailable()) return { status: "refused", message: NO_BRANCHES_MESSAGE };
+  if (!session.reverseMergeAvailable()) return { status: "refused", message: REVERSE_MERGE_UNAVAILABLE_WORDS };
+  const reply = await session.request({
+    type: "branch_reverse_merge",
+    revision: input.revision,
+    ...(input.preview ? { preview: true } : {}),
+    ...(input.name ? { name: input.name } : {}),
+    ...(input.summary ? { summary: input.summary } : {}),
+    ...(input.expectMainHead !== undefined ? { expectMainHead: input.expectMainHead } : {}),
+  });
+  if (reply.type === "request_refused") return { status: "refused", message: reply.reason };
+  if (reply.type !== "branch_reverse_merge_result") {
+    return { status: "refused", message: `Unexpected model server reply (${reply.type}) while reversing merge Rev ${input.revision}.` };
+  }
+  return { status: "reverse_merge", result: reply, message: reply.message };
+}
+
+/** Only an exact id in this model can restore a closed branch. Names are reusable. */
+export function resolveReopenTarget(
+  branches: readonly BranchRef[], target: string, baseModelId: string,
+): ReturnType<typeof resolveCloseTarget> {
+  const branch = branches.find(b => b.branchId === target && b.baseModelId === baseModelId);
+  if (!branch || branch.state !== "closed") {
+    return { ok: false, message: "Choose the exact id of a closed branch from branches.list(ctx)." };
+  }
+  if (branches.some(b => b.baseModelId === baseModelId && branchAcceptsEdits(b.state) && b.name.toLowerCase() === branch.name.toLowerCase())) {
+    return { ok: false, message: "An open branch already uses that name. Resolve the name conflict before reopening." };
+  }
+  if (branch.parentBranchId && branches.some(b => b.branchId === branch.parentBranchId && b.state === "closed")) {
+    return { ok: false, message: "Reopen the closed parent branch first." };
+  }
+  return { ok: true, branch };
+}
+
+export async function reopenBranchSession(session: AgentSession, target: string): Promise<AgentBranchResult> {
+  if (!session.branchReopenAvailable?.() || session.branch()) {
+    return { status: "refused", message: "Reopen from Main on a model server that supports reopening." };
+  }
+  const resolved = resolveReopenTarget(await listSessionBranches(session), target, baseModelIdOf(session));
+  if (!resolved.ok) return { status: "refused", message: resolved.message };
+  const reply = await session.request({ type: "branch_reopen", branchId: target });
+  if (reply.type === "request_refused") return { status: "refused", message: reply.reason };
+  if (reply.type !== "branch_saved" || reply.branch.state !== "open" || reply.branch.modelId !== resolved.branch.modelId || reply.branch.branchId !== target) {
+    return { status: "refused", message: "The model server did not confirm reopening the selected branch. Check branches.list(ctx)." };
+  }
+  return {
+    status: "reopened", branch: reply.branch,
+    message: `Reopened "${reply.branch.name}" (${target}) with its history. Main is unchanged.`,
+  };
+}
+
 /**
  * Close a branch through the model server (`branch_close`). The server checks the caller may edit
  * that branch and that it is still open; a closed branch keeps its history and refuses edits.
@@ -787,7 +1003,11 @@ export async function closeBranchSession(input: {
  * over `AgentSession` (`branch_create`, `branch_list`, `branch_rebase`, `merge_preview`)
  * and optionally tracks the caller's active branch in an in-memory store.
  */
-export function sessionBranchActions(store?: ActiveBranchStore, proposals: MergeProposalStore = createMergeProposalStore()): BranchActions {
+export function sessionBranchActions(
+  store?: ActiveBranchStore,
+  proposals: MergeProposalStore = createMergeProposalStore(),
+  mergeExecutor?: BranchMergeExecutor,
+): BranchActions {
   return async (extra, projectId) => {
     const key = callerBranchKey(extra);
     // Model and branch ids can repeat across projects on the same host.
@@ -865,6 +1085,7 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
       },
 
       mergeInto: mergeIntoBranchSession,
+      reverseMerge: reverseMergeBranchSession,
 
       async close({ session, target, reason }) {
         const result = await closeBranchSession({ session, target, ...(reason !== undefined ? { reason } : {}) });
@@ -878,7 +1099,7 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
         return { ...result, thread: store ? "not_switched" : "no_thread" };
       },
 
-      async proposeMerge({ session, summary, userId, parentName }) {
+      async proposeMerge({ session, target, summary, userId, parentName }) {
         if (!session.branchesAvailable()) {
           return { status: "refused", message: NO_BRANCHES_MESSAGE };
         }
@@ -899,12 +1120,31 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
         if (!session.mergeAvailable()) {
           return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
         }
+        let targetId: string | undefined;
+        let destinationName = parentName ?? "its parent";
+        if (target !== undefined) {
+          const visible = await listSessionBranches(session);
+          const resolved = resolveBranchTarget(visible, target);
+          if (!resolved.ok) return { status: "refused", message: resolved.message };
+          if (resolved.branch) {
+            if (!branchAcceptsEdits(resolved.branch.state)) {
+              return { status: "refused", message: `Destination branch "${resolved.branch.name}" (${resolved.branch.branchId}) is ${resolved.branch.state}. Choose an open sibling branch from the same parent.` };
+            }
+            targetId = resolved.branch.branchId;
+            destinationName = `"${resolved.branch.name}"`;
+          } else {
+            destinationName = "Main";
+          }
+        }
         const revision = session.revision();
-        const answer = await session.mergeRequest({ type: "merge_preview" });
+        const answer = await session.mergeRequest({ type: "merge_preview", ...(targetId ? { targetId } : {}) });
         if (answer.type === "merge_refused") {
           return { status: "refused", message: answer.message };
         }
         const preview = answer.type === "merge_preview_result" ? answer.preview : null;
+        if (targetId && preview && preview.targetId !== targetId) {
+          return { status: "refused", message: `This model server could not preview a merge into ${destinationName}.` };
+        }
         await partGeometryForChecks(session.model());
         // Check the branch head. Findings do not prevent recording the proposal.
         const changed = await branchChangedIds(session, current, preview);
@@ -937,7 +1177,7 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
         return {
           status: "proposed",
           proposalId: saved.id,
-          message: `This server recorded a proposal to merge branch "${current.name}" (${current.branchId}) into ${parentName ?? "its parent"}${note}. No model changes were applied.` +
+          message: `This server recorded a proposal to merge branch "${current.name}" (${current.branchId}) into ${destinationName}${note}. No model changes were applied.` +
             ` Automated checks: ${checks.words} Check the target branch rules before merging.`,
           checks,
         };
@@ -953,6 +1193,25 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
         const open = proposals.list(proposalScope(session)).find((p) => p.branchId === branch.branchId);
         return open ? open.branchHead : null;
       },
+
+      ...(mergeExecutor
+        ? {
+            async planMerge({ session, branchId, proposalId, userId }) {
+              if (!session.branchesAvailable()) return { status: "refused", message: NO_BRANCHES_MESSAGE };
+              if (!session.mergeAvailable()) return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
+              return mergeExecutor.planMerge({ baseModelId: baseModelIdOf(session), branchId, userId, ...(proposalId ? { proposalId } : {}) });
+            },
+            async approveMerge({ session, plan, userId, note }) {
+              if (!session.branchesAvailable()) return { status: "refused", message: NO_BRANCHES_MESSAGE };
+              if (!session.mergeAvailable()) return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
+              const result = await mergeExecutor.approveMerge({ baseModelId: baseModelIdOf(session), plan, userId, ...(note ? { note } : {}) });
+              if (result.status === "merged" && result.allLanded && store && store.get(key, baseModelIdOf(session)) === plan.branchId) {
+                store.set(key, baseModelIdOf(session), null);
+              }
+              return result;
+            },
+          }
+        : {}),
     };
   };
 }

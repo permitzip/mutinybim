@@ -14,9 +14,11 @@ export { BASE_REVISION, BRANCH_ARG, TRADE_BASE_REVISION, TRADE_TARGET, PROJECT_S
 export { interestOf, withAreaSessionVia, type SessionOpener } from "./area";
 export { resolveAreaLevel, resolveLevelRef } from "./level-ref";
 export { registerBimScriptTools, approvalIo, SEALED_MACHINE_WORDS, type ScriptToolHelpers, type ScriptToolOptions } from "./scripts/tools";
+export { CONFIRM_NEXT as CONFIRM_APPLY_NEXT, INSPECT_NEXT as INSPECT_APPLY_NEXT } from "./scripts/saved-earlier";
 export { APPLY_ANSWER_MS, createApplyLedger, type ApplyLedger } from "./scripts/apply-ledger";
 export { renderScriptRequests, type RenderScriptRequestsOptions } from "./scripts/render-images";
 export { ShortOfMemoryError } from "./render/words";
+export { encodePng } from "./render/encode";
 export { CHILD_MEMORY, CHILD_SHARES, ChildMemory, MemoryShare, SHORT_FOR_NOW, childMemory, childMemoryLimitMb, execNodeWithin, residentMb, residentTreeMb, type MemoryAsk } from "./child-memory";
 export { RenderJobError, type PresentationRenderArtifact, type PresentationRenderOptions, type PresentationRenderer } from "./render/job";
 export { loadSolidEngine, solidEngineFor } from "./render/solid-engine";
@@ -56,16 +58,29 @@ export {
   withLegacyToolNudge,
 } from "./scripts/coverage";
 export {
+  ADDITIVE_ROUTING_ELEMENT_KINDS,
   SCRIPT_APPLY_TOOL,
   SCRIPT_SAVE_PART_TYPE_TOOL,
   SCRIPT_TOOL_PACK_ID,
+  SESSION_APPROVAL_MAX_BRANCH_CREATES_CAP,
   SESSION_APPROVAL_MAX_CHANGES,
+  SESSION_APPROVAL_MAX_ROUTING_CHANGES,
   scriptApprovalTier,
   scriptCallAllowsSessionApproval,
   scriptRunAllowed,
+  type ScriptApprovalPolicy,
   type ScriptApprovalTier,
   type ScriptChangeSummary,
 } from "./scripts/tier";
+export {
+  GOVERNANCE_FULL_WITH,
+  TITLED_DECISIONS,
+  compactDecisionImpacts,
+  compactGovernance,
+  fullGovernance,
+  type CompactDecisionImpacts,
+  type FullGovernanceSummary,
+} from "./scripts/governance-summary";
 export {
   KEPT_PREVIEWS_MAX,
   KEPT_SCRIPT_ID,

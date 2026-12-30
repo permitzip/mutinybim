@@ -357,8 +357,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "opening")).toHaveLength(1);
     const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
     expect(report["This opening would cut"]).toEqual([expect.objectContaining({ kind: "conduit", carries: "Power", circuits: ["LP-1-3"] })]);
-    const wall = report["Inside the wall, or within 4 in. of it, from the north face"] as { kind: string; circuits: string[] }[];
-    expect(wall.map((i) => i.kind).sort()).toEqual(["conduit", "duct", "electrical_device", "pipe"]);
+    const wall = report["Inside the wall, or within 4 in. of it, from the north face"] as { id: string; kind: string; circuits: string[] }[];
+    expect(wall.map((i) => i.kind).sort()).toEqual(["conduit", "duct", "electrical_device", "pipe", "pipe", "pipe"]);
+    const [tee] = ofKind(result.model, "run_fitting");
+    expect(tee).toMatchObject({ label: "Reducing tee" });
+    expect(wall.map((item) => item.id)).toContain(tee?.id);
     expect(wall.find((i) => i.kind === "electrical_device")?.circuits).toEqual(["LP-1-3"]);
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
@@ -368,6 +371,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
     expect(report["This core would cut"]).toEqual([expect.objectContaining({ kind: "duct", carries: "Supply air", depthFromFaceIn: 11 })]);
     expect((report["In the riser's opening"] as { carries: string }[]).every((i) => i.carries === "Domestic cold water")).toBe(true);
+    const cap = ofKind(result.model, "run_fitting").find(f => f.kind === "run_fitting" && f.fittingType === "cap" && f.systemId === "services-in-floor-dcw");
+    expect(cap).toBeDefined();
+    expect(report["Just above the riser end"]).toEqual([expect.objectContaining({ id: cap?.id, kind: "pipe" })]);
     const over = report["Over the ceiling under the core, from its underside"] as { kind: string; circuits: string[] }[];
     expect(over.map((i) => i.kind).sort()).toEqual(["duct", "lighting_fixture"]);
     expect(over.find((i) => i.kind === "lighting_fixture")?.circuits).toEqual(["LP-1-5"]);
@@ -489,7 +495,7 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   // Keep testing these public notes even if a sheet stops naming the example.
   // A script named by both lists only needs one preview.
-  const publicNotes = new Set(["resize-door", "schematic-sheet-fit", "demand-profile", "structural-load-path", "duct-through-wall-opening", "wall-top-structure-gap"]);
+  const publicNotes = new Set(["resize-door", "schematic-sheet-fit", "demand-profile", "structural-load-path", "duct-through-wall-opening", "wall-top-structure-gap", "walk-water"]);
   const previews = new Set([...NAMED_ON_SHOWCASE.filter((name) => !(name in SHOWCASE_SKIPS)), ...publicNotes]);
   it.each([...previews])("%s, named on a Showcase sheet, previews on the Showcase", async (name) => {
     const { checked, preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, apply: false });
@@ -2335,11 +2341,47 @@ describe("examples: every showcase script runs through the core tools", () => {
     const start = freshShowcase();
     const demo = await runExample(KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", { repoRoot: REPO_ROOT, start });
     expect(demo.steps).toBe(0);
-    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; perPhase: { phase: string; simultaneousVa: number; simultaneousA: number }[] | null; unresolved: string[] }[];
     expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    expect(rows.every((r) => (r.perPhase?.length ?? 0) > 0)).toBe(true);
     const words = buildSheetSceneFor(start, "sheet-e170-load-scenarios", { projectName: "Showcase" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
     for (const r of rows) expect(words).toContain(Math.round(r.simultaneousVa ?? NaN).toLocaleString("en-US"));
     expect(demo.report?.[1]?.value).toBe("Receptacles with EF-1 starting");
+  }, 120_000);
+
+  it("panel-load-scenarios does not draft the first row when the comparison circuit was renumbered", async () => {
+    // Its id still resolves in the first scenario, but LP-1-3 no longer resolves in the second.
+    const moved = withUpgradePolicy(() => true, () => executeCommand(freshShowcase(), {
+      type: "edit_service_link", linkId: "ckt-lp-rec", positions: [19],
+    }));
+    if (!moved.ok) throw new Error(moved.error.message);
+    const source = KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "";
+    const comparison = await runScriptThroughCoreTools(moved.model, source, { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
+    expect(comparison.preview).toMatchObject({ status: "reported", report: [
+      { value: [{ name: "Receptacles with EF-1 starting", unresolved: [] }, { simultaneousVa: null, perPhase: null }] },
+      { label: "Largest", value: "none named" },
+    ] });
+    const draft = await runScriptThroughCoreTools(moved.model, source, { repoRoot: REPO_ROOT, apply: false, values: { recordDraft: true } });
+    expect(draft.preview?.status).toBe("stopped");
+    expect(draft.preview?.message).toMatch(/no unique largest/i);
+    expect(draft.preview?.apply_with).toBeUndefined();
+    expect(draft.applied).toBeNull();
+  }, 120_000);
+
+  it("panel-load-scenarios with recordDraft: true saves the largest scenario as a draft decision on LP-1", async () => {
+    const start = freshShowcase();
+    const demo = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", {
+      repoRoot: REPO_ROOT, apply: true, values: { recordDraft: true },
+    });
+    expect(demo.ok).toBe(true);
+    const report = demo.preview?.report as { label: string; value: unknown }[] | undefined;
+    const draftReport = report?.find((r) => r.label === "Draft decision")?.value as { determinationId: string; status: string; panelId: string; scenario: string } | undefined;
+    expect(draftReport).toMatchObject({ status: "draft", panelId: "lp-1", scenario: "Receptacles with EF-1 starting" });
+    const det = demo.model.elements[draftReport!.determinationId];
+    expect(det?.kind).toBe("determination");
+    if (det?.kind === "determination") {
+      expect(det.determination).toMatchObject({ subject: { kind: "element", id: "lp-1" }, key: "electrical.load_scenario", status: "draft", unit: "VA" });
+    }
   }, 120_000);
 
   it("bollard-reader moves the device with its post", async () => {
@@ -2970,6 +3012,27 @@ export default defineScript({
     }
   }, 120_000);
 
+  it("cad-revision-pair-check marks the CAD-only A-101 partition on native Showcase underlays", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["cad-revision-pair-check"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "CAD and PDF revision pair", value: expect.objectContaining({
+      sheet: "A-101", revision: result.model.revision, scope: "stored_segments_only", agreed: 2, cadOnlyCount: 1, sheetOnlyCount: 0,
+    }) }]);
+  }, 120_000);
+
+  it("pdf-gantt-anchors reads G-949's programme page by confirmed dates and applies nothing", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["pdf-gantt-anchors"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Programme from a PDF Gantt", value: expect.objectContaining({
+      confirmed: 2, pending: 1, invalid: 0, scope: "person_confirmed_dates_only",
+      rows: [
+        expect.objectContaining({ id: "survey", status: "confirmed", start: "2026-02-02", endExclusive: "2026-02-09" }),
+        expect.objectContaining({ id: "slab-pour", status: "confirmed", start: "2026-02-09", endExclusive: "2026-02-23" }),
+        expect.objectContaining({ id: "equipment-delivery", status: "pending", pending: ["endExclusive"] }),
+      ],
+    }) }]);
+  }, 120_000);
+
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
     const result = await run("budget-reconciliation");
     expect(result.steps).toBe(0);
@@ -2984,6 +3047,25 @@ export default defineScript({
       overall: expect.objectContaining({ netStatus: "incomplete", difference: null }),
     }) }]);
   }, 120_000);
+
+  it("rate-table-pricing imports a pasted rate table, lists its rejected rows and prices the Showcase with it, writing nothing", async () => {
+    const start = freshShowcase("rate-table-pricing");
+    const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["rate-table-pricing"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
+    expect(run.preview?.status).toBe("reported");
+    expect(run.model.revision).toBe(start.revision);
+    const report = run.preview?.report as { label: string; value: unknown }[];
+    expect(report.find((r) => r.label === "Rate table import")?.value).toEqual({
+      rows: 8, accepted: 6, rounded: 1, digest: expect.stringMatching(/^sha384:[0-9a-f]{96}$/),
+      rejected: ["row 8 (27 11 16): rate is blank", 'row 9 (26 05 19): unit "SY" isn\'t a bim-units code and isn\'t in unitSpellings'],
+      spellings: ["CY → yd3", "LF → ft", "EA → ea"],
+    });
+    expect(report.find((r) => r.label === "Priced with the table")?.value).toMatchObject({
+      coverage: "partial",
+      priced: ["03 30 00 qto.volume", "05 12 00 qto.length", "22 30 00 qto.count", "23 74 00 qto.count", "26 24 00 qto.count", "26 25 00 qto.length"],
+      noRate: ["23 64 26", "27 05 36", "27 11 16"],
+      total: { currency: "USD" },
+    });
+  }, 300_000);
 
   it("estimate-arithmetic reports each arithmetic finding by source row without applying anything", async () => {
     const result = await run("estimate-arithmetic");
@@ -3234,6 +3316,34 @@ export default defineScript({
     const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("403.696");
     expect(svg).toContain("SETS CS");
+  }, 120_000);
+
+  it("geotech-bearing-settlement runs read-only and returns hand-verified bearing capacity and settlement values", async () => {
+    const result = await run("geotech-bearing-settlement");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.report).toEqual([
+      {
+        label: "General bearing capacity (Vesic)",
+        value: { gamma_eff: "88.8 lb/ft3", q_ult: "14742.23 psf", q_allow: "4914.08 psf", q_net_allow: "4794.08 psf", utilization: "0.7122" },
+      },
+      {
+        label: "Primary consolidation settlement (1D Terzaghi)",
+        value: { layer_1_settlement: "2.269 in", layer_2_settlement: "1.566 in", total_settlement: "3.8351 in", utilization: "0.9588" },
+      },
+      {
+        label: "Immediate elastic settlement",
+        value: { is_factor: "1.5317", immediate_settlement: "1.0036 in", utilization: "0.8029" },
+      },
+      {
+        label: "Omitted q_applied_psf",
+        value: { utilization: "not checked", warnings: [expect.stringMatching(/^Not checked: Applied gross bearing pressure/)] },
+      },
+      {
+        label: "Reference cases",
+        value: { "struct.geo_bearing_capacity_general": 3, "struct.geo_consolidation_settlement": 3, "struct.geo_immediate_settlement": 3 },
+      },
+    ]);
   }, 120_000);
 
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {
@@ -4264,6 +4374,57 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(ofKind(model, "sheet")).toEqual(expect.arrayContaining([expect.objectContaining({ number: "A-103" })]));
     expect(label).toBe("Flip DEMO-1 and verify the Door Schedule handing");
   }, 120_000);
+
+  it("door-trim: rounds two 96 in jambs and a 42 in head to 20 feet", async () => {
+    const result = await run("door-trim");
+    expect(result.report).toEqual([{ label: "Door trim", value: { mark: "TRIM-1", trim: "20.00 ft" } }]);
+  }, 120_000);
+
+  it("grouped-lengths: reads the grouped metric width from the A-103 Window Schedule", async () => {
+    const { showcaseInUnits } = await import("@permitzip/bim-first-party/seed");
+    const start = showcaseInUnits(freshShowcase(), "metric");
+    const revision = start.revision;
+    expect(start.elements["vp-sched-windows"]).toMatchObject({ sheetId: "sheet-a103", viewId: "view-sched-windows" });
+    const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["grouped-lengths"]!, {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true },
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result.preview ?? result.checked));
+    expect(result.preview).toMatchObject({
+      status: "reported",
+      report: [{ label: "Grouped lengths", value: { text: "1 524 mm", widthMm: 1524, distanceFt: 1250.5 } }],
+    });
+    expect(result.applied).toBeNull();
+    expect(result.model.revision).toBe(revision);
+  }, 120_000);
+
+  describe("A-103 Door Schedule examples", () => {
+    // The Showcase schedule filters rows by group_id, which reads the model's organization.
+    let start: ModelState;
+    beforeAll(() => { start = freshShowcase(); });
+
+    it.each([
+      { name: "door-schedule-handing", status: "previewed", label: "Door handing", value: {
+        mark: "D102", before: "LHR", after: "RHR", glazedLeaf: true, glazingDividers: { horizontal: [0.4], vertical: [0.5] },
+      } },
+      { name: "door-trim", status: "reported", label: "Door trim", value: { mark: "D104", trim: "20.00 ft" } },
+      { name: "pocket-and-casing", status: "reported", label: "Opening operations", value: [
+        { mark: "CO201", operation: "No leaf" }, { mark: "D201", operation: "Pocket, sliding to right" },
+      ] },
+    ])("$name reads the filtered Showcase schedule", async ({ name, status, label, value }) => {
+      const revision = start.revision;
+      expect(start.elements["sheet-a103"]).toMatchObject({ number: "A-103" });
+      expect(start.elements["vp-sched-doors"]).toMatchObject({ sheetId: "sheet-a103", viewId: "view-sched-doors" });
+      const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES[name]!, {
+        repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true },
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.preview ?? result.checked));
+      expect(result.preview?.status).toBe(status);
+      expect(result.preview?.report).toEqual([{ label, value }]);
+      expect(result.applied).toBeNull();
+      expect(result.model.revision).toBe(revision);
+      expect(result.model.elements["d-102"]).toMatchObject({ values: { "architecture.door_handing": "LHR" } });
+    }, 120_000);
+  });
 
   it("zone-ceiling-evidence: reads exact native hosts and leaves the saved zone unchanged", async () => {
     const { model } = await run("zone-ceiling-evidence");
