@@ -4013,6 +4013,7 @@ export default defineScript({
     signature: "place(ctx: ScriptContext, spec: { level: string; type: string; definition?: PartTypeDefinition; at?: PlanPoint; height?: Measure; rotationDeg?: number; mount?: Exclude<SubsystemMount, \"as_drawn\">; mark?: string; values?: Record<string, string | number | boolean>; onSlab?: string; curb?: Measure; onWall?: WallMountSpec | \"nearest\"; onLinkedWall?: LinkedWallPlaceSpec | \"nearest\"; onPart?: string; onPointComponent?: string; onBeam?: BeamMountSpec; discipline?: string; zone?: string; id?: string }): PlacedPart",
     example: route(`    const rtu = equipment.place(ctx, { level: "L1", type: "acme.rtu.10t", at: { x: units.ft(20), y: units.ft(10) }, mark: "RTU-1" });\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air" }, from: rtu.connector("supply"), points: [{ x: units.ft(20), y: units.ft(0) }] });`),
     topics: ["material.id", "primary material", "fixture material", "part discipline", "equipment discipline", "place by trade", "generic part", "inline definition", "pull station", "place equipment", "rooftop unit", "rtu", "water heater", "panel", "fixture", "device", "wall mount", "wall face", "window trim", "window surround", "sill pan", "facade trim", "wall host", "onWall", "onLinkedWall", "linked wall", "snap to linked wall", "onSlab", "curb", "stand", "equipment stand", "water heater stand", "raised equipment", "slab host", "roof curb", "stand on a roof", "over an opening", "receptacle", "switch", "connect equipment", "library part", "built-in part", "panel mounting height", "panelboard height", "bottom of enclosure", "dedicated space", "NEC 110.26", "values", "has no parameter", "wall cap", "sidewall register", "onPointComponent", "onPart", "onBeam", "followXY", "beam mount", "beam mounted sensor", "follow beam", "move a beam with a device", "mount on a part", "part host", "bollard", "card reader", "person", "people", "people by name", "character", "npc", "human", "figure"],
+    searchPhrases: ["place a toilet", "place a water closet"],
   },
   {
     name: "equipment.castIn",
@@ -6437,14 +6438,14 @@ export default defineScript({
   },
   {
     name: "parts.starterTypes",
-    summary: "Check the reference legend, schedule and plan before selecting a symbol. Search the starter library before authoring a custom type. A family, type, category or id substring keeps its original results. Otherwise all words must match, in any order, including hosting and text type values. Try \"wall switches\", \"lighting control\" or \"ceiling sensors\". Place a matching native switch or dimmer by id with equipment.place and onWall. Keep its plan symbol and connector, then use equipment.controlZone for switching.",
+    summary: "Check the reference legend, schedule and plan before selecting a symbol. Search the starter library before authoring a custom type. Find plumbing fixtures by family (water closet) or model (Kohler K-3999). A family, type, category or id substring keeps its original results. Otherwise all words must match, in any order, including hosting and text type values. Try \"wall switches\", \"lighting control\" or \"ceiling sensors\". Place a matching native switch or dimmer by id with equipment.place and onWall. Keep its plan symbol and connector, then use equipment.controlZone for switching.",
     signature: "starterTypes(ctx: ScriptContext, words?: string): readonly StarterType[]",
     example: layout(`    const sw = parts.starterTypes(ctx, "wall switches").find((entry) => entry.id === "builtin:switch-single-pole@1");
     if (!sw) throw new Error("No single-pole wall switch");
     const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(10), y: units.ft(0) }, thickness: units.in(6), height: units.ft(9) });
     equipment.place(ctx, { level: "L1", type: sw.id, onWall: { wall, along: units.ft(3), side: 1 }, height: units.in(48), mark: "S-1" });`),
     topics: ["starter library", "part types", "built-in parts", "catalogue", "panelboard", "receptacle type"],
-    searchPhrases: ["switch", "switches", "wall switch", "wall switches", "place wall switches", "lighting control", "lighting controls", "native switches", "single pole switch"],
+    searchPhrases: ["switch", "switches", "wall switch", "wall switches", "place wall switches", "lighting control", "lighting controls", "native switches", "single pole switch", "fixture catalog", "fixture catalogue", "plumbing fixture", "water closet", "Kohler K-3999"],
   },
   {
     name: "parts.addConnectors",
