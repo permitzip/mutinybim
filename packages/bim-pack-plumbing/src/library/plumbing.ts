@@ -384,8 +384,8 @@ function condensatePump(version: string): LibraryEntry {
     typeName: "Generic, size and rating not selected",
     category: "pipe_accessory",
     description: "Generic, not a product. Its size and connections are placeholders. Type the lift and flow the job needs, then pick a pump rated for both. No rating is stated or checked here.",
-    typeParams: [len("width", "Width"), len("depth", "Depth"), len("height", "Height"), len("inlet_size", "Inlet connection"), len("discharge_size", "Discharge connection"), txt("material_id", "Material")],
-    typeValues: { width: 12 * IN, depth: 6 * IN, height: 6 * IN, inlet_size: 0.75 * IN, discharge_size: 0.5 * IN, material_id: "plumbing_gas.pvc_white" },
+    typeParams: [len("width", "Width"), len("depth", "Depth"), len("height", "Height"), len("inlet_size", "Inlet connection"), len("discharge_size", "Discharge connection"), txt("accessory_role", "Accessory role"), txt("material_id", "Material")],
+    typeValues: { width: 12 * IN, depth: 6 * IN, height: 6 * IN, inlet_size: 0.75 * IN, discharge_size: 0.5 * IN, accessory_role: "condensate_pump", material_id: "plumbing_gas.pvc_white" },
     instanceParams: [
       txt("room", "Room"),
       txt("serves", "Serves"),

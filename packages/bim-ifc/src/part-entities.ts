@@ -12,7 +12,7 @@ import { builtinPartType, type ParamValue } from "@permitzip/bim-kernel";
  * - `drainage_role`: a building-sewer part the drainage checks read;
  * - `default_connection_type`: its starter connection type's designator
  * - `reference_type`: the original library type behind a product variant
- * - `accessory_role`: run supports and roof overflow fittings;
+ * - `accessory_role`: run supports, roof overflow fittings and condensate pumps;
  * - the explicit valve family for valves with no calculated service load.
  *
  * A row applies only under the entity its category's class is homed on, so
@@ -120,16 +120,16 @@ interface HomeSpec {
 // Stable type parameters travel with a translated or renamed family, including on IFC import.
 const ACCESSORY_ROLES: ReadonlyMap<string, PartEntity> = new Map([
   ["pipe_hanger", row("IfcDiscreteAccessory")],
+  ["condensate_pump", row("IfcPump", "SUMPPUMP")],
   ["roof_scupper", row("IfcWasteTerminal", "ROOFDRAIN")],
   ["downspout_nozzle", row("IfcWasteTerminal")],
 ]);
 
-// Some accessories have no connection load designator. These exact family names
+// Some valves have no connection load designator. These exact family names
 // also identify their previously saved variants without changing pinned types.
-const ACCESSORY_FAMILIES: ReadonlyMap<string, PartEntity> = new Map([
+const VALVE_FAMILIES: ReadonlyMap<string, PartEntity> = new Map([
   ["Air admittance valve", row("IfcValve", "ANTIVACUUM")],
   ["Utility gas service pressure reducer", row("IfcValve", "PRESSUREREDUCING")],
-  ["Condensate pump", row("IfcPump", "SUMPPUMP")],
 ]);
 
 const NO_ROWS: ReadonlyMap<string, PartEntity> = new Map();
@@ -169,7 +169,7 @@ export function partEntity(home: string, typeValues: Readonly<Record<string, Par
     const inherited = at.byConnectionType.get(starter);
     if (inherited) return inherited;
   }
-  const valve = at.entity === "IfcValve" ? ACCESSORY_FAMILIES.get(familyName) : undefined;
+  const valve = at.entity === "IfcValve" ? VALVE_FAMILIES.get(familyName) : undefined;
   return valve ?? row(at.entity);
 }
 
