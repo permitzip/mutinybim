@@ -1058,7 +1058,9 @@ function fixturesDrainingIntoStackDetailed(
     }
   }
   for (let i = 0; i < queue.length; i++) {
-    const { node, joinZ, joinedOffsetId } = queue[i]!;
+    const entry = queue[i];
+    if (!entry) continue;
+    const { node, joinZ, joinedOffsetId } = entry;
     const hash = node.indexOf("#");
     if (hash >= 0) {
       const part = els[node.slice(0, hash)];
