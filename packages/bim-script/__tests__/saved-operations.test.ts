@@ -4,7 +4,7 @@
 import { DEFAULT_SETTINGS, freezeElements, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { checks, defineScript, runScript, searchReference, sliceModel } from "../src";
+import { checks, defineScript, runScript, searchReference, sliceModel, units } from "../src";
 import savedOperationExample from "../examples/saved-operation-check";
 
 const emptyModel = (modelId: string): ModelState => ({
@@ -117,3 +117,28 @@ describe("saved operations script kit API (#3739)", () => {
   });
 });
 
+
+it("keeps an operation's removed hatch in the script summary even when it is the destination", async () => {
+  const out = await runScript(savedOperationExample, {
+    slice: sliceModel(emptyModel("summary"), savedOperationExample.manifest.reads, [], SERVER_FEATURES),
+    values: {}, scriptHash: "sha256:hatch-summary",
+  });
+  if (out.kind !== "edits") throw new Error("Expected the saved operation edit.");
+  expect(out.report?.[0]?.value).toMatchObject({
+    saved: { removedElementIds: ["access-hatch-1"], destinationElementId: "access-hatch-1" },
+  });
+});
+
+it("refuses a misspelled destination tolerance for a saved operation", async () => {
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const destination = { kind: "point" as const, point: [units.mm(10), units.mm(0), units.mm(0)] as const, tolerence: units.mm(1) };
+      checks.saveOperation(ctx, { partId: "cart", name: "Move", steps: [{ delta: [units.mm(10), units.mm(0), units.mm(0)] }], destination });
+    },
+  });
+  await expect(runScript(script, {
+    slice: sliceModel(emptyModel("tolerance"), script.manifest.reads, [], SERVER_FEATURES),
+    values: {}, scriptHash: "sha256:destination",
+  })).rejects.toThrow(/tolerence/);
+});

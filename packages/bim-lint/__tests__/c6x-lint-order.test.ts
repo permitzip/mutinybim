@@ -197,7 +197,12 @@ const WATER_DROP: Row = [
   "water-straight-drop", "info", "systems", 1, undefined,
   "An open domestic water drop turns under its own main",
 ];
+const SAVED_OPERATION: Row = [
+  "saved-operation-blocked", "warning", "clearance", 1, undefined,
+  "A saved operation is blocked or could not be checked",
+];
 const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => {
+  if (row[0] === "dedicated-space-intrusion") return [row, SAVED_OPERATION];
   if (row[0] === "stale-print-before-issue") return [WATER_DROP, row];
   if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR, NOTE_ABOUT_MISSING];
   if (row[0] === "system-without-terminals") return [row, PARALLEL_SUPPLY];
@@ -309,6 +314,7 @@ describe("c6x-lint-order", () => {
 
   it("keeps the built-in rules in that order on their own, with no add-on's rules among them", () => {
     const builtin = new Set(ALL_RULES.map((r) => r.id));
+    expect(ALL_RULES.filter((r) => r.id === SAVED_OPERATION[0]).map(lintRuleRank)).toEqual([300]);
     const anchor = ALL_RULES.findIndex((r) => r.id === LOST_ANCHOR[0]);
     expect(ALL_RULES[anchor - 1]?.id).toBe("linked-detail-stale");
     expect(ALL_RULES.filter((r) => r.id === LOST_ANCHOR[0]).map(lintRuleRank)).toEqual([500]);

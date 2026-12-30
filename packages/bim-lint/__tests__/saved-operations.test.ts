@@ -143,6 +143,9 @@ describe("saved operations swept-volume check and live lint rule (#3739)", () =>
 
     const engine = new LintEngine();
     engine.build(m1);
+    expect(engine.availability({ ...DEFAULT_LINT_CONFIG, ruleset: "issue" })).toContainEqual(
+      expect.objectContaining({ rule: SAVED_OPERATION_RULE, available: true }),
+    );
     const full1 = engine.run({ box: null, documents: [], changed: [], all: true }, { config: DEFAULT_LINT_CONFIG });
     expect(full1.filter((f) => f.rule === SAVED_OPERATION_RULE)).toEqual([]);
 
@@ -284,4 +287,80 @@ describe("saved operations swept-volume check and live lint rule (#3739)", () =>
     expect(res.blockedStepNumber).toBe(2);
     expect(res.blockers[0]?.elementId).toBe("col-blocker");
   });
+});
+
+it("uses the actual diagonal door width for a saved operation", () => {
+  let model = emptyModel("diagonal-door");
+  const commands: Command[] = [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_element", elementId: "wall", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 3000 },
+      placement: { kind: "line", start: { x: -2000, y: -2000 }, end: { x: 2000, y: 2000 } } },
+    { type: "create_hosted", elementId: "door", hostId: "wall", kind: "opening", openingType: "door", s: 2828.427,
+      side: 1, mark: "D1", size: { widthMm: 800, heightMm: 2100 } },
+    { type: "place_part", partId: "cart", typeId: "cart-box", levelId: "L1", partType: boxType("Cart", "Box", 200, 200, 200),
+      position: { x: 1200, y: -1200 }, offsetMm: 900 },
+  ];
+  for (const cmd of commands) model = step(model, cmd).next;
+  const crossing = (size: number) => {
+    const placed = step(model, { type: "set_saved_operation", partId: "cart", operation: {
+      id: "cross", name: "Cross the wall", payload: { lengthMm: size, widthMm: size, heightMm: 200 },
+      steps: [{ deltaMm: [-2400, 2400, 0], removedElementIds: ["door"] }],
+    } }).next;
+    return evaluateModelSavedOperations(placed)[0];
+  };
+  // Along the wall, the 500 mm square spans 707 mm and the 640 mm square spans 905 mm.
+  // The opening is 800 mm wide. Projecting its world box back along the wall incorrectly gives 1000 mm.
+  expect(crossing(500)?.status).toBe("clear");
+  expect(crossing(640)?.status).toBe("blocked");
+  expect(crossing(640)?.blockers.map((hit) => hit.elementId)).toContain("wall");
+});
+
+it("checks protruding sectional door tracks during a saved operation", () => {
+  let model = emptyModel("track-crossing");
+  const commands: Command[] = [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_element_type", typeId: "high-lift", name: "Synthetic high lift", classId: "arch.sectional_door", forKinds: ["opening"], values: {
+      "architecture.sectional_section_count": 6, "architecture.keep_out_headroom_mm": 900, "architecture.keep_out_backroom_mm": 2400,
+    } },
+    { type: "create_element", elementId: "wall", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 5000 },
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 12000, y: 0 } } },
+    { type: "create_hosted", elementId: "sectional", kind: "opening", openingType: "door", hostId: "wall", mark: "OH-1", s: 3000,
+      side: 1, typeId: "high-lift", size: { widthMm: 3000, heightMm: 2400 } },
+    { type: "set_element_class", elementIds: ["sectional"], classId: "arch.sectional_door" },
+    { type: "place_part", partId: "cart", typeId: "cart-box", levelId: "L1", partType: boxType("Cart", "Box", 200, 200, 300),
+      position: { x: 500, y: 1400 }, offsetMm: 2850 },
+    { type: "set_saved_operation", partId: "cart", operation: { id: "across", name: "Across the rail", steps: [{ deltaMm: [2000, 0, 0] }] } },
+  ];
+  for (const cmd of commands) model = step(model, cmd).next;
+  const result = evaluateModelSavedOperations(model)[0];
+  expect(result?.status).toBe("blocked");
+  expect(result?.blockers.map((hit) => hit.elementId)).toContain("sectional");
+});
+
+it("does not report a diagonal saved operation clear just because its bounds cover the hatch", () => {
+  const { model, op } = buildCeilingFanModel();
+  // The payload first reaches the hatch top after x = 2100, beyond the hatch's far edge at x = 1650.
+  // The x/y and z ranges overlap independently. No instant along the move reaches the hatch.
+  const changed = step(model, { type: "set_saved_operation", partId: "hp-1", operation: {
+    ...op, steps: [{ deltaMm: [5000, 5000, -1400], removedElementIds: ["hatch-1", "beam-side"] }],
+  } }).next;
+  const result = evaluateModelSavedOperations(changed)[0];
+  expect(result?.status).toBe("blocked");
+  expect(result?.blockedStepNumber).toBe(1);
+  expect(result?.steps[0]?.status).toBe("blocked");
+  expect(result?.blockers[0]?.elementId).toBe("hatch-1");
+});
+
+it("ignores a saved operation whose final position just reaches the intrusion threshold", () => {
+  const { model, op } = buildCeilingFanModel();
+  // The beam begins at x = 1700. At y = 1200 the payload has a 250 mm half width.
+  const travel = (distance: number) => {
+    const changed = step(model, { type: "set_saved_operation", partId: "hp-1", operation: {
+      name: op.name, id: op.id, payload: { lengthMm: 500, widthMm: 500, heightMm: 400, startOffsetMm: [0, 0, 250] }, steps: [{ deltaMm: [0, 1200, 0] }, { deltaMm: [distance, 0, 0] }],
+    } }).next;
+    return evaluateModelSavedOperations(changed, { toleranceMm: 1 })[0]?.status;
+  };
+  expect(travel(1450)).toBe("clear");
+  expect(travel(1451)).toBe("clear");
+  expect(travel(1452)).toBe("blocked");
 });

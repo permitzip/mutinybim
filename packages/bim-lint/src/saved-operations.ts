@@ -1,5 +1,9 @@
 import {
   elementsOfKind,
+  hostVoidsOf,
+  wallBodyProfile,
+  wallSpan,
+  wallBaseAtMm,
   isAnalyticalStandIn,
   partBaseMm,
   resolveSavedOperationSteps,
@@ -12,7 +16,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { coexist } from "./body-pairs";
-import { aabbOverlap, p3, prismConvex, type Aabb, type Convex, type P3 } from "./geometry/convex";
+import { aabbOverlap, boxConvex, p3, prismConvex, type Aabb, type Convex, type P3 } from "./geometry/convex";
 import { IndexState, type BodyRecord } from "./index-state";
 import { elementName, elementShape, openingVoidBox } from "./shapes";
 import { finish } from "./turns";
@@ -30,6 +34,7 @@ export interface SavedOperationBlocker {
   readonly elementId: string | null;
   readonly linked: LinkedRef | null;
   readonly name: string;
+  readonly missedDestination?: true;
   readonly enterMm: number;
   readonly exitMm: number;
   readonly contactPointMm: P3;
@@ -84,7 +89,7 @@ export interface SavedOperationQueryContext {
  *
  * Translates convex polyhedron `moving` along unit vector `dir` by distance
  * `t in [0, distanceMm]` against static convex polyhedron `obstacle`.
- * Returns the closed travel interval `[enterMm, exitMm]` where the two solids
+ * Returns the bounds of the travel interval `[enterMm, exitMm]` where the two solids
  * overlap by strictly more than `insetMm`, or `null` if separated along the
  * entire continuous segment (including intermediate positions between endpoints).
  */
@@ -146,7 +151,8 @@ export function sweptConvexContact(
     }
     if (enter > lo) lo = enter;
     if (exit < hi) hi = exit;
-    return lo <= hi;
+    // One instant at the threshold alone is not an intrusion.
+    return lo < hi;
   };
 
   for (const n of moving.normals) if (!testAxis(n.x, n.y, n.z)) return null;
@@ -209,6 +215,7 @@ function destinationBox(ctx: SavedOperationQueryContext, el: BimElement): Aabb |
 function passesThroughWallOpening(
   ctx: SavedOperationQueryContext,
   wall: Extract<BimElement, { kind: "wall" }>,
+  wallBox: Aabb,
   removedSet: ReadonlySet<string>,
   movingPrism: Convex,
   dir: P3,
@@ -241,40 +248,40 @@ function passesThroughWallOpening(
     }
   }
 
-  for (const remId of removedSet) {
-    const remEl = ctx.model.elements[remId];
-    if (remEl?.kind !== "opening" || remEl.hostId !== wall.id) continue;
-    const voidBox = openingVoidBox(ctx.model.elements, remEl, ctx.elevationOfLevel);
-    if (!voidBox) continue;
-    const corners = [
-      { x: voidBox.min.x, y: voidBox.min.y },
-      { x: voidBox.max.x, y: voidBox.min.y },
-      { x: voidBox.max.x, y: voidBox.max.y },
-      { x: voidBox.min.x, y: voidBox.max.y },
-    ];
-    let openAlongMin = Infinity;
-    let openAlongMax = -Infinity;
-    for (const c of corners) {
-      const along = (c.x - wall.start.x) * ux + (c.y - wall.start.y) * uy;
-      if (along < openAlongMin) openAlongMin = along;
-      if (along > openAlongMax) openAlongMax = along;
-    }
-    const tol = ctx.toleranceMm;
-    if (
-      payAlongMin >= openAlongMin - tol &&
-      payAlongMax <= openAlongMax + tol &&
-      payZMin >= voidBox.min.z - tol &&
-      payZMax <= voidBox.max.z + tol
-    ) {
-      return true;
-    }
+  // Work directly in wall stations. A world-aligned box also spans some wall thickness
+  // along an oblique wall, and it includes the solid corners around a round cut.
+  const floor = wallBox.min.z - wallSpan(wall).base;
+  const bases = [wallBaseAtMm(wall, payAlongMin), wallBaseAtMm(wall, payAlongMax)];
+  for (const point of wallBodyProfile(wall) ?? []) {
+    if (point.atMm >= payAlongMin && point.atMm <= payAlongMax) bases.push(point.baseMm);
+  }
+  const bottom = payZMin - floor - Math.max(...bases);
+  const top = payZMax - floor - Math.min(...bases);
+  for (const cut of hostVoidsOf(ctx.model.elements, wall.id)) {
+    if (!removedSet.has(cut.elementId) || ctx.model.elements[cut.elementId]?.kind !== "opening") continue;
+    if (cut.depthMm !== undefined && cut.depthMm < wall.thickness) continue;
+    const points = cut.profile;
+    if (points.length < 3) continue;
+    // Native opening profiles are convex. Check the worst corner against each outward normal.
+    const turn = Math.sign(points.reduce((sum, a, i) => {
+      const b = points[(i + 1) % points.length] ?? a;
+      return sum + a.x * b.y - b.x * a.y;
+    }, 0));
+    if (turn !== 0 && points.every((a, i) => {
+      const b = points[(i + 1) % points.length] ?? a;
+      const nx = turn * (b.y - a.y), ny = turn * (a.x - b.x);
+      const along = nx > 0 ? payAlongMax : payAlongMin;
+      const up = ny > 0 ? top : bottom;
+      return (along - a.x) * nx + (up - a.y) * ny <= ctx.toleranceMm * Math.hypot(nx, ny);
+    })) return true;
   }
   return false;
 }
 
 function isNonObstacleElement(el: BimElement | undefined): boolean {
   if (!el) return true;
-  if (el.kind === "room" || el.kind === "space" || el.kind === "opening") return true;
+  // The index includes only material protruding from the host wall for an opening.
+  if (el.kind === "room" || el.kind === "space") return true;
   return isAnalyticalStandIn(el);
 }
 
@@ -414,7 +421,7 @@ export function evaluateSavedOperation(
       }
       if (bestEnter <= bestExit) {
         const obsEl = body.elementId ? ctx.model.elements[body.elementId] : undefined;
-        if (obsEl?.kind === "wall" && passesThroughWallOpening(ctx, obsEl, removedSet, movingPrism, dir, bestEnter, bestExit)) {
+        if (obsEl?.kind === "wall" && passesThroughWallOpening(ctx, obsEl, body.box, removedSet, movingPrism, dir, bestEnter, bestExit)) {
           continue;
         }
         const midT = (bestEnter + bestExit) / 2;
@@ -478,9 +485,17 @@ export function evaluateSavedOperation(
         addUnchecked(`Geometry for referenced destination "${ctx.name(destId)}" is unavailable.`);
       } else {
         const lastStep = stepResults[stepResults.length - 1];
-        if (lastStep && !aabbOverlap(lastStep.sweptBounds, box)) {
+        // A hatch can be crossed during the last step. Its box must actually be reached at
+        // some instant, not just overlap the overall bounds of a diagonal path.
+        const last = resolved.steps[resolved.steps.length - 1];
+        if (lastStep && last && !sweptConvexContact(
+          prismConvex(last.startCorners, last.startBottomMm, last.startTopMm), boxConvex(box),
+          p3(last.worldDeltaMm[0] / last.distanceMm, last.worldDeltaMm[1] / last.distanceMm, last.worldDeltaMm[2] / last.distanceMm),
+          last.distanceMm,
+        )) {
           destinationBlocked = true;
           const destBlocker: SavedOperationBlocker = {
+            missedDestination: true,
             elementId: destEl.id,
             linked: null,
             name: ctx.name(destEl.id),
@@ -489,6 +504,7 @@ export function evaluateSavedOperation(
             contactPointMm: lastStep.endCenterMm,
           };
           allBlockers.push(destBlocker);
+          stepResults[lastStep.stepIndex] = { ...lastStep, status: "blocked", blockers: [...lastStep.blockers, destBlocker] };
           if (firstBlockedIndex === null) {
             firstBlockedIndex = lastStep.stepIndex;
             firstBlockedStepNumber = lastStep.stepNumber;
@@ -508,6 +524,7 @@ export function evaluateSavedOperation(
     if (dist > tol) {
       destinationBlocked = true;
       const lastStep = stepResults[stepResults.length - 1];
+      if (lastStep) stepResults[lastStep.stepIndex] = { ...lastStep, status: "blocked" };
       if (lastStep && firstBlockedIndex === null) {
         firstBlockedIndex = lastStep.stepIndex;
         firstBlockedStepNumber = lastStep.stepNumber;
@@ -631,6 +648,9 @@ export function savedOperationMessage(result: SavedOperationEvaluation): string 
     const step = result.blockedStepIndex !== null ? result.steps[result.blockedStepIndex] : undefined;
     const blocker = step?.blockers[0] ?? result.blockers[0];
     const stepNum = result.blockedStepNumber ?? 1;
+    if (blocker?.missedDestination) {
+      return prefix + " is blocked at step " + stepNum + ": final move does not reach " + blocker.name + ".";
+    }
     if (blocker) {
       return `${prefix} is blocked at step ${stepNum}: ${blocker.name} crosses the swept path.`;
     }

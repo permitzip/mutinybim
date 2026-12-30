@@ -9234,6 +9234,7 @@ export interface SavedOperationBlocker {
   readonly elementId: string | null;
   readonly linked: { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string } | null;
   readonly name: string;
+  readonly missedDestination?: true;
   readonly enterMm: number;
   readonly exitMm: number;
   readonly contactPointMm: { readonly x: number; readonly y: number; readonly z: number };

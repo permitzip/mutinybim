@@ -1,7 +1,6 @@
 import {
   elementsOfKind,
   isReadonlyArray,
-  savedOperationReferencedIds,
   savedOperationSchema,
   type SavedOperation,
   type SavedOperationDestination,
@@ -101,6 +100,8 @@ const STEP_OPTIONS = knownOptionKeys<SaveOperationStepSpec>({
   frame: true,
   removedElementIds: true,
 });
+const ELEMENT_DESTINATION_OPTIONS = knownOptionKeys<Extract<SaveOperationDestinationSpec, { kind: "element" }>>({ kind: true, elementId: true });
+const POINT_DESTINATION_OPTIONS = knownOptionKeys<Extract<SaveOperationDestinationSpec, { kind: "point" }>>({ kind: true, point: true, tolerance: true });
 const CHECK_OPTIONS = knownOptionKeys<CheckOperationsSpec>({
   partId: true,
   operationId: true,
@@ -152,12 +153,14 @@ function buildDestination(spec: SaveOperationDestinationSpec): SavedOperationDes
     throw new ScriptBuildError("checks.saveOperation: destination must be an object.");
   }
   if (spec.kind === "element") {
+    assertKnownOptions(spec, ELEMENT_DESTINATION_OPTIONS, "checks.saveOperation destination");
     if (typeof spec.elementId !== "string" || !spec.elementId.trim()) {
       throw new ScriptBuildError("checks.saveOperation: destination.elementId must be a non-empty string.");
     }
     return { kind: "element", elementId: spec.elementId.trim() };
   }
   if (spec.kind === "point") {
+    assertKnownOptions(spec, POINT_DESTINATION_OPTIONS, "checks.saveOperation destination");
     return {
       kind: "point",
       pointMm: toVec3Mm(spec.point, "checks.saveOperation destination.point"),
@@ -203,14 +206,14 @@ export function saveOperation(ctx: ScriptContext, spec: SaveOperationSpec): Save
   }
   const partId = spec.partId.trim();
   ctx.edit({ type: "set_saved_operation", partId, operation: parsed.data });
-  const refs = savedOperationReferencedIds(parsed.data);
+  const removed = new Set(parsed.data.steps.flatMap((step) => step.removedElementIds ?? []));
   const destId = parsed.data.destination?.kind === "element" ? parsed.data.destination.elementId : null;
   return {
     partId,
     operationId: parsed.data.id,
     name: parsed.data.name,
     stepCount: parsed.data.steps.length,
-    removedElementIds: refs.filter((id) => id !== destId),
+    removedElementIds: [...removed].sort(),
     destinationElementId: destId,
   };
 }
