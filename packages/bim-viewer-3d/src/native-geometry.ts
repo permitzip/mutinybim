@@ -16,8 +16,10 @@ import {
   uprightSectionMesh,
   componentBaseMm,
   componentHeightMm,
+  flatFinishSkin,
   rectangularBeamPrism,
   rolledBeamMesh,
+  columnSolidBlocks,
   columnVerticalSpan,
   slabTop,
   FITTING_FAMILY_POINT,
@@ -598,7 +600,7 @@ export function runSolids(el: RunSegment | RunFitting, levelElevationMm: number,
   const base = { elementId: el.id, version: el.version };
   const group = surfaceGroupOfRun(el);
   if (model && el.kind === "run_fitting" && isFaceConnection(model.elements, el)) return [];
-  if (model && el.kind === "run_segment" && el.branches.length) {
+  if (model && el.kind === "run_segment") {
     const cut = faceOpeningMesh(model.elements, el, { splitCreases: true });
     if (cut) {
       const solid = meshSolid(el, cut, el.start, levelElevationMm, group);
@@ -638,6 +640,13 @@ export function runSolids(el: RunSegment | RunFitting, levelElevationMm: number,
         const solid = meshSolid(el, fittingMesh({ family: null, tubes, plates: [], faces: {}, takeoffs: {} }), el.start, levelElevationMm, group);
         return solid ? [solid] : [];
       }
+    }
+    // The cylinder shortcut would turn a flat oval round when its lock or last register is removed.
+    if (el.size.shape === "oval") {
+      const { start, end } = segmentRings(model?.elements ?? {}, el);
+      const mesh = fittingMesh({ family: null, tubes: [{ rings: [start, end], faceted: false }], plates: [], faces: {}, takeoffs: {} });
+      const solid = meshSolid(el, mesh, el.start, levelElevationMm, group);
+      return solid ? [solid] : [];
     }
     const width = drawnWidth(el.size);
     const round = el.size.shape !== "rect";
@@ -1018,8 +1027,8 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       const hasExplicitTopOffset = (el.placement?.kind === "point" || el.placement?.kind === "line") && el.placement.topOffsetMm !== undefined && el.placement.topOffsetMm !== 0;
       const isLevelTiedOrInferred = span !== null && span.topLevelId !== null;
       const topZ = baseZ + colH;
-      // Stop cleanly at the underside of an overhead slab at the column's top level when level-tied/inferred and no explicit top offset already accounts for it.
-      if (model && isLevelTiedOrInferred && !hasExplicitTopOffset) {
+      // Stop cleanly at the underside of an overhead slab at the column's top level when level-tied/inferred and no explicit top offset or head cut already accounts for it.
+      if (model && isLevelTiedOrInferred && !hasExplicitTopOffset && !el.headCut) {
         for (const slab of elementsOfKind(model.elements, "slab")) {
           if (Math.abs(floorOf(slab, rules, model) - topZ) > 50) continue;
           const xs = slab.outline.map((q) => q.x);
@@ -1036,6 +1045,11 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       const ownMesh = ownPlan && uprightSectionMesh(ownPlan, baseZ, baseZ + colH, columnSectionHolePlan(el));
       const ownSolid = ownMesh && kindShapeSolids(el, { form: "mesh", ...ownMesh, category: "structure", role: "architecture" }, "structure")[0];
       if (ownSolid) return [{ ...ownSolid, planFootprint: { halfLength: (el.size.x / 2) * MM, halfWidth: (el.size.y / 2) * MM, yaw: ((rotDeg ?? 0) * Math.PI) / 180 } }];
+      if (el.headCut) {
+        const blocks = columnSolidBlocks(model?.elements ?? {}, el, floor, rules.floorToFloorMm, colH);
+        const solid = blocks.length > 0 ? prismsSolid(el.id, el.version, "structure", blocks) : null;
+        if (solid) return [{ ...solid, planFootprint: { halfLength: (el.size.x / 2) * MM, halfWidth: (el.size.y / 2) * MM, yaw: ((rotDeg ?? 0) * Math.PI) / 180 } }];
+      }
       return [
         {
           ...base,
@@ -1111,6 +1125,11 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       ];
     }
     case "component": {
+      const skin = flatFinishSkin(el, floor);
+      if (skin) {
+        const solid = prismsSolid(el.id, el.version, "furnishing", [skin]);
+        return solid ? [solid] : [];
+      }
       const height = componentHeightMm(el);
       if (height === null) return [];
       const z = el.category === "ceiling" ? rules.ceilingAboveFloorMm : el.category === "floor_finish" ? 0 : componentBaseMm(el) + height / 2;

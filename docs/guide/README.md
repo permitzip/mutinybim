@@ -11,6 +11,7 @@ For building, running or extending MutinyBIM, see the developer docs in
 | Page | What it covers |
 | --- | --- |
 | [Getting started](getting-started.md) | Making an account, My models, opening and sharing a model, Settings and Ask AI. |
+| [Use an organization library](organization-library.md) | Preview, publish and select private revisions of sheet layouts and part types. |
 | [A tour of the editor](editor-tour.md) | The Building Model editor: views, levels, placing, routing and sizing, spaces, schedules, notes, sheets, branches and versions. |
 | [Distinguishing a ceiling assembly from an assumed outline](ceiling-assembly-vs-outline.md) | Separating what a named ceiling assembly specifies from an unverified plan outline so assumed area is never presented as measured. |
 | [Review a model pull request](review-a-pull-request.md) | Follow commits and comments, compare sheets and models, and check which revisions are ready for approval. |
@@ -23,3 +24,5 @@ For building, running or extending MutinyBIM, see the developer docs in
 | [Reading a drain crossing beneath a beam in section](drain-crossing-section.md) | Reading flow direction, inside-bottom invert, and bare vs. insulated pipe outside top to measure the clear vertical gap to a beam underside from one datum. |
 | [Reconciling a feeder total without double-counting a child panel](feeder-total-reconciliation.md) | Walking connected load (`1,500 VA` child + `1,000 VA` parent = `2,500 VA`) from child to parent once without double-counting the child panel's feeder. |
 | [Reading outdoor air and exhaust separately for one ERV](erv-outdoor-and-exhaust-streams.md) | Reading an ERV's outdoor air (`1,000 CFM`) and exhaust (`1,200 CFM`) as two streams (`−200 CFM` difference) without treating the delta as measured pressure or whole-building balance. |
+| [Checking a paper calibration bar at two scales](paper-calibration-bar-scales.md) | Expected paper and PDF vector lengths for a 100 mm bar at 1:1 (`100 mm`) and 1:2 (`50 mm`), contrasting scaled viewports against `SCALE: NONE` diagrams. |
+| [What missing PDF labels mean before linking an underlay](missing-pdf-labels-underlay.md) | Distinguishing vector linework with missing text from a raster scan in Link CAD / Vector PDF before relying on tag counts. |

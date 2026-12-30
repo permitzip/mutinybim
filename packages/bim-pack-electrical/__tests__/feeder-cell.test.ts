@@ -26,7 +26,7 @@ function fixture(entry = type) {
 describe("feeder schedule cells", () => {
   it("uses the printed value and never offers a writer for a count or an uncatalogued mark", () => {
     const { b, cell } = fixture();
-    for (const field of ["mark", "description", "sets", "material", "ground", "conductors", "conduit_above_grade", "conduit_below_grade"]) {
+    for (const field of ["mark", "description", "sets", "material", "ground", "conductors", "conductors_bracketed", "conduit_above_grade", "conduit_below_grade"]) {
       const editor = cell(field);
       expect(editor.rawValue).toBe(feederTypeField(b.head.elements, type.mark, field).text);
       expect(editor.command(editor.rawValue)).toEqual({ type: "save_catalog_entry", entry: type });
@@ -34,6 +34,27 @@ describe("feeder schedule cells", () => {
     expect(cell("feeders")).toBeNull();
     expect(cell("breaker")).toBeNull();
     expect(feederCellEdit(b.head.elements, "F100T", "mark")).toBeNull();
+  });
+
+  it("keeps the set count outside a complete bracketed group through a schedule edit", () => {
+    const { b, cell, edit } = fixture();
+    const field = "conductors_bracketed";
+    expect(feederTypeField(b.head.elements, type.mark, field).text).toBe("2 sets of [4#4/0, #4 G]");
+    expect(edit(field, "3 SETS OF [3#350, #2/0 N, #2 G]")?.conductors).toEqual({
+      ...type.conductors, sets: 3, phaseSize: "350", neutralSize: "2/0", groundSize: "2",
+    });
+    expect(feederTypeField(b.head.elements, type.mark, field).text).toBe("3 sets of [3#350, #2/0 N, #2 G]");
+    expect(cell("conductors").rawValue).toBe("3 sets of 3#350, #2/0 N, #2 G");
+    edit("conductors", "1 set of [4#250, #4 G]");
+    expect(cell(field).rawValue).toBe("[4#250, #4 G]");
+    expect(edit(field, "[4#300, #4 G]")?.conductors.sets).toBe(1);
+  });
+
+  it("rejects partial, nested and misplaced brackets without applying an edit", () => {
+    const { cell } = fixture();
+    for (const draft of ["2 sets of [4#400], #4 G", "[4#400", "4#400]", "[[4#400]]", "[2 sets of 4#400]", "[400]"]) {
+      expect(typeof cell("conductors").command(draft)).toBe("string");
+    }
   });
 
   it("renames once for all links, retains overrides, refuses collisions and undoes in one revision", () => {
@@ -84,8 +105,8 @@ describe("feeder schedule cells", () => {
   });
 
   it("respects a two-pole catalog choice with no neutral", () => {
-    const { edit, cell } = fixture({ ...type, poles: 2, conductors: { sets: 1, phaseSize: "2", material: "cu" } });
-    expect(edit("conductors", "2#4")?.conductors).toEqual({ sets: 1, phaseSize: "4", material: "cu" });
+    const { edit, cell } = fixture({ ...type, poles: 2, conductors: { sets: 1, phaseSize: "2", neutralCount: 0, material: "cu" } });
+    expect(edit("conductors", "2#4")?.conductors).toEqual({ sets: 1, phaseSize: "4", neutralCount: 0, material: "cu" });
     expect(cell("conductors").command("4#4")).toMatch(/2 poles/);
     expect(edit("conductors", "3#4, #8 G")?.conductors).toEqual({ sets: 1, phaseSize: "4", neutralSize: "4", groundSize: "8", material: "cu" });
   });

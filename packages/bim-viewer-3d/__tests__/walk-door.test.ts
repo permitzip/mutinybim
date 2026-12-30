@@ -10,13 +10,13 @@ import { ColliderSpatialIndex, resolveHorizontalSlide } from "../src/game-walk";
 
 installFirstPartyAddOns();
 
-function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional = false, fittings: readonly THREE.Mesh[] = [], putOn = false) {
+function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional: boolean | "vertical" = false, fittings: readonly THREE.Mesh[] = [], putOn = false) {
   const m = twoLevels("walk-door");
   m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 3000 },
     placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } });
   if (sectional) m.ok({ type: "create_element_type", typeId: "high-lift", name: "High lift", classId: "arch.sectional_door",
     forKinds: ["opening"], values: { "architecture.sectional_section_count": 6, "architecture.keep_out_headroom_mm": 900,
-      "architecture.keep_out_backroom_mm": 2400 } });
+      "architecture.keep_out_backroom_mm": 2400, ...(sectional === "vertical" ? { "architecture.sectional_lift_type": "vertical_lift" } : {}) } });
   m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", mark: "101", hostId: "w", s: 3000, side,
     ...(sectional ? { typeId: "high-lift" } : {}), size: { widthMm: 1800, heightMm: 2100 }, values: { "architecture.door_operation": operation, "architecture.glazed_leaf": glazed } });
   if (sectional) m.ok({ type: "set_element_class", elementIds: ["d"], classId: "arch.sectional_door" });
@@ -27,7 +27,7 @@ function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional 
   const metal = new THREE.MeshBasicMaterial();
   const glass = new THREE.MeshBasicMaterial();
   const collisions = new THREE.Group();
-  const walk = new WalkDoor(scene, { operation, sectional, sweeps, along: { x: 1, y: 0 } }, solids,
+  const walk = new WalkDoor(scene, { operation, sectional: !!sectional, ...(sectional === "vertical" ? { straightLiftMm: 2100 } : {}), sweeps, along: { x: 1, y: 0 } }, solids,
     s => s.group === "glazing" ? glass : metal, fittings.map((mesh) => ({ mesh, putOn, ride: null })), { root: collisions, id: "d" });
   const hit = (x: number, y = 1.4) => {
     scene.updateMatrixWorld(true);
@@ -139,6 +139,25 @@ it.each([
     expect((bottom() - start) * 1000).toBeCloseTo(rise, 2);
     walk.step(0);
     expect(bottom()).toBeCloseTo(start, 5);
+  } finally { walk.dispose(); }
+});
+
+it("slides every section straight up on the interior face and restores it", () => {
+  const { walk, hit } = fixture("ROLLINGUP", false, -1, "vertical");
+  try {
+    const sections = walk.group.children.filter(child => child instanceof THREE.Group);
+    expect(sections).toHaveLength(6);
+    const closed = sections.map(p => p.position.clone());
+    for (const fraction of [0.5, 1, 0]) {
+      walk.step(fraction);
+      for (const [i, p] of sections.entries()) {
+        const start = closed[i]!;
+        expect(p.position.y).toBeCloseTo(start.y + fraction * 2.1);
+        expect(p.position.z).toBeCloseTo(start.z);
+        expect(p.quaternion.angleTo(new THREE.Quaternion())).toBeCloseTo(0);
+      }
+    }
+    expect(hit(3, 0.4)).toBeDefined();
   } finally { walk.dispose(); }
 });
 
@@ -268,4 +287,49 @@ it("leaves a box on the wall beside the leaf where it is, and swings a lever tha
   expect(at(0.09)).toBe(0);
   // Drawn off the wall's face, and its type says it is the door's.
   expect(at(0.09, true)).toBeGreaterThan(0.3);
+});
+
+it.each([false, true])("keeps the door's laid finish while it swings (whole-face painting: %s)", whole => {
+  const { scene, solids, sweeps, walk } = fixture("SINGLE_SWING_LEFT", true);
+  walk.dispose();
+  const finish = new THREE.MeshStandardMaterial();
+  const disposed = jest.spyOn(finish, "dispose");
+  const drawn = solids.map(s => {
+    const body = s.mesh!;
+    const indexed = new THREE.BufferGeometry()
+      .setAttribute("position", new THREE.BufferAttribute(body.positions, 3))
+      .setIndex(new THREE.BufferAttribute(body.indices, 1));
+    const geometry = whole ? indexed.toNonIndexed() : indexed;
+    const count = geometry.getAttribute("position").count;
+    // A cut of wood or the corners of an image, as laid on the closed door.
+    const uv = Float32Array.from({ length: count * 2 }, (_, i) => i / 512 + 0.25);
+    geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    if (whole) geometry.setAttribute("uv1", new THREE.BufferAttribute(uv.map(n => 1 - n), 2));
+    return new THREE.Mesh(geometry, finish);
+  });
+  const released = drawn.map(m => jest.spyOn(m.geometry, "dispose"));
+  const channels = whole ? ["uv", "uv1"] : ["uv"];
+  const corners = (meshes: THREE.Mesh[]) => meshes.flatMap(({ geometry: g }) =>
+    Array.from({ length: g.index?.count ?? g.getAttribute("position").count }, (_, i) => {
+      const v = g.index?.getX(i) ?? i;
+      return ["position", ...channels].map(name => {
+        const a = g.getAttribute(name);
+        return a ? Array.from({ length: a.itemSize }, (_, k) => a.getComponent(v, k)).join(",") : "absent";
+      }).join("|");
+    })).sort();
+  const expected = corners(drawn);
+  const door = walkMover("door")!.start!({
+    elementId: "d", scene, colliders: new THREE.Group(), solids, material: () => finish, meshes: () => drawn, take: () => [],
+    how: { operation: "SINGLE_SWING_LEFT", along: { x: 1, y: 0 }, foot: { x: 3000, y: 0 }, widthMm: 1800, heightMm: 2100, sweeps },
+  })!;
+  door.step(0.65, {}, 1);
+  const moving: THREE.Mesh[] = [];
+  scene.traverse(o => { if (o instanceof THREE.Mesh && o.material === finish) moving.push(o); });
+  expect(moving.length).toBeGreaterThan(1);
+  expect(moving.every(m => channels.every(name => m.geometry.hasAttribute(name)))).toBe(true);
+  expect(corners(moving)).toEqual(expected);
+  door.dispose();
+  for (const spy of released) expect(spy).toHaveBeenCalledTimes(1);
+  expect(disposed).not.toHaveBeenCalled();
+  finish.dispose();
 });

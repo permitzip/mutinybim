@@ -71,8 +71,8 @@ export function partTypesChange(output: Extract<ScriptOutput, { kind: "part_type
   return { summary, tier: scriptApprovalTier(summary), changedIds: [] };
 }
 
-/** Why every branch close asks the person: a closed branch becomes read-only and a script can't reopen it. */
-export const BRANCH_CLOSE_APPROVAL_REASON = "Closing a branch makes it read-only for everyone and a script can't reopen it, so it requires approval each time. Its history is kept.";
+export const BRANCH_REOPEN_APPROVAL_REASON = "Reopening makes the original branch editable again and requires approval each time.";
+export const BRANCH_CLOSE_APPROVAL_REASON = "Closing a branch makes it read-only for everyone and requires approval each time. Its history is kept.";
 
 /** #1339: every branch-to-branch merge is approved by a person, each time. */
 export const BRANCH_MERGE_INTO_APPROVAL_REASON = "Merging one branch into another requires approval each time.";
@@ -80,17 +80,25 @@ export const BRANCH_MERGE_INTO_APPROVAL_REASON = "Merging one branch into anothe
 export const BRANCH_PROPOSAL_APPROVAL_REASON = "Saving a proposal requires approval each time. This does not approve or apply the merge.";
 
 export const SOURCED_DECISION_CONFIRM_REASON = "Confirming or rejecting a sourced project decision always requires explicit confirmation by the controlling person.";
+/** #850: approving and landing a hosted branch merge into Main or its parent always asks a person. */
+export const BRANCH_APPROVE_MERGE_APPROVAL_REASON = "Approving and merging a hosted branch into Main (or its parent branch) changes the target line and requires explicit human approval every time.";
 
 export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>): ScriptChangeReport {
   const summary: ScriptChangeSummary = { creates: 0, edits: 0, deletes: 0, crossSystem: false, touchesSignoffs: false, insidePreviewedScope: true };
   const act = output.branchAction;
   const tier: ScriptApprovalTier =
     act.action === "pull_comment"
-      ? { tier: "ask_every_time", reasons: ["Publishing a comment to a model pull request requires approval each time."] }
+      ? { tier: "ask_every_time", reasons: [act.purpose === "request_review"
+        ? "Requesting a human review requires approval each time."
+        : "Posting a comment requires approval unless the review's own development branch allows unattended work when you apply."] }
       : act.action === "coordination_decide" && (act.mode === "confirm" || act.mode === "reject")
         ? { tier: "ask_every_time", reasons: [SOURCED_DECISION_CONFIRM_REASON] }
       : act.action === "propose_merge"
       ? { tier: "ask_every_time", reasons: [BRANCH_PROPOSAL_APPROVAL_REASON] }
+      : act.action === "approve_merge"
+        ? { tier: "ask_every_time", reasons: [BRANCH_APPROVE_MERGE_APPROVAL_REASON] }
+      : act.action === "reopen"
+        ? { tier: "ask_every_time", reasons: [BRANCH_REOPEN_APPROVAL_REASON] }
       : act.action === "close"
         ? { tier: "ask_every_time", reasons: [BRANCH_CLOSE_APPROVAL_REASON] }
         : act.action === "merge_into"

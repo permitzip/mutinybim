@@ -391,7 +391,12 @@ export function footingMeasuredAreaMm2(elements: Elements, el: BimElement, footp
 export const PAD_FOOTING_BODY: ClassSolidsRow = {
   classId: "struct.footing_pad",
   label: "Concrete pad footing",
-  solids: (el, ctx) => footingBlock(ctx.elements, el, ctx.floorMm, footingThicknessMm(ctx.elements, el)),
+  solids(el, ctx) {
+    const stated = statedFootingThicknessMm(ctx.elements, el);
+    const parts = footingBlock(ctx.elements, el, ctx.floorMm, stated ?? footingThicknessMm(ctx.elements, el));
+    if (!parts || stated !== null) return parts;
+    return parts.map((p) => ({ ...p, assumed: "depth assumed at 18 in.; no thickness stated" }));
+  },
 };
 
 /**
@@ -403,6 +408,7 @@ export const FOOTING_BODY: ClassSolidsRow = {
   classId: "struct.footing",
   label: "Concrete footing",
   solids: (el, ctx) => footingBlock(ctx.elements, el, ctx.floorMm, statedFootingThicknessMm(ctx.elements, el)),
+  missingBody: (el, elements) => el.kind === "component" && statedFootingThicknessMm(elements, el) === null ? "no footing thickness stated (set struct.footing_thickness_mm)" : null,
 };
 
 /** A pile cap is drawn as every footing but a pad is: a concrete block below its top by its stated `struct.footing_thickness_mm`. */
@@ -440,6 +446,7 @@ export function pedestalOutline(elements: Elements, el: BimElement): readonly Ve
 export const PEDESTAL_BODY: ClassSolidsRow = {
   classId: "struct.pedestal",
   label: "Concrete foundation pedestal",
+  missingBody: (el, elements) => el.kind === "component" && pedestalHeightMm(elements, el) === null ? "no pedestal height stated (set struct.pedestal_height_mm)" : null,
   solids(el, ctx) {
     const height = pedestalHeightMm(ctx.elements, el);
     const outline = height === null ? null : pedestalOutline(ctx.elements, el);
@@ -462,6 +469,7 @@ export function pileLengthMm(elements: Elements, el: BimElement): number | null 
 export const PILE_BODY: ClassSolidsRow = {
   classId: "struct.pile",
   label: "Pile",
+  missingBody: (el, elements) => el.kind === "component" && pileLengthMm(elements, el) === null ? "no pile length stated (set struct.pile_length_mm)" : null,
   solids(el, ctx) {
     if (el.kind !== "component") return null;
     const r = el.size.x / 2;
@@ -524,8 +532,16 @@ export function sweptConvexPieces(profile: readonly ProfilePoint[], start: Vec2,
   return sweptSectionPieces(profile, start, end, zStart, zEnd, null, depthScale);
 }
 
+function precastProfile(name: string, valueOf?: (field: string) => unknown): CatalogueProfile | null {
+  const base = precastSectionById(name);
+  if (!base || base.member !== "beam") return null;
+  const sec = withFlangeWidth(base, valueOf?.(STRUCT_KEYS.flangeWidth));
+  return { outline: sec.profile, areaMm2: to(sec.area, "mm2") };
+}
+
 export const PRECAST_BEAM_BODY: ClassSolidsRow = {
   classId: "struct.beam_precast",
+  sectionCatalogue: { kind: "beam", field: STRUCT_KEYS.section, detailFields: [STRUCT_KEYS.flangeWidth], lookup: precastProfile },
   label: "Precast concrete beam",
   solids(el, ctx) {
     if (el.kind !== "beam" || memberSectionOutline(el)) return null;
@@ -544,7 +560,7 @@ export const PRECAST_BEAM_BODY: ClassSolidsRow = {
     if (!mesh) return null;
     // The convex pieces are the same section: clash checks test the flange and the stems, never a box over the troughs.
     const convex = sweptConvexPieces(sec.profile, el.start, el.end, z.start, z.end, scale);
-    return [{ shape: { form: "mesh", positionsMm: mesh.positionsMm, indices: mesh.indices, materialId: STRUCTURAL_MATERIAL.precastConcrete, convex, category: "structure", role: "architecture" } }];
+    return [{ shape: { form: "mesh", positionsMm: mesh.positionsMm, indices: mesh.indices, materialId: STRUCTURAL_MATERIAL.precastConcrete, convex, category: "structure", role: "architecture" }, profile: sec.profile }];
   },
 };
 

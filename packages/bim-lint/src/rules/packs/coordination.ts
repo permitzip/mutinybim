@@ -1,16 +1,18 @@
-import { assignedMaterialId, faceHoldsUp, forEachRingEdge, inspectPlanRings, planHostHoles, pointInOutline, portInfo, surfaceFaceRow, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBodyProfile, wallSpan, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, openingWrapOf, partFootprint, partIsSlab, partToWorld, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, SEATED_TOLERANCE_MM, type BimElement, type ModelState, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
-import { castInHost, isCastInPair, pastHost } from "../../cast-in";
-import { facetDepthMm, growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type ConvexCorners, type P3, type PairMeasure } from "../../geometry/convex";
+import { assignedMaterialId, faceHoldsUp, forEachRingEdge, inspectPlanRings, planHostHoles, pointInOutline, portInfo, surfaceFaceRow, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBodyProfile, wallSpan, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, openingWrapOf, partFootprint, partIsSlab, partToWorld, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, SEATED_TOLERANCE_MM, type BimElement, type ElementId, type ModelState, type UnitSystem, type Vec2, type Wall, RECESS_MIN_WALL_MM, wallCutsOf } from "@permitzip/bim-kernel";
+import { castInHost, inBoreOf, isCastInPair, pastHost, pastSeat, seatOf } from "../../cast-in";
+import { facetDepthMm, growAabb, measurePair, pointsInBand, sharedCentre, type Aabb, type Convex, type ConvexCorners, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { extrusionFootprint, footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
 import { slabOpeningPieces, standsInOpening } from "../../geometry/slab-overlap";
 import { middleBase, voidBase, voidBox } from "../../geometry/wall-cuts";
+import { heldToStructure, isMemberPart } from "../../body-pairs";
 import { boxGap, depthText, enoughDepthMm, leastNeighborGapMm, measureNeighborPair, moveOutText } from "../../measure-bodies";
 import { nearPlumb, type BodyRecord } from "../../index-state";
-import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, measuredFinding, measuredOnOutline, partMaterialPieces, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
+import { clashSize, boreEntries, componentMissingClassBody, convexHull2, isHollowBody, isHollowPart, measuredFinding, measuredOnOutline, partMaterialPieces, levelElevation, roofOpeningPieces, wallHeightsAt, elementShape } from "../../shapes";
 import { storedDuct } from "../../stored-mechanical";
 import { linkedMountOf, type LinkedMount } from "../../linked-mount";
 import { FIT_SLACK_MM, fitInStudSpace, squareToWall, studExitWords, studOverrunWords, type StudExit, withinWallHeights, type StudOverrun } from "../../stud-space";
+import { pairAsItIs, RECESS_REASON } from "../../wall-as-it-is";
 import { clip, feet } from "../format";
 import { emitNotChecked } from "../not-checked";
 import type { RuleContext, RuleDef } from "../registry";
@@ -61,6 +63,13 @@ import { CLASH_OUTLINE, framingThroughShell, crossesRoofFace } from "./shell-cro
  * It starts one thing: running out through a roof or an exterior wall
  * (`framingThroughShell`), which is clash-hard too. So is a native beam that
  * runs into a roof.
+ * A part brought in from IFC as a slab or a member (`partTypeIsFabric`) is
+ * building fabric: an obstacle too, held to the same clearance. A rafter on
+ * its beam or a mullion against its wall is no clash. It starts nothing of
+ * ours. A linked duct or pipe can't start a pair, so a member starts that one;
+ * a slab doesn't, as linked pipes pass through floors by design. Another
+ * generic part (a panel in its mullions) keeps the clearance and tolerance
+ * between parts there: near its member is where it belongs.
  * Structure against structure belongs to the structural add-on
  * (`struct.member_clash`), which reads members with an axis and ends.
  *
@@ -87,6 +96,9 @@ import { CLASH_OUTLINE, framingThroughShell, crossesRoofFace } from "./shell-cro
  * A part cast into another element (`castInId`: a reinforcing cage in its
  * pier) meets that one element by design, as far as it stands inside it.
  * What comes out is `cast-in-host`'s to report (`cast-in-host.ts`).
+ * A sleeve cast into a wall or slab has to come out at both faces instead, and
+ * what stands wholly in its bore there (a pipe, a damper) meets no wall
+ * (`castInSleeve`). It still meets the sleeve, and anything it hits past it.
  *
  * What stands wholly in the studs of a wall that states its layers (a riser, a
  * device box) meets no wall either, nor does a pipe that comes square through
@@ -116,6 +128,8 @@ interface PairResult {
   /** Point on a measured linked face, null for a miss, absent when only bounds can be used. */
   readonly linkedFace?: P3 | null;
   readonly clipsHole?: boolean;
+  /** It goes through this wall in the bore of a sleeve cast into it. */
+  readonly sleeve?: ElementId;
   readonly missed?: MissedWallOpening;
   readonly crossing?: NonNullable<ReturnType<typeof openVoidCrossing>>;
   /** It stands in the wall's studs, but doesn't fit them. */
@@ -431,6 +445,17 @@ function fitInPocket(ctx: RuleContext, pieces: readonly Convex[], wall: Extract<
     const base = voidBase(wall, middleBase(wall, box), len, v.profile);
     if (x1 > cut.x0 && x0 < cut.x1 && z1 > base + cut.y0 && z0 < base + cut.y1) return null;
   }
+  // A pocket over a recess already in this face isn't the pocket's own space: the wall as it stands decides. One in the
+  // other face has to leave wall between the two.
+  if (wall.cuts) {
+    const floor = box.min.z - wallSpan(wall).base;
+    for (const r of wallCutsOf(model.elements, wall).recesses) {
+      if (x1 <= r.a || x0 >= r.b || z1 <= floor + r.footMm + r.lo || z0 >= floor + r.footMm + r.hi) continue;
+      // All of the pocket is open already.
+      if (r.side === side && r.depthMm >= recess.depthMm && x0 >= r.a && x1 <= r.b && z0 >= floor + r.footMm + r.lo && z1 <= floor + r.footMm + r.hi) continue;
+      if (r.side === side || recess.depthMm + r.depthMm > wall.thickness - RECESS_MIN_WALL_MM) return null;
+    }
+  }
   // Only qualify the advice on a linked hit. Matching projected bounds
   // cannot establish shared identity or prove that the link has a cut,
   // and one box can't show where a sloped or stepped wall ends.
@@ -657,6 +682,35 @@ function threadsShell(model: ModelState, run: BimElement | undefined, pieces: re
   });
 }
 
+/**
+ * The sleeve cast into this wall or slab that a body stands in where it passes
+ * it, if there is one. The sleeve has to go right through the host, and all of
+ * the body there has to be in its bore. In a wall with recesses, what is past
+ * the sleeve has to be clear of the wall too, or in another sleeve.
+ */
+function castInSleeve(ctx: RuleContext, el: BimElement, body: BodyRecord, hostBody: BodyRecord, host: BimElement): ElementId | undefined {
+  if (host.kind !== "wall" && host.kind !== "slab") return undefined;
+  const tol = ctx.config.tolerance_in * MM_PER_IN;
+  // Past its sleeve, a run can go into a wall again where a recess ends.
+  const recessed = host.kind === "wall" && wallCutsOf(ctx.model.elements, host).recesses.length > 0;
+  let first: ElementId | undefined;
+  let left = body.pieces();
+  for (const near of ctx.obstaclesNear(body.box)) {
+    const sleeve = near.elementId ? ctx.model.elements[near.elementId] : undefined;
+    if (!sleeve || near.key === body.key || castInHost(sleeve) !== host.id) continue;
+    // A sleeve can clear only the phases it actually protects.
+    if (!phaseCoversOverlap(organizationOf(ctx.model), sleeve, el, host)) continue;
+    const seat = seatOf(near.pieces(), hostBody.pieces(), tol);
+    if (!seat || "fault" in seat || !inBoreOf(body.pieces(), near.pieces(), seat)) continue;
+    if (!recessed) return sleeve.id;
+    first ??= sleeve.id;
+    left = pastSeat(left, seat);
+    const rest = measurePair(left, hostBody.pieces(), 0);
+    if (rest.kind !== "overlap" || !exceedsTolerance(rest.depthMm, tol, hostBody.box)) return first;
+  }
+  return undefined;
+}
+
 /** Every body `el` comes within clearance of, measured once per element per run. */
 export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
   return finish(pairSteps(ctx, el));
@@ -681,13 +735,16 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
   const checkDeck = el.kind === "component" || el.kind === "slab";
   if (checkDeck && ctx.linked.length === 0) return out;
   const body = ctx.body(el.id);
-  if (!body || (checkDeck ? body.kind !== "structure" : !INITIATORS.has(body.kind))) return out;
+  // A member speaks for the linked services through it.
+  const isMember = body !== undefined && isMemberPart(ctx.model.elements, { el, role: body.kind });
+  if (!body || (checkDeck ? body.kind !== "structure" : isMember ? ctx.linked.length === 0 : !INITIATORS.has(body.kind))) return out;
   const soft = ctx.config.soft_clearance_in * MM_PER_IN;
   const structure = ctx.config.structure_clearance_in * MM_PER_IN;
   const far = Math.max(soft, structure, 1);
   const isPart = el.kind === "part";
   for (const other of ctx.obstaclesNear(checkDeck ? body.box : growAabb(body.box, far))) {
     if (checkDeck && !isLinkedDeck(other)) continue;
+    if (isMember && other.linkedKind !== "mep") continue;
     if (other.key === body.key) continue;
     // Two elements whose heights are both assumed from different level names can't be compared in height.
     if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
@@ -715,7 +772,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     // The native penetration rule can only pick up a native slab. A linked
     // deck has no native void record. Never discard a riser just for being plumb.
     if (surface && plumb && other.elementId && (floor?.kind !== "slab" || floor.placement?.kind !== "area" || !floor.placement.holes?.length)) continue;
-    const isStructure = other.kind === "roof" || other.kind === "architecture" || other.kind === "structure" || (other.kind === "linked_obstacle" && other.linkedKind !== "mep");
+    const isStructure = (other.kind === "linked_obstacle" && other.linkedKind !== "mep") || heldToStructure(ctx.model.elements, { el, role: body.kind }, { el: obstacle, role: other.kind });
     const clearanceMm = isStructure ? structure : soft;
     // Boxes farther apart than the clearance can't hold solids closer than it (overlapping boxes have gap 0 and must still be tested when clearance is 0).
     const gap = boxGap(body.box, other.box);
@@ -723,7 +780,11 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     yield;
     // Reinforcing in the pier it says it is cast into: only what comes out of the pier is a clash.
     const cast = obstacle && isCastInPair(el, obstacle) ? (castInHost(el) === obstacle.id ? { part: el, host: obstacle } : { part: obstacle, host: el }) : null;
-    if (cast && !pastHost((cast.part === el ? body : other).pieces(), (cast.part === el ? other : body).pieces(), ctx.config.tolerance_in * MM_PER_IN)) continue;
+    if (cast) {
+      const [its, holds] = [(cast.part === el ? body : other).pieces(), (cast.part === el ? other : body).pieces()];
+      const seat = seatOf(its, holds, ctx.config.tolerance_in * MM_PER_IN);
+      if (seat ? !("fault" in seat) : !pastHost(its, holds, ctx.config.tolerance_in * MM_PER_IN)) continue;
+    }
     const ownFacet = facetDepthMm(body.pieces());
     yield;
     // A round or oval section is measured on corners that sit on its curve, so the real solids can be nearer by
@@ -790,6 +851,9 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
       if (shell && threadsShell(ctx.model, obstacle, body.pieces())) continue;
       if (el.kind === "run_segment" && obstacle?.kind === "part" && threadsShell(ctx.model, el, other.pieces())) continue;
     }
+    const sleeve = measure.kind === "overlap" && obstacle ? castInSleeve(ctx, el, body, other, obstacle) : undefined;
+    // A pipe through a sleeve is still a crossing to seal, so the penetration rule lists it.
+    if (sleeve !== undefined && el.kind !== "run_segment") continue;
     // An ordinary uncut riser retains its penetration review. A riser
     // intersecting both void and solid is an undersized or misplaced cut.
     if (floor?.kind === "slab" && (measure.kind !== "overlap" || !inHostOpening(ctx, body, other, floor))) continue;
@@ -799,6 +863,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     out.push({
       other, measure, clearanceMm, isStructure,
       ...(leastMm !== undefined ? { leastMm } : {}),
+      ...(sleeve !== undefined ? { sleeve } : {}),
       ...(linkedFace !== undefined ? { linkedFace } : {}),
       ...(studs ? ("over" in studs ? { studs: studs.over } : { studExit: studs.leaves }) : {}),
       ...(pocket ? { pocket } : {}),
@@ -810,6 +875,15 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     });
   }
   return out;
+}
+
+/** How `el` really stands to a wall with recesses, where that isn't what the check measured. */
+function realToRecessed(ctx: RuleContext, el: BimElement, p: PairResult): PairMeasure | null | undefined {
+  const wall = p.other.elementId ? ctx.model.elements[p.other.elementId] : undefined;
+  if (wall?.kind !== "wall" || !wall.cuts) return undefined;
+  const asItIs = elementShape(ctx.model.elements, wall, (name) => ctx.elevationOfLevel(name))?.asItIs;
+  const body = ctx.body(el.id);
+  return asItIs && body ? pairAsItIs(ctx.model.elements, body, { elementId: wall.id, box: p.other.box, pieces: () => p.other.pieces(), asItIs }, p.measure) : undefined;
 }
 
 function otherName(ctx: RuleContext, b: BodyRecord): string {
@@ -842,7 +916,12 @@ function emitPair(ctx: RuleContext, rule: string, severity: "error" | "warning" 
   const c = contact ?? sharedCentre(body.box, p.other.box);
   const other = p.other.elementId ? ctx.model.elements[p.other.elementId] : undefined;
   const parts = [...(el.kind === "part" ? [body.pieces()] : []), ...(other?.kind === "part" ? [p.other.pieces()] : [])];
-  const nominal = usesNominalDiameter(el) || usesNominalDiameter(other) ? "nominal pipe diameter" : undefined;
+  const basis = [
+    usesNominalDiameter(el) || usesNominalDiameter(other) ? "nominal pipe diameter" : undefined,
+    body.assumed,
+    p.other.assumed,
+  ].filter((x): x is string => Boolean(x));
+  const nominal = basis.length > 0 ? [...new Set(basis)].join("; ") : undefined;
   const found = measuredFinding(severity, message, parts, nominal);
   ctx.emit({
     rule,
@@ -896,7 +975,7 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, rule: "clash-hard" | "clas
     if (p.measure.kind !== "overlap" || !isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p)) continue;
     const same = mySystem !== null && p.other.elementId !== null && systemOf(ctx.model.elements[p.other.elementId]) === mySystem;
     if (same !== wantSelf || onOutline(ctx, el, p) !== (rule === CLASH_OUTLINE)) continue;
-    if (!wantSelf && p.crossing) continue;
+    if (!wantSelf && (p.crossing || p.sleeve !== undefined)) continue;
     const depth = depthText(p.measure, units, p.measure.depthMm < MM_PER_IN ? fineLengthText : lengthText);
     const a = ctx.name(el.id);
     const b = otherName(ctx, p.other);
@@ -989,7 +1068,7 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, rule: "clash-hard" | "clas
         "Check the host face, saved part geometry and wall recess in section before changing the mounting", "bim_run_script");
       continue;
     }
-    const hint = p.other.kind === "roof" ? `if it is meant to pass, cut a roof opening there (building.roofOpening); else move it ${by}` : wall?.kind === "wall" && el.kind === "run_segment" ? `if it is meant to pass, add a wall opening there (building.wallOpening); else move it ${by}` : `move or reroute ${a} by ${by}`;
+    const hint = p.other.kind === "roof" ? `if it is meant to pass, cut a roof opening there (building.roofOpening or building.penetration); else move it ${by}` : wall?.kind === "wall" && el.kind === "run_segment" ? `if it is meant to pass, add a wall opening there (building.wallOpening or building.penetration); else move it ${by}` : `move or reroute ${a} by ${by}`;
     emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
   }
 }
@@ -1134,7 +1213,7 @@ interface WallCrossing {
   support(x: number, y: number): number;
 }
 
-function wallCrossing(model: ModelState, run: Extract<BimElement, { kind: "run_segment" }>, wall: Extract<BimElement, { kind: "wall" }>): WallCrossing | null {
+export function wallCrossing(model: ModelState, run: Extract<BimElement, { kind: "run_segment" }>, wall: Extract<BimElement, { kind: "wall" }>): WallCrossing | null {
   const lx = wall.end.x - wall.start.x;
   const ly = wall.end.y - wall.start.y;
   const len = Math.hypot(lx, ly);
@@ -1278,7 +1357,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 13,
+    version: 15,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1286,6 +1365,10 @@ export const coordinationRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment", "slab", "component", "beam"],
     pairObstacles: { kinds: ["slab", "component", "beam"] },
+    notChecked: {
+      skips: (model, el) => componentMissingClassBody(model.elements, el) !== null,
+      words: (n) => `not checked: ${n} structural component${n === 1 ? " has" : "s have"} no clash solid because a required dimension (such as footing thickness) is not stated`,
+    },
     prepare: pairSteps,
     onUnreadBody: unreadClash("clash-hard"),
     run: (ctx, el) => {
@@ -1298,7 +1381,7 @@ export const coordinationRules: readonly RuleDef[] = [
     // overlap with those may be with a hole. It is a place to look, with an id of its own: accepted here, the same
     // pair still comes up under clash-hard once its real shape is measured.
     id: CLASH_OUTLINE,
-    version: 4,
+    version: 6,
     pack: "coordination",
     hardClash: true,
     softens: "clash-hard",
@@ -1315,7 +1398,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "penetration",
-    version: 2,
+    version: 3,
     pack: "coordination",
     severity: "info",
     title: "A run passes through a wall opening or a floor slab: it needs a sleeve and a seal",
@@ -1327,24 +1410,31 @@ export const coordinationRules: readonly RuleDef[] = [
       const a = ctx.name(el.id);
       for (const p of pairsOf(ctx, el)) {
         if (p.measure.kind !== "overlap" || otherSideSpeaks(ctx, el, p)) continue;
-        const crossing = p.crossing;
-        if (!crossing) continue;
-        const opening = ctx.name(crossing.void.elementId);
-        emitPair(ctx, "penetration", "info", el, p, `${a} passes through ${otherName(ctx, p.other)} at ${opening}`, `sleeve and seal ${a} where it passes ${opening}`, "bim_run_script");
+        const through = p.crossing?.void.elementId ?? p.sleeve;
+        if (through === undefined) continue;
+        const opening = ctx.name(through);
+        emitPair(ctx, "penetration", "info", el, p, `${a} passes through ${otherName(ctx, p.other)} at ${opening}`, p.crossing ? `sleeve and seal ${a} where it passes ${opening}` : `seal ${a} in ${opening}`, "bim_run_script");
       }
       // Risers: the clash pairs leave plumb runs and slabs alone, so every floor they pass is listed here.
       const body = ctx.body(el.id);
       if (!body || (!body.plumb && el.kind !== "run_fitting")) return;
       for (const other of ctx.obstaclesNear(body.box)) {
-        if (!other.elementId || ctx.model.elements[other.elementId]?.kind !== "slab" || isAnalyticalStandIn(ctx.model.elements[other.elementId])) continue;
+        const floorEl = other.elementId ? ctx.model.elements[other.elementId] : undefined;
+        if (!other.elementId || floorEl?.kind !== "slab" || isAnalyticalStandIn(floorEl)) continue;
         if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
         if (!ctx.coexists(el.id, other.elementId)) continue;
         // A bend that turns up through the floor is the riser's own passage: said once, by the riser when it is in the floor too.
         if (el.kind === "run_fitting" && (!turnsThroughSlab(ctx, el, other) || riserListsFloor(ctx, el, other))) continue;
         if (pairsOf(ctx, el).some((pair) => pair.clipsHole && pair.other.key === other.key)) continue;
         if ((ctx.measured(body.key, other.key, 1) ?? measureNeighbor(ctx, body, other, 1)).kind !== "overlap") continue;
-        const p: PairResult = { other, measure: { kind: "gap", gapMm: 0 }, clearanceMm: 0, isStructure: true };
-        emitPair(ctx, "penetration", "info", el, p, `${a} passes through floor ${otherName(ctx, other)}`, `sleeve and seal ${a} where it passes ${otherName(ctx, other)}, or model a shaft`, "bim_run_script");
+        const sleeve = el.kind === "run_segment" ? castInSleeve(ctx, el, body, other, floorEl) : undefined;
+        const p: PairResult = { other, measure: { kind: "gap", gapMm: 0 }, clearanceMm: 0, isStructure: true, ...(sleeve !== undefined ? { sleeve } : {}) };
+        if (sleeve !== undefined) {
+          const sleeveName = ctx.name(sleeve);
+          emitPair(ctx, "penetration", "info", el, p, `${a} passes through floor ${otherName(ctx, other)} at ${sleeveName}`, `seal ${a} in ${sleeveName}`, "bim_run_script");
+        } else {
+          emitPair(ctx, "penetration", "info", el, p, `${a} passes through floor ${otherName(ctx, other)}`, `cut a floor opening (building.penetration or building.floorOpening), cast a sleeve, or model a shaft`, "bim_run_script");
+        }
       }
     },
   },
@@ -1362,7 +1452,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-soft",
-    version: 13,
+    version: 15,
     pack: "coordination",
     pairsOnly: true,
     severity: "warning",
@@ -1375,11 +1465,22 @@ export const coordinationRules: readonly RuleDef[] = [
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const units = unitSystemOf(ctx.model);
       for (const p of pairsOf(ctx, el)) {
-        if (p.linkedFace || linkedContact(el, p.other) || isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p) || p.crossing) continue;
+        if (p.linkedFace || linkedContact(el, p.other) || isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p) || p.crossing || p.sleeve !== undefined) continue;
         if (rooftopPortContact(ctx, el, p) || supportContact(ctx, el, p) || bearingContact(ctx, el, p.other, p.measure, SERVICE_OVERLAP_EPS_MM)) continue;
         const a = ctx.name(el.id);
         const b = otherName(ctx, p.other);
         const clearance = lengthText(p.clearanceMm, units);
+        const real = realToRecessed(ctx, el, p);
+        if (real) {
+          // The check's own figure still decides. The words give the real one, and the room the check asks for.
+          const short = p.clearanceMm - (p.measure.kind === "gap" ? p.leastMm ?? p.measure.gapMm : -p.measure.depthMm);
+          const how = real.kind === "overlap" ? `overlaps ${b} by ${fineLengthText(real.depthMm, units)}`
+            : real.gapMm === 0 ? `touches ${b}`
+              : real.gapMm < p.clearanceMm ? `is ${fineLengthText(real.gapMm, units)} from ${b}`
+                : `may be too close to ${b}: ${fineLengthText(Math.max(0, p.clearanceMm - short), units)} to ${fineLengthText(real.gapMm, units)}`;
+          emitPair(ctx, "clash-soft", "warning", el, p, `${a} ${how} (clearance ${clearance}; ${RECESS_REASON})`, `give ${a} ${lengthText(short, units, { round: "up" })} more room`, moveTool(el));
+          continue;
+        }
         if (p.measure.kind === "gap" && p.leastMm !== undefined) {
           // Clear on the sampled corners only: the real gap is somewhere between the two figures, and may be inside the clearance.
           const gap = p.measure.gapMm, least = p.leastMm;

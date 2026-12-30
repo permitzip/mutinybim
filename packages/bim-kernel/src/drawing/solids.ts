@@ -2,6 +2,7 @@ import type { DetailLevel, ViewCategory } from "../documents";
 import { gridCurveExtremes, gridCurveOf } from "../datums/grid-curve";
 import { statedBeamDimensions } from "../elements/read";
 import { rectangularBeamPrism, rolledBeamMesh } from "../elements/beam-prism";
+import { columnSolidBlocks } from "../elements/column-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
 import { kindRowOf } from "../kinds/rows";
 import { sampleSweptDiskCenterline, tessellateSweptDisk } from "../math/swept-disk";
@@ -15,9 +16,9 @@ import { placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { mountBox, mountedPositions } from "../part-mount";
 import { isFaceConnection } from "../routing/topology";
 import { flexRings } from "../routing/flex-path";
-import { faceOpeningMesh } from "../routing/fittings/face-openings";
-import { cutsStraightEnd, drawsLibraryBody, fittingBody, openSectionTubes, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
-import { len3, p3, scale3, sub3, unit3 } from "../routing/geometry";
+import { faceOpeningMesh, interruptedPipeSpans } from "../routing/fittings/face-openings";
+import { cutsStraightEnd, drawsLibraryBody, fittingBody, openSectionTubes, loftRim, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
+import { add3, len3, p3, scale3, sub3, unit3 } from "../routing/geometry";
 import { drawnWidth } from "../routing/pipe/geometry";
 import { surfaceGroupOfPart, shapeMaterial, surfaceGroupOfClassPart, surfaceGroupOfShape, type SurfacePiece } from "../materials/surface";
 import { elementDrawsJoints, elementViewCategory } from "../categories/element";
@@ -112,10 +113,7 @@ const lift = (p: RunPoint, dz: number): RunPoint => p3(p.x, p.y, p.z + dz);
 
 /** A ring's outline: a rectangle's four corners, or a round / oval sampled evenly. */
 export function ringPoints(r: Ring): RunPoint[] {
-  if (r.shape === "rect") return [0, 1, 2, 3].map((k) => ringPoint(r, Math.PI / 4 + (k * Math.PI) / 2));
-  const out: RunPoint[] = [];
-  for (let i = 0; i < ROUND_SAMPLES; i++) out.push(ringPoint(r, (2 * Math.PI * i) / ROUND_SAMPLES));
-  return out;
+  return loftRim(r, r, ROUND_SAMPLES);
 }
 
 function sizeRing(center: RunPoint, along: RunPoint, size: RunSize): Ring {
@@ -128,8 +126,8 @@ function sizeRing(center: RunPoint, along: RunPoint, size: RunSize): Ring {
   return { center, a: scale3(wAxis, w / 2), b: scale3(hAxis, (size.shape === "rect" || size.shape === "oval" ? sizeHeight(size) : w) / 2), shape };
 }
 
-function loft(a: Ring, b: Ring, edge0: boolean, edge1: boolean): Piece {
-  return { r0: ringPoints(a), r1: ringPoints(b), smooth: a.shape !== "rect", edge0, edge1 };
+export function loft(a: Ring, b: Ring, edge0: boolean, edge1: boolean): Piece {
+  return { r0: loftRim(a, b, ROUND_SAMPLES), r1: loftRim(b, a, ROUND_SAMPLES), smooth: a.shape !== "rect" && b.shape !== "rect", edge0, edge1 };
 }
 
 /** An upright prism over a convex plan outline, from z0 to z1; a tilted end is a sloped plane through that height (`Tilt`). */
@@ -250,7 +248,12 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
       const rings = el.domain === "duct" ? segmentRings(model.elements, el) : null;
       const end0 = rings ? { ...rings.start, center: s } : sizeRing(s, along, el.size);
       const end1 = rings ? { ...rings.end, center: e } : sizeRing(e, along, el.size);
+      const spans = purpose === "display" ? interruptedPipeSpans(model.elements, el) : null;
       const pieces = piece && piece.lengthMm <= 0 ? []
+        : spans ? spans.map(([start, end]) => {
+          const axis = unit3(along);
+          return loft({ ...end0, center: add3(a, scale3(axis, start)) }, { ...end1, center: add3(a, scale3(axis, end)) }, true, true);
+        })
         : el.domain === "profile" && el.size.shape === "rect" && el.size.openWallMm !== undefined
           ? openSectionTubes([{ rings: [end0, end1], faceted: true }], el.size).flatMap(({ rings: [from, to] }) =>
             from && to ? [loft(from, to, true, true)] : [])
@@ -418,19 +421,13 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
         const solid = mesh && solidOfShape(el.id, { form: "mesh", ...mesh, category: "structure", role: BUILDING_ROLE });
         if (solid) return solid;
       }
-      const hx = el.size.x / 2;
-      const hy = el.size.y / 2;
-      const c = el.position;
-      const span = columnVerticalSpan(model.elements, el, floorMm, DEFAULT_WALL_HEIGHT_MM);
-      const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      const rot = (dx: number, dy: number): Vec2 => ({ x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos });
+      const blocks = columnSolidBlocks(model.elements, el, floorMm, DEFAULT_WALL_HEIGHT_MM);
+      if (blocks.length === 0) return null;
       return {
         owner: el.id,
         category: "structure",
         role: BUILDING_ROLE,
-        pieces: [prism([rot(-hx, -hy), rot(hx, -hy), rot(hx, hy), rot(-hx, hy)], span.baseZMm, span.topZMm)],
+        pieces: blocks.map((b) => prism(b.outline, b.z0, b.z1, b.tilt0, b.tilt1)),
       };
     }
     case "beam": {
@@ -588,7 +585,7 @@ export function viewSolid3d(model: ModelState, el: BimElement, floorMm: number, 
   if (el.kind === "run_fitting" && isFaceConnection(model.elements, el)) return null;
   const own = elementSolid(model, el, floorMm, "display", standing, detail);
   const solid = own && drawnSolid(own);
-  if (solid && el.kind === "run_segment" && el.branches.length) {
+  if (solid && el.kind === "run_segment") {
     const cut = faceOpeningMesh(model.elements, el, { floorMm: levelElevation(model, el.levelId) });
     if (cut) {
       const positions = Float64Array.from(cut.positions);

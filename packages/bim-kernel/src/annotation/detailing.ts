@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { GraphicsProfile } from "../drawing/graphics-profile";
+import { concreteStipple, earthBandStrokes, type EarthContacts } from "../drawing/material-graphics";
 import type { UnitSystem } from "../display-units";
 import { readableAngleDeg } from "./text-layout";
 import type { DrawingItem } from "../documents";
@@ -11,6 +13,8 @@ import { COMPONENT_OPTIONS_MAX, shapedComponent, type ComponentOptions } from ".
 export const DRAFTING_CAD_STANDARDS_FEATURE = "drafting:cad_standards";
 /** A drawing item's own line colour (`lineStyle.colour`). */
 export const DRAFTING_LINE_COLOUR_FEATURE = "drafting:line_colour";
+/** A region's own hatch or solid fill colour (`fill.colour`). */
+export const DRAFTING_REGION_COLOUR_FEATURE = "drafting:region_colour";
 
 /** Peers that store callouts as their own drafting category (`"callouts"` on a view's hidden drafting list or a drawing item's category). */
 export const DRAFTING_CALLOUTS_FEATURE = "drafting:callouts";
@@ -105,6 +109,8 @@ export interface RegionFill {
   readonly grey?: number;
   /** Hatch stroke or fill tone: black ink (default), halftone (50% grey), or screened (68% grey). */
   readonly tone?: Tone;
+  /** `#rrggbb` hatch line or solid fill colour. A halftone or screened `tone` still prints grey, and a black-only print prints monochrome. */
+  readonly colour?: string;
   /** A masking region: white, no boundary, hides what was drawn before it. */
   readonly masking?: boolean;
   /** Draw the boundary (default true; masking regions never do). */
@@ -175,6 +181,14 @@ export function categoryOf(item: Pick<DrawingItem, "shape" | "category" | "fill"
 
 export const lineStyleSchema = z.object({ weight: z.enum(LINE_WEIGHTS_2D).optional(), pattern: z.enum(LINE_PATTERNS).optional(), tone: z.enum(REGION_TONES).optional(), colour: z.string().regex(/^#[0-9a-f]{6}$/i, "a colour as #rrggbb").optional() }).strict();
 
+/** Perceptual luminance (0 = black, 1 = white) for monochrome-safe shading of `#rrggbb` solid fills. */
+function hexToMonochromeGrey(hexColor: string): number {
+  const r = Number.parseInt(hexColor.slice(1, 3), 16) / 255;
+  const g = Number.parseInt(hexColor.slice(3, 5), 16) / 255;
+  const b = Number.parseInt(hexColor.slice(5, 7), 16) / 255;
+  return Math.max(0.08, Math.min(0.95, 0.2126 * r + 0.7152 * g + 0.0722 * b));
+}
+
 /** Give the linework an item added (from `from` on) its own ink. Fills and text are left as drawn. */
 export function inkDrawingLines(prims: Primitive[], from: number, style: LineStyle | undefined): void {
   const color = style?.colour;
@@ -195,6 +209,7 @@ export const regionFillSchema = z
     spacingMm: z.number().min(0.5).max(20).optional(),
     grey: z.number().min(0).max(1).optional(),
     tone: z.enum(REGION_TONES).optional(),
+    colour: z.string().regex(/^#[0-9a-f]{6}$/i, "a colour as #rrggbb").optional(),
     masking: z.boolean().optional(),
     boundary: z.boolean().optional(),
     fromStyle: z.literal(true).optional(),
@@ -635,6 +650,16 @@ const MECHANICAL_COMPONENTS: readonly Symbol2D[] = [
     ],
   },
   {
+    id: "break_line_cut",
+    name: "Break line (stops the lines grouped with it)",
+    category: "annotation",
+    widthMm: 24 * IN,
+    heightMm: 4 * IN,
+    linear: true,
+    // The zig-zag only, with no mask: `drawing/break-cuts.ts` stops the grouped linework that crosses it.
+    prims: [{ k: "line", pts: [[0, 0.5], [0.42, 0.5], [0.46, 0.95], [0.54, 0.05], [0.58, 0.5], [1, 0.5]], pen: "thin" }],
+  },
+  {
     id: "flow_arrow",
     name: "Direction arrow",
     category: "annotation",
@@ -698,7 +723,7 @@ export function detailComponent(id: string): Symbol2D | undefined {
 }
 
 /** A symbol placed with its unit box's bottom-left at `origin` (or stretched origin→end for linear ones), in stored coordinates. */
-function placeSymbol(sym: Symbol2D, origin: Vec2, placement: ComponentPlacement, end?: Vec2): (p: readonly [number, number]) => Vec2 {
+export function placeSymbol(sym: Symbol2D, origin: Vec2, placement: ComponentPlacement, end?: Vec2): (p: readonly [number, number]) => Vec2 {
   const w = end ? len(sub(end, origin)) : (placement.widthMm ?? sym.widthMm);
   const h = placement.heightMm ?? sym.heightMm;
   const angle = end ? Math.atan2(end.y - origin.y, end.x - origin.x) : ((placement.rotationDeg ?? 0) * Math.PI) / 180;
@@ -785,6 +810,9 @@ export interface DetailDrawContext {
   readonly prims: Primitive[];
   /** Paper width of hatch lines, when the view's graphics profile sets one. */
   readonly patternMm?: number;
+  /** The profile's material marks, and what an earth region on this view can touch (paper mm). */
+  readonly materials?: GraphicsProfile["materials"];
+  readonly contacts?: EarthContacts;
 }
 
 /** Apply the item's style to the newly emitted symbol primitives only. */
@@ -834,10 +862,35 @@ export function drawDetailItem(ctx: DetailDrawContext, item: DrawingItem): boole
         ctx.prims.push({ kind: "fill", points: paper, grey: 1 });
         return true;
       }
-      if (fill.pattern === "solid") ctx.prims.push({ kind: "fill", points: paper, grey: fill.grey ?? 0.8, ...(fill.tone ? { tone: fill.tone } : {}) });
-      else ctx.prims.push({ kind: "fill", points: paper, grey: 1 });
-      for (const [a, b, d] of hatchSegments(paper, fill.pattern, fill.spacingMm)) ctx.prims.push({ kind: "line", a, b, pen: "thin", ...(d ? { dash: d } : {}), ...(fill.tone ? { tone: fill.tone } : {}), ...(ctx.patternMm !== undefined ? { widthMm: ctx.patternMm } : {}) });
-      if (fill.boundary !== false) polyLines(ctx.prims, [...paper, ...(paper[0] ? [paper[0]] : [])], pen, dash, tone);
+      if (fill.pattern === "solid") {
+        const grey = fill.grey ?? (fill.colour ? hexToMonochromeGrey(fill.colour) : 0.8);
+        const solidColor = fill.colour && (!fill.tone || fill.tone === "ink") ? { color: fill.colour } : {};
+        ctx.prims.push({ kind: "fill", points: paper, grey, ...(fill.tone ? { tone: fill.tone } : {}), ...solidColor });
+      } else {
+        ctx.prims.push({ kind: "fill", points: paper, grey: 1 });
+      }
+      const hatchInk = fill.colour ? { color: fill.colour, authoredInk: true as const } : {};
+      const width = ctx.patternMm !== undefined ? { widthMm: ctx.patternMm } : {};
+      // A spacing the author typed asks for the plain hatch at that spacing, not the profile's marks.
+      const earth = fill.pattern === "earth" && fill.spacingMm === undefined ? ctx.materials?.earth : undefined;
+      const concrete = (fill.pattern === "concrete" || fill.pattern === "sand") && fill.spacingMm === undefined ? ctx.materials?.[fill.pattern] : undefined;
+      if (earth) {
+        for (const [a, b] of earthBandStrokes(paper, ctx.contacts ?? { lines: [], solids: [] }, earth)) ctx.prims.push({ kind: "line", a, b, pen: "thin", tone: fill.tone ?? "halftone", ...hatchInk, ...width });
+      } else if (concrete) {
+        const marks = concreteStipple(paper, concrete);
+        const toned = fill.tone ? { tone: fill.tone } : {};
+        const dotColour = fill.colour ? { color: fill.colour } : {};
+        for (const c of marks.dots) ctx.prims.push({ kind: "fill", points: Array.from({ length: 6 }, (_, i) => ({ x: c.x + concrete.dotRadiusMm * Math.cos((i * Math.PI) / 3), y: c.y + concrete.dotRadiusMm * Math.sin((i * Math.PI) / 3) })), grey: 0.33, ...toned, ...dotColour });
+        for (const t of marks.triangles) for (let i = 0; i < 3; i++) ctx.prims.push({ kind: "line", a: t[i] as Vec2, b: t[(i + 1) % 3] as Vec2, pen: "thin", ...toned, ...hatchInk, ...width });
+      } else {
+        for (const [a, b, d] of hatchSegments(paper, fill.pattern, fill.spacingMm)) ctx.prims.push({ kind: "line", a, b, pen: "thin", ...(d ? { dash: d } : {}), ...(fill.tone ? { tone: fill.tone } : {}), ...hatchInk, ...width });
+      }
+      // The band marks the faces that matter; a line round the whole earth region would draw its arbitrary limits.
+      if (earth ? fill.boundary === true : fill.boundary !== false) {
+        const boundaryStart = ctx.prims.length;
+        polyLines(ctx.prims, [...paper, ...(paper[0] ? [paper[0]] : [])], pen, dash, tone);
+        inkDrawingLines(ctx.prims, boundaryStart, item.lineStyle);
+      }
       return true;
     }
     case "component": {

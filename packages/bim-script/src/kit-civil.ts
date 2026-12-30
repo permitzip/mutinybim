@@ -3,11 +3,13 @@ import { compareMassing, massingCompareReadInput, massingFitReadInput, readMassi
 import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import type { ScriptExportRequest } from "./output";
 import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpec } from "./kit-building";
 import { zoningEnvelope, type CivilZoningEnvelope, type CivilZoningEnvelopeSpec } from "./civil-zoning-envelope";
 import { PLANT_LIST_OPTIONS, type CivilPlantList, type CivilPlantListSpec } from "./civil-plant-list";
 import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, type SlopeTieIn } from "./civil-slope-tie-in";
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
+import { mulchFor, plantingAlong, type CivilMulch, type CivilMulchSpec, type CivilPlantingAlong, type CivilPlantingAlongSpec } from "./civil-planting-path";
 import { documents } from "./kit-documents";
 import { routes } from "./kit-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -20,8 +22,9 @@ import {
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onCompleteWorking, onWorking, sliceOf } from "./working";
 import { layPool, reportPool, type PoolReport, type PoolReportSpec, type PoolSpec } from "./kit-pools";
+import { pointsBesideRoad, type RoadPoints, type RoadPointsSpec } from "./kit-road-points";
 import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec, joinRoads, type JunctionSpec, type RoadJunctionReport, type RoadNetwork } from "./kit-roads";
-import { markSafetyZone, safetyZoneSeries, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSeries, type SafetyZoneSeriesSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
+import { createSafetyZone, markSafetyZone, safetyZoneSeries, safetyZones, type CreateSafetyZoneSpec, type CreatedSafetyZone, type MarkSafetyZoneSpec, type SafetyZoneSeries, type SafetyZoneSeriesSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -199,6 +202,10 @@ export interface CivilGroundcoverSpec {
 }
 
 const SITE_PLACEMENT_KEYS = { level: true, at: true, rotationDeg: true, onSlab: true, mark: true, id: true } as const;
+const LAND_XML_FILE_OPTIONS = knownOptionKeys<CivilExportLandXmlFileSpec>({
+  linearUnit: true, includeSurfaces: true, includeAlignments: true, projectName: true,
+  diameterUnit: true, networkIds: true, fileName: true, label: true,
+});
 const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
 const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
 const SWEPT_PATH_OPTIONS = knownOptionKeys<CivilSweptPathSpec>({
@@ -830,6 +837,17 @@ export interface CivilExportLandXmlSpec {
   readonly projectName?: string;
 }
 
+export interface CivilExportLandXmlFileSpec extends CivilExportLandXmlSpec {
+  /** Pipe diameter unit (`"inch"` default for imperial, `"millimeter"` default for metric). */
+  readonly diameterUnit?: "inch" | "millimeter" | "foot" | "meter";
+  /** Optional list of civil pipe network system IDs to include. */
+  readonly networkIds?: readonly string[];
+  /** Optional download file name (`.xml` appended if omitted). */
+  readonly fileName?: string;
+  /** Optional label shown in `exported_files`. */
+  readonly label?: string;
+}
+
 /** The civil plan graphics a floor/site plan draws (`view.props.civilSite`), as `civil.setSitePlanGraphics` sets them. */
 export const CIVIL_SITE_PLAN_MODES = ["off", "site_plan", "grading", "esc", "landscaping", "utilities", "photometrics"] as const;
 export type CivilSitePlanMode = (typeof CIVIL_SITE_PLAN_MODES)[number];
@@ -1441,6 +1459,16 @@ export const civil = {
   markSafetyZone(ctx: ScriptContext, spec: MarkSafetyZoneSpec): readonly string[] {
     return markSafetyZone(ctx, spec);
   },
+  /**
+   * Create an operational site-safety zone (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, or
+   * `reversing_path`) with an active time window or linked 4D construction stage, audience rules (`machines`,
+   * `people`, or a named role such as `signaller` as `exclude`, `warn`, or `permit`), and an optional motion
+   * trigger (`always`, `moving`, `slewing`, `reversing`). Checked against moves by `checks.safetyZones` and
+   * exported to IFC 4.3 as `IfcSpatialZone` + `Pset_Risk` + `IfcTask`/`IfcTaskTime`.
+   */
+  createSafetyZone(ctx: ScriptContext, spec: CreateSafetyZoneSpec): CreatedSafetyZone {
+    return createSafetyZone(ctx, spec);
+  },
   /** Lay out straight RCP reaches at surveyed coordinates. Elevations use the model datum, bare lengths are mm. */
   layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void {
     assertKnownOptions(spec, STORM_LAYOUT_OPTIONS, "civil.layoutStorm");
@@ -1908,6 +1936,14 @@ export const civil = {
     return reportRoad(ctx, spec);
   },
 
+  /**
+   * Plan points beside a road at stations and offsets, for signs, lights, trees and sight triangles: where each is, the
+   * way the road runs, and the strip and height there. A strip a junction has opened says so. Edits nothing.
+   */
+  roadPoints(ctx: ScriptContext, spec: RoadPointsSpec): RoadPoints {
+    return pointsBesideRoad(ctx, spec);
+  },
+
   /** A road's cut and fill against a grading surface, at each station and in all, with its side slopes if you give them. Edits nothing. */
   roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport {
     return compareRoadWithGround(ctx, spec);
@@ -2348,6 +2384,30 @@ export const civil = {
     return ctx.read("civil.export_landxml", options);
   },
 
+  /**
+   * Queues a downloadable LandXML 1.2 `.xml` file export (`target: "landxml"`) through
+   * `EXPORT_TARGET_POINT` so the host writes the saved model's grading surfaces,
+   * alignments, and civil pipe networks as a file in `exported_files`.
+   */
+  exportLandXmlFile(ctx: ScriptContext, spec: CivilExportLandXmlFileSpec = {}): ScriptExportRequest {
+    assertKnownOptions(spec, LAND_XML_FILE_OPTIONS, "civil.exportLandXmlFile");
+    const options: Record<string, unknown> = {
+      ...(spec.linearUnit !== undefined ? { linearUnit: spec.linearUnit } : {}),
+      ...(spec.diameterUnit !== undefined ? { diameterUnit: spec.diameterUnit } : {}),
+      ...(spec.includeSurfaces !== undefined ? { includeSurfaces: spec.includeSurfaces } : {}),
+      ...(spec.includeAlignments !== undefined ? { includeAlignments: spec.includeAlignments } : {}),
+      ...(spec.networkIds !== undefined ? { networkIds: [...spec.networkIds] } : {}),
+      ...(spec.projectName !== undefined ? { projectName: spec.projectName } : {}),
+    };
+    return documents.exportModel(ctx, {
+      format: "landxml",
+      scope: "model",
+      label: spec.label?.trim() || "LandXML 1.2 export",
+      ...(spec.fileName !== undefined ? { fileName: spec.fileName } : {}),
+      ...(Object.keys(options).length > 0 ? { options } : {}),
+    });
+  },
+
   /** Creates a civil site-plan, zoning, easement, parking, E&SC, or landscape zone on a level with optional parameters and construction stage. Parcel, setback and easement zones are site context, created in the first phase. */
   siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string {
     const levelId = levelOf(ctx, spec.level ?? "Level 1");
@@ -2617,6 +2677,24 @@ export const civil = {
       plantTypes: new Set(PLANT_SPECIES.map((s) => SITE_PART_TYPE[s])),
       plant: (plant, height) => placePlant(ctx, "civil.plantingLayout", plant, height),
     });
+  },
+
+  /**
+   * Plants beside a path at a set spacing, on one side or both, standing on the level or on a surface such as the ground.
+   * By default it only returns the places; `create: true` plants them. A place with no ground under it, in an exclusion,
+   * or where a bend brings the path or the last plant too close, is reported and left empty. Run it again and nothing is
+   * planted twice. If someone has moved one of its plants, or the path or ground has changed under them, it refuses.
+   */
+  plantingAlong(ctx: ScriptContext, spec: CivilPlantingAlongSpec): CivilPlantingAlong {
+    return plantingAlong(ctx, spec, {
+      typeId: (plant) => plantDefinition("civil.plantingAlong", plant).type,
+      plantTypes: new Set(PLANT_SPECIES.map((s) => SITE_PART_TYPE[s])),
+      plant: (plant, height) => placePlant(ctx, "civil.plantingAlong", plant, height),
+    });
+  },
+  /** How much mulch beds take at the depth you give: plan area, less a slab's holes, times depth. Changes nothing. */
+  mulch(ctx: ScriptContext, spec: CivilMulchSpec): CivilMulch {
+    return mulchFor(ctx, spec);
   },
 
   /** Places a built-in amenity: a sling chaise lounge, a 9 ft market umbrella (`open: false` furls it), a 10 ft freestanding cabana, or a round fire pit inside a curved bench (open toward −Y; its fire glows). */

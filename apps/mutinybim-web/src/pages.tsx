@@ -7,13 +7,13 @@
 import type { HostedApprovalCard, HostedApprovalDetail, HostedApprovalSubmission } from "./hosted-approvals";
 import type { ComponentProps, ReactNode } from "react";
 import { randomUUID } from "node:crypto";
-import { StorageCard, UploadCard } from "./upload-views";
-import type { Usage, Upload } from "./uploads";
+import { StorageCard, UploadCard, type UploadListing } from "./upload-views";
+import type { Usage } from "./uploads";
 import { cliGrant } from "./cli-grant";
 import { requestedPlanReview, returnedPlanReview } from "./approval-feedback";
 import { ApprovalPlanView, type ApprovalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, outdatedWords, type ApprovalStanding } from "./approval-plan";
-import { Alert, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalPicture, approvalTitle, hasPullPicture, type PendingApproval } from "./assistant-approvals";
 import { savedByNewer } from "./approval-work";
@@ -24,10 +24,16 @@ import type { LinkedProvider } from "./linked-hosts";
 import { isLinkedAlias } from "./linked-alias";
 import type { PrivateCopySharing } from "./models";
 import type { ModelSummary } from "./model-summary";
+import type { PortableAssetIssue, PortablePackageSource, SavedVersion } from "@permitzip/bim-kernel";
+import type { PortableExportTargets } from "./portable-package";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, laterIssues, type ModelFile, type ModelFileDetail } from "./model-files";
+import { IssuedSheetSharesSection, type FilesIssuedSheetSharesProps } from "./issued-sheet-share-views";
+import { showcaseEmbed, type Release } from "./showcases";
 import type { Directory } from "./organizations";
 import { Organizations, OrganizationShares } from "./organization-views";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
+import type { ModelAudience } from "./model-audience";
+import { WhoCanOpenCard } from "./who-can-open-card";
 import type { Transfer } from "./model-transfers";
 import type { PublishableNote } from "./note-publication";
 import { formatWhen, page, REVIEW_PAGE_WORDS, waitingApprovalsOf, type Flash, type FrameUser } from "./ui";
@@ -614,6 +620,202 @@ export function forkPage(config: WebConfig, user: UserRow, model: ModelRow, revi
   );
 }
 
+export function exportModelPage(
+  config: WebConfig,
+  user: UserRow,
+  model: ModelRow,
+  targets: PortableExportTargets,
+  flash: Flash = null,
+): string {
+  return page(
+    <Card>
+      <CardHeader>
+        <CardTitle>Export native package for “{model.name}”</CardTitle>
+        <CardDescription>
+          Download a versioned portable MutinyBIM package (.mutinybim.json) for a selected saved Main or branch revision.
+          Source accounts, credentials, sharing grants, internal notes, and revision history are excluded. The original model is not changed.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form method="post" action={`/models/${model.id}/export`} className="flex flex-col gap-4" data-testid="export-package-form">
+          <Field>
+            <Label htmlFor="export-target">Saved Main or branch</Label>
+            <NativeSelect id="export-target" name="target" defaultValue="main">
+              <option value="main">Main — saved Rev {targets.mainRevision}</option>
+              {targets.branches.map((branch) => (
+                <option key={branch.branchId} value={`branch:${branch.branchId}`}>
+                  Branch: {branch.name} ({branch.state}) — saved Rev {branch.headRevision}
+                </option>
+              ))}
+              {targets.savedVersions.map((version) => (
+                <option key={`${version.versionId}:${version.revision}`} value={`version:${version.revision}`}>
+                  Saved version: {version.name} — Main Rev {version.revision}
+                </option>
+              ))}
+            </NativeSelect>
+            <FieldHint>
+              Choose Main, any saved branch, or a named saved version. Portable packages preserve native rooms, walls, openings, parts, views, sheets, and embedded mesh assets.
+            </FieldHint>
+          </Field>
+          <Field>
+            <Label htmlFor="export-revision">Specific saved revision (optional)</Label>
+            <Input
+              id="export-revision"
+              name="revision"
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              placeholder="Leave blank for the selected target's saved head"
+            />
+            <FieldHint>
+              Leave blank to export the selected target&apos;s current saved head, or enter an earlier saved revision number on that line.
+            </FieldHint>
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" data-testid="export-package-submit">Download native package</Button>
+            <Button asChild variant="outline"><a href="/models">Cancel</a></Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>,
+    { title: "Export native package", user: frameUser(user), quote: config.quote, current: "models", flash, narrow: true },
+  );
+}
+
+export function importModelPage(
+  config: WebConfig,
+  user: UserRow,
+  options: {
+    readonly atLimit: boolean;
+    readonly modelLimit: number;
+    readonly flash?: Flash;
+    readonly defaultName?: string;
+  },
+): string {
+  return page(
+    <Card>
+      <CardHeader>
+        <CardTitle>Import native model package</CardTitle>
+        <CardDescription>
+          Restore a versioned MutinyBIM package (.mutinybim.json) as a new, private, editable model owned only by your account.
+          Source accounts, credentials, sharing grants, and internal notes are never carried over.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {options.atLimit ? (
+          <Alert role="status" data-testid="import-slots-full">
+            <AlertTitle>Model slots full</AlertTitle>
+            <AlertDescription>
+              {options.modelLimit === 1
+                ? "Your model slot is in use."
+                : `All ${options.modelLimit} of your model slots are in use.`}{" "}
+              Delete a model or template under My models to free a slot before importing.
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <form
+            method="post"
+            action="/models/import"
+            encType="multipart/form-data"
+            className="flex flex-col gap-4"
+            data-testid="import-package-form"
+          >
+            <input type="hidden" name="creation_key" value={randomUUID()} />
+            <Field>
+              <Label htmlFor="import-package-file">Portable native package (.mutinybim.json)</Label>
+              <Input
+                id="import-package-file"
+                name="package"
+                type="file"
+                accept=".json,.mutinybim.json,application/json"
+                required
+              />
+              <FieldHint>
+                Select a package downloaded from another MutinyBIM instance. Its SHA-384/SHA-512 digest is verified before anything is created.
+              </FieldHint>
+            </Field>
+            <Field>
+              <Label htmlFor="import-model-name">New model name (optional)</Label>
+              <Input
+                id="import-model-name"
+                name="name"
+                maxLength={120}
+                defaultValue={options.defaultName ?? ""}
+                placeholder="Leave blank to use the package label"
+              />
+              <FieldHint>
+                The imported model starts at revision 0 as a private model visible only to you until you share it.
+              </FieldHint>
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" data-testid="import-package-submit">Import as private model</Button>
+              <Button asChild variant="outline"><a href="/models">Cancel</a></Button>
+            </div>
+          </form>
+        )}
+      </CardContent>
+    </Card>,
+    { title: "Import native package", user: frameUser(user), quote: config.quote, current: "models", flash: options.flash ?? null, narrow: true },
+  );
+}
+
+export function importResultPage(
+  config: WebConfig,
+  user: UserRow,
+  result: {
+    readonly modelId: string;
+    readonly name: string;
+    readonly source: PortablePackageSource;
+    readonly restoredAssets: number;
+    readonly issues: readonly PortableAssetIssue[];
+  },
+): string {
+  const originLine = result.source.scope === "branch"
+    ? `branch “${result.source.branchName ?? "branch"}” (saved Rev ${result.source.revision})`
+    : `Main (saved Rev ${result.source.revision})`;
+  return page(
+    <Card data-testid="import-result-card">
+      <CardHeader>
+        <CardTitle>Imported “{result.name}”</CardTitle>
+        <CardDescription>
+          Created as a new, private, editable model from {originLine}. No source accounts, credentials, or sharing grants were carried over.
+          {result.restoredAssets > 0 ? ` Restored ${result.restoredAssets} embedded native ${result.restoredAssets === 1 ? "asset" : "assets"}.` : ""}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {result.issues.length > 0 && (
+          <Alert role="status" data-testid="import-asset-issues">
+            <AlertTitle>Unsupported or missing assets ({result.issues.length})</AlertTitle>
+            <AlertDescription>
+              <p className="mb-2">
+                The native model was restored and is editable, but the following assets could not be carried over automatically:
+              </p>
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {result.issues.map((issue, i) => (
+                  <li key={`${issue.kind}-${issue.assetRef}-${i}`}>
+                    <Badge variant="outline" className="mr-1.5 font-normal">{issue.kind}</Badge>
+                    <span>{issue.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button asChild>
+            <a href={`/m/${result.modelId}?view=plan`} data-testid="open-imported-model">Open in editor</a>
+          </Button>
+          <Button asChild variant="outline">
+            <a href="/models">Back to My models</a>
+          </Button>
+        </div>
+      </CardContent>
+    </Card>,
+    { title: "Import complete", user: frameUser(user), quote: config.quote, current: "models", flash: null, narrow: true },
+  );
+}
+
 /** Confidential text is shown only in the author's own protected review. */
 export function notePublicationPage(config: WebConfig, user: UserRow, model: ModelRow, notes: readonly PublishableNote[]): string {
   return page(
@@ -653,8 +855,103 @@ export function notePublicationPage(config: WebConfig, user: UserRow, model: Mod
   );
 }
 
+/** #2390: the owner copies one link per person the model is already shared with. A link gives nobody new access. */
+export function savedVersionSharePage(config: WebConfig, user: UserRow, model: ModelRow, version: SavedVersion,
+  recipients: readonly { readonly name: string; readonly email: string; readonly link: string }[]): string {
+  return page(
+    <>
+      <PageTitle lede="Send a read-only summary of this saved version to someone with a personal share. Each link works only for that account while the share is active.">
+        Share this saved version
+      </PageTitle>
+      <Card>
+        <CardHeader>
+          <CardTitle>{version.name}</CardTitle>
+          <CardDescription>{model.name} · Saved version {version.revision}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {recipients.length === 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>No personal shares yet</EmptyTitle>
+                <EmptyDescription>Team access alone does not create a link. Share the model directly with a person. Their link appears here once they accept.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <p className="text-sm text-(--mutiny-muted)">Copy the link beside the person you mean. Removing their share ends the link, even if you share the model with them again later.</p>
+          )}
+          {recipients.map((recipient, index) => (
+            <Field key={recipient.link}>
+              <Label htmlFor={`saved-version-link-${index}`}>{recipient.name} · {recipient.email}</Label>
+              <Input id={`saved-version-link-${index}`} value={recipient.link} readOnly data-testid="saved-version-link" />
+            </Field>
+          ))}
+        </CardContent>
+        <CardFooter>
+          <Button asChild size="sm" variant="outline"><a href={`/models/${model.id}/share`}>Manage who the model is shared with</a></Button>
+        </CardFooter>
+      </Card>
+    </>,
+    { title: "Share this saved version", user: frameUser(user), quote: config.quote, current: "models" },
+  );
+}
+
+/** The longest list the summary shows of levels or element kinds; it says how many it left out. */
+const SAVED_VERSION_ROWS = 40;
+
+/** #2390: one saved version, read only. Not the live model, an issued set or a download. */
+export function savedVersionPage(config: WebConfig, user: UserRow, model: ModelRow, version: SavedVersion, summary: ModelSummary): string {
+  const kinds = Object.entries(summary.byKind).sort(([a], [b]) => a.localeCompare(b));
+  const levels = [...summary.levels].sort((a, b) => a.localeCompare(b));
+  return page(
+    <>
+      <PageTitle lede="What this saved version held when it was saved. It is read only, and later changes to the model don't show here.">
+        Saved version
+      </PageTitle>
+      <Card data-testid="saved-version">
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-center gap-2">{version.name}<Badge variant="secondary">Read only</Badge></CardTitle>
+          <CardDescription>{model.name} · Saved version {summary.revision}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <dl className="grid gap-3 sm:grid-cols-3">
+            <div><dt className="text-sm text-(--mutiny-muted)">Elements</dt><dd className="text-2xl">{summary.elements}</dd></div>
+            <div><dt className="text-sm text-(--mutiny-muted)">Levels</dt><dd className="text-2xl">{levels.length}</dd></div>
+            <div><dt className="text-sm text-(--mutiny-muted)">Connections</dt><dd className="text-2xl">{summary.connections}</dd></div>
+          </dl>
+          <Separator />
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold">Levels</h2>
+            {levels.length ? <ul className="flex flex-col gap-1 text-sm">{levels.slice(0, SAVED_VERSION_ROWS).map((name, i) => <li key={i}>{name}</li>)}</ul> : <p className="text-sm text-(--mutiny-muted)">No levels in this saved version.</p>}
+            {levels.length > SAVED_VERSION_ROWS ? <p className="text-sm text-(--mutiny-muted)">Showing {SAVED_VERSION_ROWS} of {levels.length} levels.</p> : null}
+          </section>
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold">Elements by kind</h2>
+            {kinds.length ? (
+              <dl className="flex flex-col gap-1 text-sm">
+                {kinds.slice(0, SAVED_VERSION_ROWS).map(([kind, count]) => <div key={kind} className="flex justify-between gap-4"><dt>{kind.replaceAll("_", " ")}</dt><dd>{count}</dd></div>)}
+              </dl>
+            ) : <p className="text-sm text-(--mutiny-muted)">No elements in this saved version.</p>}
+            {kinds.length > SAVED_VERSION_ROWS ? <p className="text-sm text-(--mutiny-muted)">Showing {SAVED_VERSION_ROWS} of {kinds.length} kinds.</p> : null}
+          </section>
+        </CardContent>
+      </Card>
+    </>,
+    { title: "Saved version", user: frameUser(user), quote: config.quote, current: "models" },
+  );
+}
+
 /** A model's stored files (#30): its printed and issued sets, for everyone who can open the model. */
-export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, access: ModelAccess, files: readonly ModelFile[], details: ReadonlyMap<string, ModelFileDetail> = new Map(), copy?: { readonly id: string; readonly name: string }, uploads?: { items: Upload[]; usage: Usage; page: number }): string {
+export function filesPage(
+  config: WebConfig,
+  user: UserRow,
+  model: ModelRow,
+  access: ModelAccess,
+  files: readonly ModelFile[],
+  details: ReadonlyMap<string, ModelFileDetail> = new Map(),
+  copy?: { readonly id: string; readonly name: string },
+  uploads?: UploadListing,
+  sheetShares?: Omit<FilesIssuedSheetSharesProps, "model" | "files">,
+): string {
   const issuedAgain = copy ? new Map<string, never>() : laterIssues(files, details);
   return page(
     <>
@@ -670,7 +967,7 @@ export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, acc
             Files
           </span>
         </nav>
-        <PageTitle lede={uploads ? "Shared uploads and drawing sets for this model." : copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
+        <PageTitle lede={uploads ? "Source uploads and drawing sets for this model." : copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
       </div>
       {uploads && <UploadCard {...uploads} model={model.id} writable={access !== "view"} />}
       <Card>
@@ -763,6 +1060,9 @@ export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, acc
           <a href="/models">Back to my models</a>
         </CardFooter>
       </Card>
+      {!copy && access !== "view" && sheetShares ? (
+        <IssuedSheetSharesSection model={model} files={files} {...sheetShares} />
+      ) : null}
     </>,
     { title: `Files of ${model.name}`, scripts: uploads && access !== "view" ? ["/static/uploads.js"] : [], user: frameUser(user), quote: config.quote, current: "models" },
   );
@@ -840,23 +1140,35 @@ export function organizationsPage(config: WebConfig, user: UserRow, directory: D
 }
 
 export interface ShareOptions {
+  readonly access?: ModelAccess;
   readonly groups?: Directory["groups"];
   readonly email?: string;
   readonly flash?: Flash;
   readonly offer?: Transfer | null;
   readonly invitations?: readonly Invitation[];
-  /** Whether this server emails invitations. Without mail, the owner copies each link. */
+  /** Whether this server emails invitations. Without mail, the inviter copies each link. */
   readonly mail?: boolean;
   /** A link to copy, shown once right after an invitation is saved with mail off. */
   readonly link?: { readonly email: string; readonly url: string };
+  /** Every way into the model, for its owner only. */
+  readonly audience?: ModelAudience;
 }
 
 export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, shares: readonly ShareRow[], options: ShareOptions = {}): string {
+  const owner = user.id === model.owner_id;
+  const canInviteEditors = owner || options.access === "edit";
+  const intro = owner ? "Share with an organization or invite people by email." : "Invite people by email. Only the owner can change or remove personal shares.";
   const invitations = options.invitations ?? [];
   const now = new Date().toISOString();
   return page(
     <>
-      <PageTitle lede={`Share with an organization or invite people by email. Individuals accept from their My models page, signed in with that address once it's confirmed, and then see the model there with your name. ${options.mail ? "This server emails each invitation." : "This server sends no email, so you send each invitation's link yourself."}`}>Share “{model.name}”</PageTitle>
+      <PageTitle lede={`${intro} Recipients accept on My models after confirming their email. Anyone with access can invite others up to their own access level. ${options.mail ? "This server emails each invitation." : "This server sends no email, so you send each invitation's link yourself."}`}>Share “{model.name}”</PageTitle>
+      {owner && !model.is_template && <Card>
+        <CardHeader><CardTitle>Showcase releases</CardTitle>
+          <CardDescription>Freeze a walk and optional drawings. Review it privately before sharing a link or listing it publicly.</CardDescription>
+        </CardHeader>
+        <CardContent><Button asChild variant="outline"><a href={`/models/${model.id}/releases`}>Manage releases</a></Button></CardContent>
+      </Card>}
       {options.link ? (
         <Card data-testid="invitation-link">
           <CardHeader>
@@ -873,6 +1185,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </CardContent>
         </Card>
       ) : null}
+      {owner && <>
       {!model.is_template && <OrganizationShares groups={options.groups ?? []} model={model.id} confirmed={!!user.email_confirmed_at} />}
       <Card>
         <CardHeader>
@@ -942,11 +1255,14 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </ul> : <p className="text-(--mutiny-muted)">No invitations waiting.</p>}
         </CardContent>
       </Card>
+      {options.audience ? <WhoCanOpenCard audience={options.audience} /> : null}
+      </>}
       <Card>
         <CardHeader>
           <CardTitle>Invite someone</CardTitle>
           <CardDescription>{user.email_confirmed_at
-            ? "“Can edit” lets them change the model, make branches and save versions. A personal “View only” share can coexist with edit access through a team."
+            ? !canInviteEditors ? "You can invite people to view this model."
+              : "“Can edit” lets them change the model, make branches and save versions. A personal “View only” share can coexist with edit access through a team."
             : options.mail
               ? "Send a confirmation link from Settings to confirm your address before inviting someone."
               : "This server sends no email. Ask whoever runs it to confirm your address, or link a sign-in provider in Settings before inviting someone."}</CardDescription>
@@ -958,8 +1274,8 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </Field>
           <Field>
             <Label htmlFor="share-role">Can</Label>
-            <NativeSelect id="share-role" name="role" defaultValue="edit">
-              <option value="edit">Edit</option>
+            <NativeSelect id="share-role" name="role" defaultValue={canInviteEditors ? "edit" : "view"}>
+              {canInviteEditors && <option value="edit">Edit</option>}
               <option value="view">View only</option>
             </NativeSelect>
           </Field>
@@ -968,7 +1284,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </Button>
         </form> : <CardContent><Button asChild><a href="/settings">Go to Settings</a></Button></CardContent>}
       </Card>
-      {options.offer ? (
+      {owner && (options.offer ? (
         <Card>
           <CardHeader>
             <CardTitle>Ownership offered to {options.offer.recipient_name}</CardTitle>
@@ -1001,7 +1317,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
             </ConfirmForm>
           </CardContent>
         </Card>
-      )}
+      ))}
       <div>
         <Button asChild variant="ghost">
           <a href="/models">← Back to my models</a>
@@ -1474,9 +1790,11 @@ export function assistantConsentPage(_config: WebConfig, user: UserRow, consent:
           It can read your {consent.models} model{consent.models === 1 ? "" : "s"}
           {consent.shared > 0 ? ` and the ${consent.shared} shared with you` : ""}.
         </li>
+        <li>It can see your companies, your roles and how you share models with them.</li>
         <li>It can propose changes. Every change asks you first, and models shared with you to view stay view-only.</li>
+        <li>Only with your approval can it create a model, change company access or publish a public showcase.</li>
         </>}
-        <li>It can’t share or delete models. Your password, settings and AI keys stay private.</li>
+        <li>{cli ? "It can’t share or delete models." : "It can’t delete models."} Your password, settings and AI keys stay private.</li>
         <li>Revoke access under <strong>Connect an assistant</strong>.</li>
       </ul>
       <CardDescription>{cli
@@ -1857,4 +2175,78 @@ export function messagePage(config: WebConfig, user: UserRow | null, title: stri
     </Card>,
     { title, user: user ? frameUser(user) : null, quote: user ? config.quote : null, narrow: true },
   );
+}
+
+export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, revision: number,
+  files: readonly ModelFile[], groups: Directory["groups"], items: readonly Release[]): string {
+  const url = `/models/${model.id}/releases`;
+  return page(<>
+    <PageTitle lede="Later edits stay private. Withdraw a link to stop new visits. Anyone with a public link can keep a copy.">
+      Releases for {model.name}
+    </PageTitle>
+    <Card>
+      <CardHeader>
+        <CardTitle>Save Main · revision {revision}</CardTitle>
+        <CardDescription>Includes the guest walk, visible shapes and shared game views. To set the arrival camera, save a shared 3D view with ID guest-start. Private views and editing history stay out.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {user.email_confirmed_at ? <form action={url} method="post" className="flex flex-col gap-4">
+          <input type="hidden" name="revision" value={revision} />
+          <input type="hidden" name="requestId" value={randomUUID()} />
+          <Field><Label htmlFor="title">Public title</Label><Input id="title" name="title" required maxLength={100} /></Field>
+          <Field><Label htmlFor="description">About this project and company</Label>
+            <Textarea id="description" name="description" maxLength={400} /></Field>
+          <Field><Label htmlFor="organization">Company credit</Label>
+            <NativeSelect id="organization" name="organization" defaultValue="">
+              <option value="">No company</option>
+              {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </NativeSelect>
+            <FieldHint>Only organizations you manage that already have access to this model appear here.</FieldHint>
+          </Field>
+          <Field><Label htmlFor="slug">Company project URL slug (optional)</Label>
+            <Input id="slug" name="slug" maxLength={120} pattern="[a-z0-9\\-]*" placeholder="river-house" /></Field>
+          <Field><Label htmlFor="file">Drawing set</Label>
+            <NativeSelect id="file" name="file" defaultValue="">
+              <option value="">Walk only</option>
+              {files.map(f => <option key={f.id} value={f.id}>{f.name} · {f.created_at}</option>)}
+            </NativeSelect>
+            <FieldHint>Print a PDF set at this revision to include it. Review every page, including title blocks and personal details.</FieldHint>
+          </Field>
+          <Button type="submit" name="action" value="save">Save private snapshot</Button>
+        </form> : <p>Confirm your email in Settings to save a release.</p>}
+      </CardContent>
+    </Card>
+    {items.map(item => {
+      const link = config.origin + "/showcase/" + item.link;
+      return <Card key={item.id}>
+        <CardHeader>
+          <CardTitle>{item.title} · revision {item.revision}</CardTitle>
+          <CardDescription>{item.link ? "Public link" : "Private snapshot"}{item.listed ? " · Mutiny showcase" : ""}{item.portfolio ? " · Company portfolio" : ""}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {item.company && <strong>{item.company} {item.slug}</strong>}
+          <p>{item.description}</p>
+          <p>{item.fileName ? "PDF included · " + item.fileName : "No drawings"}</p>
+          {item.omissions > 0 && <p>Some shapes, lighting or media may be missing. Check the walkthrough before sharing.</p>}
+          <a className="underline" href={item.link ? link : "/showcase-preview/" + item.id} target="_blank" rel="noreferrer">Open walk and check drawings ↗</a>
+          <form action={url} method="post" className="flex flex-col gap-3">
+            <input type="hidden" name="id" value={item.id} />
+            {item.link ? <>
+              <input type="hidden" name="link" value={item.link} />
+              <Label>Public link<Input readOnly value={link} /></Label>
+              <Label>Embed on any website<Textarea readOnly value={showcaseEmbed(link)} /></Label>
+              <Button type="submit" name="action" value="withdraw" variant="outline">Withdraw public link and listings</Button>
+            </> : <>
+              <label><input type="checkbox" name="listed" value="yes" /> List on the Mutiny BIM homepage</label>
+              {item.organization && <label><input type="checkbox" name="portfolio" value="yes" /> List in the public {item.company} portfolio feed</label>}
+              <label><input type="checkbox" name="consent" value="yes" required /> I have permission to share this walk and any attached PDF with everyone.</label>
+              <Button type="submit" name="action" value="publish">Make public and get embed code</Button>
+              <Button type="submit" name="action" value="discard" variant="ghost" formNoValidate>Delete private snapshot</Button>
+            </>}
+          </form>
+        </CardContent>
+      </Card>;
+    })}
+    <a href={`/models/${model.id}/share`}>Back to sharing</a>
+  </>, { title: "Showcase releases", user: frameUser(user), quote: config.quote, flash: null });
 }

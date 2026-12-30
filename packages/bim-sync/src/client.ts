@@ -31,25 +31,12 @@ import { PointReadsBuilder } from "./point-reads-idle";
 import { ASK_SERVER_TYPES, type AskApproval, type AskClientMessage, type AskReport, type AskServerMessage, type HeardAsks } from "./meetings/ask-agent";
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
-import { presenceSchema, type ClientMessage, type Presence, type ServerMessage } from "./protocol";
+import { presenceSchema, type ClientMessage, type Presence, type ServerMessage, type WelcomeMessage } from "./protocol";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import {
-  BRANCH_SERVER_TYPES,
-  BRANCHES_COORDINATION_FEATURE,
-  BRANCHES_DISCARD_CHANGES_FEATURE,
-  BRANCHES_MERGE_INTO_FEATURE,
-  MERGE_SELECTION_FEATURE,
-  BRANCHES_SESSIONS_FEATURE,
-  HISTORY_REVISION_READS_FEATURE,
-  HISTORY_UNDO_READS_FEATURE,
-  coordinationChangedMessageSchema,
-  coordinationStateMessageSchema,
-  type BranchClientMessage,
-  type BranchServerMessage,
-} from "./branches/protocol";
+import { BRANCH_SERVER_TYPES, BRANCHES_COORDINATION_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_REOPEN_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, coordinationChangedMessageSchema, coordinationStateMessageSchema, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -159,7 +146,11 @@ export interface SyncClientEvents {
   onModelArriving?(share: number): void;
   /** Fired whenever the view changes: confirmed head + local predictions. */
   onView?(view: ModelState, info: { confirmedRevision: number; pending: number }): void;
+  /** An edit of ours was taken in, whoever sent it (a schedule grid sends its own). Before anything can answer it. */
+  onSubmitted?(request: CommandRequest): void;
   onOutcome?(request: CommandRequest, outcome: CommitOutcome, recovered?: boolean): void;
+  /** The server has no record of an edit whose save is being checked (`unfoundSaves`). It is asked again. */
+  onSaveUnfound?(request: CommandRequest): void;
   /** `guest`: let in by a link under a name nobody checked. */
   onPresence?(connectionId: string, presence: Presence | null, guest?: boolean): void;
   /** The meeting on this model: how many are in, and (once joined) what happens in it. */
@@ -214,6 +205,9 @@ const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access",
 
 /** What this server can pass on. An older one refuses a whole message over an action it can't read, and the walker would vanish. */
 function presenceFor(server: Protocol | undefined, activity: Presence["activity"]): Presence["activity"] {
+  if (activity.kind === "camera") {
+    return peerHas(server, PROTOCOL_FEATURES.cameraPose) ? activity : { kind: "idle" };
+  }
   if (activity.kind !== "idle" || !activity.walk) return activity;
   if (activity.walk.round && !peerHas(server, PROTOCOL_FEATURES.walkRound)) {
     const { round: _round, ...alone } = activity.walk;
@@ -360,6 +354,8 @@ export class SyncClient implements SyncAdapter {
   }>();
   /** After losing write access, earlier edits can only ask for their own receipt, even on a later promotion. */
   private readonly receiptOnly = new Set<string>();
+  /** Those of `receiptOnly` the server said it has no record of, on this connection. */
+  private readonly unfound = new Set<string>();
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   /** Confirmed revision at each unanswered head check: an answer may be older than newer live updates. */
   private headChecks: { revision: number; refused: number }[] = [];
@@ -535,6 +531,11 @@ export class SyncClient implements SyncAdapter {
     return peerHas(this.serverProtocol, BRANCHES_COORDINATION_FEATURE);
   }
 
+  /** Main can restore a closed proposal under its original id. */
+  branchReopenAvailable(): boolean {
+    return peerHas(this.serverProtocol, BRANCHES_REOPEN_FEATURE);
+  }
+
   /** The server answers `state_at` and `changed_between` reads. */
   revisionReadsAvailable(): boolean {
     return peerHas(this.serverProtocol, HISTORY_REVISION_READS_FEATURE);
@@ -543,6 +544,11 @@ export class SyncClient implements SyncAdapter {
   /** The server answers `undo_history` (its welcome advertised `history:undo_reads`). */
   undoHistoryAvailable(): boolean {
     return peerHas(this.serverProtocol, HISTORY_UNDO_READS_FEATURE);
+  }
+
+  /** The server undoes a whole import as one revision (its welcome advertised `history:undo_import`). */
+  importUndoAvailable(): boolean {
+    return peerHas(this.serverProtocol, PROTOCOL_FEATURES.historyUndoImport);
   }
 
   /** The server answers `coverage_check` from its own history (its welcome advertised `history:coverage_read`). */
@@ -728,9 +734,19 @@ export class SyncClient implements SyncAdapter {
     timedWork("read a model server message", undefined, () => this.take(raw));
   }
 
+  /** A whole model from a hub in this process (`HubConnection.inProcess`), in the order it was sent among `receive`'s messages. */
+  receiveWelcome(welcome: WelcomeMessage): void {
+    this.welcomeParts = null;
+    if (!isServerMessage(welcome)) return console.error("[bim-sync] server sent an invalid welcome");
+    timedWork("read a model server message", undefined, () => this.act(welcome));
+  }
+
   private take(raw: string): void {
     const msg = this.readFrame(raw);
-    if (!msg) return;
+    if (msg) this.act(msg);
+  }
+
+  private act(msg: Exclude<ServerMessage, { type: "welcome_part" }>): void {
     switch (msg.type) {
       case "welcome": {
         // Asked for a branch: never show another model's data under its name (an older server serves Main for any id).
@@ -772,6 +788,8 @@ export class SyncClient implements SyncAdapter {
         this.durableRevision = msg.durableRevision ?? welcomeRevision;
         this.serverProtocol = msg.protocol;
         this.markReceiptOnly(msg.canWrite);
+        // This copy may hold them after all: ask again before saying they are missing.
+        this.unfound.clear();
         this.confirmed = sliceModel(withReadableSettings(msg.model), this.interest);
         this.copyGeneration = peerHas(msg.protocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) ? msg.copyGeneration : undefined;
         // A fresh copy: earlier changesets stay true unless the model went backwards or the branch rebased.
@@ -793,7 +811,7 @@ export class SyncClient implements SyncAdapter {
         if (this.pending.length > 0) this.resendPending();
         // Edits already seen committed whose answer was lost with the old connection: ask again.
         for (const request of this.submitted.values()) {
-          if (this.receiptOnly.has(request.idempotencyKey) || this.gradeReceipt(request.idempotencyKey)) this.readReceipt(request);
+          if (this.receiptOnly.has(request.idempotencyKey) || this.heldReceipt(request.idempotencyKey)) this.readReceipt(request);
           else if (!this.pending.includes(request)) this.send({ type: "command", request });
         }
         if (rebasedBranch && msg.branch) this.events.onBranchState?.(msg.branch);
@@ -882,8 +900,13 @@ export class SyncClient implements SyncAdapter {
       case "outcome": {
         const req = this.submitted.get(msg.idempotencyKey);
         if (msg.type === "save_receipt") {
-          if (!req || (!this.receiptOnly.has(msg.idempotencyKey) && !this.gradeReceipt(msg.idempotencyKey))) return;
+          if (!req || (!this.receiptOnly.has(msg.idempotencyKey) && !this.heldReceipt(msg.idempotencyKey))) return;
           if (!msg.outcome) {
+            // A held edit can still be sent to a compatible server.
+            if (this.receiptOnly.has(msg.idempotencyKey)) {
+              this.unfound.add(msg.idempotencyKey);
+              this.events.onSaveUnfound?.(req);
+            }
             this.emitSaveState();
             return;
           }
@@ -892,6 +915,7 @@ export class SyncClient implements SyncAdapter {
         if (!outcome) return;
         // On this host an in-memory commit and a saved snapshot are separate.
         if (outcome.status === "committed" && peerHas(this.serverProtocol, PROTOCOL_FEATURES.savedSnapshotReceipts) && (msg.type !== "outcome" || !msg.savedSnapshot)) return;
+        this.unfound.delete(msg.idempotencyKey);
         const recovering = this.receiptOnly.delete(msg.idempotencyKey) || msg.type === "save_receipt";
         // A durable answer can be ahead of the welcome. Never predict or resend the grip during catch-up.
         if (recovering) this.pending = this.pending.filter(request => request.idempotencyKey !== msg.idempotencyKey);
@@ -1060,7 +1084,7 @@ export class SyncClient implements SyncAdapter {
     if (cached && cached.confirmed === this.confirmed && samePending(cached.pending, this.pending)) return cached.view;
     let model = this.confirmed;
     for (const req of this.pending) {
-      if (this.heldForGrade(req.idempotencyKey)) continue;
+      if (this.heldForGrade(req.idempotencyKey) || this.blockedImport(req)) continue;
       const res = this.predict(model, req.command);
       if (res.ok) model = { ...res.model, revision: model.revision };
     }
@@ -1093,6 +1117,18 @@ export class SyncClient implements SyncAdapter {
     const added = changesets.filter((cs) => cs.revision <= head && !known.has(cs.revision));
     if (added.length === 0) return;
     this.history = [...this.history, ...added].sort((a, b) => a.revision - b.revision);
+  }
+
+  /**
+   * Before an undo: read the history it is decided on (`undo_history`) when this client didn't see the change live.
+   * Null when ready, else why not. Rejects as `request` does.
+   */
+  async readUndoHistory(revision: number): Promise<string | null> {
+    if (this.committed(revision) || !this.undoHistoryAvailable()) return null;
+    const answer = await this.request({ type: "undo_history", revision });
+    if (answer.type !== "undo_history_result") return answer.type === "request_refused" ? answer.reason : "The model server's answer didn't match the question. Try again.";
+    this.rememberHistory(answer.changesets);
+    return null;
   }
 
   private commandContext(): { history: readonly Changeset[]; actorId: string; branchBase?: BranchBase } {
@@ -1155,6 +1191,14 @@ export class SyncClient implements SyncAdapter {
     return this.pending.length + this.receiptOnly.size;
   }
 
+  /**
+   * Keys of edits whose save is being checked, that the server has no record of and that our model doesn't show.
+   * They can stay so for good, so nothing should wait for them.
+   */
+  unfoundSaves(): readonly string[] {
+    return [...this.unfound].filter((key) => !this.history.some((cs) => cs.idempotencyKey === key));
+  }
+
   private gradeChanged(key: string): boolean {
     const original = this.gradeSaves.get(key)?.supported;
     return original !== undefined && original !== peerHas(this.serverProtocol, PROTOCOL_FEATURES.routingDragGrade);
@@ -1204,15 +1248,17 @@ export class SyncClient implements SyncAdapter {
     const blockedCopy = (!peerHas(this.serverProtocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) || !this.copyGeneration)
       && [...this.submitted.values()].some(req => req.command.type === "batch_edits" && req.command.exactCopy !== undefined);
     const blockedLettering = this.letteringSaves.size > 0 && !peerHas(this.serverProtocol, PROTOCOL_FEATURES.documentsPrintCapitalsOptOut);
+    const blockedUndo = !this.importUndoAvailable() && [...this.submitted.values()].some(req => this.blockedImport(req));
     const blockedGrade = this.gradeSaves.size > 0 && [...this.gradeSaves.keys()].some(key => this.gradeChanged(key));
-    const pending = explicitReceipts || blockedCopy || blockedLettering || blockedGrade ? Math.max(this.pendingCount(), this.submitted.size) : this.pendingCount();
+    const pending = explicitReceipts || blockedCopy || blockedLettering || blockedUndo || blockedGrade ? Math.max(this.pendingCount(), this.submitted.size) : this.pendingCount();
     const offline = this.status === "offline" && pending > 0 && explicitReceipts;
     const message = offline ? "Connection lost. Your save is unconfirmed. Keep this tab open."
+      : blockedUndo ? "An import undo is unconfirmed. Keep this tab open and reconnect to an updated model server."
       : blockedGrade ? "A pipe edit is unconfirmed. Keep this tab open and reconnect to a server with the same pipe slope support."
       : blockedLettering ? "A drawing lettering save is unconfirmed. Reconnect to an updated model server."
       : blockedCopy ? "An exact-copy save is unconfirmed. Reconnect to a model server that supports it."
       : this.receiptOnly.size > 0 ? "Checking your earlier save. Keep this tab open." : waiting ? this.storageMessage : null;
-    return { pending, retrying: this.retrying.size, message, ...(offline || blockedCopy || blockedLettering || blockedGrade || this.receiptOnly.size ? { unconfirmed: true } : {}) };
+    return { pending, retrying: this.retrying.size, message, ...(offline || blockedCopy || blockedLettering || blockedUndo || blockedGrade || this.receiptOnly.size ? { unconfirmed: true } : {}) };
   }
 
   submit(command: Command, opts: SubmitOptions = {}): { ok: true; request: CommandRequest } | { ok: false; error: CommandError } {
@@ -1224,6 +1270,9 @@ export class SyncClient implements SyncAdapter {
     if (refused) {
       console.error("[bim-sync] refused an edit the server would not read", { type: command.type, refused });
       return { ok: false, error: { code: "invalid_value", message: refused, elementIds: [] } };
+    }
+    if (command.type === "undo" && command.wholeImport && !this.importUndoAvailable()) {
+      return { ok: false, error: { code: "undo_refused", message: "This model server can't undo a whole import yet. Nothing was undone.", elementIds: [] } };
     }
     let needsLettering = false;
     let usesGrade = false;
@@ -1256,6 +1305,7 @@ export class SyncClient implements SyncAdapter {
     };
     this.submitted.set(request.idempotencyKey, request);
     if (!this.sentAt.has(request.idempotencyKey)) this.sentAt.set(request.idempotencyKey, startedAt);
+    this.events.onSubmitted?.(request);
     // While awaiting welcome on a reconnected socket (or offline), keep the edit queued until
     // welcome clamps baseRevision on failover — never transmit a pre-failover baseRevision early.
     if (this.helloAt === null && this.status !== "offline") {
@@ -1297,10 +1347,14 @@ export class SyncClient implements SyncAdapter {
     return true;
   }
 
-  // A writer can ask for a durable answer without replaying the grip. Unlike an access
+  private blockedImport(request: CommandRequest | undefined): boolean {
+    return request?.command.type === "undo" && request.command.wholeImport === true && !this.importUndoAvailable();
+  }
+
+  // A writer can ask for a durable answer without replaying the edit. Unlike an access
   // downgrade, a missing receipt still allows a later retry on a compatible authority.
-  private gradeReceipt(key: string): boolean {
-    return this.gradeChanged(key) && peerHas(this.serverProtocol, PROTOCOL_FEATURES.saveReceipts);
+  private heldReceipt(key: string): boolean {
+    return (this.gradeChanged(key) || this.blockedImport(this.submitted.get(key))) && peerHas(this.serverProtocol, PROTOCOL_FEATURES.saveReceipts);
   }
 
   private readReceipt(request: CommandRequest): void {
@@ -1364,7 +1418,7 @@ export class SyncClient implements SyncAdapter {
       entry.timer = null;
       if (this.helloAt !== null || this.status === "offline") return;
       const request = this.submitted.get(key);
-      if (request && (this.receiptOnly.has(key) || this.gradeReceipt(key))) this.readReceipt(request);
+      if (request && (this.receiptOnly.has(key) || this.heldReceipt(key))) this.readReceipt(request);
       else if (request && this.pending.includes(request)) this.send({ type: "command", request });
     }, delay);
     this.retrying.set(key, entry);
@@ -1421,6 +1475,7 @@ export class SyncClient implements SyncAdapter {
     this.letteringSaves.clear();
     this.gradeSaves.clear();
     this.receiptOnly.clear();
+    this.unfound.clear();
     this.sentAt.clear();
   }
 
@@ -1444,6 +1499,9 @@ export class SyncClient implements SyncAdapter {
   }
 
   private send(msg: ClientMessage): void {
+    // A retry bypasses submit. Wait for this connection's welcome before sending a whole-import undo.
+    if (msg.type === "command" && msg.request.command.type === "undo" && msg.request.command.wholeImport &&
+        (this.status === "offline" || this.helloAt !== null || !this.importUndoAvailable())) return;
     // Do not reinterpret an unanswered grip after a reconnect, or rewrite an edit under the same key.
     if (msg.type === "command" && this.gradeSaves.size &&
         (this.heldForGrade(msg.request.idempotencyKey) ||

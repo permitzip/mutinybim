@@ -1197,7 +1197,7 @@ async function agentEdit(key: string, modelId: string, levelId: string): Promise
   }
 }
 
-test("sharing: view only can look but not edit, edit can edit, only the owner shares, and removing takes it away", async () => {
+test("sharing: view only can look but not edit, edit can edit, only the owner manages existing shares, and removing takes it away", async () => {
   await start();
   const owner = await signUp("owner@example.com", "Olive Owner");
   const id = await makeModel(owner, "Shared warehouse");
@@ -1209,7 +1209,7 @@ test("sharing: view only can look but not edit, edit can edit, only the owner sh
   expect(list).toContain("Shared warehouse");
   expect(list).toContain("Olive Owner, <time");
   expect(list).toContain(", view only");
-  expect(list).not.toContain(`/models/${id}/share`);
+  expect(list).toContain(`/models/${id}/share`);
   expect((await fetch(`${base}/api/hosted/models/${id}/summary`, { headers: { cookie: guest } })).status).toBe(200);
   expect(await agentEdit(guestKey, id, "level-view")).not.toMatchObject({ status: "saved" });
   expect((await post(`/models/${id}/rename`, { name: "Mine now" }, guest)).status).toBe(403);
@@ -1248,7 +1248,7 @@ test("East plant team edit survives personal unsharing, while the original hando
   expect(list.match(/data-testid="shared-model"/g)).toHaveLength(1);
   expect(list).toContain("Alex via Mechanical, <time");
   expect(list).not.toContain("view only");
-  expect((await fetch(base + share, { headers: { cookie: bea } })).status).toBe(403);
+  expect(await (await fetch(base + share, { headers: { cookie: bea } })).text()).toContain("Invite someone");
   expect(await app.db.sharesOf(id)).toEqual([]);
   const directPage = await (await fetch(base + share, { headers: { cookie: alex } })).text();
   expect(directPage).toContain("No personal shares yet.");
@@ -1279,7 +1279,7 @@ test("East plant team edit survives personal unsharing, while the original hando
   expect(await app.db.accessTo(alexId, id)).toMatchObject({ access: "edit" });
   expect(await app.db.sharesOf(id)).toEqual([]);
   expect(await app.db.sharedWith(beaId)).toEqual([]);
-  expect((await fetch(base + share, { headers: { cookie: alex } })).status).toBe(403);
+  expect(await (await fetch(base + share, { headers: { cookie: alex } })).text()).toContain("Invite someone");
   expect((await fetch(base + share, { headers: { cookie: bea } })).status).toBe(200);
 }, 30_000);
 
@@ -2510,3 +2510,17 @@ test("private merge review follows current source grants, requires the browser a
     sessions.forEach(session => session.close());
   }
 }, 60_000);
+
+test("only the named model owner can create beyond the default slot limit", async () => {
+  const owners = new Set<string>();
+  await start({ modelLimit: 1, unlimitedModelOwners: owners });
+  const owner = await signUp("owner-quota@example.test");
+  const other = await signUp("other-quota@example.test");
+  owners.add((await app!.db.userByEmail("owner-quota@example.test"))!.id);
+  await makeModel(owner, "First");
+  await makeModel(owner, "Second");
+  await makeModel(other, "First");
+  const page = await fetch(base + "/models", { headers: { cookie: owner } });
+  expect(await page.text()).toContain("models · unlimited");
+  expect((await post("/models", { name: "Second", start: "blank" }, other)).status).toBe(409);
+});

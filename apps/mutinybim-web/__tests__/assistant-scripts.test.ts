@@ -1859,15 +1859,17 @@ test("a reconnected assistant can discover and follow namespace pages or open th
     expect(schema?.required ?? []).not.toContain("offset");
     const next = await call(fresh, tool, { ...args, offset: page.next_offset });
     expect(next).toMatchObject({ namespace: args.namespace, search: args.search });
-    const names = (next.recipes as { name: string }[]).map(r => r.name);
+    const functions = (next.functions as { name: string }[]).map(f => f.name);
+    const names = [...functions, ...(next.recipes as { name: string }[]).map(r => r.name)];
+    expect(names).toContain("routes.setBranchSystem");
     expect(names).toContain("Grade a vent header back to its stack");
 
-    // A cached schema still exposes topic, so both clients can reach the same recipes.
+    // A cached schema still exposes topic, so both clients can reach the same functions and recipes.
     expect(page.remaining_topics).toEqual(names);
     expect(page.read_more).toContain("topic");
     for (const topic of names) {
       expect(await call(fresh, tool, { topic, target_add_ons: args.target_add_ons })).toMatchObject({
-        name: topic, kind: "recipe", example: expect.any(String),
+        name: topic, kind: functions.includes(topic) ? "function" : "recipe", example: expect.any(String),
       });
     }
   } finally { await fresh.close(); }
@@ -2515,7 +2517,7 @@ test("a proposal whose checks outlast the call answers pending, and the same cal
   } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
 }, 180_000);
 
-test("a reconnected assistant reads one pending still from the same saved copy, including after the render ends", async () => {
+test.each([false, true])("a reconnected assistant reads one pending still from the same saved copy (later save: %s)", async changed => {
   await app?.close();
   await start(60_000, 1);
   const email = "still-owner@example.test";
@@ -2553,13 +2555,25 @@ test("a reconnected assistant reads one pending still from the same saved copy, 
   }
   expect(files).toContain("Pavilion");
   expect(files.match(/data-testid="model-file"/g)).toHaveLength(1);
+  const receipt = pending.resume_render as { revision: number };
+  expect(receipt).toEqual({ run_id: pending.run_id, revision: expect.any(Number) });
+  if (changed) {
+    const copy = await openMain(owner, model + "~" + branch, (await app!.db.userByEmail(email))!);
+    try {
+      expect(await copy.edit({ type: "create_level", levelId: "upper", name: "Upper", elevationMm: 4000 },
+        { idempotencyKey: "upper-level" })).toMatchObject({ status: "saved" });
+    } finally {
+      copy.close();
+    }
+  }
   const again = await connect(access);
-  const reply = await again.callTool({ name: "bim_run_script", arguments: args }).finally(() => again.close());
+  const reply = await again.callTool({ name: "bim_run_script", arguments: changed ? { ...args, resume_render: receipt } : args }).finally(() => again.close());
   const content = reply.content as { text?: string; data?: string }[];
   const result = JSON.parse(content[0]!.text!) as Body;
   expect(result).toMatchObject({
     still_preview: { image_index: 1, file_index: 1 },
-    status: "reported", run_id: pending.run_id, report: [{ value: "Pavilion" }],
+    status: "reported", run_id: pending.run_id,
+    ...(changed ? { revision: receipt.revision, current_revision: receipt.revision + 1 } : { report: [{ value: "Pavilion" }] }),
     exported_files: [{ target: "still", mime: "image/png", file_name: "pavilion.png" }],
   });
   const [file] = result.exported_files as { download_url: string; sha256: string }[];
@@ -3468,8 +3482,7 @@ test("a proposal and a proposal of a proposal read Main's linked IFC for edits, 
   } finally { await client.close(); }
 }, 180000);
 
-test.each([false, true])("model pull request scripts read a review and publish only an approved agent comment at that version (picture %s)", async withPicture => {
-  const image = { alt: "Upper floor detail", dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII=" };
+async function reviewBranchFixture() {
   const email = "review-owner@example.test";
   const owner = await signUp(email, "Robin");
   const projectId = await makeModel(owner, "Workshop");
@@ -3499,6 +3512,12 @@ test.each([false, true])("model pull request scripts read a review and publish o
   const source = (body: string) => `import { defineScript, pullRequests } from "@permitzip/bim-script";
     export default defineScript({ kind: "layout", reads: { pullRequests: "${pull.id}" }, parameters: {}, run(ctx) { ${body} } });`;
   const run = (agent: Client, body: string) => call(agent, "bim_run_script", { ...target, script: { source: source(body) } });
+  return { owner, projectId, principal, made, pull, read, client, target, source, run };
+}
+
+test.each([false, true])("model pull request scripts read a review and publish only an approved agent comment at that version (picture %s)", async withPicture => {
+  const image = { alt: "Upper floor detail", dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII=" };
+  const { owner, projectId, principal, made, pull, read, client, target, source, run } = await reviewBranchFixture();
   try {
     const list = await call(client, "bim_run_script", { ...target, script: { source: KIT_EXAMPLE_SOURCES["model-pull-requests"] } });
     expect(list).toMatchObject({ status: "reported", report: [{ value: [{ id: pull.id, version: pull.version }] }] });
@@ -3554,6 +3573,55 @@ test.each([false, true])("model pull request scripts read a review and publish o
     expect((await app!.models.head(projectId))?.revision).toBe(0);
     expect((await app!.models.headFor(projectId, made.branch.modelId))?.revision).toBe(0);
   } finally { await fresh.close(); }
+}, 120_000);
+
+test("model pull request scripts honor the branch rule for text and a screenshot, then stop when it is withdrawn", async () => {
+  const { owner, made, pull, read, client, target, source, run } = await reviewBranchFixture();
+  const manager = await connect(await signInAssistant(owner), () => "accept");
+  const setRule = async (mode: "none" | "each_step") => {
+    const rule = await call(manager, "bim_run_script", { ...target, branch: "main", script: { source: APPROVALS_SCRIPT(mode) } });
+    expect(await call(manager, "bim_apply_output", (rule.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+  };
+  const preview = (body: string) => call(client, "bim_run_script", { ...target, branch: made.branch.branchId, script: { source: source(body) } });
+  const apply = (p: Body) => call(client, "bim_apply_output", (p.apply_with as { args: Body }).args);
+  try {
+    const comment = 'pullRequests.comment(ctx, { body: "Check the upper floor tap." });';
+    expect(await preview(comment)).not.toHaveProperty("lands_without_approval");
+    await setRule("none");
+    const onMain = await run(client, comment);
+    expect(onMain).toMatchObject({ status: "previewed" });
+    expect(onMain).not.toHaveProperty("lands_without_approval");
+    const first = await preview(comment);
+    expect(first).toMatchObject({ status: "previewed", lands_without_approval: true, nothing_changed: true });
+    expect(await read()).toMatchObject({ version: pull.version, threads: [] });
+    expect(await apply(first)).toMatchObject({ status: "saved", approved_by: "branch_rule", version: pull.version + 1 });
+
+    // Exercise a real 3D capture through script parsing, the branch gate and persisted review.
+    const image = {
+      alt: "Water running from the tap in Walk",
+      dataUrl: "data:image/png;base64," + (await readFile(path.join(REPO_ROOT, "docs/review/walk-running-water/tap-light.png"))).toString("base64"),
+    };
+    const saved = await read();
+    const reply = { threadId: saved.threads[0]!.id, body: "Upper floor checked.", image };
+    const ready = await preview(`pullRequests.reply(ctx, ${JSON.stringify(reply)});`);
+    expect(ready).toMatchObject({ status: "previewed", lands_without_approval: true, nothing_changed: true });
+    expect(await read()).toMatchObject({ version: saved.version, threads: saved.threads });
+    expect(await apply(ready)).toMatchObject({ status: "saved", approved_by: "branch_rule", pull_id: pull.id, version: saved.version + 1 });
+    const after = await read();
+    expect(after).toMatchObject({ threads: [{ comments: [
+      { body: "Check the upper floor tap." },
+      { body: reply.body, agent: { name: "Test Assistant" }, image },
+    ] }] });
+    expect(await apply(ready)).not.toMatchObject({ status: "saved" });
+    const next = await preview(comment);
+    expect(next).toHaveProperty("lands_without_approval", true);
+    await setRule("each_step");
+    expect(await apply(next)).toMatchObject({ status: "not_approved" });
+    expect(await read()).toMatchObject({ version: after.version, threads: after.threads });
+  } finally {
+    await manager.close();
+    await client.close();
+  }
 }, 120_000);
 
 test("a script lists which elements and fields conflict on a model pull request, and reading changes nothing", async () => {
@@ -3652,4 +3720,145 @@ test("a script lists which elements and fields conflict on a model pull request,
     expect((await app!.models.head(projectId)).revision).toBe(mainHead);
     expect((await app!.models.headFor(projectId, made.branch.modelId))!.revision).toBe(fixedHead);
   } finally { main.close(); branch?.close(); await client.close(); }
+}, 120_000);
+
+test("showcase releases go through owner approval, reconnect and withdrawal over /mcp", async () => {
+  // Build the real script runner before starting the MCP client request clock.
+  expect(await runner.availability()).toEqual({ ok: true });
+  if (!app) throw new Error("Missing host");
+  const email = "publisher@example.test";
+  const cookie = await signUp(email, "Publisher");
+  confirmAddress(dataDir, email);
+  const actor = await app.db.userByEmail(email);
+  if (!actor) throw new Error("Missing owner");
+  const model = await makeModel(cookie, "Private building");
+  const other = await signUp("other@example.test", "Collaborator");
+  const member = await app.db.userByEmail("other@example.test");
+  if (!member) throw new Error("Missing member");
+  const team = "252c848a-d65e-4412-8a21-4b5c8752ad15";
+  seedTeamShare(path.join(dataDir, "accounts.sqlite"), { id: team, name: "Sample office", ownerId: actor.id, memberId: member.id, modelId: model, role: "edit" });
+  const token = await signInAssistant(cookie);
+  const prompts: string[] = [];
+  let client = await connect(token, msg => { prompts.push(msg); return "accept"; });
+  const collaborator = await connect(await signInAssistant(other));
+  const script = { source: KIT_EXAMPLE_SOURCES["showcase-release"], reads: {} };
+  const run = (values: Body, who = client) => call(who, "bim_run_script", { model_id: model, script, values });
+  const apply = (preview: Body) => call(client, "bim_apply_output", (preview.apply_with as { args: Body }).args);
+  const feed = (query = "") => fetch(base + "/api/showcases" + query).then(r => r.text());
+  const portfolio = "?organization=" + team;
+  try {
+    expect(await call(client, "bim_check_output", { script })).toMatchObject({ status: "ok", findings: [] });
+    expect(await run({}, collaborator)).toMatchObject({ status: "refused" });
+    const save = await run({ step: "save", title: "Synthetic tour", organization: team, requestId: "cc942510-bdaf-43da-963f-a7e24483ca4e" });
+    expect(save).toMatchObject({ status: "previewed", showcase: { company: "Sample office" } });
+    expect(await run({})).toMatchObject({ showcase: { releases: [] } });
+    expect(prompts).toHaveLength(0);
+    const saved = await apply(save);
+    expect(saved).toMatchObject({ status: "saved", showcase: { link: null } });
+    const { id } = saved.showcase as { id: string };
+    expect(await apply(save)).toMatchObject({ showcase: { id } });
+    expect(prompts).toHaveLength(1);
+    const publish = await run({ step: "publish", id, consent: true, listed: true, portfolio: true });
+    expect(publish).toMatchObject({ status: "previewed" });
+    expect(await feed()).toBe("[]");
+    expect(await feed(portfolio)).toBe("[]");
+    const published = await apply(publish);
+    expect(published).toMatchObject({ status: "saved", showcase: { id, portfolio: true, listed: true } });
+    expect(prompts[1]).toContain("Anyone with the link");
+    expect(prompts[1]).toContain("Mutiny BIM homepage: Yes");
+    expect(prompts[1]).toContain("Company portfolio: Yes");
+    const { link, url } = published.showcase as { link: string; url: string };
+    expect(published.showcase).toMatchObject({ embed: expect.stringContaining(url) });
+    expect(await feed()).toContain(link);
+    expect(await feed(portfolio)).toContain(link);
+    expect((await fetch(url + "/walk")).status).toBe(200);
+    await client.close();
+    client = await connect(token, msg => { prompts.push(msg); return "accept"; });
+    expect(await run({})).toMatchObject({ showcase: { releases: [{ link, id }] } });
+    const withdraw = await run({ step: "withdraw", id, link });
+    expect(await apply(withdraw)).toMatchObject({ status: "saved", showcase: { link: null, listed: false, portfolio: false } });
+    expect(await apply(publish)).toMatchObject({ status: "refused" });
+    expect(prompts).toHaveLength(3);
+    expect(await feed()).toBe("[]");
+    expect(await feed(portfolio)).toBe("[]");
+    expect((await fetch(url + "/walk")).status).toBe(404);
+  } finally {
+    await client.close();
+    await collaborator.close();
+  }
+}, 300_000);
+
+test("hosted model access starts with an empty account, requires approval and never restores a revoked grant", async () => {
+  if (!app) throw new Error("Missing host");
+  const db = app.db;
+  const email = "designer@example.test";
+  const cookie = await signUp(email, "Designer");
+  confirmAddress(dataDir, email);
+  const owner = await db.userByEmail(email);
+  if (!owner) throw new Error("Missing owner");
+  const organization = "552c848a-d65e-4412-8a21-4b5c8752ad15";
+  const company = "Example office";
+  expect(await db.organizations.change(owner.id, { action: "create", team: organization, name: company })).toBe(true);
+  const token = await signInAssistant(cookie);
+  let client = await connect(token);
+  const script = { key: "host.model-access", version: "1" };
+  const run = (model_id: string, values: Body = { action: "status" }) =>
+    call(client, "bim_run_script", { script, model_id, values });
+  const args = (result: Body) => (result.apply_with as { args: Body }).args;
+  const apply = (result: Body) => call(client, "bim_apply_output", args(result));
+  const create = { action: "create", requestId: "54f05d86-130a-4a87-aaf5-533cf215573a", name: "Synthetic building", start: "blank" };
+  const prompts: string[] = [];
+  try {
+    expect(await call(client, "bim_script_reference", { search: "model-access" })).toMatchObject({ script });
+    expect(await call(client, "bim_check_output", { script })).toMatchObject({ status: "ok" });
+    expect(await run("new")).toMatchObject({ status: "reported", modelAccess: { organizations: [
+      { id: organization, name: company, role: "owner", grant: "none" },
+    ] } });
+    const preview = await run("new", create);
+    expect(preview).toMatchObject({ status: "previewed", modelAccess: { ready: false, grant: "none" } });
+    expect(await call(client, "bim_apply_output", { ...args(preview), values: { ...create, grant: "edit", organization } }))
+      .toMatchObject({ status: "refused" });
+    expect(await apply(preview)).toMatchObject({ message: expect.stringContaining("/approvals/") });
+    expect(await db.modelsOf(owner.id)).toHaveLength(0);
+    const approval = await waitingApproval(cookie);
+    const page = await fetch(base + "/approvals/" + approval, { headers: { cookie } });
+    expect(await page.text()).toContain(create.name);
+    await post("/approvals/" + approval, { decision: "approve" }, cookie);
+    await client.close();
+    client = await connect(token, message => { prompts.push(message); return "accept"; });
+    const created = await apply(preview);
+    expect(created).toMatchObject({ status: "saved", modelAccess: { ready: true, name: create.name } });
+    const { modelId } = created.modelAccess as { modelId: string };
+    expect(await run("new", create)).toMatchObject({ status: "reported", modelAccess: { modelId } });
+    expect(await db.modelsOf(owner.id)).toHaveLength(1);
+    expect(prompts).toHaveLength(0);
+    const share = { action: "share", organization, previous: "none", grant: "view" };
+    const view = await run(modelId, share);
+    expect(view).toMatchObject({ status: "previewed", modelAccess: { company, grant: "view" } });
+    const second = await connect(await signInAssistant(cookie), () => "accept");
+    try {
+      expect(await call(second, "bim_apply_output", args(view))).toMatchObject({ status: "refused" });
+    } finally { await second.close(); }
+    expect(await apply(view)).toMatchObject({ status: "saved", modelAccess: { canRepresent: true } });
+    expect(prompts[0]).toContain(company);
+    expect(prompts[0]).toContain("view");
+    expect(await run(modelId, share)).toMatchObject({ status: "refused" });
+    const edit = await run(modelId, { ...share, previous: "view", grant: "edit" });
+    expect(await apply(edit)).toMatchObject({ status: "saved", modelAccess: { grant: "edit" } });
+    const remove = await run(modelId, { ...share, previous: "edit", grant: "none" });
+    expect(await apply(remove)).toMatchObject({ status: "saved", modelAccess: { grant: "none" } });
+    expect(await apply(view)).toMatchObject({ status: "refused" });
+    expect(await run(modelId)).toMatchObject({ modelAccess: { organizations: [{ grant: "none", canRepresent: false }] } });
+    expect(prompts).toHaveLength(3);
+    const stale = await run(modelId, share);
+    await client.close();
+    client = await connect(token, async () => {
+      await db.organizations.change(owner.id, { action: "share", model: modelId, team: organization, previous: null, grant: "edit" });
+      return "accept" as const;
+    });
+    expect(await apply(stale)).toMatchObject({ status: "refused" });
+    expect(await run(modelId)).toMatchObject({ modelAccess: { organizations: [{ grant: "edit" }] } });
+  } finally {
+    await client.close();
+  }
 }, 120_000);

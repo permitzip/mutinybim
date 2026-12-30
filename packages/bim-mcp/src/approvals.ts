@@ -58,8 +58,10 @@ export interface ApprovalProposal {
   readonly previewBinding?: string;
   /** Existing approval gate retry binding for an exact, staged model action. */
   readonly reviewedActionReceipt?: string;
-  /** Publication to a shared review requires the signed-in person's confirmation on the host. */
+  /** Shared review publication asks unless a verified grant covers this review's source branch. */
   readonly pullComment?: true;
+  /** Source from the host's writable review, never from the comment or its attachment. */
+  readonly pullSourceBranchId?: string;
   /** The checked attachment to show the person before publishing it. */
   readonly pullPicture?: ReviewPicture;
   /**
@@ -90,6 +92,8 @@ export interface ApprovalProposal {
   readonly askCoordinationEachTime?: true;
   /** Set when Main's coordination policy allows this routine coordination update without per-step prompts (AC8). */
   readonly routineCoordination?: true;
+  /** Approving and executing a hosted branch merge into Main or a parent branch always needs explicit human consent. */
+  readonly approvesBranchMerge?: true;
   /**
    * What the apply really does, by consequence family (deletes, exports,
    * sign-offs, geometry, properties, creates), with a bounded before → after
@@ -132,8 +136,9 @@ export function branchRuleApplies(proposal: ApprovalProposal): boolean {
   const on = proposal.modelId ? parseBranchModelId(proposal.modelId) : null;
   return !!on && grant?.approvals === "none" && grant.projectId === proposal.projectId &&
     grant.baseModelId === on.baseModelId && grant.branchId === on.branchId &&
+    (!proposal.pullComment || proposal.pullSourceBranchId === on.branchId) &&
     !proposal.changesBranchApprovals && !proposal.changesCoordinationPolicy && !proposal.confirmsSourcedDecision &&
-    !proposal.pullComment && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+    !proposal.approvesBranchMerge && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
 }
 
 /** True when routine cross-branch coordination may land without prompting under the model's coordination policy. */
@@ -143,6 +148,7 @@ export function routineCoordinationApplies(proposal: ApprovalProposal): boolean 
     !proposal.confirmsSourcedDecision &&
     !proposal.changesCoordinationPolicy &&
     !proposal.changesBranchApprovals &&
+    !proposal.approvesBranchMerge &&
     !proposal.pullComment &&
     !proposal.reviewedActionReceipt &&
     !proposal.exportDetails?.length;
@@ -304,16 +310,21 @@ export interface GateCall {
   readonly askCoordinationEachTime?: boolean;
   /** Routine coordination update allowed without prompts under the model's coordination policy. */
   readonly routineCoordination?: boolean;
+  /** The result approves and executes a hosted branch merge into Main or a parent branch (#850). */
+  readonly approvesBranchMerge?: boolean;
 }
 
 /**
  * The gate that decides one apply. `--approve auto` lands changes without
  * asking, except a result that exports files, confirms a sourced decision,
- * changes branch/coordination approval rules, or runs under Main's `ask_each_time`
- * coordination policy: those always ask the person.
+ * changes branch/coordination approval rules, approves and executes a hosted
+ * branch merge, or runs under Main's `ask_each_time` coordination policy:
+ * those always ask the person.
+ * The apply asks this gate and the preview reports it (`approvalAsks`), so
+ * the two can't disagree.
  */
 export function gateFor(gate: ApprovalGate, call: GateCall): ApprovalGate {
-  return (call.exportsFiles || call.changesBranchApprovals || call.changesCoordinationPolicy || call.confirmsSourcedDecision || call.askCoordinationEachTime) && gate.mode === "auto"
+  return (call.exportsFiles || call.changesBranchApprovals || call.approvesBranchMerge || call.changesCoordinationPolicy || call.confirmsSourcedDecision || call.askCoordinationEachTime) && gate.mode === "auto"
     ? elicitationApproval()
     : gate;
 }

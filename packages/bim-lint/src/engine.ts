@@ -1,5 +1,5 @@
 import { bodyJoint, coexist } from "./body-pairs";
-import { documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState, partGeometryEpoch } from "@permitzip/bim-kernel";
+import { documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, studSpaceChanges, timedSteps, timedWork, unitSystemOf, wallsOfMaterials, type BimElement, type ModelState, partGeometryEpoch } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { scheduleRowsOf, scheduleV1ToV2 } from "@permitzip/bim-kernel/schedules";
 import { REACH_ZONE_RULES } from "./clearance-reach";
@@ -38,6 +38,8 @@ export class LintDeadline extends Error {
 export interface LintRunOptions {
   /** The model itself is incomplete, independently of the requested check scope. */
   readonly partial?: boolean;
+  /** A limited check can confirm deletion of a target it read or edited. */
+  readonly readOrEdited?: (id: string) => boolean;
   readonly config: LintConfig;
   /** What the host knows of linked models it didn't give `build`: it couldn't read them whole, or the caller left them out. */
   readonly linkedGap?: LinkedGap;
@@ -76,6 +78,8 @@ export interface LintScope {
   readonly changed: readonly string[];
   /** Known kinds of the changed elements across both sides of a committed edit. Used only to schedule readers. */
   readonly changedKinds?: ReadonlySet<string>;
+  /** For scheduling readers on the before pass, where a newly added target does not exist yet. */
+  readonly nextElements?: ModelState["elements"];
   /** Native obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
   readonly obstacleEditBoxes?: readonly Aabb[];
   /** Run every system and document rule on everything (a full check). */
@@ -280,9 +284,19 @@ export class LintEngine {
   /**
    * `ids`, plus every indexed instance of any `part_type` or `element_type`
    * among them. Type records have no body: their placed instances are what an
-   * edit to the type moves or resizes, in O(instances of that type).
+   * edit to the type moves or resizes, in O(instances of that type). Walls whose stud space a material or layer
+   * set decides are in it too, once that answer changes: it moves no body, but what stands in the studs can clash.
+   * With one model for both sides nobody can say what changed, so every wall such a record decides for is in it.
    */
   withTypedInstances(ids: readonly string[], before: ModelState, after: ModelState): readonly string[] {
+    const reached = this.withMovedBodies(ids, before, after);
+    // Added last: what `advance` moves is worked out from the ids of the edit alone.
+    const changed = before === after ? ids : withDefaultModelStatePacks(after, () => studSpaceChanges(before.elements, after.elements, ids));
+    const walls = [...new Set([before, after])].flatMap((model) => withDefaultModelStatePacks(model, () => wallsOfMaterials(model.elements, changed)));
+    return walls.length > 0 ? [...new Set([...reached, ...walls.map((wall) => wall.id)])] : reached;
+  }
+
+  private withMovedBodies(ids: readonly string[], before: ModelState, after: ModelState): readonly string[] {
     const types = ids.filter((id) => {
       const k = before.elements[id]?.kind ?? after.elements[id]?.kind;
       return k === "part_type" || k === "element_type";
@@ -529,7 +543,7 @@ export class LintEngine {
         if (r.reads?.some(k => changedKinds === null || changedKinds.has(k))) {
           targets = r.kinds ? recordsOfKinds(model.elements, r.kinds) : elementValues(model.elements);
         } else if (r.readersOf) {
-          targets = r.readersOf(state, scope.changed);
+          targets = r.readersOf(state, scope.changed, scope.nextElements ?? opts.previous?.elements);
         } else continue;
         for (const el of targets) {
           if (ran.has(el.id) || !rulesHere(el.id, el.kind).includes(r)) continue;
@@ -761,6 +775,17 @@ export class LintEngine {
       return [...targets].sort();
     }
     let index: ReturnType<typeof documentIndex> | null = null;
+    // A deleted target may have no record left, and a text note does not
+    // move or change when its target disappears. Recheck its owners by id.
+    for (const id of scope.changed) {
+      const target = model.elements[id];
+      if (target && !("deleted" in target && target.deleted)) continue;
+      index ??= documentIndex(model);
+      for (const noteId of index.noteIdsByElement.get(id) ?? []) {
+        const note = model.elements[noteId];
+        if (note?.kind === "drawing_item") targets.add(note.ownerId);
+      }
+    }
     for (const id of scope.documents) {
       const el = model.elements[id];
       if (!el) continue;
@@ -849,6 +874,9 @@ export class LintEngine {
       model,
       config: opts.config,
       readIssue: opts.readIssue,
+      mayBeUnread: opts.partial ? (id) => !opts.readOrEdited?.(id) : undefined,
+      partial: opts.partial,
+      unreadBodies: state.unread,
       linked: this.linkedFor(opts.config),
       ...this.linkedReadFor(opts),
       previous: opts.previous ?? null,

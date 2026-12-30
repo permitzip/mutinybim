@@ -1,4 +1,5 @@
 import type { ScriptContext } from "./context";
+import { z } from "zod";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptBranchMergeIntoResolution, ScriptBranchRebaseResolution } from "./output";
 import {
@@ -40,7 +41,7 @@ import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } fr
  * Main only changes through the reviewed merge (`proposeMerge`). A
  * branch-to-branch merge (`mergeInto`) is refused when its target is Main.
  *
- * Branch lifecycle actions (`create`, `checkout`, `rebase`, `rebaseFromMain`, `mergeInto`, `proposeMerge`, `close`)
+ * Branch lifecycle actions (`create`, `checkout`, `rebase`, `rebaseFromMain`, `mergeInto`, `proposeMerge`, `approveMerge`, `close`)
  * are mutually exclusive with model edits and part-type definitions: run a branch
  * action in its own script first, then run edit scripts on that branch.
  *
@@ -49,6 +50,36 @@ import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } fr
  */
 
 export { ScriptBuildError };
+
+const accessGrant = z.enum(["none", "view", "edit"]);
+export const modelAccessScriptRef = { key: "host.model-access", version: "1" } as const;
+export const modelAccessIdSchema = z.string().regex(/^[a-z0-9-]{1,120}$/);
+/** Values for host.model-access. Ownership and current membership are checked by the host. */
+export const modelAccessRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("status") }),
+  z.strictObject({
+    action: z.literal("create"),
+    requestId: z.uuid(),
+    name: z.string().trim().min(1).max(120),
+    start: z.enum(["blank", "sample"]),
+    organization: z.uuid().optional(),
+    grant: z.enum(["view", "edit"]).optional(),
+  }).refine(r => (r.organization === undefined) === (r.grant === undefined),
+    "Supply both organization and grant, or leave both out to create a private model."),
+  z.strictObject({
+    action: z.literal("share"),
+    organization: z.uuid(),
+    previous: accessGrant,
+    grant: accessGrant,
+  }),
+]);
+
+export type ModelAccessRequest = z.infer<typeof modelAccessRequestSchema>;
+export interface ModelAccessCall {
+  readonly model_id: string;
+  readonly script: typeof modelAccessScriptRef;
+  readonly values: ModelAccessRequest;
+}
 
 /** One of your own saved revisions on this branch, from the history `reads.undo` read (newest first). */
 export interface OwnRevision {
@@ -242,9 +273,36 @@ export interface BranchCheckoutSpec {
 
 export interface BranchProposeMergeSpec {
   readonly summary?: string;
+  /** Optional sibling open working branch sharing the same parent (id or exact name). Absent: the branch's parent (or Main). */
+  readonly target?: string;
 }
 
-const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true });
+const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true, target: true });
+
+export interface BranchApproveMergeSpec {
+  /**
+   * Hosted branch to approve and merge into its parent or Main (branch id,
+   * composite `<model>~<branch id>`, or exact name). Absent: the current branch.
+   * Never `"main"`.
+   */
+  readonly branch?: string;
+  /** Optional open merge proposal or pull request id to pin. */
+  readonly proposalId?: string;
+  /** Optional approval note recorded on the review and merge history. */
+  readonly note?: string;
+}
+
+const APPROVE_MERGE_OPTIONS = knownOptionKeys<BranchApproveMergeSpec>({ branch: true, proposalId: true, note: true });
+const REOPEN_OPTIONS = knownOptionKeys<BranchReopenSpec>({ target: true });
+
+/** Said when `branches.approveMerge` names Main as the branch to merge. */
+export const MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR =
+  "Main can't be merged into Main. Name the branch to merge (its id or exact name), or run this script on that branch.";
+
+/** Use the exact branch id, since display names can be reused. */
+export interface BranchReopenSpec {
+  readonly target: string;
+}
 
 export interface BranchCloseSpec {
   /** Branch id, composite `<model>~<branch id>`, or exact branch name. Never `"main"`. */
@@ -388,6 +446,23 @@ function validateMergeIntoResolutions(raw: BranchMergeIntoSpec["resolutions"]) {
 }
 
 export const branches = {
+  /** Prepare the arguments for a separate hosted bim_run_script call. No account data enters the sandbox. */
+  modelAccess(_ctx: ScriptContext, request: ModelAccessRequest, modelId = "new"): ModelAccessCall {
+    const result = modelAccessRequestSchema.safeParse(request);
+    if (!result.success) {
+      const issue = result.error.issues[0];
+      throw new ScriptBuildError(`branches.modelAccess: invalid ${issue?.path.join(".") || "request"}. ${issue?.message}`);
+    }
+    const values = result.data;
+    if (values.action === "create" && modelId !== "new") {
+      throw new ScriptBuildError('Use model id "new" to create a model.');
+    }
+    if (!modelAccessIdSchema.safeParse(modelId).success || (values.action === "share" && modelId === "new")) {
+      throw new ScriptBuildError('Supply the Main model id from bim_model_summary({ model_id: "list" }).');
+    }
+    return { model_id: modelId, script: { ...modelAccessScriptRef }, values };
+  },
+
   /** Returns the current hosted branch metadata for this script run (with its open merge `proposal` and that proposal's automated `checks`), or `null` when on Main. */
   current(ctx: ScriptContext): (SliceBranchInfo & { readonly revision: number }) | null {
     const slice = workingSlice(ctx, "branches.current");
@@ -747,9 +822,43 @@ export const branches = {
     if (spec?.summary !== undefined) {
       summary = validateBranchText(spec.summary, "Merge summary", 400);
     }
+    let target: string | undefined;
+    if (spec?.target !== undefined) {
+      target = validateBranchText(spec.target, "Merge target", 80);
+    }
     recordBranchAction(ctx, "branches.proposeMerge", {
       action: "propose_merge",
+      ...(target !== undefined ? { target } : {}),
       ...(summary !== undefined ? { summary } : {}),
+    });
+  },
+
+  /**
+   * Requests approving and executing a hosted branch merge into Main (or the branch's
+   * parent branch, #850). Preview (`bim_run_script`) computes the live merge comparison,
+   * checks, conflicts, and project approval/protection policy without mutating Main or
+   * any branch. Execution (`bim_apply_output`) ALWAYS requires explicit human approval
+   * (never bypassed by `branches.setApprovals({ approvals: "none" })` or `--approve auto`)
+   * and goes through the host's authorized merge handler, verifying actor identity,
+   * merge permissions, policy blockers, clean conflict state, and non-stale pinned revisions.
+   */
+  approveMerge(ctx: ScriptContext, spec?: BranchApproveMergeSpec): void {
+    if (spec !== undefined && (typeof spec !== "object" || spec === null || Array.isArray(spec))) {
+      throw new ScriptBuildError("branches.approveMerge takes an optional { branch?, proposalId?, note? } object.");
+    }
+    if (spec) assertKnownOptions(spec, APPROVE_MERGE_OPTIONS, "branches.approveMerge");
+    let branch: string | undefined;
+    if (spec?.branch !== undefined) {
+      branch = validateBranchText(spec.branch, "Merge branch", 200);
+      if (branch.toLowerCase() === "main") throw new ScriptBuildError(MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR);
+    }
+    const proposalId = spec?.proposalId !== undefined ? validateBranchText(spec.proposalId, "Proposal id", 200) : undefined;
+    const note = spec?.note !== undefined ? validateBranchText(spec.note, "Approval note", 400) : undefined;
+    recordBranchAction(ctx, "branches.approveMerge", {
+      action: "approve_merge",
+      ...(branch !== undefined ? { branch } : {}),
+      ...(proposalId !== undefined ? { proposalId } : {}),
+      ...(note !== undefined ? { note } : {}),
     });
   },
 
@@ -880,6 +989,16 @@ export const branches = {
     const current = branches.coordinationPolicy(ctx).routine;
     if (current === routine) return;
     ctx.edit({ type: "set_coordination_policy", routine, expected: current });
+  },
+
+  /** Reopen the original closed branch from Main, preserving its base and history. */
+  reopen(ctx: ScriptContext, spec: BranchReopenSpec): void {
+    if (spec && typeof spec === "object") assertKnownOptions(spec, REOPEN_OPTIONS, "branches.reopen");
+    const target = validateBranchText(spec?.target, "Closed branch id", 64);
+    if (target.toLowerCase() === "main" || !/^[A-Za-z0-9_-]+$/.test(target)) {
+      throw new ScriptBuildError("Use the exact closed branch id from branches.list(ctx).");
+    }
+    recordBranchAction(ctx, "branches.reopen", { action: "reopen", target });
   },
 
   /**

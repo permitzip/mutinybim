@@ -48,6 +48,7 @@ export interface MyModels {
   /** The starting point New model opens with: a starter's kind, or `template:` and a template's id. */
   readonly start?: string | null;
   readonly templatesAvailable?: boolean;
+  readonly importAvailable?: boolean;
 }
 
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,16.5rem),1fr))] gap-x-6 gap-y-8";
@@ -149,14 +150,19 @@ function DeleteItem({ m, question }: { m: ModelRow; question: string }) {
   );
 }
 
+function ShareButton({ model: m }: { model: ModelRow }) {
+  return <Button asChild variant="ghost" className={QUIET}><a href={`/models/${m.id}/share`} aria-label={`Share ${m.name}`}>Share</a></Button>;
+}
+
 function OwnModel({ m, organizations }: { m: ModelRow; organizations: string }) {
   return (
     <Tile name={m.name} find={organizations ? `${m.name} ${organizations}` : m.name} href={cardHref(m.id)} paper={<Picture id={m.id} />} testid="own-model" actions={<>
-      <Button asChild variant="ghost" className={QUIET}><a href={`/models/${m.id}/share`} aria-label={`Share ${m.name}`}>Share</a></Button>
+      <ShareButton model={m} />
       <MoreMenu name={m.name}>
         <MenuLink href={`/models/${m.id}/files`}>Files</MenuLink>
         <MenuLink href={`/models/${m.id}/publish-notes`}>Publish notes</MenuLink>
         <MenuLink href={`/models/${m.id}/fork`}>Fork</MenuLink>
+        <MenuLink href={`/models/${m.id}/export`}>Export package</MenuLink>
         <RenameItem m={m} />
         <DeleteItem m={m} question={`Delete “${m.name}”? People editing it are disconnected and lose access, and its printed and issued sets are deleted. This can't be undone from here.`} />
       </MoreMenu>
@@ -169,9 +175,10 @@ function OwnModel({ m, organizations }: { m: ModelRow; organizations: string }) 
 function SharedModel({ m }: { m: SharedModelRow }) {
   const whose = `${m.owner_name}${m.team_names.length > 0 ? ` via ${m.team_names.join(", ")}` : ""}`;
   return (
-    <Tile name={m.name} find={`${m.name} ${whose}`} href={cardHref(m.id)} paper={<Picture id={m.id} />} testid="shared-model" actions={
+    <Tile name={m.name} find={`${m.name} ${whose}`} href={cardHref(m.id)} paper={<Picture id={m.id} />} testid="shared-model" actions={<>
+      <ShareButton model={m} />
       <MoreMenu name={m.name}><MenuLink href={`/models/${m.id}/files`}>Files</MenuLink></MoreMenu>
-    }>
+    </>}>
       <MainLink id={m.id} />{whose}, <Day iso={m.updated_at} relative />{m.role === "edit" ? null : ", view only"}
     </Tile>
   );
@@ -517,6 +524,7 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
   }
   const atLimit = models.length + pending.length >= config.modelLimit;
   const templatesAvailable = view.templatesAvailable !== false;
+  const importAvailable = view.importAvailable !== false;
   const templates = models.filter((m) => m.is_template);
   const projects = models.filter((m) => !m.is_template);
   const counted = [...(templates.length > 0 ? ["templates"] : []), ...(pending.length > 0 ? ["unfinished models"] : [])];
@@ -547,10 +555,17 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
         </ul>
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild variant="outline"><a href="/organizations">Organizations</a></Button>
-          <p className="text-sm text-(--mutiny-muted)">Invite people once and share models with everyone.</p>
+          {importAvailable && (
+            <Button asChild variant="outline">
+              <a href="/models/import" data-testid="import-package-link">Import package</a>
+            </Button>
+          )}
+          <p className="text-sm text-(--mutiny-muted)">
+            Invite people once and share models with everyone{importAvailable ? ", or import a portable native package" : ""}.
+          </p>
         </div>
         <p className="text-sm text-(--mutiny-muted)" data-testid="model-usage">
-          {models.length + pending.length} of {config.modelLimit} {config.modelLimit === 1 ? "model" : "models"} on a free account{counted.length > 0 && `, ${counted.join(" and ")} included`}{view.usage && <StorageLink usage={view.usage} />}
+          {models.length + pending.length} {config.unlimitedModelOwners?.has(user.id) ? "models · unlimited" : <>of {config.modelLimit} {config.modelLimit === 1 ? "model" : "models"} on a free account</>}{counted.length > 0 && `, ${counted.join(" and ")} included`}{view.usage && <StorageLink usage={view.usage} />}
         </p>
       </section>
       <p hidden role="status" className="text-sm text-(--mutiny-muted)" data-find-none="" />

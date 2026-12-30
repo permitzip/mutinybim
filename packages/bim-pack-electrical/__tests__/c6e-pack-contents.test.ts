@@ -105,8 +105,15 @@ describe("c6e: the Electrical add-on's contents", () => {
       "builtin:equipment-connection-1p-orbit-industries-4sdb-mko-1p@1",
       "builtin:equipment-connection-2p-orbit-industries-4sdb-mko-2p@1",
       "builtin:equipment-connection-3p-orbit-industries-4sdb-mko-3p@1",
+      "builtin:transformer-45kva-square-d-exn45t3h@1",
+      "builtin:transformer-75kva-square-d-exn75t3h@1",
+      "builtin:transformer-112_5kva-square-d-exn112t3h@1",
       "builtin:meter-stack-4gang-208-square-d-ezm314125@1",
       "builtin:meter-stack-6gang-208-square-d-ezm316125@1",
+      "builtin:ats-400-480-asco-j03atsb30400ng0c@1",
+      "builtin:generator-150kw-480-cummins-c150d6d-b943-2-480-v-diesel@1",
+      "builtin:generator-150kw-480-cummins-rs150-c150n6-480-v-natural-gas@1",
+      "builtin:generator-150kw-480-cummins-c150d6d-a061t474-240-v-diesel@1",
       "builtin:duplex-receptacle-leviton-5362-sw@1",
       "builtin:switch-single-pole-leviton-1221-2w@1",
       "builtin:switch-three-way-leviton-1223-2w@1",
@@ -119,6 +126,7 @@ describe("c6e: the Electrical add-on's contents", () => {
       "builtin:receptacle-nema-6-20r-leviton-5462-w@1",
       "builtin:receptacle-twist-lock-leviton-2320@1",
       "builtin:hardwired-connection-orbit-industries-4sdb-mko-2p@1",
+      "builtin:plumbing-wc-flush-tank-kohler-k-3999@1",
       "builtin:plumbing-floor-drain-zurn-z415b-nh@1",
       "builtin:rtu-5-ton@1",
       "builtin:rtu-5-ton@2",
@@ -126,6 +134,7 @@ describe("c6e: the Electrical add-on's contents", () => {
       "builtin:rtu-5-ton-carrier-48fcda06-5-ton-gas-heat@1",
       "builtin:rtu-5-ton-carrier-50fc-a06-5-ton-cooling-only@1",
     ]);
+    expect(offered).toContain("builtin:plumbing-wc-flush-tank-kohler-k-3999@2");
     for (const id of superseded) expect(offered).not.toContain(id);
     for (const id of [...starters, ...superseded]) expect(builtinPartType(id)?.id).toBe(id);
   });

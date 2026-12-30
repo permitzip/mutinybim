@@ -13,7 +13,9 @@ import { MeetButton } from '../meet/MeetButton'
 import type { GuestInvite } from '../meet/use-guest-link'
 import { WalkControls } from '../WalkControls'
 import { WalkGames } from '../WalkGameHud'
+import { WalkInspection } from './WalkInspection'
 import { WalkInside } from './WalkInside'
+import { WalkMap } from './WalkMap'
 import { WalkStressPanel } from './WalkStressPanel'
 import { WalkTools } from './WalkTools'
 import { TouchWalkKeys } from './TouchWalkKeys'
@@ -37,12 +39,14 @@ interface Props {
   readonly assistant?: AssistantTarget
   /** Walking is all this page does, so the walk brings its own meeting button, tools and way back in. An editor has places for them. */
   readonly alone?: boolean
+  /** A saved release cannot join the live room. */
+  readonly solo?: boolean
 }
 
 type WalkHint = { text: string; usable: boolean; driving?: WalkDriving | undefined }
 
 /** Everything drawn over a walk: what you can use, the course, the meeting and the keys. */
-export function WalkShell({ walk, shown, units, link, invite, assistant, edit = null, alone = false }: Props) {
+export function WalkShell({ walk, shown, units, link, invite, assistant, edit = null, alone = false, solo = false }: Props) {
   const { viewer, walking, meet } = walk
   const [hint, setHint] = useState<WalkHint>({ text: '', usable: false })
   useEffect(() => {
@@ -54,20 +58,21 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, edit = 
     <>
       {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} edit={edit} hint={hint} />}
       {/* The keys take the height they need, more lines in a narrow window, and the panels end above them. */}
-      <div className={cn('pointer-events-none absolute inset-x-0 bottom-3 top-12 z-30 flex flex-col', alone && 'max-[32rem]:top-32')} data-testid="walk-stack">
+      <div className={cn('pointer-events-none absolute inset-0 pb-3 pt-12 z-30 flex flex-col @container/walk', alone && 'max-[32rem]:pt-32')} data-testid="walk-stack">
         {/* One column, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
         <div className={cn('ml-1 flex min-h-0 max-w-[calc(100%-0.5rem)] flex-1 flex-col items-start gap-2 self-start overflow-y-auto p-2', !walking && 'mb-23')} data-testid="walk-panels">
           {walking && viewer && shown && <WalkGames viewer={viewer} games={walk.games} units={units} />}
           {walking && viewer && shown && <WalkStressPanel viewer={viewer} />}
           {meet.room && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} assistant={assistant} open={walk.panelOpen} onOpen={walk.openPanel} onClose={walk.closePanel} />}
         </div>
+        {walking && viewer && shown && <WalkMap viewer={viewer} />}
         {walking && viewer && shown && <WalkInside viewer={viewer} units={units} />}
-        {walking && viewer && shown && <Keys viewer={viewer} walk={walk} hint={hint} />}
+        {walking && viewer && shown && <Keys viewer={viewer} walk={walk} hint={hint} units={units} />}
       </div>
       {alone && viewer && (
         <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-1.5">
           <div className="flex gap-1.5">
-            <MeetButton meet={meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />
+            {!solo && <MeetButton meet={meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />}
             {!walking && <Button size="sm" className="h-7 px-2 text-xs" onClick={(e) => { if (e.detail > 0) e.currentTarget.blur(); walk.toggle() }}><Footprints data-icon="inline-start" />Walk</Button>}
           </div>
           {meet.turnedAway && !meet.room && <p role="status" className="w-56 rounded-lg border bg-background/95 px-3 py-2 text-xs text-foreground shadow-md">{meet.turnedAway}</p>}
@@ -139,7 +144,7 @@ function OnFoot({ viewer, edit, hint, walk: { me, view } }: Pick<Props, 'walk'> 
   )
 }
 
-function Keys({ viewer, hint, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
+function Keys({ viewer, hint, units, walk: { me, view } }: Pick<Props, 'walk' | 'units'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
   const [flying, setFlying] = useState(false)
   useEffect(() => viewer.onGameFlightChange?.(setFlying), [viewer])
 
@@ -159,6 +164,7 @@ function Keys({ viewer, hint, walk: { me, view } }: Pick<Props, 'walk'> & { read
   return (
     <>
       <TouchWalkKeys light={light !== 'none'} driving={hint.driving} />
+      <WalkInspection key={view?.id} viewer={viewer} units={units} />
       <div
         className="pointer-coarse:hidden flex w-max max-w-[62%] shrink-0 flex-wrap justify-center gap-x-3 gap-y-1 self-center text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"
         data-testid="walk-controls-hud"

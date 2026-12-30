@@ -293,7 +293,7 @@ export interface SectionCut {
   readonly referencingViewId?: string;
   /** Show the mark only on its named source plan. Other visibility rules still apply. */
   readonly markOnSourceOnly?: boolean;
-  /** Optional discipline ids of plans on which this section/elevation mark should appear, a parent covering its children (absent, empty or `"all"`: all matching-level plans). */
+  /** Optional discipline ids of plans on which this section/elevation mark should appear, a parent covering its children (absent or `"all"`: all matching-level plans; empty: none). */
   readonly showInDisciplines?: readonly string[];
 }
 
@@ -319,10 +319,17 @@ export const VIEW_GRID_HEADS_FEATURE = "views:grid_heads";
 /** Peers that store and draw cut walls, slabs and roofs by material (`ViewProps.cutFill`). */
 export const VIEW_CUT_FILL_FEATURE = "views:cut_fill";
 
+/** Peers that store a plan's part mark filter and leave the other parts unmarked (`ViewProps.partMarkFilter`). */
+export const VIEW_PART_MARK_FILTER_FEATURE = "views:part_mark_filter";
 /** Peers that store whether a plan prints a type mark on a part with no mark of its own (`ViewProps.typeMarkFallback`). */
 export const VIEW_TYPE_MARK_FALLBACK_FEATURE = "views:type_mark_fallback";
+/** Peers that store whether a plan hides section and elevation marks of views not placed on any sheet (`ViewProps.hideUnplacedMarks`). */
+export const VIEW_HIDE_UNPLACED_MARKS_FEATURE = "views:hide_unplaced_marks";
 /** Peers that store and draw what runs on past a section's cut inside the bodies it cuts (`ViewProps.embeddedBeyond`). */
 export const VIEW_EMBEDDED_BEYOND_FEATURE = "views:embedded_beyond";
+
+/** Peers that store and draw a run's own labels where a person moved them in one view (`ViewProps.runLabelMoves`). */
+export const VIEW_RUN_LABEL_MOVES_FEATURE = "views:run_label_moves";
 
 /** Peers whose plans store and draw furniture and casework footprints (`ViewProps.componentFootprints`, an add-on's record). */
 export const VIEW_COMPONENT_FOOTPRINTS_FEATURE = "views:component_footprints";
@@ -355,6 +362,17 @@ export interface ViewSiteImagery {
 /** Peers that store and resolve reusable first-class view templates (`view_template` elements & `ViewProps.viewTemplateId`). */
 export const VIEW_TEMPLATES_FEATURE = "views:templates";
 
+/** Peers that store and synchronize native named, ordered sheet sets (`sheet_set` elements and `create_sheet_set` / `update_sheet_set` / `delete_sheet_set`). */
+export const DOCUMENTS_SHEET_SETS_FEATURE = "documents:sheet_sets";
+
+/** Which parts a plan marks on its own (`ViewProps.partMarkFilter`). A list left out doesn't filter; given both, a part must be on each. */
+export interface PartMarkFilter {
+  /** Disciplines marked. A parent takes in its children (Fire protection its fire alarm), as the view's own discipline does. An imported object filed under no discipline (`general`) counts under its IFC class's disciplines too, until it is given one: then only that one counts. One its file never identified counts only under `general`. */
+  readonly disciplines?: readonly Discipline[];
+  /** Categories marked: a view category (`equipment`, `air_terminal`) or an object class by its id. */
+  readonly categories?: readonly string[];
+}
+
 /**
  * Property groups a `view_template` can control and lock across all bound views.
  * - `view_range`: `cutHeightMm`, `viewTopMm`, `viewTopRef`, `viewBottomMm`, `viewDepthMm`, `showFloorUnderlay`
@@ -362,7 +380,7 @@ export const VIEW_TEMPLATES_FEATURE = "views:templates";
  * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `stackedRunSpacingMm`, `stackedRunCallout`, `cutPattern`, `cutFill`, `embeddedBeyond`, `graphicStyleSetId`, `graphicsProfile`
  * - `visual_style`: `visualStyle`, `surfaceColors`, `showHiddenLines`, `hiddenLineCategories`, `atmosphere`, `siteImagery`
  * - `discipline`: `discipline`, `browserGroup`, `showReferenceDisciplines`
- * - `annotations`: `hideDeviceMarks`, `typeMarkFallback`, `showClearanceOutlines`, `showClearanceLabels`
+ * - `annotations`: `hideDeviceMarks`, `partMarkFilter`, `typeMarkFallback`, `hideUnplacedMarks`, `showClearanceOutlines`, `showClearanceLabels`
  * - `pack_props`: any add-on `ViewGraphicsHints` records stored on the template
  */
 export const VIEW_TEMPLATE_LOCK_KEYS = [
@@ -383,7 +401,7 @@ export const VIEW_TEMPLATE_LOCK_GROUP_KEYS: Readonly<Record<ViewTemplateLockKey,
   detail_level: ["detailLevel", "scale", "symbolScale", "showLineCodes", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "cutPattern", "cutFill", "embeddedBeyond", "graphicStyleSetId", "graphicsProfile"],
   visual_style: ["visualStyle", "surfaceColors", "showHiddenLines", "hiddenLineCategories", "atmosphere", "siteImagery"],
   discipline: ["discipline", "browserGroup", "showReferenceDisciplines"],
-  annotations: ["hideDeviceMarks", "typeMarkFallback", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
+  annotations: ["hideDeviceMarks", "partMarkFilter", "typeMarkFallback", "hideUnplacedMarks", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
   pack_props: [],
 };
 
@@ -407,6 +425,18 @@ export interface ViewTemplateElement extends ModelElementBase {
   /** Optional library item id this template came from (firm or add-on library). */
   readonly sourceLibraryId?: string;
   readonly deleted?: boolean;
+}
+
+/** One run's labels moved in one view, paper mm. Each follows its run when the run, scale or crop changes. */
+export interface RunLabelMove {
+  /**
+   * The system code printed in the line ("CW"), along the line toward the run's end. By its place counted from the
+   * run's start ("0" is the first), or "all". It stays in the line, so it goes no further than the end of the
+   * straight piece it is in.
+   */
+  readonly code?: Readonly<Record<string, number>>;
+  /** The size label, right and up on the page from the middle of the run's side where it prints first. */
+  readonly size?: Vec2;
 }
 
 /** Resolved effective view properties after overlaying any bound `view_template`. */
@@ -441,7 +471,9 @@ const KERNEL_VIEW_KEYS = [
   "showClearanceOutlines",
   "showClearanceLabels",
   "hideDeviceMarks",
+  "partMarkFilter",
   "typeMarkFallback",
+  "hideUnplacedMarks",
   "gridHeads",
   "hiddenDraftingCategories",
   "references",
@@ -456,6 +488,7 @@ const KERNEL_VIEW_KEYS = [
   "stackedRunCallout",
   "showReferenceDisciplines",
   "gridHeadOffsetsMm",
+  "runLabelMoves",
   "symbolScale",
   "visualStyle",
   "showHiddenLines",
@@ -734,6 +767,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly showClearanceLabels?: boolean;
   /** Plans: hide automatic per-instance marks on repetitive devices (outlets, switches, luminaires) while keeping equipment & manual tags visible. Absent: off. */
   readonly hideDeviceMarks?: boolean;
+  /** Plans: which parts print an automatic mark, by discipline, category or both. The parts still draw, and placed tags stay. Absent: every part. */
+  readonly partMarkFilter?: PartMarkFilter;
   /** Plans: false leaves a part with no mark of its own unmarked. Absent or true: it prints its type mark. Marks of its own and placed tags print either way. */
   readonly typeMarkFallback?: boolean;
   /**
@@ -771,8 +806,12 @@ export interface ViewProps extends ViewGraphicsHints {
    * A floor plan also shows a listed discipline's framing above its cut, which it otherwise leaves out (`planCutLeavesOut`).
    */
   readonly showReferenceDisciplines?: readonly string[];
+  /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Absent: false (show all eligible marks). */
+  readonly hideUnplacedMarks?: boolean;
   /** Per-plan paper offsets keyed by grid ID. Positive is right looking from start to end. */
   readonly gridHeadOffsetsMm?: Readonly<Record<string, number>>;
+  /** Plans: where a run's own labels print in this view when not where the drawing puts them, by run ID. The run stays put. */
+  readonly runLabelMoves?: Readonly<Record<string, RunLabelMove>>;
   /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors in this view (0.5–3.0). Absent: 1. */
   readonly symbolScale?: number;
   /** Absent: hidden line. */
@@ -887,6 +926,8 @@ export const VIEW_ANALYSIS_OVERLAY_FEATURE = "views:analysis_overlay";
 export const VIEWPORT_NORTH_ARROW_OFFSET_FEATURE = "documents:viewport_north_arrow_offset";
 /** Peers that store a viewport's title type (`Viewport.title`). */
 export const VIEWPORT_TITLE_FEATURE = "documents:viewport_title";
+/** Peers that store independent sheet numbering scopes (`SheetProps.numberingScope`) and allow matching printed numbers across distinct scopes. */
+export const DOCUMENTS_SHEET_NUMBERING_SCOPE_FEATURE = "documents:sheet_numbering_scope";
 
 /**
  * The title under a view on a sheet. A few whole titles, the way a Revit
@@ -986,6 +1027,12 @@ export interface SheetProps {
   readonly discipline?: string;
   /** Optional custom folder/group label for browser grouping (e.g. `"General"`, `"Life Safety"`). */
   readonly group?: string;
+  /**
+   * Optional independent numbering namespace (e.g. a package or sub-project identifier).
+   * Sheets in different numbering scopes may share a printed `number` while keeping unique internal IDs.
+   * Absent: the default legacy unscoped namespace. Independent of display `group`.
+   */
+  readonly numberingScope?: string;
   /** Optional explicit order for reports and scripts. The browser and printed set always use sheet numbers. */
   readonly sortOrder?: number;
 }
@@ -1022,6 +1069,9 @@ export interface Viewport {
   /** Removed (kept so undo can bring it back). */
   readonly deleted?: boolean;
 }
+
+/** Maximum number of elements a single text note may list in `aboutElementIds`. */
+export const MAX_NOTE_ABOUT_ELEMENTS = 50;
 
 export type DrawingShape = "text" | "line" | "rect" | "cloud" | "dimension" | "tag" | "arc" | "circle" | "polyline" | "spline" | "region" | "component" | "repeat" | "batt" | "callout" | "figure" | "field_block" | "markup";
 
@@ -1071,12 +1121,14 @@ export interface DrawingItem {
   /** Pinned: Move, Rotate, trims, splits and Delete refuse it until it is unpinned. */
   readonly pinned?: boolean;
   readonly text?: string;
-  /** For a generated caption, text remains the editable fallback for older readers. */
+  /** For a generated caption, text (or a detail spot’s textOverride) is the editable fallback for older readers. */
   readonly lengthLabel?: LengthLabel;
   /** Cap height, paper mm (a rich note's default run size). */
   readonly textSize?: number;
   /** Rich text: a wrapping box of styled paragraphs (`annotation/rich-text`). Its point is the box's top-left. */
   readonly note?: RichTextNote;
+  /** Elements a text note speaks for (shape `"text"` only, up to `MAX_NOTE_ABOUT_ELEMENTS`). Draws nothing; lint warns if any is deleted. */
+  readonly aboutElementIds?: readonly string[];
   /** Figures (a live chart or a picture) on a sheet: points are the frame's top-left and bottom-right, paper mm. */
   readonly figure?: SheetFigureSpec;
   /** Field blocks on a sheet (`blocks/`): live text read from the model; the point is the box's top-left, paper mm. `textSize` and `note.box.width` style it. */
