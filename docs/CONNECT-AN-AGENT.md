@@ -318,6 +318,18 @@ tunnel address can read your models; never share it.
 **Any other MCP client:** stdio with the command above, or streamable HTTP at
 `http://127.0.0.1:3333/mcp`.
 
+### Collect a pending render or sheet PDF
+
+When `bim_run_script` returns `pending` with `resume_render`, repeat the
+original arguments and add that object unchanged. Use the same connection
+or reconnect with the same grant. This collects the files once, including
+after another save if the script still requests the same export. In that
+case, `revision` identifies the original files and `current_revision` shows
+the newer model. The reply omits the newer script report.
+
+If the receipt no longer matches or has expired, check the model's files.
+Omit `resume_render` to request a fresh render of the changed model.
+
 ### A worked example
 
 Ask your assistant: *"In the MutinyBIM model `demo`, add a second level 4 m
@@ -367,6 +379,17 @@ An assistant that connected before a server update can send a new field as text
 (`"true"` for `true`); it counts as the same call.
 This exact sequence runs in CI
 (`packages/bim-mcp/__tests__/oss-local-end-to-end.test.ts`).
+
+### From Python
+
+A notebook or data script can run the same sequence without an assistant.
+`clients/python/mutinybim_client.py` is a small client that uses only the
+Python standard library. It has one method per core tool, sends kit scripts
+as text and returns each tool's JSON as a dict. `run` only previews. `apply`
+sends the preview's `apply_with`. Obtain approval before sending it because
+some servers and branches save without asking. The client requires an
+approval callback for core writes and uses it when the server asks. See
+`clients/python/README.md` and its worked example.
 
 ### Bring the editor selection to an assistant
 

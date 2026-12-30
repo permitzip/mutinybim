@@ -53,9 +53,26 @@ export * from "./steel-catalogue/lookup-table";
 export { PRECAST_FAMILIES, PRECAST_SECTIONS, doubleTeeOfWidth, doubleTeeWidthRange, withFlangeWidth, precastSectionById, precastFamiliesText, profileProperties, sectionKey, type PrecastFamily, type PrecastSection, type ProfilePoint } from "./sections-precast";
 export { LIVE_LOAD_RATES, LIVE_LOAD_RATE_KEY, LIVE_LOAD_RATE_TARGET, ROOF_ORDINARY_USE, STRUCT_RATE_VALUES, STRUCT_SPACE_USES, liveLoadRate, type LiveLoadRate } from "./live-loads";
 export { simpleBeam, simpleBeamCalcInputSchema, SimpleBeamInputError, SIMPLE_BEAM_CALC_ID, SIMPLE_BEAM_CALC_VERSION, type PointLoad, type SimpleBeamInput, type SimpleBeamResult, type SimpleBeamCalcInput } from "./simple-beam";
+export {
+  simpleBeamReactionBounds,
+  SIMPLE_BEAM_REACTION_BOUNDS_SCHEMA,
+  type SimpleBeamLengthUnit,
+  type SimpleBeamForceUnit,
+  type SimpleBeamLineLoadUnit,
+  type SimpleBeamReactionEnd,
+  type AuthoredLength,
+  type AuthoredForce,
+  type AuthoredLineLoad,
+  type BoundedPointLoad,
+  type BoundedPartialLoad,
+  type SimpleBeamReactionBoundsInput,
+  type SimpleBeamReactionBound,
+  type SimpleBeamReactionBoundsProvenance,
+  type SimpleBeamReactionBoundsResult,
+} from "./simple-beam-reaction-bounds";
 export { SIMPLE_BEAM_CALC, SIMPLE_BEAM_METHOD, runSimpleBeam } from "./calc";
 export { givenCite, sourced, type Sourced } from "./calc-inputs";
-export { SEISMIC_BASE_SHEAR_CALC, SEISMIC_BASE_SHEAR_CALC_ID, SEISMIC_BASE_SHEAR_CALC_VERSION, SEISMIC_BASE_SHEAR_EXAMPLE, SEISMIC_BASE_SHEAR_INPUTS_NOTE, runSeismicBaseShear, seismicBaseShear, seismicBaseShearInputSchema, type SeismicBaseShearInput, type SeismicBaseShearResult } from "./seismic-elf";
+export { ASCE7_22_ELF_EQ, SEISMIC_BASE_SHEAR_CALC, SEISMIC_BASE_SHEAR_CALC_ID, SEISMIC_BASE_SHEAR_CALC_VERSION, SEISMIC_BASE_SHEAR_EXAMPLE, SEISMIC_BASE_SHEAR_INPUTS_NOTE, SEISMIC_BASE_SHEAR_METHOD_NOTE, runSeismicBaseShear, seismicBaseShear, seismicBaseShearInputSchema, type SeismicBaseShearInput, type SeismicBaseShearResult } from "./seismic-elf";
 export { SEISMIC_BASE_SHEAR_REFERENCES } from "./seismic-elf-references";
 export { SEISMIC_BASE_SHEAR_NUMBER_KEYS, SEISMIC_BASE_SHEAR_SHEET, SEISMIC_BASE_SHEAR_SHEET_ID, SEISMIC_BASE_SHEAR_SOURCED_KEYS, seismicBaseShearInputsFromOptions, seismicBaseShearSheetSpec } from "./seismic-elf-sheet";
 export { W_BEAM_STRENGTH_CALC, W_BEAM_STRENGTH_CALC_ID, W_BEAM_STRENGTH_CALC_VERSION, W_BEAM_STRENGTH_MODEL_CALC, W_BEAM_STRENGTH_MODEL_CALC_ID, W_BEAM_STRENGTH_MODEL_CALC_VERSION, runWBeamStrength, runWBeamStrengthOnModel, wBeamStrengthInputSchema, wBeamStrengthModelInputSchema, type WBeamStrengthInput, type WBeamStrengthModelInput, type WBeamStrengthResult, type WBeamStrengthStatus, type WBeamStrengthOutcome, type WBeamFlexureState } from "./w-beam-strength";

@@ -385,6 +385,31 @@ describe("WS-1.2: Multi-story static head, root-relative water fields & outfall 
     expect(60 - 5 - (elevField?.value as number) - (fricField?.value as number)).toBeCloseTo(resField?.value as number, 1);
   });
 
+  it("says a balancing valve's loss is left out and passes nothing until it is known (#321)", () => {
+    const build = (family: string | null): ModelState => {
+      const m0 = apply(emptyModel("ws1-balancing"), [
+        { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+        { type: "place_part", partId: "src", typeId: "t:src", partType: WATER_SOURCE, levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 0, mark: "MTR" },
+        { type: "route_run", idPrefix: "r1", levelId: "L1", domain: "pipe", size: COPPER_1, elevationMm: 0, system: { id: "sys-cw", kind: "domestic_cold_water", name: "CW" }, points: [{ x: 10 * FT, y: 0 }, { x: 40 * FT, y: 0 }], from: { kind: "part", partId: "src", connectorId: "cw_out" } },
+      ]);
+      const open = Object.values(m0.elements).find((e): e is RunSegment => e.kind === "run_segment" && !e.links.end);
+      if (!open) throw new Error("the pipe has no open end");
+      return apply(m0, [
+        { type: "create_load_point", points: [{ hostId: open.id, port: "end", values: { wsfu_cold: 10 }, mark: "F-1" }] },
+        { type: "set_system_design", systemId: "sys-cw", design: { pipe: { supplyPressurePsi: 60, fixedLossesPsi: 5, minFixturePressurePsi: 15 } } },
+        ...(family ? [{ type: "place_run_accessory" as const, accessoryId: "cbv", segmentId: open.id, atMm: 5 * FT, family }] : []),
+      ]);
+    };
+    const read = (family: string | null) => {
+      const report = pipeSystemReportOf(build(family).elements, "sys-cw");
+      if (report?.kind !== "water") throw new Error("no water report");
+      return { pass: report.pass, omitted: report.warnings.filter((w) => w.elementId === "cbv" && /loss is omitted/.test(w.message)).length };
+    };
+    expect(read(null)).toEqual({ pass: true, omitted: 0 });
+    expect(read("pipe.valve.ball")).toEqual({ pass: true, omitted: 0 });
+    expect(read("pipe.valve.balancing")).toEqual({ pass: null, omitted: 1 });
+  });
+
   it("computes negative static head (pressure gain) when source sits on an upper penthouse floor", () => {
     const m = apply(emptyModel("ws1-penthouse"), [
       { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
@@ -697,10 +722,10 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     source: BUILTIN,
   };
 
-  function buildDhwr(pumpHeadFt: number, dhwrDesign: Record<string, unknown>): ModelState {
+  function buildDhwr(pumpHeadFt: number, dhwrDesign: Record<string, unknown>, pump = RECIRC_PUMP(pumpHeadFt)): ModelState {
     return apply(emptyModel("ws1-dhwr"), [
       { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
-      { type: "place_part", partId: "p1", typeId: "t:rpump", partType: RECIRC_PUMP(pumpHeadFt), levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 1000, mark: "RP-1" },
+      { type: "place_part", partId: "p1", typeId: "t:rpump", partType: pump, levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 1000, mark: "RP-1" },
       { type: "place_part", partId: "bt1", typeId: "t:btank", partType: BUFFER_TANK, levelId: "L1", position: { x: 200 * FT, y: 0 }, offsetMm: 1000, mark: "BT-1" },
       {
         type: "route_run",
@@ -718,6 +743,53 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
       { type: "save_catalog_entry", entry: { type: "plumbing_settings", name: PLUMBING_SETTINGS_NAME, sizingMode: "check", dhwrBySystem: { "sys-dhwr": dhwrDesign } } },
     ]);
   }
+
+  function ratedLoop(rating: Record<string, number | string>, maxVelocityFps = 10) {
+    const pump = { ...RECIRC_PUMP(25), typeValues: { external_pump: true, ...rating } };
+    const model = buildDhwr(25, { designFlowGpm: 2, maxVelocityFps }, pump);
+    const report = pipeSystemReportOf(model.elements, "sys-dhwr");
+    if (report?.kind !== "water") throw Error("Expected a return pressure report");
+    return { report, sizing: runSizeSystem(model, "sys-dhwr") };
+  }
+
+  it("requires the pump curve to cover the design flow, including its endpoints", () => {
+    const check = (lo: number, hi: number) => ratedLoop({
+      pump_curve: JSON.stringify({ kind: "table_lookup", independent: [lo, hi], dependent: [35, 30], interpolation: "linear" }),
+    });
+    for (const { report, sizing } of [check(0, 1), check(3, 5)]) {
+      expect(report.pass).toBeNull();
+      expect(report.dhwr?.pump?.availableHeadAtDutyFt).toBeNull();
+      expect(report.unverified).toContainEqual(expect.stringMatching(/curve covering 2 gpm/i));
+      expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+      expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "pump_duty_unknown" }));
+    }
+    expect(check(0, 2).report.pass).toBe(true);
+    expect(check(2, 4).report.pass).toBe(true);
+  });
+
+  it("withholds a pass for a connected pump with no curve or complete duty rating", () => {
+    const incomplete: Record<string, number>[] = [{}, { rated_gpm: 5 }, { rated_head_ft: 30 }];
+    for (const rating of incomplete) {
+      const { report, sizing } = ratedLoop(rating);
+      expect(report.dhwr?.pump?.meetsDuty).toBeNull();
+      expect(report.pass).toBeNull();
+      expect(report.unverified).toContainEqual(expect.stringMatching(/pump curve.*rated flow and head/i));
+      expect(sizing.findings).toContainEqual(expect.objectContaining({ elementId: "p1", severity: "warning", code: "pump_duty_unknown" }));
+    }
+    expect(ratedLoop({}, 0.5).report.pass).toBe(false);
+    expect(ratedLoop({ rated_gpm: 2, rated_head_ft: 30 }).report.pass).toBe(true);
+  });
+
+  it("compares the rated point with the required duty without claiming head at a higher flow", () => {
+    const { report, sizing } = ratedLoop({ rated_gpm: 0.5, rated_head_ft: 500 });
+    expect(report.pass).toBe(false);
+    expect(sizing.dhwr?.pump?.meetsDuty).toBe(false);
+    expect(report.dhwr?.pump?.availableHeadAtDutyFt).toBeNull();
+    for (const message of [report.warnings.find(w => w.elementId === "p1")?.message, sizing.findings.find(f => f.code === "pump_undersized")?.message]) {
+      expect(message).toMatch(/rated.*0\.5 gpm.*500 ft.*2 gpm/i);
+      expect(message).not.toContain("delivers 500 ft at 2 gpm");
+    }
+  });
 
   it("withholds pump duty until the balancing loss is known and keeps known failures", () => {
     const loop = (headFt: number, maxVelocityFps = 8) => apply(buildDhwr(headFt, { designFlowGpm: 2, maxVelocityFps, fittingAllowancePct: 0 }), [

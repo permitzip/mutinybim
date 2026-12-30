@@ -101,6 +101,7 @@ const ADDED_ENVELOPE = [
   "envelope-missing-space-height",
   "envelope-missing-thermal-data",
   "envelope-opening-geometry",
+  "envelope-opening-past-top",
   "envelope-missing-thermal-zone",
 ];
 
@@ -108,7 +109,7 @@ const ADDED_ENVELOPE = [
 const ADDED_DRAWINGS = ["off-linked-drawing"];
 
 /** Named wall surface bindings (#416, #561), unbound wall tops short of the structure over them, wall end attachments (#715), wall recesses (#2365) and ceilings through a roof run immediately after the envelope rules, and what passes through a ceiling runs after the last of the group. */
-const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-top-structure-gap", "wall-end-junction", "wall-recess-fit", "ceiling-through-roof", "architecture.stair_arrival", "architecture.wall_rating_metadata", "architecture.continuous_surface_split", "ceiling-no-opening", "ceiling-riser-opening"];
+const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-top-structure-gap", "wall-end-junction", "wall-recess-fit", "cast-in-host", "ceiling-through-roof", "architecture.stair_arrival", "architecture.wall_rating_metadata", "architecture.continuous_surface_split", "ceiling-no-opening", "ceiling-riser-opening"];
 
 /** The Architecture add-on's door clearance check (MEP and components in a door's swing or landing), in the coordination group after the stair arrival. */
 // A typed wall checked against its type's thickness: after the door clearance rules, before the 1300 add-on group.
@@ -168,11 +169,13 @@ const ADDED_PLUMBING_VENT_LAYOUT = [
   "wet-vent-order",
   "wet-vent-connections",
   "dry-vent-rise",
+  "dry-vent-rise-review",
   "vent-drain-back",
   "air-admittance-valve-check",
   "vent-roof-terminal",
   "vent-roof-review",
   "vent-header-sizing",
+  "vent-header-review",
   "common-vent",
 ];
 
@@ -180,10 +183,14 @@ const ADDED_PLUMBING_VENT_LAYOUT = [
 // so the new document rule follows edited-operator-view in the filtered rows.
 const LOST_ANCHOR: Row = [
   "annotation-lost-anchor", "warning", "documents", 1, undefined,
-  "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, or a note, tag or dimension on a 3D view whose element was deleted or is not drawn there",
+  "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, a note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a note standing outside its view's crop",
+];
+const NOTE_ABOUT_MISSING: Row = [
+  "note-about-missing-element", "warning", "documents", 1, undefined,
+  "A text note that names an element that was deleted",
 ];
 const PARALLEL_SUPPLY: Row = [
-  "parallel-supply-flow", "warning", "systems", 1, undefined,
+  "parallel-supply-flow", "warning", "systems", 2, undefined,
   "Stored pipe flow counts from one source on a shared supply header",
 ];
 const WATER_DROP: Row = [
@@ -192,7 +199,7 @@ const WATER_DROP: Row = [
 ];
 const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => {
   if (row[0] === "stale-print-before-issue") return [WATER_DROP, row];
-  if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR];
+  if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR, NOTE_ABOUT_MISSING];
   if (row[0] === "system-without-terminals") return [row, PARALLEL_SUPPLY];
   return [row];
 });
@@ -231,17 +238,22 @@ describe("c6x-lint-order", () => {
       // Then parts with cuts, slopes and bends measured as their real shape, and what lies along a slope inside a roof.
       // Circular sections at square ends and parallel barrels use the actual outside radius.
       // Round and oval sections near the clearance are read as a range between what holds them and their sampled corners.
-      // A slab part read by its body, a solid part through one no clash.
-      if (row[0] === "clash-hard") return [row[0], row[1], row[2], 13, row[4], row[5]];
+      // A slab part read by its body, a solid part through one no clash. A member part starts none.
+      // A pipe through a seated cast-in sleeve uses its bore for the shared phases.
+      if (row[0] === "clash-hard") return [row[0], row[1], row[2], 15, row[4], row[5]];
       if (row[0] === "clash-self") return [row[0], row[1], row[2], 3, row[4], row[5]];
-      if (row[0] === "clash-soft") return [row[0], row[1], row[2], 13, row[4], row[5]];
+      if (row[0] === "clash-soft") return [row[0], row[1], row[2], 15, row[4], row[5]];
       if (row[0] === "clearance-intrusion") return [row[0], row[1], row[2], 4, row[4], "Something inside a part's clearance or an opening's fixed keep-out zone"];
-      if (row[0] === "outside-building") return [row[0], row[1], row[2], 10, ["wall", "room", "space"], row[5]];
+      if (row[0] === "outside-building") return [row[0], row[1], row[2], 12, ["wall", "room", "space"], row[5]];
       if (row[0] === "no-host") return [row[0], row[1], row[2], 4, ["ceiling", "organization"], "A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height"];
-      if (row[0] === "floating-equipment") return [row[0], row[1], row[2], 8, ["space"], row[5]];
-      if (row[0] === "buried-equipment") return [row[0], row[1], row[2], 3, row[4], row[5]];
+      if (row[0] === "floating-equipment") return [row[0], row[1], row[2], 9, ["space"], row[5]];
+      if (row[0] === "buried-equipment") return [row[0], row[1], row[2], 4, row[4], row[5]];
+      // Source edits recheck remote sewers. Only the two missing-protection checks changed which loads qualify.
+      if (row[0] === "sewer-floor-needs-pump" || row[0] === "sewer-floor-needs-backwater") return [row[0], row[1], row[2], 2, ["load_point"], row[5]];
+      if (row[0] === "sewer-floor-through-backwater") return [row[0], row[1], row[2], row[3], ["load_point"], row[5]];
       if (row[0] === "zero-flow-terminal" || row[0] === "view-shows-nothing" || row[0] === "viewport-off-sheet") return [row[0], row[1], row[2], 2, row[4], row[5]];
       if (row[0] === "dedicated-space-intrusion") return [row[0], row[1], row[2], row[3], row[4], "A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E))"];
+      if (row[0] === "unit-sanity") return [row[0], row[1], row[2], 2, row[4], row[5]];
       if (row[0] === "empty-schedule-on-sheet") return [row[0], row[1], row[2], row[3], row[4], "A schedule placed on a sheet with no rows, or one that couldn't be checked"];
       if (row[0] === "title-field-not-printing") return [row[0], row[1], row[2], row[3], row[4], "A sheet field is set but the title block doesn't print it, or it prints the model id, or the title block couldn't be checked"];
       return row;
@@ -266,7 +278,8 @@ describe("c6x-lint-order", () => {
     const slabOpening: Row = [SLAB_OPENING_INVALID, "warning", "placement", 1, undefined, "A slab opening outside the slab, duplicated, overlapping another or crossing itself"];
     const symbolReview: Row = ["electrical-plan-symbol-review", "warning", "placement", 2, undefined, "A wall outlet resembling a floor box, a boxed disconnect label or a fixture drawn over a downlight"];
     const wallHost: Row = ["wall-receptacle-host", "warning", "placement", 1, undefined, "A wall receptacle with no attached host"];
-    const ranked = [...expected.slice(0, firstLoad), planSymbol, symbolReview, wallHost, ...conduit, ...expected.slice(firstLoad)];
+    const wireReview: Row = ["branch-wire-review", "warning", "electrical", 1, ["determination", "part", "part_type"], "Branch conductors differ from project defaults or exceed the voltage drop target"];
+    const ranked = [...expected.slice(0, firstLoad), planSymbol, symbolReview, wallHost, ...conduit, ...expected.slice(firstLoad).flatMap((row) => row[0] === "load-voltage-mismatch" ? [row, wireReview] : [row])];
     expect(now).toEqual(ranked.flatMap((row) => row[0] === "makeup-air-tempering-unknown" ? [row, ...controls] : row[0] === "no-host" ? [row, slabOpening] : [row]));
     expect(activeLintRules().filter((r) => conduit.some(([id]) => r.id === id)).map(lintRuleRank)).toEqual([650, 650, 650, 650]);
   });
@@ -313,7 +326,10 @@ describe("c6x-lint-order", () => {
     expect(ids.indexOf("backflow-protection-insufficient")).toBeLessThan(at);
     expect(ids.indexOf("unvented-fixture-trap")).toBeLessThan(at);
     for (const r of rules.slice(at, at + ADDED_PLUMBING_VENT_LAYOUT.length)) {
-      expect(r.version).toBe(({ "vent-roof-terminal": 3, "vent-roof-review": 2, "air-admittance-valve-check": 2 } as Record<string, number>)[r.id] ?? 1);
+      expect(r.version).toBe(({
+        "dry-vent-rise": 2, "air-admittance-valve-check": 2, "vent-roof-terminal": 3,
+        "vent-roof-review": 2, "vent-header-sizing": 2,
+      } as Record<string, number>)[r.id] ?? 1);
       expect(r.pack).toBe("systems");
       expect(lintRuleRank(r)).toBe(915);
     }
@@ -354,8 +370,8 @@ describe("c6x-lint-order", () => {
     const rules = activeLintRules();
     const door = rules.filter((r) => ADDED_DOOR_CLEARANCE.includes(r.id));
     expect(door.map((r) => [r.id, r.severity, r.pack, r.version, lintRuleRank(r)])).toEqual([
-      ["architecture.door_clearance", "warning", "architecture", 8, 1296],
-      ["architecture.exterior_door_landing", "error", "architecture", 7, 1296],
+      ["architecture.door_clearance", "warning", "architecture", 9, 1296],
+      ["architecture.exterior_door_landing", "error", "architecture", 8, 1296],
       ["architecture.door_landing_side", "info", "architecture", 2, 1296],
     ]);
     expect(rules.findIndex((r) => r.id === "architecture.stair_arrival")).toBeLessThan(rules.indexOf(door[0]!));

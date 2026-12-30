@@ -1,3 +1,6 @@
+import { parseConductorSize, sizeLabel } from "@permitzip/bim-calc";
+import { electricalLinkDesign } from "../catalog/feeder-types";
+import { readBranchWireSettings, DEFAULT_BRANCH_WIRE_SETTINGS } from "../circuiting/wire-settings";
 import {
   drawingCaps,
   peerReads,
@@ -35,7 +38,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { roundWireCorners } from "./wire-corners";
 import { crossesThrough, drawControlLine, wireHalfGap, type WireSegment } from "./wire-strokes";
-import { categoryLook } from "@permitzip/bim-kernel/categories";
+import { categoryLook, hiddenById } from "@permitzip/bim-kernel/categories";
 import { DEFAULT_TYP_LABEL_TEMPLATE, typLabelFrom, typLabelTemplateOf } from "../catalog/drafting-standard";
 import { distributionKindOf, distributionOf, distributionSupplyLink, electricalConnectorOf } from "../connections/systems";
 import { isLightingController, isLowVoltageControl, switchGroups } from "../controls/switch-groups";
@@ -1459,16 +1462,16 @@ function linkGraphic(model: ModelState, view: ViewElement, link: ServiceLink, sh
         }
         const viaMatch = desc.match(/\bVIA\s+(?:TIME\s*CLOCK|CONTACTOR|RELAY|PHOTOCELL|EM\s*TRANSFER|UPS)\b/);
         if (viaMatch) tags.push(viaMatch[0]);
-        const cond = l.electrical?.conductors;
-        const rating = l.electrical?.ratingA;
-        if (
-          settings.style === "chamfered" &&
-          cond &&
-          rating &&
-          ((rating <= 20 && cond.phaseSize !== "12" && cond.phaseSize !== "14") ||
-            (rating > 20 && rating <= 30 && cond.phaseSize !== "10" && cond.phaseSize !== "12"))
-        ) {
-          tags.push(`#${cond.phaseSize} ${cond.material.toUpperCase()}`);
+        const design = electricalLinkDesign(l);
+        const rating = design?.ratingA;
+        if (settings.style === "chamfered" && (rating === 15 || rating === 20 || rating === 30)) {
+          const cond = design?.conductors;
+          const stated = cond?.phaseSize ?? readBranchWireSettings(model.elements).copper[rating];
+          const size = parseConductorSize(stated);
+          const material = cond?.material ?? "cu";
+          if (size !== DEFAULT_BRANCH_WIRE_SETTINGS.copper[rating] || material !== "cu") {
+            tags.push(`${size ? sizeLabel(size) : stated} ${material.toUpperCase()}`);
+          }
         }
         if (tags.length > 0) parts.push(`(${tags.join(", ")})`);
       }
@@ -1713,6 +1716,8 @@ export function deriveCircuitGraphics(model: ModelState, view: ViewElement, show
   const links = new Map<string, ServiceLink>();
   for (const part of shown.values()) {
     for (const id of Object.values(part.served ?? {})) {
+      // A plan can keep the devices and switch legs but hide their power circuit.
+      if (hiddenById(view.props, id)) continue;
       const link = model.elements[id];
       if (link?.kind !== "service_link") continue;
       if (link.role === "branch" || (link.role === "feeder" && link.trade === "electrical" && settings.hints[id])) links.set(id, link);

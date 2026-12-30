@@ -26,7 +26,7 @@ function Schedule({ b, editBlocked }: { b: Building; editBlocked: string | null 
     return null
   }
   const workflow = useElectricalWorkflow({
-    projectId: model.modelId, model, selectedIds: [], submit, editBlocked, modelToolsBlocked: null,
+    projectId: model.modelId, actorName: 'Sample', model, selectedIds: [], submit, editBlocked, modelToolsBlocked: null,
     activeTab: '', place: jest.fn(), notify: jest.fn(), select: jest.fn(), pickPartAt: jest.fn(),
   })
   if (view.kind !== 'view' || !view.props?.formSchedule) throw new Error('Missing feeder schedule')
@@ -77,6 +77,29 @@ test('one save edits a shared mark while preserving individual overrides, below 
   expect(feederTypeOf(b.head.elements, 'F225')).toEqual(type)
   expect(row('F225').queryByText(/350/)).toBeNull()
   expect(printed()).not.toContainEqual(expect.stringContaining('350'))
+})
+
+test('clearing a neutral size leaves it unknown until the user chooses No neutral', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: type })
+  const refresh = await open(b)
+  const edit = () => fireEvent.click(row('F225').getByText('Edit feeder type'))
+  const save = () => { fireEvent.click(screen.getByTestId('ft-save')); refresh() }
+  const wires = () => feederTypeOf(b.head.elements, 'F225')?.conductors
+  edit()
+  expect(screen.getByLabelText('No neutral')).toBeDisabled()
+  change('Neutral size', '')
+  save()
+  expect(wires()).not.toHaveProperty('neutralCount')
+  edit()
+  fireEvent.click(screen.getByLabelText('No neutral'))
+  save()
+  expect(wires()?.neutralCount).toBe(0)
+  edit()
+  expect(screen.getByLabelText('No neutral')).toBeChecked()
+  change('Neutral size', '4/0')
+  save()
+  expect(wires()).toEqual(type.conductors)
 })
 
 test('an uncatalogued two-pole feeder prints the same three conductors before and after saving its type', async () => {

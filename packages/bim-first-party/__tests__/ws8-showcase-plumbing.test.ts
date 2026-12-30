@@ -16,6 +16,8 @@
  *    hyperlinks in SVG and PDF exports).
  */
 
+import { WALL_HEAD_SYSTEM } from "../src/seed/showcase-wall-openings";
+import { RUN_PARTS_FAMILIES, RUN_PARTS_STORM_SYSTEM, RUN_PARTS_WATER_SYSTEMS } from "../src/seed/showcase-run-parts";
 import { ifgcEdition } from "@permitzip/bim-calc";
 import {
   buildSheetSceneFor,
@@ -307,11 +309,11 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
         discipline: "plumbing",
         excludeSystemIds: [
           "sys-p001-valve-ordinary", "sys-p001-valve-open", "sys-p001-valve-closed",
-          IRRIGATION.systemId, "sys-s627-water", "sys-s649-water", "sys-s649-water-b", "sys-s650-flange", "sys-s650-small",
-          "sys-s650-large", "sys-s649-drain", "sys-s649-drain-b",
-          "imp.showcase-ifc-pitched-reducer.showcase-ifc-pitched-reducer-sanitary", "sys-p117-sanitary",
-          VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, "sys-p112-cutback",
-        ],
+          IRRIGATION.systemId,
+          "sys-s627-water", "sys-s649-water", "sys-s649-water-b", "sys-s650-flange", "sys-s650-small",
+          "sys-s650-large", "sys-s649-drain", "sys-s649-drain-b", "imp.showcase-ifc-fittings.showcase-ifc-fittings-sanitary",
+          "imp.showcase-ifc-pitched-reducer.showcase-ifc-pitched-reducer-sanitary", "sys-p117-sanitary", "sys-p151-angles",
+          VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, "sys-p112-cutback", ...RUN_PARTS_WATER_SYSTEMS, RUN_PARTS_STORM_SYSTEM, WALL_HEAD_SYSTEM], excludeCategories: [...RUN_PARTS_FAMILIES],
       });
     }
 
@@ -533,7 +535,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     const ventNote = model.elements["note-p102-venting-check"];
     const ventNoteText = ventNote?.kind === "drawing_item" ? JSON.stringify(ventNote) : "";
     expect(ventNoteText).toContain("VENTING CHECK (IPC CHAPTER 9)");
-    expect(ventNoteText).toContain("9 fixtures, 12 venting layout rules, no findings.");
+    expect(ventNoteText).toContain("9 fixtures, 14 venting layout rules, no findings.");
     expect(ventNoteText).toMatch(/Horizontal wet vent \(912\): WC-1, WC-2, WC-3, WC-4/);
     const venting = analyzeVentLayout(model);
     // Only the two vents P-119 draws open below their roof. The P-001 valve detail has none: its drain has a stack vent to the open air (IPC 918.7).

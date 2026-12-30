@@ -2,6 +2,7 @@ import { parameterUnit, fromSI, isLegacyParamUnit, isUnitCode, kindsOfUnit, unit
 import { PART_HOSTING_MODES, type PartHostingMode } from "./part-hosting-modes";
 export { PART_HOSTING_MODES, PARTS_HUNG_HOSTING_FEATURE, isHungHosting, knownHostingMode, type PartHostingMode } from "./part-hosting-modes";
 import { rotatePlanVector } from "./geometry";
+import { isLiveElement } from "./store";
 import { z } from "zod";
 import type { ClassId, ParameterDef } from "./registry/types";
 import type { BimElement, Discipline, ParamValue, PartInstance, PartTypeElement, Vec2 } from "./types";
@@ -37,6 +38,7 @@ import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelHasFileSkins, partModelHasS
 import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
 import { PARTS_INTERACTION_GRIPS_FEATURE } from "./part-model/grips";
 import { partBehaviorIssues, partBehaviorsSchema } from "./part-model/behavior-point";
+import { hasEmissionFields, MATERIALS_EMISSION_FEATURE } from "./materials/material-fields";
 import { MATERIALS_PAINT_2_FEATURE } from "./materials/painting";
 import { isPartMaterialRef, materialsNeedPaint2, partBodyMaterials, PARTS_MATERIALS_FEATURE, partMaterialsSchema, partOwnMaterial } from "./materials/part-materials";
 import { PARTS_BEHAVIORS_FEATURE, type PartBehaviorSubject } from "./part-model/behaviors";
@@ -502,6 +504,12 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** The type stored for a part, if still active. Missing types and soft deletions supply no defaults or connectors. */
+export function livePartType(elements: Readonly<Record<string, BimElement | undefined>>, part: Pick<PartInstance, "typeId">): PartTypeElement | undefined {
+  const type = elements[part.typeId];
+  return type?.kind === "part_type" && isLiveElement(type) ? type : undefined;
+}
+
 /**
  * A part type that stands for a slab: a slab the import brought in as its exact shape, because no slab or roof record
  * holds it, and that is written back as one (its stored export class, from an IfcSlab). Checks that tell a slab from
@@ -517,6 +525,18 @@ export function partIsSlab(elements: Readonly<Record<string, BimElement | undefi
   if (el.kind !== "part") return false;
   const type = elements[el.typeId];
   return type?.kind === "part_type" && partTypeIsSlab(type);
+}
+
+/**
+ * A part type that stands for building fabric in coordination: a slab (`partTypeIsSlab`), or a member (a mullion, a
+ * rafter, a stringer) the import brought in as its exact shape and that is written back as an IfcMember. Services are
+ * checked against parts of it; they start no clash of their own, and past the floor's edge they aren't equipment
+ * outside the building. Read from the stored class, never a name; a type moved to another category is no longer written
+ * back as a member, so it isn't one here. A member is no slab: what asks for floor asks `partTypeIsSlab`.
+ */
+export function partTypeIsFabric(type: PartTypeElement): boolean {
+  const { category, source } = type.definition;
+  return partTypeIsSlab(type) || (category === "generic" && source.kind === "ifc" && source.exportClass !== undefined && /^IfcMember$/i.test(source.entity));
 }
 
 /** A part made to share a filled opening, such as a sill pan or a frame
@@ -1027,6 +1047,12 @@ function interactionIssues(def: PartTypeDefinition, poses: TypePoses | null): Pa
     if (!i.states && !i.level && i.bounceMm === undefined && i.signal === undefined && !i.moves && i.trigger !== "climb" && i.trigger !== CARRY_TRIGGER) issues.push({ field: at, message: `${i.name} does nothing; give it states to move between, a level to turn, a bounce, a signal or something it moves` });
     if (i.states && i.level) issues.push({ field: `${at}.level`, message: `${i.name} has both states and a level; give it one of them` });
     if (i.level && modelShapeParams(def).has(i.level.param)) issues.push({ field: `${at}.level`, message: `${i.name}: ${i.level.param} changes a body's drawn shape rather than only moving its joints; a level sets a joint parameter, or a name of its own` });
+    if (i.waterJet) {
+      const { param } = i.waterJet;
+      const numeric = i.level?.param === param || i.states?.some(state => typeof state.values[param] === "number");
+      if (!numeric) issues.push({ field: `${at}.waterJet.param`, message: `${i.name} needs a numeric control for its water stream. Set ${param} in its states or use it as the level parameter.` });
+      if (!model || i.mover !== undefined) issues.push({ field: `${at}.waterJet`, message: `${i.name} needs a part with its own bodies and joints to show running water.` });
+    }
     if (i.how !== undefined && i.mover === undefined) issues.push({ field: `${at}.how`, message: `${i.name} says how to move but not what moves it; name a mover` });
     if (i.bounceMm !== undefined && i.trigger !== "stand") issues.push({ field: `${at}.bounceMm`, message: `${i.name} throws a person standing on it, so its trigger is stand` });
     if (i.returnAfterSeconds !== undefined && !i.states) issues.push({ field: `${at}.returnAfterSeconds`, message: `${i.name} has no states to go back to` });
@@ -2650,6 +2676,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (def.interactions?.some(interactionNeedsFeature3)) out.push(PARTS_INTERACTIONS_3_FEATURE);
   if (def.behaviors) out.push(PARTS_BEHAVIORS_FEATURE);
   if (def.materials) out.push(PARTS_MATERIALS_FEATURE);
+  if (def.materials?.some(hasEmissionFields)) out.push(MATERIALS_EMISSION_FEATURE);
   if (materialsNeedPaint2(def.materials)) out.push(MATERIALS_PAINT_2_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {
     out.push(PARTS_SECTIONS_FEATURE);

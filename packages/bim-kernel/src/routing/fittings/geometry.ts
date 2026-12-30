@@ -59,6 +59,9 @@ export interface FittingBody {
   readonly faces: Readonly<Record<string, ConnectorFace>>;
   /** How far the body reaches into the element linked at each port (that element's straight piece is cut back by this). */
   readonly takeoffs: Readonly<Record<string, number>>;
+  /** Explicit trapped turn. Distance along the outlet from the virtual intersection
+   * to the crest, and elevation of the crest centreline relative to that intersection. */
+  readonly outletCrest?: { readonly alongMm: number; readonly riseMm: number; readonly invertRiseMm: number };
   /** Elbows and offsets: centreline radius (mm). */
   readonly radiusMm?: number;
   /** Transitions: body length; offsets: length along the run. */
@@ -1220,6 +1223,28 @@ export function ringPoint(r: Ring, phi: number): RunPoint {
   const lateral = dot3(delta, across);
   const height = Math.sqrt(Math.max(0, radius * radius - lateral * lateral));
   return add3(point, scale3(normal, height - dot3(delta, normal)));
+}
+
+/** Matched rows for drawing and exporting a loft. The curved rim keeps the
+ * exact samples of the adjoining straight. Only a mixed transition subdivides
+ * a rectangle. Retain all four corners even at 12 and 20 samples, where the
+ * 45 degree directions fall between two samples. */
+export function loftRim(r: Ring, other: Ring, samples: number): RunPoint[] {
+  if (r.shape === "rect" && other.shape === "rect") {
+    return [0, 1, 2, 3].map(k => ringPoint(r, Math.PI / 4 + (k * Math.PI) / 2));
+  }
+  const out: RunPoint[] = [];
+  const quarter = samples / 4;
+  for (let i = 0; i < samples; i++) {
+    let slot = i;
+    if (r.shape === "rect") {
+      const quadrant = Math.floor(i / quarter);
+      const corner = (quadrant + 0.5) * quarter;
+      if (i === (quadrant % 2 === 0 ? Math.ceil(corner) : Math.floor(corner))) slot = corner;
+    }
+    out.push(ringPoint(r, (2 * Math.PI * slot) / samples));
+  }
+  return out;
 }
 
 const meshMemo = new WeakMap<FittingBody, FittingMesh>();

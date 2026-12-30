@@ -7,11 +7,12 @@ import { modelLevels, viewFloorMm } from "./levels";
 import { levelOf } from "./fields/providers/level-room";
 import { slabTopRange } from "./placement/slab-top";
 import { readSlabEdgeThickenings } from "./placement/slab-edge-thickening";
-import { componentBaseMm, storedComponentHeightMm } from "./elements/component-box";
+import { componentBaseMm, flatFinishSkin, storedComponentHeightMm } from "./elements/component-box";
 import { elementSlots, elementValues, freezeElements } from "./store";
 import { activePackSet } from "./packs/scope";
 import type { PackSet } from "./packs/set";
-import type { RunPoint } from "./routing/types";
+import type { PhaseStanding } from "./organization/standing";
+import { aabbOf, type Aabb3, type Point3 } from "./math/point-bounds";
 import { VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE, VIEW_WALKER_FEATURE, walkProfileNeedsWalker, walkProfileSchema, type WalkProfile } from "./walk/body";
 import type { DetailLevel, ViewProps } from "./documents";
 import { gridArcOf } from "./datums/grid-curve";
@@ -35,7 +36,7 @@ import { walkLabelSchema, walkPointSchema, walkRadiusSchema } from "./walk/place
  * World millimetres: plan x east, y north, z up from project zero.
  */
 
-export type Point3 = RunPoint;
+export { aabbOf, type Aabb3, type Point3 } from "./math/point-bounds";
 
 /** Where a saved 3D view looks from. Its projection is the view's `projection` prop. */
 export interface View3dCamera {
@@ -57,11 +58,6 @@ export interface CropBox3d {
 
 export const CROP_FACES = ["x+", "x-", "y+", "y-", "z+", "z-"] as const;
 export type CropFace = (typeof CROP_FACES)[number];
-
-export interface Aabb3 {
-  readonly min: Point3;
-  readonly max: Point3;
-}
 
 /** A plane as `normal · p + constant >= 0` on the kept side. */
 export interface KeepPlane {
@@ -233,16 +229,6 @@ export function boxAabb(box: CropBox3d): Aabb3 {
   return aabbOf(boxCorners(box));
 }
 
-export function aabbOf(points: readonly Point3[]): Aabb3 {
-  let min = p(Infinity, Infinity, Infinity);
-  let max = p(-Infinity, -Infinity, -Infinity);
-  for (const q of points) {
-    min = p(Math.min(min.x, q.x), Math.min(min.y, q.y), Math.min(min.z, q.z));
-    max = p(Math.max(max.x, q.x), Math.max(max.y, q.y), Math.max(max.z, q.z));
-  }
-  return { min, max };
-}
-
 /** An unturned box over world bounds. */
 export function boxFromAabb(bounds: Aabb3, rotationDeg = 0): CropBox3d {
   const half = p(
@@ -351,15 +337,15 @@ function floorOf(model: ModelState, el: BimElement): number {
  * height), else at the floor. Physical studies can request solid bodies
  * only, so a symbol or path never stands in for a solid. A print fit
  * requests the bodies drawn at its detail, including floors and ceilings. */
-export function elementsAabb(model: ModelState, ids: readonly string[], options?: { readonly solidOnly?: boolean; readonly printedDetail?: DetailLevel }): Aabb3 | null {
+export function elementsAabb(model: ModelState, ids: readonly string[], options?: { readonly solidOnly?: boolean; readonly printedDetail?: DetailLevel; readonly standing?: PhaseStanding }): Aabb3 | null {
   const points: Point3[] = [];
   for (const id of ids) {
     const el = model.elements[id];
     if (!el || NOT_MODEL.has(el.kind) || ("deleted" in el && el.deleted) || (el.kind === "part" && el.planned !== undefined)) continue;
     const floor = floorOf(model, el);
     const solid = options?.printedDetail
-      ? viewSolid3d(model, el, floor, undefined, options.printedDetail)
-      : elementSolid(model, el, floor);
+      ? viewSolid3d(model, el, floor, options.standing, options.printedDetail)
+      : elementSolid(model, el, floor, "display", options?.standing);
     const before = points.length;
     for (const piece of solid?.pieces ?? []) points.push(...piece.r0, ...piece.r1);
     if (solid?.mesh) points.push(...meshAabbCorners(solid.mesh.positions));
@@ -455,6 +441,8 @@ function drawnBodyHeights(el: BimElement, floorMm: number): readonly [number, nu
     return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : null;
   }
   if (el.kind === "component") {
+    const skin = flatFinishSkin(el, floorMm);
+    if (skin) return [skin.z0, skin.z1];
     const height = storedComponentHeightMm(el);
     if (height === null) return null;
     const base = floorMm + componentBaseMm(el);

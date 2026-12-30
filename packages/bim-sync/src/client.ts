@@ -31,7 +31,7 @@ import { PointReadsBuilder } from "./point-reads-idle";
 import { ASK_SERVER_TYPES, type AskApproval, type AskClientMessage, type AskReport, type AskServerMessage, type HeardAsks } from "./meetings/ask-agent";
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
-import { presenceSchema, type ClientMessage, type Presence, type ServerMessage } from "./protocol";
+import { presenceSchema, type ClientMessage, type Presence, type ServerMessage, type WelcomeMessage } from "./protocol";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
@@ -146,7 +146,11 @@ export interface SyncClientEvents {
   onModelArriving?(share: number): void;
   /** Fired whenever the view changes: confirmed head + local predictions. */
   onView?(view: ModelState, info: { confirmedRevision: number; pending: number }): void;
+  /** An edit of ours was taken in, whoever sent it (a schedule grid sends its own). Before anything can answer it. */
+  onSubmitted?(request: CommandRequest): void;
   onOutcome?(request: CommandRequest, outcome: CommitOutcome, recovered?: boolean): void;
+  /** The server has no record of an edit whose save is being checked (`unfoundSaves`). It is asked again. */
+  onSaveUnfound?(request: CommandRequest): void;
   /** `guest`: let in by a link under a name nobody checked. */
   onPresence?(connectionId: string, presence: Presence | null, guest?: boolean): void;
   /** The meeting on this model: how many are in, and (once joined) what happens in it. */
@@ -199,6 +203,9 @@ const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access",
 
 /** What this server can pass on. An older one refuses a whole message over an action it can't read, and the walker would vanish. */
 function presenceFor(server: Protocol | undefined, activity: Presence["activity"]): Presence["activity"] {
+  if (activity.kind === "camera") {
+    return peerHas(server, PROTOCOL_FEATURES.cameraPose) ? activity : { kind: "idle" };
+  }
   if (activity.kind !== "idle" || !activity.walk) return activity;
   if (activity.walk.round && !peerHas(server, PROTOCOL_FEATURES.walkRound)) {
     const { round: _round, ...alone } = activity.walk;
@@ -333,8 +340,17 @@ export class SyncClient implements SyncAdapter {
   private readonly submitted = new Map<string, CommandRequest>();
   /** The kernel also needs opt-out support for a batch that rewrites an existing choice. */
   private readonly letteringSaves = new Set<string>();
+  /** The same zero-rise grip means different edits on either side of this feature. */
+  private readonly gradeSaves = new Map<string, {
+    supported: boolean;
+    reads: Set<string>;
+    writes: Set<string>;
+    followers: Set<string>;
+  }>();
   /** After losing write access, earlier edits can only ask for their own receipt, even on a later promotion. */
   private readonly receiptOnly = new Set<string>();
+  /** Those of `receiptOnly` the server said it has no record of, on this connection. */
+  private readonly unfound = new Set<string>();
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   /** Confirmed revision at each unanswered head check: an answer may be older than newer live updates. */
   private headChecks: { revision: number; refused: number }[] = [];
@@ -671,9 +687,19 @@ export class SyncClient implements SyncAdapter {
     timedWork("read a model server message", undefined, () => this.take(raw));
   }
 
+  /** A whole model from a hub in this process (`HubConnection.inProcess`), in the order it was sent among `receive`'s messages. */
+  receiveWelcome(welcome: WelcomeMessage): void {
+    this.welcomeParts = null;
+    if (!isServerMessage(welcome)) return console.error("[bim-sync] server sent an invalid welcome");
+    timedWork("read a model server message", undefined, () => this.act(welcome));
+  }
+
   private take(raw: string): void {
     const msg = this.readFrame(raw);
-    if (!msg) return;
+    if (msg) this.act(msg);
+  }
+
+  private act(msg: Exclude<ServerMessage, { type: "welcome_part" }>): void {
     switch (msg.type) {
       case "welcome": {
         // Asked for a branch: never show another model's data under its name (an older server serves Main for any id).
@@ -715,6 +741,8 @@ export class SyncClient implements SyncAdapter {
         this.durableRevision = msg.durableRevision ?? welcomeRevision;
         this.serverProtocol = msg.protocol;
         this.markReceiptOnly(msg.canWrite);
+        // This copy may hold them after all: ask again before saying they are missing.
+        this.unfound.clear();
         this.confirmed = sliceModel(withReadableSettings(msg.model), this.interest);
         this.copyGeneration = peerHas(msg.protocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) ? msg.copyGeneration : undefined;
         // A fresh copy: earlier changesets stay true unless the model went backwards or the branch rebased.
@@ -736,7 +764,7 @@ export class SyncClient implements SyncAdapter {
         if (this.pending.length > 0) this.resendPending();
         // Edits already seen committed whose answer was lost with the old connection: ask again.
         for (const request of this.submitted.values()) {
-          if (this.receiptOnly.has(request.idempotencyKey)) this.readReceipt(request);
+          if (this.receiptOnly.has(request.idempotencyKey) || this.gradeReceipt(request.idempotencyKey)) this.readReceipt(request);
           else if (!this.pending.includes(request)) this.send({ type: "command", request });
         }
         if (rebasedBranch && msg.branch) this.events.onBranchState?.(msg.branch);
@@ -825,8 +853,13 @@ export class SyncClient implements SyncAdapter {
       case "outcome": {
         const req = this.submitted.get(msg.idempotencyKey);
         if (msg.type === "save_receipt") {
-          if (!req || !this.receiptOnly.has(msg.idempotencyKey)) return;
+          if (!req || (!this.receiptOnly.has(msg.idempotencyKey) && !this.gradeReceipt(msg.idempotencyKey))) return;
           if (!msg.outcome) {
+            // A withheld grip isn't one: it can still be sent to a server that keeps its grade.
+            if (this.receiptOnly.has(msg.idempotencyKey)) {
+              this.unfound.add(msg.idempotencyKey);
+              this.events.onSaveUnfound?.(req);
+            }
             this.emitSaveState();
             return;
           }
@@ -835,9 +868,13 @@ export class SyncClient implements SyncAdapter {
         if (!outcome) return;
         // On this host an in-memory commit and a saved snapshot are separate.
         if (outcome.status === "committed" && peerHas(this.serverProtocol, PROTOCOL_FEATURES.savedSnapshotReceipts) && (msg.type !== "outcome" || !msg.savedSnapshot)) return;
-        const recovering = this.receiptOnly.delete(msg.idempotencyKey);
+        this.unfound.delete(msg.idempotencyKey);
+        const recovering = this.receiptOnly.delete(msg.idempotencyKey) || msg.type === "save_receipt";
+        // A durable answer can be ahead of the welcome. Never predict or resend the grip during catch-up.
+        if (recovering) this.pending = this.pending.filter(request => request.idempotencyKey !== msg.idempotencyKey);
         this.submitted.delete(msg.idempotencyKey);
         this.letteringSaves.delete(msg.idempotencyKey);
+        this.settleGrade(msg.idempotencyKey);
         this.stopRetry(msg.idempotencyKey);
         const firstSent = this.sentAt.get(msg.idempotencyKey);
         this.sentAt.delete(msg.idempotencyKey);
@@ -995,6 +1032,7 @@ export class SyncClient implements SyncAdapter {
     if (cached && cached.confirmed === this.confirmed && samePending(cached.pending, this.pending)) return cached.view;
     let model = this.confirmed;
     for (const req of this.pending) {
+      if (this.heldForGrade(req.idempotencyKey)) continue;
       const res = this.predict(model, req.command);
       if (res.ok) model = { ...res.model, revision: model.revision };
     }
@@ -1062,7 +1100,7 @@ export class SyncClient implements SyncAdapter {
    * never upgrades, so neither does the prediction. The server also waits for
    * every other connected peer, so a prediction can still be answered without it.
    */
-  private predict(model: ModelState, command: Command, needsLettering?: () => void) {
+  private predict(model: ModelState, command: Command, uses?: (feature: string) => void) {
     const server = this.serverProtocol;
     if (command.type === "batch_edits" && command.exactCopy !== undefined &&
         (!peerHas(server, PROTOCOL_FEATURES.exactBatchCopyGeneration) || !this.copyGeneration ||
@@ -1070,7 +1108,7 @@ export class SyncClient implements SyncAdapter {
       return { ok: false as const, error: { code: "conflict" as const, message: "This edit was previewed on another copy or its copy identity is missing. Preview it again before applying.", elementIds: [] } };
     }
     return decideWithUpgrades(command, (feature) => {
-      if (feature === PROTOCOL_FEATURES.documentsPrintCapitalsOptOut) needsLettering?.();
+      uses?.(feature);
       return peerHas(server, feature);
     }, () => executeCommand(model, command, this.commandContext()));
   }
@@ -1089,6 +1127,56 @@ export class SyncClient implements SyncAdapter {
     return this.pending.length + this.receiptOnly.size;
   }
 
+  /**
+   * Keys of edits whose save is being checked, that the server has no record of and that our model doesn't show.
+   * They can stay so for good, so nothing should wait for them.
+   */
+  unfoundSaves(): readonly string[] {
+    return [...this.unfound].filter((key) => !this.history.some((cs) => cs.idempotencyKey === key));
+  }
+
+  private gradeChanged(key: string): boolean {
+    const original = this.gradeSaves.get(key)?.supported;
+    return original !== undefined && original !== peerHas(this.serverProtocol, PROTOCOL_FEATURES.routingDragGrade);
+  }
+
+  private heldForGrade(key: string): boolean {
+    for (const [id, save] of this.gradeSaves) {
+      if ((id === key || save.followers.has(key)) && this.gradeChanged(id)) return true;
+    }
+    return false;
+  }
+
+  /** Don't let edits to the same records overtake a withheld grip, including records in its batch. */
+  private trackGrade(key: string, grip: boolean, result: Extract<ReturnType<typeof executeCommand>, { ok: true }>): boolean {
+    if (!grip && !this.gradeSaves.size) return true;
+    const reads = Object.keys(result.readSet);
+    const writes = [...result.changedIds, ...result.removedIds];
+    const parents = [...this.gradeSaves].filter(([, save]) =>
+      writes.some(id => save.reads.has(id) || save.writes.has(id)) || reads.some(id => save.writes.has(id)));
+    if (parents.some(([id]) => this.gradeChanged(id))) return false;
+    for (const [, save] of parents) {
+      save.followers.add(key);
+      for (const id of reads) save.reads.add(id);
+      for (const id of writes) save.writes.add(id);
+    }
+    if (grip) this.gradeSaves.set(key, {
+      supported: peerHas(this.serverProtocol, PROTOCOL_FEATURES.routingDragGrade),
+      reads: new Set(reads), writes: new Set(writes), followers: new Set(),
+    });
+    return true;
+  }
+
+  private settleGrade(key: string): void {
+    const held = this.gradeChanged(key) ? this.gradeSaves.get(key) : undefined;
+    this.gradeSaves.delete(key);
+    if (!held?.followers.size || this.status === "offline" || this.helloAt !== null) return;
+    this.viewCache = null;
+    for (const request of this.pending) {
+      if (held.followers.has(request.idempotencyKey) && !this.receiptOnly.has(request.idempotencyKey)) this.send({ type: "command", request });
+    }
+  }
+
   saveState(): SaveState {
     const waiting = this.retrying.size > 0 || this.status === "degraded";
     const explicitReceipts = peerHas(this.serverProtocol, PROTOCOL_FEATURES.saveReceipts) || peerHas(this.serverProtocol, PROTOCOL_FEATURES.savedSnapshotReceipts);
@@ -1096,13 +1184,15 @@ export class SyncClient implements SyncAdapter {
     const blockedCopy = (!peerHas(this.serverProtocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) || !this.copyGeneration)
       && [...this.submitted.values()].some(req => req.command.type === "batch_edits" && req.command.exactCopy !== undefined);
     const blockedLettering = this.letteringSaves.size > 0 && !peerHas(this.serverProtocol, PROTOCOL_FEATURES.documentsPrintCapitalsOptOut);
-    const pending = explicitReceipts || blockedCopy || blockedLettering ? Math.max(this.pendingCount(), this.submitted.size) : this.pendingCount();
+    const blockedGrade = this.gradeSaves.size > 0 && [...this.gradeSaves.keys()].some(key => this.gradeChanged(key));
+    const pending = explicitReceipts || blockedCopy || blockedLettering || blockedGrade ? Math.max(this.pendingCount(), this.submitted.size) : this.pendingCount();
     const offline = this.status === "offline" && pending > 0 && explicitReceipts;
     const message = offline ? "Connection lost. Your save is unconfirmed. Keep this tab open."
+      : blockedGrade ? "A pipe edit is unconfirmed. Keep this tab open and reconnect to a server with the same pipe slope support."
       : blockedLettering ? "A drawing lettering save is unconfirmed. Reconnect to an updated model server."
       : blockedCopy ? "An exact-copy save is unconfirmed. Reconnect to a model server that supports it."
       : this.receiptOnly.size > 0 ? "Checking your earlier save. Keep this tab open." : waiting ? this.storageMessage : null;
-    return { pending, retrying: this.retrying.size, message, ...(offline || blockedCopy || blockedLettering || this.receiptOnly.size ? { unconfirmed: true } : {}) };
+    return { pending, retrying: this.retrying.size, message, ...(offline || blockedCopy || blockedLettering || blockedGrade || this.receiptOnly.size ? { unconfirmed: true } : {}) };
   }
 
   submit(command: Command, opts: SubmitOptions = {}): { ok: true; request: CommandRequest } | { ok: false; error: CommandError } {
@@ -1116,7 +1206,11 @@ export class SyncClient implements SyncAdapter {
       return { ok: false, error: { code: "invalid_value", message: refused, elementIds: [] } };
     }
     let needsLettering = false;
-    const predicted = this.predict(view, command, () => { needsLettering = true; });
+    let usesGrade = false;
+    const predicted = this.predict(view, command, feature => {
+      if (feature === PROTOCOL_FEATURES.documentsPrintCapitalsOptOut) needsLettering = true;
+      if (feature === PROTOCOL_FEATURES.routingDragGrade) usesGrade = true;
+    });
     if (!predicted.ok) return { ok: false, error: predicted.error };
     const startedAt = now();
     const request: CommandRequest = {
@@ -1126,6 +1220,11 @@ export class SyncClient implements SyncAdapter {
       command,
       clientSessionId: this.clientSessionId,
     };
+    // Internal trims plan their own exact pulls. Only an actual grip or its batch goes on the wire.
+    const grip = usesGrade && (command.type === "drag_run" || (command.type === "batch_edits" && command.commands.some(c => c.type === "drag_run")));
+    if (!this.trackGrade(request.idempotencyKey, grip, predicted)) {
+      return { ok: false, error: { code: "conflict", message: "Wait for the earlier pipe edit to save before editing these elements.", elementIds: [] } };
+    }
     if (needsLettering) this.letteringSaves.add(request.idempotencyKey);
     this.pending.push(request);
     // Reuse the prediction we just computed on `view` so the immediate view()
@@ -1137,6 +1236,7 @@ export class SyncClient implements SyncAdapter {
     };
     this.submitted.set(request.idempotencyKey, request);
     if (!this.sentAt.has(request.idempotencyKey)) this.sentAt.set(request.idempotencyKey, startedAt);
+    this.events.onSubmitted?.(request);
     // While awaiting welcome on a reconnected socket (or offline), keep the edit queued until
     // welcome clamps baseRevision on failover — never transmit a pre-failover baseRevision early.
     if (this.helloAt === null && this.status !== "offline") {
@@ -1176,6 +1276,12 @@ export class SyncClient implements SyncAdapter {
     // A read-only tab shows the confirmed model while its original save is being checked.
     this.pending = this.pending.filter(request => !this.receiptOnly.has(request.idempotencyKey));
     return true;
+  }
+
+  // A writer can ask for a durable answer without replaying the grip. Unlike an access
+  // downgrade, a missing receipt still allows a later retry on a compatible authority.
+  private gradeReceipt(key: string): boolean {
+    return this.gradeChanged(key) && peerHas(this.serverProtocol, PROTOCOL_FEATURES.saveReceipts);
   }
 
   private readReceipt(request: CommandRequest): void {
@@ -1219,6 +1325,7 @@ export class SyncClient implements SyncAdapter {
     if (!req || this.receiptOnly.has(key) || peerHas(this.serverProtocol, PROTOCOL_FEATURES.savedSnapshotReceipts)) return;
     this.submitted.delete(key);
     this.letteringSaves.delete(key);
+    this.settleGrade(key);
     this.stopRetry(key);
     if (this.retrying.size === 0) this.storageMessage = null;
     const firstSent = this.sentAt.get(key);
@@ -1238,7 +1345,7 @@ export class SyncClient implements SyncAdapter {
       entry.timer = null;
       if (this.helloAt !== null || this.status === "offline") return;
       const request = this.submitted.get(key);
-      if (request && this.receiptOnly.has(key)) this.readReceipt(request);
+      if (request && (this.receiptOnly.has(key) || this.gradeReceipt(key))) this.readReceipt(request);
       else if (request && this.pending.includes(request)) this.send({ type: "command", request });
     }, delay);
     this.retrying.set(key, entry);
@@ -1293,7 +1400,9 @@ export class SyncClient implements SyncAdapter {
     this.pendingArea = null;
     this.submitted.clear();
     this.letteringSaves.clear();
+    this.gradeSaves.clear();
     this.receiptOnly.clear();
+    this.unfound.clear();
     this.sentAt.clear();
   }
 
@@ -1317,6 +1426,10 @@ export class SyncClient implements SyncAdapter {
   }
 
   private send(msg: ClientMessage): void {
+    // Do not reinterpret an unanswered grip after a reconnect, or rewrite an edit under the same key.
+    if (msg.type === "command" && this.gradeSaves.size &&
+        (this.heldForGrade(msg.request.idempotencyKey) ||
+         (this.gradeSaves.has(msg.request.idempotencyKey) && (this.status === "offline" || this.helloAt !== null)))) return;
     // Retry paths bypass prediction. Wait for this connection's own welcome
     // before trusting the server to preserve an explicit lettering opt-out.
     if (msg.type === "command" && this.letteringSaves.has(msg.request.idempotencyKey) &&
