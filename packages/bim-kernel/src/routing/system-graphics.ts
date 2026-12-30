@@ -4,7 +4,7 @@ import type { Pen } from "../drawing/sheet";
 import { activeServiceRegistry, serviceById, type ServiceRegistry } from "../services/registry";
 import type { MepSystem } from "./types";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
-export { SERVICE_LINE_CODE_POINT, systemLineCode, type ServiceLineCodeDef } from "./service-line-code";
+export { ownLineCode, RUN_LINE_CODE_KEY, RUN_LINE_CODE_MAX, runLineCode, SERVICE_LINE_CODE_POINT, systemLineCode, type ServiceLineCodeDef } from "./service-line-code";
 export { SERVICE_BRANCH_POINT, isUprightTop, serviceBranchesFrom, serviceContinuesFrom, type ServiceBranchDef } from "./service-branch";
 
 /**

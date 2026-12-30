@@ -17,7 +17,7 @@ import type { ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../
 import type { RunLabelMove } from "../documents";
 import type { Pen } from "./sheet";
 import { drawInsulationPlan } from "./insulation";
-import { styleOfSystemId, systemLineCode } from "../routing/system-graphics";
+import { styleOfSystemId } from "../routing/system-graphics";
 import { partClearances } from "../spatial";
 import { clearanceLabel } from "../part-model/clearance";
 import type { DetailLevel } from "../part-model/schema";
@@ -329,9 +329,9 @@ export function drawsCentreline(solid: ElementSolid, look: { readonly singleLine
 }
 
 /** The system's line pattern and weight (system-graphics.ts): vent dashed, cold water dash-dot, gas long dash, or the system's own. */
-export function systemLine(model: ModelState, systemId: string): { readonly dash: number[] | undefined; readonly weight: Pen | undefined; readonly lineCode: string | undefined } {
+export function systemLine(model: ModelState, systemId: string): { readonly dash: number[] | undefined; readonly weight: Pen | undefined } {
   const style = styleOfSystemId(model.elements, systemId);
-  return { dash: style?.dash ? [...style.dash] : undefined, weight: style?.weight, lineCode: systemLineCode(model.elements, systemId) };
+  return { dash: style?.dash ? [...style.dash] : undefined, weight: style?.weight };
 }
 
 const RECT_HIDDEN_DASH: readonly number[] = [1.4, 0.9];

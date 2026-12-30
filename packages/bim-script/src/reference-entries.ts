@@ -1680,6 +1680,20 @@ export default defineScript({
     topics: ["showLineCodes", "inline code", "system graphics", "line pattern", "line weight", "line code", "schematic", "colour", "piping style"],
   },
   {
+    name: "routes.setLineCode",
+    summary: "Print a line code of its own on chosen runs (\"CD\" on a condensate leg drawn on a sanitary system). Only the label changes, in plans, sheets, PDF, tags and stacked callouts: the runs stay on their system, with its slope, sizing and connections, and the system's other runs print as before. Name pieces with `segments`, a drawn run with `handle`, or a connected run with `run` (branches off it are left alone). `null` goes back to the system's code; \"\" prints none. Draw condensate on a condensate system where you can: it prints CD by itself. To change a whole system use routes.setSystemGraphics. Read run_segment, run_fitting and mep_system. See the run-line-codes example.",
+    signature: "setLineCode(ctx: ScriptContext, spec: LineCodeSpec): readonly string[]",
+    example: route(`    const leg = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    routes.setLineCode(ctx, { handle: leg, lineCode: "CD" });`),
+    topics: ["condensate label", "SAN", "CD", "line code", "inline code", "override label", "relabel pipe", "one run", "wrong label", "service code", "reset label"],
+  },
+  {
+    name: "routes.lineCode",
+    summary: "What a straight piece prints on drawings, whether that is a code of its own (`own`), the code its system gives (`systemCode`), and the system it is on. Read run_segment and mep_system.",
+    signature: "lineCode(ctx: ScriptContext, segmentId: string): LineCodeReadout",
+    example: route(`    const leg = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    ctx.report("printed", routes.lineCode(ctx, leg.segment(1)));`),
+    topics: ["line code", "inline code", "label", "condensate label", "what does it print"],
+  },
+  {
     name: "routes.reachableFrom",
     summary: "Every part, segment and fitting reachable from `seeds`, and the segments and fittings (of `system`, when given) none of them reaches. Walks part.links, run_fitting.ports[].link, run_fitting.host and run_segment.links/branches both ways, so equipment joined through a fitting port counts as connected. Reads part, run_segment, run_fitting (and mep_system to name a system).",
     signature: "reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability",

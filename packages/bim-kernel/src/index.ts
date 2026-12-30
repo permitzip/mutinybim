@@ -192,6 +192,7 @@ export * from "./routing/system-label";
 export * from "./routing/pipe/commands";
 export * from "./routing/system-graphics";
 export * from "./routing/set-system-graphics";
+export * from "./routing/run-line-code";
 export * from "./annotation/rich-text";
 export * from "./annotation/text-patch";
 export * from "./annotation/text-layout";

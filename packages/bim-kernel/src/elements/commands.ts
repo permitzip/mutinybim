@@ -1,5 +1,6 @@
 import { organizationOf, phasesCoexist } from "../organization/model";
 import { openEndValueRefusal } from "../connections/open-end-values";
+import { runLineCodeRefusal } from "../routing/run-line-code";
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
@@ -482,6 +483,8 @@ function geometryValueRefusal(el: BimElement, incoming: Readonly<Record<string, 
   }
   const openEnd = openEndValueRefusal(el, incoming, elements);
   if (openEnd) return openEnd;
+  const lineCode = runLineCodeRefusal(el, incoming);
+  if (lineCode) return lineCode;
   return kindRowOf(el.kind)?.validateValues?.(el, incoming, elements) ?? null;
 }
 

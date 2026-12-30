@@ -12199,6 +12199,19 @@ export interface CommentMarkupSpec {
   readonly color?: string; readonly widthMm?: number; readonly author?: string; readonly status?: MarkupStatus;
   readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
 }
+/** The runs to label: straight pieces, a run this script drew, or the connected run holding one piece. Give one of the three. */
+export interface LineCodeSpec {
+  readonly segments?: readonly string[]; readonly handle?: RouteHandle; readonly run?: string;
+  /** Up to 12 characters. null: the system's code again. "": print none. */
+  readonly lineCode: string | null;
+}
+export interface LineCodeReadout {
+  /** What drawings print, or null for no code. */
+  readonly printed: string | null;
+  /** The piece's own code: null when it has none, "" when it prints none. */
+  readonly own: string | null;
+  readonly systemCode: string | null; readonly systemId: string; readonly systemName: string; readonly systemKind: string;
+}
 /** What routes.legalAngles needs: the run's domain, and its system and size when known. */
 export interface RunAngleConstraintsInput {
   readonly domain: Extract<EditCommand, { type: "route_run" }>["domain"]; readonly systemKind?: string; readonly size?: RunSize;

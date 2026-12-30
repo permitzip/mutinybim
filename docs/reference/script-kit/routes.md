@@ -60,6 +60,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.branchOptions`](#routesbranchoptions): The ways a pipe can join a trunk from a point: straight into a 45° wye or a square takeoff, or with one elbow.
 - [`routes.planLRoute`](#routesplanlroute): Computes a clean in-plane orthogonal route (1 straight leg, 2-leg L-bend, or 3-leg Z-jog) between two plan points, optionally honoring connector exit/entry directions.
 - [`routes.setSystemGraphics`](#routessetsystemgraphics): Single-line service codes move along a run to clear fittings, crossings, labels and pinned leader dots.
+- [`routes.setLineCode`](#routessetlinecode): Print a line code of its own on chosen runs ("CD" on a condensate leg drawn on a sanitary system).
+- [`routes.lineCode`](#routeslinecode): What a straight piece prints on drawings, whether that is a code of its own (`own`), the code its system gives (`systemCode`), and the system it is on.
 - [`routes.reachableFrom`](#routesreachablefrom): Every part, segment and fitting reachable from `seeds`, and the segments and fittings (of `system`, when given) none of them reaches.
 - [`routes.fittingTypes`](#routesfittingtypes): For a vertical tailpiece turning into a graded plastic drain arm, choose dwv.fixture_p_trap in drain_turn_vh (example dwv-fitting-rules).
 - [`routes.fittingSlots`](#routesfittingslots): The `fittings` slots a route of `domain` on a system of `systemKind` fills, so `routes.along`, `routes.branch` and `routes.drop` name one the kernel will use.
@@ -3143,6 +3145,60 @@ export default defineScript({
   run(ctx) {
     routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(-1), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });
     routes.setSystemGraphics(ctx, "san-1", { pattern: "solid", weight: "medium", lineCode: "SAN" });
+  },
+});
+```
+
+</details>
+
+## routes.setLineCode
+
+Print a line code of its own on chosen runs ("CD" on a condensate leg drawn on a sanitary system). Only the label changes, in plans, sheets, PDF, tags and stacked callouts: the runs stay on their system, with its slope, sizing and connections, and the system's other runs print as before. Name pieces with `segments`, a drawn run with `handle`, or a connected run with `run` (branches off it are left alone). `null` goes back to the system's code; "" prints none. Draw condensate on a condensate system where you can: it prints CD by itself. To change a whole system use routes.setSystemGraphics. Read run_segment, run_fitting and mep_system. See the run-line-codes example.
+
+```ts
+setLineCode(ctx: ScriptContext, spec: LineCodeSpec): readonly string[]
+```
+
+Topics: condensate label, SAN, CD, line code, inline code, override label, relabel pipe, one run, wrong label, service code, reset label
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const leg = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+    routes.setLineCode(ctx, { handle: leg, lineCode: "CD" });
+  },
+});
+```
+
+</details>
+
+## routes.lineCode
+
+What a straight piece prints on drawings, whether that is a code of its own (`own`), the code its system gives (`systemCode`), and the system it is on. Read run_segment and mep_system.
+
+```ts
+lineCode(ctx: ScriptContext, segmentId: string): LineCodeReadout
+```
+
+Topics: line code, inline code, label, condensate label, what does it print
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const leg = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+    ctx.report("printed", routes.lineCode(ctx, leg.segment(1)));
   },
 });
 ```
