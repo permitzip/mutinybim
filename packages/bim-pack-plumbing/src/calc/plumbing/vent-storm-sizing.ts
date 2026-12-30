@@ -428,9 +428,12 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
         served.set(n, { node: n, dfu: sanitary ? (sanitary.walk.own.get(sanitary.node) ?? 0) : 0, sanitary, stack: sanitary ? stacks.via(sanitary.walk, sanitary.node) : null, onStack: false, onDrain: false });
       } else if (el?.kind === "run_segment" || el?.kind === "run_fitting") {
         const sanitary = findSanitary(views, (_w, s) => s === n);
-        // A vent on a stack's own pipe vents the stack; on a horizontal drain it relieves that drain.
+        // A vent continuing a short vertical fixture drop is an individual
+        // vent. Treating it as a horizontal relief tap loses independent
+        // drops when the component takes the largest relieved drain load.
         const own = sanitary ? stacks.own(n) : null;
-        served.set(n, { node: n, dfu: sanitary ? (sanitary.walk.load.get(sanitary.node) ?? 0) : 0, sanitary, stack: own ?? (sanitary ? stacks.via(sanitary.walk, sanitary.node) : null), onStack: own !== null, onDrain: sanitary !== null && own === null });
+        const fixtureDrop = el.kind === "run_segment" && vertical(el) && !own;
+        served.set(n, { node: n, dfu: sanitary ? (sanitary.walk.load.get(sanitary.node) ?? 0) : 0, sanitary, stack: own ?? (sanitary ? stacks.via(sanitary.walk, sanitary.node) : null), onStack: own !== null, onDrain: sanitary !== null && own === null && !fixtureDrop });
       }
     }
     // Developed length from the open air to where the walk enters each node (a branch counts from where it leaves its pipe, not the pipe's far end).
@@ -498,7 +501,10 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
       const drain = drainServed(model, b.served);
       drainOf.set(n, drain);
       const ventStackRun = vertical(seg) && b.served.some((s) => s.stack !== null) && stacks.own(n) !== null;
-      if (carriesStackVent || onStack || (vertical(seg) && drain?.role === "stack") || ventStackRun) stackClass.add(n);
+      // 710 uses the stack column for vertical drain sizing even on a
+      // short fixture drop. Require a drainage stack for 906.1.
+      const commonStack = vertical(seg) && drain?.role === "stack" && stacks.own(drain.segment.id) !== null;
+      if (carriesStackVent || onStack || commonStack || ventStackRun) stackClass.add(n);
     }
     // 906.1 note a: a stack vent or vent stack's developed length runs from its vent connection to the open air.
     const classFar = new Map<Node, number>();
@@ -546,7 +552,9 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
         // 906.1: the units connected to the stack, at its base; a vent tied into a drain counts at least what that drain carries.
         dfu = served906.length > 0 ? Math.max(sumStackDfu(served906, b.served) + loose, drainMax) : b.served.reduce((sum, s) => sum + s.dfu, 0);
         const sized = served906.map((s) => stackDiameter(model, s, proposedBySeg));
-        const largest = Math.max(drain?.inches ?? 0, ...sized);
+        // Multiple stacks can empty into a larger horizontal building
+        // drain. That common downstream pipe is not a 904.5 stack.
+        const largest = Math.max(0, ...sized);
         if (served906.length >= 2) {
           ventKind = "vent_header";
           // 904.5: from the base of the most distant stack to the open air, as a direct extension of one stack.
