@@ -28,13 +28,13 @@ export function showcaseHorizontalBranchRuns(): readonly Command[] {
 
 export function showcaseHorizontalBranchSheet(model: ModelState): readonly Command[] {
   const ids = Object.values(model.elements).filter((e) => (e.kind === "run_segment" || e.kind === "run_fitting") && e.id.startsWith("p158-")).map((e) => e.id);
-  const props = { discipline: "mechanical" as const, scale: 48, groupDisplay: { [GROUP]: "show" as const } };
+  const props = { discipline: "mechanical" as const, scale: 16, groupDisplay: { [GROUP]: "show" as const } };
   return [
     { type: "create_group", groupId: GROUP, name: "P-158 Horizontal Branches", description: "Synthetic pipe; shown only on P-158.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: GROUP },
     { type: "create_view", viewId: "view-p158-plan", name: "Branches · plan", viewType: "floor_plan", crop: { min: pt(-2, -2), max: pt(34, 12) }, props: { ...props, level: "Level 1" } },
     { type: "create_sheet", sheetId: SHEET, number: "P-158", name: "HORIZONTAL BRANCHES INTO A MAIN", discipline: "plumbing", group: "Plumbing", sortOrder: 658 },
-    { type: "place_viewport", viewportId: "vp-p158-plan", sheetId: SHEET, viewId: "view-p158-plan", center: { x: 240, y: 330 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-p158-plan", sheetId: SHEET, viewId: "view-p158-plan", center: { x: 398, y: 320 }, scale: 16 },
     {
       type: "create_text_note", itemId: "note-p158-horizontal-branches", ownerId: SHEET, at: { x: 45, y: 55 }, width: 520,
       paragraphs: [
