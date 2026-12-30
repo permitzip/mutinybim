@@ -2,7 +2,7 @@ import { ipcTables } from "@permitzip/bim-calc";
 import { lengthText, loadIndexOf, questionsOnElements, unitSystemOf, type BimElement } from "@permitzip/bim-kernel";
 import { dfuAtSewerConnection, floorsAgainstSewer, gravityDrainCapacity, sewagePumpCheck, smallestGravityDrain, type GravityCapacityTable } from "../drainage/gravity";
 import { indirectWasteSolidJoints } from "../drainage/indirect";
-import { drainageLoadsByFloor, drainageRoleOf, sewerConnectionOf } from "../drainage/read";
+import { drainageLoadsByFloor, drainageParts, drainageProtectionOf, drainageRoleOf, sewerConnectionOf } from "../drainage/read";
 import { drainOverDrainageUnits } from "../drainage/walk";
 import { outfallWalkFindingsAt, type OutfallWalkFindingCode } from "../drainage/outfall";
 import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
@@ -101,17 +101,30 @@ export const drainageRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["part"],
     reads: ["load_point"],
+    // A pump's valve protects its loads even when the sewer is outside the edit radius.
+    // The pump does not specify its discharge connection, so check each possible sewer.
+    readersOf({ model: elements }, changed) {
+      if (!changed.some(id => drainageRoleOf(elements, elements[id]) === "sewage_pump" && loadIndexOf(elements).servedBy(id).length > 0)) return [];
+      return drainageParts(elements).sewerConnections.flatMap(id => elements[id] ?? []);
+    },
     run: (ctx, el) => {
       if (!isRole(ctx, el, "sewer_connection")) return;
       const conn = sewerConnectionOf(ctx.model.elements, el.id);
       if (!conn || conn.rimMm === null) return;
       for (const f of floorsAgainstSewer(ctx.model.elements, conn)) {
         if (f.needValve.length === 0) continue;
+        const dependencies = new Set(f.needValve);
+        for (const id of f.needValve) {
+          const load = ctx.model.elements[id];
+          if (load?.kind !== "load_point") continue;
+          const { pumped, sourceId } = drainageProtectionOf(ctx.model.elements, load);
+          if (pumped && sourceId) dependencies.add(sourceId);
+        }
         ctx.emit({
           rule: "sewer-floor-needs-backwater",
           severity: "warning",
           elementIds: [el.id, f.levelId],
-          dependencyIds: f.needValve,
+          dependencyIds: [...dependencies],
           at: atPart(ctx, el, f.levelName),
           message: clip(`${f.levelName} (floor ${len(ctx, f.floorMm)}) is below the manhole cover at ${conn.label} (${len(ctx, conn.rimMm)}): ${loads(f.needValve.length)} need a backwater valve (IPC 715.1)`),
           fix: { tool: "bim_edit_load_point", hint: "name a backwater valve, or a sewage pump that has one, as their source (served_by)" },
@@ -190,17 +203,20 @@ export const drainageRules: readonly RuleDef[] = [
     title: "A sewer invert or rim taken as assumed or to be field verified, with no question asking for it",
     scope: "element",
     kinds: ["part"],
+    // A question can move to another sewer or be deleted without either part changing.
+    reads: ["question"],
     run: (ctx, el) => {
-      if (!isRole(ctx, el, "sewer_connection")) return;
       const els = ctx.model.elements;
       const conn = sewerConnectionOf(els, el.id);
       if (!conn || conn.confidence === "verified" || (conn.invertMm === null && conn.rimMm === null)) return;
-      if (questionsOnElements(els, [conn.id]).some((q) => q.status !== "withdrawn")) return;
+      const questions = questionsOnElements(els, [conn.id]);
+      if (questions.some((q) => q.status !== "withdrawn")) return;
       const what = conn.invertMm !== null && conn.rimMm !== null ? "invert and rim are" : conn.invertMm !== null ? "invert is" : "rim is";
       ctx.emit({
         rule: "sewer-elevation-unverified",
         severity: "info",
         elementIds: [el.id],
+        ...(questions.length > 0 ? { dependencyIds: questions.map(q => q.id) } : {}),
         at: atPart(ctx, el),
         message: clip(`${conn.label}'s ${what} ${conn.confidence === "field_verify" ? "to be verified in the field" : "assumed"}, and no question asks the contractor to verify ${what.endsWith("are") ? "them" : "it"}`),
         fix: { tool: "bim_set_parameters", hint: "add a question on it in the Questions panel, or set elevation_confidence to verified once measured" },
