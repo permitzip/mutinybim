@@ -3345,6 +3345,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
   },
   {
+    name: "split-schedule",
+    title: "Split a schedule too tall for its sheet",
+    builds: "Places 170 floor drains and their schedule, fills the first sheet with it from top to bottom margin, then carries the rest on in a second column and on a second sheet with documents.continueSchedule. Adding 12 drains moves the rows along by themselves, and documents.scheduleSections reports how many each section prints.",
+    topics: ["split schedule", "schedule too long", "schedule too tall", "continue schedule", "schedule columns on sheet", "continued on next sheet", "schedule runs off sheet", "schedule overflow"],
+  },
+  {
     name: "keep-tags-on-replacement",
     title: "Replace a collector and keep its tags",
     builds: "Tags a condensate collector, draws a larger one beside it, points the tags at the new one with documents.retargetTags, then deletes the old collector. The tag keeps its place, look and leader and prints the new size.",

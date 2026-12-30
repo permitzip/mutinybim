@@ -260,7 +260,7 @@ export function ViewsSheetsPanel({ playbackForView, onOpenPlayback, model, canEd
     const map = new Map<string, string>()
     if (!index) return map
     const numbers = new Map(index.sheets.map((s) => [s.id as string, s.number]))
-    for (const [viewId, placements] of index.placementsByView) map.set(viewId, placements.map((vp) => numbers.get(vp.sheetId) ?? '').join(', '))
+    for (const [viewId, placements] of index.placementsByView) map.set(viewId, [...new Set(placements.map((vp) => numbers.get(vp.sheetId) ?? ''))].join(', '))
     return map
   }, [index])
   // The sheet a view is first placed on, for listing views in the set's order.
