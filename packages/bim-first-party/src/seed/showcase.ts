@@ -105,7 +105,7 @@ import { showcaseBucketCuts, showcaseBucketCutSheet, showcaseBucketGround } from
 import { showcasePool } from "./showcase-pool";
 import { showcaseRoad } from "./showcase-road";
 import { showcaseRoadGrading } from "./showcase-road-grading";
-import { showcaseRoadJunction } from "./showcase-road-junction";
+import { showcaseRoadJunction, showcaseRoadTrees } from "./showcase-road-junction";
 import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseZoningEnvelope } from "./showcase-zoning-envelope";
 import { showcaseCadastralParcel } from "./showcase-cadastral-parcel";
@@ -198,7 +198,7 @@ import { showcaseIntakeBriefs } from "./showcase-project-intake";
 import { actionReviewShowcaseCommands } from "./action-review-showcase";
 import { assistantChangeReviewShowcaseCommands } from "./assistant-change-review-showcase";
 import { approvalConsequencesShowcaseCommands } from "./approval-consequences-showcase";
-import { branchCloseShowcaseCommands } from "./branch-close-showcase";
+import { branchCloseAndReopenShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
 import { branchMessagesShowcaseCommands } from "./branch-messages-showcase";
 import { mergeChecksShowcaseCommands } from "./merge-checks-showcase";
@@ -243,6 +243,7 @@ import { showcaseReferenceAreaPlate } from "./showcase-reference-area";
 import { showcaseReferenceRegionsPlate } from "./showcase-reference-regions";
 import { showcaseLoadBasisTable } from "./showcase-load-basis";
 import { showcaseUtilityBoundaryTable } from "./showcase-utility-boundary";
+import { showcaseTransformerCandidates } from "./showcase-transformer-candidates";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
@@ -380,6 +381,7 @@ import { showcaseWaterFeatures, showcaseWaterFeaturesSheet } from "./showcase-wa
 import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape";
 import { showcaseCatalogMatch } from "./showcase-catalog-match";
 import { showcaseLayerPackages } from "./showcase-layer-packages";
+import { showcaseDetection, showcaseDetectionSheet } from "./showcase-detection";
 import { showcaseHostReview, showcaseHostReviewSheet } from "./showcase-host-review";
 import { showcaseFinishAssembly } from "./showcase-finish-assembly";
 import { RUN_INSULATION_SYSTEM, showcaseRunInsulationRuns, showcaseRunInsulationSheet } from "./showcase-run-insulation";
@@ -5351,9 +5353,16 @@ function buildShowcase(modelId: string): ModelState {
       at: { x: 60, y: 63 }, width: 280, textSize: 3,
       paragraphs: [
         { runs: [{ text: "ROOF SUPPORT   /   RTU-1", bold: true }] },
-        { runs: [{ text: "Run export-sheet-set-pdf to print this roof plan and M-101 together in one PDF." }] },
+        { runs: [{ text: "Run export-sheet-set-pdf or sheet-sets to print this roof plan and M-101 together in one PDF from the saved Mechanical Review Set." }] },
         { runs: [{ text: "Run linked-roof-seats for deck height and linked-clearance for service access. Linked depths measure bounds overlap. Verify in section." }] },
       ],
+    },
+    {
+      type: "create_sheet_set",
+      setId: "sheet-set-mech-review",
+      name: "Mechanical Review Set",
+      sheetIds: ["sheet-m201", "sheet-m101"],
+      purpose: "Review set",
     },
 
     // ---- Typical Unit Load Template + Synced Load Points (#656) ----
@@ -9205,6 +9214,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLoadBasisTable(m));
   // G-942's third table (#2348): the utility service boundary at switchboard MDP, with an unlinked service letter and estimate and no utility charge.
   m = runCmds(m, showcaseUtilityBoundaryTable(m));
+  // G-942's fourth table (#229): the 45, 75 and 112.5 kVA library transformers compared with what LP-1 needs.
+  m = runCmds(m, showcaseTransformerCandidates(m));
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
@@ -9227,7 +9238,7 @@ function buildShowcase(modelId: string): ModelState {
     ...actionReviewShowcaseCommands(),
     ...assistantChangeReviewShowcaseCommands(),
     ...approvalConsequencesShowcaseCommands(),
-    ...branchCloseShowcaseCommands(),
+    ...branchCloseAndReopenShowcaseCommands(),
     ...branchMergeIntoShowcaseCommands(),
     ...mergeChecksShowcaseCommands(),
     ...branchProposalsShowcaseCommands(),
@@ -9717,6 +9728,9 @@ function buildShowcase(modelId: string): ModelState {
   // A-1150: ways out of the main building, named stop by stop.
   m = runCmds(m, showcaseEgressRoutes());
   m = runCmds(m, showcaseFinishAssembly(m));
+  // E-943: smoke and CO devices against a stated requirement.
+  m = runCmds(m, showcaseDetection(m));
+  m = runCmds(m, showcaseDetectionSheet(m));
   // A-1152: which catalog record each of those materials is.
   m = runCmds(m, showcaseCatalogMatch());
   // A-1154: does the design studio's furniture fit?
@@ -10156,6 +10170,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRoadGrading());
   // C-129: a side street joined to a through street.
   m = runCmds(m, showcaseRoadJunction());
+  // C-135: street trees placed by station, none where the junction opens the verge (#221).
+  m = runCmds(m, showcaseRoadTrees(m));
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());
   m = runCmds(m, showcaseFanOverShaftSheet());

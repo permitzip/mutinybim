@@ -1818,6 +1818,7 @@ describe("createShowcaseDemoModel", () => {
       "E-207",
       "E-208",
       "E-209",
+      "E-943",
       "FP-601",
       "FP-602",
       "FP-604",
@@ -3353,6 +3354,12 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.some((p) => p.kind === "text" && p.text === "LIVE DRAWING INDEX" && p.anchor === "start")).toBe(true);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g063-drawing-index")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "E-943") {
+        const svg = sceneToSvg(scene).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        expect(svg).toContain("SMOKE AND CO DEVICES AGAINST A STATED REQUIREMENT");
+        expect(svg).toContain("NO LISTING STATED");
+        expect(svg).toContain("NO DEVICE FOR IT IN THE ROOM");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-209") {
         // One live block: the lighting sheet check, drawn from E-203 (showcase-lighting-sheet-check.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
@@ -3444,6 +3451,8 @@ describe("createShowcaseDemoModel", () => {
         // The third table: the utility service boundary at MDP, read on the saved model (showcase-utility-boundary.test.ts in the script kit).
         for (const text of ["UTILITY SERVICE BOUNDARY", "SERVICE POINT", "STILL MISSING"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g942-utility-boundary")).toBe(true);
+        // The fourth table compares transformer candidates for LP-1 without selecting one.
+        for (const text of ["TRANSFORMERS COMPARED FOR LP-1", "FAULT AT SECONDARY", "OF 45 kVA", "OF 75 kVA", "OF 112.5 kVA"]) expect(printed).toContain(text);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-947") {
         // One small plan of G-940's rooms, each boxed where Issue 2 changed it and labeled with both counts (risk-report-showcase.test.ts).
@@ -3686,6 +3695,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("CLOSE A FINISHED BRANCH WITHOUT DELETING IT");
         expect(flat(plainSvg)).toContain("MEP TEST BRANCH (CARRIED INTO UNIFIED SET)");
         expect(plainSvg).toContain("NOTHING IS DELETED");
+        expect(plainSvg).toContain("REOPEN THE SAME BRANCH FROM MAIN");
+        expect(plainSvg).toContain("BRANCH-REOPEN");
+        expect(plainSvg).toContain("CRAH-1");
       }
       if (sh.number === "G-712") {
         const plainSvg = joined(svg);

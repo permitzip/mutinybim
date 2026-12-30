@@ -1311,6 +1311,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });\n    ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod, openingFits: compiled.summary.openingFits, zones: compiled.summary.counts.zones, splitRooms: compiled.summary.splitRooms });\n  },\n});\n`,
   },
   {
+    name: "thermal.planRoomExchange",
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling"],
+    signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
+    example: kitExampleSource("room-exchange"),
+  },
+  {
     name: "thermal.roomMesh",
     summary: "Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.",
     topics: ["room mesh", "blockMesh", "CFD domain"],
@@ -5610,6 +5618,8 @@ export type BranchApprovals = "each_step" | "none";
 export interface BranchApprovalsSpec { readonly approvals: BranchApprovals }
 /** branches.close target: a branch id, composite <model>~<branch id>, or exact name (never "main"), and an optional reason shown on the approval. */
 export interface BranchCloseSpec { readonly target: string; readonly reason?: string }
+/** Exact closed branch id from branches.list. Reopen on Main. */
+export interface BranchReopenSpec { readonly target: string }
 /** quantity, unit (a bim-units code), unitRate and deduction are optional; cost.checkReport reads them and reconciliation ignores them. */
 export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[]; readonly evidence?: DocumentEvidenceAnchor; readonly quantity?: number; readonly unit?: string; readonly unitRate?: MoneyAmount; readonly deduction?: true }
 export interface CostReport {
@@ -8103,7 +8113,7 @@ export interface SpiralSeamSpec { readonly pitch: Measure; readonly width: Measu
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
   insulation?: Extract<EditCommand, { type: "route_run" }>["insulation"] | null;
-  height?: Measure; points: { x: Measure; y: Measure; height?: Measure; /** This point's elbow: { family, params? }, or the family id alone. */ fitting?: { family: string; params?: Record<string, number | string> } | string }[]; from?: RouteEnd; to?: RouteEnd;
+  height?: Measure; points: { x: Measure; y: Measure; height?: Measure; /** How the height change at this point is made, over the route's riseStyle. */ riseStyle?: "vertical" | "45" | "60" | "22.5"; /** This point's elbow: { family, params? }, or the family id alone. */ fitting?: { family: string; params?: Record<string, number | string> } | string }[]; from?: RouteEnd; to?: RouteEnd;
   riseStyle?: "vertical" | "45" | "60" | "22.5" | "vertices"; turnAtStart?: boolean; capEnd?: boolean; zone?: string; /** Per slot { family, params? }, or the family id alone as shorthand for { family }. */ fittings?: { [slot in keyof NonNullable<Extract<EditCommand, { type: "route_run" }>["fittings"]>]?: NonNullable<Extract<EditCommand, { type: "route_run" }>["fittings"]>[slot] | string }; slope?: Slope; flow?: "with_points" | "against_points"; pumped?: boolean; id?: string;
 }
 export interface RouteHandle { readonly prefix: string; segment(n: number): string }
@@ -8567,6 +8577,29 @@ export interface DetachViewTemplateOptions {
   /** When true, discard the bound template's locked settings and revert to the view's prior local values instead of baking them in. */
   readonly reset?: boolean;
 }
+export interface SheetSetSpec {
+  id?: string;
+  name: string;
+  sheets: readonly string[];
+  purpose?: string | null;
+}
+export interface UpdateSheetSetSpec {
+  name?: string;
+  sheets?: readonly string[];
+  purpose?: string | null;
+}
+export interface SheetSetMemberSummary {
+  readonly id: string;
+  readonly number: string | null;
+  readonly title: string | null;
+}
+export interface SheetSetSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly purpose: string | null;
+  readonly sheetIds: readonly string[];
+  readonly sheets: readonly SheetSetMemberSummary[];
+}
 export interface ViewTemplateSpec {
   hideUnplacedMarks?: boolean;
   id?: string; name: string; description?: string;
@@ -8675,6 +8708,59 @@ export interface DaylightSpec {
   enabled?: boolean; skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number;
   sunAzimuthDeg?: number; sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
+export interface DetectionSpec {
+  /** Left out: only the inventory. */
+  readonly requirements?: readonly DetectionRequirementSpec[];
+}
+export interface DetectionResult {
+  readonly note: string;
+  readonly spaces: readonly { readonly spaceId: string; readonly space: string; readonly devices: readonly DetectionDeviceRow[] }[];
+  readonly outsideAnySpace: readonly DetectionDeviceRow[];
+  readonly planned: readonly string[];
+  readonly demolished: readonly string[];
+  readonly requirements: readonly DetectionAnswerRow[];
+  readonly spacesWithNoRequirement: readonly string[];
+}
+export interface DetectionRequirementSpec {
+  /** The space: its id, number or name. */
+  readonly space: string;
+  readonly senses: readonly DetectionSense[];
+  /** How many devices for each sense. Default 1. */
+  readonly count?: number;
+  /** Where the requirement comes from, with its edition. */
+  readonly source: string;
+  /** How far below the ceiling the device may be, to its placement point. */
+  readonly belowCeiling?: { readonly min?: Measure; readonly max?: Measure };
+  /** Least distance from the edge of the space, for a device that isn't on a wall. */
+  readonly fromWall?: Measure;
+}
+export interface DetectionDeviceRow {
+  readonly id: string;
+  readonly mark: string;
+  readonly senses: readonly DetectionSense[];
+  readonly listing: string | null;
+  readonly onWall: boolean;
+  readonly belowCeilingMm: number | null;
+  readonly ceilingSloped: boolean;
+  readonly fromWallMm: number | null;
+}
+export interface DetectionAnswerRow {
+  readonly spaceId: string;
+  readonly space: string;
+  readonly sense: DetectionSense;
+  readonly source: string;
+  readonly needed: number;
+  readonly status: "as_stated" | "not_as_stated" | "unknown";
+  readonly meets: readonly string[];
+  readonly others: readonly {
+    readonly id: string;
+    readonly mark: string;
+    readonly problems: readonly ("too_close_to_ceiling" | "too_far_below_ceiling" | "too_close_to_wall" | "listing_not_stated" | "no_ceiling_over_it" | "sloped_ceiling" | "no_single_outline")[];
+  }[];
+}
+export type DetectionSense = "smoke" | "co";
+
+
 export type FireAlarmCircuitTypeId = "SLC" | "NAC" | "IDC";
 export interface FireAlarmCircuitSpec {
   readonly type: FireAlarmCircuitTypeId; readonly panel: string; readonly devices?: readonly string[]; readonly name?: string;
@@ -8767,6 +8853,45 @@ export interface DaylightAnalysisSpec extends Omit<PhotometricsRunSpec, "dayligh
   skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number; sunAzimuthDeg?: number;
   sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
+export interface TransformerCandidatesSpec {
+  /** The board to feed, or a transformer already placed: its mark or id, or the placed part. */
+  readonly panel: string | PlacedPart;
+  /** The board it would be fed from. Absent: the primary voltage and the fault current aren't checked. */
+  readonly source?: string | PlacedPart;
+  /** Part types to compare, by library id (\`builtin:transformer-45kva@1\`) or by id in the model. Absent: every transformer type in the model. */
+  readonly types?: readonly string[];
+  readonly necEdition?: "2020" | "2023";
+  /** The rest are the demand choices \`ctx.read("electrical.loads", …)\` takes. */
+  readonly occupancy?: string;
+  readonly method?: string;
+  readonly profile?: string | Readonly<Record<string, unknown>>;
+  readonly facts?: Readonly<Record<string, number>>;
+}
+export type TransformerCandidatesResult = { readonly refused: string } | {
+  readonly refused?: undefined;
+  readonly for: string;
+  readonly source: string | null;
+  readonly basis: { readonly demandVa: number; readonly continuousVa: number; readonly system: string; readonly notes: readonly string[] };
+  readonly rules: { readonly id: string; readonly label: string; readonly placeholder: boolean };
+  /** Smallest rating first. The order isn't a recommendation. */
+  readonly candidates: readonly {
+    readonly typeId: string;
+    readonly name: string;
+    readonly kva: number | null;
+    readonly primary: string | null;
+    readonly secondary: string | null;
+    readonly result: TransformerCandidateCheck;
+    readonly checks: { readonly secondary: TransformerCandidateCheck; readonly primary: TransformerCandidateCheck; readonly load: TransformerCandidateCheck };
+    readonly reasons: readonly string[];
+    readonly loadingPercent: number | null;
+    readonly fullLoadA: { readonly primary: number; readonly secondary: number } | null;
+    readonly impedancePercent: number | null;
+    readonly secondaryFaultA: number | null;
+  }[];
+  readonly unresolved: readonly string[];
+};
+export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
+
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
@@ -11735,9 +11860,9 @@ export interface LayoutPointSet {
 export interface ExportModelSpec {
   /** Format-specific settings passed to the file writer. */
   readonly options?: Readonly<Record<string, unknown>>;
-  /** Use format "pdf" with scope { sheet: "M-101" } for one review sheet, { sheets: ["M-101", "A-101"] } for one ordered PDF, or { view: "Floor Plan - Level 1" } for one standalone view review PDF. Use format "png" with scope { sheet } or { view } to save a sheet or view PNG to Files (or pass save: true to documents.renderSheet / documents.renderView / markups.renderSheet / markups.renderView). Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
+  /** Use format "pdf" with scope { sheet: "M-101" } for one review sheet, { sheets: ["M-101", "A-101"] } for an ordered list of sheets, { sheetSet: "Permit Set" } for a saved native sheet set in its authored print order, or { view: "Floor Plan - Level 1" } for one standalone view review PDF. Use format "png" with scope { sheet } or { view } to save a sheet or view PNG to Files (or pass save: true to documents.renderSheet / documents.renderView / markups.renderSheet / markups.renderView). Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
   readonly format?: string;
-  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] } | { readonly sheetSet: string };
   readonly label?: string;
   readonly fileName?: string;
   readonly detail?: "fine" | "medium" | "coarse";
@@ -19198,6 +19323,25 @@ export interface ScriptAnalysisRequest {
 export type BuildingTerrain = "Country" | "Suburbs" | "City" | "Ocean" | "Urban";
 export type ThermalMassMode = "layered_mass" | "material_mass" | "composite_mass" | "no_mass" | "default";
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
+export interface RoomExchangeSpec {
+  readonly spaceId: string;
+  readonly caseId: string;
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type RoomExchangePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly spec: RoomExchangeSpec;
+  readonly revision: number;
+  readonly originM: readonly number[];
+  readonly dimensionsM: readonly number[];
+  readonly counts: readonly number[];
+  readonly cells: number;
+  readonly review: readonly string[];
+};
+
 export interface RoomMeshSpec {
   readonly spaceId: string;
   readonly maxCellM: number;
@@ -21524,7 +21668,31 @@ export interface FfeScheduleRow {
  * How an item's source compares with the revisions the caller says are current. \`not_checked\`: the caller gave no current
  * revision for this source, or the item records none. \`no_source\`: the item doesn't say where its values came from.
  */
-export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";`;
+export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";
+/** Give \`at\`, or \`along\`: one of the two. Offsets are from the centreline, + left of travel. */
+export interface RoadPointsSpec {
+  readonly road: string;
+  readonly at?: readonly { readonly station: Measure; readonly offset: Measure }[];
+  /** A point every so far, from the road's start to its end unless \`from\` and \`to\` say otherwise. */
+  readonly along?: { readonly offset: Measure; readonly every: Measure; readonly from?: Measure; readonly to?: Measure };
+}
+export interface RoadPoints { readonly roadId: string; readonly name: string; readonly points: readonly RoadPoint[] }
+export interface RoadPoint {
+  readonly stationMm: number;
+  readonly station: string;
+  readonly offsetMm: number;
+  /** \`in_junction\`: a junction has opened the strip here. \`off_strips\`: past the last strip, or in a gap. \`off_road\`: the road doesn't reach this station. */
+  readonly status: "on_strip" | "in_junction" | "off_strips" | "off_road";
+  /** Plan position, mm. Null off the road. */
+  readonly x: number | null;
+  readonly y: number | null;
+  /** The way the road runs, in degrees counterclockwise from plan +x. */
+  readonly headingDeg: number | null;
+  readonly stripId: string | null;
+  readonly use: RoadStripUse | null;
+  /** The strip's surface, in the model's elevations. Null unless on a strip. */
+  readonly elevationMm: number | null;
+}`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
