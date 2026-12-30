@@ -210,6 +210,27 @@ new number may still pass.
   separately.
 - An acceptance recorded as "despite" something open goes out of date the same way.
 
+## Lighter framing
+
+2026-12-30. Owner: the repository's owner. The owner asked for the work; how each item
+was settled is proposed, and none is approved. [What it does, what was there before and
+what was checked](../review/cfs-verification/FRAMING-OPTIONS.md). No strength equation
+changed. The checks use AISI S100-16 (2020) w/S2-20 and S240 as each set records them.
+
+| ID | Status | Decision | Why, and what was rejected | Consequence and limits | Reopen when | Issue |
+| --- | --- | --- | --- | --- | --- | --- |
+| CFS-P5-01 | Built. Proposed | Every choice is laid out and checked by the engine that frames the set (`cfs-optimize.ts`) | Rejected: a faster, simpler check for the search, which could pass what the engine fails | A choice framed from the start gives the same weight, result and ratio. A comparison costs as much as framing the set that many times | It is too slow for a real set | #267 |
+| CFS-P5-02 | Built. Proposed | The least total steel weight, everything laid out counted. Pieces, cuts, sections, screws and waste are listed beside it | The owner's brief asks for weight and for no invented costs. Rejected: a combined score, whose weights nobody has stated | The lightest can take more labor. The schedule shows its pieces | The owner gives rates and their source | - |
+| CFS-P5-03 | Built. Proposed | Weigh all, check from the lightest, stop 5% past the first that passes. 500 made and 60 checked unless stated | Weight costs little and checks cost most. Rejected: a solver, and leaving out choices by a rule of thumb | It is exact among what is listed, and says so when a limit cut it short. Checking everything found the same answers | Someone needs more than 2,000 combinations | #267 |
+| CFS-P5-04 | Built. Proposed | Feasible, failed, incomplete or unsupported. Only a feasible one is recommended or applied | Rejected: recommending one with open items and a warning | Framing with one item open gets no recommendation, however light the others are | The owner wants open ones ranked too | #144 |
+| CFS-P5-05 | Built. Proposed. **For the owner** | What was stated for the framing as it stands holds for another choice only when the engineer says so (`carries`), with a reason | A hanger's strength or a load on each stud was stated for other steel. Rejected: assuming it carries, and refusing every other choice | Four statements, printed with the result. A wall's stud load then goes with its spacing | The owner wants fewer or finer statements | #144 |
+| CFS-P5-06 | Built. Proposed. **For the owner** | Steel over 33 ksi stated for the set isn't taken for generic sections of 33 or 43 mil unless `carries.steel` says it can be had, or `steels` lists one | Those thicknesses are usually stocked at 33 ksi. Rejected: checking them at 50 ksi in silence, which picks steel nobody may sell | They read incomplete. The 54 mil answer is given instead | A project's supplier is recorded | #129 |
+| CFS-P5-07 | Built. Proposed | A load, stiffener or carrier strength given to a numbered member isn't moved to another spacing or direction | The number names another place once members move | Those choices are incomplete. Other sizes at the same spacing can still pass | Point loads are stated by position | - |
+| CFS-P5-08 | Built. Proposed | Putting one on is a separate step. It takes the comparison's id and basis, and is refused if anything it read has changed | Rejected: changing the model from the comparison | It is one edit, so one undo. An acceptance goes stale and is never renewed by it | - | - |
+| CFS-P5-09 | Built. Proposed. **Changes results** | `structural.steelWallOptions` raises a stud's load with a wider spacing and leaves it open, and keeps the wall's systems | It had used the old load, so a wider spacing could read as fitting. Nothing it returned was stored | An option at a wider spacing now reads open or rejected where it read as fitting | - | #144 |
+| CFS-P5-10 | Built. Proposed | One set at a time. Reactions before and after are listed, and what is under them isn't checked | Rejected: calling it a lighter building. A lighter floor can load a wall otherwise | The preview says it | Two sets need choosing together | #267 |
+| CFS-P5-11 | Not built. For later | Costs, several sets at once, one stud size through a building, cutting to stock over a whole job, and joists turned with their supports | Each needs data or rules nobody has given: rates, which sets go together, a saw's cut | Recorded so that it isn't taken for done | The owner picks one | - |
+
 ## What is left for someone other than the author
 
 Issue #144 stays open. Nothing above has been compared with a number made by anyone else, except where [the results](../review/cfs-verification/README.md#results) say so. What would settle each, with the clause read, the inputs, the working and the reader's own number:
