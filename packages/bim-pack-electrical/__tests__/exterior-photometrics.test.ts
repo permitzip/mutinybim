@@ -188,6 +188,17 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
     const kind = "exterior_luminaire_schedule";
     expect(evaluateFormSchedule(grounded, { kind, template: builtinFormTemplate(kind) }).grid.rows[0])
       .toEqual(expect.arrayContaining(["POLE", "19.7'"]));
+
+    // A 200 mm pedestal moves the entire 6000 mm pole up, unlike an
+    // elevated insertion that already gives the height of the light.
+    const pedestal = at(200);
+    const raised = evaluateExteriorSitePhotometrics(pedestal);
+    expect(raised.luminaires).toMatchObject([{ mountingKind: "pole", mountingHeightFt: 20.3 }]);
+    expect(raised.gridPoints).toEqual(evaluateExteriorSitePhotometrics(at(6200)).gridPoints);
+    expect(raised.gridPoints).not.toEqual(result.gridPoints);
+    expect(evaluateFormSchedule(pedestal, { kind, template: builtinFormTemplate(kind) }).grid.rows[0])
+      .toEqual(expect.arrayContaining(["POLE", "20.3'"]));
+    expect(evaluateExteriorSitePhotometrics(at(500)).luminaires[0]?.mountingHeightFt).toBe(1.6);
   });
 
   test.each(["Sample product", "Wall sconce", "Wall pack"])("high wall fixtures on opposite faces and slab edges use their mounting side, never height alone (%s)", (familyName) => {

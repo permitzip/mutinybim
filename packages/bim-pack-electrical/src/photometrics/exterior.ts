@@ -315,7 +315,7 @@ function exteriorEntry(model: ModelState, lum: PlacedLuminaire, buildingOutlines
   // the light. Resolve the same mounted, parameterized body as the 3D view.
   if (mountingKind !== "wall_pack" && lum.zMm - lum.levelElevationMm < 500) {
     const top = localBounds(placedGeometry(type, part)).max[2];
-    if (top > 300) lum = { ...lum, zMm: lum.levelElevationMm + top };
+    if (top > 300) lum = { ...lum, zMm: lum.zMm + top };
   }
   return { lum, mountingKind, familyName, typeName };
 }
