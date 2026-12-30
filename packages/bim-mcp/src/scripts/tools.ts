@@ -96,6 +96,7 @@ import {
   type ScriptRenderRequest,
   type ScriptOutput,
   type ScriptRunResult,
+  type ShowcaseRequest,
   type ScriptUndoHistory,
   type ScriptVersionDelta,
   type ScriptStageAt,
@@ -106,7 +107,7 @@ import {
 import { PROTOCOL_FEATURES, readSavedStageAt, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
-import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
+import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, approvalIoFromRequest, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
 import {
   MERGE_EXECUTION_UNAVAILABLE_MESSAGE,
   MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
@@ -156,7 +157,7 @@ import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { readCompareToBaseForScript } from "../compare-to-base";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
-import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringAnalyses, duringBranchChecks, markShowcase, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
@@ -731,6 +732,90 @@ async function notePreviewNow(store: ScriptPreviewStore | null, script: KeptScri
 /** The script as apply_with.args carries it when it isn't kept by id: a saved script by key, an inline one whole. */
 function scriptEcho(script: ResolvedScript): { key: string; version: string } | { source: string; reads: ScriptReads } {
   return script.saved ? { key: script.saved.key, version: script.saved.version } : { source: script.source, reads: script.reads };
+}
+
+/**
+ * A showcase has one host action and zero model edits. Keep the existing
+ * connector form (source or library key and a positive step count). Require
+ * the caller's stored preview even for inline source. A client-provided hash
+ * alone cannot prove that the caller previewed this release on this Main.
+ */
+async function showcaseResult(
+  helpers: ScriptToolHost, extra: unknown, callerId: string, script: ResolvedScript,
+  args: { project_id: string; model_id?: string; level?: string; zone?: string; selection_context?: unknown },
+  values: RunValues, selection: string[] | undefined, run: RunOnModel, request: ShowcaseRequest, hash: string,
+  apply?: ApplyArgs,
+): Promise<ToolResult> {
+  const { modelId, revision } = run.head;
+  const { action } = request;
+  const callId = markShowcase();
+  const meta = { kind: "showcase", action, model_id: modelId, revision, ...(apply && callId ? { apply_id: callId } : {}) };
+  const refuse = (message: string) => json({ ...meta, status: "refused", message, nothing_changed: true });
+  if (!helpers.showcase) {
+    const message = "This server does not host showcase releases. Connect to the model owner's hosted server.";
+    if (action === "status" && !apply) return json({
+      ...meta, status: "reported", nothing_changed: true, showcase: { action, available: false },
+      report: [{ label: "Showcase releases", value: message }],
+    });
+    return refuse(message);
+  }
+  if (!args.model_id || modelId !== args.model_id || run.branch || parseBranchModelId(modelId) || args.selection_context) {
+    return refuse("Give the model ID and run the showcase request on Main without an attached selection.");
+  }
+  const label = `Showcase: ${action}`;
+  const changes = { creates: 0, edits: 0, deletes: 0 };
+  const area = { ...(args.level ? { level: args.level } : {}), ...(args.zone ? { zone: args.zone } : {}) };
+  const inputs = { ...area, values, ...(selection ? { selection } : {}) };
+  const outputHash = hashApprovalPreview({ modelId, revision, seed: script.seed, inputs, hash });
+  const store = helpers.previews?.(extra) ?? null;
+  const now = nowMs(helpers);
+  if (apply) {
+    if (action === "status") return refuse("Status is read-only. Run it with bim_run_script.");
+    if (apply.base_revision !== revision || apply.output_hash !== outputHash) {
+      return json({ ...meta, status: "stale_preview", message: "Main or this showcase request changed. Preview again.", nothing_changed: true });
+    }
+    if (apply.approval !== "ask_every_time" || differingFields(apply, label, 1, changes).length) {
+      return refuse("A showcase requires the exact approval request. Send apply_with.args unchanged.");
+    }
+    const record = script.kept ?? (store && await readKeptScript(store, callerId, keptScriptId(callerId, script.source, script.reads), now));
+    if (!record || !previewOf(record, { projectId: args.project_id, modelId, outputHash })) {
+      return refuse("No matching showcase preview remains. Preview this release again.");
+    }
+  }
+  let showcase: Record<string, unknown>;
+  try {
+    const hooks = apply && applyApprovalHooks();
+    const io = {
+      ...approvalIoFromRequest(extra),
+      ...(hooks && { answeredPending: hooks.answeredPending, waiting: (where: Parameters<typeof hooks.waiting>[0]) => {
+        setApplyPhase("approval");
+        hooks.waiting(where);
+      } }),
+    };
+    showcase = await helpers.showcase(extra, modelId, revision, request, !!apply, io);
+  } catch (err) {
+    const message = err instanceof Error ? clip(err.message) : "This showcase is unavailable.";
+    // The host may have committed before losing the reply.
+    return apply ? json({ ...meta, status: "refused", message, next: "Check release status before retrying." }) : refuse(message);
+  }
+  if (apply) return json({
+    ...meta, status: "saved", showcase,
+    ...(action === "withdraw" ? { next: "Check status for the new private release ID. The previous public link is retired." } : {}),
+  });
+  if (action === "status") return json({ ...meta, status: "reported", showcase, nothing_changed: true });
+  const record = script.kept ?? await keepQuietly(store, callerId, script.source, script.reads, now);
+  if (!await notePreviewQuietly(store, record, {
+    projectId: args.project_id, modelId, line: modelId, level: args.level ?? null, zone: args.zone ?? null,
+    values, selection: selection ?? null, outputHash, at: now,
+  })) return refuse("This server could not keep the showcase preview. No release was changed.");
+  return json({
+    ...meta, status: "previewed", showcase, nothing_changed: true,
+    apply_with: { tool: SCRIPT_APPLY_TOOL, args: {
+      project_id: args.project_id, model_id: modelId, base_revision: revision, script: scriptEcho(script),
+      ...inputs, output_hash: outputHash, label, steps: 1, changes, approval: "ask_every_time",
+    } },
+    next: "Show the owner the release and destinations. Send apply_with.args unchanged to request approval.",
+  });
 }
 
 /**
@@ -1491,7 +1576,7 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   if (script.reads.orderedVariants) {
     if (result.ok) {
       const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
-      if (output.kind !== "edits" || output.steps || output.batches.length || output.reviewActions ||
+      if (output.kind !== "edits" || output.steps || output.batches.length || output.showcase || output.reviewActions ||
           output.renders?.length || output.exports?.length || output.analyses?.length) {
         throw new ScriptToolRefusal("Saved variant review supports reports only. Run other work separately.");
       }
@@ -1507,7 +1592,7 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   if (script.reads.compareToBase) {
     if (result.ok) {
       const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
-      if (output.kind !== "edits" || output.steps || output.batches.length || output.reviewActions ||
+      if (output.kind !== "edits" || output.steps || output.batches.length || output.showcase || output.reviewActions ||
           output.renders?.length || output.exports?.length || output.analyses?.length) {
         throw new ScriptToolRefusal("Comparing options with their base supports reports only. Run other work separately.");
       }
@@ -1527,7 +1612,7 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
     if (result.ok && script.reads.linkedRevisions) {
       const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
       const edits = output.kind === "edits" && (output.steps > 0 || output.batches.length > 0);
-      if (output.kind !== "edits" || output.analyses?.length || output.reviewActions ||
+      if (output.kind !== "edits" || output.showcase || output.analyses?.length || output.reviewActions ||
           output.renders?.some(r => r.kind !== "sheet" && r.kind !== "view") ||
           output.exports?.some(r => edits || (r.target !== "pdf" && r.target !== "png") || (r.scope.kind !== "sheet" && r.scope.kind !== "sheets" && r.scope.kind !== "view"))) {
         throw new ScriptToolRefusal("reads.linkedRevisions supports model edits and reports, including sheet/view proofs, PDFs, and saved PNGs. Run other exports, analyses and review actions separately, and export after the edit is saved.");
@@ -4042,6 +4127,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const how = declared ? `Run it again with script: { id: "${declared.id}" }: the same script, kept with the reads it declares.` : "Run it with the reads it declares.";
           return json({ status: "has_issues", message: `The script declares reads ${canonicalJson(manifest.reads)} but was run with ${canonicalJson(resolved.script.reads)}. ${how}`, ...(declared ? { script_id: declared.id } : {}), next: declared ? `script: { id: "${declared.id}" }` : declaredReadsNext(canonicalJson(manifest.reads)), nothing_changed: true });
         }
+        if (got.output.kind === "edits" && got.output.showcase) {
+          if (args.resume_render || args.request) throw new ScriptToolRefusal("Run a showcase request separately.");
+          return await showcaseResult(helpers, extra, lib.callerId, resolved.script, args, values, args.selection, run, got.output.showcase, got.hash);
+        }
         const report = got.output.report ? { report: got.output.report } : {};
         const renderRequests = got.output.kind === "branch_action" ? [] : (got.output.renders ?? []);
         const action = got.output.kind === "edits" && got.output.reviewActions === true;
@@ -4809,6 +4898,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const allowPriv = run.slice.includePrivateNotes === true;
         if ("stopped" in got) return json({ ...stoppedBody(got.stopped, false, undefined, run.head, allowPriv, resolved.script.source), ...unattempted });
         if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, ...cappedElementIds(got.element_ids), ...blockingDecisionFields(got.refused, run.head, allowPriv), ...nextField(got.next ?? kernelRefusalNext(got.kernel_code, got.element_ids)), nothing_changed: true, ...unattempted });
+        if (got.output.kind === "edits" && got.output.showcase) {
+          if (args.branch_creation_id || args.action_receipt_id) throw new ScriptToolRefusal("Run a showcase request separately.");
+          return await showcaseResult(helpers, extra, lib.callerId, resolved.script, normArgs, bound.values, bound.selection, run, got.output.showcase, got.hash, args);
+        }
         if (got.change.resolvedStoreys && !run.slice.features.includes(PROTOCOL_FEATURES.scriptExactReview)) {
           return json({ status: "refused", message: STOREY_PIN_REQUIRED, nothing_changed: true, ...unattempted });
         }
@@ -5820,6 +5913,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       if (unnamed) return { refuse: unnamed } as const;
       const output = withModelStatePacks(head, () => parseScriptOutput(args.output));
       if (output.kind !== "edits") return { refuse: "Only edits land here; part types are saved by running their script with bim_run_script and bim_save_part_type." } as const;
+      if (output.showcase) return { refuse: "A showcase requires an authenticated script preview. Use bim_run_script." } as const;
       if (output.reviewActions) return { refuse: "An action review must go through its kept script preview, not outside output." } as const;
       if (outputHash(output) !== args.output_hash) return { refuse: "output_hash isn't this output's hash." } as const;
       const [batch] = output.batches;
