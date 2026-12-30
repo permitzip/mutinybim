@@ -1041,7 +1041,7 @@ Assign PBR materials and multi-layer assemblies, attach GLB visual assets, and c
 6. Add site realism with `rendering.setSiteContext(ctx, { imageryDrape, surroundingMassing, scatterGroups })` and inspect true solar angles via `rendering.solarPosition(ctx, { localTimeHours, month, day })`.
 7. Create saved perspective views with `rendering.realisticView(ctx, { name, eye, target, fovDeg })` (activates physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, and GTAO) or eye-level room walkthroughs via `rendering.walkthroughPreset(ctx, { roomName, eyeHeight, lookDirectionDeg })`. Add course for a game with ordered checkpoints and an optional NPC guide.
 
-Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkMap`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.showcaseRelease`, `rendering.exportGlbSummary`
+Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkMap`, `rendering.walkStart`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.showcaseRelease`, `rendering.exportGlbSummary`
 
 ## Connector end types
 

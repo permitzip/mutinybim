@@ -9576,6 +9576,13 @@ export default defineScript({
     topics: ["showcase", "snapshot", "public walkthrough", "embed", "portfolio", "release", "guest-start", "publish", "drawings"],
   },
   {
+    name: "rendering.walkStart",
+    summary: "Preview where Walk starts and which way it faces in the whole building. Place 0 is the central spot. Try 0 through 15 for the usual entry positions. Returns the room or floor id, elevation and plan points at and toward in millimetres, or null without a room or slab. Checks the standard body width against the outline. Furniture, view crops and saved cameras are outside this preview. Needs reads: { all: true }.",
+    signature: "walkStart(ctx: ScriptContext, place?: number): RenderingWalkStart | null",
+    example: kitExampleSource("walk-map"),
+    topics: ["walk start", "starting position", "walk direction", "walk heading", "walk entry", "walk together", "walkthrough"],
+  },
+  {
     name: "rendering.walkMap",
     summary: "Read the floor plan on the Walk minimap at a foot elevation above project zero. Returns slab and room outlines, wall segments with door gaps and bounds in project millimetres (x east, y north), or null without plan geometry. Needs reads: { all: true }. Only the live viewer adds your heading and other walkers’ initials during a meeting.",
     signature: "walkMap(ctx: ScriptContext, elevation: Measure): RenderingWalkMap | null",
@@ -11020,6 +11027,7 @@ const authoredRecipes = defineRecipes([
       "rendering.setSiteContext",
       "rendering.realisticView",
       "rendering.walkMap",
+      "rendering.walkStart",
       "rendering.walkthroughPreset",
       "rendering.showcaseSnapshot",
       "rendering.showcaseRelease",

@@ -21471,6 +21471,12 @@ export interface WalkerBodySpec {
   readonly abilities?: { readonly fly?: boolean; readonly sprint?: boolean; readonly jump?: boolean; readonly climb?: boolean; readonly changeSpeed?: boolean };
 }
 export interface WalkMapPoint { readonly x: number; readonly y: number }
+export interface RenderingWalkStart {
+  readonly at: WalkMapPoint;
+  readonly toward: WalkMapPoint;
+  readonly floorMm: number;
+  readonly elementId: string;
+}
 export interface RenderingWalkMap {
   readonly name: string;
   readonly elevationMm: number;

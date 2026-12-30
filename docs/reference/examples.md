@@ -16514,7 +16514,7 @@ export default defineScript({
 
 ## Floor plan on the Walk minimap
 
-Reports the floor, bounds and number of outlines and wall runs at a chosen height in the building.
+Reports two default Walk starts and headings, plus the floor, bounds and number of outlines and wall runs at a chosen height.
 
 Run it: `npm run example -- walk-map --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/walk-map.ts`](../../packages/bim-script/examples/walk-map.ts).
 
@@ -16530,6 +16530,7 @@ export default defineScript({
     height: { type: "number", default: 0, label: "Elevation at your feet above project zero (m)" },
   },
   run(ctx, { height }) {
+    ctx.report("Whole-building Walk starts (mm)", [0, 1].map(place => rendering.walkStart(ctx, place)));
     const plan = rendering.walkMap(ctx, units.m(height));
     ctx.report("Walk map", plan ? {
       floor: plan.name, elevationMm: plan.elevationMm, boundsMm: plan.bounds,
