@@ -85,6 +85,7 @@ import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
 import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
 import { permissions } from "./organization-permissions";
+import { libraryRequest } from "./organization-library";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
 import { openingSheet, openHref } from "./model-opening";
@@ -2177,6 +2178,21 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
     }
 
+    if (pathname === "/api/organization-library") {
+      if (!user || req.headers["x-library-user"] !== user.id) return json(res, 403, { error: "Your account changed. Reload the editor." });
+      if (method !== "POST" || !req.headers["content-type"]?.startsWith("application/json")) {
+        return json(res, 400, { error: "Send a JSON library request." });
+      }
+      const text = await readBody(req, 2 * 1024 * 1024);
+      let input: unknown;
+      try { input = JSON.parse(text); }
+      catch { return json(res, 400, { error: "Check the library file." }); }
+      if (input && typeof input === "object" && "bundle" in input && !libraryUploads.allow(user.id)) {
+        return json(res, 429, { error: "Too many library uploads. Try again in a minute." });
+      }
+      const result = await libraryRequest(db, user.id, input);
+      return json(res, result.status, result.body);
+    }
     if (user && pathname === "/organizations") {
       if (method === "GET") {
         const directory = await db.organizations.read(user.id, undefined, true);
