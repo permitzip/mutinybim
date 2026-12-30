@@ -4,6 +4,12 @@ In a sheet’s title block properties, turn on **Show Alignment Guides**. Built-
 
 In the graphic title block inspector, choose **Layout & ink** to configure 1–24 columns and rows and include or omit centerlines. Apply a sheet copy or save the definition in the title block library for reuse. The grid fits inside the usable drawing area, leaving the title strip and the placement margins clear.
 
+The inspector previews the default grid even before you change a setting. Choose **Hide drawing area** to check the title block without the guides, then **Show drawing area** to bring them back. This preview control leaves the sheet’s visibility setting alone.
+
+![Title block inspector with guides visible](guide/images/guides-inspector.png)
+
+![The same title block with the drawing area hidden](guide/images/guides-hidden.png)
+
 ## Align details and schedules on ARCH D
 
 On a 36 × 24 inch sheet with four columns, each pair of solid vertical guides marks **7 inches (177.8 mm) of clear width**. Snap the left or right edge of a detail or schedule to a solid line. For a wider item, use the left margin of the first column and the right margin of the last. Dragging keeps the item’s size.
