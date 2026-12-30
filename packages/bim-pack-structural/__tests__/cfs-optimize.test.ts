@@ -351,6 +351,45 @@ describe("putting one on", () => {
     expect([harder.basis === r.basis, harder.candidates[0]!.label === r.candidates[0]!.label && harder.candidates[0]!.governs!.ratio === r.candidates[0]!.governs!.ratio]).toEqual([false, false]);
   });
 
+  it("requires the comparison basis even in an untyped script, while preview remains read-only", async () => {
+    const m = await steelWall({}, WIND);
+    const q = { studs: ["600S162-43"], spacingsMm: [MM(24)], carries: CARRIES };
+    const r = await compare(m, "SW", q);
+    const id = r.recommended!;
+    expect(id).toBeTruthy();
+    const p = await ask(m, (ctx) => structural.previewSteelFraming(ctx, "SW", id, q));
+    expect(p.after.standing).toBe("feasible");
+    expect(p.reactions).toContainEqual(expect.objectContaining({ at: "each common stud", beforeLb: 100, afterLb: 150 }));
+    const missing = { id, search: q } as unknown as Parameters<typeof structural.applySteelFraming>[2];
+    expect(await failure(m, (ctx) => { structural.applySteelFraming(ctx, "SW", missing); })).toMatch(/basis/i);
+    const next = await edit(m, (ctx) => { structural.applySteelFraming(ctx, "SW", { ...missing, basis: r.basis }); });
+    expect(cfsWallOf(next.elements, next.elements.SW!)!.settings.design!.studAxialLb).toBe(150);
+  });
+
+  it("keeps a full six-steel search readable on the model and its sheet", async () => {
+    const m = await steelWall();
+    const steels = Array.from({ length: 6 }, (_, i) => ({ name: "Grade 33 #" + i, fyKsi: 33, fuKsi: 45, trackFuKsi: 45, source: S }));
+    const q = { studs: ["600S162-54", "600S162-43"], steels, carries: CARRIES };
+    const r = await compare(m, "SW", q);
+    expect(r.recommended).toBeTruthy();
+    const next = await edit(m, (ctx) => { structural.applySteelFraming(ctx, "SW", { id: r.recommended!, basis: r.basis, search: q, keep: true }); });
+    expect(cfsKeptSearch(next.elements.SW!).kept?.search.steels).toEqual(steels);
+    expect((await compare(next, "SW")).searched.possible).toBe(12);
+    expect(JSON.stringify(CFS_OPTIONS_SHEET.build(next, { subjectId: "SW" } as Parameters<typeof CFS_OPTIONS_SHEET.build>[1]))).toContain("AS FIRST DRAWN");
+  });
+
+  it("does not overwrite the user's bridging named as first drawn", async () => {
+    const m = await steelWall({}, WIND);
+    const bridgings = [{ name: "as first drawn", bridging: { kind: "channel", designation: "150U050-54", maxSpacingMm: 1220 } }];
+    const q = { studs: ["600S162-43"], spacingsMm: [MM(24)], bridgings, carries: CARRIES };
+    const r = await compare(m, "SW", q);
+    expect(r.recommended).toBeTruthy();
+    const next = await edit(m, (ctx) => { structural.applySteelFraming(ctx, "SW", { id: r.recommended!, basis: r.basis, search: q, keep: true }); });
+    expect(cfsKeptSearch(next.elements.SW!).kept?.search.bridgings).toEqual(bridgings);
+    expect((await compare(next, "SW")).searched.possible).toBe(1);
+    expect(JSON.stringify(CFS_OPTIONS_SHEET.build(next, { subjectId: "SW" } as Parameters<typeof CFS_OPTIONS_SHEET.build>[1]))).toContain("AS FIRST DRAWN");
+  });
+
   it("lists the steel and bridging it had, once others are put on", async () => {
     const steels = [{ name: "Grade 33", fyKsi: 33, fuKsi: 45, trackFuKsi: 45, source: S }];
     const m = await steelWall();

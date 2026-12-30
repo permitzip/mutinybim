@@ -407,7 +407,14 @@ export function previewCfsFraming(elements: Elements, el: BimElement, input: Cfs
   };
 }
 
-const FIRST = "as first drawn";
+// A remembered choice must not shadow a user name or push a full search over its limit.
+function firstName(choices: readonly { readonly name: string }[]): string {
+  const labels = new Set(choices.map((x) => x.name));
+  const first = "as first drawn";
+  let name = first;
+  for (let i = 2; labels.has(name); i++) name = first + " " + i;
+  return name;
+}
 /**
  * The values that put one combination on the set, and what to keep beside
  * them so that a schedule can compare the choices again. Refused unless it
@@ -415,6 +422,7 @@ const FIRST = "as first drawn";
  * stays with the set and goes out of date by itself.
  */
 export function cfsFramingChange(elements: Elements, el: BimElement, input: CfsSearchInput | Readonly<Record<string, unknown>>, id: string, basis: string, units?: UnitSystem): { readonly values: Record<string, string | null>; readonly keep: CfsKeptSearch } | Refused {
+  if (!basis) return { refused: "Give the basis from the framing comparison before applying a choice." };
   const p = pick(elements, el, input, id, basis, units);
   if ("refused" in p) return p;
   if (p.judged.standing !== "feasible") return { refused: `${p.judged.label} doesn't pass (${p.judged.standing}): ${p.judged.reasons.slice(0, 3).join(" | ")}. Only framing that passes is put on from a comparison.` };
@@ -427,15 +435,20 @@ export function cfsFramingChange(elements: Elements, el: BimElement, input: CfsS
   const l = s.kind === "wall" ? s.wall.layout : s.deck.floor ?? s.deck.roof;
   const wall = s.kind === "wall" ? s.wall.design : null;
   const search: Record<string, unknown> = { ...(input as Record<string, unknown>) };
+  const prior: Pick<CfsKeptSearch, "priorSteel" | "priorBridging"> = {};
   if (q.steels && first.steel === AS_IT_IS && d) {
-    search.steels = [...q.steels.filter((x) => x.name !== FIRST), { name: FIRST, fyKsi: d.fyKsi, fuKsi: d.fuKsi, ...(wall ? { trackFuKsi: wall.trackFuKsi, ...(wall.trackFyKsi ? { trackFyKsi: wall.trackFyKsi } : {}) } : {}), source: d.materialSource }];
-    first.steel = FIRST;
+    const previous = { name: firstName(q.steels), fyKsi: d.fyKsi, fuKsi: d.fuKsi, ...(wall ? { trackFuKsi: wall.trackFuKsi, ...(wall.trackFyKsi ? { trackFyKsi: wall.trackFyKsi } : {}) } : {}), source: d.materialSource };
+    first.steel = previous.name;
+    if (q.steels.length === 6 || previous.name !== "as first drawn") prior.priorSteel = previous;
+    else search.steels = [...q.steels, previous];
   }
   if (q.bridgings && first.bridging === AS_IT_IS && d && l) {
-    search.bridgings = [...q.bridgings.filter((x) => x.name !== FIRST), { name: FIRST, bridging: l.bridging ?? null, bracing: d.bracing ?? null, ...("blockingAtSupports" in l ? { blockingAtSupports: l.blockingAtSupports } : {}), ...("blockingRowsMm" in l ? { blockingRowsMm: l.blockingRowsMm } : {}) }];
-    first.bridging = FIRST;
+    const previous = { name: firstName(q.bridgings), bridging: l.bridging ?? null, bracing: d.bracing ?? null, ...("blockingAtSupports" in l ? { blockingAtSupports: l.blockingAtSupports } : {}), ...("blockingRowsMm" in l ? { blockingRowsMm: l.blockingRowsMm } : {}) };
+    first.bridging = previous.name;
+    if (q.bridgings.length === 8 || previous.name !== "as first drawn") prior.priorBridging = previous;
+    else search.bridgings = [...q.bridgings, previous];
   }
-  return { values: encoded.values, keep: { search, first } };
+  return { values: encoded.values, keep: { search, first, ...prior } };
 }
 
 /** The combination a set had before one was put on, judged as the others are. */
@@ -443,7 +456,8 @@ export function firstCfsFraming(elements: Elements, el: BimElement, k: CfsKeptSe
   if (!k.first) return null;
   const got = ready(elements, el, k.search, units);
   if ("refused" in got) return null;
-  const made = settingsFor(got.settings, got.search, k.first);
+  const choices = { ...got.search, ...(k.priorSteel ? { steels: [k.priorSteel] } : {}), ...(k.priorBridging ? { bridgings: [k.priorBridging] } : {}) };
+  const made = settingsFor(got.settings, choices, k.first);
   if ("refused" in made) return null;
   const r = tried(elements, el, made.input, units);
   return "refused" in r ? null : judge(r, made, k.first, got.search, got.settings, units, true);

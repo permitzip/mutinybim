@@ -347,7 +347,11 @@ export function settingsFor(s: CfsFramingSettings, q: CfsSearch, change: CfsChan
 
 // ---------------------------------------------------------------- kept on a set
 
-const kept = z.strictObject({ search: z.record(z.string(), z.unknown()), /** The combination the framing had before one was applied. */ first: z.record(z.string(), /** As written: a steel or bridging name isn't a size, and keeps its case. */ z.union([z.string(), sectionChoice, z.number(), z.boolean()])).optional() });
+const kept = z.strictObject({
+  // Kept outside the search only if its original list is full or the name is taken.
+  priorSteel: steel.optional(),
+  priorBridging: bridgings.element.optional(),
+  search: z.record(z.string(), z.unknown()), /** The combination the framing had before one was applied. */ first: z.record(z.string(), /** As written: a steel or bridging name isn't a size, and keeps its case. */ z.union([z.string(), sectionChoice, z.number(), z.boolean()])).optional() });
 export type CfsKeptSearch = z.output<typeof kept>;
 const SEARCH: JsonField<CfsKeptSearch> = {
   key: "struct.cfs_search", max: 4000, label: "Steel framing choices", property: "FramingChoices", schema: kept,
