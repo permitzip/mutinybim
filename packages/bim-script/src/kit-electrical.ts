@@ -16,11 +16,13 @@ export type { PlacedConduitBox, PlaceConduitBoxSpec } from "./kit-run-parts";
 import { powerScenario } from "./kit-power-scenario";
 import { comparePowerVariants } from "./kit-power-variants";
 import { loadBasis } from "./kit-load-basis";
+import { utilityBoundary } from "./kit-utility-boundary";
 import { documents } from "./kit-documents";
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
+export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
@@ -32,7 +34,7 @@ export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisRe
  * `electrical.photometrics_egress`) on the script's live working model.
  */
 
-export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
+export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter" | "self_powered";
 export type LuminaireEmergencyRole = "luminaire" | "emergency_heads" | "exit_sign";
 export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
 
@@ -800,6 +802,7 @@ export const electrical = {
   reviewEquipmentSupply,
   comparePowerVariants,
   loadBasis,
+  utilityBoundary,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);
