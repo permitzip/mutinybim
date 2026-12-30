@@ -18,6 +18,7 @@ branchesImport = branches:import
 branchesMerge = branches:merge
 branchesSessions = branches:sessions
 branchesStateBroadcast = branches:state_broadcast
+cameraPose = presence:camera_pose
 changesetPatch = changeset:patch
 constructionInstallStatus = construction:install_status
 diagramsFaultCurrent = diagrams:fault_current
@@ -349,6 +350,7 @@ parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
 placement:anchors
+presence:camera_pose
 presence:walk_drive
 presence:walk_ordered_uses
 presence:walk_round
@@ -559,6 +561,7 @@ parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
 placement:anchors
+presence:camera_pose
 presence:meetings
 presence:walk_drive
 presence:walk_ordered_uses

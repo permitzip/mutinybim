@@ -270,6 +270,11 @@ export const PROTOCOL_FEATURES = {
    * older server each page plays its own.
    */
   walkRound: "presence:walk_round",
+  /**
+   * Live 3D camera pose presence (`activity.kind === "camera"`), coalesced server-side on a 10 Hz tick.
+   * Clients downgrade to `idle` when talking to an older server, and the hub omits camera frames for older peers.
+   */
+  cameraPose: "presence:camera_pose",
   /** A part type may say what else it does while people walk (`behaviors`: driven, worn, an add-on's). An older peer would drop the field on its next write, so writers refuse first. A new kind needs no new feature. Advertised by both peers. */
   partsBehaviors: PARTS_BEHAVIORS_FEATURE,
   /** A part model may hold a skin: a smooth surface that follows several bodies. An older peer can't read the feature, so writers refuse first. Advertised by both peers. */
@@ -687,6 +692,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.walkOrderedUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
+  PROTOCOL_FEATURES.cameraPose,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.geometryPartSkin1,
   PROTOCOL_FEATURES.geometryPartSkin2,
@@ -875,6 +881,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.walkOrderedUses,
   PROTOCOL_FEATURES.walkDrive,
   PROTOCOL_FEATURES.walkRound,
+  PROTOCOL_FEATURES.cameraPose,
   PROTOCOL_FEATURES.partsBehaviors,
   PROTOCOL_FEATURES.geometryPartSkin1,
   PROTOCOL_FEATURES.geometryPartSkin2,
