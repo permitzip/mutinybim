@@ -3851,6 +3851,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rafter insulation", "roof insulation", "batt insulation", "rafter bay", "parallel rafters"],
   },
   {
+    name: "rafter-insulation-bays",
+    title: "Detect candidate insulation bays on a roof face",
+    builds: "Projects three unequally spaced parallel rafters onto a pitched roof face, reports the actual inner-face clear widths (520 mm and 700 mm) as a read-only preview, and passes an accepted candidate straight to building.rafterInsulation.",
+    topics: ["detect insulation bays", "candidate insulation bays", "roof insulation bays", "rafter clear width", "rafter bays", "parallel rafters"],
+  },
+  {
     name: "precast-bearing-check",
     title: "Precast bearing and a beam-column clash",
     builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Filters the trial steel tube’s short seat by finding subject (steel_connection:start), removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
@@ -4218,6 +4224,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Edit list schedule footer notes",
     builds: "Creates a list schedule on sheet P-601, then replaces, patches, and removes its footer notes in one edit_schedule undo step using set_footer_notes, patch_footer_note, and remove_footer_note without resending the full schedule definition.",
     topics: ["schedule", "footer notes", "footnote", "editSchedule", "set_footer_notes", "patch_footer_note", "remove_footer_note", "condensate", "list schedule"],
+  },
+  {
+    name: "scoped-sheet-packages",
+    title: "Independent sheet numbering scopes for separate drawing packages",
+    builds: "Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.",
+    topics: ["numbering scope", "sheet numbering scope", "numberingScope", "same sheet number", "duplicate sheet number", "independent packages", "drawing packages", "documents.sheet", "documents.sheets"],
   },
 ];
 

@@ -10220,7 +10220,7 @@ Run it: `npm run example -- part-on-its-side`, or paste it to an assistant conne
  * side (`mount: "on_side"`). Its outline becomes the cross-section, lying
  * along the part's x. The 3D view, sections, clash, mesh export and IFC
  * export all keep that shape, never the box around it. A prism lying level in
- * an IFC file (a sleeper, a kerb, a timber) comes in the same way.
+ * an IFC file (a sleeper, a kerb, a notched rafter) comes in the same way.
  *
  * This script saves an L-shaped precast unit (a 600 mm foot and a 600 mm
  * upstand, each 150 mm thick, 2 m long), lays it on its side, and runs two
@@ -31124,6 +31124,51 @@ export default defineScript({
       notClosable: all.filter((b) => b.state !== "open" && b.state !== "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
       note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : "Run again with step \"close\" and a target to close one.",
     });
+  },
+});
+```
+
+## Reopen a closed branch from Main
+
+Lists closed branch IDs. Run step "reopen" with one ID to resume editing that same branch, keeping its history and base revision. Showcase sheet G-707 uses the MEP test branch.
+
+Run it: `npm run example -- branch-reopen`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-reopen.ts`](../../packages/bim-script/examples/branch-reopen.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Resume work on a closed branch from Main. Run inspect first, then use
+ * the closed branch's exact id with step "reopen". On Showcase, sheet
+ * G-707 uses the MEP copy from the branch-close walkthrough.
+ *
+ * Read-only start: npm run example -- branch-reopen
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "List closed branches" },
+        { value: "reopen", label: "Reopen the selected branch" },
+      ],
+    },
+    target: { type: "text", label: "Closed branch ID from inspect", default: "", maxLength: 200 },
+  },
+  run(ctx, { step, target }) {
+    const closedBranches = branches.list(ctx).filter(b => b.state === "closed");
+    if (step === "inspect") {
+      ctx.report("Closed branches", closedBranches.map(b => ({ id: b.id, name: b.name, baseRevision: b.baseRevision })));
+      return;
+    }
+    if (step !== "reopen") throw new Error("Choose inspect or reopen.");
+    const closed = closedBranches.find(b => b.id === target.trim());
+    if (!closed) throw new Error("Run inspect on Main and copy the ID of a closed branch.");
+    branches.reopen(ctx, { target: closed.id });
+    ctx.label(`Reopen "${closed.name}" (${closed.id})`);
   },
 });
 ```
@@ -58718,6 +58763,76 @@ export default defineScript({
 });
 ```
 
+## Detect candidate insulation bays on a roof face
+
+Projects three unequally spaced parallel rafters onto a pitched roof face, reports the actual inner-face clear widths (520 mm and 700 mm) as a read-only preview, and passes an accepted candidate straight to building.rafterInsulation.
+
+Run it: `npm run example -- rafter-insulation-bays`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rafter-insulation-bays.ts`](../../packages/bim-script/examples/rafter-insulation-bays.ts).
+
+```ts
+/** Run locally with `npm run example -- rafter-insulation-bays`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "element_type", "architecture.roof", "architecture.rafter_insulation"] },
+  parameters: {
+    placeAccepted: { type: "boolean", label: "Place the first unambiguous candidate bay", default: true },
+  },
+  run(ctx, { placeAccepted }) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const pt = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const roof = building.roof(ctx, {
+      level, form: "shed", slopeRise: 0.75, slopeDirectionDeg: 90, baseOffset: mm(650),
+      points: [pt(32000, 0), pt(34200, 0), pt(34200, 2400), pt(32000, 2400)],
+    });
+    const rafter = (x: number, width = 80) => {
+      const elementId = building.beam(ctx, {
+        level, from: pt(x, 0), to: pt(x, 2400), width: mm(width), depth: mm(250),
+      });
+      ctx.edit({ type: "set_element_placement", elementId, placement: {
+        kind: "line", levelId: level, start: { x, y: 0 }, end: { x, y: 2400 },
+        startOffsetMm: 500, endOffsetMm: 2300, lateral: "center", vertical: "top",
+      } });
+      return elementId;
+    };
+
+    // Three parallel rafters with unequal clear widths: 520 mm (bay 0) and 700 mm (bay 1).
+    rafter(32240, 80);  // inner right face at 32280
+    rafter(32860, 120); // inner left at 32800 (520 mm clear), inner right at 32920
+    rafter(33660, 80);  // inner left at 33620 (700 mm clear)
+
+    const preview = building.rafterInsulationBays(ctx, { roof });
+    ctx.report("Detected insulation bays", {
+      roof: preview.roof,
+      rafters: preview.rafters,
+      candidates: preview.candidates.map(b => ({
+        index: b.index, rafters: b.rafters, clearWidthMm: b.clearWidthMm,
+        clearLengthMm: b.clearLengthMm, availableDepthMm: b.availableDepthMm,
+      })),
+      needsReview: preview.needsReview.map(b => ({
+        index: b.index, rafters: b.rafters, reasons: b.reasons,
+      })),
+    });
+
+    const accepted = preview.candidates[0];
+    if (placeAccepted && accepted?.placement) {
+      building.rafterInsulation(ctx, {
+        ...accepted.placement,
+        thickness: mm(160),
+        material: "architecture.batt_insulation",
+      });
+    }
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Detected unequal rafter bays on a pitched roof face and placed one accepted bay." });
+    }
+    ctx.label("Detect candidate insulation bays on a pitched roof face");
+  },
+});
+```
+
 ## Precast bearing and a beam-column clash
 
 Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Filters the trial steel tube’s short seat by finding subject (steel_connection:start), removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
@@ -63699,6 +63814,66 @@ export default defineScript({
     const footerNotes = props?.scheduleV2?.footerNotes ?? [];
     ctx.report("Footer notes", [...footerNotes]);
     ctx.label(`Condensate Stack Schedule footer notes updated (${footerNotes.length} notes)`);
+  },
+});
+```
+
+## Independent sheet numbering scopes for separate drawing packages
+
+Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.
+
+Run it: `npm run example -- scoped-sheet-packages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/scoped-sheet-packages.ts`](../../packages/bim-script/examples/scoped-sheet-packages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Independent sheet numbering scopes for separate drawing packages in one model.
+ *
+ * Two packages ("Sample East" and "Sample West") each create their own X1 and X2
+ * sheets without globally renumbering either package. Display groups remain
+ * independent, explicit sheet IDs resolve cleanly for viewports, callouts and
+ * schedules, and per-sheet exports keep distinct filenames.
+ *
+ * Run it: `npm run example -- scoped-sheet-packages`
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: create two independently numbered drawing packages sharing X1 and X2." },
+  run(ctx) {
+    const created: { readonly scope: string; readonly x1: string; readonly x2: string }[] = [];
+    for (const pkg of ["Sample East", "Sample West"]) {
+      const x1 = documents.sheet(ctx, {
+        number: "X1",
+        name: `${pkg} Overview`,
+        group: pkg,
+        numberingScope: pkg,
+        discipline: "general",
+      });
+      const x2 = documents.sheet(ctx, {
+        number: "X2",
+        name: `${pkg} Details`,
+        group: pkg,
+        numberingScope: pkg,
+        discipline: "general",
+      });
+      created.push({ scope: pkg, x1, x2 });
+    }
+    const east = created[0]!;
+    const west = created[1]!;
+    const eastDetail = documents.detailView(ctx, { name: "Sample East Detail", scale: 12 });
+    const westDetail = documents.detailView(ctx, { name: "Sample West Detail", scale: 12 });
+    documents.place(ctx, east.x1, eastDetail, { x: units.in(12), y: units.in(12) });
+    documents.place(ctx, west.x1, westDetail, { x: units.in(12), y: units.in(12) });
+
+    ctx.label("Create Sample East and Sample West scoped sheet packages");
+    ctx.report("Scoped packages", {
+      east: documents.sheets(ctx, { order: "number", numberingScope: "Sample East" }).map((s) => ({ id: s.id, number: s.number, scope: s.numberingScope })),
+      west: documents.sheets(ctx, { order: "number", numberingScope: "Sample West" }).map((s) => ({ id: s.id, number: s.number, scope: s.numberingScope })),
+    });
   },
 });
 ```
