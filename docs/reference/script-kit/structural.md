@@ -11218,7 +11218,7 @@ export default defineScript({
 
 ## structural.steelWallOptions
 
-Try other studs, tracks, headers, jacks, kings, spacings or products on a steel wall, each framed and checked in full from the wall's own openings and loads: what fits, lightest first, then why each other doesn't, with weight and the governing check. rollFormer limits it to what a machine makes, and verifiedOnly to verified products. The load on each stud goes up with a wider spacing, and that stays open. It changes and chooses nothing. structural.optimizeSteelFraming makes the combinations itself.
+Try other studs, tracks, headers, jacks, kings, spacings or products on a steel wall, each framed and checked in full from the wall's own openings and loads: what fits, lightest first, then why each other doesn't, with weight and the governing check. rollFormer limits it to what a machine makes, and verifiedOnly to verified products. The load on each stud goes with the spacing, up or down, and the wall's uplift and header details are kept. Anything not shown to hold for an option leaves it open. It takes no evidence and chooses nothing: structural.optimizeSteelFraming does both.
 
 ```ts
 steelWallOptions(ctx: ScriptContext, id: string, options: SteelWallOptionInput[], limits?: { readonly verifiedOnly?: boolean; readonly rollFormer?: SteelRollFormer }): SteelWallOption[]

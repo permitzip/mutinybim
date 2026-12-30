@@ -267,6 +267,13 @@ export interface CfsMade {
   readonly carried: readonly string[];
 }
 
+/** A wall's layout with other sizes, spacing, jacks or kings. An opening with a header, jacks or kings of its own takes the ones being tried. */
+export function wallLayoutWith(layout: NonNullable<CfsWallSettings["layout"]>, change: CfsChange): NonNullable<CfsWallSettings["layout"]> {
+  const each = { ...(change.header === undefined ? {} : { header: nameOf(change.header) }), ...(change.jacks === undefined ? {} : { jacks: Number(change.jacks) }), ...(change.kings === undefined ? {} : { kings: Number(change.kings) }) };
+  const openings = Object.fromEntries(Object.entries(layout.openings).map(([id, o]) => [id, { ...o, ...Object.fromEntries(Object.entries(each).filter(([k]) => o[k as keyof typeof o] !== undefined)) }]));
+  return { ...layout, ...each, openings, ...(change.stud === undefined ? {} : { stud: nameOf(change.stud) }), ...(change.track === undefined ? {} : { track: nameOf(change.track) }), ...(change.spacingMm === undefined ? {} : { spacingMm: Number(change.spacingMm) }) };
+}
+
 /** The settings a combination makes, ready for the engine that frames and checks the set. */
 export function settingsFor(s: CfsFramingSettings, q: CfsSearch, change: CfsChange): CfsMade | { readonly refused: string } {
   const l = layoutOf(s);
@@ -320,11 +327,8 @@ export function settingsFor(s: CfsFramingSettings, q: CfsSearch, change: CfsChan
       else unproven.push("The load is stated on each stud at the spacing it has now. It is taken here as spread along the wall, so that the wall carries what it did. carries.studLoad says if that is so");
     }
     if (has("headerAssembly") && systems?.header) systems = { ...systems, header: { ...systems.header, assembly: change.headerAssembly as "box" | "back_to_back" } };
-    const each = { ...(has("header") ? { header: size("header") } : {}), ...(has("jacks") ? { jacks: Number(change.jacks) } : {}), ...(has("kings") ? { kings: Number(change.kings) } : {}) };
-    // An opening with a header, jacks or kings of its own takes the ones being tried.
-    const openings = Object.fromEntries(Object.entries(layout.openings).map(([id, o]) => [id, { ...o, ...Object.fromEntries(Object.entries(each).filter(([k]) => o[k as keyof typeof o] !== undefined)) }]));
     return { unproven, carried, input: { kind: "wall", wall: {
-      wallId: w.wallId, layout: { ...layout, ...each, openings, ...(has("stud") ? { stud: size("stud") } : {}), ...(has("track") ? { track: size("track") } : {}), spacingMm: spacing, ...(braced ? { bridging: (braced.bridging ?? undefined) as typeof layout.bridging } : {}) },
+      wallId: w.wallId, layout: { ...wallLayoutWith(layout, change), ...(braced ? { bridging: (braced.bridging ?? undefined) as typeof layout.bridging } : {}) },
       design: { ...design, ...steelPart, ...(steelNow?.trackFuKsi ? { trackFuKsi: steelNow.trackFuKsi } : {}), ...(steelNow?.trackFyKsi ? { trackFyKsi: steelNow.trackFyKsi } : {}), ...(bracingPart as Partial<CfsWallDesign>), studAxialLb, loadSource },
       products, ...(w.rollFormer ? { rollFormer: w.rollFormer } : {}), ...(w.fasteners ? { fasteners: w.fasteners } : {}), ...(systems ? { systems } : {}),
     } } };

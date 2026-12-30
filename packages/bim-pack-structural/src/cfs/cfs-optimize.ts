@@ -215,6 +215,13 @@ function judge(r: FramingRead, made: Pick<CfsMade, "unproven" | "carried"> & { r
   return as(open.length ? "incomplete" : "feasible", open);
 }
 
+/** One wall framing somebody listed by hand, made and judged as the search makes and judges its own. */
+export function judgeWallOption(elements: Elements, el: BimElement, s: CfsFramingSettings & { readonly kind: "wall" }, made: CfsMade, change: CfsChange, require: CfsSearch["require"], units?: UnitSystem): { readonly candidate: CfsFramingCandidate; readonly framed: boolean } | Refused {
+  const r = tried(elements, el, made.input, units);
+  if ("refused" in r) return r;
+  return { candidate: judge(r, made, change, { closePercent: 0, ...(require ? { require } : {}) }, s, units, true), framed: r.complete };
+}
+
 // ----------------------------------------------------------------- the search
 
 const byWeight = (a: CfsFramingCandidate, b: CfsFramingCandidate): number => {

@@ -3,7 +3,7 @@
 What the program does to find lighter framing for one wall, floor or roof, what was
 there before, and what was checked. Written 2026-12-30 by one coding agent. The
 decisions are [CFS-P5-01 to -11](../../structural-decisions/steel-verification.md#lighter-framing).
-The owner approved CFS-P5-05 and -06 on 2026-12-30, and the rest are proposed. #144, separate verification, is open for all of it.
+The owner approved CFS-P5-05, -06 and -09 on 2026-12-30, and the rest are proposed. #144, separate verification, is open for all of it.
 
 It adds no strength equation. A choice is framed and checked by the code that
 frames and checks the wall, floor or roof itself.
@@ -18,7 +18,7 @@ frames and checks the wall, floor or roof itself.
 | Selected products, printed values, roll formers | Partial: no product ships, no machine row is verified | As they were |
 | Acceptance that goes stale, kept results | Complete | As they were |
 | Choosing one member (`struct.cfs_select`) | Complete. It ranks sections for one span | Left alone. It knows nothing of tracks, headers or spacing |
-| Trying named wall options (`structural.steelWallOptions`) | Partial: walls only, listed one by one. **Two faults**, below | Corrected, and kept |
+| Trying named wall options (`structural.steelWallOptions`) | Partial: walls only, listed one by one. **Three faults**, below | Corrected, and kept |
 | Making the combinations, for walls, floors and roofs | Missing | Built |
 | Spacing, sizes and bridging together, with whole weight | Missing | Built |
 | Why each fails, what is close, whether everything was looked at | Missing | Built |
@@ -26,12 +26,18 @@ frames and checks the wall, floor or roof itself.
 | Whether a stated load or strength holds for other framing | Missing | Asked for each: [below](#what-goes-with-a-choice-and-what-doesnt) |
 | Costs, several sets at once, what reactions do underneath | Missing | [Not done](#not-done) |
 
-`structural.steelWallOptions` tried a wider spacing with the load each stud had at the
-old one, so a wider spacing could read as fitting when its studs carry more. It also
-left out the wall's own systems, such as uplift and how a header is put together. Now
-the load goes with the spacing and the option stays open for the engineer to confirm,
-and the systems are kept. It also asks for the same evidence as a comparison does, so
-an option that changes sections reads as open. Nothing it returned was ever stored.
+`structural.steelWallOptions` had three faults (CFS-P5-09), and each could call something
+a fit that wasn't:
+
+- It tried another spacing with the load each stud had at the old one. Studs at 24 in
+  that are at 1.10 read as passing. Now the load goes with the spacing, up or down.
+- It left out the wall's uplift, and how its header is put together. Both are kept.
+- It said "fits" though the wall never said who works out its screws, its anchors or its
+  uplift, or though a stated strength was for other sections. Those are open now.
+
+It now lays out, loads and judges an option with the code `structural.optimizeSteelFraming`
+uses, so the two can't differ. It takes no evidence, so most options that change
+something read as open. To choose one, use the search. Nothing it returned was ever stored.
 
 ## How a comparison runs
 
@@ -103,7 +109,7 @@ product goes by its maker's document and needs none. One nobody checked does.
 
 ## What was checked
 
-All inputs are synthetic. Tests are in `cfs-optimize`, `cfs-evidence` and `cfs-supply`.
+All inputs are synthetic. Tests are in `cfs-optimize`, `cfs-evidence`, `cfs-supply` and `cfs-wall-options`.
 
 | Case | What was found |
 | --- | --- |
