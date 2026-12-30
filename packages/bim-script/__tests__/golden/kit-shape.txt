@@ -129,6 +129,7 @@ building.daylight :: daylight(ctx: ScriptContext, spec?: DaylightStudySpec): Day
 building.deleteLoadTemplate :: deleteLoadTemplate(ctx: ScriptContext, key: string): void
 building.demolitionPhaseReview :: demolitionPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string | null }): PhaseFieldReview
 building.door :: door(ctx: ScriptContext, spec: DoorSpec): string
+building.doorHandover :: doorHandover(ctx: ScriptContext, doorIds: string | readonly string[]): readonly DoorHandoverRead[]
 building.doorTravel :: doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]
 building.duplicateFoundationType :: duplicateFoundationType(ctx: ScriptContext, typeId: string): { readonly id: string; readonly mark: string }
 building.editSpace :: editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void
@@ -857,6 +858,7 @@ electrical.setExtraConductors :: setExtraConductors(ctx: ScriptContext, linkId: 
 electrical.setLuminaireIes :: setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void
 electrical.setStandbyRole :: setStandbyRole(ctx: ScriptContext, equipment: string | PlacedPart, role: "auto" | "none" | "ups" | "inverter"): void
 electrical.supplyFromHost :: supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]
+electrical.utilityBoundary :: utilityBoundary(ctx: ScriptContext, spec: UtilityBoundarySpec): UtilityBoundaryReport
 electrical.wirewayFill :: wirewayFill(ctx: ScriptContext, spec: WirewayFillSpec): RunResult
 equipment.castIn :: castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void
 equipment.changeLevel :: changeLevel(ctx: ScriptContext, spec: { parts: string | PlacedPart | readonly (string | PlacedPart)[]; level: string; keep?: "offset" | "elevation"; onSlab?: string | null }): { levelId: string; keep: "offset" | "elevation"; parts: readonly { id: string; fromLevelId: string; offsetMm: number; elevationMm: number }[] }
