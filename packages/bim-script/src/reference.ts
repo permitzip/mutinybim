@@ -11909,9 +11909,9 @@ export interface DraftLeaderSpec {
 }
 export interface DraftNoteSpec {
   view: string; at: PlanPoint; text?: string;
-  paragraphs?: readonly { align?: NoteAlign; list?: "bullet" | "number"; runs: readonly { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number }[] }[];
-  width?: Measure; textHeight?: Measure; align?: NoteAlign; bold?: boolean; italic?: boolean; underline?: boolean;
-  mask?: boolean; textStyleId?: string; leaders?: readonly DraftLeaderSpec[]; about?: readonly string[]; id?: string;
+  paragraphs?: readonly { align?: NoteAlign; list?: { kind: "bullet" | "numbered"; level: number; start?: number }; runs: readonly { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; color?: string }[] }[];
+  width?: Measure; height?: Measure | null; textHeight?: Measure; align?: NoteAlign; bold?: boolean; italic?: boolean; underline?: boolean;
+  mask?: boolean; textStyleId?: string; leaders?: readonly DraftLeaderSpec[]; alignGroup?: string; about?: readonly string[]; id?: string;
 }
 export interface TextReplaceOp { old: string; new: string; all?: boolean }
 export interface DraftEditNoteSpec {
@@ -11922,7 +11922,14 @@ export interface DraftEditNoteSpec {
   insertAt?: { at: number; text?: string; paragraphs?: DraftNoteSpec["paragraphs"] };
   removeParagraphs?: readonly number[];
   textHeight?: Measure; align?: NoteAlign; bold?: boolean; italic?: boolean; underline?: boolean; mask?: boolean;
+  alignGroup?: string | null;
   about?: readonly string[] | null;
+}
+export interface DraftAlignNotesSpec {
+  view: string; notes: readonly string[]; group: string | null;
+}
+export interface DraftNoteAlignGroupInfo {
+  readonly group: string; readonly notes: readonly string[]; readonly columnMm: number | null;
 }
 export interface CalloutStackEntry { text: string | readonly (string | Measure)[]; to?: PlanPoint | readonly PlanPoint[]; arrow?: NoteLeaderArrow; bold?: boolean; id?: string }
 export interface DraftCalloutStackSpec {
