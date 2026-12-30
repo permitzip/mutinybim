@@ -217,6 +217,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Material layer sets | 9 |
 | Materials | 43 |
 | Measure rules | 2 |
+| Open-state obstacles for hosted openings | 1 |
 | Pack reads | 1 |
 | Parameter sets | 3 |
 | Plan graphics by class | 4 |
@@ -241,8 +242,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Bodies by class | 26 |
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
-| Calculation sheets | 41 |
-| Calculations | 59 |
+| Calculation sheets | 42 |
+| Calculations | 60 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |

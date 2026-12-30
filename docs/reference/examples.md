@@ -29880,6 +29880,93 @@ export default defineScript({
 });
 ```
 
+## Stretched scan calibration with independent X and Y scales
+
+Links a synthetic scanned PDF stretched 4% vertically, calibrates X and Y axes separately with an independent diagonal check via documents.calibrateUnderlay, names a stretched detail inset via documents.calibrateReferenceRegion, and records a diagonal length and a floor area with a shaft deduction. Pending evidence only; model quantities are unchanged.
+
+Run it: `npm run example -- reference-stretched-scale`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reference-stretched-scale.ts`](../../packages/bim-script/examples/reference-stretched-scale.ts).
+
+```ts
+/**
+ * Calibrate a stretched PDF scan with independent X and Y scales and an independent diagonal check, then calibrate a
+ * stretched mixed-scale detail region on the same page and measure both a diagonal length and a multi-part area with a
+ * shaft deduction. Measurements stay pending until reviewed and never add to model quantities.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const digest = "sha256:" + "9a4c".repeat(16);
+    const pageSize = { x: 400, y: 300 };
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const underlayId = ctx.id("stretched-scan");
+
+    ctx.edit({
+      type: "place_underlay", underlayId, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "stretched-scan", name: "Stretched scan sheet", page: 1, sourceDigest: digest },
+    });
+
+    // Main plan: X = 100 mm/unit (10 m over 100 pt), Y = 104 mm/unit (10.4 m over 100 pt), verified on the diagonal.
+    documents.calibrateUnderlay(ctx, {
+      underlayId, expectedDigest: digest,
+      calibration: {
+        method: "two_points",
+        a: { x: 10, y: 10 }, b: { x: 110, y: 10 }, distanceMm: 10_000,
+        calibrationY: { a: { x: 10, y: 10 }, b: { x: 10, y: 110 }, distanceMm: 10_400 },
+        diagonal: { a: { x: 10, y: 10 }, b: { x: 110, y: 110 }, distanceMm: 14_428, toleranceMm: 1 },
+      },
+    });
+
+    // Inset detail on the same scanned sheet: 5x larger, also stretched 5% vertically (X = 20, Y = 21 mm/unit).
+    documents.calibrateReferenceRegion(ctx, {
+      underlayId, regionId: "detail-inset", name: "Detail 4", expectedDigest: digest, pageSize,
+      rect: { min: { x: 220, y: 120 }, max: { x: 380, y: 280 } },
+      a: { x: 230, y: 130 }, b: { x: 280, y: 130 }, distanceMm: 1000,
+      calibrationY: { a: { x: 230, y: 130 }, b: { x: 230, y: 180 }, distanceMm: 1050 },
+      diagonal: { a: { x: 230, y: 130 }, b: { x: 280, y: 180 }, distanceMm: 1450, toleranceMm: 1 },
+    });
+
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [
+      { x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 },
+    ];
+    ctx.label("Calibrate a stretched scan and record corrected takeoff measurements");
+    ctx.note({ publicNote: "Calibrated X and Y scales with a diagonal check and recorded corrected PDF takeoff measurements for review." });
+
+    // On the main plan: 100 x 50 pt slab minus a 20 x 10 pt shaft -> (52 - 2.08) = 49.92 m2.
+    const slabId = documents.recordReferenceMeasurement(ctx, {
+      underlayId, expectedDigest: digest, expectedMmPerUnit: 100, expectedMmPerUnitY: 104, pageSize,
+      kind: "area", label: "Stretched slab less shaft",
+      outlines: [rect(10, 20, 110, 70)], deductions: [rect(20, 30, 40, 40)],
+    });
+
+    // Inside Detail 4: 30 x 40 pt diagonal -> hypot(30*20, 40*21) = hypot(600, 840) = 1.032 m.
+    const detail = documents.referenceRegions(ctx, underlayId).find((r) => r.name === "Detail 4");
+    if (!detail || detail.mmPerUnitY === null) throw new Error("Detail 4 stretched region is missing.");
+    const braceId = documents.recordReferenceMeasurement(ctx, {
+      underlayId, expectedDigest: digest, expectedMmPerUnit: detail.mmPerUnit, expectedMmPerUnitY: detail.mmPerUnitY, pageSize,
+      kind: "length", label: "Detail 4 diagonal brace",
+      points: [{ x: 240, y: 160 }, { x: 270, y: 200 }],
+    });
+
+    const slab = documents.referenceMeasurement(ctx, underlayId, slabId);
+    const brace = documents.referenceMeasurement(ctx, underlayId, braceId);
+    if (!slab || !brace) throw new Error("Measurements were not recorded.");
+    ctx.report("Stretched scan takeoff", {
+      slabNetM2: Math.round(units.in_(slab.quantity, "m2") * 100) / 100,
+      slabGrossM2: slab.gross ? Math.round(units.in_(slab.gross, "m2") * 100) / 100 : null,
+      slabDeductedM2: slab.deducted ? Math.round(units.in_(slab.deducted, "m2") * 100) / 100 : null,
+      detailRegion: brace.region?.name ?? null,
+      detailScale: detail.scale,
+      detailBraceM: Math.round(units.in_(brace.quantity, "m") * 1000) / 1000,
+      review: slab.review,
+    });
+  },
+});
+```
+
 ## Fire evidence for a handoff
 
 Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.
@@ -30799,6 +30886,190 @@ export default defineScript({
       byKind: change.elements.byKind.map((row) => `${row.kind}: ${row.added} added, ${row.modified} modified, ${row.removed} removed`),
       lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
       digest: change.digest,
+    });
+  },
+});
+```
+
+## Change summary sheet with opt-in pricing, carbon delta and drawing-set attachment
+
+Reads quantity changes, prices them privately with cost.priceDelta, computes embodied carbon A1-A3 deltas with cost.carbonDelta, builds a printable Change Summary sheet with documents.changeSummarySheet (amounts withheld unless showAmounts is true, unpriced and unfactored lines called out explicitly), attaches it to a saved drawing set, and verifies 0 collisions and 0 overhangs with documents.proofSheet.
+
+Run it: `npm run example -- change-summary-sheet`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-summary-sheet.ts`](../../packages/bim-script/examples/change-summary-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A printable Change Summary sheet with opt-in pricing, embodied carbon A1-A3
+ * deltas, Print Proof, and drawing-set attachment (#2274).
+ *
+ * Reads the quantity change for the Showcase C-101 storm network with
+ * `cost.quantityChange` (use `cost.versionDelta` identically for two saved
+ * versions on a model server). Evaluates an illustrative private price book
+ * with `cost.priceDelta` and an illustrative A1-A3 factor source with
+ * `cost.carbonDelta` — both stay in memory and are never stored in the model.
+ *
+ * By default (`showAmounts: false`), monetary amounts are withheld from the
+ * printed sheet. Set `showAmounts: true` to opt in to printing the priced
+ * columns and subtotal; unpriced and unfactored lines are called out explicitly
+ * and never silently zeroed. Attaches the new sheet to a saved drawing set and
+ * runs `documents.proofSheet` to verify zero collisions and zero overhangs.
+ *
+ * Run it: npm run example -- change-summary-sheet --showcase
+ */
+import {
+  cost,
+  defineScript,
+  documents,
+  type CarbonFactorSourceDef,
+  type CostSourceDef,
+} from "@permitzip/bim-script";
+
+const PARTY = { kind: "gc" as const, id: "illustrative-gc", label: "Illustrative Estimator (Made Up)" };
+
+// PLACEHOLDER rates for illustration only. Replace with your own private price book.
+const ILLUSTRATIVE_BOOK: CostSourceDef = {
+  id: "illustrative-storm-book",
+  party: PARTY,
+  visibility: { kind: "party_only" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  rates: () => [
+    {
+      groupKey: "class:civil.storm_inlet",
+      measure: "qto.count",
+      per: "ea",
+      unitRate: { minor: 420_000, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    {
+      groupKey: "class:civil.manhole",
+      measure: "qto.count",
+      per: "ea",
+      unitRate: { minor: 680_000, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    {
+      classId: "mep.pipe",
+      measure: "qto.length",
+      per: "ft",
+      unitRate: { minor: 12_500, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    // Outfall is intentionally left unpriced so the sheet calls it out instead of printing $0.
+  ],
+};
+
+// PLACEHOLDER A1-A3 carbon factors for illustration only. Replace with project EPDs or ICE/EC3 data.
+const ILLUSTRATIVE_CARBON: CarbonFactorSourceDef = {
+  id: "illustrative-a1-a3-2026",
+  source: "Illustrative A1-A3 factors (made up)",
+  version: "2026.1",
+  effectiveDate: "2026-12-01",
+  factors: () => [
+    {
+      id: "fac-inlet",
+      groupKey: "class:civil.storm_inlet",
+      measure: "qto.count",
+      per: "ea",
+      kgCO2ePerUnit: 480,
+      module: "A1-A3",
+      description: "Precast concrete storm inlet (illustrative)",
+    },
+    {
+      id: "fac-manhole",
+      groupKey: "class:civil.manhole",
+      measure: "qto.count",
+      per: "ea",
+      kgCO2ePerUnit: 920,
+      module: "A1-A3",
+      description: "Precast concrete manhole (illustrative)",
+    },
+    {
+      id: "fac-rcp",
+      classId: "mep.pipe",
+      measure: "qto.length",
+      per: "m",
+      kgCO2ePerUnit: 64,
+      module: "A1-A3",
+      description: "Reinforced concrete storm pipe per metre (illustrative)",
+    },
+    // Outfall is intentionally left unfactored so the sheet reports partial coverage honestly.
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: {
+    publicNote:
+      "Build a printable Change Summary sheet with optional opt-in pricing, embodied carbon A1-A3 delta, drawing-set attachment, and Print Proof.",
+  },
+  parameters: {
+    added: {
+      type: "text",
+      label: "Elements the later issue added (ids, comma-separated)",
+      default: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1",
+      maxLength: 400,
+    },
+    from: { type: "text", label: "Earlier issue name", default: "Issue 1 (before storm)", maxLength: 80 },
+    to: { type: "text", label: "Later issue name", default: "Issue 2 (storm network)", maxLength: 80 },
+    showAmounts: { type: "boolean", label: "Opt in to print cost amounts on the sheet", default: false },
+  },
+  run(ctx, { added, from, to, showAmounts }) {
+    const ids = added
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id !== "");
+    const change = cost.quantityChange(ctx, { added: ids });
+    if (change.present.length === 0) {
+      ctx.label("None of the named elements is in this model: nothing placed");
+      ctx.report("Change summary", { created: false, reason: "None of the named elements exist in this model." });
+      return;
+    }
+
+    const priced = cost.priceDelta(ctx, change.lines, ILLUSTRATIVE_BOOK.id, PARTY.id, {
+      sources: [ILLUSTRATIVE_BOOK],
+    });
+    const carbon = cost.carbonDelta(change.lines, ILLUSTRATIVE_CARBON);
+
+    // Ensure a drawing set exists to attach the Change Summary sheet to.
+    const existingSheets = documents.sheets(ctx, { order: "number" });
+    const baseSheets = existingSheets.slice(0, 2).map((s) => s.id);
+    const setId = documents.sheetSet(ctx, {
+      name: "Issue 2 Revised Set",
+      purpose: "Revised drawing set with Change Summary",
+      sheets: baseSheets,
+    });
+
+    const page = documents.changeSummarySheet(ctx, {
+      number: "G-936A",
+      name: "CHANGE SUMMARY (OPT-IN COST & CARBON)",
+      change,
+      from,
+      to,
+      priced,
+      showAmounts,
+      carbon,
+      sheetSet: setId,
+    });
+
+    const proof = documents.proofSheet(ctx, page.sheetId);
+    ctx.label(`Change Summary sheet ${page.number} (${page.cost.state}, carbon ${page.carbon.state})`);
+    ctx.report("Change summary", {
+      sheetId: page.sheetId,
+      sheetNumber: page.number,
+      elements: page.elements,
+      costState: page.cost.state,
+      costTotal: page.cost.totalText,
+      unpricedLines: page.cost.unpricedLabels,
+      carbonState: page.carbon.state,
+      carbonTotalKgCO2e: page.carbon.totalKgCO2e,
+      unfactoredLines: page.carbon.unfactoredLabels,
+      attachedSheetSet: page.sheetSet,
+      proofCounts: proof.counts,
+      printHash: proof.printHash,
     });
   },
 });
@@ -51071,6 +51342,186 @@ export default defineScript({
 });
 ```
 
+## Modeled shear wall check (from modeled walls and openings)
+
+Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, sourced dead load and uplift, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.
+
+Run it: `npm run example -- modeled-shear-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/modeled-shear-wall.ts`](../../packages/bim-script/examples/modeled-shear-wall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Modeled shear wall check (`struct.shear_wall_from_model`) fed directly from
+ * modeled `wall` elements and their hosted `opening` elements, then placed as
+ * a live calculation sheet block on a new sheet.
+ *
+ * Builds a level with two walls along Grid Line A (y = 0): a 24 ft wall with a
+ * hosted 3 ft door and 4 ft window (deriving 8 ft, 5 ft, and 4 ft solid piers)
+ * plus a 12 ft solid wall. Runs `ctx.calc({ calc: "struct.shear_wall_from_model" })`
+ * by `wall_ids` and by `level` + `axis` + `axis_coord_ft`, shows `"Not checked"`
+ * when capacity is omitted, and places a live block on a new sheet.
+ *
+ * Run it: `npm run example -- modeled-shear-wall`
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const DEMAND_SRC = "Synthetic diaphragm reaction for example (use project lateral analysis)";
+const DEAD_SRC = "Synthetic roof and wall dead load per foot of solid pier";
+const FACTOR_SRC = "ASCE 7-22 2.4.1 ASD wind stability example";
+const UPLIFT_SRC = "Synthetic factored roof uplift per foot of solid pier";
+const CAP_SRC = "SDPWS 2021 Table 4.3A, wood structural panel shear wall (example value)";
+const ASPECT_SRC = "SDPWS 2021 Table 4.3.4, unreduced aspect ratio limit (example value)";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["struct.shear_wall_from_model"] },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-792", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Modeled shear wall check on a new sheet");
+    ctx.note({
+      publicNote:
+        "Model a two-wall shear line with a hosted door and window, run struct.shear_wall_from_model from the modeled walls, and place the live calc block on a new sheet.",
+    });
+
+    const level = building.level(ctx, { name: "Shear Wall Study L1", elevation: ft(0), buildingStory: true });
+    // Wall 1: 24 ft x 10 ft along X (y = 0) with a 3 ft door at 9.5 ft and a 4 ft window at 18 ft.
+    // Subtracting openings yields 8 ft, 5 ft, and 4 ft piers; 4 ft (h/L = 2.5) is excluded when limit = 2.0.
+    const w1 = building.walls(ctx, {
+      level,
+      height: ft(10),
+      thickness: units.in(5.5),
+      points: [{ x: ft(0), y: ft(0) }, { x: ft(24), y: ft(0) }],
+      label: "SW-A1",
+      values: { mark: "SW-A1" },
+    }).element(1);
+    building.door(ctx, { wall: w1, along: ft(9.5), width: ft(3), height: ft(7), mark: "D1" });
+    building.window(ctx, { wall: w1, along: ft(18), width: ft(4), height: ft(4), sill: ft(3), mark: "W1" });
+
+    // Wall 2: 12 ft x 10 ft solid wall along the same X line (y = 0), from x = 30 ft to 42 ft.
+    const w2 = building.walls(ctx, {
+      level,
+      height: ft(10),
+      thickness: units.in(5.5),
+      points: [{ x: ft(30), y: ft(0) }, { x: ft(42), y: ft(0) }],
+      label: "SW-A2",
+      values: { mark: "SW-A2" },
+    }).element(1);
+
+    const shown = (values: readonly { key: string; value: number | string | boolean | null; unit: string | null }[], key: string) => {
+      const v = values.find((x) => x.key === key);
+      if (!v) return "missing";
+      if (v.value === null) return "not checked";
+      return `${v.value}${v.unit && v.unit !== "ratio" && v.unit !== "ea" ? ` ${v.unit}` : ""}`;
+    };
+
+    // 1. Check by explicit wall_ids (single wall with door + window openings)
+    const byIds = ctx.calc({
+      calc: "struct.shear_wall_from_model",
+      inputs: {
+        wall_ids: [w1],
+        line_shear_kip: { value: 13, source: DEMAND_SRC },
+        dead_load_plf: { value: 200, source: DEAD_SRC },
+        dead_load_factor: { value: 0.6, source: FACTOR_SRC },
+        load_basis: "ASD",
+        uplift_plf: { value: 100, source: UPLIFT_SRC },
+        hold_down_offset_in: 6,
+        unit_shear_capacity_plf: { value: 1200, source: CAP_SRC },
+        aspect_ratio_limit: { value: 2.0, source: ASPECT_SRC },
+      },
+    });
+    if (!byIds.ok) throw new Error(byIds.reason);
+
+    // 2. Check the full shear line by level + axis + axis_coord_ft (picks up both SW-A1 and SW-A2)
+    const byAxis = ctx.calc({
+      calc: "struct.shear_wall_from_model",
+      inputs: {
+        level,
+        axis: "x",
+        axis_coord_ft: 0,
+        line_shear_kip: { value: 25, source: DEMAND_SRC },
+        dead_load_plf: { value: 200, source: DEAD_SRC },
+        dead_load_factor: { value: 0.6, source: FACTOR_SRC },
+        load_basis: "ASD",
+        uplift_plf: { value: 100, source: UPLIFT_SRC },
+        hold_down_offset_in: 6,
+        unit_shear_capacity_plf: { value: 1250, source: CAP_SRC },
+        aspect_ratio_limit: { value: 2.0, source: ASPECT_SRC },
+      },
+    });
+    if (!byAxis.ok) throw new Error(byAxis.reason);
+
+    // 3. Omit unit_shear_capacity_plf -> utilization is null ("not checked") with warning
+    const noCap = ctx.calc({
+      calc: "struct.shear_wall_from_model",
+      inputs: {
+        wall_ids: [w2],
+        line_shear_kip: { value: 6, source: DEMAND_SRC },
+      },
+    });
+    if (!noCap.ok) throw new Error(noCap.reason);
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.shear_wall_from_model")?.references.count ?? 0;
+
+    ctx.report("Single modeled wall with openings (SW-A1)", {
+      openings: shown(byIds.run.values, "opening_count"),
+      segments: shown(byIds.run.values, "segment_count"),
+      counted_segments: shown(byIds.run.values, "counted_segment_count"),
+      effective_shear_length: shown(byIds.run.values, "effective_shear_length"),
+      unit_shear: shown(byIds.run.values, "unit_shear"),
+      max_hold_down_tension: shown(byIds.run.values, "max_hold_down_tension"),
+      utilization: shown(byIds.run.values, "utilization"),
+      reference_cases: refCount,
+    });
+
+    ctx.report("Full shear line by level + axis (SW-A1 + SW-A2)", {
+      walls: shown(byAxis.run.values, "wall_count"),
+      counted_segments: shown(byAxis.run.values, "counted_segment_count"),
+      effective_shear_length: shown(byAxis.run.values, "effective_shear_length"),
+      unit_shear: shown(byAxis.run.values, "unit_shear"),
+      max_overturning_moment: shown(byAxis.run.values, "max_overturning_moment"),
+      utilization: shown(byAxis.run.values, "utilization"),
+    });
+
+    ctx.report("Omitted capacity (SW-A2)", {
+      unit_shear: shown(noCap.run.values, "unit_shear"),
+      utilization: shown(noCap.run.values, "utilization"),
+      warnings: noCap.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
+    });
+
+    // Place a live modeled shear wall calc block reading the full line on a new sheet
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MODELED SHEAR WALL CHECK (LINE A)" });
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      "struct.shear_wall_from_model",
+      { x: mm(25), y: mm(25) },
+      {
+        title: "MODELED SHEAR WALL CHECK — LINE A",
+        options: {
+          mark: "Line A (SW-A1 + SW-A2)",
+          wall_ids: `${w1},${w2}`,
+          line_shear_kip: 25,
+          line_shear_kip_source: DEMAND_SRC,
+          dead_load_plf: 200,
+          dead_load_plf_source: DEAD_SRC,
+          dead_load_factor: 0.6,
+          dead_load_factor_source: FACTOR_SRC,
+          load_basis: "ASD",
+          uplift_plf: 100,
+          uplift_plf_source: UPLIFT_SRC,
+          hold_down_offset_in: 6,
+          unit_shear_capacity_plf: 1250,
+          unit_shear_capacity_plf_source: CAP_SRC,
+          aspect_ratio_limit: 2.0,
+          aspect_ratio_limit_source: ASPECT_SRC,
+        },
+      },
+    );
+  },
+});
+```
+
 ## Load calculation report on a sheet
 
 Works the building's heating and cooling loads with mechanical.loadCalculationReport and reports each unit's coil load at its own peak hour or why it can't be worked, whether the saved loads still agree, and every assumed input to confirm. Then puts the same report on a new sheet with mechanical.placeLoadReport: a summary, the rooms and what to confirm, as live tables. Showcase has it on sheet M-310.
@@ -64901,7 +65352,7 @@ export default defineScript({
     ctx.label("Path of travel from every seat of a full dining room");
     ctx.note({ publicNote: "Lay out a 32-seat dining room and route every seat to the nearest exit, empty and full." });
 
-    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
     // Walls in order from the south-west corner: the south wall first, then the east.
     const walls = building.walls(ctx, { level, points: rect(0, 0, 12000, 8000), closed: true, thickness: mm(150), height: mm(3000) });
     building.door(ctx, { wall: walls.element(1), along: mm(6400), width: units.in(36), height: units.in(84), mark: "X-1" });
@@ -64931,16 +65382,18 @@ export default defineScript({
       }
     }
 
-    const check = (keepOut: readonly PathOfTravelKeepOut[]) => building.pathOfTravel(ctx, {
+    const check = (keepOut: readonly PathOfTravelKeepOut[], doorLeaves: "closed" | "open" = "closed") => building.pathOfTravel(ctx, {
       level,
       from: seats.map((s) => ({ at: at(s.stand.x, s.stand.y), label: s.label })),
       to: ["X-1", "X-2"],
       width: units.in(36),
       doorWidth: units.in(32),
+      doorLeaves,
       keepOut,
       limit: units.ft(75),
     });
     const empty = check([]);
+    const emptyOpenDoors = check([], "open");
     const full = check(seats.map((s) => ({ label: `Seated ${s.label}`, outline: rect(...s.zone) })));
     // Empty, every seat gets out. Full, the side seats facing an aisle between tables are shut in, and so are the
     // back row's north seats: the aisles and the strips along the side walls are all narrower than 36 in. then.
@@ -64967,7 +65420,7 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: mm(220), y: mm(150) });
 
     const text = (m: { value: number } | null | undefined) => (m ? `${m.value.toFixed(2)} m` : "-");
-    ctx.report("Empty and full", { empty: empty.summary, full: full.summary, unread: full.unread, approximate: full.approximate, grid: full.grid });
+    ctx.report("Empty and full", { empty: empty.summary, emptyOpenDoors: emptyOpenDoors.summary, full: full.summary, unread: full.unread, approximate: full.approximate, grid: full.grid });
     ctx.report("Seats with no route when full", full.routes.filter((r) => r.status !== "reached").map((r) => ({ seat: r.from, status: r.status, why: r.message })));
     ctx.report("Routes when full", full.routes.filter((r) => r.status === "reached").map((r) => ({
       seat: r.from, exit: r.to, length: text(r.length), within75ft: r.withinLimit,

@@ -103,6 +103,7 @@ export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";
 export * from "./documents/metrics-package";
+export * from "./documents/change-summary";
 export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
