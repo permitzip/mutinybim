@@ -58,6 +58,7 @@ import { MASONRY_IDS } from "../src/seed/showcase-masonry";
 import { MASONRY_SUPPORTS_IDS } from "../src/seed/showcase-masonry-supports";
 import { PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_DESIGN_GROUP, PAD_HSS_COLUMN, PAD_HSS_FOOTING, PAD_HSS_GROUP } from "../src/seed/showcase-pad-footing";
 import { FOOTING_STEP_GROUP, FOOTING_STEP_IDS } from "../src/seed/showcase-footing-step";
+import { ROUTE_PROPOSALS } from "../src/seed/showcase-route-proposals";
 import { DOOR_CLEARANCE_IDS } from "../src/seed/showcase-door-clearance";
 import { RING_GRID_GROUP, RING_GRID_IDS } from "../src/seed/showcase-ring-grid";
 import { DEFAULT_CROP_GRIDS } from "../src/seed/showcase-default-crops";
@@ -2075,6 +2076,7 @@ describe("createShowcaseDemoModel", () => {
       "P-140",
       "P-146",
       "P-147",
+      "P-149",
       "P-150",
       "P-151",
       "P-155",
@@ -2126,6 +2128,7 @@ describe("createShowcaseDemoModel", () => {
       "S-541",
       "S-542",
       "S-543",
+      "S-544",
       "S-601",
       "S-602",
       "S-603",
@@ -3020,10 +3023,17 @@ describe("createShowcaseDemoModel", () => {
         expect(JSON.stringify(model.elements["note-p146"])).toContain("plumbing.compressedAirLoop on system p146-air");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p146")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "S-544") {
+        // Five synthetic parts and one note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s544")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-147") {
         // A few runs, the parts on them and one note: a sparse sheet on purpose.
         const labels = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
         expect(labels).toEqual(expect.arrayContaining(["CW", "HW", "HWR", "BFP-9", "PB-9", "OS-1", "DN-1"]));
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-149") {
+        expect(sceneToSvg(scene)).toMatch(/Runs into the column/i);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-151") {
         // Four short synthetic drains and one note: a sparse sheet on purpose.
@@ -4090,6 +4100,7 @@ describe("createShowcaseDemoModel", () => {
     // The schedule covers all 39 campus foundations and the four S-501 pads.
     expect(rows).toHaveLength(43);
     for (const id of [...SHOWCASE_PRECAST_BAY_IDS.footings, ...SHOWCASE_STEEL_BAY_IDS.footings, ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...POST_ON_BEAM_IDS.footings, ...RAFTER_PLATES_IDS.footings, ...STRUCTURAL_ANNOTATION_FOOTINGS, DOUBLE_TEE_TROUGH_IDS.footing, ...FOUNDATION_ANCHORS_IDS.footings, DOOR_CLEARANCE_IDS.footing, ...RING_GRID_IDS.footings, ...Object.values(FOOTING_STEP_IDS), ...ANCHORAGE_SUPPORT_IDS, ...Object.values(FOUNDATION_TYPES_ELEMENTS).flat(), PAD_DESIGN_FOOTING, PAD_HSS_FOOTING, ...STEM_WALLS_FOOTINGS.map((f) => f.id), ...GRAVITY_TRANSFER_IDS.footings, ...LATERAL_SHOWCASE_IDS.footings, ...RESIDENTIAL_DESIGN_IDS.footings, ...HOUSE_IDS.footings, ...MASONRY_IDS.footings, ...MASONRY_SUPPORTS_IDS.footings, ...FOUNDATION_LAYOUT_IDS.footings]) expect(elementIds.flat()).not.toContain(id);
+    expect(elementIds.flat()).not.toContain(ROUTE_PROPOSALS.footingId);
     expect(rows.filter((row) => row[1] === "Pad")).toHaveLength(42);
     const entry = (id: string) => rows[elementIds.findIndex((ids) => ids.includes(id))]?.slice(0, 2);
     for (const n of [1, 2, 3, 4]) expect(entry(`s501-ftg-c${n}`)).toEqual([`F${n}`, "Pad"]);
@@ -4143,6 +4154,7 @@ describe("createShowcaseDemoModel", () => {
     ["S-527", FOUNDATION_TYPES_ELEMENTS.pads[0], "F5.0"],
     ["S-532", MEMBER_COPY_IDS.footingWest, "MV-F1"],
     ["P-109", DOOR_CLEARANCE_IDS.footing, "P109-F1"],
+    ["P-149", ROUTE_PROPOSALS.footingId, "P149-F1"],
   ] as const)("keeps detailed schedule membership when the pile cap and a %s pad swap marks", (_sheet, padId, padMark) => {
     const view = model.elements["view-sched-footings"];
     const cap = model.elements["ftg-dh-D3-DC"];
@@ -4224,6 +4236,17 @@ describe("createShowcaseDemoModel", () => {
       expect(lp.unsupportedBeamEnds.filter(u => u.beamId === ids.girder)).toEqual([]);
     }
     const bay = new Set<string>([...movedBays.flatMap(ids => Object.values(ids)), ...studySupports, ...FOUNDATION_LAYOUT_IDS.posts, ...FOUNDATION_LAYOUT_IDS.pedestals, ...Object.values(SHOWCASE_STEEL_BAY_IDS).flat(), ...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...Object.values(SECTION_OUTLINE_IDS), ...Object.values(HSS_TUBE_IDS), ...Object.values(POST_ON_BEAM_IDS).flat(), ...Object.values(RAFTER_PLATES_IDS).flat(), ...STRUCTURAL_ANNOTATION_COLUMNS, ...STRUCTURAL_ANNOTATION_FOOTINGS, ...Object.values(FOUNDATION_ANCHORS_IDS).flat(), DOOR_CLEARANCE_IDS.footing, ...RING_GRID_IDS.footings, ...Object.values(FOOTING_STEP_IDS), ...ANCHORAGE_SUPPORT_IDS, ...ANCHORAGE_PLATE_IDS, PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_HSS_COLUMN, PAD_HSS_FOOTING]);
+    // P-149 deliberately routes around a column on its own pad. Verify that
+    // load path separately so it cannot hide a missing campus member.
+    const { columnId, footingId } = ROUTE_PROPOSALS;
+    const routeColumn = lp.columns.find((c) => c.id === columnId);
+    const routePad = lp.footings.find((f) => f.id === footingId);
+    expect(routeColumn?.bearsOn).toEqual({ kind: "footing", id: footingId });
+    expect(routePad?.columnIds).toEqual([columnId]);
+    expect(routePad?.load.total).toBeGreaterThan(0);
+    expect(routePad?.load.total).toBe(routeColumn?.load.total);
+    bay.add(columnId);
+    bay.add(footingId);
     // Isolated S-605 checks bearing separately. Preserve the campus count below.
     const study = Object.values(model.elements).filter((el) => el.groupId === "group-s605-secondary-girder");
     // S-625's, S-645's and S-648's footings carry wood walls, which their own gravity path loads. S-658's bay and canopy

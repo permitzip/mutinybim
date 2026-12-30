@@ -110,6 +110,21 @@ it("hides a branch in just one plan without hiding its devices or another branch
 }));
 
 describe("manually routed branch spans", () => {
+  it("pins only enabled arc flips and leaves explicit false on the automatic tree", () => {
+    const b = lRoom();
+    plan(b, { style: "arcs", homeRuns: false });
+    const m = b.head;
+    const v = view(m);
+    const shown = shownParts(m);
+    const route = (flip: boolean) => deriveCircuitGraphics(m, {
+      ...v, props: { ...v.props, circuitGraphics: { style: "arcs", homeRuns: false, hints: {
+        c1: { flipArc: { "r4|r5": flip } },
+      } } },
+    }, shown, SCALE);
+    expect(route(false)).toEqual(deriveCircuitGraphics(m, v, shown, SCALE));
+    expect(route(true)[0]!.joins.map(([a, b]) => [a, b].sort().join("|"))).toContain("r4|r5");
+  });
+
   it.each(["arcs", "chamfered", "orthogonal"] as const)("keeps a longer edited pair in the drawing and the grips (%s)", style => {
     const b = lRoom();
     plan(b, { style, homeRuns: false });

@@ -9687,6 +9687,73 @@ export default defineScript({
 });
 ```
 
+## Tendons, tie rods and reinforcing against each other
+
+A tendon through one tie rod and past another, and a cage in the pier it names. The ordinary clash check lists nothing. types: ['structural_parts'] names the tendon and the first rod once, and nothing after the tendon moves 3 in.
+
+Run it: `npm run example -- structural-part-clashes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-part-clashes.ts`](../../packages/bim-script/examples/structural-part-clashes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Tendons, tie rods and reinforcing against each other.
+ *
+ * An ordinary clash check starts from services and equipment, so it never
+ * compares two pieces of structure. Ask for `structural_parts` to do that.
+ * Here a tendon runs through one tie rod and passes a second one. A cage
+ * names the pier it is cast into, so that overlap is left out as far as the
+ * cage stays inside. Moving the tendon clears the clash.
+ *
+ * Give the parts a structural class first (`equipment.setClass`): the check
+ * reads parts drawn under structure, and native reinforcing bars. It finds
+ * overlaps only, not concrete cover, bar spacing or strength.
+ *
+ * Run it: `npm run example -- structural-part-clashes`. See Showcase S-544.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3600 + xFt), y: ft(1700 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "component", "beam", "column"] },
+  parameters: {},
+  notes: { publicNote: "Check a tendon, two tie rods and a cast-in cage against each other." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const rod = (name: string, axis: "x" | "z", length: number) => {
+      const part = parts.part(name, { type: `1 in. x ${length} ft`, category: "generic" });
+      part.cylinder({ diameter: inch(1), length: ft(length), axis }, axis === "x" ? { z: ft(0) } : {});
+      return part.build();
+    };
+    const pier = parts.part("Pier", { type: "24 x 24 x 48", category: "generic" });
+    pier.box({ length: inch(24), width: inch(24), height: inch(48) });
+    const cage = parts.part("Pier cage", { type: "18 x 18 x 42", category: "generic" });
+    for (const x of [-9, 9]) for (const y of [-9, 9]) cage.cylinder({ diameter: inch(1), length: inch(42) }, { x: inch(x), y: inch(y) });
+
+    const tieRod = { type: ctx.id("tie-rod"), definition: rod("Tie rod", "z", 8) };
+    const pierId = equipment.place(ctx, { level, type: ctx.id("pier"), definition: pier.build(), at: at(0, 0), mark: "PR-1" }).id;
+    const cageId = equipment.place(ctx, { level, type: ctx.id("cage"), definition: cage.build(), at: at(0, 0), height: inch(3), mark: "CG-1" }).id;
+    const through = equipment.place(ctx, { level, ...tieRod, at: at(6, 0), mark: "TR-1" }).id;
+    const clear = equipment.place(ctx, { level, ...tieRod, at: at(10, 0.5), mark: "TR-2" }).id;
+    const tendon = equipment.place(ctx, { level, type: ctx.id("tendon"), definition: rod("Tendon", "x", 10), at: at(8, 0), height: ft(4), mark: "PT-1" }).id;
+
+    const ids = [pierId, cageId, through, clear, tendon];
+    equipment.setClass(ctx, { parts: ids, classId: "struct.framing_part" });
+    equipment.castIn(ctx, cageId, pierId);
+
+    const check = () => checks.clashReport(ctx, { ids, involving: true, types: ["structural_parts"], detail: "full" }).findings?.map((f) => f.message);
+    ctx.report("Ordinary clash check", checks.clashReport(ctx, { ids, involving: true, types: ["hard", "self"] }).total);
+    ctx.report("Structural parts", check());
+    ctx.edit({ type: "move_elements", ids: [tendon], delta: { x: 0, y: -3 * 25.4 } });
+    ctx.report("After the tendon moves 3 in.", check());
+    ctx.label("A tendon, two tie rods and a cage in its pier");
+  },
+});
+```
+
 ## Check a pipe through a footing
 
 Preview one water pipe through S-101 pad F2B and one below it. Only the first pipe should clash. Discard the trial pipes.
@@ -26114,6 +26181,74 @@ export default defineScript({
 });
 ```
 
+## Three ways past a column, compared before drawing
+
+Draws a 24 in. column and compares three ways to run one 3 in. drain past it with routes.reviewProposals: straight through it, round it at 1/4 in. per ft and round it at 1/8. Reports what stops each and what is still open. Draws no drain until a person gives the name of the way to use.
+
+Run it: `npm run example -- route-proposals`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/route-proposals.ts`](../../packages/bim-script/examples/route-proposals.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three ways to run one drain past a column, side by side, with nothing drawn.
+ *
+ * Straight through meets the column. Round it at 1/4" per ft is clear and falls enough. Round it at 1/8" is clear too,
+ * and falls less than the project's least. Each is drawn on a copy, read by the model's checks and by the fall check
+ * below, and taken off again.
+ *
+ * The clear way still reads "open": nobody checked its vent or its supports, and a clear way isn't a drain that works.
+ *
+ * Set `use` to a name to draw that one. It is reviewed again first, and refused if it no longer reads the same.
+ * The clearance and the least fall are the project's: change them to yours.
+ */
+import { building, defineScript, plumbing, routes, units, type RouteReviewSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { use: { type: "text", label: "Way to draw (its name; blank: none)", default: "", maxLength: 40 } },
+  run(ctx, { use }) {
+    const level = ctx.model.levels()[0];
+    if (!level) return;
+    const at = (x: number, y: number) => ({ x: units.ft(-400 + x), y: units.ft(-400 + y) });
+    building.column(ctx, { id: "rp-column", level: level.id, at: at(12, 0), width: units.ft(2), depth: units.ft(2), height: units.ft(12) });
+    const drain = (id: string, points: readonly { x: ReturnType<typeof units.ft>; y: ReturnType<typeof units.ft> }[], riseIn: number) => () => {
+      routes.along(ctx, {
+        id, level: level.id, domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "rp-drain", kind: "sanitary", name: "Route proposals drain" },
+        height: units.ft(2), slope: { rise: units.in(riseIn), per: units.ft(1) }, points: [...points],
+      });
+    };
+    const round = [at(0, 0), at(6, 0), at(6, 4), at(24, 4)];
+    const spec: RouteReviewSpec = {
+      clearance: units.in(2),
+      proposals: [
+        { name: "straight", draw: drain("rp-straight", [at(0, 0), at(24, 0)], 0.25) },
+        { name: "round at 1/4", draw: drain("rp-quarter", round, 0.25) },
+        { name: "round at 1/8", draw: drain("rp-eighth", round, 0.125) },
+      ],
+      checks: {
+        fall: ({ pieces }) => {
+          const falls = pieces.filter((id) => ctx.model.get(id)?.kind === "run_segment").map((segment) =>
+            plumbing.drainFall(ctx, { segment, upstream: "start", downstream: "end", design: { drop: units.in(0.25), per: units.ft(1), source: "Project standard" } }));
+          const least = Math.min(...falls.map((f) => f.modelledRatio ?? 0));
+          // Points are kept to the nearest thousandth of a millimetre, so allow that much in the drop.
+          return { outcome: falls.every((f) => f.modelledDropMm >= f.planMm * (0.25 / 12) - 0.01) ? "meets" : "fails", detail: `The least fall is ${(least * 12).toFixed(3)} in per ft, against 0.250 in the project standard.` };
+        },
+      },
+    };
+    const review = routes.reviewProposals(ctx, spec);
+    ctx.report("Ways compared", review.proposals.map((p) => ({ name: p.name, status: p.status, rank: p.rank, bends: p.bends, reasons: p.reasons, open: p.subjects.filter((s) => s.outcome !== "meets").map((s) => s.detail) })));
+    ctx.report("Not checked", review.notChecked);
+    const chosen = review.proposals.find((p) => p.name === use);
+    if (chosen) {
+      routes.useProposal(ctx, spec, chosen);
+      ctx.report("Drawn", chosen.name);
+    }
+    ctx.note({ publicNote: chosen ? `Drew the drain "${chosen.name}" after comparing three ways.` : "Compared three ways past a column. No drain was drawn." });
+  },
+});
+```
+
 ## A round duct near the clearance, read as a range
 
 Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.
@@ -27381,6 +27516,10 @@ Run it: `npm run example -- ffe-schedule`, or paste it to an assistant connected
  * and the rooms it stands in, worked out from where each piece stands. A live
  * schedule prints the same items on sheet A-1161.
  *
+ * The chair and the desk give a lead time with the quote it came from. The desk
+ * quotes an older revision than the one listed as current, so it reads stale.
+ * The table gives no lead time, so it is counted as missing.
+ *
  * Vendor names and codes are invented and only illustrate the fields. No
  * prices are stored in the model.
  *
@@ -27391,6 +27530,7 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 const { mm } = units;
 // Clear of anything else in the model.
 const X = 720_000, Y = 340_000;
+const weeks = (n: number) => units.of("time", n, "wk");
 const at = (x: number, y: number) => ({ x: mm(X + x), y: mm(Y + y) });
 const box = (x0: number, x1: number) => [at(x0, 0), at(x1, 0), at(x1, 5000), at(x0, 5000)];
 
@@ -27407,8 +27547,8 @@ export default defineScript({
     // Illustrative values, invented for the example.
     const type = (typeId: string, name: string, values: Parameters<typeof building.ffeValues>[0]) =>
       ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["component"], values: building.ffeValues(values) });
-    type("ffe-chair", "Task chair", { tag: "CH-1", vendor: "Example Seating Co.", itemCode: "TC-200", finish: "Graphite mesh", fabric: "Charcoal knit", vendorSize: { width: units.in(26), depth: units.in(25), height: units.in(40) } });
-    type("ffe-desk", "Workstation desk", { tag: "DK-1", vendor: "Example Office Works", itemCode: "WD-1560", finish: "White laminate", vendorSize: { width: units.in(60), depth: units.in(30), height: units.in(29) } });
+    type("ffe-chair", "Task chair", { tag: "CH-1", vendor: "Example Seating Co.", itemCode: "TC-200", finish: "Graphite mesh", fabric: "Charcoal knit", vendorSize: { width: units.in(26), depth: units.in(25), height: units.in(40) }, leadTime: weeks(6), source: "Example quote Q-118", sourceRevision: "B" });
+    type("ffe-desk", "Workstation desk", { tag: "DK-1", vendor: "Example Office Works", itemCode: "WD-1560", finish: "White laminate", vendorSize: { width: units.in(60), depth: units.in(30), height: units.in(29) }, leadTime: weeks(10), source: "Example quote Q-204", sourceRevision: "A" });
     type("ffe-table", "Meeting table", { tag: "TB-1", vendor: "Example Tables Ltd.", finish: "White oak" });
 
     const piece = (typeId: string, label: string, x: number, y: number, w: number, d: number, h: number) =>
@@ -27421,14 +27561,15 @@ export default defineScript({
     for (const [x, y] of [[8800, 1600], [10200, 1600], [8800, 3400], [10200, 3400]] as const) piece("ffe-chair", "Task chair", x, y, 650, 650, 1000);
 
     // Only the two sample rooms: a real model would leave rooms out to read every piece.
-    const ffe = building.ffeSchedule(ctx, { rooms: [office, meeting] });
+    const ffe = building.ffeSchedule(ctx, { rooms: [office, meeting], current: [{ source: "Example quote Q-118", revision: "B" }, { source: "Example quote Q-204", revision: "B" }] });
     ctx.report("FF&E schedule", ffe.rows.map((r) => ({
       tag: r.tag, item: r.name, vendor: r.vendor, itemCode: r.itemCode, finish: r.finish, quantity: r.quantity,
       rooms: r.rooms.map((x) => `${x.number} ${x.name} x${x.quantity} (${x.basis})`),
     })));
     ctx.report("Blank values, counted by item", ffe.missing);
+    ctx.report("Lead times and their sources", ffe.rows.map((r) => ({ tag: r.tag, leadTime: r.procurement.leadTime, source: r.procurement.source, sourceStatus: r.procurement.sourceStatus, missing: r.procurement.missing })));
 
-    const schedule = documents.ffeSchedule(ctx, { name: "FF&E schedule (sample)", rooms: [office, meeting] });
+    const schedule = documents.ffeSchedule(ctx, { name: "FF&E schedule (sample)", rooms: [office, meeting], procurement: true });
     const sheet = documents.sheet(ctx, { number: "A-1161", name: "FF&E SCHEDULE (SAMPLE)", discipline: "architecture" });
     documents.place(ctx, sheet, schedule, { x: mm(200), y: mm(150) });
     ctx.label("FF&E schedule from furniture types");

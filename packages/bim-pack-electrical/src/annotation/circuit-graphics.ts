@@ -1234,8 +1234,10 @@ function editedSpans(hint: CircuitGraphicHint | undefined): ReadonlySet<string> 
   if (!hint) return undefined;
   const pairs = new Set([
     ...Object.keys(hint.bends ?? {}), ...Object.keys(hint.waypoints ?? {}),
-    ...Object.keys(hint.flipArc ?? {}), ...Object.keys(hint.chamferRadiiMm ?? {}),
+    ...Object.keys(hint.chamferRadiiMm ?? {}),
   ]);
+  // A stored false is the automatic arc, just as clearing the flip in the editor is.
+  if (hint.flipArc) for (const key of Object.keys(hint.flipArc)) if (hint.flipArc[key]) pairs.add(key);
   return pairs.size ? pairs : undefined;
 }
 
