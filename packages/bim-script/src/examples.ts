@@ -1760,6 +1760,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["energy performance", "client energy report", "monthly energy use", "end use shares", "annual energy cost"],
   },
   {
+    name: "pv-battery-heat-pump",
+    title: "Integrated PV, battery storage, and heat pump simulation",
+    builds: "Simulates rooftop PV generation, heat pump electric demand, and battery dispatch on a shared 8,760-hour timeline, compares scenarios under configurable tariffs, runs a PV + battery sizing sweep, and places a live energy balance calculation sheet.",
+    topics: ["pv", "solar", "battery", "storage", "heat pump", "self-consumption", "tariff", "energy balance", "lifetime cost"],
+  },
+  {
     name: "measured-energy",
     title: "Measured energy against predicted",
     builds: "One office unit, a synthetic energy run's monthly results and a synthetic year of bills: each month's predicted, measured, difference and percent per fuel in kWh, a missing month skipped and named, the source of every reading, the typical-year weather flagged, and the electricity meter on a sheet as a live block against the model's own estimate.",
