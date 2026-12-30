@@ -1080,6 +1080,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-stretched-scale calibrates independent X/Y scales with diagonal check and measures a stretched slab and detail", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-stretched-scale"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([
+      {
+        label: "Stretched scan takeoff",
+        value: {
+          slabNetM2: 49.92,
+          slabGrossM2: 52,
+          slabDeductedM2: 2.08,
+          detailRegion: "Detail 4",
+          detailScale: "1:57 X / 1:60 Y",
+          detailBraceM: 1.032,
+          review: "pending",
+        },
+      },
+    ]);
+  }, 120_000);
+
   it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -3261,6 +3279,34 @@ export default defineScript({
     expect(sheet).toBeDefined();
     const placed = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && (e as { block?: { calc?: { template?: string } } }).block?.calc?.template === "kernel.quantity_change" && e.id !== "block-g935-version-change");
     expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toEqual({ from: "Issue 1", to: "Issue 2", added: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1" });
+  }, 120_000);
+
+  it("change-summary-sheet builds G-936A with withheld cost by default, partial A1-A3 carbon delta, sheet-set attachment, and clean Print Proof (#2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["change-summary-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [summary] = result.report as unknown as [{
+      label: string;
+      value: {
+        sheetNumber: string;
+        costState: string;
+        costTotal: string | null;
+        carbonState: string;
+        carbonTotalKgCO2e: number | null;
+        unfactoredLines: string[];
+        attachedSheetSet: { id: string; name: string; sheetIds: string[] };
+        proofCounts: { collision: number; note_overhang: number };
+      };
+    }];
+    expect(summary.label).toBe("Change summary");
+    expect(summary.value.sheetNumber).toBe("G-936A");
+    expect(summary.value.costState).toBe("withheld");
+    expect(summary.value.costTotal).toBeNull();
+    expect(summary.value.carbonState).toBe("partial");
+    expect(summary.value.carbonTotalKgCO2e).toBeGreaterThan(0);
+    expect(summary.value.unfactoredLines).toEqual(["+1 outfall"]);
+    expect(summary.value.attachedSheetSet.name).toBe("Issue 2 Revised Set");
+    expect(summary.value.proofCounts).toMatchObject({ collision: 0, note_overhang: 0 });
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936A");
+    expect(sheet).toBeDefined();
   }, 120_000);
 
   it("bid-packages with showcase splits Building B into five packages, finds CRAH-1 in none, and places the live check on G-991 (#2284)", async () => {
