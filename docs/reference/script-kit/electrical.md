@@ -32,11 +32,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.runExteriorPhotometrics`](#electricalrunexteriorphotometrics): Exterior site lighting grid, property-line spill and luminaire schedule (`electrical.photometrics_site`).
 - [`electrical.enablePhotometricOverlay`](#electricalenablephotometricoverlay): Show footcandle readings, contours and failures on floor or ceiling plans (normal, egress, site or off).
 - [`electrical.branchWireSettings`](#electricalbranchwiresettings): Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent.
+- [`electrical.setRacewayInstallation`](#electricalsetracewayinstallation): Declare above or below grade and PVC schedule on one conduit segment for every linked feeder.
 - [`electrical.setBranchWireSettings`](#electricalsetbranchwiresettings): Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%.
 - [`electrical.reviewBranchWires`](#electricalreviewbranchwires): Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }.
 - [`electrical.setBranchWire`](#electricalsetbranchwire): Set a single-set branch wire size for voltage drop.
 - [`electrical.compareRacewayCosts`](#electricalcompareracewaycosts): Compare installed cost of splitting conduit runs vs upsizing wire.
-- [`electrical.conduitReview`](#electricalconduitreview): Read electrical.conduit_fill for one assigned EMT or FMC segment.
+- [`electrical.conduitReview`](#electricalconduitreview): Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment.
 - [`electrical.setExtraConductors`](#electricalsetextraconductors): Replace all extra wires on one electrical link, or clear with [].
 - [`electrical.wirewayFill`](#electricalwirewayfill): Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366.
 - [`electrical.boxFill`](#electricalboxfill): Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition).
@@ -44,6 +45,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.insertDisconnect`](#electricalinsertdisconnect): Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch.
 - [`electrical.removeDisconnect`](#electricalremovedisconnect): Removes a dedicated inline disconnect and restores the equipment connector to the existing panel circuit.
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
+- [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
+- [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
 
 ## electrical.placeConduitBox
 
@@ -1051,6 +1054,72 @@ export default defineScript({
 
 </details>
 
+## electrical.setRacewayInstallation
+
+Declare above or below grade and PVC schedule on one conduit segment for every linked feeder. Omit a field to keep it, pass null to clear it. Split at grade changes. Does not determine burial depth, fill or route completeness.
+
+```ts
+setRacewayInstallation(ctx: ScriptContext, segmentId: string, spec: RacewayInstallation): void
+```
+
+Topics: raceway grade, conduit grade, below grade, above grade, PVC schedule, schedule 40, schedule 80, underground conduit, feeder raceway
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Run npm run example -- service-runs --showcase on a disposable Showcase.
+ * Inspect first, then preview clearing or restoring the overhead EMT span.
+ * No drops, complete route, fill or code compliance are inferred.
+ */
+import { defineScript, electrical, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    step: {
+      type: "choice", label: "Feeder assignment", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Inspect assigned segments" },
+        { value: "schedule", label: "Declare Schedule 40 on E-104 duct bank way R1C1" },
+        { value: "clear", label: "Clear the HP-1 assignment" },
+        { value: "restore", label: "Assign the HP-1 span" },
+      ],
+    },
+  },
+  run(ctx, { step }) {
+    const feeder = "fdr-hp1";
+    const segment = "hp1-raceway-s1";
+    if (!ctx.model.find(feeder) || !ctx.model.find(segment) || !ctx.model.find("fdr-t1")) {
+      if (step !== "inspect") throw new Error("Use a disposable Showcase with the HP-1 span.");
+      ctx.report("Service runs", "Open Showcase to inspect HP-1 and T-1.");
+      return;
+    }
+    if (step === "schedule") {
+      ctx.note({ publicNote: "Record below-grade Schedule 40 PVC on both segments of duct bank way R1C1 on E-104." });
+      for (const id of ["db-1-r1c1-s1", "db-1-r1c1-s2"]) {
+        electrical.setRacewayInstallation(ctx, id, { grade: "below", pvcSchedule: "40" });
+        const run = ctx.model.get(id);
+        if (run.kind === "run_segment") ctx.report(id, run.values ?? {});
+      }
+    }
+    if (step === "clear" || step === "restore") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the HP-1 span assignment for coordination review. Keep the physical raceway."
+        : "Restore the HP-1 overhead span assignment for coordination. Drops remain unmodeled." });
+      routes.assignServiceRuns(ctx, feeder, step === "clear" ? [] : [segment]);
+    }
+    ctx.report("Assigned spans only", {
+      hp1: routes.serviceRuns(ctx, feeder),
+      transformer: routes.serviceRuns(ctx, "fdr-t1"),
+    });
+  },
+});
+```
+
+</details>
+
 ## electrical.setBranchWireSettings
 
 Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%. Use #14, #12, #10, #8 or #6 copper at or above each breaker minimum (14, 12, 10 respectively for 15, 20, 30 A). Include determination in reads.kinds. Record who chose them, when and why. Manual conductors stay in place. Check ampacity, terminals and installation conditions separately.
@@ -1242,7 +1311,7 @@ export default defineScript({
 
 ## electrical.conduitReview
 
-Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. No nipple exceptions, inferred assignments, ambient correction or final ampacity.
+Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment. PVC requires Schedule 40 or 80 on the segment itself. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. No nipple exceptions, inferred assignments, ambient correction or final ampacity.
 
 ```ts
 conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
@@ -1579,6 +1648,59 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const ef = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(12), y: units.ft(8) }, mark: "EF-1" });
     electrical.setDisconnectRequirement(ctx, ef, false, "Factory integral disconnect");
+  },
+});
+```
+
+</details>
+
+## electrical.supplyStandard
+
+Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V). Include `"service_catalog"` in `reads.kinds`.
+
+```ts
+supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
+```
+
+Topics: supply standard, voltage standard, 400/230 V, 400Y/230, IEC, European, electrical_supply_standard, three-phase 400V
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const standard = electrical.supplyStandard(ctx);
+    ctx.report("Supply standard", { standard });
+  },
+});
+```
+
+</details>
+
+## electrical.setSupplyStandard
+
+Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record. Under `"iec_400_230"`, 400 V line-to-line and 230 V line-to-neutral (including 380/220 and 415/240 V nameplates) are the standard voltages: 230 V single-pole loads go on one phase and neutral, 400 V three-pole loads go on three phases, service layout and planned panels offer `400Y/230`, and `builtin:panelboard-250-400-mcb@1` provides a starter 400Y/230 V panelboard. See the network-400-230v example.
+
+```ts
+setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
+```
+
+Topics: supply standard, set supply standard, voltage standard, 400/230 V, 400Y/230, 230V single-pole, 400V three-phase, IEC, European, network-400-230v
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    electrical.setSupplyStandard(ctx, "iec_400_230");
   },
 });
 ```
