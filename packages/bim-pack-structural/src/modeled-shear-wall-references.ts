@@ -14,6 +14,7 @@ const s = (value: number) => ({ value, source: SRC });
  * 3. Two-wall shear line of differing lengths/heights with dead load and
  *    capacity omitted (conservative unreduced overturning, utilization = null);
  * 4. Heavy dead load exceeding overturning moment (net hold-down tension = 0).
+ * 5. Concurrent factored roof uplift and dead load on inset chords.
  */
 export const MODELED_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
   {
@@ -71,6 +72,8 @@ export const MODELED_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
       ],
       line_shear_kip: s(13),
       dead_load_plf: s(200),
+      dead_load_factor: s(1),
+      dead_load_justification: "The synthetic 200 plf is already factored.",
       unit_shear_capacity_plf: s(1200),
       aspect_ratio_limit: s(2.0),
     },
@@ -137,6 +140,8 @@ export const MODELED_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
       walls: [{ id: "W4", length_ft: 20, height_ft: 10, openings: [] }],
       line_shear_kip: s(4),
       dead_load_plf: s(600),
+      dead_load_factor: s(1),
+      dead_load_justification: "The synthetic 600 plf is already factored.",
       unit_shear_capacity_plf: s(500),
     },
     expect: {
@@ -153,6 +158,32 @@ export const MODELED_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
         "L = 20 ft, h = 10 ft, v = 4000 / 20 = 200 plf; utilization = 200 / 500 = 0.4",
         "M_ot = 4 x 10 = 40 kip-ft; W_D = 600 x 20 / 1000 = 12 kip; M_r = 12 x 10 = 120 kip-ft > M_ot",
         "Net hold-down tension T = max(0, (40 - 120) / 20) = 0 kip; chord compression C = 40/20 + 12/2 = 8 kip",
+      ],
+    },
+  },
+  {
+    calc: MODELED_SHEAR_WALL_CALC_ID,
+    version: MODELED_SHEAR_WALL_CALC_VERSION,
+    label: "Uniform roof uplift before 0.6D on an 8 ft pier with two 6 in offsets",
+    inputs: {
+      walls: [{ id: "W5", length_ft: 8, height_ft: 10, openings: [] }],
+      line_shear_kip: s(4),
+      dead_load_plf: s(500),
+      dead_load_factor: s(0.6),
+      load_basis: "ASD",
+      uplift_plf: s(100),
+      hold_down_offset_in: 6,
+    },
+    expect: {
+      max_hold_down_tension: { value: 4.91, unit: "kip", tol: 0.01 },
+      max_chord_compression: { value: 6.51, unit: "kip", tol: 0.01 },
+    },
+    source: {
+      kind: "hand",
+      steps: [
+        "Two equal offsets put the chords 8 - 2(0.5) = 7 ft apart. M_ot = 4 x 10 = 40 kip-ft.",
+        "D = 0.6 x 500 x 8 / 1000 = 2.4 kip. U = 100 x 8 / 1000 = 0.8 kip. Each chord receives (2.4 - 0.8)/2 = 0.8 kip down.",
+        "T = 40/7 - 0.8 = 4.91 kip. C = 40/7 + 0.8 = 6.51 kip.",
       ],
     },
   },

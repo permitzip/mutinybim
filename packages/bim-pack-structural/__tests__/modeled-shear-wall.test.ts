@@ -124,6 +124,8 @@ describe("struct.shear_wall_from_model (fed from modeled walls)", () => {
         wall_ids: ["W-N1"],
         line_shear_kip: s(13),
         dead_load_plf: s(200),
+        dead_load_factor: s(1),
+        dead_load_justification: "Synthetic load already factored for this combination.",
         unit_shear_capacity_plf: s(1200),
         aspect_ratio_limit: s(2.0),
       },
@@ -167,6 +169,8 @@ describe("struct.shear_wall_from_model (fed from modeled walls)", () => {
         axis_coord_ft: 0,
         line_shear_kip: s(25),
         dead_load_plf: s(200),
+        dead_load_factor: s(1),
+        dead_load_justification: "Synthetic load already factored for this combination.",
         unit_shear_capacity_plf: s(1250),
         aspect_ratio_limit: s(2.0),
       },
@@ -251,12 +255,67 @@ describe("struct.shear_wall_from_model (fed from modeled walls)", () => {
     expect(refused({ wall_ids: ["W-N2"], line_shear_kip: s(10) }, badHeightModel)).toContain("no valid positive modeled height");
   });
 
-  it("ships 4 hand-worked reference cases pinned to the calc version", () => {
+  it("uses only walls and openings standing in the requested phase", () => {
+    const m = applyCmds(modelWithOpenings(), [
+      { type: "create_phase", phaseId: "P1", name: "First stage" },
+      { type: "create_phase", phaseId: "P2", name: "Rework" },
+      { type: "set_element_phases", ids: ["W-N1", "W-N2", "D-1"], phaseCreated: "P1" },
+      { type: "set_element_phases", ids: ["W-N2", "D-1"], phaseDemolished: "P2" },
+    ]);
+    const selection = { level: "Level 1", axis: "x", axis_coord_ft: 0, line_shear_kip: s(10) };
+    const early = run({ ...selection, phase_id: "P1" }, m);
+    const late = run({ ...selection, phase_id: "P2" }, m);
+    expect(value(early, "wall_count")).toBe(2);
+    expect(value(late, "wall_count")).toBe(1);
+    expect(Number(value(early, "opening_count")) - Number(value(late, "opening_count"))).toBe(1);
+    expect(refused({ wall_ids: ["W-N2"], phase_id: "P2", line_shear_kip: s(10) }, m)).toContain("does not stand");
+    expect(refused({ ...selection, phase_id: "stale" }, m)).toContain("No phase");
+    const removed = { ...m, elements: { ...m.elements, "W-N1": { ...m.elements["W-N1"]!, deleted: true as const } } };
+    expect(refused({ wall_ids: ["W-N1"], line_shear_kip: s(10) }, removed)).toContain("is not in the model");
+  });
+
+  it("balances uniform uplift and opposing gravity at the actual chord centroids", () => {
+    const base = { walls: [{ id: "W", length_ft: 8, height_ft: 10, openings: [] }], line_shear_kip: s(4), hold_down_offset_in: 6 };
+    const r = run({ ...base, dead_load_plf: s(500), dead_load_factor: s(0.6), uplift_plf: s(100) });
+    const seg = (r.detail as ModeledShearWallResult).segments[0]!;
+    expect(seg.upliftMomentKipFt).toBeCloseTo(2.8);
+    expect(seg.counterMomentKipFt).toBeCloseTo(8.4);
+    expect(seg.holdDownTensionKip).toBeCloseTo(40 / 7 - 0.8);
+    expect(seg.chordCompressionKip).toBeCloseTo(40 / 7 + 0.8);
+    const bothLift = run({ ...base, uplift_plf: s(2000) });
+    expect(value(bothLift, "max_chord_compression")).toBe(0);
+    expect(value(bothLift, "max_hold_down_tension")).toBeCloseTo(13.71);
+    expect(refused({ ...base, uplift_plf: 100 })).toContain("uplift_plf");
+    expect(refused({ ...base, hold_down_offset_in: 48 })).toContain("no arm");
+  });
+
+  it("requires the stabilizing factor and distinguishes documented alternatives from provisional ones", () => {
+    const base = { wall_ids: ["W-N2"], line_shear_kip: s(6), dead_load_plf: s(100) };
+    const model = modelWithOpenings();
+    expect(refused(base, model)).toContain("dead_load_factor");
+    const alt = { ...base, load_basis: "LRFD" as const, dead_load_factor: s(1.1) };
+    expect((run(alt, model).detail as ModeledShearWallResult).totals.provisional).toBe(true);
+    const justified = run({ ...alt, dead_load_justification: "Vertical effect per project combination C6." }, model);
+    expect((justified.detail as ModeledShearWallResult).totals.provisional).toBe(false);
+    expect(justified.issues.some(i => i.message.includes("combination C6"))).toBe(true);
+    expect(run({ ...alt, dead_load_factor: s(0.9) }, model).issues.some(i => i.message.includes("VERIFY DEAD LOAD"))).toBe(false);
+  });
+
+  it("ships 5 hand-worked reference cases pinned to the calc version", () => {
     expect(MODELED_SHEAR_WALL_CALC.references).toEqual(MODELED_SHEAR_WALL_REFERENCES);
-    expect(MODELED_SHEAR_WALL_REFERENCES.length).toBeGreaterThanOrEqual(3);
+    expect(MODELED_SHEAR_WALL_REFERENCES.length).toBeGreaterThanOrEqual(5);
     for (const c of MODELED_SHEAR_WALL_REFERENCES) {
       expect(c.version).toBe(MODELED_SHEAR_WALL_CALC.info.version);
       expect(c.source.kind).toBe("hand");
+      const r = run(c.inputs);
+      for (const [key, expected] of Object.entries(c.expect)) {
+        const actual = value(r, key);
+        if ("tol" in expected) {
+          expect(typeof actual).toBe("number");
+          expect(Math.abs(Number(actual) - expected.value)).toBeLessThanOrEqual(expected.tol);
+          expect(unit(r, key)).toEqual(expected.unit);
+        } else expect(actual).toEqual(expected.value);
+      }
     }
   });
 
@@ -277,6 +336,11 @@ describe("struct.shear_wall_from_model (fed from modeled walls)", () => {
         wall_ids: ["W-1"],
         line_shear_kip: s(10),
         dead_load_plf: s(200),
+        dead_load_factor: s(1),
+        dead_load_justification: "Synthetic load already factored for this combination.",
+        uplift_plf: s(100),
+        hold_down_offset_in: 6,
+        load_basis: "LRFD",
         unit_shear_capacity_plf: s(800),
         aspect_ratio_limit: s(2.0),
       },
@@ -319,6 +383,9 @@ describe("struct.shear_wall_from_model (fed from modeled walls)", () => {
     expect(rendered).toContain("Subtracted hosted openings");
     expect(rendered).toContain("D1");
     expect(rendered).toContain("625");
+    expect(rendered).toContain("Chord forces");
+    expect(rendered).toContain("LRFD");
+    expect(rendered).toContain("M_U (kip-ft)");
   });
 
   it("refuses unknown options on the live sheet block", () => {

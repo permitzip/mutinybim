@@ -3005,7 +3005,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "modeled-shear-wall",
     title: "Modeled shear wall check (from modeled walls and openings)",
-    builds: "Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, dead-load counter-moment, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.",
+    builds: "Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, sourced dead load and uplift, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.",
     topics: ["structural calc", "shear wall", "modeled shear wall", "shear_wall_from_model", "struct.shear_wall_from_model", "wall openings", "solid piers", "unit shear", "overturning", "hold-down", "hold down tension", "aspect ratio", "lateral load", "calc block", "ctx.calc"],
   },
   {

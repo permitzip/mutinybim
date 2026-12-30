@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, levelOf, wallBodyProfile, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, isLiveElement, levelOf, organizationOf, phaseStatusAt, wallBodyProfile, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { CalcRangeError, givenCite, notChecked, roundTo, sourced, type CalcCitation, type CalcIssueRow, type CalcStepRow, type CalcValueRow } from "./calc-inputs";
+import { deadLoadCreditReview } from "./lateral/dead-load-review";
 import { LB_N, segmentDead, segmentOverturning } from "./lateral/lateral-demand";
 import { alongOf, fullHeightPieces, perpOf, type LateralDirection } from "./lateral/lateral-geometry";
 import { MODELED_SHEAR_WALL_CALC_ID, MODELED_SHEAR_WALL_CALC_VERSION } from "./modeled-shear-wall-id";
@@ -69,7 +70,7 @@ export const SW_ASPECT_RATIO = methodCite(
 export const SW_OVERTURNING = methodCite(
   "Rigid-body overturning statics",
   "Hold-down and chord forces",
-  "M_ot = V_i * h_i; resisting dead counter-moment M_r = (f_D * w_D * L_i) * (d_i / 2); T_i = max(0, (M_ot - M_r) / d_i); C_i = M_ot / d_i + (f_D * w_D * L_i) / 2",
+  "d = L - 2e. M_ot = V h. Uniform factored uplift U and opposing factored dead load D act at d/2. T = max(0, M_ot/d + (U-D)/2). C = max(0, M_ot/d + (D-U)/2) for this same load case.",
 );
 export const SW_CAPACITY = methodCite(
   "Unit shear comparison",
@@ -78,7 +79,7 @@ export const SW_CAPACITY = methodCite(
 );
 
 export const MODELED_SHEAR_WALL_INPUTS_NOTE =
-  "Inputs taken as given: line_shear_kip, and any supplied dead_load_plf, dead_load_factor, unit_shear_capacity_plf and aspect_ratio_limit come from the project's lateral analysis or code tables with their sources; none are built in. Wall lengths, heights, thicknesses and hosted openings are read from the selected model elements (or explicit wall geometry). Shear distribution assumes uniform construction along the shear line (length-proportional, equal unit shear across counted piers); check against a hand calculation.";
+  "Inputs taken as given: line_shear_kip, and any supplied uplift_plf, dead_load_plf, dead_load_factor, unit_shear_capacity_plf and aspect_ratio_limit come from the project's lateral analysis or code tables with their sources; none are built in. Wall lengths, heights, thicknesses and hosted openings are read from the selected model elements (or explicit wall geometry). Shear distribution assumes uniform construction along the shear line (length-proportional, equal unit shear across counted piers); check against a hand calculation.";
 
 const explicitOpeningSchema = z
   .object({
@@ -109,6 +110,8 @@ const explicitWallSchema = z
 
 export const modeledShearWallInputSchema = z
   .object({
+    /** Phase to review by ID. Defaults to the active phase. */
+    phase_id: z.string().trim().min(1).max(120).optional(),
     /** Explicit list of modeled wall element IDs along the shear line (requires a model). */
     wall_ids: z.array(z.string().trim().min(1).max(120)).min(1).max(100).optional(),
     /** Level ID or level name for axis-line wall selection (use with `axis` and `axis_coord_ft`; requires a model). */
@@ -125,7 +128,11 @@ export const modeledShearWallInputSchema = z
     line_shear_kip: sourced(z.number().finite().positive().max(1e6)),
     /** Uniform resisting dead load along the shear wall, plf (optional, with source). Omit for conservative zero dead-load resistance. */
     dead_load_plf: sourced(z.number().finite().min(0).max(1e6)).optional(),
-    /** Load factor applied to `dead_load_plf` resisting overturning (optional, with source; e.g. 0.6 for ASD or 0.9 for LRFD). Defaults to 1.0 when omitted. */
+    /** Uniform uplift on the solid piers for this combination, before deducting any dead load. */
+    uplift_plf: sourced(z.number().finite().min(0).max(1e6)).optional(),
+    load_basis: z.enum(["ASD", "LRFD"]).optional(),
+    dead_load_justification: z.string().trim().min(8).max(200).optional(),
+    /** Sourced factor for any stabilizing dead load. Use 1 for a documented already-factored load. */
     dead_load_factor: sourced(z.number().finite().min(0).max(2)).optional(),
     /** Supplied unit shear capacity of the shear wall assembly, plf (optional, with source). Omit to leave utilization unchecked. */
     unit_shear_capacity_plf: sourced(z.number().finite().positive().max(1e6)).optional(),
@@ -161,6 +168,9 @@ export const modeledShearWallInputSchema = z
         path: ["level"],
       });
     }
+    if ((i.dead_load_plf?.value ?? 0) > 0 && !i.dead_load_factor) {
+      ctx.addIssue({ code: "custom", message: "Supply dead_load_factor and its source before crediting dead load.", path: ["dead_load_factor"] });
+    }
     if (i.dead_load_factor !== undefined && i.dead_load_plf === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -183,6 +193,7 @@ export const modeledShearWallInputSchema = z
       }
     }
     if (i.walls) {
+      if (i.phase_id !== undefined) ctx.addIssue({ code: "custom", path: ["phase_id"], message: "phase_id applies only to modeled wall selections." });
       const seen = new Set<string>();
       for (const w of i.walls) {
         if (seen.has(w.id)) {
@@ -243,6 +254,8 @@ export interface ShearWallSegmentResult {
   readonly unitShearPlf: number | null;
   readonly overturningKipFt: number;
   readonly deadLoadKip: number;
+  readonly upliftKip: number | null;
+  readonly upliftMomentKipFt: number | null;
   readonly counterMomentKipFt: number;
   readonly leverArmFt: number | null;
   readonly holdDownTensionKip: number | null;
@@ -268,6 +281,8 @@ export interface ModeledShearWallResult {
   readonly selection: {
     readonly mode: "wall_ids" | "level_axis" | "explicit";
     readonly levelName: string | null;
+    readonly phaseId: string | null;
+    readonly phaseName: string | null;
     readonly axis: LateralDirection | null;
     readonly axisCoordFt: number | null;
     readonly wallIds: readonly string[];
@@ -293,6 +308,9 @@ export interface ModeledShearWallResult {
     readonly utilization: number | null;
     readonly aspectRatioLimit: number | null;
     readonly deadLoadPlf: number | null;
+    readonly upliftPlf: number | null;
+    readonly deadLoadReview: string | null;
+    readonly provisional: boolean;
     readonly deadLoadFactor: number;
     readonly holdDownOffsetIn: number;
   };
@@ -307,6 +325,7 @@ function extractWallFromModel(
   elements: Readonly<Record<string, BimElement>>,
   wall: BimElement & { kind: "wall" },
   warnings: CalcIssueRow[],
+  stands: (element?: BimElement) => boolean,
 ): ExtractedWall {
   if (wall.placement && wall.placement.kind !== "line") {
     throw new Error(`Wall "${wall.id}" is not a straight line wall (placement kind: ${wall.placement.kind}); segmented shear wall extraction requires straight walls.`);
@@ -351,14 +370,9 @@ function extractWallFromModel(
   const rawOpenings = openingsOf(elements, wall);
   const openings: ExtractedOpening[] = [];
   for (const op of rawOpenings) {
+    if (!stands(elements[op.id])) continue;
     if (!(op.widthMm > 0) || !Number.isFinite(op.widthMm) || !Number.isFinite(op.centerMm)) {
-      warnings.push({
-        severity: "warning",
-        message: `Opening ${op.mark || op.id} in wall ${wallLabel(wall)} has invalid width or offset and was skipped.`,
-        cite: [SW_MODEL_GEOMETRY],
-        elementIds: [wall.id, op.id],
-      });
-      continue;
+      throw new Error(`Opening ${op.mark || op.id} in wall ${wallLabel(wall)} has invalid width or offset. Correct it before counting solid wall length.`);
     }
     openings.push({
       id: op.id,
@@ -416,7 +430,7 @@ function selectWalls(
       })),
     }));
     return {
-      selection: { mode: "explicit", levelName: null, axis: null, axisCoordFt: null, wallIds: extracted.map((w) => w.id) },
+      selection: { mode: "explicit", phaseId: null, phaseName: null, levelName: null, axis: null, axisCoordFt: null, wallIds: extracted.map((w) => w.id) },
       extracted,
     };
   }
@@ -425,12 +439,24 @@ function selectWalls(
     throw new Error("struct.shear_wall_from_model requires a model when selecting walls by wall_ids or by level + axis.");
   }
 
+  const org = organizationOf(model);
+  const phaseId = input.phase_id ?? org.activePhaseId;
+  const at = org.phaseIndex.get(phaseId);
+  if (at === undefined) throw new Error(`No phase "${phaseId}" found in the model.`);
+  const phaseName = org.phases[at]?.entry.name ?? phaseId;
+  const stands = (element?: BimElement): boolean => {
+    if (!isLiveElement(element)) return false;
+    const status = phaseStatusAt(org, element, at);
+    return status === "new" || status === "existing" || status === "temporary";
+  };
+
   if (input.wall_ids) {
     const selected: (BimElement & { kind: "wall" })[] = [];
     for (const id of input.wall_ids) {
       const el = model.elements[id];
-      if (!el) throw new Error(`Wall "${id}" is not in the model.`);
+      if (!isLiveElement(el)) throw new Error(`Wall "${id}" is not in the model.`);
       if (el.kind !== "wall") throw new Error(`Element "${id}" is a ${el.kind}, not a wall.`);
+      if (!stands(el)) throw new Error(`Wall "${id}" does not stand in phase "${phaseName}".`);
       selected.push(el);
     }
     // Check approximate parallelism across multiple named walls.
@@ -459,9 +485,9 @@ function selectWalls(
         }
       }
     }
-    const extracted = selected.map((w) => extractWallFromModel(model.elements, w, warnings));
+    const extracted = selected.map((w) => extractWallFromModel(model.elements, w, warnings, stands));
     return {
-      selection: { mode: "wall_ids", levelName: null, axis: null, axisCoordFt: null, wallIds: extracted.map((w) => w.id) },
+      selection: { mode: "wall_ids", phaseId, phaseName, levelName: null, axis: null, axisCoordFt: null, wallIds: extracted.map((w) => w.id) },
       extracted,
     };
   }
@@ -477,15 +503,16 @@ function selectWalls(
   const tolMm = input.axis_tolerance_ft * MM_PER_FT;
 
   const levels = elementsOfKind(model.elements, "level");
-  const matchedLevel =
-    levels.find((l) => l.id === levelQuery) ??
-    levels.find((l) => l.name.trim().toLowerCase() === levelQuery.toLowerCase());
+  const byId = levels.find((l) => l.id === levelQuery);
+  const byName = levels.filter((l) => l.name.trim().toLowerCase() === levelQuery.toLowerCase());
+  if (!byId && byName.length > 1) throw new Error(`Multiple levels named "${levelQuery}". Give a unique level ID.`);
+  const matchedLevel = byId ?? byName[0];
   if (!matchedLevel) {
     const available = levels.map((l) => `${l.name} (${l.id})`).join(", ");
     throw new Error(`No level "${levelQuery}" found in the model.${available ? ` Available levels: ${available}.` : ""}`);
   }
 
-  const levelWalls = elementsOfKind(model.elements, "wall").filter((w) => levelOf(model.elements, w)?.id === matchedLevel.id);
+  const levelWalls = elementsOfKind(model.elements, "wall").filter((w) => stands(w) && levelOf(model.elements, w)?.id === matchedLevel.id);
   const matched: { readonly wall: BimElement & { kind: "wall" }; readonly along: number }[] = [];
   for (const w of levelWalls) {
     if (w.placement && w.placement.kind !== "line") continue;
@@ -506,9 +533,9 @@ function selectWalls(
       `No straight walls on level "${matchedLevel.name}" run along ${axis.toUpperCase()} within ${input.axis_tolerance_ft} ft of ${axis === "x" ? "y" : "x"} = ${coordFt} ft (${levelWalls.length} total wall(s) on that level).`,
     );
   }
-  const extracted = matched.map((m) => extractWallFromModel(model.elements, m.wall, warnings));
+  const extracted = matched.map((m) => extractWallFromModel(model.elements, m.wall, warnings, stands));
   return {
-    selection: { mode: "level_axis", levelName: matchedLevel.name, axis, axisCoordFt: coordFt, wallIds: extracted.map((w) => w.id) },
+    selection: { mode: "level_axis", phaseId, phaseName, levelName: matchedLevel.name, axis, axisCoordFt: coordFt, wallIds: extracted.map((w) => w.id) },
     extracted,
   };
 }
@@ -519,6 +546,7 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
 
   const given = {
     shear: givenCite("V", input.line_shear_kip, "design_criteria"),
+    ...(input.uplift_plf ? { uplift: givenCite("w_U", input.uplift_plf, "design_criteria") } : {}),
     ...(input.dead_load_plf ? { dead: givenCite("w_D", input.dead_load_plf, "design_criteria") } : {}),
     ...(input.dead_load_factor ? { deadFactor: givenCite("f_D", input.dead_load_factor, "code") } : {}),
     ...(input.unit_shear_capacity_plf ? { capacity: givenCite("v_cap", input.unit_shear_capacity_plf, "code") } : {}),
@@ -526,7 +554,10 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
   };
 
   const deadPlf = input.dead_load_plf?.value ?? 0;
-  const deadFactor = input.dead_load_factor?.value ?? 1.0;
+  const deadFactor = input.dead_load_factor?.value ?? 0;
+  const deadLoadReview = deadLoadCreditReview(deadFactor, deadPlf > 0, input.load_basis, input.dead_load_justification);
+  const provisional = deadLoadReview !== null && !input.dead_load_justification;
+  const upliftPlf = input.uplift_plf?.value ?? null;
   const aspectLimit = input.aspect_ratio_limit?.value ?? null;
   const offsetMm = input.hold_down_offset_in * MM_PER_IN;
 
@@ -664,6 +695,8 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
         unitShearPlf: null,
         overturningKipFt: 0,
         deadLoadKip: (deadPlf * deadFactor * lengthFt) / 1000,
+        upliftKip: null,
+        upliftMomentKipFt: null,
         counterMomentKipFt: 0,
         leverArmFt: null,
         holdDownTensionKip: null,
@@ -681,6 +714,7 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
       heightMm: seg.heightMm,
       lengthMm: seg.lengthMm,
       offsetMm,
+      uniformUpliftN: (upliftPlf ?? 0) * lengthFt * LB_N,
       dead,
       deadFactor,
     });
@@ -713,6 +747,8 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
       unitShearPlf,
       overturningKipFt,
       deadLoadKip: (deadPlf * deadFactor * lengthFt) / 1000,
+      upliftKip: upliftPlf === null ? null : (upliftPlf * lengthFt) / 1000,
+      upliftMomentKipFt: upliftPlf === null ? null : ot.upliftMoment / (KIP_N * MM_PER_FT),
       counterMomentKipFt,
       leverArmFt,
       holdDownTensionKip,
@@ -751,16 +787,21 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
   if (input.dead_load_plf === undefined) {
     issues.push({
       severity: "info",
-      message: "dead_load_plf was not given: resisting dead load counter-moment is taken as 0 (conservative unreduced hold-down tension T = M_ot / d).",
+      message: "dead_load_plf was not given: resisting dead load counter-moment is taken as 0.",
       cite: [SW_OVERTURNING],
     });
-  } else if (input.dead_load_factor === undefined) {
-    issues.push({
-      severity: "info",
-      message: `dead_load_factor was not given: dead_load_plf (${input.dead_load_plf.value} plf) is applied at factor 1.0 (confirm whether ASD 0.6 or LRFD 0.9 is already included in dead_load_plf or supply dead_load_factor with its source).`,
-      cite: [SW_OVERTURNING, ...(given.dead ? [given.dead] : [])],
-    });
   }
+  if (deadLoadReview) issues.push({
+    severity: "warning",
+    message: deadLoadReview,
+    cite: [SW_OVERTURNING, ...(given.deadFactor ? [given.deadFactor] : [])],
+  });
+  if (upliftPlf === null) issues.push(notChecked("uplift_plf was not given. Roof or other vertical uplift could increase the required hold-down tension."));
+  if (!offsetMm) issues.push({
+    severity: "warning",
+    message: "Full segment length assumed between chords. Verify the hold-down centroids or enter hold_down_offset_in from each end.",
+    cite: [SW_OVERTURNING],
+  });
   if (capacityPlf === null) {
     issues.push(
       notChecked(
@@ -796,6 +837,9 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
     aspectRatioLimit: aspectLimit,
     deadLoadPlf: input.dead_load_plf?.value ?? null,
     deadLoadFactor: deadFactor,
+    upliftPlf,
+    deadLoadReview,
+    provisional,
     holdDownOffsetIn: input.hold_down_offset_in,
   };
 
@@ -804,6 +848,7 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
     given.shear,
     ...(given.dead ? [given.dead] : []),
     ...(given.deadFactor ? [given.deadFactor] : []),
+    ...(given.uplift ? [given.uplift] : []),
   ];
   const aspectCites: CalcCitation[] = [SW_ASPECT_RATIO, ...(given.aspectLimit ? [given.aspectLimit] : [])];
   const capacityCites: CalcCitation[] = [SW_CAPACITY, ...(given.capacity ? [given.capacity] : [])];
@@ -838,14 +883,14 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
     },
     {
       key: "max_hold_down_tension",
-      label: "Governing net hold-down tension T_max",
+      label: provisional ? "Provisional hold-down tension T_max (verify dead load)" : "Governing net hold-down tension T_max",
       value: totals.maxHoldDownTensionKip !== null ? roundTo(totals.maxHoldDownTensionKip, 2) : null,
       unit: totals.maxHoldDownTensionKip !== null ? "kip" : null,
       cite: overturningCites,
     },
     {
       key: "max_chord_compression",
-      label: "Governing chord compression C_max",
+      label: "Chord compression C_max for this same load case",
       value: totals.maxChordCompressionKip !== null ? roundTo(totals.maxChordCompressionKip, 2) : null,
       unit: totals.maxChordCompressionKip !== null ? "kip" : null,
       cite: overturningCites,
@@ -862,7 +907,7 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
   const steps: CalcStepRow[] = [
     {
       label: "Model geometry extraction",
-      detail: `Selected ${totals.wallCount} wall(s) (${selection.mode}), gross length ${roundTo(totals.grossLengthFt, 2)} ft, subtracted ${totals.openingCount} hosted opening(s) -> ${totals.segmentCount} full-height solid pier(s), ${totals.countedSegmentCount} counted (sum(L) = ${roundTo(totals.effectiveLengthFt, 2)} ft${aspectLimit !== null ? ` within h/L <= ${aspectLimit}` : ""}).`,
+      detail: `Selected ${totals.wallCount} wall(s) (${selection.mode}${selection.phaseName ? ", phase " + selection.phaseName : ""}), gross length ${roundTo(totals.grossLengthFt, 2)} ft, subtracted ${totals.openingCount} hosted opening(s) -> ${totals.segmentCount} full-height solid pier(s), ${totals.countedSegmentCount} counted (sum(L) = ${roundTo(totals.effectiveLengthFt, 2)} ft${aspectLimit !== null ? ` within h/L <= ${aspectLimit}` : ""}).`,
       cite: [SW_MODEL_GEOMETRY, ...aspectCites],
     },
     {
@@ -877,7 +922,7 @@ export function runModeledShearWall(input: ModeledShearWallParsed, model: ModelS
       label: "Overturning & hold-down tension",
       detail:
         totals.maxHoldDownTensionKip !== null && totals.maxOverturningKipFt !== null && totals.maxChordCompressionKip !== null
-          ? `M_ot = V_i * h_i (max ${roundTo(totals.maxOverturningKipFt, 2)} kip-ft); resisting dead load ${deadPlf > 0 ? `${deadFactor} * ${deadPlf} plf` : "0 plf (omitted)"}; hold-down offset ${input.hold_down_offset_in} in -> T_max = ${roundTo(totals.maxHoldDownTensionKip, 2)} kip, C_max = ${roundTo(totals.maxChordCompressionKip, 2)} kip.`
+          ? `M_ot = V_i * h_i (max ${roundTo(totals.maxOverturningKipFt, 2)} kip-ft); resisting dead load ${deadPlf > 0 ? `${deadFactor} * ${deadPlf} plf` : "0 plf (omitted)"}; uniform uplift ${upliftPlf === null ? "omitted" : upliftPlf + " plf"}; hold-down offset ${input.hold_down_offset_in} in at each end -> ${provisional ? "PROVISIONAL " : ""}T_max = ${roundTo(totals.maxHoldDownTensionKip, 2)} kip, C_max = ${roundTo(totals.maxChordCompressionKip, 2)} kip.`
           : "No qualifying solid segments remain; overturning forces not computed.",
       cite: overturningCites,
     },
@@ -916,7 +961,11 @@ export const MODELED_SHEAR_WALL_EXAMPLE: ModeledShearWallInput = {
     },
   ],
   line_shear_kip: { value: 13, source: "Synthetic lateral analysis for example (use project diaphragm reaction)" },
-  dead_load_plf: { value: 200, source: "Synthetic effective resisting wall + roof dead load (example value)" },
+  dead_load_plf: { value: 200, source: "Synthetic wall and roof dead load on solid piers" },
+  dead_load_factor: { value: 0.6, source: "ASCE 7-22 2.4.1 ASD wind stability example" },
+  load_basis: "ASD",
+  uplift_plf: { value: 100, source: "Synthetic factored roof uplift per foot of solid pier" },
+  hold_down_offset_in: 6,
   unit_shear_capacity_plf: { value: 1200, source: "SDPWS 2021 Table 4.3A, wood structural panel shear wall (example value)" },
   aspect_ratio_limit: { value: 2.0, source: "SDPWS 2021 Table 4.3.4, unreduced wood structural panel shear wall (example value)" },
 };
@@ -927,11 +976,11 @@ export const MODELED_SHEAR_WALL_CALC = defineCalc({
   domain: "struct",
   title: "Modeled shear wall check (from modeled walls)",
   summary:
-    "Reads selected modeled wall elements (by wall_ids or level + axis line) and their hosted openings, subtracts openings to derive full-height solid shear wall piers, distributes line shear proportionally by counted segment length, and computes unit shear v = V / sum(L), aspect ratios h/L, overturning moments, dead-load counter-moments, net hold-down tensions, and utilization against caller-supplied capacity. Also accepts explicit wall geometry for standalone hand-worked verification.",
+    "Reads selected modeled wall elements (by wall_ids or level + axis line) and their hosted openings, subtracts openings to derive full-height solid shear wall piers, distributes line shear proportionally by counted segment length, and computes unit shear v = V / sum(L), aspect ratios h/L, overturning moments, dead-load counter-moments, factored uplift and net chord forces in the active or selected phase, and utilization against caller-supplied capacity. Also accepts explicit wall geometry for standalone hand-worked verification.",
   codeFamily: null,
   needsModel: false,
   readsGivenModel: true,
-  modelKinds: ["wall", "opening", "level", "element_type"],
+  modelKinds: ["wall", "opening", "level", "element_type", "organization"],
   input: modeledShearWallInputSchema,
   example: MODELED_SHEAR_WALL_EXAMPLE,
   references: MODELED_SHEAR_WALL_REFERENCES,

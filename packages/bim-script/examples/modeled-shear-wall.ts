@@ -16,7 +16,9 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 
 const { ft, mm } = units;
 const DEMAND_SRC = "Synthetic diaphragm reaction for example (use project lateral analysis)";
-const DEAD_SRC = "Synthetic effective resisting roof + wall dead load (example value)";
+const DEAD_SRC = "Synthetic roof and wall dead load per foot of solid pier";
+const FACTOR_SRC = "ASCE 7-22 2.4.1 ASD wind stability example";
+const UPLIFT_SRC = "Synthetic factored roof uplift per foot of solid pier";
 const CAP_SRC = "SDPWS 2021 Table 4.3A, wood structural panel shear wall (example value)";
 const ASPECT_SRC = "SDPWS 2021 Table 4.3.4, unreduced aspect ratio limit (example value)";
 
@@ -69,6 +71,10 @@ export default defineScript({
         wall_ids: [w1],
         line_shear_kip: { value: 13, source: DEMAND_SRC },
         dead_load_plf: { value: 200, source: DEAD_SRC },
+        dead_load_factor: { value: 0.6, source: FACTOR_SRC },
+        load_basis: "ASD",
+        uplift_plf: { value: 100, source: UPLIFT_SRC },
+        hold_down_offset_in: 6,
         unit_shear_capacity_plf: { value: 1200, source: CAP_SRC },
         aspect_ratio_limit: { value: 2.0, source: ASPECT_SRC },
       },
@@ -84,6 +90,10 @@ export default defineScript({
         axis_coord_ft: 0,
         line_shear_kip: { value: 25, source: DEMAND_SRC },
         dead_load_plf: { value: 200, source: DEAD_SRC },
+        dead_load_factor: { value: 0.6, source: FACTOR_SRC },
+        load_basis: "ASD",
+        uplift_plf: { value: 100, source: UPLIFT_SRC },
+        hold_down_offset_in: 6,
         unit_shear_capacity_plf: { value: 1250, source: CAP_SRC },
         aspect_ratio_limit: { value: 2.0, source: ASPECT_SRC },
       },
@@ -144,6 +154,12 @@ export default defineScript({
           line_shear_kip_source: DEMAND_SRC,
           dead_load_plf: 200,
           dead_load_plf_source: DEAD_SRC,
+          dead_load_factor: 0.6,
+          dead_load_factor_source: FACTOR_SRC,
+          load_basis: "ASD",
+          uplift_plf: 100,
+          uplift_plf_source: UPLIFT_SRC,
+          hold_down_offset_in: 6,
           unit_shear_capacity_plf: 1250,
           unit_shear_capacity_plf_source: CAP_SRC,
           aspect_ratio_limit: 2.0,

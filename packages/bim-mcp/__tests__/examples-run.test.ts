@@ -3372,9 +3372,10 @@ export default defineScript({
           counted_segments: "2",
           effective_shear_length: "13 ft",
           unit_shear: "1000 plf",
-          max_hold_down_tension: "9.5 kip",
+          // 5 ft pier controls: 50 kip-ft / (5 - 2 x 0.5) ft - (0.6 x 200 - 100) x 5 / 2000 kip.
+          max_hold_down_tension: "12.45 kip",
           utilization: "0.8333",
-          reference_cases: 4,
+          reference_cases: 5,
         },
       },
       {
@@ -3395,6 +3396,8 @@ export default defineScript({
           utilization: "not checked",
           warnings: [
             expect.stringMatching(/^Not checked: aspect_ratio_limit/),
+            expect.stringMatching(/^Not checked: uplift_plf/),
+            expect.stringMatching(/^Full segment length assumed/),
             expect.stringMatching(/^Not checked: unit_shear_capacity_plf/),
           ],
         },
@@ -3405,11 +3408,13 @@ export default defineScript({
     const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
     expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
       template: "struct.shear_wall_from_model",
-      options: { line_shear_kip: 25, unit_shear_capacity_plf: 1250 },
+      options: { line_shear_kip: 25, unit_shear_capacity_plf: 1250, uplift_plf: 100, dead_load_factor: 0.6, hold_down_offset_in: 6 },
     });
     const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("1,000");
     expect(svg).toContain("SUBTRACTED HOSTED OPENINGS");
+    expect(svg).toContain("CHORD FORCES");
+    expect(svg).toContain("12.45");
   }, 120_000);
 
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {

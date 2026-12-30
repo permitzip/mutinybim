@@ -184,7 +184,7 @@ export {
   type ModeledShearWallInput,
   type ModeledShearWallParsed,
   type ModeledShearWallResult,
-  type ShearWallSegmentResult,
+  type ShearWallSegmentResult as ModeledShearWallSegmentResult,
   type ShearWallSummary,
 } from "./modeled-shear-wall";
 export { MODELED_SHEAR_WALL_REFERENCES } from "./modeled-shear-wall-references";

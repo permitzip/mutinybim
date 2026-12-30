@@ -27,16 +27,20 @@ export const MODELED_SHEAR_WALL_SOURCED_KEYS = [
   "line_shear_kip",
   "dead_load_plf",
   "dead_load_factor",
+  "uplift_plf",
   "unit_shear_capacity_plf",
   "aspect_ratio_limit",
 ] as const;
 
 export const MODELED_SHEAR_WALL_PLAIN_KEYS = [
   "level",
+  "phase_id",
   "axis",
   "axis_coord_ft",
   "axis_tolerance_ft",
   "hold_down_offset_in",
+  "load_basis",
+  "dead_load_justification",
 ] as const;
 
 const KNOWN = new Set<string>([
@@ -69,9 +73,13 @@ export function modeledShearWallSheetOptions(inputs: ModeledShearWallInput, mark
     line_shear_kip: inputs.line_shear_kip.value,
     line_shear_kip_source: inputs.line_shear_kip.source,
     ...(inputs.dead_load_plf ? { dead_load_plf: inputs.dead_load_plf.value, dead_load_plf_source: inputs.dead_load_plf.source } : {}),
+    ...(inputs.uplift_plf ? { uplift_plf: inputs.uplift_plf.value, uplift_plf_source: inputs.uplift_plf.source } : {}),
+    ...(inputs.load_basis !== undefined ? { load_basis: inputs.load_basis } : {}),
+    ...(inputs.dead_load_justification !== undefined ? { dead_load_justification: inputs.dead_load_justification } : {}),
     ...(inputs.dead_load_factor ? { dead_load_factor: inputs.dead_load_factor.value, dead_load_factor_source: inputs.dead_load_factor.source } : {}),
     ...(inputs.unit_shear_capacity_plf ? { unit_shear_capacity_plf: inputs.unit_shear_capacity_plf.value, unit_shear_capacity_plf_source: inputs.unit_shear_capacity_plf.source } : {}),
     ...(inputs.aspect_ratio_limit ? { aspect_ratio_limit: inputs.aspect_ratio_limit.value, aspect_ratio_limit_source: inputs.aspect_ratio_limit.source } : {}),
+    ...(inputs.phase_id !== undefined ? { phase_id: inputs.phase_id } : {}),
     ...(inputs.level !== undefined ? { level: inputs.level } : {}),
     ...(inputs.axis !== undefined ? { axis: inputs.axis } : {}),
     ...(inputs.axis_coord_ft !== undefined ? { axis_coord_ft: inputs.axis_coord_ft } : {}),
@@ -190,6 +198,7 @@ export function modeledShearWallSheetSpec(model: ModelState, request: CalcSheetB
   const inputs: CalcSheetInput[] = [
     given("line_shear", "Line lateral shear V", "kip", i.line_shear_kip),
     ...(i.dead_load_plf ? [given("dead_load", "Resisting dead load w_D", "plf", i.dead_load_plf)] : []),
+    ...(i.uplift_plf ? [given("uplift", "Factored uplift before dead load", "plf", i.uplift_plf)] : []),
     ...(i.dead_load_factor ? [given("dead_factor", "Dead load factor f_D", "1", i.dead_load_factor)] : []),
     ...(i.unit_shear_capacity_plf ? [given("v_cap", "Supplied unit shear capacity v_cap", "plf", i.unit_shear_capacity_plf)] : []),
     ...(i.aspect_ratio_limit ? [given("aspect_limit", "Max aspect ratio limit (h/L)_max", "1", i.aspect_ratio_limit)] : []),
@@ -207,7 +216,7 @@ export function modeledShearWallSheetSpec(model: ModelState, request: CalcSheetB
       ? [
           typed(
             "t_max",
-            "Governing net hold-down tension T_max",
+            t.provisional ? "Provisional T_max (verify dead load)" : "Governing net hold-down tension T_max",
             "kip",
             t.maxHoldDownTensionKip,
             `Max across counted segments (M_ot max = ${fmt(t.maxOverturningKipFt ?? 0, 2)} kip-ft)`,
@@ -274,6 +283,19 @@ export function modeledShearWallSheetSpec(model: ModelState, request: CalcSheetB
         seg.holdDownTensionKip !== null ? fmt(seg.holdDownTensionKip, 2) : "-",
       ]),
     },
+    ...(t.countedSegmentCount > 0 ? [{
+      title: t.provisional ? "PROVISIONAL chord forces - verify dead load" : "Chord forces for this load case",
+      headers: ["Segment", "Arm (ft)", "D (kip)", "U (kip)", "M_U (kip-ft)", "T (kip)", "C (kip)"],
+      rows: r.segments.filter((seg) => seg.counted).map((seg) => [
+        text(seg.id),
+        seg.leverArmFt !== null ? fmt(seg.leverArmFt, 2) : "-",
+        i.dead_load_plf ? fmt(seg.deadLoadKip, 2) : "-",
+        seg.upliftKip !== null ? fmt(seg.upliftKip, 2) : "-",
+        seg.upliftMomentKipFt !== null ? fmt(seg.upliftMomentKipFt, 2) : "-",
+        seg.holdDownTensionKip !== null ? fmt(seg.holdDownTensionKip, 2) : "-",
+        seg.chordCompressionKip !== null ? fmt(seg.chordCompressionKip, 2) : "-",
+      ]),
+    }] : []),
     ...(allOpenings.length > 0
       ? [
           {
@@ -310,13 +332,13 @@ export function modeledShearWallSheetSpec(model: ModelState, request: CalcSheetB
     steps,
     checks: [],
     citations: [
-      { section: "Selection", note: text(selectionBasis) },
+      { section: "Selection", note: text(r.selection.phaseName ? selectionBasis + " in phase " + r.selection.phaseName : selectionBasis) },
       { section: "Distribution", note: "Length-proportional shear distribution across counted full-height solid segments (uniform unit shear v = V / sum(L))" },
       {
         section: "Dead load",
         note: i.dead_load_plf
           ? text(`Resisting dead load ${i.dead_load_plf.value} plf x factor ${t.deadLoadFactor} (${i.dead_load_plf.source})`)
-          : "Omitted: resisting dead load counter-moment taken as 0 (conservative unreduced hold-down tension)",
+          : "Omitted: resisting dead load counter-moment taken as 0",
       },
       {
         section: "Capacity",
@@ -330,6 +352,7 @@ export function modeledShearWallSheetSpec(model: ModelState, request: CalcSheetB
           ? text(`Screened against h/L <= ${i.aspect_ratio_limit.value} (${i.aspect_ratio_limit.source})`)
           : "Not checked: aspect_ratio_limit not given (all solid segments counted)",
       },
+      { section: "Hold-downs", note: text(`${i.load_basis ?? "Basis unspecified"}. d = L - 2e. T = max(0, M_ot/d + (U-D)/2). Compression for this case only. U is uniform and factored before crediting D.`) },
       { section: "Basis", note: text(MODELED_SHEAR_WALL_INPUTS_NOTE) },
     ],
     sections,
@@ -346,5 +369,5 @@ export const MODELED_SHEAR_WALL_SHEET: CalcSheetTemplateRow = {
   discipline: "structure",
   build: (model, request) => modeledShearWallSheetSpec(model, request),
   // Re-evaluate live whenever a wall, hosted opening, level, or wall/opening type changes.
-  additionalReads: () => (el) => el.kind === "wall" || el.kind === "opening" || el.kind === "level" || el.kind === "element_type",
+  additionalReads: () => (el) => el.kind === "wall" || el.kind === "opening" || el.kind === "level" || el.kind === "element_type" || el.kind === "organization",
 };
