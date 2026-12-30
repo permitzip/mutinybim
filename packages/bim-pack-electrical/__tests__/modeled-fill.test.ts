@@ -143,6 +143,68 @@ describe("fill of a shared physical raceway", () => {
     expect(warnings()).toHaveLength(0);
   });
 
+  it("compares installed paths with explicit trips only on request and keeps the grouping warning", () => {
+    const { model, c1, c3, segment } = fixture();
+    const read = activePackSet().items(PACK_READ_POINT).find(r => r.id === "electrical.conduit_fill")!;
+    const thermal = { ambientC: 30, terminalC: 60 } as const;
+    const request = { segmentId: id, thermal };
+    const electrical = { feederType: "LT", ratingA: 20 };
+    const elements = {
+      ...model.elements, [id]: { ...segment, size: { ...half, tradeSizeMm: 25.4 } },
+      c1: { ...c1, electrical },
+      c3: { ...c3, electrical: { ...electrical, conductors: { ...conductorSet("10"), neutralSize: "14" } } },
+    };
+    const shared = { ...model, elements };
+    // Two 1P links, two returns, two EGCs. #10 Cu THHN: 40 A × .8 = 32 A,
+    // limited to 30 A at 60 °C. A #14 return => min(25 × .8, 15) = 15 A.
+    const phase = { role: "phase", correctedA: 32, allowableA: 30, deficitA: 0, protected: true };
+    expect(read.run(shared, request, WHOLE_MODEL_READ_SCOPE)).toMatchObject({
+      status: "within_limit", ampacity: { ...thermal, currentCarrying: 4, links: [
+        { linkId: "c1", status: "meets_trip", paths: [phase, { ...phase, role: "neutral" }] },
+        { linkId: "c3", status: "review_trip", paths: [phase, { role: "neutral", allowableA: 15, deficitA: 5, protected: false }] },
+      ] },
+    });
+    // The installed PVC schedule selects the fill row. Neither schedule changes
+    // the four carrying wires or the 5 A shortfall on the second return.
+    const pvc = (schedule: string) => read.run({ ...shared, elements: {
+      ...elements, [id]: { ...segment, size: { shape: "conduit", tradeSizeMm: 25.4, conduitType: "pvc" },
+        values: { "electrical.raceway_grade": "below", "electrical.pvc_schedule": schedule } },
+    } }, request, WHOLE_MODEL_READ_SCOPE);
+    for (const schedule of ["40", "80"]) {
+      expect(pvc(schedule)).toMatchObject({
+        status: "within_limit", conduitType: `pvc${schedule}`,
+        ampacity: { currentCarrying: 4, links: [
+          { linkId: "c1", status: "meets_trip" },
+          { linkId: "c3", status: "review_trip", paths: [phase, { role: "neutral", deficitA: 5 }] },
+        ] },
+      });
+    }
+    expect(pvc("unknown")).toMatchObject({ status: "unverified" });
+    expect(pvc("unknown")).not.toHaveProperty("ampacity");
+    // The #14 thermal limit reaches 20 A at 75 °C but 240.4(D) still limits the device to 15 A.
+    expect(conduitFillReader(shared)(id, { ambientC: 30, terminalC: 75 })).toMatchObject({
+      ampacity: { links: [{}, { status: "review_trip", paths: [{}, { allowableA: 20, deficitA: 0, protected: false }] }] },
+    });
+    expect(conduitFillReader(shared)(id, { ambientC: 40, terminalC: 60 })).toMatchObject({
+      ampacity: { links: [{ paths: [{ ambientFactor: 0.91, allowableA: expect.closeTo(29.12) }, {}] }, {}] },
+    });
+    expect(conduitFillReader(shared)(id)).not.toHaveProperty("ampacity");
+    // Omit the trip explicitly. The create command normally copies it onto the link.
+    const noTrip = { ...elements, c1: { ...c1, electrical: { feederType: "LT" } } };
+    expect(conduitFillReader({ elements: noTrip })(id, thermal)).toMatchObject({
+      ampacity: { links: [{ status: "unverified" }, { status: "review_trip" }] },
+    });
+    for (const invalid of [{ ambientC: 30 }, { ...thermal, ambientC: 95 }, { ...thermal, terminalC: 90 }, { ...thermal, factor: 1 }]) {
+      expect(read.run(shared, { segmentId: id, thermal: invalid }, WHOLE_MODEL_READ_SCOPE)).toHaveProperty("refused");
+    }
+    expect(read.run(shared, request, { holdsAll: kind => kind !== "service_link" })).toHaveProperty("refused");
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(shared, []);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toContainEqual(expect.objectContaining({
+      rule: "conduit-ampacity-adjustment", fix: expect.objectContaining({ hint: expect.stringContaining("conduitReview") }),
+    }));
+  });
+
   it.each([2, 3] as const)("counts an explicit %iP phase-only branch and its EGC, never a guessed neutral", (poles) => {
     const b = referenceDistribution();
     const wires = { sets: 1, material: "cu" as const, phaseSize: "10", groundSize: "10" };
@@ -254,6 +316,7 @@ describe("fill of a shared physical raceway", () => {
     const { c1, segment } = fixture();
     const feeder = { ...c1, source: { ...c1.source, positions: [1, 3, 5] } };
     const model = { ...b.head, elements: { ...b.head.elements, c1: feeder, [id]: segment, nec: code } };
+    expect(conduitFillReader(model)(id, { ambientC: 30, terminalC: 75 })).not.toHaveProperty("ampacity");
     expect(conduitFillReader(model)(id)).toMatchObject({
       conductors: 5, adjustment: {
         status: "neutral_review", currentCarrying: null, factor: null, unresolvedNeutralLinkIds: ["c1"],

@@ -2517,7 +2517,7 @@ test("a proposal whose checks outlast the call answers pending, and the same cal
   } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
 }, 180_000);
 
-test("a reconnected assistant reads one pending still from the same saved copy, including after the render ends", async () => {
+test.each([false, true])("a reconnected assistant reads one pending still from the same saved copy (later save: %s)", async changed => {
   await app?.close();
   await start(60_000, 1);
   const email = "still-owner@example.test";
@@ -2555,13 +2555,25 @@ test("a reconnected assistant reads one pending still from the same saved copy, 
   }
   expect(files).toContain("Pavilion");
   expect(files.match(/data-testid="model-file"/g)).toHaveLength(1);
+  const receipt = pending.resume_render as { revision: number };
+  expect(receipt).toEqual({ run_id: pending.run_id, revision: expect.any(Number) });
+  if (changed) {
+    const copy = await openMain(owner, model + "~" + branch, (await app!.db.userByEmail(email))!);
+    try {
+      expect(await copy.edit({ type: "create_level", levelId: "upper", name: "Upper", elevationMm: 4000 },
+        { idempotencyKey: "upper-level" })).toMatchObject({ status: "saved" });
+    } finally {
+      copy.close();
+    }
+  }
   const again = await connect(access);
-  const reply = await again.callTool({ name: "bim_run_script", arguments: args }).finally(() => again.close());
+  const reply = await again.callTool({ name: "bim_run_script", arguments: changed ? { ...args, resume_render: receipt } : args }).finally(() => again.close());
   const content = reply.content as { text?: string; data?: string }[];
   const result = JSON.parse(content[0]!.text!) as Body;
   expect(result).toMatchObject({
     still_preview: { image_index: 1, file_index: 1 },
-    status: "reported", run_id: pending.run_id, report: [{ value: "Pavilion" }],
+    status: "reported", run_id: pending.run_id,
+    ...(changed ? { revision: receipt.revision, current_revision: receipt.revision + 1 } : { report: [{ value: "Pavilion" }] }),
     exported_files: [{ target: "still", mime: "image/png", file_name: "pavilion.png" }],
   });
   const [file] = result.exported_files as { download_url: string; sha256: string }[];
