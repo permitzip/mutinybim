@@ -2826,11 +2826,18 @@ export function searchReference(query: string, requestedLimit?: number): readonl
     const s = score(q, phrase, [{ text: r.topics.join(" "), weight: 4 }, { text: r.task, weight: 4 }, { text: r.name, weight: 3 }, { text: r.summary, weight: 1 }]);
     if (s > 0) hits.push({ hit: { kind: "recipe", name: r.name, task: r.task, summary: r.summary, steps: r.steps, uses: r.uses, example: r.example }, score: s + 1 });
   }
-  // A complete hyphenated example name identifies one script. Keep ordinary
-  // words and namespace queries in the topic ranking.
-  const namedExample = !nsPrefix && phrase.includes("-") ? phrase : null;
+  // A name like "branch-close" also spells a namespace action. Keep that
+  // action first and the exact example immediately after it.
+  const dash = phrase.indexOf("-");
+  const namedExample = !nsPrefix && dash > 0 ? phrase : null;
+  let matchedAction: string | null = null;
   for (const x of KIT_EXAMPLES) {
-    const s = x.name === namedExample ? Number.POSITIVE_INFINITY
+    const exact = x.name === namedExample;
+    if (exact) {
+      const prefix = KIT_NAMESPACE_SEARCH_PREFIXES.get(phrase.slice(0, dash));
+      if (prefix) matchedAction = prefix + phrase.slice(dash + 1);
+    }
+    const s = exact ? Number.MAX_SAFE_INTEGER
       : score(q, phrase, [{ text: x.topics.join(" "), weight: 2 }, { text: x.title, weight: 2 }]);
     if (s > 0) hits.push({ hit: { kind: "example", name: x.name, title: x.title, builds: x.builds, read: `bim_script_reference({ example: "${x.name}" })` }, score: s });
   }
@@ -2840,7 +2847,8 @@ export function searchReference(query: string, requestedLimit?: number): readonl
     const options = kitOptions(e);
     const baseScore = score(q, phrase, [{ text: searchTopics(e, phrase), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
     const directTopic = recipeUses.has(e.name) && e.topics.some((topic) => words(topic).join(" ") === recipeName);
-    const s = baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);
+    const s = matchedAction && e.name.toLowerCase() === matchedAction ? Number.POSITIVE_INFINITY
+      : baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
     if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s });

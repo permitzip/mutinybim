@@ -21,3 +21,11 @@ it("keeps the remaining matches in topic order and includes the named example on
 it("keeps the usual topic ranking when a query only contains the example name", () => {
   expect(searchReference("door-trim cost", 1)[0]?.name).toBe("cost.roomTrim");
 });
+
+it("keeps a namespace action ahead of its same-named example without losing either", () => {
+  expect(searchReference(" Branch-Close ", 2)).toMatchObject([
+    { kind: "function", name: "branches.close" },
+    { kind: "example", name: "branch-close" },
+  ]);
+  expect(searchReference("branch-close", 1).map(hit => hit.name)).toEqual(["branches.close"]);
+});
