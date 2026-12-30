@@ -104,3 +104,14 @@ export {
   type ServicesInZoneResult,
   type ServicesInZoneSpec,
 } from "./services-in";
+export {
+  discoverFeasibilityImpact,
+  evaluateCheckpointFeasibility,
+  runCheckpointSequence,
+  type CheckpointSequenceOptions,
+  type CheckpointSequenceReport,
+  type CheckpointSequenceStepResult,
+  type CrossTradeFeasibilityInput,
+  type CrossTradeFeasibilityReport,
+  type FeasibilityImpact,
+} from "./feasibility";

@@ -4,6 +4,46 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Open-web steel joists and joist girders
+
+Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.
+
+Run it: `npm run example -- open-web-steel-joists`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/open-web-steel-joists.ts`](../../packages/bim-script/examples/open-web-steel-joists.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two coordination envelopes. All loads and dimensions are synthetic. */
+import { building, defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "view", "element_type", "opening", "room"] },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Example joist roof", elevation: units.ft(25) });
+    const at = (x: number, y: number) => ({ x: units.ft(850 + x), y: units.ft(710 + y) });
+    const girder = structural.steelJoist(ctx, {
+      level, role: "girder", mark: "JG-1", from: at(0, 0), to: at(30, 0),
+      width: units.in(12), depth: units.in(36),
+      totalLoad: units.of("force", 8, "kip"), liveLoad: units.of("force", 3, "kip"),
+    });
+    const joist = structural.steelJoist(ctx, {
+      level, role: "joist", mark: "J-1", from: at(15, 0), to: at(15, 40),
+      width: units.in(6), depth: units.in(24), startOffset: units.in(24),
+      totalLoad: units.of("line_load", 400, "plf"), liveLoad: units.of("line_load", 150, "plf"),
+    });
+    const name = "Example open-web steel joists";
+    documents.schedule(ctx, {
+      name, classes: ["struct.steel_joist", "struct.joist_girder"],
+      columns: ["mark", "depth", "qto.length", "struct.joist_total", "struct.joist_live", "struct.panel_total", "struct.panel_live"],
+      sort: ["mark"],
+    });
+    ctx.report("Specified gravity loads", { joist, girder, rows: documents.scheduleRows(ctx, name).rows.map(r => r.cells) });
+    ctx.note({ publicNote: "Show a joist and girder as clearance envelopes. Loads are stated for coordination only." });
+    ctx.label("Open-web steel joists and specified loads");
+  },
+});
+```
+
 ## Define, verify, and bevel a post head under a sloped rafter
 
 Builds an 80 × 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise sloped rafter, explicitly defines a flush bearing joint, verifies the 47.4 mm overlap and 47.4 mm gap before cutting, previews the bevel geometry, applies the head bevel, and confirms zero gap/overlap in Coordination.
@@ -16571,7 +16611,7 @@ export default defineScript({
 
 ## Floor plan on the Walk minimap
 
-Reports the floor, bounds and number of outlines and wall runs at a chosen height in the building.
+Reports two default Walk starts and headings, plus the floor, bounds and number of outlines and wall runs at a chosen height.
 
 Run it: `npm run example -- walk-map --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/walk-map.ts`](../../packages/bim-script/examples/walk-map.ts).
 
@@ -16587,6 +16627,7 @@ export default defineScript({
     height: { type: "number", default: 0, label: "Elevation at your feet above project zero (m)" },
   },
   run(ctx, { height }) {
+    ctx.report("Whole-building Walk starts (mm)", [0, 1].map(place => rendering.walkStart(ctx, place)));
     const plan = rendering.walkMap(ctx, units.m(height));
     ctx.report("Walk map", plan ? {
       floor: plan.name, elevationMm: plan.elevationMm, boundsMm: plan.bounds,
@@ -21350,7 +21391,7 @@ export default defineScript({
 
 ## High-lift sectional door clearance
 
-A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
+A manual vertical-lift dock door with straight 3 in tracks and a 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
 
 Run it: `npm run example -- sectional-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sectional-door.ts`](../../packages/bim-script/examples/sectional-door.ts).
 
@@ -21392,6 +21433,13 @@ export default defineScript({
       operator: "jackshaft",
       operatorSide: "right",
     });
+    // The inside face is the left side of the wall from start to end.
+    const manual = building.sectionalDoor(ctx, {
+      id: "dock-door-vertical", wall, along: units.mm(2000), side: 1,
+      width: units.mm(2400), height: units.mm(2100), sections: 5, mark: "OH-3",
+      liftType: "vertical_lift", trackSize: units.in(3), operator: "manual",
+    });
+    ctx.report("Manual vertical lift", manual);
     const duct = routes.rect(units.mm(600), units.mm(400));
     routes.along(ctx, {
       id: "duct-overhead-door",
@@ -21408,7 +21456,7 @@ export default defineScript({
     });
     ctx.report("High-lift headroom check", checks.clashReport(ctx, { ids: [door], types: ["clearance"], scope: "touched", detail: "full" }));
     ctx.note({ publicNote: `Sectional door ${door} carries fixed high-lift clearance zones for lint review.` });
-    ctx.label("High-lift sectional door clearances");
+    ctx.label("High-lift and manual vertical-lift doors");
   },
 });
 ```
@@ -31517,7 +31565,7 @@ export default defineScript({
 
 ## Branch approval rule
 
-Reports whether agent work on this model's branches asks a person at each step (step "inspect"), or, for the model's owner on Main, sets it (step "set"): "none" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; "each_step" asks, as on Main. Main always asks.
+Reports whether agent work on this model's branches asks a person at each step (step "inspect"), or, for the model's owner on Main, sets it (step "set"): "none" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; "each_step" asks, as on Main. Main always asks.
 
 Run it: `npm run example -- branch-approval-rule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-approval-rule.ts`](../../packages/bim-script/examples/branch-approval-rule.ts).
 
@@ -32132,7 +32180,7 @@ export default defineScript({
 
 ## Review a hosted model pull request
 
-List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.
+List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. Check lands_without_approval on the review’s own branch. The host records the assistant alongside the account holder.
 
 Run it: `npm run example -- model-pull-requests`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-pull-requests.ts`](../../packages/bim-script/examples/model-pull-requests.ts).
 
@@ -32141,7 +32189,10 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * Inspect model pull requests on a hosted model. The first run lists visible
  * requests. Replace true in reads with one returned id (in quotes) to open
  * its discussion with the discussion step. Choose one optional publication step after reading it.
- * A person confirms the exact post in MutinyBIM. No step approves a review,
+ * Run on the review’s own branch for unattended work. Check lands_without_approval
+ * before applying. Main and requests for review still ask. For a screenshot, pass
+ * image with alt text and a PNG or JPEG dataUrl alongside body in the comment,
+ * reply or finding below. No step approves a review,
  * changes the reviewers, edits the model or merges a branch.
  *
  * The inspect step includes destination merge roles when available. An
@@ -52899,6 +52950,129 @@ export default defineScript({
 });
 ```
 
+## Site-safety zones with time windows and audience rules checked against moves
+
+Creates a 22 t excavator's 2.83 m tail-swing circle (swing_sector, trigger slewing, excluding people while permitting a signaller) and a yard pedestrian route (excluding machines), then runs checks.safetyZones to report breaches with the zone as witness, permitted roles, and clearances outside the live time window.
+
+Run it: `npm run example -- site-safety-zone-moves`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/site-safety-zone-moves.ts`](../../packages/bim-script/examples/site-safety-zone-moves.ts).
+
+```ts
+/**
+ * Operational site-safety zones checked against moves (#1541):
+ *
+ * 1. A 22 t excavator's 2.83 m tail-swing circle during a dig (`swing_sector`,
+ *    `trigger: "slewing"`): excludes `people`, permits `signaller`, active only
+ *    during the dig window.
+ * 2. A site pedestrian route (`pedestrian_route`, excludes `machines`) checked
+ *    against a reversing haul truck (`vehicle` move with negative length).
+ *
+ * Run it: `npm run example -- site-safety-zone-moves`.
+ */
+import { building, checks, civil, defineScript, units } from "@permitzip/bim-script";
+
+const m = units.m;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: m(0) });
+
+    // 1. 22 t excavator tail-swing circle (2.83 m radius), live during the dig shift when slewing.
+    const tailSwing = civil.createSafetyZone(ctx, {
+      id: "zone-excavator-tail-swing",
+      name: "22t excavator tail-swing circle",
+      kind: "swing_sector",
+      level,
+      circle: { center: { x: m(10), y: m(10) }, radius: m(2.83) },
+      top: m(3.2),
+      from: "2027-04-01T07:00Z",
+      to: "2027-04-01T17:00Z",
+      rules: [
+        { subject: "people", policy: "exclude" },
+        { subject: "signaller", policy: "permit" },
+      ],
+      trigger: "slewing",
+    });
+
+    // 2. Pedestrian route across the yard, excluding machines during site hours.
+    const walkway = civil.createSafetyZone(ctx, {
+      id: "zone-yard-walkway",
+      name: "North yard pedestrian route",
+      kind: "pedestrian_route",
+      level,
+      outline: [
+        { x: m(20), y: m(6) },
+        { x: m(23), y: m(6) },
+        { x: m(23), y: m(16) },
+        { x: m(20), y: m(16) },
+      ],
+      top: m(2.5),
+      from: "2027-04-01T07:00Z",
+      to: "2027-04-01T17:00Z",
+      rules: [{ subject: "machines", policy: "exclude" }],
+      trigger: "always",
+    });
+
+    const workerStanding = { kind: "standing" as const, level, at: { x: m(12.1), y: m(10) } };
+
+    // General worker inside the 2.83 m tail-swing circle while slewing during the dig: BREACHED.
+    const workerDuringDig = await checks.safetyZones(ctx, {
+      subject: { category: "people" },
+      motion: workerStanding,
+      when: { at: "2027-04-01T10:00Z" },
+      activeTriggers: ["slewing"],
+    });
+
+    // Signaller at the exact same spot while slewing: PERMITTED.
+    const signallerDuringDig = await checks.safetyZones(ctx, {
+      subject: { category: "people", role: "signaller" },
+      motion: workerStanding,
+      when: { at: "2027-04-01T10:00Z" },
+      activeTriggers: ["slewing"],
+    });
+
+    // Same worker after the dig window closes: CLEAR.
+    const workerAfterDig = await checks.safetyZones(ctx, {
+      subject: { category: "people" },
+      motion: workerStanding,
+      when: { at: "2027-04-01T18:30Z" },
+      activeTriggers: ["slewing"],
+    });
+
+    // Haul truck reversing across the pedestrian route during site hours: BREACHED.
+    const reversingTruck = await checks.safetyZones(ctx, {
+      subject: { category: "machines" },
+      motion: {
+        kind: "vehicle",
+        levelId: level,
+        vehicle: {
+          wheelbase: m(3.8),
+          maxSteerDeg: 35,
+          pieces: [{ id: "body", x: [m(-1.2), m(4.6)], y: [m(-1.25), m(1.25)], z: [m(0.3), m(3.0)] }],
+        },
+        start: { x: m(27), y: m(11), headingDeg: 0 },
+        segments: [{ kind: "straight", length: m(-8) }],
+      },
+      when: { at: "2027-04-01T10:00Z" },
+    });
+
+    ctx.report("Created safety zones", [
+      { id: tailSwing.id, kind: tailSwing.kind, trigger: tailSwing.trigger, rules: tailSwing.rules },
+      { id: walkway.id, kind: walkway.kind, trigger: walkway.trigger, rules: walkway.rules },
+    ]);
+    ctx.report("Safety zone checks", [
+      { case: "Worker in 2.83 m tail-swing (slewing, live)", state: workerDuringDig.state, witness: workerDuringDig.breaches[0]?.zoneId ?? null, summary: workerDuringDig.breaches[0]?.summary ?? "clear" },
+      { case: "Signaller in 2.83 m tail-swing (slewing, live)", state: signallerDuringDig.state, permitted: signallerDuringDig.permitted.map((p) => p.zoneId) },
+      { case: "Worker in 2.83 m tail-swing (after shift)", state: workerAfterDig.state, breaches: workerAfterDig.breaches.length },
+      { case: "Reversing truck across pedestrian route (live)", state: reversingTruck.state, witness: reversingTruck.breaches[0]?.zoneId ?? null, enterMm: reversingTruck.breaches[0]?.witness.enterMm ?? null, summary: reversingTruck.breaches[0]?.summary ?? "clear" },
+    ]);
+    ctx.note({ publicNote: "Add excavator tail-swing and pedestrian route safety zones and verify move checks." });
+  },
+});
+```
+
 ## Questions as a BCF 3.0 file
 
 Lists every question as the BCF 3.0 topic it becomes (comments from answers and replies, subject elements, the saved 3D view's camera, private notes left out) and writes them as a .bcf file for a coordination tool, subject elements named by the IFC export's GlobalIds (G-980 on Showcase). A model with no questions gets a sentence and no file.
@@ -55121,7 +55295,7 @@ export default defineScript({
 
 ## What is inside this wall here
 
-Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and "No framing modeled here".
+Two partitions with the same layers, one framed with 2x6 studs and a pipe measured end to end and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and "No framing modeled here".
 
 Run it: `npm run example -- see-inside`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/see-inside.ts`](../../packages/bim-script/examples/see-inside.ts).
 
@@ -55182,6 +55356,9 @@ export default defineScript({
         notes: [...(words?.notes ?? [])],
       });
     }
+    // Measure the same pipe from end to end. In Walk, aim at each end and press 5.
+    const span = building.measureDistance({ ...beside, z: ft(1) }, { ...beside, z: ft(7) });
+    ctx.report("Pipe height", span.height);
     ctx.label("Look inside a framed wall and a bare one");
   },
 });
@@ -64552,6 +64729,88 @@ export default defineScript({
       east: documents.sheets(ctx, { order: "number", numberingScope: "Sample East" }).map((s) => ({ id: s.id, number: s.number, scope: s.numberingScope })),
       west: documents.sheets(ctx, { order: "number", numberingScope: "Sample West" }).map((s) => ({ id: s.id, number: s.number, scope: s.numberingScope })),
     });
+  },
+});
+```
+
+## Inherited edit locks and cross-trade checkpoint feasibility
+
+Places a panelboard protected by an inherited parent edit lock, routes a supply duct clearing solids into or around its NEC 110.26 working space, and evaluates checks.feasibility for pass, fail (citing both duct and panel IDs) or explicit unknown when links are unread.
+
+Run it: `npm run example -- cross-trade-feasibility`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cross-trade-feasibility.ts`](../../packages/bim-script/examples/cross-trade-feasibility.ts).
+
+```ts
+// Cross-trade checkpoint feasibility and inherited edit-lock check (#886).
+// Routes a supply duct near an electrical panelboard while inheriting a parent
+// structural edit lock, verifies that a duct clearing solids but entering the
+// panel's NEC 110.26 working space fails naming both element IDs, and shows
+// how missing links produce explicit unknown.
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {
+    enterWorkingSpace: { type: "boolean", label: "Enter working space", default: true, description: "Route the duct through the panel's NEC 110.26 working space (triggers fail citing both IDs)" },
+    simulateMissingLink: { type: "boolean", label: "Simulate missing link", default: false, description: "Report an unread linked reference model (produces unknown rather than pass)" },
+  },
+  run(ctx, p) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const at = (xFt: number, yFt: number) => ({ x: units.ft(xFt), y: units.ft(yFt) });
+
+    // Place a 208V panelboard whose NEC 110.26 working space extends 36 in. in front of its door (+Y).
+    const panel = equipment.place(ctx, {
+      id: "lp-feasibility",
+      type: "builtin:panelboard-225-mcb@3",
+      level,
+      at: at(20, 20),
+      height: units.in(48),
+      mark: "LP-FEAS",
+    });
+
+    // Parent study locks existing structure; child scope inherits that lock and requires clearances + hard clashes.
+    const parentPolicy = {
+      scopeId: "building-coordination",
+      editLocks: {
+        scopeId: "building-coordination",
+        locks: [{ id: "lock-structure", selector: { categories: ["structure"] }, reason: "Existing building structure is fixed" }],
+      },
+      requiredChecks: ["clearance-intrusion", "clash-hard"],
+    };
+
+    // Route a supply duct either through the panel working space (y = 21.5 ft, z = 5 ft — clears panel solid!)
+    // or clear of the working space (y = 26 ft, z = 9 ft).
+    const ductY = p.enterWorkingSpace ? 21.5 : 26;
+    const ductZ = p.enterWorkingSpace ? 5 : 9;
+    const run = routes.along(ctx, {
+      level,
+      domain: "duct",
+      size: routes.rect(units.in(12), units.in(8)),
+      system: { id: "sys-feas-sa", name: "Feasibility Supply", kind: "supply_air" },
+      height: units.ft(ductZ),
+      points: [at(16, ductY), at(24, ductY)],
+      capEnd: true,
+    });
+
+    const report = checks.feasibility(ctx, {
+      policy: {
+        scopeId: "duct-reroute-trial",
+        parent: parentPolicy,
+      },
+      includeConnectivity: false,
+      ...(p.simulateMissingLink ? { missingLinks: ["Arch_Linked.ifc"] } : {}),
+    });
+
+    ctx.report("Feasibility checkpoint", {
+      verdict: report.verdict,
+      summary: report.summary,
+      panelId: panel.id,
+      ductId: run.segment(1),
+      inheritedFrom: report.inheritedFrom,
+      introduced: report.findings.introduced.map((f) => ({ rule: f.rule, elementIds: f.elementIds, message: f.message })),
+      unknowns: report.unknowns,
+    });
+    ctx.label(`Cross-trade feasibility: ${report.verdict}`);
   },
 });
 ```

@@ -201,6 +201,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.layers`](#buildinglayers): A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, its `color` and `opacity` (an IFC import keeps the file's), thickness, function and whether it is stud space (`studSpace`), the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie).
 - [`building.lookInside`](#buildinglookinside): What is inside a wall, floor or ceiling at one place, the same answer a person gets holding 3 in a walk: a round window (1,200 mm across by default, or set `radius`) into what a line meets. `words` says it in the project's units: what is under the middle with its size, whether it is `within` or `behind` what is opened, the layers with their thicknesses, and `notes`. `window.steps` are the layers with how deep each starts, `window.inside` everything standing in the window (framing, pipes, ducts, conduit) and `window.members` the framing among it. `crossed` lists everything a line through the middle goes through, nearest first, with the layers where the line crosses them.
 - [`building.ceilingTileCenter`](#buildingceilingtilecenter): Snaps a plan point to the exact center of the nearest real-scale ACT ceiling tile cell (full cell for 2'×4' LED troffers, or pass `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` for 2'×2' HVAC diffusers/grilles seated squarely inside half of a 2'×4' bay).
+- [`building.measureDistance`](#buildingmeasuredistance): Measure between two points in model coordinates.
 - [`building.copyToLevels`](#buildingcopytolevels): Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels).
 - [`building.thermalShellFromLink`](#buildingthermalshellfromlink): Turns a linked IFC's walls, doors, windows and rooms on one level into a native analytical thermal shell, for a model whose architecture is only a link: `building.spaceBoundaries`, `thermal.compileEpJson` and `mechanical.designDayLoads` then have closed rooms to read.
 - [`building.siteLocation`](#buildingsitelocation): Reads the model's site geographic location, climate/weather reference, design-day conditions, Plan North vs True North (`trueNorthDeg`, `planNorthLabel`, `isRotatedFromTrueNorth`), and derived ISA barometric pressure.
@@ -3315,13 +3316,13 @@ export default defineScript({
 
 ## building.footing
 
-A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: "struct.pile_cap"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). The pad, continuous footing and pile cap schedules list types. Set `struct.fnd_mark` in `values` to choose a matching schedule design including its bars. A missing, ambiguous or incompatible mark falls back to matching the stated design without adding reinforcement. For loads on individual supports use the Footing and Pile Cap Schedule (`struct:schedule_template:footing_schedule`). Its loads stay blank until a modeled column bears on the footing. Check bearing before using the reactions. `outline` (instead of width and depth) is a simple polygon footprint, concave allowed (an L, a notch): 3 or more corners relative to `at` in the footing's frame; crossing, repeated or zero-area outlines are refused in words. Area and volume use the exact polygon. Returns its id.
+A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: "struct.pile_cap"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). For a continuous strip footing, give `classId: "struct.footing"` and a thickness. One plan dimension can reach 1 km, the other 100 m. The pad, continuous footing and pile cap schedules list types. Set `struct.fnd_mark` in `values` to choose a matching schedule design including its bars. A missing, ambiguous or incompatible mark falls back to matching the stated design without adding reinforcement. For loads on individual supports use the Footing and Pile Cap Schedule (`struct:schedule_template:footing_schedule`). Its loads stay blank until a modeled column bears on the footing. Check bearing before using the reactions. `outline` (instead of width and depth) is a simple polygon footprint, concave allowed (an L, a notch): 3 or more corners relative to `at` in the footing's frame; crossing, repeated or zero-area outlines are refused in words. Area and volume use the exact polygon. Returns its id.
 
 ```ts
 footing(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width?: Measure; readonly depth?: Measure; readonly outline?: readonly PlanPoint[]; readonly thickness?: Measure; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
 ```
 
-Topics: footing, foundation, pad footing, pile cap, footing loads, footing schedule, concrete, structure
+Topics: footing, foundation, pad footing, strip footing, continuous footing, long footing, pile cap, footing loads, footing schedule, concrete, structure
 
 <details><summary>Example script</summary>
 
@@ -6927,13 +6928,15 @@ export default defineScript({
 
 ## building.sectionalDoor
 
-Create a sectional door and return its id. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.
+Create a sectional door and return its id. For a manual dock door use liftType: "vertical_lift", operator: "manual" and trackSize: units.in(3). Side selects the inside face. The leaf rises straight up without a horizontal return, trolley or bend. Only standard and high lift require trackRadiusIn. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.
 
 ```ts
 sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string
 ```
 
-Topics: sectional door, overhead door, garage door, high lift, headroom, backroom, sideroom, operator service
+Topics: sectional door, vertical lift, manual, dock door, overhead door, garage door, high lift, headroom, backroom, sideroom, operator service
+
+Search phrases: manual dock door, vertical lift sectional door, manual overhead door, straight vertical tracks
 
 <details><summary>Example script</summary>
 
@@ -9089,6 +9092,9 @@ export default defineScript({
         notes: [...(words?.notes ?? [])],
       });
     }
+    // Measure the same pipe from end to end. In Walk, aim at each end and press 5.
+    const span = building.measureDistance({ ...beside, z: ft(1) }, { ...beside, z: ft(7) });
+    ctx.report("Pipe height", span.height);
     ctx.label("Look inside a framed wall and a bare one");
   },
 });
@@ -9120,6 +9126,36 @@ export default defineScript({
     const trofferAt = building.ceilingTileCenter(ctx, grid, { x: units.ft(8), y: units.ft(6) });
     const diffuserAt = building.ceilingTileCenter(ctx, grid, { x: units.ft(14), y: units.ft(6) }, { deviceWidth: units.in(24), deviceDepth: units.in(24) });
     ctx.report("Tile centers", `troffer=${trofferAt.x.value}mm diffuser=${diffuserAt.x.value}mm`);
+  },
+});
+```
+
+</details>
+
+## building.measureDistance
+
+Measure between two points in model coordinates. Returns straight distance, horizontal distance and absolute height difference as typed lengths. Use height for floor to ceiling even when the points are offset. In Walk, aim at each surface and press 5 to mark each end. Press 4 to save a local PNG with the measurement, or 5 again to clear it.
+
+```ts
+measureDistance(from: Point3Spec, to: Point3Spec): { length: Measure; horizontal: Measure; height: Measure }
+```
+
+Topics: walk measurement, measure distance, measure length, two points, 3D distance, ruler, tape measure, walk photo
+
+Search phrases: measure between two points, measure length in walk mode, measure floor to ceiling height, measure a distance in 3D, take a photo in walk mode
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const start = { x: units.ft(1), y: units.ft(2), z: units.ft(3) };
+    const end = { ...start, y: units.ft(5), z: units.ft(7) };
+    ctx.report("Distances", building.measureDistance(start, end));
   },
 });
 ```

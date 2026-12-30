@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "open-web-steel-joists", title: "Open-web steel joists and joist girders",
+    builds: "Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.",
+    topics: ["structural.steelJoist", "open web steel joist", "joist girder", "SJI", "bar joist", "joist loads", "OWSJ"] },
   { name: "timber-joint-bevel", title: "Define, verify, and bevel a post head under a sloped rafter",
     builds: "Builds an 80 × 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise sloped rafter, explicitly defines a flush bearing joint, verifies the 47.4 mm overlap and 47.4 mm gap before cutting, previews the bevel geometry, applies the head bevel, and confirms zero gap/overlap in Coordination.",
     topics: ["timber joint", "post to rafter", "bevel post head", "flush bearing", "memberJoint", "verifyMemberJoint", "previewMemberJoint", "applyMemberJoint", "setColumnHeadCut", "sloped rafter", "gable framing", "notch"] },
@@ -676,7 +679,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
-  { name: "walk-map", title: "Floor plan on the Walk minimap", fixture: "showcase", builds: "Reports the floor, bounds and number of outlines and wall runs at a chosen height in the building.", topics: ["walk map", "minimap", "floor plan", "walk together", "wayfinding", "meeting map"] },
+  { name: "walk-map", title: "Floor plan on the Walk minimap", fixture: "showcase", builds: "Reports two default Walk starts and headings, plus the floor, bounds and number of outlines and wall runs at a chosen height.", topics: ["walk map", "minimap", "floor plan", "walk together", "wayfinding", "meeting map"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-articulated-yard", title: "Replay a changing-articulation yard vehicle beside two posts", fixture: "showcase", builds: "G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.", topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "turning circle", "checks.articulatedYard", "G-473"] },
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
@@ -726,7 +729,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "storefront-panels", title: "Schedule a storefront's panes", builds: "A storefront with a door, its panes listed by size with the glass to order for a 12 mm bite, and the same list as a live block on a new sheet beside the elevation. It then moves a mullion and lists the panes again.", topics: ["storefront", "curtain wall", "glass schedule", "panel schedule", "pane", "glazing", "mullion", "glass bite", "live block", "A-1132"] },
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "window-glass", title: "Glass materials", builds: "Three windows and a glazed door: the usual glass, clear glass from the window type, a tinted glass saved in the model, and clear glass in the door. Each frame keeps its own finish.", topics: ["window", "glass material", "glazing", "clear glass", "tinted glass", "door", "materials"] },
-  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A manual vertical-lift dock door with straight 3 in tracks and a 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "manual dock door", "vertical lift", "overhead door", "clearance", "headroom", "duct", "coordination"] },
   { name: "the-garage", fixture: "showcase", title: "The Garage · moving door panels", builds: "Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.", topics: ["Moves", "Garage", "sectional door", "OH-1", "duct", "A-109"] },
   {
     name: "cross-sheet-keynotes",
@@ -1685,7 +1688,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "branch-approval-rule",
     title: "Branch approval rule",
-    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
+    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
     topics: ["branch", "branches", "approval", "approvals", "protected branch", "branch protection", "no approval on branch", "owner", "settings"],
   },
   {
@@ -1733,7 +1736,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-pull-requests",
     title: "Review a hosted model pull request",
-    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
+    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. Check lands_without_approval on the review’s own branch. The host records the assistant alongside the account holder.",
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {
@@ -3194,6 +3197,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["site safety", "safety zones", "4d", "4d schedule", "construction stage", "series", "period", "time window", "crane swing", "excavation", "worker tracking", "geofence", "geojson", "site-zones-geojson", "civil.safetyZoneSeries", "site_safety.stage", "C-129"],
   },
   {
+    name: "site-safety-zone-moves",
+    title: "Site-safety zones with time windows and audience rules checked against moves",
+    builds: "Creates a 22 t excavator's 2.83 m tail-swing circle (swing_sector, trigger slewing, excluding people while permitting a signaller) and a yard pedestrian route (excluding machines), then runs checks.safetyZones to report breaches with the zone as witness, permitted roles, and clearances outside the live time window.",
+    topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "move check", "reversing", "slewing", "Pset_Risk", "IfcSpatialZone", "civil.createSafetyZone", "checks.safetyZones"],
+  },
+  {
     name: "questions-bcf",
     title: "Questions as a BCF 3.0 file",
     fixture: "showcase",
@@ -3409,8 +3418,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "see-inside",
     title: "What is inside this wall here",
-    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
-    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill"],
+    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe measured end to end and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
+    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill", "building.measureDistance", "walk measurement"],
   },
   {
     name: "wall-layer-joints",
@@ -4283,6 +4292,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Independent sheet numbering scopes for separate drawing packages",
     builds: "Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.",
     topics: ["numbering scope", "sheet numbering scope", "numberingScope", "same sheet number", "duplicate sheet number", "independent packages", "drawing packages", "documents.sheet", "documents.sheets"],
+  },
+  {
+    name: "cross-trade-feasibility",
+    title: "Inherited edit locks and cross-trade checkpoint feasibility",
+    builds: "Places a panelboard protected by an inherited parent edit lock, routes a supply duct clearing solids into or around its NEC 110.26 working space, and evaluates checks.feasibility for pass, fail (citing both duct and panel IDs) or explicit unknown when links are unread.",
+    topics: ["feasibility", "inherited edit locks", "indirect write", "checkpoint policy", "working space", "panel clearance", "cross-trade", "baseline finding", "authorized exception", "missing link", "unknown evidence"],
   },
 ];
 

@@ -2770,6 +2770,13 @@ export default defineScript({
     topics: ["metal deck", "steel deck", "bare deck", "roof deck", "canopy", "1.5B", "3PLN", "Vulcraft", "gauge", "span direction", "load path", "struct.metal_deck", "structure"],
   },
   {
+    name: "structural.steelJoist",
+    summary: "Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.joist_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.",
+    topics: ["open web steel joist", "joist girder", "SJI", "bar joist", "OWSJ", "steel roof joist", "joist loads", "panel point load", "coordination envelope", "steel joists"],
+    signature: "steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string",
+    example: kitExampleSource("open-web-steel-joists"),
+  },
+  {
     name: "structural.metalDeckChecks",
     summary: "Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span. Each result is `ok`, `over` or `not_checked` with the reason; a missing value or source is `not_checked`, never a pass. Wind uplift and diaphragm shear are never checked. Include beams and slabs in the script's reads.",
     signature: "metalDeckChecks(ctx: ScriptContext, deckIds?: string | readonly string[]): MetalDeckCheck[]",
@@ -2983,10 +2990,10 @@ export default defineScript({
   },
   {
     name: "building.footing",
-    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: \"struct.pile_cap\"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). The pad, continuous footing and pile cap schedules list types. Set `struct.fnd_mark` in `values` to choose a matching schedule design including its bars. A missing, ambiguous or incompatible mark falls back to matching the stated design without adding reinforcement. For loads on individual supports use the Footing and Pile Cap Schedule (`struct:schedule_template:footing_schedule`). Its loads stay blank until a modeled column bears on the footing. Check bearing before using the reactions. `outline` (instead of width and depth) is a simple polygon footprint, concave allowed (an L, a notch): 3 or more corners relative to `at` in the footing's frame; crossing, repeated or zero-area outlines are refused in words. Area and volume use the exact polygon. Returns its id.",
+    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: \"struct.pile_cap\"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). For a continuous strip footing, give `classId: \"struct.footing\"` and a thickness. One plan dimension can reach 1 km, the other 100 m. The pad, continuous footing and pile cap schedules list types. Set `struct.fnd_mark` in `values` to choose a matching schedule design including its bars. A missing, ambiguous or incompatible mark falls back to matching the stated design without adding reinforcement. For loads on individual supports use the Footing and Pile Cap Schedule (`struct:schedule_template:footing_schedule`). Its loads stay blank until a modeled column bears on the footing. Check bearing before using the reactions. `outline` (instead of width and depth) is a simple polygon footprint, concave allowed (an L, a notch): 3 or more corners relative to `at` in the footing's frame; crossing, repeated or zero-area outlines are refused in words. Area and volume use the exact polygon. Returns its id.",
     signature: "footing(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width?: Measure; readonly depth?: Measure; readonly outline?: readonly PlanPoint[]; readonly thickness?: Measure; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
     example: layout(`    building.footing(ctx, { level: "L1", at: { x: units.ft(16), y: units.ft(12) }, width: units.ft(5), depth: units.ft(5), thickness: units.in(18), mark: "F1A" });`),
-    topics: ["footing", "foundation", "pad footing", "pile cap", "footing loads", "footing schedule", "concrete", "structure"],
+    topics: ["footing", "foundation", "pad footing", "strip footing", "continuous footing", "long footing", "pile cap", "footing loads", "footing schedule", "concrete", "structure"],
   },
   {
     name: "building.foundationType",
@@ -3567,10 +3574,11 @@ export default defineScript({
   },
   {
     name: "building.sectionalDoor",
-    summary: "Create a sectional door and return its id. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.",
+    summary: "Create a sectional door and return its id. For a manual dock door use liftType: \"vertical_lift\", operator: \"manual\" and trackSize: units.in(3). Side selects the inside face. The leaf rises straight up without a horizontal return, trolley or bend. Only standard and high lift require trackRadiusIn. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.",
     signature: "sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string",
     example: layout(`${WALLS}\n    const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", highLift: units.in(18), sections: 6, operator: "jackshaft", operatorSide: "right" });`),
-    topics: ["sectional door", "overhead door", "garage door", "high lift", "headroom", "backroom", "sideroom", "operator service"],
+    searchPhrases: ["manual dock door", "vertical lift sectional door", "manual overhead door", "straight vertical tracks"],
+    topics: ["sectional door", "vertical lift", "manual", "dock door", "overhead door", "garage door", "high lift", "headroom", "backroom", "sideroom", "operator service"],
   },
   {
     name: "building.overheadDoor",
@@ -3966,6 +3974,16 @@ export default defineScript({
     signature: "ceilingTileCenter(ctx: ScriptContext, ceilingOrGrid: string | CeilingGridSpec, near: PlanPoint, opts?: { deviceWidth?: Measure; deviceDepth?: Measure }): PlanPoint",
     example: layout(`${WALLS}\n    const grid = { preset: "2x4" as const, origin: { x: units.ft(2), y: units.ft(2) } };\n    const trofferAt = building.ceilingTileCenter(ctx, grid, { x: units.ft(8), y: units.ft(6) });\n    const diffuserAt = building.ceilingTileCenter(ctx, grid, { x: units.ft(14), y: units.ft(6) }, { deviceWidth: units.in(24), deviceDepth: units.in(24) });\n    ctx.report("Tile centers", \`troffer=\${trofferAt.x.value}mm diffuser=\${diffuserAt.x.value}mm\`);`),
     topics: ["ceiling grid", "ceiling tile", "snap to tile", "troffer", "diffuser", "register", "2x4", "2x2", "rcp", "reflected ceiling"],
+  },
+  {
+    name: "building.measureDistance",
+    summary: "Measure between two points in model coordinates. Returns straight distance, horizontal distance and absolute height difference as typed lengths. Use height for floor to ceiling even when the points are offset. In Walk, aim at each surface and press 5 to mark each end. Press 4 to save a local PNG with the measurement, or 5 again to clear it.",
+    signature: "measureDistance(from: Point3Spec, to: Point3Spec): { length: Measure; horizontal: Measure; height: Measure }",
+    example: layout(`    const start = { x: units.ft(1), y: units.ft(2), z: units.ft(3) };
+    const end = { ...start, y: units.ft(5), z: units.ft(7) };
+    ctx.report("Distances", building.measureDistance(start, end));`, "{}"),
+    topics: ["walk measurement", "measure distance", "measure length", "two points", "3D distance", "ruler", "tape measure", "walk photo"],
+    searchPhrases: ["measure between two points", "measure length in walk mode", "measure floor to ceiling height", "measure a distance in 3D", "take a photo in walk mode"],
   },
   {
     name: "building.copyToLevels",
@@ -5123,6 +5141,14 @@ export default defineScript({
     signature: "drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>",
     example: kitExampleSource("check-driven-arm"),
     topics: ["driven motion", "linked rotations", "tier fixture", "rigid mechanism", "gear", "arm", "replay", "G-451"],
+  },
+  {
+    name: "checks.safetyZones",
+    searchPhrases: ["check move against safety zone", "excavator tail swing breach", "reversing path pedestrian route clash", "who does this safety zone keep out", "signaller permit safety zone", "site safety zone breach", "swing sector check", "fall zone check"],
+    summary: "Checks a move (steered vehicle, straight slide, turn/slew, or polyline path) or a standing position against live operational site-safety zones (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, `reversing_path`) created with `civil.createSafetyZone`. Only zones whose active time window (`from`/`to` or linked 4D `stage`) overlaps `when` and whose trigger (`always`, `moving`, `slewing`, `reversing`) matches the motion's intrinsic activity or `activeTriggers` are evaluated. Audience rules resolve specific named roles (such as `signaller`) before broad categories (`people`, `machines`), so a `signaller: permit` rule permits a signaller inside a zone that excludes `people`. Returns `state` (`clear`, `warn`, `breached`, `not-proven`), `breaches` (`exclude`, severity `error`), `warnings` (`warn`, severity `warning`), `permitted` (`permit`), `checkedZones` and `skipped`. Every breach names the zone, time window, subject and rule. The witness locates the subject or moving piece at contact. Entry and exit bound all contacts and can include gaps. Use `reads: { all: true }` without a spatial filter so the check sees every zone. Incomplete checks return `not-proven` unless a breach is already known. Read-only. See `site-safety-zone-moves`.",
+    signature: "safetyZones(ctx: ScriptContext, spec: SafetyZoneCheckSpec): Promise<SafetyZoneCheckAnswer>",
+    example: `${KIT}\nexport default defineScript({\n  kind: "layout",\n  reads: { all: true },\n  parameters: {},\n  async run(ctx) {\n    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.m(0) });\n    civil.createSafetyZone(ctx, {\n      id: "zone-excavator-tail-swing",\n      name: "22t excavator tail-swing circle",\n      kind: "swing_sector",\n      level,\n      circle: { center: { x: units.m(10), y: units.m(10) }, radius: units.m(2.83) },\n      top: units.m(3.2),\n      from: "2027-04-01T07:00Z",\n      to: "2027-04-01T17:00Z",\n      rules: [{ subject: "people", policy: "exclude" }, { subject: "signaller", policy: "permit" }],\n      trigger: "slewing",\n    });\n    const check = await checks.safetyZones(ctx, {\n      subject: { category: "people" },\n      motion: { kind: "standing", level, at: { x: units.m(12.1), y: units.m(10) } },\n      when: { at: "2027-04-01T10:00Z" },\n      activeTriggers: ["slewing"],\n    });\n    ctx.report("Tail-swing check", { state: check.state, breaches: check.breaches.map((b) => b.summary) });\n  },\n});\n`,
+    topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "4d", "move check", "clash", "breach", "witness"],
   },
   {
     name: "checks.move",
@@ -6890,6 +6916,13 @@ export default defineScript({
     topics: ["finding ledger", "clash decisions", "accepted clash", "waived", "deferred", "retracted", "who decided", "why is this duct here", "feedback log", "rfi link", "traceability", "standing", "disposition"],
   },
   {
+    name: "checks.feasibility",
+    summary: "Evaluate inherited edit locks and cross-trade checkpoint feasibility for the script's edits against its unedited input snapshot (#886). Validates direct and indirect writes (shared part/element types, level shifts, system edits, host moves/deletes) against model locks and parent-to-child inherited lock policies, discovers spatial/network/clearance impacts (including NEC 110.26 panel working spaces), tracks baseline findings vs newly introduced violations and traceable person-authorized exceptions, and returns explicit `unknown` evidence (never `pass`) when linked models are missing/unread or the slice is incomplete. See the `cross-trade-feasibility` example.",
+    signature: "feasibility(ctx: ScriptContext, spec: FeasibilitySpec): CrossTradeFeasibilityReport",
+    example: kitExampleSource("cross-trade-feasibility"),
+    topics: ["feasibility", "inherited edit locks", "edit lock", "indirect write", "checkpoint policy", "cross-trade", "working space", "panel clearance", "baseline finding", "authorized exception", "missing link", "unknown evidence", "reroute register"],
+  },
+  {
     name: "checks.riskReport",
     summary: "Where the design is weakest, read-only: every finding from the chosen sources (`\"clashes\"`, `\"ruleset:documents\"` or another lint rule set, `\"questions:open\"`) put once in the room or space it is in, else its level (`bucket: \"level\"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named. No score: buckets come most findings first and ranking is the reader's call. A finding is placed by its own point (a clash's location, a question's pin), else the first element it names that is in a room or on a level, else the level it names; one with none of these is `unlocated`. On a level but in no room has no area, so no density. `levels` and `rooms` keep only those (the rest is counted in `outside`); `clashes` passes options to each lint source (`level`, `ids`, `types`, `onlyRules`). Draw the result on a plan with `drafting.region` (see the design-risk-report example). Pass `changes` to see where recent changes landed beside the findings: what `cost.versionDelta` returns (the measured elements that changed between two saved versions), or `{ label, elementIds }`. Each bucket then has `changed` and `changedIds`, a bucket may hold changes and no findings, and `changes` counts the elements located, unlocated and removed since (`notRead` instead of removed on a partial read: use `reads.all` to tell a removed element from one the script didn't read; see the design-risk-changes example). Read levels, rooms or spaces, questions and what the clash check reads.",
     signature: "riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport",
@@ -8458,6 +8491,25 @@ export default defineScript({
     topics: ["site safety", "safety zones", "4d", "construction stage", "schedule", "series", "period", "time window", "crane swing", "worker tracking", "geofence", "geojson", "site-zones-geojson", "site logistics", "C-129"],
   },
   {
+    name: "civil.createSafetyZone",
+    searchPhrases: ["create site safety zone", "excavator tail swing circle", "add exclusion zone with time window", "add pedestrian route safety zone", "reversing path zone", "swing sector zone", "fall zone", "zone that keeps people or machines out"],
+    summary: "Creates an operational site-safety zone (`gen.zone`) carrying a kind (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, or `reversing_path`), a polygon `outline` or circular `circle` footprint (`{ center, radius, segments? }`, circumscribed so points at exact radius lie safely inside), vertical range (`bottom`, `top`), an active time window (`from`/`to` ISO 8601 dates or date-times) or linked 4D construction `stage` id, audience `rules` (`machines`, `people`, or a named role such as `signaller` with policy `exclude`, `warn`, or `permit`), and an optional motion `trigger` (`always`, `moving`, `slewing`, or `reversing`). Checked against moves by `checks.safetyZones` and exported to IFC 4.3 as `IfcSpatialZone` (`PredefinedType = USERDEFINED`, `ObjectType`) with `Pset_Risk` and `IfcTask`/`IfcTaskTime` linkage. See `site-safety-zone-moves`.",
+    signature: "createSafetyZone(ctx: ScriptContext, spec: CreateSafetyZoneSpec): CreatedSafetyZone",
+    example: layout(`    civil.createSafetyZone(ctx, {
+      id: "zone-excavator-tail-swing",
+      name: "22t excavator tail-swing circle",
+      kind: "swing_sector",
+      level: "L1",
+      circle: { center: { x: units.m(10), y: units.m(10) }, radius: units.m(2.83) },
+      top: units.m(3.2),
+      from: "2027-04-01T07:00Z",
+      to: "2027-04-01T17:00Z",
+      rules: [{ subject: "people", policy: "exclude" }, { subject: "signaller", policy: "permit" }],
+      trigger: "slewing",
+    });`, '{ levels: true, kinds: ["zone", "construction_stage"] }'),
+    topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "4d", "construction stage", "Pset_Risk", "IfcSpatialZone", "IfcTask", "site logistics"],
+  },
+  {
     name: "civil.markSafetyZone",
     summary: "Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and either an optional time window `from` / `to` (ISO 8601 date or date-time, from before to) or a construction `stage` to follow (`site_safety.stage`: the zone is in force from the stage's planned start to its planned finish, and moves when they move; the stage needs both dates). A different kind, window or stage already stored is refused unless `replace: true`, which also clears a window when the zone switches to a stage and the reverse; a window left out keeps the one stored. Returns the ids it marked.",
     signature: "markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: \"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\"; from?: string; to?: string; stage?: string; replace?: boolean }): readonly string[]",
@@ -9133,7 +9185,7 @@ export default defineScript({
   },
   {
     name: "pullRequests.comment",
-    summary: "Start a discussion on one model pull request. Set reads.pullRequests to its id. Supply a body and optionally an element, view, sheet or revision anchor at the reviewed branch head. A person confirms each assistant post. Use one action per script without edits. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
+    summary: "Start a discussion on one model pull request. Set reads.pullRequests to its id. Supply a body and optionally an element, view, sheet or revision anchor at the reviewed branch head. For unattended posts, run on the review’s own development branch and check lands_without_approval. Main always asks. Use one action per script without edits. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "comment(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; body: string; anchor?: ScriptPullAnchor }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     if (pr?.canComment) pullRequests.comment(ctx, { body: "Please check the clearance at the door." });
@@ -9143,7 +9195,7 @@ export default defineScript({
   },
   {
     name: "pullRequests.reply",
-    summary: "Reply as the assistant to one open thread in the model pull request named by reads.pullRequests. Use the thread id from pullRequests.get. The person confirms the reply. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
+    summary: "Reply as the assistant to one open thread in the model pull request named by reads.pullRequests. Use the thread id from pullRequests.get. For unattended posts, run on the review’s own development branch and check lands_without_approval. Main always asks. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "reply(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; threadId: string; body: string }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     const thread = pr?.threads.find(t => !t.resolved);
@@ -9154,7 +9206,7 @@ export default defineScript({
   },
   {
     name: "pullRequests.finding",
-    summary: "Record a finding as an assistant comment anchored to the reviewed revision or an element, view or sheet. Use the pull request id in reads.pullRequests and its branchHead as revision. The person confirms the post. Findings do not change automated checks or review decisions. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
+    summary: "Record a finding as an assistant comment anchored to the reviewed revision or an element, view or sheet. Use the pull request id in reads.pullRequests and its branchHead as revision. For unattended posts, run on the review’s own development branch and check lands_without_approval. Main always asks. Findings do not change automated checks or review decisions. The body supports Markdown. To attach a plan crop, detail or 3D render, provide image.alt (1–240 characters) and image.dataUrl (a PNG or JPEG data URI up to 160,000 characters, 4 megapixels and 4,096 pixels per side).",
     signature: "finding(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; anchor: ScriptPullAnchor; body: string }): void",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     if (pr?.canComment) pullRequests.finding(ctx, { anchor: { kind: "revision", id: String(pr.branchHead), revision: pr.branchHead }, body: "The return path needs coordination." });
@@ -9206,7 +9258,7 @@ export default defineScript({
   },
   {
     name: "branches.setApprovals",
-    summary: "A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step. Choosing `none` allows all authorized editors’ agents to apply edits, deletes, rebases and merges into the active development branch unattended. Only verified open development branches qualify. Check `lands_without_approval` in the preview. Main, sign-offs, locks, library writes, exports, proposals to Main and closing a branch still require approval. Read the rule on Main with `branches.approvals(ctx)`.",
+    summary: "A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step. Choosing `none` allows all authorized editors’ agents to apply edits, deletes, rebases and merges into the active development branch unattended. This covers comments, replies and findings with pictures on that branch’s own pull requests. Requests for review still ask. Only verified open development branches qualify. Check `lands_without_approval` in the preview. Main, sign-offs, locks, library writes, exports, proposals to Main and closing a branch still require approval. Read the rule on Main with `branches.approvals(ctx)`.",
     signature: "setApprovals(ctx: ScriptContext, spec: BranchApprovalsSpec): void",
     example: layout(`    // On Main, as the model's owner: allow unattended edits on eligible development branches.\n    branches.setApprovals(ctx, { approvals: "none" });\n    ctx.label("Allow unattended work on eligible development branches");`, "{}"),
     searchPhrases: ["approval on branches", "no approval on branch", "yolo branch", "protected branch", "branch protection", "stop asking for approval on branch", "turn off branch approvals", "approve every step on branches"],
@@ -9642,6 +9694,13 @@ export default defineScript({
     topics: ["showcase", "snapshot", "public walkthrough", "embed", "portfolio", "release", "guest-start", "publish", "drawings"],
   },
   {
+    name: "rendering.walkStart",
+    summary: "Preview where Walk starts and which way it faces in the whole building. Place 0 is the central spot. Try 0 through 15 for the usual entry positions. Returns the room or floor id, elevation and plan points at and toward in millimetres, or null without a room or slab. Checks the standard body width against the outline. Furniture, view crops and saved cameras are outside this preview. Needs reads: { all: true }.",
+    signature: "walkStart(ctx: ScriptContext, place?: number): RenderingWalkStart | null",
+    example: kitExampleSource("walk-map"),
+    topics: ["walk start", "starting position", "walk direction", "walk heading", "walk entry", "walk together", "walkthrough"],
+  },
+  {
     name: "rendering.walkMap",
     summary: "Read the floor plan on the Walk minimap at a foot elevation above project zero. Returns slab and room outlines, wall segments with door gaps and bounds in project millimetres (x east, y north), or null without plan geometry. Needs reads: { all: true }. Only the live viewer adds your heading and other walkers’ initials during a meeting.",
     signature: "walkMap(ctx: ScriptContext, elevation: Measure): RenderingWalkMap | null",
@@ -9728,10 +9787,10 @@ export default defineScript({
   },
   {
     name: "rendering.renderStill",
-    summary: "Renders a final still on the server from the saved revision: path traced on the CPU (sun, sky, soft shadows, indirect light; glowing emissive materials draw bright and light the scene, so a dusk or night still shows its lights), saved as a PNG export row with `download_url` like a GLB. On a read-only run, the app and local MCP server also attach the first still up to 768 KiB and 1280 pixels per side. `still_preview` gives the one-based image and file indices. Try 640 by 360 for a visual check. Name a saved 3D view, give eye and target, or pass `stillSpec`'s result; set time of day, preset and exposure. `timeOfDay` reads on `dayOfYear` (default the view's, else 172, June 21, when 18:00 is still daylight at most sites): for a winter dusk give both, such as `timeOfDay: 16.5, dayOfYear: 355`. Over a size, samples or time limit it is refused in words. A render still running after about 40 s answers `status: \"pending\"`: send the same call again to read the file. The trace runs at the server's lowest processor priority, so other runs on the server stay quick; when the server gives it less than half the processor time its threads ask (a busy or throttled machine), the file's warnings, and a render stopped at the time limit, say so. A host that renders on a render machine of its own refuses in words when that machine is busy or out of reach: nothing is saved; send the call again in a minute. Shows physical finishes on services and repeats built-in scans such as brick and wood at their real scale. Only the bundled opaque color maps are sampled. No remote or project images are loaded. Modeled parts are traced from their solids, as the 3D viewer draws them; if the server can't load its solid geometry engine, the file's warnings say so.",
+    summary: "For a local screenshot in Walk, press 4 to save the current view with its cutaway and measurement. Scripts can render a saved view or camera position without accessing anyone’s live screen. Renders a final still on the server from the saved revision: path traced on the CPU (sun, sky, soft shadows, indirect light; glowing emissive materials draw bright and light the scene, so a dusk or night still shows its lights), saved as a PNG export row with `download_url` like a GLB. On a read-only run, the app and local MCP server also attach the first still up to 768 KiB and 1280 pixels per side. `still_preview` gives the one-based image and file indices. Try 640 by 360 for a visual check. Name a saved 3D view, give eye and target, or pass `stillSpec`'s result; set time of day, preset and exposure. `timeOfDay` reads on `dayOfYear` (default the view's, else 172, June 21, when 18:00 is still daylight at most sites): for a winter dusk give both, such as `timeOfDay: 16.5, dayOfYear: 355`. Over a size, samples or time limit it is refused in words. A render still running after about 40 s answers `status: \"pending\"`: send the same call again to read the file. The trace runs at the server's lowest processor priority, so other runs on the server stay quick; when the server gives it less than half the processor time its threads ask (a busy or throttled machine), the file's warnings, and a render stopped at the time limit, say so. A host that renders on a render machine of its own refuses in words when that machine is busy or out of reach: nothing is saved; send the call again in a minute. Shows physical finishes on services and repeats built-in scans such as brick and wood at their real scale. Only the bundled opaque color maps are sampled. No remote or project images are loaded. Modeled parts are traced from their solids, as the 3D viewer draws them; if the server can't load its solid geometry engine, the file's warnings say so.",
     signature: "renderStill(ctx: ScriptContext, spec?: RenderStillSpec): RenderJobInfo",
     example: layout(`    const entry = rendering.realisticView(ctx, { name: "Entry at dusk", eye: [units.ft(-30), units.ft(-40), units.ft(6)], target: [units.ft(20), units.ft(10), units.ft(8)] });\n    const still = rendering.renderStill(ctx, { view: entry, width: 1280, height: 720, samples: 32, timeOfDay: 16.5, dayOfYear: 355, exposure: 0.3, fileName: "entry-dusk.png" });\n    ctx.report("Still", still);`, "{ kinds: [\"view\"] }"),
-    topics: ["rendering", "render", "still", "final render", "presentation render", "path tracing", "pathtracer", "path traced", "photorealistic", "image", "png", "picture", "hero shot", "time of day", "sun", "exposure", "download", "export image", "dusk", "night", "emissive", "glow", "lights", "pending"],
+    topics: ["rendering", "render", "still", "final render", "presentation render", "path tracing", "pathtracer", "path traced", "photorealistic", "image", "png", "picture", "screenshot", "walk photo", "hero shot", "time of day", "sun", "exposure", "download", "export image", "dusk", "night", "emissive", "glow", "lights", "pending"],
     searchPhrases: ["render a still", "final quality render", "path traced still", "presentation render", "dusk render with lights", "long render pending", "glass refraction", "sun through windows", "render brick texture", "physical duct finish", "render wood grain"],
   },
   {
@@ -11122,6 +11181,7 @@ const authoredRecipes = defineRecipes([
       "rendering.setSiteContext",
       "rendering.realisticView",
       "rendering.walkMap",
+      "rendering.walkStart",
       "rendering.walkthroughPreset",
       "rendering.showcaseSnapshot",
       "rendering.showcaseRelease",
