@@ -16,6 +16,7 @@ it("C-141 follows each head back to its valve and finds the one with no pipe", (
       bounds: { kind: "outline", levelId: "L1", outline: surface.outline, bottom: top - surface.thickness, top },
     });
   }
+  expect(model.elements["c139-type-supply"]).toMatchObject({ kind: "part_type", definition: { typeValues: { default_connection_type: "MTR" } } });
   expect(plan.zones.map((z) => [z.name, z.supply, z.demandLPerMin === null ? null : Math.round(z.demandLPerMin * 100) / 100, z.devices.map((d) => d.feed)])).toEqual([
     ["Lawn", "connected", 24, ["connected", "connected", "loose"]], ["Planting bed", "connected", 1.44, ["connected"]],
   ]);

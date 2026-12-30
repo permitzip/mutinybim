@@ -150,6 +150,7 @@ describe("civil pack contract", () => {
       "civil.site_compliance",
       "civil.esc_summary",
       "civil.clear_vision",
+      "civil.plant_shade",
       "civil.plant_spread",
       "civil.irrigation_plan",
     ]);

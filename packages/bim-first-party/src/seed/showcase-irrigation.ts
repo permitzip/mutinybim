@@ -11,7 +11,7 @@ import { showcaseTable } from "./showcase-table";
  */
 export const IRRIGATION = { sheetId: "sheet-c139", groupId: "group-c139", viewId: "view-c139-plan", tableId: "note-c139-plan", systemId: "sys-c139-irrigation", lawnId: "c139-lawn", bedId: "c139-bed", heads: ["c139-h1", "c139-h2", "c139-h3"] } as const;
 // P-001 filters line samples by system and symbols by family. Keep these sample families distinct from building parts.
-export const IRRIGATION_FAMILIES = { supply: "C-141 irrigation supply", valve: "C-141 irrigation valve", head: "C-141 irrigation head" } as const;
+export const IRRIGATION_FAMILIES = { supply: "C-141 potable water service", valve: "C-141 irrigation valve", head: "C-141 irrigation head" } as const;
 const { sheetId, groupId, viewId, tableId, systemId, lawnId, bedId, heads } = IRRIGATION;
 const at = (x: number, y: number) => ({ x: 520_000 + x, y: 560_000 + y });
 const box = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
@@ -34,7 +34,13 @@ const kind = (familyName: string, typeName: string, sizeMm: number, round: boole
 
 export function showcaseIrrigation(): readonly Command[] {
   // A vacuum breaker keeps lawn water out of the drinking water. Which device, and how high it stands, is for the project.
-  const supply = kind(IRRIGATION_FAMILIES.supply, "Supply", 600, false, [port("out", 1, "source")]), breaker = kind(IRRIGATION_FAMILIES.valve, "Pressure vacuum breaker", 400, false, [port("in", -1, "passthrough"), port("out", 1, "passthrough")]), valve = kind(IRRIGATION_FAMILIES.valve, "Zone valve", 400, false, [port("in", -1, "passthrough"), port("out", 1, "passthrough")]), head = kind(IRRIGATION_FAMILIES.head, "Head", 350, true, [port("in", -1, "load")]);
+  // The meter is the potable source upstream of the breaker. The irrigation heads are downstream hazards.
+  const supply: PartTypeDefinition = {
+    ...kind(IRRIGATION_FAMILIES.supply, "Water meter", 600, false, [port("out", 1, "source")]),
+    typeParams: [{ name: "default_connection_type", label: "Connection type", kind: "text" }],
+    typeValues: { default_connection_type: "MTR" },
+  };
+  const breaker = kind(IRRIGATION_FAMILIES.valve, "Pressure vacuum breaker", 400, false, [port("in", -1, "passthrough"), port("out", 1, "passthrough")]), valve = kind(IRRIGATION_FAMILIES.valve, "Zone valve", 400, false, [port("in", -1, "passthrough"), port("out", 1, "passthrough")]), head = kind(IRRIGATION_FAMILIES.head, "Head", 350, true, [port("in", -1, "load")]);
   const place = (partId: string, partType: PartTypeDefinition | null, typeId: string, mark: string, x: number, y: number): Command => ({ type: "place_part", partId, mark, typeId, ...(partType ? { partType } : {}), levelId: "L1", position: at(x, y), offsetMm: 0 });
   const pipe = (idPrefix: string, points: readonly (readonly [number, number])[], from?: string): Command => ({
     type: "route_run", idPrefix, levelId: "L1", domain: "pipe", system: SYSTEM, size: { shape: "pipe", nominalMm: 25.4, material: "pvc" }, elevationMm: 50, points: points.map(([x, y]) => at(x, y)),
