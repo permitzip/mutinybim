@@ -2405,6 +2405,88 @@ export default defineScript({
 });
 ```
 
+## Carry simple-beam reaction bounds into Moves loaded handover
+
+Computes outward-rounded simple-beam support reaction bounds in newtons for mirrored 185 mm and 555 mm loads on a synthetic 740 mm span (exact heavy reaction 2,700 N) and feeds them directly into checks.loadedHandover at 2,699 N (short), 2,700 N (not_proven) and 2,701 N (met), replaying each receipt against its exact request. Synthetic statics and declared holder capacity only; changes nothing.
+
+Run it: `npm run example -- structural-reaction-bounds-handover --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-reaction-bounds-handover.ts`](../../packages/bim-script/examples/structural-reaction-bounds-handover.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Carry outward-rounded structural simple-beam reaction bounds into Moves
+ * `checks.loadedHandover` without relaxing strict capacity checks.
+ *
+ * Synthetic 740 mm simple span with a 3,600 N point load at 185 mm or its
+ * mirror 555 mm (exact heavy reaction = 2,700 N in both orientations).
+ * At declared capacity 2,700 N, both orientations report `not_proven`
+ * (straddling enclosure, zero mirror asymmetry); at 2,699 N both report
+ * `short`; at 2,701 N both report `met`. Replays each receipt against its
+ * exact request. Synthetic statics and declared holder capacity only; no
+ * load factors, real equipment ratings, dynamic support, or approval claims.
+ *
+ * Run: npm run example -- structural-reaction-bounds-handover --showcase
+ */
+import { checks, defineScript, structural } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Carry outward-rounded simple-beam reaction bounds into Moves loaded handover." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const cases: {
+      readonly atMm: number;
+      readonly heavyEnd: "start" | "end";
+      readonly boundsN: readonly [number, number];
+      readonly scalarN: number;
+      readonly widthN: number;
+      readonly verdicts: Record<string, { readonly verdict: string; readonly stop: string | null; readonly replayed: boolean }>;
+    }[] = [];
+
+    for (const atMm of [185, 555] as const) {
+      const bounds = structural.simpleBeamReactionBounds({
+        span: { value: 740, unit: "mm" },
+        uniform: { value: 0, unit: "N/m" },
+        pointLoads: [{ load: { value: 3600, unit: "N" }, at: { value: atMm, unit: "mm" } }],
+      });
+      const heavyEnd = atMm === 185 ? "start" : "end";
+      const heavy = heavyEnd === "start" ? bounds.start : bounds.end;
+      const verdicts: Record<string, { readonly verdict: string; readonly stop: string | null; readonly replayed: boolean }> = {};
+      for (const capN of [2699, 2700, 2701] as const) {
+        const request = {
+          domain: [0, 1] as const,
+          loadN: heavy.boundsN,
+          holders: [{ id: "shoe", engages: [0, 0] as const, releases: [1, 1] as const, capacityN: [capN, capN] as const }],
+        };
+        const { witness } = await checks.loadedHandover(request);
+        const { check } = await checks.loadedHandover(request, { witness });
+        if (!check.accepted) throw new Error(`Loaded handover replay rejected: ${check.reason ?? "unknown"}`);
+        verdicts[`${capN}N`] = { verdict: check.verdict, stop: check.stop, replayed: check.accepted };
+      }
+      cases.push({
+        atMm,
+        heavyEnd,
+        boundsN: heavy.boundsN,
+        scalarN: heavy.scalarN,
+        widthN: heavy.widthN,
+        verdicts,
+      });
+    }
+
+    ctx.report("Mirrored simple-beam reaction bounds to Moves loaded handover", {
+      exactHeavyReactionN: 2700,
+      mirroredVerdictsMatch: JSON.stringify(cases[0]?.verdicts) === JSON.stringify(cases[1]?.verdicts),
+      cases,
+      limits: [
+        "Synthetic statics and declared holder capacity only.",
+        "No load factors, real equipment ratings, dynamic support, or field/design approval claims.",
+      ],
+    });
+  },
+});
+```
+
 ## Design a pad footing, base plate and anchor rods together
 
 From synthetic engineer-supplied reactions, soil and materials, auto-designs a pad footing, its bottom bars, a W10X33 base plate and four F1554 anchor rods in one struct.pad_footing_assembly run, writes the footing and a base plate assembly to the model, cuts the footing thinner by hand, shows the stored design is stale, and rechecks the geometry as it stands with the same calc in check mode.
@@ -26086,6 +26168,48 @@ export default defineScript({
 });
 ```
 
+## Measure duct and pipe insulation
+
+Routes a lined trunk, a wrapped round duct and a bare branch, then reports the insulation on each by length and area, with waste, and what is left out.
+
+Run it: `npm run example -- run-insulation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/run-insulation.ts`](../../packages/bim-script/examples/run-insulation.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- run-insulation
+ * Measures the insulation on a lined trunk and a wrapped round duct, with a waste you choose, and lists the bare branch.
+ * The 10% waste is an example. No price, lap, tape or jacket is included.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+type Size = { shape: "rect"; width: number; height: number } | { shape: "round"; diameter: number };
+type Insulation = { kind: "liner" | "wrap"; thicknessMm: number; material: string };
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    ctx.note({ publicNote: "Route sample ducts and report the insulation they carry." });
+    const levelId = building.level(ctx, { name: "Insulation study", elevation: mm(0) });
+    const system = { id: "insulation-study-supply", name: "Study supply", kind: "supply_air" };
+    const duct = (idPrefix: string, points: readonly { readonly x: number; readonly y: number }[], size: Size, insulation: Insulation | null) =>
+      ctx.edit({ type: "route_run", idPrefix, levelId, domain: "duct", size, elevationMm: 3000, insulation, system, points: [...points] });
+    duct("trunk", [{ x: 0, y: 0 }, { x: 10_000, y: 0 }], { shape: "rect", width: 600, height: 300 }, { kind: "liner", thicknessMm: 25, material: "fiberglass liner" });
+    // An elbow in the middle: its insulation is listed, not measured.
+    duct("round", [{ x: 0, y: 3000 }, { x: 5000, y: 3000 }, { x: 5000, y: 5000 }], { shape: "round", diameter: 250 }, { kind: "wrap", thicknessMm: 50, material: "fiberglass blanket" });
+    duct("branch", [{ x: 0, y: 6000 }, { x: 4000, y: 6000 }], { shape: "rect", width: 250, height: 200 }, null);
+
+    const take = cost.runInsulation(ctx, { waste: units.of("ratio", 10, "%") });
+    ctx.report("Insulation", take.lines.map(({ kind, material, thicknessMm, size, lengthM, centrelineM, onMetalM2, exposedM2, withWaste }) => ({ kind, material, thicknessMm, size, lengthM, centrelineM, onMetalM2, exposedM2, orderM2: withWaste?.onMetalM2 ?? null })));
+    ctx.report("Left out", { bare: take.bare.map((b) => ({ system: b.system, lengthM: b.lengthM })), fittings: take.fittingsNotMeasured.map((f) => ({ type: f.fittingType, count: f.count })) });
+    ctx.label("Measure duct insulation");
+  },
+});
+```
+
 ## Count boards for a room's walls
 
 A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.
@@ -32658,7 +32782,7 @@ export default defineScript({
 
 ## Check assigned EMT fill and current-carrying conductors
 
-Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.
+Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Compare installed ampacity to link trips at example temperatures when neutral duty is known. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.
 
 Run it: `npm run example -- raceway-adjustment --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/raceway-adjustment.ts`](../../packages/bim-script/examples/raceway-adjustment.ts).
 
@@ -32678,7 +32802,13 @@ export default defineScript({
     const sample = ctx.calc({ calc: "nec.conduit_fill", necEdition: "2023",
       inputs: { conduit: "fmc", conductors: [{ size: "10", count: 6 }] } });
     ctx.report("FMC fill example (NEC 2023)", sample.ok ? sample.run.values : sample.reason);
-    const review = electrical.conduitReview(ctx, segmentId);
+    // Example conditions only. Replace with the ambient and lowest termination rating for this span.
+    const review = electrical.conduitReview(ctx, segmentId, { ambientC: 30, terminalC: 60 });
+    if (review.status !== "unverified" && review.ampacity) {
+      ctx.report("Installed ampacity by circuit", review.ampacity);
+    } else {
+      ctx.report("Installed ampacity", "Unverified. Resolve the assignment and neutral duty before comparing trips.");
+    }
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
     // Short EMT can still show the ordinary comparison. Confirm full length
@@ -32731,7 +32861,7 @@ export default defineScript({
     ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: "LT20" }, realizedBy: [first, second] });
     // Count both for fill and takeoff. This example assumes one energized at a time.
     electrical.setExtraConductors(ctx, linkId, [{ segmentId: second, role: "traveler", count: 2, currentCarrying: 1 }]);
-    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id));
+    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id, { ambientC: 30, terminalC: 60 }));
   },
 });
 ```
@@ -33496,6 +33626,65 @@ export default defineScript({
     ctx.report("Fire-alarm loads", ctx.read("fire_alarm.loads", { panel: panel.id }));
     // 0.075 A over 500 ft of 3.2 ohm per 1000 ft on a 24 V supply: 0.24 V, 23.76 V at the far end.
     ctx.report("NAC-1 far-end voltage", ctx.read("fire_alarm.voltage_drop", { circuit: nac, state: "alarm", supplyV: 24, lengthFt: 500, ohmPerKft: 3.2 }));
+  },
+});
+```
+
+## Conduit from a generator through a transfer switch to a transformer
+
+Places a generator, a transfer switch and a transformer, the last two turned a quarter. Conduit runs from the generator's output to the emergency side, and from the load side to the transformer's primary. Each run is recorded as a circuit and every connection is read back.
+
+Run it: `npm run example -- emergency-source-route`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/emergency-source-route.ts`](../../packages/bim-script/examples/emergency-source-route.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Conduit from a generator through a transfer switch to a transformer, joined at every connection.
+ *
+ * GEN-1's output runs to the emergency side of ATS-1, and the load side of ATS-1 runs to the primary of XFMR-1. The
+ * switch and transformer are turned a quarter to show the connections turn with them. Each conduit is recorded as a
+ * circuit too, and the script reads back what every connection is joined to. The normal side is left open.
+ *
+ * This is the route a fire pump's or another emergency supply can use. It checks voltage, phases and what joins what.
+ * It doesn't check NEC 695 or 700: source reliability, a listed fire pump transfer switch, transformer size,
+ * overcurrent protection, separation or fire rating. Run it: `npm run example -- emergency-source-route`.
+ */
+import { building, defineScript, equipment, parts, routes, units, type PlacedPart } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Sample emergency power", elevation: ft(0) });
+    const place = (type: string, mark: string, x: number, y: number, rotationDeg: number) =>
+      equipment.place(ctx, { level, type, at: at(x, y), rotationDeg, mark, values: { panel_name: mark } });
+    const gen = place("builtin:generator-150kw-480@2", "GEN-1", 0, 0, 0);
+    const ats = place("builtin:ats-400-480@2", "ATS-1", 20, 10, 90);
+    const xfmr = place("builtin:transformer-75kva@2", "XFMR-1", 34, 20, 90);
+    const system = { id: "sample-emergency", kind: "power", name: "Sample emergency power" } as const;
+
+    const feed = (id: string, from: PlacedPart, out: string, to: PlacedPart, into: string, heightFt: number) => {
+      const a = parts.connectorAt(ctx, from.id, out), b = parts.connectorAt(ctx, to.id, into);
+      const run = routes.along(ctx, {
+        id, level, domain: "conduit", system, size: routes.conduit(units.in(2), "emt"), height: ft(heightFt),
+        from: routes.atConnector(from.id, out), to: routes.atConnector(to.id, into), points: [{ x: b.x, y: a.y }],
+      });
+      ctx.edit({ type: "create_service_link", linkId: `${id}-circuit`, sourceId: from.id, members: [{ elementId: to.id, connector: into }], electrical: { ratingA: 100 } });
+      routes.assignServiceRuns(ctx, `${id}-circuit`, [run.segment(1)]);
+    };
+    feed("sample-gen-ats", gen, "output", ats, "emergency", 10);
+    feed("sample-ats-xfmr", ats, "load", xfmr, "primary", 11);
+
+    const joined = (part: PlacedPart, port: string) => (parts.connectorAt(ctx, part.id, port).joinedTo ? "joined" : "open");
+    ctx.report("Connections", {
+      "GEN-1 output": joined(gen, "output"), "ATS-1 normal": joined(ats, "normal"), "ATS-1 emergency": joined(ats, "emergency"),
+      "ATS-1 load": joined(ats, "load"), "XFMR-1 primary": joined(xfmr, "primary"), "XFMR-1 secondary": joined(xfmr, "secondary"),
+    });
+    ctx.label("Generator, transfer switch and transformer joined by conduit");
   },
 });
 ```

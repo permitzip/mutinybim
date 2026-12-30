@@ -362,9 +362,10 @@ const earlierStarters = supersededElectricalStarterTypes(BUILTIN_LIBRARY_VERSION
 const productBases = [...BUILTIN_PART_TYPES, ...electricalStarters];
 // Manufacturer options reference a specific starter revision. Keep the
 // original pair readable when both the mounting and reference id change.
-const priorMounts = earlierStarters.filter(entry => /^builtin:(equipment-connection-|meter-stack-)/.test(entry.id));
+const priorMounts = earlierStarters.filter(entry => /^builtin:(equipment-connection-|meter-stack-|transformer-|generator-|ats-)/.test(entry.id));
 const priorProducts = [...deviceProducts(priorMounts), ...gearProducts(priorMounts)];
 const fireAlarmStarters = fireAlarmStarterTypes(BUILTIN_LIBRARY_VERSION);
+
 const PART_TYPES: readonly BuiltinPartTypeRow[] = [
   ...electricalStarters.map((entry) => ({ entry })),
   ...deviceProducts(productBases).map((entry) => ({ entry })),

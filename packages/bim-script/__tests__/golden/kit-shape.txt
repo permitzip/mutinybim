@@ -487,6 +487,7 @@ cost.reviewProcurementScopeSet :: reviewProcurementScopeSet(ledgers: readonly Pr
 cost.roofEdges :: roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff
 cost.roomTrim :: roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff
 cost.roomWallFinishes :: roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff
+cost.runInsulation :: runInsulation(ctx: ScriptContext, spec?: RunInsulationSpec): RunInsulationTakeoff
 cost.takeoff :: takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
 cost.tileLayout :: tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout
 cost.trimStock :: trimStock(ctx: ScriptContext, spec: TrimStockSpec): TrimStockTakeoff
@@ -831,7 +832,7 @@ electrical.boxFill :: boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult
 electrical.branchWireSettings :: branchWireSettings(ctx: ScriptContext): BranchWireSettings
 electrical.comparePowerVariants :: comparePowerVariants(ctx: ScriptContext, input: PowerVariantComparisonSpec): PowerVariantComparison
 electrical.compareRacewayCosts :: compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison
-electrical.conduitReview :: conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
+electrical.conduitReview :: conduitReview(ctx: ScriptContext, segmentId: string, thermal?: ConduitThermal): ConduitReview
 electrical.deviceLoadVa :: deviceLoadVa(ctx: ScriptContext, partId: string): Measure | null
 electrical.enablePhotometricOverlay :: enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void
 electrical.exportRadiance :: exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
@@ -1276,6 +1277,7 @@ structural.serviceContacts :: serviceContacts(ctx: ScriptContext, options?: Serv
 structural.setStudPacks :: setStudPacks(ctx: ScriptContext, framing: string, packs: readonly { readonly id: string; readonly at: Measure; readonly plies: number }[]): void
 structural.sheetSet :: sheetSet(ctx: ScriptContext, spec?: StructuralSheetSetSpec): StructuralSheetSetResult
 structural.simpleBeamFromCriteria :: simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: Measure; readonly supportCondition: "simply_supported"; readonly elasticModulus?: Measure; readonly momentOfInertia?: Measure }): StructuralSimpleBeamFromCriteriaResult
+structural.simpleBeamReactionBounds :: simpleBeamReactionBounds(input: SimpleBeamReactionBoundsInput): SimpleBeamReactionBoundsResult
 structural.steelBuiltUpColumn :: steelBuiltUpColumn(input: SteelBuiltUpColumnInput): SteelBuiltUpColumnResult
 structural.steelConnector :: steelConnector(input: SteelConnectorInput): SteelConnectorResult
 structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string

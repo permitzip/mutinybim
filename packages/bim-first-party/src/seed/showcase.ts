@@ -291,6 +291,7 @@ import { showcaseCombustionAir } from "./showcase-combustion-air";
 import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
+import { showcaseEmergencySourcePorts, showcaseEmergencySourceRuns, showcaseEmergencySourceSheet } from "./showcase-emergency-source-ports";
 import { showcaseSweepPrecision, showcaseSweepPrecisionSheet } from "./showcase-sweep-precision";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
 import { RUN_PARTS_STORM_SYSTEM, RUN_PARTS_WATER_SYSTEMS, showcaseRunPartsPipes, showcaseRunPartsPrint, showcaseRunPartsSheet } from "./showcase-run-parts";
@@ -379,6 +380,7 @@ import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape"
 import { showcaseCatalogMatch } from "./showcase-catalog-match";
 import { showcaseLayerPackages } from "./showcase-layer-packages";
 import { showcaseHostReview, showcaseHostReviewSheet } from "./showcase-host-review";
+import { RUN_INSULATION_SYSTEM, showcaseRunInsulationRuns, showcaseRunInsulationSheet } from "./showcase-run-insulation";
 import { showcaseEgressRoutes } from "./showcase-egress-routes";
 import { showcaseRoomLayout } from "./showcase-room-layout";
 import { showcaseTileLayout } from "./showcase-tile-layout";
@@ -720,6 +722,7 @@ const STANDALONE_AIR_SYSTEMS = [
   // M-403's ERV and terminals, most of them unrouted: hidden by id, as the schematics would otherwise draw them.
   ...SMALL_AIR_TERMINALS_PART_IDS,
   DRYER_EXHAUST_SYSTEM,
+  RUN_INSULATION_SYSTEM,
   ...DRYER_EXHAUST_PART_IDS,
   // M-701's controls demo, on no duct system: hidden by id.
   ...CONTROL_POINTS_PART_IDS,
@@ -8817,9 +8820,10 @@ function buildShowcase(modelId: string): ModelState {
 
   // Stage assignments record the electrical code for both HP-1 screens.
   const fmc = conduitFill(necEdition("2023"), "fmc", [{ size: "10", insulation: "THHN", role: "conductor", count: 6 }]);
-  const hp1Screen = conduitFillReader(m)("hp1-raceway-s1").adjustment;
+  const hp1Review = conduitFillReader(m)("hp1-raceway-s1", { ambientC: 30, terminalC: 75 });
+  const hp1Screen = hp1Review.adjustment;
   const hp1Grouping = hp1Screen.status === "unverified" ? "Run raceway-adjustment to review HP-1 fill and neutral duty."
-    : hp1Screen.status === "neutral_review" ? `HP-1 grouping at seed • ${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Check neutral duty.`
+    : hp1Screen.status === "neutral_review" ? `HP-1 grouping at seed • ${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Resolve neutral duty before checking ampacity.`
     : `HP-1 grouping at seed • ${hp1Screen.currentCarrying} current-carrying conductors assuming simultaneous use.`;
   m = runCmds(m, [
     { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
@@ -9436,6 +9440,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFinishSchedule());
   // P-134: the building's own hot water return, followed.
   m = runCmds(m, showcaseHotWaterLoop());
+  // E-162: generator, transfer switch and transformer joined on their outgoing sides (#355).
+  m = runCmds(m, showcaseEmergencySourcePorts());
+  m = runCmds(m, showcaseEmergencySourceRuns(m));
+  m = runCmds(m, showcaseEmergencySourceSheet(m));
   // A-1187: small trims keep the size they were given (#363).
   m = runCmds(m, showcaseSweepPrecision());
   m = runCmds(m, showcaseSweepPrecisionSheet(m));
@@ -10042,6 +10050,9 @@ function buildShowcase(modelId: string): ModelState {
   // M-409: a dryer exhaust duct measured against two example length rules.
   m = runCmds(m, showcaseDryerExhaust(m));
   m = runCmds(m, showcaseDryerExhaustSheet(m));
+  // M-410: how much insulation a lined, a wrapped and a bare duct carry.
+  m = runCmds(m, showcaseRunInsulationRuns());
+  m = runCmds(m, showcaseRunInsulationSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
   m = runCmds(m, showcaseIndirectOpenEndRuns());

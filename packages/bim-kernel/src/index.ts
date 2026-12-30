@@ -513,6 +513,7 @@ export * from "./drawing/external-plot";
 // Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
 export * from "./graph/record-bedrock";
 export * from "./graph/audience-projection";
+export { inProcessModel } from "./graph/in-process-model";
 export * from "./drawing-setup";
 export * from "./model-change";
 export * from "./graph/model-diff";
