@@ -1427,6 +1427,7 @@ thermal.exportEpJson :: exportEpJson(ctx: ScriptContext, spec?: ExportEpJsonSpec
 thermal.hoodTracerBalance :: hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanceResult
 thermal.importDesignDay :: importDesignDay(ctx: ScriptContext, spec: { equipmentId: string, controllerId?: string, sequenceId: string, seriesId: string, engineVersion: string, runId: string, ranAt: string, csv: string }): ChartDataSpec
 thermal.importVelocityFrames :: importVelocityFrames(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "m/s", grid: { x0Mm: number, y0Mm: number, dxMm: number, dyMm: number, nx: number, ny: number, zMm: number[] }, frames: { seconds: number, vectors: ([number, number, number] | null)[] }[], printFrame: number, printLayer: number, watchedIds?: string[], replacesRunId?: string }): void
+thermal.listMeasuredSeries :: listMeasuredSeries(ctx: ScriptContext): readonly MeasuredEnergyRecord[]
 thermal.listPerformanceData :: listPerformanceData(ctx: ScriptContext): PerformanceDataSummary
 thermal.listWeatherStations :: listWeatherStations(): readonly WeatherStationDescriptor[]
 thermal.mapRoomBoundaries :: mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult
@@ -1446,6 +1447,7 @@ thermal.returnPlenum :: returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec)
 thermal.roomGainSchedule :: roomGainSchedule(ctx: ScriptContext, spec: RoomGainScheduleSpec): void
 thermal.roomMesh :: roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult
 thermal.runEnergyPlus :: runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest
+thermal.saveMeasuredSeries :: saveMeasuredSeries(ctx: ScriptContext, spec: SaveMeasuredSeriesSpec): SavedMeasuredSeriesResult
 thermal.setTracerPassages :: setTracerPassages(ctx: ScriptContext, viewId: string, spec: { runId: string, method: string, watchedIds: string[], routes: { label: string, cells: { centerMm: [number, number, number], axis: [number, number, number], diameterMm: number, lengthMm: number }[] }[], frames: { seconds: number, bands: string }[] }): void
 thermal.setTracerSlice :: setTracerSlice(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "C/Cref", source: string, sourceColumn: number, sourceRow: number, reference: string, minutesAfterStop: number, x0Mm: number, y0Mm: number, zMm: number, dxMm: number, dyMm: number, rows: (number | null)[][], playback?: { stopSeconds: number, frames: { seconds: number, rows: (number | null)[][], remainingFraction?: number }[], outlets?: { label: string, removedFractions: number[] }[], volume?: { runId: string, nx: number, ny: number, nz: number, x0Mm: number, y0Mm: number, z0Mm: number, dxMm: number, dyMm: number, dzMm: number, sourceCell: number, outletCells: number[], mask: string, frames: string[] } }, watchedIds?: string[], replacesRunId?: string }): void
 thermal.setTracerVolume :: setTracerVolume(ctx: ScriptContext, viewId: string, spec: { runId: string, nx: number, ny: number, nz: number, x0Mm: number, y0Mm: number, z0Mm: number, dxMm: number, dyMm: number, dzMm: number, sourceCell: number, outletCells: number[], mask: string, frames: string[], downstream?: { method: string, watchedIds: string[], stations: { label: string, pointMm: [number, number, number], upstream: number[], passedFractions: number[] }[] } }): void
@@ -1615,6 +1617,7 @@ mechanical.configure_rtu (add-on)
 mechanical.create_control_points (add-on)
 mechanical.create_sequence_steps (add-on)
 mechanical.record_sequence_test (add-on)
+mechanical.save_measured_energy (add-on)
 merge_space_children (kernel)
 move_elements (kernel)
 move_equipment (kernel)

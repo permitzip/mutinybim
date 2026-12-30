@@ -21370,8 +21370,29 @@ export interface MeasuredSeries {
   readonly scope?: string;
   /** The source of every month that gives none of its own. A reading with no source is not compared. */
   readonly source?: ReadingSource;
+  /** Optional explicit mep_system IDs monitored by this meter (combined with modeled route/parameter links). */
+  readonly systemIds?: readonly string[];
   /** "YYYY-MM" readings of one calendar year. */
   readonly months: Readonly<Record<string, MeasuredReading>>;
+}
+export type WeatherNormalizationMode = "heating" | "cooling" | "heating_and_cooling";
+export type WeatherNormalizationTarget = "predicted_weather" | "actual_weather";
+export type DegreeDayUnit = "degF_day" | "degC_day";
+export interface WeatherNormalizationFuelConfig {
+  readonly mode: WeatherNormalizationMode;
+  readonly baseloadFraction?: number;
+  readonly heatingFraction?: number;
+  readonly coolingFraction?: number;
+}
+export interface WeatherNormalizationInput {
+  readonly baseTemp: { readonly value: number; readonly unit: DegreeDayUnit };
+  readonly source: string;
+  readonly target?: WeatherNormalizationTarget;
+  readonly predictedHdd?: readonly (number | null)[];
+  readonly actualHdd?: readonly (number | null)[];
+  readonly predictedCdd?: readonly (number | null)[];
+  readonly actualCdd?: readonly (number | null)[];
+  readonly fuels: Partial<Readonly<Record<MeasuredEnergyFuel, WeatherNormalizationFuelConfig>>>;
 }
 export interface PredictedFuelSeries {
   readonly fuel: MeasuredEnergyFuel;
@@ -21407,8 +21428,110 @@ export interface PlanSensorCoverageResult {
 export interface CompareMeasuredSpec {
   /** A run's monthly results, or "model_estimate" for the model's analytical annual estimate (reads the whole model). */
   readonly predicted: PredictedRun | "model_estimate";
-  /** At least one meter series. */
-  readonly measured: readonly MeasuredSeries[];
+  /** Inline meter series. Optional when recordIds or includeStored: true supplies stored records. */
+  readonly measured?: readonly MeasuredSeries[];
+  /** Specific stored mechanical.measured_energy record IDs in the model to include. */
+  readonly recordIds?: readonly string[];
+  /** When true, include all live stored mechanical.measured_energy records in the model. */
+  readonly includeStored?: boolean;
+  /** Optional opt-in degree-day weather normalization using caller-supplied monthly HDD/CDD. */
+  readonly weatherNormalization?: WeatherNormalizationInput;
+}
+export interface SaveMeasuredSeriesSpec {
+  readonly id?: string;
+  readonly expectedVersion?: number | null;
+  readonly series: MeasuredSeries;
+  readonly note?: string;
+  readonly recordedAt?: string;
+}
+export interface SavedMeasuredSeriesResult {
+  readonly id: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly year: number;
+  readonly meter: string | { readonly element: string };
+}
+export interface MeasuredEnergyRevisionEntry {
+  readonly recordVersion: number;
+  readonly digest: string;
+  readonly readingsCount: number;
+  readonly missingCount: number;
+  readonly recordedAt?: string;
+  readonly note?: string;
+}
+export interface MeasuredEnergyRecord {
+  readonly id: string;
+  readonly version: number;
+  readonly recordVersion: number;
+  readonly digest: string;
+  readonly year: number;
+  readonly recordedAt?: string;
+  readonly note?: string;
+  readonly series: MeasuredSeries;
+  readonly revisionHistory: readonly MeasuredEnergyRevisionEntry[];
+}
+export interface MeasuredEnergyRecordRef {
+  readonly id: string;
+  readonly version: number;
+  readonly recordVersion: number;
+  readonly digest: string;
+  readonly meter: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly year: number;
+  readonly overriddenMonths?: readonly string[];
+}
+export type MeasuredEnergySystemLinkSource = "route_link" | "parameter" | "connection" | "series" | "element";
+export interface MeasuredEnergySystemRef {
+  readonly id: string;
+  readonly name: string;
+  readonly systemKind: string;
+  readonly domain: string;
+  readonly linkedVia: MeasuredEnergySystemLinkSource;
+}
+export interface WeatherNormalizedMonth {
+  readonly month: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly rawPredictedKwh: number;
+  readonly rawMeasuredKwh: number;
+  readonly predictedHdd: number | null;
+  readonly actualHdd: number | null;
+  readonly predictedCdd: number | null;
+  readonly actualCdd: number | null;
+  readonly hddRatio: number | null;
+  readonly cddRatio: number | null;
+  readonly factor: number | null;
+  readonly normalizedPredictedKwh: number | null;
+  readonly normalizedMeasuredKwh: number | null;
+  readonly normalizedDifferenceKwh: number | null;
+  readonly normalizedPercent: number | null;
+  readonly note?: string;
+}
+export interface WeatherNormalizedAnnual {
+  readonly fuel: MeasuredEnergyFuel;
+  readonly mode: WeatherNormalizationMode;
+  readonly baseloadFraction: number;
+  readonly heatingFraction: number;
+  readonly coolingFraction: number;
+  readonly formula: string;
+  readonly rawPredictedKwh: number;
+  readonly rawMeasuredKwh: number;
+  readonly normalizedPredictedKwh: number;
+  readonly normalizedMeasuredKwh: number;
+  readonly normalizedDifferenceKwh: number;
+  readonly normalizedPercent: number | null;
+  readonly monthsNormalized: number;
+  readonly fullYear: boolean;
+}
+export interface MeasuredEnergyWeatherNormalization {
+  readonly method: "degree_day_ratio";
+  readonly basis: "caller_supplied_degree_days";
+  readonly status: "screening_estimate";
+  readonly target: WeatherNormalizationTarget;
+  readonly baseTemp: { readonly value: number; readonly unit: DegreeDayUnit };
+  readonly source: string;
+  readonly months: readonly WeatherNormalizedMonth[];
+  readonly annual: readonly WeatherNormalizedAnnual[];
+  readonly notNormalized: readonly { readonly fuel: MeasuredEnergyFuel; readonly reason: string }[];
+  readonly assumptions: readonly string[];
 }
 export interface MeasuredEnergySource { readonly meter: string; readonly ref: string; readonly digest?: string }
 export interface MeasuredEnergyMonth {
@@ -21439,22 +21562,91 @@ export interface MeasuredEnergyMeter {
   readonly unit: MeasuredEnergyUnit;
   readonly scope: string;
   readonly element?: { readonly id: string; readonly label: string } | { readonly id: string; readonly missing: true };
+  readonly systemLinkStatus: "linked" | "shared" | "unlinked";
+  readonly systems: readonly MeasuredEnergySystemRef[];
+  readonly recordId?: string;
+  readonly recordVersion?: number;
+}
+export interface MeasuredEnergyMeterMonthBreakdown {
+  readonly month: string;
+  readonly measuredKwh: number;
+  readonly normalizedMeasuredKwh?: number | null;
+  readonly sources: readonly MeasuredEnergySource[];
+}
+export interface MeasuredEnergyMeterBreakdown {
+  readonly label: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly unit: MeasuredEnergyUnit;
+  readonly scope: string;
+  readonly element?: { readonly id: string; readonly label: string } | { readonly id: string; readonly missing: true };
+  readonly systemLinkStatus: "linked" | "shared" | "unlinked";
+  readonly systems: readonly MeasuredEnergySystemRef[];
+  readonly measuredKwh: number;
+  readonly normalizedMeasuredKwh?: number | null;
+  readonly monthsWithReadings: number;
+  readonly missingMonths: readonly string[];
+  readonly monthly: readonly MeasuredEnergyMeterMonthBreakdown[];
+  readonly recordId?: string;
+  readonly recordVersion?: number;
+}
+export interface MeasuredEnergySystemMonthBreakdown {
+  readonly month: string;
+  readonly measuredKwh: number;
+  readonly normalizedMeasuredKwh?: number | null;
+  readonly meters: readonly string[];
+}
+export interface MeasuredEnergySystemBreakdown {
+  readonly system: { readonly id: string; readonly name: string; readonly systemKind: string; readonly domain: string };
+  readonly fuel: MeasuredEnergyFuel;
+  readonly meters: readonly string[];
+  readonly measuredKwh: number;
+  readonly normalizedMeasuredKwh?: number | null;
+  readonly monthsWithReadings: number;
+  readonly missingMonths: readonly string[];
+  readonly monthly: readonly MeasuredEnergySystemMonthBreakdown[];
+}
+export interface MeasuredEnergySharedMeter {
+  readonly label: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly scope: string;
+  readonly systems: readonly MeasuredEnergySystemRef[];
+  readonly measuredKwh: number;
+  readonly monthsWithReadings: number;
+  readonly reason: string;
+}
+export interface MeasuredEnergyUnlinkedMeter {
+  readonly label: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly scope: string;
+  readonly measuredKwh: number;
+  readonly monthsWithReadings: number;
+  readonly reason: string;
 }
 export interface MeasuredEnergyWithheld { readonly fuel: MeasuredEnergyFuel; readonly reason: string }
 export interface MeasuredEnergyComparison {
   readonly predicted: { readonly run: string; readonly weatherFile: string; readonly weatherYear: number | "typical"; readonly scope: string; readonly from: "supplied" | "model_estimate" };
   readonly measuredYear: number;
   readonly weatherMismatch: { readonly reason: string } | null;
+  readonly weatherNormalization: MeasuredEnergyWeatherNormalization | null;
   readonly meters: readonly MeasuredEnergyMeter[];
   readonly months: readonly MeasuredEnergyMonth[];
   readonly annual: readonly MeasuredEnergyAnnual[];
   readonly skippedMonths: readonly MeasuredEnergySkipped[];
   readonly withheld: readonly MeasuredEnergyWithheld[];
+  readonly byMeter: readonly MeasuredEnergyMeterBreakdown[];
+  readonly bySystem: readonly MeasuredEnergySystemBreakdown[];
+  readonly sharedMeters: readonly MeasuredEnergySharedMeter[];
+  readonly unlinkedMeters: readonly MeasuredEnergyUnlinkedMeter[];
+  readonly records: readonly MeasuredEnergyRecordRef[];
   readonly notes: readonly string[];
 }
 export interface PlaceMeasuredEnergySpec {
-  /** One meter's series, stored on the block. */
-  readonly measured: MeasuredSeries;
+  /** One inline meter series, stored on the block. Mutually exclusive with recordId. */
+  readonly measured?: MeasuredSeries;
+  /** ID of a stored mechanical.measured_energy model record so updating it reprints the live block. Mutually exclusive with measured. */
+  readonly recordId?: string;
+  /** Optional opt-in degree-day weather normalization using caller-supplied HDD/CDD. */
+  readonly weatherNormalization?: WeatherNormalizationInput;
   readonly at: { readonly x: Measure; readonly y: Measure };
   readonly title?: string;
   readonly id?: string;

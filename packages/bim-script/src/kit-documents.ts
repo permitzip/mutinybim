@@ -8170,11 +8170,11 @@ export const documents = {
     });
   },
   /**
-   * Places one meter's measured series on a sheet as a live calculation block against the model's analytical annual
-   * estimate (#2297): each month's predicted, measured, difference and percent, the totals of the months compared,
-   * black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
-   * The readings are stored on the block; the prediction is read from the model each time the sheet is drawn.
-   * A month with no reading is left out and printed as not compared. Compare a run's own results with `thermal.compareMeasured`.
+   * Places one meter's measured series (or a stored `mechanical.measured_energy` model record via `recordId`) on a sheet
+   * as a live calculation block against the model's analytical annual estimate (#2297): each month's predicted, measured,
+   * difference and percent, totals of the months compared, optional opt-in degree-day weather-normalized table, MEP system
+   * links, black-on-white text bars, weather check, months not compared and why, and the source of every reading.
+   * When bound via `recordId`, updating the stored record with `thermal.saveMeasuredSeries` reprints the live block.
    */
   placeMeasuredEnergy(ctx: ScriptContext, sheetRef: string, spec: PlaceMeasuredEnergySpec): string {
     const read = placeMeasuredEnergySpec("documents.placeMeasuredEnergy", spec);
