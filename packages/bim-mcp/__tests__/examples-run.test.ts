@@ -1631,6 +1631,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(counts.byLevel.map(([level]) => level)).toEqual(["Level 1"]);
   }, 120_000);
 
+  it("phase-only-fill distinguishes a declared absence from a missing neutral on Showcase", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["phase-only-fill"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.model.elements["etype:feeder:WH30"]).toMatchObject({ entry: { conductors: { neutralCount: 0 } } });
+    expect(result.model.elements["etype:feeder:F125"]).toMatchObject({ entry: { conductors: { neutralCount: 0 } } });
+    expect(result.report?.[0]?.value).toMatchObject({
+      phaseOnly: ["ckt-hp-wh"], conductors: 4, areaIn2: expect.closeTo(0.0844, 8), fill: "within_limit",
+      adjustment: { status: "screen", currentCarrying: 3, factor: 1 },
+    });
+  }, 120_000);
+
   it("raceway-cost agrees with E-104 after the electrical code is recorded", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["raceway-cost"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2498,6 +2510,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Planters share one file"]).toBe(true);
     expect(report["Boulder mesh"]).toMatchObject({ triangles: 8, volumeM3: expect.closeTo((1200 * 800 * 600) / 6 / 1e9, 9) });
     expect(report["Shape editable"]).toBe(false);
+  }, 120_000);
+
+  it("imported-object-disciplines reports whose plans draw the objects imported on Showcase G-921 in ink", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["imported-object-disciplines"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    const unidentified = { storedUnder: "general", drawnFor: ["general", "all"], tones: { architecture: "ink", structure: "ink", plumbing: "ink" } };
+    expect(report["PL-1"]).toEqual(unidentified);
+    expect(report["PL-2"]).toEqual(unidentified);
+    expect(report["BL-1"]).toEqual(unidentified);
+    expect(report["RP-1"]).toEqual({ storedUnder: "general", drawnFor: ["general", "architecture", "structure"], tones: { architecture: "ink", structure: "ink", plumbing: "halftone" } });
   }, 120_000);
 
   it("ifc-imports lists the import behind the partition on Showcase G-912, without edits", async () => {
