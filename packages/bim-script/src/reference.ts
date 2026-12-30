@@ -11815,6 +11815,18 @@ export interface UnderlayControlReview {
     readonly residualMm?: number;
   }[];
 }
+/** One line of a linked DXF or DWG, given by its two ends in drawing units, placed as an unfilled wall opening. */
+export interface OpeningFromCadSpec {
+  readonly underlay: string;
+  readonly line: { readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number } };
+  readonly wall: string;
+  readonly openingLayers: readonly string[];
+  readonly height: Measure; readonly sill: Measure;
+  readonly tolerance?: Measure; readonly id?: string; readonly mark?: string;
+}
+export type OpeningFromCadResult =
+  | { readonly status: "staged"; readonly openingId: string; readonly wall: string; readonly layer: string; readonly along: Measure; readonly width: Measure }
+  | { readonly status: "not_placed"; readonly reason: string };
 /** A change from the exemplar that a script must allow before a copy counts. Moving a mark always counts. */
 export type VectorMarkTransform = "quarter_turn" | "uniform_scale" | "mirror";
 export interface VectorMarkReviewSpec {
@@ -12195,6 +12207,29 @@ export interface RunAngleConstraintsInput {
   readonly discreteTurnAngles?: readonly number[];
   /** Optional working-angle frame in degrees (rotates legal plan headings into the building's rotated axes). */
   readonly workFrameDeg?: number;
+}
+/** What routes.branchOptions needs: a trunk, a point, and the branch pipe's size. */
+export interface BranchOptionsSpec {
+  readonly trunk: string;
+  readonly from: { readonly x: Measure; readonly y: Measure };
+  readonly size: RunSize;
+  /** The way the pipe already heads at \`from\`, degrees counter-clockwise from east. */
+  readonly headingDeg?: number;
+  /** The piece before an elbow, and the shortest piece after it. 12" when left out. */
+  readonly leg?: Measure;
+}
+/** One way in. Pass angleDeg and points to routes.branch. */
+export interface BranchOption {
+  readonly angleDeg: 45 | 90;
+  readonly fitting: string;
+  readonly turnDeg: number | null;
+  readonly bends: number;
+  readonly points: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly length: Measure;
+}
+export interface BranchOptions {
+  readonly options: readonly BranchOption[];
+  readonly refused: readonly { readonly angleDeg: number; readonly fitting: string; readonly reason: string }[];
 }
 /** The plan headings and elbow turns a run may take, in degrees. The step and turn lists are empty when any angle goes. */
 export interface LegalRunAngles {
