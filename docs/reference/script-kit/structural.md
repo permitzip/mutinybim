@@ -11419,7 +11419,7 @@ export default defineScript({
 
 ## structural.optimizeSteelFraming
 
-Find the lightest steel framing for one wall, floor or roof among the choices listed. search gives sections (studs, tracks, joists, rims, rafters, ties, headers, trimmers, girders by id, ridge, hip, valley) as a list, or from: generic or products narrowed by depthsIn, flangesIn and mils; spacingsMm; steels; bridgings, each with the bracing it is claimed to give; jacks, kings, plies, headerAssemblies, continuous; and for a floor the directionsDeg the engineer allows. Each combination is laid out in full and all its steel weighed. They are then checked from the lightest up by the framing's own checks. Each comes back feasible, failed, incomplete or unsupported, with the governing check and reasons. outcome is change, keep or none, and only one that passes is ever recommended. close lists others within closePercent of it, and searched says whether everything was looked at. most limits how many are made and checked. carries is the engineer's word that what was stated for the framing as it is holds for the others: studLoad (a stud's load goes with the spacing), strengths, steel (thin sections in the stated grade) and separately. Without it they stay incomplete. require asks for verifiedProducts or a rollFormer. stockLengthsMm estimates what is cut off. It changes nothing, prices nothing, and looks at one set at a time.
+Find the lightest steel framing for one wall, floor or roof among the choices listed. search gives sections (studs, tracks, joists, rims, rafters, ties, headers, trimmers, girders by id, ridge, hip, valley) as a list, or from: generic or products narrowed by depthsIn, flangesIn and mils; spacingsMm; steels; bridgings, each with the bracing it is claimed to give; jacks, kings, plies, headerAssemblies, continuous; and for a floor the directionsDeg the engineer allows. Each combination is laid out in full and all its steel weighed. They are then checked from the lightest up by the framing's own checks. Each comes back feasible, failed, incomplete or unsupported, with the governing check and reasons. outcome is change, keep or none, and only one that passes is ever recommended. close lists others within closePercent of it, and searched says whether everything was looked at. most limits how many are made and checked. Loads go with the geometry: a floor's by its spacing and spans, a stud's by the spacing, so the building's load stays what it was. Connection strengths, bracing, load sharing, anchors and calculations done elsewhere were stated for the framing as it is, and don't go with it by themselves, not even to heavier steel. carries.evidence says which of them hold for which choices and why ({ of: ['joist_beam'], for: { joist: ['1000S162-54'] }, why }), carries.studLoad that a stud's load is spread along the wall, and carries.steel that thin sections can be had in the stated grade. Whatever isn't said leaves that choice incomplete, with the names to use. require asks for verifiedProducts or a rollFormer. stockLengthsMm estimates what is cut off. It changes nothing, prices nothing, and looks at one set at a time.
 
 ```ts
 optimizeSteelFraming(ctx: ScriptContext, idOrHost: string, search?: SteelFramingSearch): SteelFramingComparison
@@ -11440,8 +11440,10 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, AISI S240, o
  *    in full and weighs all of its steel, then checks them by AISI S100-16 from
  *    the lightest up. It says what passes, what fails and why, what is left
  *    open, and whether it looked at everything. Nothing in the model changes.
- * 3. carries is the engineer's word that what was stated for the framing as it
- *    stands holds for the others too. Without it they stay incomplete.
+ * 3. Loads go with the geometry by themselves. A connection's strength, bracing
+ *    or a calculation done elsewhere doesn't: carries.evidence is the engineer's
+ *    word on which of them hold for which choices, and why. What it doesn't cover
+ *    stays incomplete. Here the connections hold in steel of 54 mil or more.
  * 4. structural.previewSteelFraming shows what one of them would change.
  * 5. structural.applySteelFraming puts one on, and only one that passes. keep
  *    stores the choices, so a schedule can compare them again from the model
@@ -11464,14 +11466,24 @@ const SAMPLE = "SAMPLE: stated by the engineer for this example";
 const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
 const elsewhere = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, `SAMPLE: calculation ${k}`]));
 const holds = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: SAMPLE });
-/** What is stated for the framing as it stands, and why it holds for every other choice listed. */
-const carries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", separately: SAMPLE, strengths: SAMPLE, steel: "SAMPLE: every section listed is ordered in 50 ksi steel" };
+const ORDERED = "SAMPLE: every section listed is ordered in 50 ksi steel";
+const FOR_ALL = "SAMPLE: worked out for every size and spacing listed";
+const SCREWS = "SAMPLE: the same screws and hangers fit the sizes named";
+const WALL_ELSEWHERE = ["connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"];
+const DECK_ELSEWHERE = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"];
+const separately = (keys: readonly string[]) => keys.map((k) => `separately.${k}`);
+/** What is stated for each as it stands and holds for other choices too: which, for which of them, and why. */
+const wallCarries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", steel: ORDERED, evidence: [{ of: ["bracing", ...separately(WALL_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }] };
+const deckCarries = (connections: readonly string[], sections: Readonly<Record<string, readonly string[] | { readonly leastMils: number }>>) => ({
+  steel: ORDERED,
+  evidence: [{ of: ["bracing", "carrier_bracing", "pair_ties", ...separately(DECK_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }, { of: connections, for: sections, why: SCREWS }],
+});
 const STEEL = { method: "ASD", fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", loadSource: SAMPLE } as const;
 /** All of what each needs beside its members, settled, so that what is left is the framing's own. */
 const deckSettled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, carrierBracing: { topIn: 16, bottomIn: 16, source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   connections: { joist_beam: holds(1800, 600), tail_header: holds(1500, 500), header_trimmer: holds(2500, 800), girder_seat: holds(9000, 3000), rafter_wall: holds(1500, 700), rafter_ridge: holds(1500, 700), post_ends: holds(12_000, 3000) },
-  separately: elsewhere("edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"),
+  separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
 
 const told = (r: SteelFramingComparison) => ({
@@ -11507,11 +11519,11 @@ export default defineScript({
       layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing", header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel", designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         ...STEEL, combination: "SAMPLE: D + 0.6W", trackFuKsi: 65, studAxialLb: 100, transversePsf: 35, servicePsf: 35, spanOver: 360, headerPlf: { "*": 200 }, headerServicePlf: { "*": 200 }, seat: { gapIn: 0.125, source: SAMPLE },
-        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere("connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"),
+        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere(...WALL_ELSEWHERE),
       },
     };
     const wallSet = structural.steelWall(ctx, wallSpec);
-    const wallSearch = { studs: { from: "generic" as const }, spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries };
+    const wallSearch = { studs: { from: "generic" as const }, spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: wallCarries };
     const forWall = structural.optimizeSteelFraming(ctx, wallSet, wallSearch);
     ctx.report("1. Wall", told(forWall));
     // Nobody saying that the load is spread along the wall leaves a wider spacing open, never passed.
@@ -11533,7 +11545,7 @@ export default defineScript({
       design: { ...STEEL, ...deckSettled, combination: "SAMPLE: D + L", steadyPsf: 15, patternPsf: 40, service: { steadyPsf: 0, patternPsf: 40, spanOver: 360, source: SAMPLE } },
     };
     const floorSet = structural.steelFloor(ctx, floorSpec);
-    const floorSearch = { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries, stockLengthsMm: [240 * IN, 288 * IN] };
+    const floorSearch = { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: deckCarries(["joist_beam", "tail_header", "header_trimmer"], { joist: { leastMils: 54 }, rim: { leastMils: 54 } }), stockLengthsMm: [240 * IN, 288 * IN] };
     ctx.report("2. Floor", told(structural.optimizeSteelFraming(ctx, floorSet, floorSearch)));
     structural.keepSteelFramingSearch(ctx, floorSet, floorSearch);
 
@@ -11546,7 +11558,7 @@ export default defineScript({
       design: { ...STEEL, ...deckSettled, combination: "SAMPLE: D + S", steadyPsf: 12, patternPsf: 25, service: { steadyPsf: 0, patternPsf: 25, spanOver: 240, source: SAMPLE }, uplift: { netPsf: 10, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE } },
     };
     const roofSet = structural.steelRoof(ctx, roofSpec);
-    const roofSearch = { rafters: { from: "generic" as const }, spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries };
+    const roofSearch = { rafters: { from: "generic" as const }, spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries: deckCarries(["rafter_wall", "rafter_ridge", "girder_seat", "post_ends"], { rafter: { leastMils: 54 }, ridge: ["1200S250-97", "1000S250-97"] }) };
     const forRoof = structural.optimizeSteelFraming(ctx, roof, roofSearch);
     ctx.report("3. Roof", told(forRoof));
     if (forRoof.recommended) structural.applySteelFraming(ctx, roofSet, { id: forRoof.recommended, basis: forRoof.basis, search: roofSearch, keep: true });
@@ -11579,8 +11591,10 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, AISI S240, o
  *    in full and weighs all of its steel, then checks them by AISI S100-16 from
  *    the lightest up. It says what passes, what fails and why, what is left
  *    open, and whether it looked at everything. Nothing in the model changes.
- * 3. carries is the engineer's word that what was stated for the framing as it
- *    stands holds for the others too. Without it they stay incomplete.
+ * 3. Loads go with the geometry by themselves. A connection's strength, bracing
+ *    or a calculation done elsewhere doesn't: carries.evidence is the engineer's
+ *    word on which of them hold for which choices, and why. What it doesn't cover
+ *    stays incomplete. Here the connections hold in steel of 54 mil or more.
  * 4. structural.previewSteelFraming shows what one of them would change.
  * 5. structural.applySteelFraming puts one on, and only one that passes. keep
  *    stores the choices, so a schedule can compare them again from the model
@@ -11603,14 +11617,24 @@ const SAMPLE = "SAMPLE: stated by the engineer for this example";
 const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
 const elsewhere = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, `SAMPLE: calculation ${k}`]));
 const holds = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: SAMPLE });
-/** What is stated for the framing as it stands, and why it holds for every other choice listed. */
-const carries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", separately: SAMPLE, strengths: SAMPLE, steel: "SAMPLE: every section listed is ordered in 50 ksi steel" };
+const ORDERED = "SAMPLE: every section listed is ordered in 50 ksi steel";
+const FOR_ALL = "SAMPLE: worked out for every size and spacing listed";
+const SCREWS = "SAMPLE: the same screws and hangers fit the sizes named";
+const WALL_ELSEWHERE = ["connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"];
+const DECK_ELSEWHERE = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"];
+const separately = (keys: readonly string[]) => keys.map((k) => `separately.${k}`);
+/** What is stated for each as it stands and holds for other choices too: which, for which of them, and why. */
+const wallCarries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", steel: ORDERED, evidence: [{ of: ["bracing", ...separately(WALL_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }] };
+const deckCarries = (connections: readonly string[], sections: Readonly<Record<string, readonly string[] | { readonly leastMils: number }>>) => ({
+  steel: ORDERED,
+  evidence: [{ of: ["bracing", "carrier_bracing", "pair_ties", ...separately(DECK_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }, { of: connections, for: sections, why: SCREWS }],
+});
 const STEEL = { method: "ASD", fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", loadSource: SAMPLE } as const;
 /** All of what each needs beside its members, settled, so that what is left is the framing's own. */
 const deckSettled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, carrierBracing: { topIn: 16, bottomIn: 16, source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   connections: { joist_beam: holds(1800, 600), tail_header: holds(1500, 500), header_trimmer: holds(2500, 800), girder_seat: holds(9000, 3000), rafter_wall: holds(1500, 700), rafter_ridge: holds(1500, 700), post_ends: holds(12_000, 3000) },
-  separately: elsewhere("edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"),
+  separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
 
 const told = (r: SteelFramingComparison) => ({
@@ -11646,11 +11670,11 @@ export default defineScript({
       layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing", header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel", designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         ...STEEL, combination: "SAMPLE: D + 0.6W", trackFuKsi: 65, studAxialLb: 100, transversePsf: 35, servicePsf: 35, spanOver: 360, headerPlf: { "*": 200 }, headerServicePlf: { "*": 200 }, seat: { gapIn: 0.125, source: SAMPLE },
-        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere("connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"),
+        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere(...WALL_ELSEWHERE),
       },
     };
     const wallSet = structural.steelWall(ctx, wallSpec);
-    const wallSearch = { studs: { from: "generic" as const }, spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries };
+    const wallSearch = { studs: { from: "generic" as const }, spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: wallCarries };
     const forWall = structural.optimizeSteelFraming(ctx, wallSet, wallSearch);
     ctx.report("1. Wall", told(forWall));
     // Nobody saying that the load is spread along the wall leaves a wider spacing open, never passed.
@@ -11672,7 +11696,7 @@ export default defineScript({
       design: { ...STEEL, ...deckSettled, combination: "SAMPLE: D + L", steadyPsf: 15, patternPsf: 40, service: { steadyPsf: 0, patternPsf: 40, spanOver: 360, source: SAMPLE } },
     };
     const floorSet = structural.steelFloor(ctx, floorSpec);
-    const floorSearch = { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries, stockLengthsMm: [240 * IN, 288 * IN] };
+    const floorSearch = { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: deckCarries(["joist_beam", "tail_header", "header_trimmer"], { joist: { leastMils: 54 }, rim: { leastMils: 54 } }), stockLengthsMm: [240 * IN, 288 * IN] };
     ctx.report("2. Floor", told(structural.optimizeSteelFraming(ctx, floorSet, floorSearch)));
     structural.keepSteelFramingSearch(ctx, floorSet, floorSearch);
 
@@ -11685,7 +11709,7 @@ export default defineScript({
       design: { ...STEEL, ...deckSettled, combination: "SAMPLE: D + S", steadyPsf: 12, patternPsf: 25, service: { steadyPsf: 0, patternPsf: 25, spanOver: 240, source: SAMPLE }, uplift: { netPsf: 10, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE } },
     };
     const roofSet = structural.steelRoof(ctx, roofSpec);
-    const roofSearch = { rafters: { from: "generic" as const }, spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries };
+    const roofSearch = { rafters: { from: "generic" as const }, spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries: deckCarries(["rafter_wall", "rafter_ridge", "girder_seat", "post_ends"], { rafter: { leastMils: 54 }, ridge: ["1200S250-97", "1000S250-97"] }) };
     const forRoof = structural.optimizeSteelFraming(ctx, roof, roofSearch);
     ctx.report("3. Roof", told(forRoof));
     if (forRoof.recommended) structural.applySteelFraming(ctx, roofSet, { id: forRoof.recommended, basis: forRoof.basis, search: roofSearch, keep: true });
@@ -11697,7 +11721,7 @@ export default defineScript({
 
 ## structural.applySteelFraming
 
-Put one combination on the framing, by the id and basis structural.optimizeSteelFraming gave. Refused unless it passes, and when the wall, loads, products, edition or search have changed since. It accepts nothing, and an acceptance already recorded goes stale. keep stores the choices with what the framing had first, for the schedule struct.cfs_options.
+Put one combination on the framing, by the id and basis structural.optimizeSteelFraming gave. Refused unless it passes, and when the wall, loads, products, edition or search have changed since. It accepts nothing, and an acceptance already recorded goes stale. keep stores the choices with what the framing had first, for the schedule struct.cfs_options. They are stored anyway where the choice stands on carries, so that the reason stays with the framing.
 
 ```ts
 applySteelFraming(ctx: ScriptContext, idOrHost: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelFramingSearch; readonly keep?: boolean }): string
@@ -11718,8 +11742,10 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, AISI S240, o
  *    in full and weighs all of its steel, then checks them by AISI S100-16 from
  *    the lightest up. It says what passes, what fails and why, what is left
  *    open, and whether it looked at everything. Nothing in the model changes.
- * 3. carries is the engineer's word that what was stated for the framing as it
- *    stands holds for the others too. Without it they stay incomplete.
+ * 3. Loads go with the geometry by themselves. A connection's strength, bracing
+ *    or a calculation done elsewhere doesn't: carries.evidence is the engineer's
+ *    word on which of them hold for which choices, and why. What it doesn't cover
+ *    stays incomplete. Here the connections hold in steel of 54 mil or more.
  * 4. structural.previewSteelFraming shows what one of them would change.
  * 5. structural.applySteelFraming puts one on, and only one that passes. keep
  *    stores the choices, so a schedule can compare them again from the model
@@ -11742,14 +11768,24 @@ const SAMPLE = "SAMPLE: stated by the engineer for this example";
 const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
 const elsewhere = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, `SAMPLE: calculation ${k}`]));
 const holds = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: SAMPLE });
-/** What is stated for the framing as it stands, and why it holds for every other choice listed. */
-const carries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", separately: SAMPLE, strengths: SAMPLE, steel: "SAMPLE: every section listed is ordered in 50 ksi steel" };
+const ORDERED = "SAMPLE: every section listed is ordered in 50 ksi steel";
+const FOR_ALL = "SAMPLE: worked out for every size and spacing listed";
+const SCREWS = "SAMPLE: the same screws and hangers fit the sizes named";
+const WALL_ELSEWHERE = ["connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"];
+const DECK_ELSEWHERE = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"];
+const separately = (keys: readonly string[]) => keys.map((k) => `separately.${k}`);
+/** What is stated for each as it stands and holds for other choices too: which, for which of them, and why. */
+const wallCarries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", steel: ORDERED, evidence: [{ of: ["bracing", ...separately(WALL_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }] };
+const deckCarries = (connections: readonly string[], sections: Readonly<Record<string, readonly string[] | { readonly leastMils: number }>>) => ({
+  steel: ORDERED,
+  evidence: [{ of: ["bracing", "carrier_bracing", "pair_ties", ...separately(DECK_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }, { of: connections, for: sections, why: SCREWS }],
+});
 const STEEL = { method: "ASD", fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", loadSource: SAMPLE } as const;
 /** All of what each needs beside its members, settled, so that what is left is the framing's own. */
 const deckSettled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, carrierBracing: { topIn: 16, bottomIn: 16, source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   connections: { joist_beam: holds(1800, 600), tail_header: holds(1500, 500), header_trimmer: holds(2500, 800), girder_seat: holds(9000, 3000), rafter_wall: holds(1500, 700), rafter_ridge: holds(1500, 700), post_ends: holds(12_000, 3000) },
-  separately: elsewhere("edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"),
+  separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
 
 const told = (r: SteelFramingComparison) => ({
@@ -11785,11 +11821,11 @@ export default defineScript({
       layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing", header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel", designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         ...STEEL, combination: "SAMPLE: D + 0.6W", trackFuKsi: 65, studAxialLb: 100, transversePsf: 35, servicePsf: 35, spanOver: 360, headerPlf: { "*": 200 }, headerServicePlf: { "*": 200 }, seat: { gapIn: 0.125, source: SAMPLE },
-        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere("connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"),
+        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere(...WALL_ELSEWHERE),
       },
     };
     const wallSet = structural.steelWall(ctx, wallSpec);
-    const wallSearch = { studs: { from: "generic" as const }, spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries };
+    const wallSearch = { studs: { from: "generic" as const }, spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: wallCarries };
     const forWall = structural.optimizeSteelFraming(ctx, wallSet, wallSearch);
     ctx.report("1. Wall", told(forWall));
     // Nobody saying that the load is spread along the wall leaves a wider spacing open, never passed.
@@ -11811,7 +11847,7 @@ export default defineScript({
       design: { ...STEEL, ...deckSettled, combination: "SAMPLE: D + L", steadyPsf: 15, patternPsf: 40, service: { steadyPsf: 0, patternPsf: 40, spanOver: 360, source: SAMPLE } },
     };
     const floorSet = structural.steelFloor(ctx, floorSpec);
-    const floorSearch = { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries, stockLengthsMm: [240 * IN, 288 * IN] };
+    const floorSearch = { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: deckCarries(["joist_beam", "tail_header", "header_trimmer"], { joist: { leastMils: 54 }, rim: { leastMils: 54 } }), stockLengthsMm: [240 * IN, 288 * IN] };
     ctx.report("2. Floor", told(structural.optimizeSteelFraming(ctx, floorSet, floorSearch)));
     structural.keepSteelFramingSearch(ctx, floorSet, floorSearch);
 
@@ -11824,7 +11860,7 @@ export default defineScript({
       design: { ...STEEL, ...deckSettled, combination: "SAMPLE: D + S", steadyPsf: 12, patternPsf: 25, service: { steadyPsf: 0, patternPsf: 25, spanOver: 240, source: SAMPLE }, uplift: { netPsf: 10, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE } },
     };
     const roofSet = structural.steelRoof(ctx, roofSpec);
-    const roofSearch = { rafters: { from: "generic" as const }, spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries };
+    const roofSearch = { rafters: { from: "generic" as const }, spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries: deckCarries(["rafter_wall", "rafter_ridge", "girder_seat", "post_ends"], { rafter: { leastMils: 54 }, ridge: ["1200S250-97", "1000S250-97"] }) };
     const forRoof = structural.optimizeSteelFraming(ctx, roof, roofSearch);
     ctx.report("3. Roof", told(forRoof));
     if (forRoof.recommended) structural.applySteelFraming(ctx, roofSet, { id: forRoof.recommended, basis: forRoof.basis, search: roofSearch, keep: true });
@@ -11857,8 +11893,10 @@ Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, AISI S240, o
  *    in full and weighs all of its steel, then checks them by AISI S100-16 from
  *    the lightest up. It says what passes, what fails and why, what is left
  *    open, and whether it looked at everything. Nothing in the model changes.
- * 3. carries is the engineer's word that what was stated for the framing as it
- *    stands holds for the others too. Without it they stay incomplete.
+ * 3. Loads go with the geometry by themselves. A connection's strength, bracing
+ *    or a calculation done elsewhere doesn't: carries.evidence is the engineer's
+ *    word on which of them hold for which choices, and why. What it doesn't cover
+ *    stays incomplete. Here the connections hold in steel of 54 mil or more.
  * 4. structural.previewSteelFraming shows what one of them would change.
  * 5. structural.applySteelFraming puts one on, and only one that passes. keep
  *    stores the choices, so a schedule can compare them again from the model
@@ -11881,14 +11919,24 @@ const SAMPLE = "SAMPLE: stated by the engineer for this example";
 const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
 const elsewhere = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, `SAMPLE: calculation ${k}`]));
 const holds = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: SAMPLE });
-/** What is stated for the framing as it stands, and why it holds for every other choice listed. */
-const carries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", separately: SAMPLE, strengths: SAMPLE, steel: "SAMPLE: every section listed is ordered in 50 ksi steel" };
+const ORDERED = "SAMPLE: every section listed is ordered in 50 ksi steel";
+const FOR_ALL = "SAMPLE: worked out for every size and spacing listed";
+const SCREWS = "SAMPLE: the same screws and hangers fit the sizes named";
+const WALL_ELSEWHERE = ["connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"];
+const DECK_ELSEWHERE = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"];
+const separately = (keys: readonly string[]) => keys.map((k) => `separately.${k}`);
+/** What is stated for each as it stands and holds for other choices too: which, for which of them, and why. */
+const wallCarries = { studLoad: "SAMPLE: joists at 12 in bear on the top track, so the load is spread along the wall", steel: ORDERED, evidence: [{ of: ["bracing", ...separately(WALL_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }] };
+const deckCarries = (connections: readonly string[], sections: Readonly<Record<string, readonly string[] | { readonly leastMils: number }>>) => ({
+  steel: ORDERED,
+  evidence: [{ of: ["bracing", "carrier_bracing", "pair_ties", ...separately(DECK_ELSEWHERE)], for: "listed" as const, why: FOR_ALL }, { of: connections, for: sections, why: SCREWS }],
+});
 const STEEL = { method: "ASD", fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H", loadSource: SAMPLE } as const;
 /** All of what each needs beside its members, settled, so that what is left is the framing's own. */
 const deckSettled = {
   bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, carrierBracing: { topIn: 16, bottomIn: 16, source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
   connections: { joist_beam: holds(1800, 600), tail_header: holds(1500, 500), header_trimmer: holds(2500, 800), girder_seat: holds(9000, 3000), rafter_wall: holds(1500, 700), rafter_ridge: holds(1500, 700), post_ends: holds(12_000, 3000) },
-  separately: elsewhere("edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"),
+  separately: elsewhere(...DECK_ELSEWHERE),
 } as const;
 
 const told = (r: SteelFramingComparison) => ({
@@ -11924,11 +11972,11 @@ export default defineScript({
       layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing", header: "800S162-54", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel", designation: "150U050-54", maxSpacingMm: 48 * IN } },
       design: {
         ...STEEL, combination: "SAMPLE: D + 0.6W", trackFuKsi: 65, studAxialLb: 100, transversePsf: 35, servicePsf: 35, spanOver: 360, headerPlf: { "*": 200 }, headerServicePlf: { "*": 200 }, seat: { gapIn: 0.125, source: SAMPLE },
-        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere("connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"),
+        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere(...WALL_ELSEWHERE),
       },
     };
     const wallSet = structural.steelWall(ctx, wallSpec);
-    const wallSearch = { studs: { from: "generic" as const }, spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries };
+    const wallSearch = { studs: { from: "generic" as const }, spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: wallCarries };
     const forWall = structural.optimizeSteelFraming(ctx, wallSet, wallSearch);
     ctx.report("1. Wall", told(forWall));
     // Nobody saying that the load is spread along the wall leaves a wider spacing open, never passed.
@@ -11950,7 +11998,7 @@ export default defineScript({
       design: { ...STEEL, ...deckSettled, combination: "SAMPLE: D + L", steadyPsf: 15, patternPsf: 40, service: { steadyPsf: 0, patternPsf: 40, spanOver: 360, source: SAMPLE } },
     };
     const floorSet = structural.steelFloor(ctx, floorSpec);
-    const floorSearch = { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries, stockLengthsMm: [240 * IN, 288 * IN] };
+    const floorSearch = { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: deckCarries(["joist_beam", "tail_header", "header_trimmer"], { joist: { leastMils: 54 }, rim: { leastMils: 54 } }), stockLengthsMm: [240 * IN, 288 * IN] };
     ctx.report("2. Floor", told(structural.optimizeSteelFraming(ctx, floorSet, floorSearch)));
     structural.keepSteelFramingSearch(ctx, floorSet, floorSearch);
 
@@ -11963,7 +12011,7 @@ export default defineScript({
       design: { ...STEEL, ...deckSettled, combination: "SAMPLE: D + S", steadyPsf: 12, patternPsf: 25, service: { steadyPsf: 0, patternPsf: 25, spanOver: 240, source: SAMPLE }, uplift: { netPsf: 10, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE } },
     };
     const roofSet = structural.steelRoof(ctx, roofSpec);
-    const roofSearch = { rafters: { from: "generic" as const }, spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries };
+    const roofSearch = { rafters: { from: "generic" as const }, spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68", "1000S250-97"] }, carries: deckCarries(["rafter_wall", "rafter_ridge", "girder_seat", "post_ends"], { rafter: { leastMils: 54 }, ridge: ["1200S250-97", "1000S250-97"] }) };
     const forRoof = structural.optimizeSteelFraming(ctx, roof, roofSearch);
     ctx.report("3. Roof", told(forRoof));
     if (forRoof.recommended) structural.applySteelFraming(ctx, roofSet, { id: forRoof.recommended, basis: forRoof.basis, search: roofSearch, keep: true });

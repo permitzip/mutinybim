@@ -2,8 +2,8 @@
 
 What the program does to find lighter framing for one wall, floor or roof, what was
 there before, and what was checked. Written 2026-12-30 by one coding agent. The
-decisions are [CFS-P5-01 to -11](../../structural-decisions/steel-verification.md#lighter-framing),
-all proposed. #144, separate verification, is open for all of it.
+decisions are [CFS-P5-01 to -11](../../structural-decisions/steel-verification.md#lighter-framing).
+The owner approved CFS-P5-05 on 2026-12-30, and the rest are proposed. #144, separate verification, is open for all of it.
 
 It adds no strength equation. A choice is framed and checked by the code that
 frames and checks the wall, floor or roof itself.
@@ -23,14 +23,15 @@ frames and checks the wall, floor or roof itself.
 | Spacing, sizes and bridging together, with whole weight | Missing | Built |
 | Why each fails, what is close, whether everything was looked at | Missing | Built |
 | Preview and apply | Missing | Built |
-| Whether a stated load or strength holds for other framing | Missing | Left to the engineer: `carries` |
+| Whether a stated load or strength holds for other framing | Missing | Asked for each: [below](#what-goes-with-a-choice-and-what-doesnt) |
 | Costs, several sets at once, what reactions do underneath | Missing | [Not done](#not-done) |
 
 `structural.steelWallOptions` tried a wider spacing with the load each stud had at the
 old one, so a wider spacing could read as fitting when its studs carry more. It also
 left out the wall's own systems, such as uplift and how a header is put together. Now
 the load goes with the spacing and the option stays open for the engineer to confirm,
-and the systems are kept. Nothing it returned was ever stored.
+and the systems are kept. It also asks for the same evidence as a comparison does, so
+an option that changes sections reads as open. Nothing it returned was ever stored.
 
 ## How a comparison runs
 
@@ -55,26 +56,53 @@ and the systems are kept. Nothing it returned was ever stored.
 Only a feasible one is ever recommended or applied. `searched` gives the counts and
 says whether anything lighter was left unchecked.
 
-## What the engineer states
+## What goes with a choice, and what doesn't
 
-A load on each stud, a clip's strength or "bridging is designed elsewhere" was said
-about the framing as it stands. `carries` is the engineer's word, with a reason, that
-it holds for the others: `studLoad`, `strengths`, `steel` and `separately`. Without
-it a choice that relies on one stays incomplete. A load or stiffener that belongs to
-a numbered member can't be carried to another spacing at all.
+**Loads do.** A floor's or roof's are per area, and stay as stated. The load on each
+joist or rafter is worked out again from its spacing and spans. A stud's own load
+goes with the spacing, so the load along the wall is what it was. The choice stays
+incomplete until `carries.studLoad` says that it is spread along the wall. A load on
+a numbered member is never dropped, and can't be placed at another spacing, so that
+choice is incomplete.
 
-A floor's or roof's loads are per area, so the load on a joist or rafter goes with
-its spacing by itself.
+**What was stated for the framing as it is doesn't**, by itself (CFS-P5-05):
+
+| Stated | Asked for again when these change |
+| --- | --- |
+| Bridging and bracing | Member, its spacing, the direction, the bridging |
+| A connection's strength | What it joins on either side, and the steel. Not the spacing: that changes its load |
+| A product with a document | The same, but the document's least thickness covers a thicker member of the same shape, if it gives one |
+| A header's detail, screws, ends and load split between webs | The header, how it is put together, and what holds it |
+| Hold-downs, ties, anchors, strapped or sheathed bays | Studs, tracks, and the spacing where it matters |
+| Anything settled elsewhere | Any change |
+
+`carries.evidence` says which of these hold, for which choices, and why:
+
+```ts
+{ of: ["joist_beam"], for: { joist: { leastMils: 54 }, rim: ["1000T200-54"] }, why: "Detail 7/S-501" }
+```
+
+One claim has to cover every part of the change its evidence depends on. Two that
+each cover half say nothing of both at once. Heavier steel isn't excused. `for:
+"listed"` covers every choice listed, for whoever has worked them all out. Whatever
+is left uncovered makes the choice incomplete and is printed by name. A choice put
+on by a claim keeps it, and the reason, with the framing.
+
+`carries.steel` is about something else: that thin sections can be had in the stated
+grade.
 
 ## What was checked
 
-All inputs are synthetic. Tests are in `cfs-optimize` unless named.
+All inputs are synthetic. Tests are in `cfs-optimize` and `cfs-evidence`.
 
 | Case | What was found |
 | --- | --- |
 | The lightest fails | A 20 ft wall in 35 psf wind: 33 mil studs at 24 in, 217 lb, fail |
 | A heavier one passes | 43 mil at 24 in, 273 lb, against 405 lb as drawn |
-| Spacing changes the load | A stud's 100 lb at 16 in is 150 lb at 24, only with `studLoad` |
+| Spacing changes the load | A stud's 900 lb at 16 in is 1,350 lb at 24 and 675 lb at 12: 675 lb a foot each time. A joist's moment goes with its spacing, and the floor's weight on its walls stays within 0.5% |
+| Another section | A joist from 54 to 68 mil passes only with a claim for its hanger, bracing and ties. One for 97 mil, or for half of the change, isn't enough |
+| Another connection | A changed girder asks for its seat, its posts and the joists' hangers. A changed header asks for its ends, screws and load split. A product's least thickness covers a thicker joist, not a wider one or another header |
+| Missing evidence | A connection with no strength stays open whatever is claimed. New bridging that says nothing of what it holds doesn't get the old bracing |
 | Bearing governs | That wall's king studs in their track, 1.13 of what they hold |
 | Deflection governs | A floor held to span/720: 68 mil joists at 24 in fail on it alone |
 | Bracing governs | A floor's joists pass with three rows of strapping and fail in bending with one. None drawn and still claimed is incomplete |
@@ -110,6 +138,11 @@ model each time they print.
 
 - One wall, floor or roof at a time. Reactions are reported before and after, and
   what is underneath isn't checked. The lightest floor can need a heavier wall.
+- Loads are taken as stated. A floor's load per area includes whatever was allowed for
+  the framing's own weight, and isn't lowered for lighter framing.
+- A claim is somebody's word. The program checks that it covers the choice, not that
+  it is right. The gap at a stud's end is taken as the project's tolerance, and stays.
+- A connection's strength is asked about even where the framing has no such joint.
 - Nothing is priced. Weight, pieces, cuts, sections, screws and waste stay separate.
 - Waste packs the longest pieces first into the stock lengths listed, with no saw
   cut. It is an estimate.

@@ -5,6 +5,7 @@ import type { BimElement } from "@permitzip/bim-kernel";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { cfsRollFormerSchema, selectedProduct, type CfsProduct } from "./cfs-catalog";
 import { CFS_FLOOR_CLASS, CFS_ROOF_CLASS, cfsDeckKind, readCfsDeckSettings, type CfsDeckDesign, type CfsDeckKind, type CfsDeckSettings, type CfsFloorSettingsInput, type CfsRoofSettingsInput } from "./cfs-deck-settings";
+import { carriedEvidence, cfsClaimsSchema, cfsEvidence, type CfsDiffers } from "./cfs-evidence";
 import { cfsGenericSections, designationKey, parseCfsDesignation, type CfsKind } from "./cfs-section";
 import { CFS_WALL_CLASS, isCfsWall, readCfsWallSettings, type CfsWallDesign, type CfsWallSettings, type CfsWallSettingsInput } from "./cfs-wall-settings";
 
@@ -16,11 +17,11 @@ import { CFS_WALL_CLASS, isCfsWall, readCfsWallSettings, type CfsWallDesign, typ
  * Nothing here lays out or checks anything. Every combination goes through
  * the engine that frames and checks the set itself (see cfs-optimize.ts).
  *
- * Some of what an engineer states is true of the framing as it is, and says
- * nothing of another: the load on one stud, a strength worked out for one
- * thickness, a calculation done elsewhere. `carries` is where they say that it
- * holds for the others too. Without it, a combination that leans on such a
- * statement comes out incomplete.
+ * Some of what an engineer states is true of the framing as it is, and may not
+ * be of another: a connection's strength, what a brace holds, a calculation
+ * done elsewhere. cfs-evidence.ts lists all of it with the choices it depends
+ * on, and `carries` is where the engineer says for which it holds. Without
+ * that, a combination that leans on such a statement comes out incomplete.
  */
 
 const code = z.string().trim().toUpperCase().min(6).max(20);
@@ -47,16 +48,14 @@ const common = {
   spacingsMm: z.array(mm.min(100).max(1220)).min(1).max(12).optional(),
   steels: z.array(steel).min(1).max(6).optional(),
   bridgings: bridgings.optional(),
-  /** What the engineer states for this framing and says holds for the others too, each with its reason. */
+  /** What was stated for this framing and holds for others too, by the engineer's word. */
   carries: z.strictObject({
-    /** Walls: the load on each stud is spread along the wall, so it goes with the spacing. */
+    /** Walls: the load on each stud is spread along the wall. It is taken up or down with the spacing either way, and without this the result stays open. */
     studLoad: words.optional(),
-    /** Strengths stated for connections, ends and ties hold for thinner, shallower or weaker steel. */
-    strengths: words.optional(),
     /** The steel stated can be had in the thin sections listed, 33 and 43 mil, which are usually sold with a yield strength of 33 ksi. */
     steel: words.optional(),
-    /** Everything `separately` settles elsewhere is settled for these too. */
-    separately: words.optional(),
+    /** Strengths, bracing and the like, each for the choices it holds for. */
+    evidence: cfsClaimsSchema.optional(),
   }).optional(),
   require: z.strictObject({ /** Every section must be a selected product checked against its maker's document. */ verifiedProducts: z.boolean().optional(), /** This machine must make every section, in place of the set's own record. */ rollFormer: cfsRollFormerSchema.optional() }).optional(),
   /** Combinations made, and how many of them are checked in full, lightest first. */
@@ -128,7 +127,7 @@ export const productsOf = (s: CfsFramingSettings): readonly CfsProduct[] => (s.k
 export const designOfSet = (s: CfsFramingSettings): CfsWallDesign | CfsDeckDesign | null => (s.kind === "wall" ? s.wall.design : s.deck.design);
 
 /** What the set states now for a choice, or undefined where it states none. */
-function stated(s: CfsFramingSettings, key: string): CfsChange[string] | undefined {
+export function cfsStated(s: CfsFramingSettings, key: string): CfsChange[string] | undefined {
   const girder = (id: string) => (s.kind === "floor" ? s.deck.floor?.girders.find((g) => g.id === id) : undefined);
   if (key.startsWith("girder:")) return girder(key.slice(7))?.size;
   if (key.startsWith("girderPlies:")) return girder(key.slice(12))?.plies;
@@ -156,7 +155,7 @@ const near = (a: number, b: number) => Math.abs(a - b) <= 0.03;
 function choicesFor(key: string, from: z.output<typeof sections>, s: CfsFramingSettings): readonly CfsSectionChoice[] {
   if (Array.isArray(from)) return from;
   const kind: CfsKind = TRACKS.has(key) ? "track" : "stud";
-  const now = parseCfsDesignation(nameOf(stated(s, key) ?? stated(s, MAIN[s.kind])));
+  const now = parseCfsDesignation(nameOf(cfsStated(s, key) ?? cfsStated(s, MAIN[s.kind])));
   const depths = from.depthsIn ?? (now.ok ? [now.shape.webIn] : []);
   const fits = (d: string, own: CfsProduct["dimensions"]) => {
     const p = parseCfsDesignation(d, own ?? {});
@@ -194,8 +193,10 @@ export function cfsAxes(s: CfsFramingSettings, q: CfsSearch): { readonly axes: r
   const none = axes.find(([, v]) => !v.length);
   if (none) return { refused: `No section matches what the search asks of ${lower(choiceName(none[0]))}.` };
   // A ridge, girder or tie the framing hasn't got can't be swapped for another: adding one is a change of layout.
-  const missing = axes.find(([k]) => /^(girder|ridge|hip|valley|ties|headerAssembly)/.test(k) && stated(s, k) === undefined);
+  const missing = axes.find(([k]) => /^(girder|ridge|hip|valley|ties|headerAssembly)/.test(k) && cfsStated(s, k) === undefined);
   if (missing) return { refused: `The framing has no ${lower(choiceName(missing[0]))} to choose sizes for. State one in its layout first.` };
+  const odd = (q.carries?.evidence ?? []).flatMap((c) => (c.for === "listed" ? [] : Object.keys(c.for))).find((k) => !(k in CFS_CHOICES) && !/^girder(Plies)?:/.test(k));
+  if (odd) return { refused: `carries.evidence is for "${odd}", which is not a choice. Name one of ${Object.keys(CFS_CHOICES).join(", ")}, girder:G1 or girderPlies:G1.` };
   for (const [what, list] of [["steels", q.steels], ["bridgings", q.bridgings]] as const) if (list && (new Set(list.map((x) => x.name)).size !== list.length || list.some((x) => x.name === AS_IT_IS))) return { refused: `Give each of ${what} its own name, other than "${AS_IT_IS}".` };
   return { axes };
 }
@@ -203,15 +204,15 @@ export function cfsAxes(s: CfsFramingSettings, q: CfsSearch): { readonly axes: r
 /** What follows from a combination's choices and isn't listed itself. */
 export function resolved(s: CfsFramingSettings, change: CfsChange): CfsChange {
   const main = MAIN[s.kind];
-  const [was, now] = [nameOf(stated(s, main)), change[main]];
+  const [was, now] = [nameOf(cfsStated(s, main)), change[main]];
   if (now === undefined || nameOf(now) === was) return change;
   const out: Record<string, CfsChange[string]> = { ...change };
   for (const key of s.kind === "wall" ? ["track"] : s.kind === "floor" ? ["rim"] : []) {
-    const t = stated(s, key);
+    const t = cfsStated(s, key);
     if (out[key] === undefined && t !== undefined) out[key] = follow(nameOf(t), was, nameOf(now));
   }
   if (s.kind !== "wall") for (const key of ["header", "trimmer"]) {
-    const t = stated(s, key);
+    const t = cfsStated(s, key);
     if (out[key] === undefined && t !== undefined && nameOf(t) === was) out[key] = now;
   }
   return out;
@@ -229,13 +230,33 @@ export function* combinations(axes: readonly (readonly [string, readonly CfsChan
 }
 export const candidateId = (change: CfsChange): string => `c${inputDigest(Object.entries(change).map(([k, v]) => [k, choiceKey(v)]).sort(([a], [b]) => ((a ?? "") < (b ?? "") ? -1 : 1)))}`;
 /** What the set has now for every choice in `change`, as a combination of its own. */
-export const asItStands = (s: CfsFramingSettings, keys: readonly string[]): CfsChange => Object.fromEntries(keys.flatMap((k) => { const v = stated(s, k); return v === undefined ? [] : [[k, v]]; }));
+export const asItStands = (s: CfsFramingSettings, keys: readonly string[]): CfsChange => Object.fromEntries(keys.flatMap((k) => { const v = cfsStated(s, k); return v === undefined ? [] : [[k, v]]; }));
 
 // -------------------------------------------------------------------- settings
 
+/** Which choices a combination really changes: another size, another of the set's products, or a size of its own that an opening gives up. */
+export function changesOf(s: CfsFramingSettings, change: CfsChange, q?: CfsSearch): readonly CfsDiffers[] {
+  const d = designOfSet(s);
+  const openings = Object.values((layoutOf(s)?.openings ?? {}) as Readonly<Record<string, Readonly<Record<string, unknown>>>>);
+  return Object.entries(change).flatMap(([key, value]) => {
+    // A floor or roof with no header or trimmer of its own makes them of its joists or rafters.
+    const was = cfsStated(s, key) ?? (s.kind !== "wall" && (key === "header" || key === "trimmer") ? cfsStated(s, MAIN[s.kind]) : undefined);
+    const now = nameOf(value);
+    // A steel or bridging listed by name can be the one the framing has.
+    const steel = key === "steel" ? q?.steels?.find((x) => x.name === value) : undefined;
+    if (steel && d && steel.fyKsi === d.fyKsi && steel.fuKsi === d.fuKsi && (!("trackFuKsi" in d) || ((steel.trackFuKsi ?? d.trackFuKsi) === d.trackFuKsi && (steel.trackFyKsi ?? d.trackFyKsi) === d.trackFyKsi))) return [];
+    const braced = key === "bridging" ? q?.bridgings?.find((x) => x.name === value) : undefined;
+    if (braced && JSON.stringify(braced.bridging) === JSON.stringify(layoutOf(s)?.bridging ?? null)) return [];
+    const chosen = selectedProduct(productsOf(s), now);
+    const same = was !== undefined && (typeof value === "number" && typeof was === "number" ? Math.abs(value - was) <= 1e-6
+      : typeof value === "object" ? designationKey(now) === designationKey(nameOf(was)) && chosen?.maker === value.maker && (value.productId === undefined || chosen.productId === value.productId) : choiceKey(value) === choiceKey(was));
+    const own = openings.map((o) => o[key]).find((v) => v !== undefined && v !== value && !(typeof v === "string" && designationKey(v) === designationKey(now)));
+    return same && own === undefined ? [] : [{ key, name: lower(choiceName(key)), was: same ? String(own) : nameOf(was), now, value }];
+  });
+}
+
 /** Up to the hundredth of a pound, never down. */
 const up = (v: number) => Math.ceil(v * 100 - 1e-6) / 100;
-const least = (designation: string, products: readonly CfsProduct[]) => { const p = parseCfsDesignation(designation, selectedProduct(products, designation)?.dimensions ?? {}); return p.ok ? p.shape : null; };
 
 export interface CfsMade {
   readonly input: CfsFramingInput;
@@ -254,7 +275,8 @@ export function settingsFor(s: CfsFramingSettings, q: CfsSearch, change: CfsChan
   const carried: string[] = [];
   const has = (key: string) => change[key] !== undefined;
   const size = (key: string) => nameOf(change[key]);
-  const differs = Object.keys(change).filter((k) => choiceKey(change[k] as CfsChange[string]) !== choiceKey(stated(s, k) ?? "none"));
+  const changed = changesOf(s, change, q);
+  const differs = changed.map((x) => x.key);
 
   // A named product is the one selected for its designation, in place of any other.
   const picks = Object.values(change).filter((v): v is Exclude<CfsSectionChoice, string> => typeof v === "object");
@@ -276,22 +298,13 @@ export function settingsFor(s: CfsFramingSettings, q: CfsSearch, change: CfsChan
   // Loads named by a member's number belong to where that member stood.
   const named = [...Object.keys(d.members), ...("stiffeners" in d ? Object.keys(d.stiffeners ?? {}) : [])];
   if (moved && named.length) unproven.push(`Loads or stiffeners are stated for ${named.slice(0, 3).join(", ")} by name, and another spacing or direction puts other members there`);
-  // Strengths a person worked out for the steel as it is.
-  const strengths = s.kind === "wall"
-    ? [s.wall.systems?.header && "header ends", s.wall.systems?.openings && "opening track ends", s.wall.systems?.uplift && "uplift ties", s.wall.systems?.anchors && "anchors"]
-    : [...Object.entries(s.deck.design?.connections ?? {}).filter(([, c]) => "availableLb" in c).map(([k]) => k.replace(/_/g, " ")), s.deck.design?.pairTies && "pair ties"];
-  const said = strengths.filter((x): x is string => !!x);
-  const weaker = differs.some((k) => {
-    const [a, b] = [least(nameOf(stated(s, k)), productsOf(s)), least(size(k), products)];
-    return a && b && (b.thicknessIn < a.thicknessIn - 1e-6 || b.webIn < a.webIn - 0.03);
-  }) || (!!steelNow && steelNow.fuKsi < d.fuKsi);
-  if (said.length && weaker) (q.carries?.strengths ? carried : unproven).push(q.carries?.strengths ? `Stated strengths (${said.join(", ")}) hold for this steel: ${q.carries.strengths}` : `Strengths stated for ${said.join(", ")} were for heavier or stronger steel. carries.strengths says what shows they hold`);
   // A thin section is usually sold weaker. A product says its own strength; a generic section has the one the framing states.
   const fy = steelNow?.fyKsi ?? d.fyKsi;
   const thin = [...new Set(differs.map((k) => designationKey(size(k))).filter((x) => { const p = parseCfsDesignation(x); return p.ok && p.shape.mils < 54 && fy > 33 && !selectedProduct(products, x); }))].sort();
   if (thin.length) (q.carries?.steel ? carried : unproven).push(q.carries?.steel ? `${thin.join(", ")} at ${fy} ksi: ${q.carries.steel}` : `${thin.join(", ")} at ${fy} ksi: sections this thin are usually sold at 33 ksi. carries.steel says where ${fy} ksi comes from, or list a steel of 33 ksi`);
-  const apart = Object.keys(d.separately);
-  if (apart.length && differs.length) (q.carries?.separately ? carried : unproven).push(q.carries?.separately ? `Settled elsewhere for these too (${apart.map((x) => x.replace(/_/g, " ")).join(", ")}): ${q.carries.separately}` : `${apart.map((x) => x.replace(/_/g, " ")).join(", ")}: settled elsewhere for the framing as it is. carries.separately says what shows that holds here`);
+  const evidence = carriedEvidence(cfsEvidence(s, (key) => cfsStated(s, key), braced?.bracing === null ? "gone" : braced?.bracing ? "braced" : "kept"), changed, q.carries?.evidence ?? []);
+  unproven.push(...evidence.unproven);
+  carried.push(...evidence.carried);
 
   if (s.kind === "wall") {
     const w = s.wall;
@@ -308,7 +321,7 @@ export function settingsFor(s: CfsFramingSettings, q: CfsSearch, change: CfsChan
       if (systems && lifted) systems = { ...systems, uplift: { ...lifted, studLb: up(lifted.studLb * ratio) } };
       const why = q.carries?.studLoad;
       if (why) { carried.push(`The load on each stud goes with the spacing: ${why}`); loadSource = `${design.loadSource}${`; ${studAxialLb} lb a stud here, spread along the wall`}`.slice(0, 200); }
-      else unproven.push("The load is stated on each stud at the spacing it has now. carries.studLoad says if it is spread along the wall, and so goes with the spacing");
+      else unproven.push("The load is stated on each stud at the spacing it has now. It is taken here as spread along the wall, so that the wall carries what it did. carries.studLoad says if that is so");
     }
     if (has("headerAssembly") && systems?.header) systems = { ...systems, header: { ...systems.header, assembly: change.headerAssembly as "box" | "back_to_back" } };
     const each = { ...(has("header") ? { header: size("header") } : {}), ...(has("jacks") ? { jacks: Number(change.jacks) } : {}), ...(has("kings") ? { kings: Number(change.kings) } : {}) };

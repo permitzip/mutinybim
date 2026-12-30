@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
 import { canRoll, selectedProduct, type CfsProduct, type CfsRollFormer } from "./cfs-catalog";
+import { carriedEvidence, cfsEvidence } from "./cfs-evidence";
+import { cfsStated, changesOf } from "./cfs-search";
 import { cfsWallOf, cfsWallTrial } from "./cfs-wall-from-model";
 import type { CfsWallSettingsInput } from "./cfs-wall-settings";
 import { cfsTakeoff } from "./cfs-wall-views";
@@ -42,6 +44,13 @@ export function cfsWallOptions(
   if (!s?.wallId || !s.layout) return { refused: `${el.id} states no wall and layout to try options on.` };
   const { wallId, layout, design } = s;
   const machine = limits.rollFormer ?? s.rollFormer ?? undefined;
+  // What was stated for the studs, header and spacing there are, and may not hold for others. What is settled elsewhere isn't a member's check, and this list never spoke for it.
+  const framed = { kind: "wall", wall: s } as const;
+  const evidence = design ? cfsEvidence(framed, (key) => cfsStated(framed, key)).filter((e) => e.on !== "any") : [];
+  const unproven = (o: CfsWallOptionInput) => {
+    const change = Object.fromEntries((["stud", "track", "spacingMm", "header", "jacks", "kings"] as const).flatMap((k) => (o[k] === undefined ? [] : [[k, o[k]]])));
+    return carriedEvidence(evidence, changesOf(framed, change), []).unproven.map((x) => `${x}. structural.optimizeSteelFraming takes one`);
+  };
   const rows = options.map((o): CfsWallOption => {
     const products = (o.products ?? s.products) as readonly CfsProduct[];
     // Openings with their own header, jacks or kings keep them unless the option names one.
@@ -61,7 +70,7 @@ export function cfsWallOptions(
     const used = [...new Set(tried.members.filter((m) => m.role !== "strap").map((m) => m.designation))].sort();
     const no: string[] = tried.design.filter((r) => r.status === "over").map((r) => `${r.target}: ${r.why}`);
     const open: string[] = [...tried.design.filter((r) => r.status === "not_checked").map((r) => `${r.target}: ${r.why}`), ...(design ? [] : ["No loads are stated."]),
-      ...(loaded ? [`The load is stated on each stud at the spacing the wall has now${ratio > 1 ? ", and is taken here as spread along the wall" : ""}. structural.optimizeSteelFraming takes the engineer's word for it (carries.studLoad).`] : [])];
+      ...(loaded ? [`The load is stated on each stud at the spacing the wall has now${ratio > 1 ? ", and is taken here as spread along the wall" : ""}. structural.optimizeSteelFraming takes the engineer's word for it (carries.studLoad).`] : []), ...unproven(o)];
     for (const d of used) {
       const product = selectedProduct(products as CfsProduct[], d);
       if (limits.verifiedOnly && product?.status !== "verified") no.push(`${d}: no verified product is selected for it`);

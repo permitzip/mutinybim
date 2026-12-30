@@ -159,15 +159,21 @@ export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: Cf
   } },
 };
 
-/** What a person says holds for the other framing compared as well as for this one. */
-const HOLD_FOR_ALL = { separately: SYN, strengths: SYN, steel: "Synthetic: every section listed is ordered in 50 ksi steel" } as const;
+/** What a person says holds for the other framing compared as well as for this one, by name: what braces it and what is settled elsewhere for every choice, and its connections for the steel they were stated for. */
+const holdsFor = (d: { readonly separately?: object; readonly connections?: object }, sections: Readonly<Record<string, { readonly leastMils: number }>>, more: readonly string[] = []) => ({
+  steel: "Synthetic: every section listed is ordered in 50 ksi steel",
+  evidence: [
+    { of: ["bracing", "carrier_bracing", "pair_ties", ...more, ...Object.keys(d.separately ?? {}).map((k) => `separately.${k}`)], for: "listed" as const, why: "Synthetic: worked out for every size and spacing listed" },
+    { of: Object.keys(d.connections ?? {}), for: sections, why: "Synthetic: the same screws, in steel no thinner" },
+  ],
+});
 /**
  * The choices compared for two of the sets, and what each had first. Both have had a lighter one put on them with
  * structural.applySteelFraming; the schedules compare the choices again from the model each time.
  */
 export const STEEL_DECK_CHOICES: { readonly [K in keyof typeof STEEL_DECKS]?: CfsKeptSearch } = {
-  rect: { search: { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: HOLD_FOR_ALL }, first: { joist: "1000S162-68", rim: "1000T200-68", spacingMm: 16 * IN } },
-  gable: { search: { rafters: ["800S162-43", "800S162-54", "800S162-68"], spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68"] }, carries: HOLD_FOR_ALL }, first: { rafter: "800S162-68", spacingMm: 24 * IN, ridge: "1200S250-97" } },
+  rect: { search: { joists: ["1000S162-43", "1000S162-54", "1000S162-68"], spacingsMm: [12 * IN, 16 * IN, 24 * IN], carries: holdsFor(FLOOR, { joist: { leastMils: 54 }, rim: { leastMils: 54 } }, ["stiffeners"]) }, first: { joist: "1000S162-68", rim: "1000T200-68", spacingMm: 16 * IN } },
+  gable: { search: { rafters: ["800S162-43", "800S162-54", "800S162-68"], spacingsMm: [16 * IN, 24 * IN], ridge: { sizes: ["1200S250-97", "1200S250-68"] }, carries: holdsFor(ROOF, { rafter: { leastMils: 54 }, ridge: { leastMils: 68 } }) }, first: { rafter: "800S162-68", spacingMm: 24 * IN, ridge: "1200S250-97" } },
 };
 
 /** A fink truss of C-sections, as its shop drawing gives it. Its loads and reactions are the invented supplier's. */

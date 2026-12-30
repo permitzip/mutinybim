@@ -414,7 +414,7 @@ const FIRST = "as first drawn";
  * passes, and unless the framing is still what was compared. An acceptance
  * stays with the set and goes out of date by itself.
  */
-export function cfsFramingChange(elements: Elements, el: BimElement, input: CfsSearchInput | Readonly<Record<string, unknown>>, id: string, basis: string, units?: UnitSystem): { readonly values: Record<string, string | null>; readonly keep: CfsKeptSearch } | Refused {
+export function cfsFramingChange(elements: Elements, el: BimElement, input: CfsSearchInput | Readonly<Record<string, unknown>>, id: string, basis: string, units?: UnitSystem): { readonly values: Record<string, string | null>; readonly keep: CfsKeptSearch; /** What it stands on by the engineer's word. The search holds the reasons, so it is kept wherever there are any. */ readonly carried: readonly string[] } | Refused {
   const p = pick(elements, el, input, id, basis, units);
   if ("refused" in p) return p;
   if (p.judged.standing !== "feasible") return { refused: `${p.judged.label} doesn't pass (${p.judged.standing}): ${p.judged.reasons.slice(0, 3).join(" | ")}. Only framing that passes is put on from a comparison.` };
@@ -435,7 +435,7 @@ export function cfsFramingChange(elements: Elements, el: BimElement, input: CfsS
     search.bridgings = [...q.bridgings.filter((x) => x.name !== FIRST), { name: FIRST, bridging: l.bridging ?? null, bracing: d.bracing ?? null, ...("blockingAtSupports" in l ? { blockingAtSupports: l.blockingAtSupports } : {}), ...("blockingRowsMm" in l ? { blockingRowsMm: l.blockingRowsMm } : {}) }];
     first.bridging = FIRST;
   }
-  return { values: encoded.values, keep: { search, first } };
+  return { values: encoded.values, keep: { search, first }, carried: p.made.carried };
 }
 
 /** The combination a set had before one was put on, judged as the others are. */

@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS, planCommit, playCopy, withUpgradePolicy, type Changes
 import { structural, type SteelFramingComparison } from "@permitzip/bim-script";
 import { cfsDeckOf, cfsKeptSearch, cfsWallOf, stockWaste } from "../src";
 import { CFS_OPTIONS_SHEET } from "../src/cfs/cfs-options-sheet";
-import { ask, CARRIES, compare, connections, S, SETTLED, steelFloor, steelWall, strength, wallSpec } from "./fixtures/steel-choices";
+import { ask, CARRIES, compare, connections, HOLDS, S, SETTLED, steelFloor, steelWall, strength, wallSpec } from "./fixtures/steel-choices";
 import { edit, failure, FT, IN, roof, ROOF_DESIGN, run } from "./fixtures/steel-deck";
 
 const MM = (inches: number) => inches * IN;
@@ -173,15 +173,10 @@ describe("what the engineer stated for the framing as it is", () => {
     expect(is.governs!.ratio).toBeCloseTo(was.ratio, 6);
   });
 
-  it("asks what shows that a calculation done elsewhere, a stated strength or a strong thin sheet holds", async () => {
-    const m = await steelFloor();
-    const thin = { joists: ["1000S162-43"], spacingsMm: [MM(12)] };
-    const why = (await compare(m, "SF", thin)).candidates[0]!.reasons.join(" | ");
-    expect((await compare(m, "SF", { joists: ["1000S162-68"] })).candidates[0]).toMatchObject({ standing: "incomplete", reasons: [expect.stringMatching(/carries.separately/)] });
-    expect(why).toMatch(/h\/t/);
-    const wall = await compare(await steelWall(), "SW", { studs: ["600S162-43"], carries: { separately: S } });
+  it("asks where strong thin sheet comes from", async () => {
+    const wall = await compare(await steelWall(), "SW", { studs: ["600S162-43"], carries: { evidence: HOLDS } });
     expect(wall.candidates[0]!.reasons).toEqual([expect.stringMatching(/600S162-43, 600T125-43 at 50 ksi: sections this thin are usually sold at 33 ksi/)]);
-    const graded = await compare(await steelWall(), "SW", { studs: ["600S162-43"], steels: [{ name: "Grade 33", fyKsi: 33, fuKsi: 45, trackFuKsi: 45, source: S }], carries: { separately: S } });
+    const graded = await compare(await steelWall(), "SW", { studs: ["600S162-43"], steels: [{ name: "Grade 33", fyKsi: 33, fuKsi: 45, trackFuKsi: 45, source: S }], carries: { evidence: HOLDS } });
     expect(graded.candidates[0]).toMatchObject({ standing: "feasible", sections: expect.arrayContaining([expect.objectContaining({ designation: "600S162-43", fyKsi: 33 })]) });
   });
 

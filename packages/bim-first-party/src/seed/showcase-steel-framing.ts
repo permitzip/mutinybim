@@ -97,7 +97,10 @@ const SHEATHED_2020 = {
   "holdDown.availableLb": 14_000, "holdDown.stretchIn": 0.1, "holdDown.source": SYN, "shearAnchorage.availableLb": 12_000, "shearAnchorage.source": SYN, "collector.share": 0.5, "collector.availableLb": 6000, "collector.source": SYN, "drift.amplify": 4, "drift.limitIn": 2.7, "drift.source": SYN,
 };
 /** Studs compared for the south wall. None passes: the strapped bay is open whatever the studs are. */
-export const STEEL_WALL_CHOICES: CfsKeptSearch = { search: { studs: ["600S162-33", "600S162-43", "600S162-54"], spacingsMm: [16 * IN, 24 * IN], carries: { studLoad: SYN, separately: SYN, strengths: SYN, steel: "Synthetic: every section listed is ordered in 50 ksi steel" } } };
+export const STEEL_WALL_CHOICES: CfsKeptSearch = { search: { studs: ["600S162-33", "600S162-43", "600S162-54"], spacingsMm: [16 * IN, 24 * IN], carries: {
+  studLoad: SYN, steel: "Synthetic: every section listed is ordered in 50 ksi steel",
+  evidence: [{ of: ["bracing", "opening_bracing", "opening_track_ends", "header_detail", "header_ends", "hold_downs", "opening_ties", "anchor_offset", "anchors", "separately.connections"], for: "listed", why: "Synthetic: worked out for every size and spacing listed" }],
+} } };
 type Ends = readonly [readonly [number, number], readonly [number, number]];
 type Side = readonly [string, Ends];
 const SIDES: readonly [Side, Side, Side, Side] = [
