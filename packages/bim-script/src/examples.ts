@@ -1235,6 +1235,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["box offset", "shallow offset", "conduit bends", "vertical riser", "15 degree offset", "EMT", "mixed slopes", "XYZ vertices", "routes.along", "E-207"],
   },
   {
+    name: "mixed-rise-styles",
+    title: "Per-point riseStyle: 45° beam offset and vertical rise on one route",
+    builds: "Routes one continuous supply duct with a 45° drop under a beam (points[i].riseStyle: \"45\") and a vertical rise (\"vertical\") at the far end, then reports each elbow's angle and position.",
+    topics: ["riseStyle", "per point riseStyle", "points[i].riseStyle", "mixed rise styles", "45 degree offset", "beam offset", "vertical rise", "height change", "routes.along", "routes.branch"],
+  },
+  {
     name: "conduit-route-suggestions",
     title: "Conduit routes round a column, suggested and measured",
     builds: "Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.",
