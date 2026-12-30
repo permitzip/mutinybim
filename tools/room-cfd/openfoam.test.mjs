@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { solveBox } from "./openfoam.mjs";
 
@@ -17,4 +20,43 @@ test("solve a 240-cell whole-face ventilation benchmark", { skip: process.env.WM
     const flow = result.vectors.reduce((sum,v,i) => sum + (i % 8 === x ? v[0] * 0.25 : 0),0);
     assert.ok(Math.abs(flow - expected) / expected < 0.01);
   }
+});
+
+// Replay solver output through the real process adapter without a solver install.
+test("check the field and the final iteration independently", { skip: process.platform === "win32" }, async t => {
+  const bin = await mkdtemp(join(tmpdir(), "room-worker-"));
+  const old = { PATH: process.env.PATH, WM_PROJECT_VERSION: process.env.WM_PROJECT_VERSION };
+  t.after(async () => {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(bin, { recursive: true, force: true });
+  });
+  await writeFile(join(bin, "blockMesh"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  await writeFile(join(bin, "checkMesh"), "#!/bin/sh\necho 'Mesh OK.'\n", { mode: 0o700 });
+  await writeFile(join(bin, "foamRun"), [
+    "#!/bin/sh", "set -eu", "mkdir 80", 'cp "$0.field" 80/U', 'cat "$0.log"', "",
+  ].join("\n"), { mode: 0o700 });
+  process.env.PATH = bin + ":" + old.PATH;
+  process.env.WM_PROJECT_VERSION = "14";
+  const residual = name => "Solving for " + name + ", Initial residual = 1e-6, Final residual = 1e-9, No Iterations 3";
+  const evidence = ["Ux", "Uy", "Uz", "p"].map(residual).join("\n");
+  const replay = async (fieldText, last = evidence) => {
+    await writeFile(join(bin, "foamRun.field"), "internalField " + fieldText + ";\n");
+    await writeFile(join(bin, "foamRun.log"), "Time = 79\n" + evidence + "\nTime = 80\n" + last + "\n");
+    return solveBox(input);
+  };
+  const cells = "(0.15 0 0)\n".repeat(240);
+  const list = "nonuniform List<vector> 240 (" + cells + ")";
+  const good = await replay(list);
+  assert.equal(good.vectors.length, 240);
+  assert.equal(good.initialResiduals.p, 1e-6);
+  await assert.rejects(replay(list.replace("240", "239")), /cell count/);
+  await assert.rejects(replay(list, residual("p")), /Missing numerical evidence/);
+  await assert.rejects(replay(list, evidence.replace("1e-9", "nan")), /Invalid numerical evidence/);
+  await assert.rejects(replay(list.replace("0.15", "Infinity")), /velocity vector/);
+  const flat = await replay("uniform (0.15 0 0)");
+  assert.deepEqual(flat.vectors, good.vectors);
+  assert.notEqual(flat.vectors[0], flat.vectors[1]);
 });

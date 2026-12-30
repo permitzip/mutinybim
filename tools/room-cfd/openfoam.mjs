@@ -17,6 +17,50 @@ function field(object, kind, units, initial, inlet, outlet, wall) {
     ' } "(yMin|yMax|zMin|zMax)" { ' + wall + " } }\n";
 }
 
+// A constant OpenFOAM field may be written as one uniform value. Otherwise
+// require the declared count and every vector, without skipping stray data.
+function parseVector(text) {
+  const parts = text.trim().split(/\s+/);
+  const values = parts.map(Number);
+  if (parts.length !== 3 || !values.every(Number.isFinite)) throw Error("Invalid velocity vector.");
+  return values;
+}
+
+function velocityCells(fieldText, cells) {
+  const uniform = /\binternalField\s+uniform\s+\(([^()]*)\)\s*;/.exec(fieldText);
+  if (uniform) {
+    const vector = parseVector(uniform[1]);
+    return Array.from({ length: cells }, () => [...vector]);
+  }
+  const list = /\binternalField\s+nonuniform\s+List<vector>\s+(\d+)\s*\(([^;]*)\)\s*;/.exec(fieldText);
+  if (!list || Number(list[1]) !== cells) throw Error("Incorrect velocity cell count.");
+  const vectors = [];
+  const item = /\s*\(([^()]*)\)/y;
+  const data = list[2].trim();
+  while (item.lastIndex < data.length) {
+    const match = item.exec(data);
+    if (!match || vectors.length >= cells) throw Error("Invalid velocity field.");
+    vectors.push(parseVector(match[1]));
+  }
+  if (vectors.length !== cells) throw Error("Missing velocity cells.");
+  return vectors;
+}
+
+// A truncated final iteration must not borrow residuals from an earlier one.
+function residualsAt(log, iterations) {
+  const times = [...log.matchAll(/^Time\s*=\s*([\d.eE+-]+)\s*s?\s*$/gm)];
+  const last = times.at(-1);
+  if (!last || Number(last[1]) !== iterations) throw Error("Missing final iteration.");
+  const initial = {};
+  for (const match of log.slice(last.index).matchAll(/Solving for (Ux|Uy|Uz|p), Initial residual = ([^,\r\n]+), Final residual = ([^,\r\n]+)/g)) {
+    const values = match.slice(2).map(v => v.trim() ? Number(v) : NaN);
+    if (!values.every(v => Number.isFinite(v) && v >= 0)) throw Error("Invalid numerical evidence.");
+    initial[match[1]] = values[0];
+  }
+  if (!["Ux","Uy","Uz","p"].every(k => Object.hasOwn(initial, k))) throw Error("Missing numerical evidence.");
+  return initial;
+}
+
 /** Constant-density laminar whole-face benchmark. No arbitrary case files or dynamic code. */
 export async function solveBox(input, signal) {
   if (process.env.WM_PROJECT_VERSION !== "14") throw Error("Source the OpenFOAM Foundation 14 environment.");
@@ -61,12 +105,8 @@ export async function solveBox(input, signal) {
     if (!check.includes("Mesh OK.")) throw Error("OpenFOAM rejected the mesh.");
     const log = await run("foamRun");
     const velocity = await readFile(join(cwd,String(iterations),"U"),"utf8");
-    const list = /internalField\s+nonuniform\s+List<vector>\s+\d+\s*\(([\s\S]*?)\)\s*;/.exec(velocity);
-    const vectors = Array.from((list?.[1] ?? "").matchAll(/\(([^()]+)\)/g),m => m[1].trim().split(/\s+/).map(Number));
-    if (vectors.length !== mesh.cells || vectors.some(v => v.length !== 3 || !v.every(Number.isFinite))) throw Error("Missing or invalid velocity cells.");
-    const residuals = [...log.matchAll(/Solving for (\w+), Initial residual = ([^,]+), Final residual = ([^,]+)/g)];
-    const initialResiduals = Object.fromEntries(residuals.map(m => [m[1],Number(m[2])]));
-    if (!["Ux","Uy","Uz","p"].every(k => Number.isFinite(initialResiduals[k]))) throw Error("Missing numerical evidence.");
+    const vectors = velocityCells(velocity, mesh.cells);
+    const initialResiduals = residualsAt(log, iterations);
     return { spaceId, counts: mesh.counts, originM, dimensionsM, vectors, initialResiduals, iterations,
       warning: "Unqualified laminar benchmark. Review physical assumptions and convergence before use." };
   } finally {
