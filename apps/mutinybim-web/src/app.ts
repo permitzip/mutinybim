@@ -79,13 +79,15 @@ import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
 import type { LargeModelFile } from "./model-file-size";
 import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
-import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
 import { permissions } from "./organization-permissions";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
 import { openingSheet, openHref } from "./model-opening";
 import { organizationMail, oneLine, confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
+import { handleIssuedSheetRecipient, handleIssuedSheetShareApi, parseIssuedSheetFormPost, type IssuedSheetShareRouteDeps } from "./issued-sheet-share-routes";
 import { bindOAuthState, CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
 import { exchangePkceCode, googleAuthorizeUrl, requestPasswordReset, signInWithPassword, signUpWithPassword, SupabaseAuthError, updatePassword, verifyTokenHash, type SupabaseUser } from "./supabase-auth";
 
@@ -416,6 +418,14 @@ function safeReturn(value: string | null | undefined, fallback = "/models"): str
  */
 const TOKEN_PAGE = { "referrer-policy": "strict-origin" } as const;
 
+/**
+ * #2390: a saved version's summary. Not kept by the browser or any cache, not
+ * indexed, and its address never leaves this site in a Referer header.
+ * "same-origin" rather than "no-referrer" so the page's own Log out form keeps
+ * its Origin header (see TOKEN_PAGE).
+ */
+const SAVED_VERSION_PAGE = { "cache-control": "private, no-store", "referrer-policy": "same-origin", "x-robots-tag": "noindex, nofollow" } as const;
+
 /** An error's code or name, for logs that must not repeat its message. */
 function errorCode(err: unknown): string {
   if (err instanceof Error) return "code" in err && (typeof err.code === "string" || typeof err.code === "number") ? String(err.code) : err.name;
@@ -518,6 +528,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const releaseFeeds = new Throttle(24, 60_000);
   const guestLinks = new GuestLinks(db, models);
   const guestRelays = new Throttle(6, 10 * 60_000);
+  const sheetShareLimit = new Throttle(60, 60 * 60_000);
   /** Joining again makes a new guest, so everyone on one link is counted together too: its six places in the meeting, a few times each. */
   const linkRelays = new Throttle(24, 10 * 60_000);
   const joins = new Throttle(60, 60_000);
@@ -1665,7 +1676,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (pathname === "/login") {
       if (method === "GET") {
         const returnTo = safeReturn(url.searchParams.get("return_to"));
-        const headers = returnTo.startsWith("/invitations/") ? TOKEN_PAGE : {};
+        const headers = returnTo.startsWith("/invitations/") || returnTo.startsWith("/shared-sheets/") ? TOKEN_PAGE : {};
         return user ? redirect(res, returnTo, headers) : html(res, 200, loginPage(config, { returnTo }), headers);
       }
       if (method === "POST") {
@@ -1786,13 +1797,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (pathname === "/signup") {
       if (method === "GET") {
         const returnTo = safeReturn(url.searchParams.get("return_to"));
-        const headers = returnTo.startsWith("/invitations/") ? TOKEN_PAGE : {};
+        const headers = returnTo.startsWith("/invitations/") || returnTo.startsWith("/shared-sheets/") ? TOKEN_PAGE : {};
         return user ? redirect(res, returnTo, headers) : html(res, 200, signupPage(config, { returnTo }), headers);
       }
       if (method === "POST") {
         const form = await readForm(req);
         const returnTo = safeReturn(form.get("return_to"));
-        const headers = returnTo.startsWith("/invitations/") ? TOKEN_PAGE : {};
+        const headers = returnTo.startsWith("/invitations/") || returnTo.startsWith("/shared-sheets/") ? TOKEN_PAGE : {};
         if (!config.signupOpen) return html(res, 403, signupPage(config, { returnTo }), headers);
         const destination = returnTo === "/models" ? "/models?welcome=1" : returnTo;
         const email = (form.get("email") ?? "").trim().toLowerCase();
@@ -1923,6 +1934,23 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         return html(res, 502, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: err.words } }));
       }
     }
+
+    // Recipient-specific issued sheet links (#3237): require the designated authenticated recipient, never model access.
+    const issuedSheetShareDeps: IssuedSheetShareRouteDeps = {
+      config,
+      db,
+      fileStore,
+      sessionUser,
+      sameOrigin,
+      allowCreate: (userId) => sheetShareLimit.allow(userId),
+      readJsonBody,
+      readForm,
+      sendHtml: (response, status, body, headers) => html(response, status, body, headers),
+      sendRedirect: (response, location, headers) => redirect(response, location, headers),
+      sendStored,
+      openedOrRefuse,
+    };
+    if (await handleIssuedSheetRecipient(issuedSheetShareDeps, req, res, pathname, user)) return;
 
     // Stored files answer a signed-in browser or an assistant's bearer token.
     if (await serveStoredFile(req, res, pathname, user)) return;
@@ -2491,6 +2519,45 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         flash: { kind: "ok", text: removed ? `Removed ${removed.display_name}’s personal share. ${remaining}` : "There was no personal share to remove." } }));
     }
 
+    // #2390: a read-only summary of one saved version, for someone the model is already shared with.
+    const savedVersionRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/saved-versions\/([A-Za-z0-9_-]{1,100})\/(0|[1-9][0-9]{0,15})\/([A-Za-z0-9_-]{5,64})$/);
+    if (user && method === "GET" && savedVersionRoute?.[1] && savedVersionRoute[2] && savedVersionRoute[3] && savedVersionRoute[4]) {
+      const [, modelId, versionId, revisionText, last] = savedVersionRoute;
+      const revision = Number(revisionText);
+      const forOwner = last === "share";
+      const pinned = { modelId, versionId, revision };
+      const missing = () => html(res, 404, messagePage(config, user, "Saved version unavailable",
+        "That saved version, or the share it was sent for, isn't available to this account.", { href: "/models", label: "Back to my models" }), SAVED_VERSION_PAGE);
+      if (!forOwner && !SHARE_MARKER.test(last)) return missing();
+      // The address names a share; it never grants one. Ask again after the slow read, so a share removed meanwhile counts.
+      const allowedModel = async (): Promise<ModelRow | null> => {
+        const found = await db.accessTo(user.id, modelId);
+        if (!found) return null;
+        if (forOwner) return found.access === "owner" ? found.model : null;
+        const share = (await db.sharesOf(modelId)).find((row) => row.user_id === user.id);
+        return share?.grant_id && savedVersionPath(pinned, share.grant_id) === pathname ? found.model : null;
+      };
+      if (!await allowedModel() || !models.savedVersionSummary) return missing();
+      let read;
+      try {
+        read = await models.savedVersionSummary(modelId, versionId, revision);
+      } catch (problem) {
+        if (!(problem instanceof SavedSummaryUnavailable)) throw problem;
+        if (!await allowedModel()) return missing();
+        return html(res, 409, messagePage(config, user, "Saved version unavailable", problem.message,
+          { href: "/models", label: "Back to my models" }), SAVED_VERSION_PAGE);
+      }
+      if (!read || !findSavedVersion([read.version], modelId, versionId, revision) || read.summary.revision !== revision) return missing();
+      const shares = forOwner ? (await db.sharesOf(modelId)).filter((share) => share.grant_id) : [];
+      // Ownership can change while reading the recipient list. Recheck before returning any names or links.
+      const model = await allowedModel();
+      if (!model) return missing();
+      if (!forOwner) return html(res, 200, savedVersionPage(config, user, model, read.version, read.summary), SAVED_VERSION_PAGE);
+      return html(res, 200, savedVersionSharePage(config, user, model, read.version, shares.map((share) => ({
+        name: share.display_name, email: share.email, link: new URL(savedVersionPath(read.version, share.grant_id), config.origin).href,
+      }))), SAVED_VERSION_PAGE);
+    }
+
     // A model's stored files (#30): anyone who can open the model can list and download them, view-only included.
     const copyAccessRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/copy-access(?:\/([A-Za-z0-9_-]{1,64}))?$/);
     if (user && copyAccessRoute?.[1]) {
@@ -2548,10 +2615,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return redirect(res, `/approvals/${approval.id}`);
     }
 
+    if (user && await handleIssuedSheetShareApi(issuedSheetShareDeps, req, res, pathname, url, user)) return;
+
     const filesRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files$/);
-    if (user && method === "GET" && filesRoute?.[1]) {
-      const { model } = await reachableModel(user, filesRoute[1]);
-      const branchId = url.searchParams.get("branch");
+    const sheetShareFormRoute = filesRoute ? null : pathname.match(/^\/models\/([a-z0-9-]+)\/issued-sheet-shares(?:\/([0-9a-f-]{36})\/revoke)?$/);
+    if (user && ((method === "GET" && filesRoute?.[1]) || (method === "POST" && sheetShareFormRoute?.[1]))) {
+      const targetModelId = filesRoute?.[1] ?? sheetShareFormRoute?.[1] ?? "";
+      const { model, access } = await reachableModel(user, targetModelId);
+      const branchId = filesRoute ? url.searchParams.get("branch") : null;
       if (branchId !== null) {
         const scope = `${model.id}~${branchId}`;
         if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
@@ -2560,14 +2631,37 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (!copy) throw new Refusal(404, NO_FILE);
         return html(res, 200, filesPage(config, user, model, copy.canWrite ? "edit" : "view", files, new Map(), { id: branchId, name: copy.name }), { "cache-control": "private, no-store" });
       }
+      let formOutcome: Awaited<ReturnType<typeof parseIssuedSheetFormPost>> | undefined;
+      if (sheetShareFormRoute) {
+        if (access === "view") throw new Refusal(403, "Only model owners and editors can manage issued sheet links.");
+        formOutcome = await parseIssuedSheetFormPost(
+          issuedSheetShareDeps,
+          req,
+          user,
+          model,
+          sheetShareFormRoute[2] ? { kind: "revoke", grantId: sheetShareFormRoute[2] } : { kind: "create" },
+        );
+      }
       const files = await db.files.of(model.id);
       const page = uploadPage(url);
-      const [details, items, usage] = await Promise.all([
-        fileStore.describe(files), uploads?.list(model.id, page), uploads?.usage(user.id),
+      const [details, items, usage, sheetGrants] = await Promise.all([
+        fileStore.describe(files),
+        uploads?.list(model.id, page),
+        uploads?.usage(user.id),
+        access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
       ]);
       const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
-      return html(res, 200, filesPage(config, user, current.model, current.access, files, details, undefined, items && usage ? { items, usage, page } : undefined), {}, uploads?.origin);
+      const sheetShares = current.access !== "view" && sheetGrants
+        ? {
+            grants: sheetGrants,
+            ...(formOutcome?.flash ? { flash: formOutcome.flash } : {}),
+            ...(formOutcome?.createdLink ? { createdLink: formOutcome.createdLink } : {}),
+            ...(formOutcome?.recipientEmail ? { recipientEmail: formOutcome.recipientEmail } : {}),
+          }
+        : undefined;
+      const pageHeaders = formOutcome?.createdLink ? { ...TOKEN_PAGE, "cache-control": "private, no-store" } : {};
+      return html(res, formOutcome?.status ?? 200, filesPage(config, user, current.model, current.access, files, details, undefined, items && usage ? { items, usage, page } : undefined, sheetShares), pageHeaders, uploads?.origin);
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);
@@ -3322,7 +3416,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           branchReview = { version, id: detail.id, review, model: target, actions: detail.actions };
         } catch { return unavailable(); }
       }
-      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
+      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), canShareSavedVersions: pageAccess === "owner" && !!models.savedVersionSummary, accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
       const opening = branchReview && {
         title: branchReview.review.title, project: branchReview.review.project,
         mainRevision: branchReview.review.mainRevision, copyRevision: branchReview.model.revision,
@@ -3622,6 +3716,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
   }
 
+  /** The last text checked for each audience, until this turn ends: a change goes to everybody watching as one text. */
+  const checked = new Map<boolean, { readonly data: string; readonly out: string }>();
+  function readableOnce(data: string, privateNotes: boolean): string {
+    const last = checked.get(privateNotes);
+    if (last?.data === data) return last.out;
+    const out = timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, privateNotes));
+    // Only what had to be changed is worth keeping. Text that passes as it is costs one look.
+    if (out !== data) {
+      if (checked.size === 0) setImmediate(() => checked.clear());
+      checked.set(privateNotes, { data, out });
+    }
+    return out;
+  }
+
   /**
    * One connection to the model server, for a person: the first hello names
    * the model, the person's access to it is checked, and the connection
@@ -3641,14 +3749,17 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const seesPrivateNotes = () => entry?.access === "owner";
     // A view or edit grant does not include internal notes. Apply the same
     // rule to a complete welcome before the hub slices it into opaque text.
-    const readable = (data: string) => timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, seesPrivateNotes()));
+    const readable = (data: string) => readableOnce(data, seesPrivateNotes());
+    const handOver = endpoint.welcome?.bind(endpoint);
     let conn: HubConnection = {
       id: randomUUID(),
       filterBeforeSplit: readable,
+      filtersByField: true,
       send(data: string) {
         if (entry?.active === false) return;
         endpoint.send(readable(data));
       },
+      ...(handOver ? { inProcess: { privateNotes: seesPrivateNotes, receive: (welcome) => { if (entry?.active !== false) handOver(welcome); } } } : {}),
       waitingBytes: () => endpoint.waitingBytes?.() ?? 0,
       yieldAfterWalkJoin: endpoint.yieldAfterWalkJoin,
     };

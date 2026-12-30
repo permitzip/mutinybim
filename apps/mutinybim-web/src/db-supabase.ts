@@ -38,6 +38,7 @@ import { hostedOrganizations } from "./organizations";
 import { ANSWERED_COLUMNS, invitationAnswer, invitationCard, invitationRow, normalizeInviteEmail } from "./model-invitations";
 import { answeredInvitationSchema, readRows, teamGrantSchema } from "./model-audience";
 import { modelFileId, modelFileRow, recordedFile } from "./model-files";
+import { createIssuedSheetShareResult, issuedSheetShareRow, normalizeShareEmail, revokeIssuedSheetShareResult } from "./issued-sheet-shares";
 import { transferResult, transferRow } from "./model-transfers";
 
 const REST_TIMEOUT_MS = 10_000;
@@ -229,6 +230,43 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       async byId(id) {
         const rows = await rpc("web_model_files", { p_model: null, p_id: id });
         return Array.isArray(rows) && rows[0] ? modelFileRow(rows[0]) : null;
+      },
+    },
+    issuedSheetShares: {
+      async create(input) {
+        return createIssuedSheetShareResult(await rpc("web_create_issued_sheet_share", {
+          p_id: input.id,
+          p_model: input.modelId,
+          p_file: input.fileId,
+          p_storage_key: input.storageKey,
+          p_file_name: input.fileName,
+          p_sheet_number: input.sheetNumber,
+          p_sha256: input.sha256,
+          p_size_bytes: input.sizeBytes,
+          p_model_revision: input.modelRevision,
+          p_linked_source_revisions: input.linkedSourceRevisions,
+          p_recipient_email: normalizeShareEmail(input.recipientEmail),
+          p_token_hash: input.tokenHash,
+          p_granted_by: input.grantedBy,
+          p_created_at: input.createdAt,
+          p_expires_at: input.expiresAt,
+        }));
+      },
+      async ofModel(modelId, fileId = null) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: modelId, p_file: fileId, p_id: null, p_token_hash: null });
+        if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected an issued sheet share list");
+        return rows.map(issuedSheetShareRow);
+      },
+      async byId(id) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: null, p_file: null, p_id: id, p_token_hash: null });
+        return Array.isArray(rows) && rows[0] ? issuedSheetShareRow(rows[0]) : null;
+      },
+      async byTokenHash(tokenHash) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: null, p_file: null, p_id: null, p_token_hash: tokenHash });
+        return Array.isArray(rows) && rows[0] ? issuedSheetShareRow(rows[0]) : null;
+      },
+      async revoke(id, modelId, actorId) {
+        return revokeIssuedSheetShareResult(await rpc("web_revoke_issued_sheet_share", { p_id: id, p_model: modelId, p_actor: actorId }));
       },
     },
     async close() {
