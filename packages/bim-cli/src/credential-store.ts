@@ -117,17 +117,8 @@ export function fileCredentialStore(filePath?: string, platform: NodeJS.Platform
     }
     if (operation === "delete") {
       if (existing === null) return null;
-      if (existing === undefined) {
-        // An unreadable non-symlink regular file can still be cleared on explicit logout.
-        try {
-          const stat = lstatSync(target);
-          if (stat.isSymbolicLink() || !stat.isFile()) return undefined;
-          unlinkSync(target);
-          return null;
-        } catch {
-          return undefined;
-        }
-      }
+      // A store we cannot read may contain other servers' logins or a newer format.
+      if (existing === undefined) return undefined;
       if (!(account in existing)) return null;
       delete existing[account];
       if (Object.keys(existing).length === 0) {

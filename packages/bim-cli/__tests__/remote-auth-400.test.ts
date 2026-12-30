@@ -268,6 +268,15 @@ describe("issue #400: CLI remote auth, restricted 0600 credential store, and ser
     jest.restoreAllMocks();
   });
 
+  it("preserves the whole store if one account cannot be removed safely", async () => {
+    const path = join(configDir, "credentials.json");
+    const store = fileCredentialStore(path);
+    const newer = JSON.stringify({ version: 2, accounts: { first: "one", second: "two" } });
+    writeFileSync(path, newer, { mode: 0o600 });
+    expect(await store("first", "delete")).toBeUndefined();
+    expect(readFileSync(path, "utf8")).toBe(newer);
+  });
+
   it("stores credentials strictly in user config dir with 0700/0600 permissions and refuses symlinks or loose modes", async () => {
     const filePath = credentialsFilePath({ XDG_CONFIG_HOME: configDir }, "linux");
     expect(filePath).toBe(join(configDir, "mutinybim", "credentials.json"));
