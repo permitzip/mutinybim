@@ -1,3 +1,4 @@
+import { SECTIONAL_TRACK, verticalSectionalTrack } from "./opening-dimensions";
 import { elementTypeValue, openingBottomOffsetMm, hostLineOf, elementLevel, OPENING_KEEP_OUT_RULE, type DerivedZoneRuleDef, type DerivedZoneRegion, type ModelState, type Opening, type Vec2 } from "@permitzip/bim-kernel";
 
 /** Fixed keep-out dimensions used by classes that define space around an opening. Values are millimetres. */
@@ -30,11 +31,14 @@ function positiveValue(model: ModelState, opening: Opening, key: string): number
 /** Resolve a typed opening's fixed keep-out zones to world coordinates. */
 function regions(model: ModelState, opening: Opening): DerivedZoneRegion[] {
   if (opening.openingType !== "door") return [];
-  const headroom = positiveValue(model, opening, OPENING_KEEP_OUT_KEYS.headroom);
+  const vertical = verticalSectionalTrack(opening, model.elements);
+  const required = positiveValue(model, opening, OPENING_KEEP_OUT_KEYS.headroom);
+  const headroom = vertical ? Math.max(required ?? 0, SECTIONAL_TRACK.verticalHeadroomMm(opening.height)) : required;
   const backroom = positiveValue(model, opening, OPENING_KEEP_OUT_KEYS.backroom);
   const left = positiveValue(model, opening, OPENING_KEEP_OUT_KEYS.sideroomLeft);
   const right = positiveValue(model, opening, OPENING_KEEP_OUT_KEYS.sideroomRight);
-  const operatorDepth = positiveValue(model, opening, OPENING_KEEP_OUT_KEYS.operatorService);
+  const manual = opening.classId === "arch.sectional_door" && elementTypeValue(model.elements, opening, "architecture.sectional_operator") === "manual";
+  const operatorDepth = manual ? null : positiveValue(model, opening, OPENING_KEEP_OUT_KEYS.operatorService);
 
   const host = model.elements[opening.hostId];
   if (host?.kind !== "wall") return [];

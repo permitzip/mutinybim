@@ -21350,7 +21350,7 @@ export default defineScript({
 
 ## High-lift sectional door clearance
 
-A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
+A manual vertical-lift dock door with straight 3 in tracks and a 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
 
 Run it: `npm run example -- sectional-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sectional-door.ts`](../../packages/bim-script/examples/sectional-door.ts).
 
@@ -21392,6 +21392,13 @@ export default defineScript({
       operator: "jackshaft",
       operatorSide: "right",
     });
+    // The inside face is the left side of the wall from start to end.
+    const manual = building.sectionalDoor(ctx, {
+      id: "dock-door-vertical", wall, along: units.mm(2000), side: 1,
+      width: units.mm(2400), height: units.mm(2100), sections: 5, mark: "OH-3",
+      liftType: "vertical_lift", trackSize: units.in(3), operator: "manual",
+    });
+    ctx.report("Manual vertical lift", manual);
     const duct = routes.rect(units.mm(600), units.mm(400));
     routes.along(ctx, {
       id: "duct-overhead-door",
@@ -21408,7 +21415,7 @@ export default defineScript({
     });
     ctx.report("High-lift headroom check", checks.clashReport(ctx, { ids: [door], types: ["clearance"], scope: "touched", detail: "full" }));
     ctx.note({ publicNote: `Sectional door ${door} carries fixed high-lift clearance zones for lint review.` });
-    ctx.label("High-lift sectional door clearances");
+    ctx.label("High-lift and manual vertical-lift doors");
   },
 });
 ```

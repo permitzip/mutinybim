@@ -6927,13 +6927,15 @@ export default defineScript({
 
 ## building.sectionalDoor
 
-Create a sectional door and return its id. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.
+Create a sectional door and return its id. For a manual dock door use liftType: "vertical_lift", operator: "manual" and trackSize: units.in(3). Side selects the inside face. The leaf rises straight up without a horizontal return, trolley or bend. Only standard and high lift require trackRadiusIn. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.
 
 ```ts
 sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string
 ```
 
-Topics: sectional door, overhead door, garage door, high lift, headroom, backroom, sideroom, operator service
+Topics: sectional door, vertical lift, manual, dock door, overhead door, garage door, high lift, headroom, backroom, sideroom, operator service
+
+Search phrases: manual dock door, vertical lift sectional door, manual overhead door, straight vertical tracks
 
 <details><summary>Example script</summary>
 
