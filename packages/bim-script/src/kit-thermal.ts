@@ -31,6 +31,7 @@ import {
   velocityPlaybackKeys,
   velocityPlaybackCommand,
   type DesignDayImport,
+  checkCfdMeshes, type CheckCfdMeshesSpec, type CheckCfdMeshesResult,
   GAIN_KIND_SCHEDULE_PARAM,
   GAIN_SCHEDULE_PARAM,
   GAINS_ALWAYS_ON,
@@ -201,6 +202,27 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
+const roomMeshOptions = knownOptionKeys<RoomMeshSpec>({
+  spaceId: true, maxCellM: true, maxCells: true,
+});
+
+export interface RoomMeshSpec {
+  readonly spaceId: string;
+  readonly maxCellM: number;
+  readonly maxCells: number;
+}
+export interface RoomMeshResult {
+  readonly refused?: string;
+  readonly mesh?: {
+    readonly spaceId: string;
+    readonly originM: readonly number[];
+    readonly dimensionsM: readonly number[];
+    readonly counts: readonly number[];
+    readonly cells: number;
+    readonly blockMeshDict: string;
+  };
+}
+
 export interface CompileEpJsonAnnualSpec {
   /** Built-in weather station ref, WMO id, ASHRAE climate zone (e.g. `"4A"`), or city name (defaults to site's climate zone or `"4A"`). */
   readonly weatherRef?: string;
@@ -348,6 +370,8 @@ export interface CompileEpJsonResult {
   readonly buildingNorthAxisDeg: number;
 }
 
+export type { CheckCfdMeshesSpec, CheckCfdMeshesResult };
+
 /** The hours of rooms' people, lights and equipment (`thermal.roomGainSchedule`). */
 export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
@@ -482,6 +506,7 @@ const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
+const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
 const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
 const rankThermostatsKeys = {
   input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
@@ -689,6 +714,12 @@ export const thermal = {
       const report = compareScenarios(model, options.scenario ? [options.scenario] : []);
       return energyPerformance(report, report.scenarios[0], options.meterCsv);
     });
+  },
+
+  /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
+  roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
+    assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
+    return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);
   },
 
   /**
@@ -1031,6 +1062,12 @@ export const thermal = {
       if (!found) throw new ScriptRunError(`${what}: there is no placed unit ${id} in the model.`);
       return found;
     });
+  },
+
+  /** Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only. */
+  checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult {
+    assertKnownOptions(spec, CFD_MESH_CHECK_OPTIONS, "thermal.checkCfdMeshes");
+    return checkCfdMeshes(spec);
   },
 
   /** Store supplied XYZ samples on a dedicated plan. Scrubbing in Thermal Loads leaves the print selection unchanged. */

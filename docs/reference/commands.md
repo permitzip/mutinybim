@@ -200,6 +200,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_classification`](#set_classification) | kernel |
 | [`set_construction_stage`](#set_construction_stage) | kernel |
 | [`set_element_anchor`](#set_element_anchor) | kernel |
+| [`set_element_basis`](#set_element_basis) | kernel |
 | [`set_element_class`](#set_element_class) | kernel |
 | [`set_element_linked_copy`](#set_element_linked_copy) | kernel |
 | [`set_element_locks`](#set_element_locks) | kernel |
@@ -1874,6 +1875,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - elementId: string
 - anchor: { kind: "free" } | { kind: "element"; id: string; dx?: number; dy?: number } | { kind: "centroid"; ids: string[]; dx?: number; dy?: number } | { kind: "grid_intersection"; gridIds: unknown[]; dx?: number; dy?: number } | { kind: "grid_offset"; gridId: string; alongMm: number; offsetMm: number; dx?: number; dy?: number } | null
 - holdPosition?: boolean
+
+## set_element_basis
+
+- elementId: string
+- key?: string
+- basis: { maturity: string; source?: { kind: string; ref?: string }; confidence?: "high"|"medium"|"low"; at?: string } | null
 
 ## set_element_class
 
