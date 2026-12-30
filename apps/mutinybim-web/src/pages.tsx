@@ -15,16 +15,22 @@ import { ApprovalPlanView, type ApprovalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, outdatedWords, type ApprovalStanding } from "./approval-plan";
 import { Alert, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
-import { approvalTitle, type PendingApproval } from "./assistant-approvals";
+import { approvalPicture, approvalTitle, hasPullPicture, type PendingApproval } from "./assistant-approvals";
 import { savedByNewer } from "./approval-work";
 import { ConsequencesCard } from "./consequences-card";
 import { CONSEQUENCES_HEADING, readConsequenceLines } from "@permitzip/bim-script";
 import type { ActiveSessionRow, AgentKeyRow, AssistantGrantRow, ModelAccess, ModelRow, ShareRow, UserRow } from "./db";
 import type { LinkedProvider } from "./linked-hosts";
+import { isLinkedAlias } from "./linked-alias";
 import type { PrivateCopySharing } from "./models";
 import type { ModelSummary } from "./model-summary";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, laterIssues, type ModelFile, type ModelFileDetail } from "./model-files";
+import type { Release } from "./showcases";
+import type { Directory } from "./organizations";
+import { Organizations, OrganizationShares } from "./organization-views";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
+import type { ModelAudience } from "./model-audience";
+import { WhoCanOpenCard } from "./who-can-open-card";
 import type { Transfer } from "./model-transfers";
 import type { PublishableNote } from "./note-publication";
 import { formatWhen, page, REVIEW_PAGE_WORDS, waitingApprovalsOf, type Flash, type FrameUser } from "./ui";
@@ -830,23 +836,42 @@ export function copyAccessPage(config: WebConfig, user: UserRow, model: ModelRow
   );
 }
 
+export function organizationsPage(config: WebConfig, user: UserRow, directory: Directory, mail: boolean): string {
+  return page(<Organizations directory={directory} actor={user.id} confirmed={!!user.email_confirmed_at} mail={mail} />, {
+    title: "Organizations", user: frameUser(user), quote: config.quote, scripts: ["/static/confirm.js"],
+  });
+}
+
 export interface ShareOptions {
+  readonly access?: ModelAccess;
+  readonly groups?: Directory["groups"];
   readonly email?: string;
   readonly flash?: Flash;
   readonly offer?: Transfer | null;
   readonly invitations?: readonly Invitation[];
-  /** Whether this server emails invitations. Without mail, the owner copies each link. */
+  /** Whether this server emails invitations. Without mail, the inviter copies each link. */
   readonly mail?: boolean;
   /** A link to copy, shown once right after an invitation is saved with mail off. */
   readonly link?: { readonly email: string; readonly url: string };
+  /** Every way into the model, for its owner only. */
+  readonly audience?: ModelAudience;
 }
 
 export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, shares: readonly ShareRow[], options: ShareOptions = {}): string {
+  const owner = user.id === model.owner_id;
+  const canInviteEditors = owner || options.access === "edit";
+  const intro = owner ? "Share with an organization or invite people by email." : "Invite people by email. Only the owner can change or remove personal shares.";
   const invitations = options.invitations ?? [];
   const now = new Date().toISOString();
   return page(
     <>
-      <PageTitle lede={`Invite people by email. They accept from their My models page, signed in with that address once it's confirmed, and then see the model there with your name. ${options.mail ? "This server emails each invitation." : "This server sends no email, so you send each invitation's link yourself."}`}>Share “{model.name}”</PageTitle>
+      <PageTitle lede={`${intro} Recipients accept on My models after confirming their email. Anyone with access can invite others up to their own access level. ${options.mail ? "This server emails each invitation." : "This server sends no email, so you send each invitation's link yourself."}`}>Share “{model.name}”</PageTitle>
+      {owner && !model.is_template && <Card>
+        <CardHeader><CardTitle>Showcase releases</CardTitle>
+          <CardDescription>Freeze a walk and optional drawings. Review it privately before sharing a link or listing it publicly.</CardDescription>
+        </CardHeader>
+        <CardContent><Button asChild variant="outline"><a href={`/models/${model.id}/releases`}>Manage releases</a></Button></CardContent>
+      </Card>}
       {options.link ? (
         <Card data-testid="invitation-link">
           <CardHeader>
@@ -863,6 +888,8 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </CardContent>
         </Card>
       ) : null}
+      {owner && <>
+      {!model.is_template && <OrganizationShares groups={options.groups ?? []} model={model.id} confirmed={!!user.email_confirmed_at} />}
       <Card>
         <CardHeader>
           <CardTitle>Owner and personal shares</CardTitle>
@@ -931,11 +958,14 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </ul> : <p className="text-(--mutiny-muted)">No invitations waiting.</p>}
         </CardContent>
       </Card>
+      {options.audience ? <WhoCanOpenCard audience={options.audience} /> : null}
+      </>}
       <Card>
         <CardHeader>
           <CardTitle>Invite someone</CardTitle>
           <CardDescription>{user.email_confirmed_at
-            ? "“Can edit” lets them change the model, make branches and save versions. A personal “View only” share can coexist with edit access through a team."
+            ? !canInviteEditors ? "You can invite people to view this model."
+              : "“Can edit” lets them change the model, make branches and save versions. A personal “View only” share can coexist with edit access through a team."
             : options.mail
               ? "Send a confirmation link from Settings to confirm your address before inviting someone."
               : "This server sends no email. Ask whoever runs it to confirm your address, or link a sign-in provider in Settings before inviting someone."}</CardDescription>
@@ -947,8 +977,8 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </Field>
           <Field>
             <Label htmlFor="share-role">Can</Label>
-            <NativeSelect id="share-role" name="role" defaultValue="edit">
-              <option value="edit">Edit</option>
+            <NativeSelect id="share-role" name="role" defaultValue={canInviteEditors ? "edit" : "view"}>
+              {canInviteEditors && <option value="edit">Edit</option>}
               <option value="view">View only</option>
             </NativeSelect>
           </Field>
@@ -957,7 +987,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </Button>
         </form> : <CardContent><Button asChild><a href="/settings">Go to Settings</a></Button></CardContent>}
       </Card>
-      {options.offer ? (
+      {owner && (options.offer ? (
         <Card>
           <CardHeader>
             <CardTitle>Ownership offered to {options.offer.recipient_name}</CardTitle>
@@ -990,7 +1020,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
             </ConfirmForm>
           </CardContent>
         </Card>
-      )}
+      ))}
       <div>
         <Button asChild variant="ghost">
           <a href="/models">← Back to my models</a>
@@ -1506,6 +1536,7 @@ function ApprovalButtons({ item, stale = false }: { item: PendingApproval; stale
   if (item.state !== "waiting") return null;
   return (
     <form method="post" action={`/approvals/${item.id}`} className="flex flex-wrap gap-2">
+      {hasPullPicture(item) && <input type="hidden" name="pictureReview" value={item.id} />}
       {stale ? null : (
         <Button type="submit" name="decision" value="approve" data-testid="approve">
           Approve
@@ -1518,8 +1549,28 @@ function ApprovalButtons({ item, stale = false }: { item: PendingApproval; stale
   );
 }
 
+// Older linked requests and library saves only have the technical request.
+function linkedProposal(item: PendingApproval) {
+  if (!isLinkedAlias(item.modelId) || item.kind !== "edit" || item.details.length < 3) return null;
+  const [scope, instruction, ...request] = item.details;
+  return { scope, instruction, request };
+}
+
+function LinkedScope({ item }: { item: PendingApproval }) {
+  const edit = linkedProposal(item);
+  if (!edit) return null;
+  return (
+    <div className="grid gap-1 text-sm/relaxed break-words">
+      <p className="font-semibold">{item.modelName}</p>
+      <p>{edit.scope}</p>
+      {item.state === "waiting" ? <p>{edit.instruction}</p> : null}
+    </div>
+  );
+}
+
 /** A request with a plan is approved on its own page; one the model has moved past can only be dismissed. */
 function ApprovalListActions({ item, outdated }: { item: PendingApproval; outdated: string | undefined }) {
+  if (hasPullPicture(item)) return <Button asChild size="sm" variant="outline"><a href={`/approvals/${item.id}`}>Review picture</a></Button>;
   if (item.kind !== "retry" || !approvalPlanEvidence(item.landing)) return <ApprovalButtons item={item} />;
   const review = <Button asChild size="sm" variant="outline"><a href={`/approvals/${item.id}`}>{outdated ? "See what changed" : "Review before and after"}</a></Button>;
   return (
@@ -1535,13 +1586,21 @@ function ApprovalListActions({ item, outdated }: { item: PendingApproval; outdat
   );
 }
 
-export function approvalsPage(config: WebConfig, user: UserRow, items: readonly PendingApproval[], hosted: readonly HostedApprovalCard[] = [], unavailable = false): string {
+export function approvalsPage(config: WebConfig, user: UserRow, items: readonly PendingApproval[], hosted: readonly HostedApprovalCard[] = [],
+  unavailable = false, navigation?: { back: boolean; next: string | undefined }): string {
+  const more = navigation?.next && <Button asChild variant="outline"><a href={`/approvals?after=${navigation.next}`}>More requests</a></Button>;
   const outdated = new Map(waitingApprovalsOf(user.id).map((w) => [w.id, w.outdated]));
   return page(
     <>
       <PageTitle lede="Review a request and its exact scope before choosing what happens next.">Approvals</PageTitle>
       {unavailable && <p role="alert">Project checkpoints are unavailable. <a href="/approvals">Reload approvals</a></p>}
-      {items.length === 0 && hosted.length === 0 && !unavailable ? (
+      {(more || navigation?.back) && <nav aria-label="Project requests" className="flex flex-wrap items-center gap-3">
+        {navigation?.back && <Button asChild variant="outline"><a href="/approvals">Back to first requests</a></Button>}
+        {more && <span>{hosted.length} project {hosted.length === 1 ? "request" : "requests"} on this page. More available.</span>}
+        {more}
+      </nav>}
+      {navigation?.back && !hosted.length && !more && <p>No more project requests on this page.</p>}
+      {!items.length && !hosted.length && !unavailable && !navigation?.back && !more ? (
         <Empty>
           <EmptyHeader>
             <EmptyTitle>Nothing waiting</EmptyTitle>
@@ -1558,7 +1617,7 @@ export function approvalsPage(config: WebConfig, user: UserRow, items: readonly 
                 <CardHeader>
                   <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                     <a href={`/approvals/${item.id}`} className="min-w-0 break-words">
-                      {approvalTitle(item)}
+                      {linkedProposal(item) ? item.summary : approvalTitle(item)}
                     </a>{" "}
                     <ApprovalBadge item={item} outdated={outdated.get(item.id) !== undefined} />
                   </CardTitle>
@@ -1566,6 +1625,7 @@ export function approvalsPage(config: WebConfig, user: UserRow, items: readonly 
                     {item.clientName} · {formatWhen(new Date(item.createdAt).toISOString())}
                   </CardDescription>
                 </CardHeader>
+                <LinkedScope item={item} />
                 {item.outcome ? <CardDescription>{item.outcome}</CardDescription> : null}
                 <ApprovalListActions item={item} outdated={outdated.get(item.id)} />
               </Card>
@@ -1574,6 +1634,7 @@ export function approvalsPage(config: WebConfig, user: UserRow, items: readonly 
         </ul>
       )}
       {hosted.length ? <ul className="flex flex-col gap-3" aria-label="Project checkpoints">{hosted.map(item => <li key={item.id}><Card><CardHeader><CardTitle>{item.title}</CardTitle><CardDescription>{item.summary}</CardDescription></CardHeader><CardFooter><Button asChild variant="outline"><a href={`/approvals/${item.id}`}>Review request</a></Button></CardFooter></Card></li>)}</ul> : null}
+      {hosted.length > 1 && more}
     </>,
     { title: "Approvals", user: frameUser(user), quote: config.quote, current: "approvals" },
   );
@@ -1625,11 +1686,15 @@ function ApprovalWords({ lines, label }: { readonly lines: readonly string[]; re
 }
 
 export function approvalPage(config: WebConfig, user: UserRow, item: PendingApproval, mode: ApprovalPlanMode = "overlay", standing?: ApprovalStanding): string {
-  const title = approvalTitle(item);
+  const proposal = linkedProposal(item);
+  const picture = approvalPicture(item);
+  const title = proposal ? item.summary : approvalTitle(item);
   const outdated = item.state === "waiting" && standing ? outdatedWords(standing) : undefined;
   const saved = savedByNewer(item.landing);
   const review = item.kind === "retry" ? approvalPlanEvidence(item.landing) : undefined;
   const canReturn = !outdated && item.state === "waiting" && Boolean(requestedPlanReview(item.landing));
+  // A linked alias only opens through the host's listing. The local editor cannot resolve it.
+  const linked = isLinkedAlias(item.modelId);
   const [baseId, copyId] = item.modelId.split("~");
   const modelHref = baseId ? `/m/${encodeURIComponent(baseId)}${copyId ? `?branch=${encodeURIComponent(copyId)}` : ""}` : null;
   // The request word for word, as the assistant sent it, under the plain title.
@@ -1647,14 +1712,32 @@ export function approvalPage(config: WebConfig, user: UserRow, item: PendingAppr
           <span className="min-w-0 break-words">{title}</span> <ApprovalBadge item={item} outdated={outdated !== undefined} />
         </CardTitle>
         <CardDescription>
-          {item.clientName} wants to make this change in {modelHref ? <a href={modelHref}>“{item.modelName}”</a> : item.modelName}, asked {formatWhen(new Date(item.createdAt).toISOString())}.
+          {linked ? (
+            <>{item.clientName} asked {formatWhen(new Date(item.createdAt).toISOString())}. <a href="/models">Find the linked project in My models</a></>
+          ) : (
+            <>{item.clientName} wants to make this change in {modelHref ? <a href={modelHref}>“{item.modelName}”</a> : item.modelName}, asked {formatWhen(new Date(item.createdAt).toISOString())}.</>
+          )}
         </CardDescription>
       </CardHeader>
       {outdated ? <Alert variant="destructive" role="status" data-testid={standing?.state === "conflict" ? "approval-conflict" : "approval-stale"}>{outdated}</Alert> : null}
       {saved ? <Alert role="status" data-testid="approval-already-saved">{item.outcome}</Alert> : null}
-      {read.before.length > 0 ? <ApprovalWords lines={read.before} label={read.block ? "What the assistant sent" : "Exactly what changes"} /> : null}
+      {proposal ? (
+        <CardContent className="grid gap-3">
+          <LinkedScope item={item} />
+          <details className="min-w-0 text-sm text-(--mutiny-muted)">
+            <summary className="cursor-pointer py-2">Technical request</summary>
+            <ApprovalWords lines={proposal.request} label="Technical request" />
+          </details>
+        </CardContent>
+      ) : read.before.length > 0 ? <ApprovalWords lines={read.before} label={read.block ? "What the assistant sent" : "Exactly what changes"} /> : null}
       {read.block ? <ConsequencesCard block={read.block} /> : null}
       {read.after.length > 0 ? <ApprovalWords lines={read.after} label="Also" /> : null}
+      {picture && <CardContent>
+        <figure className="overflow-auto">
+          <img className="max-w-full" src={picture.dataUrl} alt={picture.alt} />
+          <figcaption className="break-words">{picture.alt}</figcaption>
+        </figure>
+      </CardContent>}
       {review ? <ApprovalPlanView id={item.id} review={review} mode={mode} canReturn={canReturn} /> : null}
       {item.state === "waiting" && standing?.state === "rebased" ? (
         <Alert role="status" data-testid="approval-rebased">
@@ -1793,4 +1876,77 @@ export function messagePage(config: WebConfig, user: UserRow | null, title: stri
     </Card>,
     { title, user: user ? frameUser(user) : null, quote: user ? config.quote : null, narrow: true },
   );
+}
+
+export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, revision: number,
+  files: readonly ModelFile[], groups: Directory["groups"], items: readonly Release[]): string {
+  const url = `/models/${model.id}/releases`;
+  return page(<>
+    <PageTitle lede="Later edits stay private. Withdraw a link to stop new visits. Anyone with a public link can keep a copy.">
+      Releases for {model.name}
+    </PageTitle>
+    <Card>
+      <CardHeader>
+        <CardTitle>Save Main · revision {revision}</CardTitle>
+        <CardDescription>Includes the guest walk, visible shapes and shared game views. To set the arrival camera, save a shared 3D view with ID guest-start. Private views and editing history stay out.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {user.email_confirmed_at ? <form action={url} method="post" className="flex flex-col gap-4">
+          <input type="hidden" name="revision" value={revision} />
+          <Field><Label htmlFor="title">Public title</Label><Input id="title" name="title" required maxLength={100} /></Field>
+          <Field><Label htmlFor="description">About this project and company</Label>
+            <Textarea id="description" name="description" maxLength={400} /></Field>
+          <Field><Label htmlFor="organization">Company credit</Label>
+            <NativeSelect id="organization" name="organization" defaultValue="">
+              <option value="">No company</option>
+              {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </NativeSelect>
+            <FieldHint>Only organizations you manage that already have access to this model appear here.</FieldHint>
+          </Field>
+          <Field><Label htmlFor="slug">Company project URL slug (optional)</Label>
+            <Input id="slug" name="slug" maxLength={120} pattern="[a-z0-9\\-]*" placeholder="river-house" /></Field>
+          <Field><Label htmlFor="file">Drawing set</Label>
+            <NativeSelect id="file" name="file" defaultValue="">
+              <option value="">Walk only</option>
+              {files.map(f => <option key={f.id} value={f.id}>{f.name} · {f.created_at}</option>)}
+            </NativeSelect>
+            <FieldHint>Print a PDF set at this revision to include it. Review every page, including title blocks and personal details.</FieldHint>
+          </Field>
+          <Button type="submit" name="action" value="save">Save private snapshot</Button>
+        </form> : <p>Confirm your email in Settings to save a release.</p>}
+      </CardContent>
+    </Card>
+    {items.map(item => {
+      const link = config.origin + "/showcase/" + item.link;
+      return <Card key={item.id}>
+        <CardHeader>
+          <CardTitle>{item.title} · revision {item.revision}</CardTitle>
+          <CardDescription>{item.link ? "Public link" : "Private snapshot"}{item.listed ? " · Mutiny showcase" : ""}{item.portfolio ? " · Company portfolio" : ""}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {item.company && <strong>{item.company} {item.slug}</strong>}
+          <p>{item.description}</p>
+          <p>{item.fileName ? "PDF included · " + item.fileName : "No drawings"}</p>
+          {item.omissions > 0 && <p>Some shapes, lighting or media may be missing. Check the walkthrough before sharing.</p>}
+          <a className="underline" href={item.link ? link : "/showcase-preview/" + item.id} target="_blank" rel="noreferrer">Open walk and check drawings ↗</a>
+          <form action={url} method="post" className="flex flex-col gap-3">
+            <input type="hidden" name="id" value={item.id} />
+            {item.link ? <>
+              <input type="hidden" name="link" value={item.link} />
+              <Label>Public link<Input readOnly value={link} /></Label>
+              <Label>Embed on any website<Textarea readOnly value={`<iframe src="${link}" title="3D walkthrough" width="100%" height="600" loading="lazy" allowfullscreen referrerpolicy="no-referrer"></iframe>`} /></Label>
+              <Button type="submit" name="action" value="withdraw" variant="outline">Withdraw public link and listings</Button>
+            </> : <>
+              <label><input type="checkbox" name="listed" value="yes" /> List on the Mutiny BIM homepage</label>
+              {item.organization && <label><input type="checkbox" name="portfolio" value="yes" /> List in the public {item.company} portfolio feed</label>}
+              <label><input type="checkbox" name="consent" value="yes" required /> I have permission to share this walk and any attached PDF with everyone.</label>
+              <Button type="submit" name="action" value="publish">Make public and get embed code</Button>
+              <Button type="submit" name="action" value="discard" variant="ghost" formNoValidate>Delete private snapshot</Button>
+            </>}
+          </form>
+        </CardContent>
+      </Card>;
+    })}
+    <a href={`/models/${model.id}/share`}>Back to sharing</a>
+  </>, { title: "Showcase releases", user: frameUser(user), quote: config.quote, flash: null });
 }

@@ -4,6 +4,8 @@ import { KernelError, TrackedReader } from "../model";
 import { stampNewElements } from "../organization/rules";
 import { MESH_FILE_KIND } from "../part-model/mesh-file";
 import { draftElements } from "../store";
+import { carryRevision } from "../revision-carry";
+import { hasKeptSets } from "./kept-sets";
 import type { BimElement, ElementId, ModelState } from "../types";
 import { landingRecord, restoreRunEnds } from "./extension-origins";
 import { provenanceOf } from "./source-of";
@@ -11,6 +13,7 @@ import { validateModel } from "../validate";
 import { isProjectAssetRecord } from "../materials/project";
 import { peerReads } from "../elements/feature";
 import { ROUTING_PIPE_HEADINGS_FEATURE } from "../routing/types";
+import { WALLS_CUTS_FEATURE } from "../contract-features";
 
 /**
  * Landing an import on a branch (round 9 I9). The model server applies a
@@ -38,8 +41,12 @@ function sharedByContent(r: BimElement): boolean {
   return r.kind === "part_type" || r.kind === "level" || String(r.kind) === MESH_FILE_KIND;
 }
 
-/** Import supplies records rather than using route commands, so both raw landing and its refusal census enforce the feature. */
-function importHeadingPolicyRefusal(r: BimElement): { code: "invalid_value" | "unsupported_geometry"; message: string; elementIds: ElementId[] } | undefined {
+/** Import supplies records rather than using commands, so both raw landing and its refusal census enforce what the peers can store. */
+function importPolicyRefusal(r: BimElement): { code: "invalid_value" | "unsupported_geometry"; message: string; elementIds: ElementId[] } | undefined {
+  // A server that drops a wall's recesses would keep it whole.
+  if (r.kind === "wall" && r.cuts && r.cuts.length > 0 && !peerReads(WALLS_CUTS_FEATURE)) {
+    return { code: "unsupported_geometry", message: "This model server does not store recesses in walls yet. Nothing changed.", elementIds: [r.id] };
+  }
   if (r.kind !== "mep_system" || r.design?.pipe?.planHeadings === undefined) return undefined;
   if (r.domain !== "pipe" || (r.design.pipe.planHeadings !== "any" && r.design.pipe.planHeadings !== null)) {
     return { code: "invalid_value", message: "Invalid pipe plan headings. Nothing changed.", elementIds: [r.id] };
@@ -56,8 +63,8 @@ export function landImportChunk(model: ModelState, records: readonly BimElement[
   const working = draftElements(model.elements);
   const touched: ElementId[] = [];
   for (const r of records) {
-    const headingRefusal = importHeadingPolicyRefusal(r);
-    if (headingRefusal) return { ok: false, error: headingRefusal };
+    const policyRefusal = importPolicyRefusal(r);
+    if (policyRefusal) return { ok: false, error: policyRefusal };
     if (reader.find(r.id) || working[r.id] !== model.elements[r.id]) {
       return { ok: false, error: { code: "already_exists", message: `${r.id} is already in this model; an import only adds. Nothing changed.`, elementIds: [r.id] } };
     }
@@ -68,7 +75,23 @@ export function landImportChunk(model: ModelState, records: readonly BimElement[
     touched.push(r.id);
   }
   if (touched.length === 0) return { ok: false, error: { code: "invalid_value", message: "Nothing to import in this part of the model. Nothing changed.", elementIds: [] } };
-  return finish(reader, working, touched, [], () => []);
+  const result = finish(reader, working, touched, [], () => []);
+  if (!result.ok) return result;
+  // The plan starts runs at zero. Only after the whole joined group lands do we know
+  // what each run carries. Keep that baseline apart from its shape and source values.
+  const landed = result.model.elements;
+  let stamped: Record<string, BimElement> | undefined;
+  const runs: ElementId[] = [];
+  for (const id of touched) {
+    const el = landed[id];
+    if (el?.kind !== "run_segment" || !el.provenance || !hasKeptSets(el)) continue;
+    stamped ??= draftElements(landed);
+    stamped[id] = { ...el, provenance: { ...el.provenance, ifcFlowAtImport: el.flow } };
+    runs.push(id);
+  }
+  if (!stamped) return result;
+  carryRevision(landed, stamped, runs);
+  return { ...result, model: { ...result.model, elements: stamped } };
 }
 
 /** Whether a record is joined to anything: the common case is that it isn't, and this allocates nothing to say so. */
@@ -193,8 +216,8 @@ export function importRefusals(model: ModelState, records: readonly BimElement[]
   for (const r of records) {
     if (model.elements[r.id] || seen.has(r.id)) refuse(r.id, `${r.id} is already in this model; an import only adds. Nothing changed.`);
     else {
-      const headingRefusal = importHeadingPolicyRefusal(r);
-      if (headingRefusal) refuse(r.id, headingRefusal.message);
+      const policyRefusal = importPolicyRefusal(r);
+      if (policyRefusal) refuse(r.id, policyRefusal.message);
       else if (!sharedByContent(r) && !isProjectAssetRecord(r) && typeof provenanceOf(r) !== "object") refuse(r.id, `${r.id} doesn't say which linked model it came from. Nothing changed.`);
     }
     seen.add(r.id);
