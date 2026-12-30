@@ -36,6 +36,16 @@ function check(...args: Parameters<typeof checkRoomLayout>): RoomLayoutCheck {
 }
 const kinds = (out: RoomLayoutCheck) => out.pieces.map((p) => [p.id, p.status, p.clashes.map((c) => `${c.kind}:${c.with}`)]);
 
+describe("proposeRoomLayout", () => {
+  it("refuses a dense grid before evaluating individual places", () => {
+    const result = proposeRoomLayout(office(), {
+      spaceId: "R", name: "dense", stepMm: 25,
+      items: [{ key: "chair", label: "Chair", count: 1, widthMm: 500, depthMm: 500, heightMm: 900, baseMm: 0, place: "open", clearFrontMm: 0, clearSideMm: 0 }],
+    });
+    expect(result).toEqual({ refused: expect.stringContaining("more than 20000 places") });
+  });
+});
+
 describe("checkRoomLayout", () => {
   it("keeps a clearance above the door band, at its own height", () => {
     const panel = partDefinition("High panel", { typeName: "A", category: "generic", geometry: [{ kind: "box", center: [0, 0, 40], size: [1200, 600, 80] }], typeParams: [], typeValues: {}, instanceParams: [],

@@ -110,11 +110,10 @@ const middleOf = (rings: readonly (readonly Vec2[])[]): Vec2 => {
 };
 
 /** Both ends and every step between, so a piece can sit tight in either corner. */
-function along(from: number, to: number, step: number): number[] {
-  if (to < from - SAME_MM) return [];
-  const out: number[] = [];
-  for (let v = from; v < to - SAME_MM; v += step) out.push(v);
-  return [...out, Math.max(from, to)];
+function* along(from: number, to: number, step: number): Generator<number> {
+  if (to < from - SAME_MM) return;
+  for (let v = from; v < to - SAME_MM; v += step) yield v;
+  yield Math.max(from, to);
 }
 
 function placesOf(reader: RoomLayoutReader, item: LayoutItem, stepMm: number): { at: Vec2; rotationDeg: number }[] | null {
@@ -138,12 +137,16 @@ function placesOf(reader: RoomLayoutReader, item: LayoutItem, stepMm: number): {
     return out;
   }
   const xs = outlines.flat().map((p) => p.x), ys = outlines.flat().map((p) => p.y), middle = middleOf(outlines);
+  const xMin = Math.min(...xs), xMax = Math.max(...xs), yMin = Math.min(...ys), yMax = Math.max(...ys);
   const turns = item.clearFrontMm > 0 ? [0, 90, 180, 270] : [0, 90];
   for (const rotationDeg of turns) {
     const [w, d] = rotationDeg % 180 === 0 ? [item.widthMm, item.depthMm] : [item.depthMm, item.widthMm];
-    for (const x of along(Math.min(...xs) + w / 2, Math.max(...xs) - w / 2, stepMm)) {
-      for (const y of along(Math.min(...ys) + d / 2, Math.max(...ys) - d / 2, stepMm)) out.push({ at: { x, y }, rotationDeg });
-      if (out.length > MOST_PLACES) return null;
+    if (yMax - d / 2 < yMin + d / 2 - SAME_MM) continue;
+    for (const x of along(xMin + w / 2, xMax - w / 2, stepMm)) {
+      for (const y of along(yMin + d / 2, yMax - d / 2, stepMm)) {
+        if (out.length >= MOST_PLACES) return null;
+        out.push({ at: { x, y }, rotationDeg });
+      }
     }
   }
   const far = (p: Vec2): number => Math.hypot(p.x - middle.x, p.y - middle.y);
