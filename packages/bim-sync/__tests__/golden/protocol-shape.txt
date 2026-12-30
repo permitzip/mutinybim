@@ -164,6 +164,7 @@ servicesRegistry = services:registry
 signoffsCheckingContext = signoffs:checking_context
 signoffsDispositions = signoffs:dispositions
 siteCrs = site:crs
+siteLargeMassing = site:large_massing
 siteLocation = site:location
 slabsEdgeThickening = slabs:edge_thickening
 spacesBounded = spaces:bounded
@@ -394,6 +395,7 @@ services:registry
 signoffs:checking_context
 signoffs:dispositions
 site:crs
+site:large_massing
 site:location
 slabs:edge_thickening
 spaces:bounded
@@ -610,6 +612,7 @@ services:registry
 signoffs:checking_context
 signoffs:dispositions
 site:crs
+site:large_massing
 site:location
 slabs:edge_thickening
 spaces:bounded

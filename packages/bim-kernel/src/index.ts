@@ -184,6 +184,7 @@ export { BUILTIN_PIPE_MATERIAL_CODES, pipeMaterialOf, pipeMaterialShortCode } fr
 export * from "./routing/pipe/design";
 export * from "./routing/pipe/sizing-core";
 export * from "./routing/pipe/families";
+export * from "./routing/pipe/branch-takeoffs";
 export * from "./routing/pipe/geometry";
 export * from "./routing/pipe/gravity";
 export * from "./routing/pipe/run-checks";

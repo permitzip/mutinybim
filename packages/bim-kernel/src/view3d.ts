@@ -11,6 +11,7 @@ import { componentBaseMm, flatFinishSkin, storedComponentHeightMm } from "./elem
 import { elementSlots, elementValues, freezeElements } from "./store";
 import { activePackSet } from "./packs/scope";
 import type { PackSet } from "./packs/set";
+import type { PhaseStanding } from "./organization/standing";
 import { aabbOf, type Aabb3, type Point3 } from "./math/point-bounds";
 import { VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE, VIEW_WALKER_FEATURE, walkProfileNeedsWalker, walkProfileSchema, type WalkProfile } from "./walk/body";
 import type { DetailLevel, ViewProps } from "./documents";
@@ -336,15 +337,15 @@ function floorOf(model: ModelState, el: BimElement): number {
  * height), else at the floor. Physical studies can request solid bodies
  * only, so a symbol or path never stands in for a solid. A print fit
  * requests the bodies drawn at its detail, including floors and ceilings. */
-export function elementsAabb(model: ModelState, ids: readonly string[], options?: { readonly solidOnly?: boolean; readonly printedDetail?: DetailLevel }): Aabb3 | null {
+export function elementsAabb(model: ModelState, ids: readonly string[], options?: { readonly solidOnly?: boolean; readonly printedDetail?: DetailLevel; readonly standing?: PhaseStanding }): Aabb3 | null {
   const points: Point3[] = [];
   for (const id of ids) {
     const el = model.elements[id];
     if (!el || NOT_MODEL.has(el.kind) || ("deleted" in el && el.deleted) || (el.kind === "part" && el.planned !== undefined)) continue;
     const floor = floorOf(model, el);
     const solid = options?.printedDetail
-      ? viewSolid3d(model, el, floor, undefined, options.printedDetail)
-      : elementSolid(model, el, floor);
+      ? viewSolid3d(model, el, floor, options.standing, options.printedDetail)
+      : elementSolid(model, el, floor, "display", options?.standing);
     const before = points.length;
     for (const piece of solid?.pieces ?? []) points.push(...piece.r0, ...piece.r1);
     if (solid?.mesh) points.push(...meshAabbCorners(solid.mesh.positions));
