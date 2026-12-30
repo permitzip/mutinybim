@@ -6573,6 +6573,9 @@ export const equipment = {
    * Say which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall. Clash
    * checks then leave out the overlap with that element, for as long as the part stands inside it. What comes out of it
    * is `cast-in-host`, and every other clash of the part stays. Nothing moves. Null takes the statement off.
+   *
+   * A sleeve, hollow right through, has to come out at both faces of its wall or slab instead. What is wholly in its
+   * bore there, a pipe or a damper, meets no wall and is listed as a penetration to seal.
    */
   castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void {
     ctx.edit({ type: "set_cast_in", partIds: typeof partIds === "string" ? [partIds] : [...partIds], hostId: host });
