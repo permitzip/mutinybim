@@ -788,7 +788,7 @@ drafting.arc :: arc(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; c
 drafting.arcRadius :: arcRadius(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; start: PlanPoint; end: PlanPoint; radius: Measure; toward: PlanPoint; id?: string }): string
 drafting.arcTangent :: arcTangent(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; start: PlanPoint; from: PlanPoint; end: PlanPoint; id?: string }): string
 drafting.batt :: batt(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; thickness: Measure; id?: string }): string
-drafting.breakLine :: breakLine(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; maskSide?: "left" | "right" | "none"; maskDepth?: Measure; id?: string }): { readonly breakLineId: string; readonly maskId?: string }
+drafting.breakLine :: breakLine(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; maskSide?: "left" | "right" | "none"; maskDepth?: Measure; cuts?: readonly (string | DraftPlaced)[]; id?: string }): { readonly breakLineId: string; readonly maskId?: string }
 drafting.calloutStack :: calloutStack(ctx: ScriptContext, spec: DraftCalloutStackSpec): string[]
 drafting.catalog :: catalog(ctx: ScriptContext): { readonly components: readonly { readonly id: string; readonly name: string; readonly category: string; readonly widthIn: number; readonly heightIn: number; readonly linear: boolean; readonly options?: readonly { readonly name: string; readonly label: string; readonly kind: "choice" | "count" | "length" | "flag" | "text"; readonly values?: readonly string[]; readonly min?: number; readonly max?: number; readonly minIn?: number; readonly maxIn?: number; readonly maxLength?: number; readonly default: string | number | boolean; readonly help?: string }[] }[]; readonly hatchPatterns: readonly HatchPattern[]; readonly regionTones: readonly RegionTone[]; readonly lineStyles: readonly { readonly id: DetailLineStyleId; readonly name: string }[]; readonly linePatterns: readonly LinePattern2D[]; readonly lineWeights: readonly LineWeight2D[]; readonly leaderArrows: readonly NoteLeaderArrow[] }
 drafting.chain :: chain(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points: readonly PlanPoint[]; closed?: boolean; id?: string }): string[]
@@ -808,6 +808,7 @@ drafting.graphicStyle :: graphicStyle(ctx: ScriptContext, spec: { name: string; 
 drafting.graphicsProfile :: graphicsProfile(ctx: ScriptContext, spec: { view: string; profile: string | null }): void
 drafting.group :: group(ctx: ScriptContext, spec: { view: string; items: readonly string[]; group: string }): void
 drafting.groups :: groups(ctx: ScriptContext, view: string): readonly DraftGroupInfo[]
+drafting.groutBed :: groutBed(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; thickness: Measure; projection?: Measure; id?: string }): string
 drafting.leaderRoutes :: leaderRoutes(ctx: ScriptContext, view: string): LeaderRouteInView[]
 drafting.leaderRouting :: leaderRouting(ctx: ScriptContext, spec: { view: string; note: string; route: "auto" | "manual"; leaders?: number[]; elbow?: PlanPoint }): void
 drafting.line :: line(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; from: PlanPoint; to: PlanPoint; id?: string }): string
