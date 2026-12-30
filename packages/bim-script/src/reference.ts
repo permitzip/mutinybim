@@ -8046,7 +8046,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; stageAt?: { ids: string[]; at: (string | number)[] }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -20397,6 +20397,74 @@ export interface DecisionReach {
   readonly findings: readonly FindingTraceEntry[]; readonly questions: readonly FindingRecordLink[];
   readonly determinations: readonly FindingRecordLink[]; readonly sheets: readonly SheetElementMatch[];
   readonly findingSourcesRead: readonly string[];
+}
+export type AsBuiltChangeCategory = "moved" | "resized" | "retyped" | "added" | "removed";
+export interface AsBuiltMovement {
+  readonly dxMm: number; readonly dyMm: number; readonly dzMm: number;
+  readonly planarMm: number; readonly verticalMm: number; readonly distance3dMm: number;
+}
+export interface AsBuiltDimensionChange {
+  readonly dimension: string; readonly beforeMm: number | null; readonly afterMm: number | null;
+  readonly beforeText: string; readonly afterText: string;
+}
+export interface AsBuiltResize {
+  readonly before: string; readonly after: string; readonly changes: readonly AsBuiltDimensionChange[];
+}
+export interface AsBuiltRetype {
+  readonly beforeTypeId: string | null; readonly beforeTypeName: string | null;
+  readonly afterTypeId: string | null; readonly afterTypeName: string | null;
+}
+export type AsBuiltReasonKind = "question" | "divergence" | "finding_decision" | "determination";
+export interface AsBuiltReason {
+  readonly kind: AsBuiltReasonKind; readonly id: string; readonly label: string;
+  readonly status: string; readonly summary: string; readonly recordType?: string;
+}
+export interface AsBuiltElementDifference {
+  readonly elementId: string; readonly kind: string; readonly label: string; readonly levelId: string | null;
+  readonly categories: readonly AsBuiltChangeCategory[];
+  readonly movement: AsBuiltMovement | null; readonly resize: AsBuiltResize | null; readonly retype: AsBuiltRetype | null;
+  readonly reasons: readonly AsBuiltReason[]; readonly hasRecordedReason: boolean; readonly reasonSummary: string;
+}
+export interface AsBuiltDifferencesCounts {
+  readonly total: number; readonly moved: number; readonly resized: number; readonly retyped: number;
+  readonly added: number; readonly removed: number; readonly withReason: number; readonly withoutReason: number;
+}
+export interface AsBuiltDifferencesSpec {
+  readonly from?: string; readonly to?: string; readonly compareEdits?: boolean;
+  readonly baseline?: { readonly elements: Readonly<Record<string, unknown>> };
+  readonly asBuilt?: { readonly elements: Readonly<Record<string, unknown>> };
+  readonly elementIds?: readonly string[]; readonly kinds?: readonly string[]; readonly levelIds?: readonly string[];
+  readonly moveToleranceMm?: number; readonly sizeToleranceMm?: number;
+}
+export interface AsBuiltDifferencesResult {
+  readonly from?: { readonly versionId: string; readonly name: string; readonly revision: number };
+  readonly to?: { readonly versionId: string; readonly name: string; readonly revision: number };
+  readonly differences: readonly AsBuiltElementDifference[];
+  readonly counts: AsBuiltDifferencesCounts;
+  readonly checkedCount: number;
+}
+export type FeedbackLogRecordKind = "question" | "finding_decision" | "determination" | "divergence";
+export interface FeedbackLogEntry {
+  readonly id: string; readonly kind: FeedbackLogRecordKind; readonly recordType: string;
+  readonly label: string; readonly status: string; readonly statusWords: string;
+  readonly summary: string; readonly actor: string; readonly date: string;
+  readonly elementIds: readonly string[]; readonly elementLabels: readonly string[];
+}
+export interface FeedbackLogScheduleBlock {
+  readonly template: string; readonly options: Readonly<Record<string, string>>;
+}
+export interface FeedbackLogScheduleSpec {
+  readonly statuses?: readonly string[]; readonly kinds?: readonly FeedbackLogRecordKind[];
+  readonly elementIds?: readonly string[]; readonly title?: string; readonly sheet?: string;
+  readonly at?: { readonly x: Measure; readonly y: Measure };
+  readonly textSize?: Measure; readonly maxWidth?: Measure; readonly id?: string;
+}
+export interface FeedbackLogScheduleResult {
+  readonly entries: readonly FeedbackLogEntry[]; readonly total: number;
+  readonly byKind: Readonly<Record<FeedbackLogRecordKind, number>>;
+  readonly byStatus: Readonly<Record<string, number>>;
+  readonly filter: { readonly statuses: readonly string[] | null; readonly kinds: readonly FeedbackLogRecordKind[] | null; readonly elementIds: readonly string[] | null };
+  readonly block: FeedbackLogScheduleBlock; readonly itemId?: string;
 }
 export type RecordKind = "determination" | "rule" | "requirement_state" | "question" | "question_answer" | "submittal" | "divergence" | "construction_stage" | "issued_artifact" | "change_order" | (string & {});
 export interface RecordRef { readonly kind: RecordKind; readonly id: string; readonly lineageId?: string; }
