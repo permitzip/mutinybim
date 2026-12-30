@@ -1096,7 +1096,10 @@ export class WalkPlay implements SharedDriving {
     // Whatever goes along with it is drawn now, and can run into things too.
     this.fit(driven, rig);
     const keys = new Set<string>();
-    const press = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) keys.add(e.code); };
+    const press = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      keys.add(e.code);
+    };
     const release = (e: KeyboardEvent) => { keys.delete(e.code); };
     const drop = () => keys.clear();
     const page = typeof window === "undefined" ? null : window;
