@@ -1946,6 +1946,20 @@ Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect the
 
 For the connected assistant workflow, use [showcase-release](../../docs/CONNECT-AN-AGENT.md#publish-a-read-only-walkthrough-from-hosted-main). The owner can inspect status and approve saving, publishing or withdrawing one release at a time through the hosted script API.
 
+For a gallery, load one active walkthrough in a lazy iframe. Switch its
+source when a visitor picks another project. When a feed row includes
+`hasPoster: true`, use `/showcase/<id>/poster` for the thumbnail. The viewer
+also shows that image while the 3D model loads. Use the URL directly so the
+server can recheck publication on each request. Avoid image caches and proxies
+that would keep a withdrawn preview online.
+
+New private snapshots can include a 720 × 450 PNG rendered from geometry
+in the saved guest copy. This never reads the latest editor thumbnail.
+The image counts toward snapshot storage and follows the same public link
+and organization checks as the walk. Legacy releases, unsupported scenes
+and snapshots that exceed the rendering budget can omit the image. Their
+walkthroughs still work. There is no need to grant access to the source model.
+
 An unlisted public link works for anyone who has it. Copy the iframe into an HTTPS page. The Mutiny gallery and the organization portfolio are separate opt-ins. Company credit requires a current owner or manager of a shared organization. A portfolio site can fetch `/api/showcases?organization=<organization UUID>` without credentials and optionally pass a project slug in `slug`. The general gallery uses `/api/showcases`. Both return at most 24 releases, newest first. Build links from the app origin and `/showcase/<id>`. Check authority by organization ID, never by name. Withdrawal retires the URL, including its PDF and shape routes. It cannot recall downloaded copies.
 
 Back up `showcases.sqlite` on the same persistent volume as the single web authority. It holds immutable compressed guest scenes and their shape bytes. The chosen PDF remains in the existing file store, pinned by file ID, revision and content hash. The limits are 32 snapshots and 256 MiB per owner, 64 MiB per walk with shapes, 96 MiB of raw scene JSON and 1 GiB of snapshot payload per installation. Replicated hosts need shared release storage before enabling these routes.

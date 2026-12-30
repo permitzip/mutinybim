@@ -1368,7 +1368,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const rows = await showcases.catalog(organization, slug);
       return send(res, 200, "application/json", JSON.stringify(rows), { "access-control-allow-origin": "*", "x-content-type-options": "nosniff" });
     }
-    const visit = pathname.match(/^\/(showcase|showcase-preview)\/([a-f0-9-]{36})(?:\/(walk|drawings|shape))?$/);
+    const visit = pathname.match(/^\/(showcase|showcase-preview)\/([a-f0-9-]{36})(?:\/(walk|drawings|shape|poster))?$/);
     if (method === "GET" && visit?.[2]) {
       const preview = visit[1] === "showcase-preview";
       const owner = preview ? await sessionUser(req) : null;
@@ -1378,6 +1378,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const item = await showcases.resolve(visit[2], owner?.id);
       if (!item) throw new Refusal(404, "This showcase is unavailable.");
       const headers = { "x-content-type-options": "nosniff", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" };
+      if (visit[3] === "poster") {
+        const image = showcases.poster(item);
+        if (!image) throw new Refusal(404, NO_FILE);
+        return send(res, 200, "image/png", image, { ...headers,
+          ...(preview ? { "cross-origin-resource-policy": "same-origin" }
+            : { "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" }),
+        });
+      }
       if (visit[3] === "drawings") {
         const file = item.file ? await db.files.byId(item.file) : null;
         if (!file || !drawing(file, item.model, item.revision) || file.sha256 !== item.fileHash || !await mainDrawing(fileStore, file)) throw new Refusal(404, NO_FILE);
@@ -1406,7 +1414,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const ancestors = preview ? "'none'" : "https: 'self'";
       // Match VisualAssetManager's pinned Draco and KTX2 paths without permitting arbitrary remote assets.
       const decoders = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/ https://unpkg.com/three@0.187.0/examples/jsm/libs/basis/";
-      return html(res, 200, editorHtml(item.title, data, "system"), { ...headers,
+      return html(res, 200, editorHtml(item.title, data, "system", undefined, item.hasPoster ? pathname + "/poster" : undefined), { ...headers,
         "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: " + decoders + "; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors " + ancestors,
         "permissions-policy": "camera=(), microphone=(), geolocation=()",
       });
@@ -3847,7 +3855,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
   function editorHtml(modelName: string, pageData: string, scheme: string, opening?: {
     title: string; project: string; mainRevision: number; copyRevision: number;
-  }): string {
+  }, poster?: string): string {
+    // A single image spans the initial HTML, the walk fetch and the 3D build.
+    // Only explicit loading states cover the page, never errors or a ready canvas.
+    const cover = poster ? `<style>
+#walk-cover{display:none}
+#app:has(#loading,[data-walk-loading]) + #walk-cover{display:grid;position:fixed;inset:0;z-index:50;pointer-events:none;place-items:end center;background:#e8ecec url("${esc(poster)}") center/contain no-repeat}
+#walk-cover span{margin:24px;padding:8px 14px;border-radius:30px;color:white;background:#182326e6;font:500 14px/1.4 system-ui,sans-serif}
+</style>` : "";
     // The server has admitted this review. Keep decisions out of the loading
     // screen until the editor connects and rechecks this exact working copy.
     const loading = opening ? `<main id="loading" style="box-sizing:border-box;min-height:100dvh;display:grid;place-content:center;padding:24px;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;color-scheme:${scheme === "dark" ? "dark" : scheme === "light" ? "light" : "light dark"};background:Canvas;color:CanvasText">
@@ -3863,9 +3878,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 <html lang="en" data-mutiny-scheme="${esc(scheme)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(modelName)} · MutinyBIM</title>
 <link rel="icon" type="image/svg+xml" href="/assets/bim-ui/mutiny-icon.svg">
-<link rel="stylesheet" href="/dist/styles.css">
+<link rel="stylesheet" href="/dist/styles.css">${cover}
 <script type="application/json" id="mutinybim-page">${pageData}</script>
-</head><body><div id="app">${loading}</div>
+</head><body><div id="app">${loading}</div>${poster ? '<div id="walk-cover" aria-hidden="true"><span>Opening walkthrough…</span></div>' : ""}
 <script type="module" src="/dist/app.js"></script></body></html>`;
   }
 
