@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   CODE_OF_RECORD_KEY,
-  codesOfRecord,
   elementsOfKind,
   jurisdictionWithin,
   jurisdictionWords,
@@ -10,7 +9,7 @@ import {
   readRecordedCode,
   type ModelState,
 } from "@permitzip/bim-kernel";
-import { PROVISION_SET_POINT, type PackSet, type ProvisionSetRow } from "@permitzip/bim-pack/runtime";
+import { PROVISION_SET_POINT, resolveProvisionSet, type PackSet, type ProvisionSetRow } from "@permitzip/bim-pack/runtime";
 
 type ProvisionSet = ProvisionSetRow["set"];
 type Model = Pick<ModelState, "elements">;
@@ -39,23 +38,22 @@ const bare = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
 /** Null when a set doesn't come down to the base. */
 function candidateOf(set: ProvisionSet, byId: ReadonlyMap<string, ProvisionSet>, baseId: string): Candidate | null {
+  // Use the same cycle, depth, parameter and inheritance rules as other trades.
+  const result = resolveProvisionSet(set, (id) => byId.get(id) ?? null);
+  if (!result.ok || result.resolved.chain.at(-1) !== baseId) return null;
+  const { set: effective } = result.resolved;
   const chain: ProvisionSet[] = [];
-  let at: ProvisionSet | undefined = set;
-  while (at && !chain.includes(at)) {
-    chain.unshift(at);
-    if (at.id === baseId) {
-      const own = [...chain].reverse();
-      return {
-        set,
-        chain,
-        instrument: own.find((s) => s.instrument !== undefined)?.instrument ?? "",
-        edition: own.find((s) => s.edition !== undefined)?.edition ?? "",
-        jurisdiction: own.find((s) => s.jurisdiction !== undefined)?.jurisdiction,
-      };
-    }
-    at = "base" in at ? byId.get(at.base) : undefined;
+  for (const id of result.resolved.chain) {
+    const layer = byId.get(id);
+    if (!layer) return null;
+    chain.push(layer);
   }
-  return null;
+  const base = byId.get(baseId);
+  if (!base || "base" in base) return null;
+  // These reads consume the published units. Never reinterpret e.g. m² as ft².
+  const units = new Map(base.parameters.map((p) => [p.name, p.unit]));
+  if (effective.parameters.some((p) => units.has(p.name) && units.get(p.name) !== p.unit)) return null;
+  return { set, chain: chain.reverse(), instrument: effective.instrument, edition: effective.edition, jurisdiction: effective.jurisdiction };
 }
 
 /** Every place the project records. More than one means nobody has said which applies. */
@@ -117,21 +115,30 @@ function chooseSet(model: Model | null, disciplines: readonly string[], base: Ca
   const code = governingCode(model.elements, disciplines, [base, ...amended]);
   if (code === "unclear") return { chosen: base, notes: ["The project's code of record for these limits is recorded more than once or is incomplete, so no local amendment is applied."] };
 
-  const codes = codesOfRecord(model.elements).filter((c) => readRecordedCode(model.elements, c.discipline) !== null);
-  const named = amended.filter((s) => codes.some((c) => c.amendment && bare(c.amendment.id) === bare(s.set.id)));
   const adopter = code?.code?.jurisdiction;
+  const place = places[0] ?? (adopter ? [adopter.country, adopter.subdivision, adopter.locality].filter(Boolean).join("/") : undefined);
+  // A named amendment is scoped to this decision. Another discipline can use
+  // the same ID. An unavailable pin must not silently pick a different set.
+  const pin = code?.code?.amendment;
+  if (pin && code) {
+    const match = amended.find((s) => s.set.id === pin.id && (s.set.version ?? "1") === pin.version);
+    if (!match || !isCode(code, match) || (match.jurisdiction !== undefined && place !== undefined && placeFit(place, match.jurisdiction) === null)) {
+      return { chosen: base, notes: [`Cannot apply ${pin.id}@${pin.version} for ${codeWords(code)}${place ? ` in ${place}` : ""}. Verify the amendment, edition, jurisdiction and units.`] };
+    }
+    return { chosen: match, notes: [] };
+  }
   const fits = amended.flatMap((set) => {
     if (code && !isCode(code, set)) return [];
     // A set for no place in particular is another code's: it needs that code recorded, not the base it starts from.
     if (set.jurisdiction === undefined) return code && !isCode(code, base) ? [{ set, fit: 0 }] : [];
-    const place = places[0] ?? (adopter ? [adopter.country, adopter.subdivision, adopter.locality].filter(Boolean).join("/") : undefined);
     const fit = placeFit(place, set.jurisdiction);
     return fit === null ? [] : [{ set, fit }];
   });
   const best = Math.max(...fits.map((f) => f.fit));
-  const closest = named.length > 0 ? named : fits.filter((f) => f.fit === best).map((f) => f.set);
+  const closest = fits.filter((f) => f.fit === best).map((f) => f.set);
   // A set that amends another of these already includes it.
-  const top = closest.filter((s) => !closest.some((o) => o !== s && o.chain.includes(s.set)));
+  const parents = new Set(closest.flatMap((candidate) => candidate.chain.slice(0, -1)));
+  const top = closest.filter((s) => !parents.has(s.set));
   const [one] = top;
   if (one && top.length === 1) return { chosen: one, notes: [] };
   if (top.length > 1) return { chosen: base, notes: [`${top.map((s) => s.set.label).join(" and ")} both fit this project, so neither is applied. Name one as the amendment on its code of record.`] };

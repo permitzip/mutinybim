@@ -496,6 +496,21 @@ describe("IRC 2021 residential code checks (screening)", () => {
     }
   });
 
+  it("never borrows another trade’s amendment or substitutes for an incompatible pin", () => {
+    const set = withAmendments(amendment("orsc", 5, { jurisdiction: "US-OR" }), amendment("wa", 5.5, { jurisdiction: "US-WA" }));
+    const pin = { id: "orsc", version: "1" };
+    const other = decide(codeOfRecordDecision({ discipline: "energy", instrument: "IECC", edition: "2021", amendment: pin }));
+    expect(thresholdsFor(set, inPlace("US-WA"), other).provisionSetId).toBe("wa");
+    const fallback = { provisionSetId: IRC_2021_PROVISION_SET_ID, notice: expect.stringContaining("Cannot apply") };
+    const code = { instrument: "IRC", edition: "2021", amendment: pin };
+    expect(thresholdsFor(set, inPlace("US-WA"), underCode(code))).toMatchObject(fallback);
+    expect(thresholdsFor(set, inPlace("US-OR"), underCode({ ...code, edition: "2018" }))).toMatchObject(fallback);
+    expect(thresholdsFor(set, inPlace("US-OR"), underCode({ ...code, amendment: { ...pin, version: "2" } }))).toMatchObject(fallback);
+    const wrongUnits = withAmendments({ ...amendment("orsc", 5), base: IRC_2021_PROVISION_SET_ID,
+      changes: [{ change: "parameter", name: "egress_min_area_ft2", value: 0.5, unit: "m2", reason: "Different units" }] });
+    expect(thresholdsFor(wrongUnits, underCode(code))).toMatchObject(fallback);
+  });
+
   it("prefers the closest place, follows a named amendment, and refuses a tie", () => {
     const state = amendment("orsc", 5, { jurisdiction: "US-OR" });
     const city = amendment("portland", 5.2, { jurisdiction: "US/US-OR/Portland", base: "orsc" });
