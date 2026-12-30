@@ -15317,6 +15317,29 @@ export default defineScript({
 });
 ```
 
+## Prepare a showcase release
+
+Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.
+
+Run it: `npm run example -- showcase-snapshot --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/showcase-snapshot.ts`](../../packages/bim-script/examples/showcase-snapshot.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run npm run example -- showcase-snapshot --showcase to inspect the private walk.
+import { defineScript, rendering } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked the private guest walk before preparing a release." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { revision, startViewId, records, shapes, omitted } = rendering.showcaseSnapshot(ctx);
+    ctx.report("Private walk preview", { revision, startViewId, records, shapes, omitted });
+  },
+});
+```
+
 ## Look of a place: time of day, dark, fog, lamps, flashlight
 
 One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.
@@ -23220,6 +23243,73 @@ export default defineScript({
     ctx.report("Draft for an outside reader", draft.length ? draft : [story.total ? "No more decisions on this page." : "No decisions are recorded on this model yet."]);
     ctx.report("Private notes this draft could not see", documents.audienceWithheld(ctx).notes);
     ctx.report("Private notes in the draft", story.entries.filter((entry) => entry.privateNote !== undefined).length);
+  },
+});
+```
+
+## Independent outline and hatch/fill colours on 2D regions
+
+A plan placed on a sheet with a red-hatched setback region under an independent blue dashed outline and a green solid-filled zone under an orange outline, keeping Black-only print monochrome.
+
+Run it: `npm run example -- region-colours`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/region-colours.ts`](../../packages/bim-script/examples/region-colours.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Independent outline and hatch/fill colours on 2D drafted regions (#525).
+ *
+ * Draws a red-hatched setback region with a navy dashed outline and a teal
+ * solid-filled zone with a dark outline on a plan view placed on a sheet.
+ * Outline colour (`colour`) and hatch/fill colour (`fillColour`) stay
+ * independent, and Black-only print mode renders both in monochrome.
+ */
+import { building, defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const xy = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Draw 2D filled regions with independent outline and hatch/fill colours." },
+  reads: { levels: true, kinds: ["view", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const plan = documents.planView(ctx, {
+      level,
+      name: "Setback Plan",
+      scale: 100,
+      crop: { from: xy(0, 0), to: xy(60, 40) },
+    });
+    const sheet = documents.sheet(ctx, { number: "C-101", name: "Setback Colours", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: mm(260), y: mm(200) });
+
+    // Red diagonal hatch with an independent blue dashed outline.
+    const setbackId = drafting.region(ctx, {
+      view: plan,
+      rect: { corner: xy(5, 5), opposite: xy(28, 25) },
+      hatch: "diagonal",
+      pattern: "dashed",
+      colour: "#2563eb",
+      fillColour: "#dc2626",
+    });
+
+    // Green solid fill with an independent dark-orange outline.
+    const zoneId = drafting.region(ctx, {
+      view: plan,
+      rect: { corner: xy(32, 5), opposite: xy(55, 25) },
+      hatch: "solid",
+      colour: "#ea580c",
+      fillColour: "#16a34a",
+    });
+
+    ctx.report("Coloured regions", {
+      viewId: plan,
+      sheetId: sheet,
+      setback: { id: setbackId, outlineColour: "#2563eb", fillColour: "#dc2626", hatch: "diagonal" },
+      zone: { id: zoneId, outlineColour: "#ea580c", fillColour: "#16a34a", hatch: "solid" },
+    });
+    ctx.label("Add 2D regions with independent outline and hatch/fill colours");
   },
 });
 ```
@@ -54375,6 +54465,64 @@ export default defineScript({
 });
 ```
 
+## See whose plans draw an imported object in ink
+
+Draws the objects imported on Showcase G-921 on an architectural, a structural and a plumbing plan and reports, for each object, the discipline it is stored under, the disciplines its IFC class belongs to and its tone on each plan. The planters and the boulder, which their file calls only objects, are in ink on all three; the roof plate, an IFC slab, is grey on the plumbing plan.
+
+Run it: `npm run example -- imported-object-disciplines --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/imported-object-disciplines.ts`](../../packages/bim-script/examples/imported-object-disciplines.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- imported-object-disciplines --showcase
+ *
+ * Whose plans draw an imported object in ink?
+ *
+ * An IFC object that fits no category comes in as a generic model, stored under
+ * the discipline "general". A view drawn for one discipline still shows it as
+ * that discipline's own work when its IFC class belongs there. Showcase sheet
+ * G-921 has four such objects: two planters and a boulder their file calls only
+ * "an object", which every discipline draws in ink, and a roof plate, an IFC
+ * slab, which is the architect's and the structural engineer's.
+ *
+ * The script draws the four on a plan for each of three disciplines and reads
+ * `documents.planVisibility`: `discipline` is what is stored and never changes,
+ * `drawnFor` lists whose plans draw the object in ink, `tone` is how this plan
+ * prints it. On an empty model the objects aren't there, so it says so and stops.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+const OBJECTS = ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003", "imp.showcase-mesh.3mEsH0RoofPlate0000004"];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003", "imp.showcase-mesh.3mEsH0RoofPlate0000004"] },
+  parameters: {},
+  run(ctx) {
+    const objects = OBJECTS.flatMap((id) => ctx.model.find(id) ?? []);
+    if (objects.length === 0) {
+      ctx.report("No imported objects", "This model has none of the objects on G-921. Run with --showcase.");
+      return;
+    }
+    const reports = ["architecture", "structure", "plumbing"].map((discipline) => {
+      const plan = documents.planView(ctx, { level: "Level 1", name: `Imported objects - ${discipline}`, discipline, scale: 100 });
+      return { discipline, elements: documents.planVisibility(ctx, plan).elements };
+    });
+    for (const { id } of objects) {
+      const seen = reports.map(({ discipline, elements }) => ({ discipline, found: elements.find((e) => e.id === id) }));
+      const first = seen[0]?.found;
+      ctx.report(first?.mark ?? id, {
+        storedUnder: first?.discipline,
+        drawnFor: first?.drawnFor,
+        tones: Object.fromEntries(seen.map(({ discipline, found }) => [discipline, found?.tone ?? "not drawn"])),
+      });
+    }
+    ctx.label("Whose plans draw the imported objects in ink");
+    ctx.note({ publicNote: "Adds an architectural, a structural and a plumbing plan of Level 1 to compare how each draws the imported objects." });
+  },
+});
+```
+
 ## Read the mesh file of an object imported as a free-form mesh
 
 Reads the two planters and the faceted boulder on Showcase G-921, imported from an IFC file whose shapes were triangles: each part's mesh file digest, triangle and corner counts, box, volume and surface measured from the mesh, and that the two planters share one file. Makes no edits.
@@ -59048,6 +59196,18 @@ export default defineScript({
         thermal.encodeTracerRuns([0, 0, 0, 0, 0, 0, 0]),
         thermal.encodeTracerRuns([6, 3, 4, 5, 4, 3, 2]),
         thermal.encodeTracerRuns([3, 4, 2, 2, 3, 4, 5]),
+      ],
+    });
+    thermal.setTracerPassages(ctx, plan, {
+      runId: grid.runId, watchedIds: [spaceId], method: "Synthetic section order test",
+      routes: [{ label: "Test duct", cells: [
+        { centerMm: [3450, 3000, 700], axis: [1, 0, 0], lengthMm: 400, diameterMm: 200 },
+        { centerMm: [3850, 3000, 700], axis: [1, 0, 0], lengthMm: 400, diameterMm: 200 },
+      ] }],
+      frames: [
+        { seconds: 0, bands: thermal.encodeTracerRuns([0, 0]) },
+        { seconds: 30, bands: thermal.encodeTracerRuns([5, 3]) },
+        { seconds: 60, bands: thermal.encodeTracerRuns([1, 2]) },
       ],
     });
     ctx.report("Volume test", { spaceId, plan, runId: grid.runId });
