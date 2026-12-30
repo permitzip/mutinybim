@@ -5761,17 +5761,30 @@ export default defineScript({
     name: "documents.metricsSeries",
     summary: "Evaluate an agreed metric set across an ordered list of saved versions (milestones) of this model, computing per-metric deltas and percentChange between consecutive milestones with a canonical sha512 digest. Never fills gaps or treats an unavailable value as zero: when either milestone is not_available (or units differ), the delta is not_available with the reason. Declare reads: { metricsSeries: { set, milestones } } with saved version names, version ids, revision numbers, or { label, at } so the host resolves each milestone from the model's history before the script runs without restoring a version; or pass { packages } to compare already-computed intact MetricsPackages directly in-script. Duplicate milestone labels, empty lists, backwards revision order, and cross-model packages are refused. Export the verified JSON series with documents.exportModel(ctx, { format: \"metrics-series-json\", series }). See metrics-series.",
     signature: "metricsSeries(ctx: ScriptContext, spec?: MetricsSeriesSpec): MetricsPackageSeries",
-    example: layout(`    const series = documents.metricsSeries(ctx);
-    ctx.report("Milestone series", { set: series.set.id, milestones: series.milestones.map((m) => ({ label: m.label, rev: m.revision })), steps: series.steps, digest: series.digest });
-    documents.exportModel(ctx, { format: "metrics-series-json", series, fileName: "milestone-series.json" });`, '{ metricsSeries: { set: { id: "ipd-2027", metrics: [{ id: "rooms", read: "elements.count", kinds: ["room"] }] }, milestones: ["Issue 1", "Issue 2"] } }'),
+    example: kitExampleSource("metrics-series"),
     topics: ["metrics series", "milestone series", "metrics across versions", "saved versions", "milestone comparison", "milestone delta", "metrics package", "performance-based contract", "ipd", "trend", "sha512", "metrics-series-json", "documents.metricsSeries"],
   },
   {
     name: "documents.verifySignedMetricsPackage",
     summary: "Verify a formally signed metrics package or metrics milestone series against its ML-DSA-87 (or CNSA 1.0 interim P-384 + host ML-DSA-87 counter-signature) report manifest and signature envelope from the #2294 record-set signing flow. Checks the payload's internal sha512 digests, checks every binding field against the manifest (modelId, revision, setDigest, reportDigest), and verifies the human signer's envelope against trustedKeys (or trustedInterimKeys + trustedCounterSignKeys). Any 1-byte mutation to a metric value, revision, or digest fails closed as broken. Scripts never hold private keys and never sign; only the responsible person signs on the host. Needs no model.",
     signature: "verifySignedMetricsPackage(payload: unknown, manifest: unknown, envelope: unknown, options?: SignedMetricsVerifyInput): Promise<SignedMetricsReportCheck>",
-    example: layout(`    const check = await documents.verifySignedMetricsPackage(pkg, manifest, signature, { trustedKeys });
-    ctx.report("Signed metrics report", { status: check.status, alg: check.alg, signer: check.signer, reportDigest: check.reportDigest, reasons: check.reasons });`, '{}'),
+    example: `import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const pkg = documents.metricsPackage(ctx, {
+      set: {
+        id: "ipd-2027",
+        metrics: [{ id: "rooms", read: "elements.count", kinds: ["room"] }],
+      },
+    });
+    const check = await documents.verifySignedMetricsPackage(pkg, null, null);
+    ctx.report("Signed metrics report", { status: check.status, alg: check.alg, signer: check.signer, reportDigest: check.reportDigest, reasons: check.reasons });
+  },
+});`,
     topics: ["verify signed metrics", "signed metrics package", "signed metrics report", "sign metrics", "ml-dsa-87", "record set", "formal report", "tamper check", "signature verification", "post-quantum", "cnsa", "documents.verifySignedMetricsPackage"],
   },
   {
