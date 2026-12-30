@@ -240,8 +240,9 @@ export function irrigationPlan(model: ModelState, input: IrrigationPlanInput): I
         }
         if (within) { inside++; if (count > 0) covered++; if (count > 1) overlap++; } else if (count > 0) outside += cell;
       }
+      if (inside === 0) return { refused: "No grid point falls inside " + spec.zoneId + ". Use a smaller spacing." };
       // Shares of the zone's own area, so a coarse grid doesn't change its size.
-      const share = (n: number): number => (inside > 0 ? (n / inside) * areaM2 : 0);
+      const share = (n: number): number => (n / inside) * areaM2;
       thrown = { coveredM2: share(covered), uncoveredM2: areaM2 - share(covered), overlapM2: share(overlap), outsideM2: outside, complete: allThrown };
       for (const { index } of throws) { const d = devices[index]; if (d) devices[index] = { ...d, blockedM2: hidden.get(index) ?? 0 }; }
     }

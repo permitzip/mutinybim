@@ -88,6 +88,22 @@ describe("civil.irrigationPlan", () => {
     expect((await heads(360, 4)).zones[0]?.throw?.outsideM2).toBeGreaterThan(5);
   });
 
+  it("refuses an unsampled zone instead of reporting its whole area dry", async () => {
+    // A one metre square centred on H1 fits inside its one metre radius, even at the corners.
+    const outline = [
+      { x: 731_500, y: 422_500 }, { x: 732_500, y: 422_500 },
+      { x: 732_500, y: 423_500 }, { x: 731_500, y: 423_500 },
+    ];
+    const zoneId = "small-lawn";
+    const create = { type: "create_zone", zoneId, name: "Small lawn", purpose: "civil.open_space", outline: { levelId: level(), outline } };
+    const survey = (step: number) => plan({
+      zones: [{ ...LAWN, zoneId, heads: [{ ids: ["irr-h1"], radius: units.m(1), arcDeg: 360, source: SOURCE }] }],
+      spacing: units.mm(step),
+    }, [create]);
+    expect(zone(await survey(100), zoneId)).toMatchObject({ areaM2: 1, throw: { coveredM2: 1, uncoveredM2: 0, complete: true } });
+    await expect(survey(5000)).rejects.toThrow(/small-lawn.*smaller spacing/);
+  });
+
   it("hides the lawn behind a wall from a head", async () => {
     const wall: Raw = { type: "create_element", kind: "wall", elementId: "screen", levelId: level(), size: { thicknessMm: 200, heightMm: 2000 }, placement: { kind: "line", start: { x: 733_000, y: 419_000 }, end: { x: 733_000, y: 427_000 } } };
     const open = zone(await plan()), shut = zone(await plan(SPEC, [wall]));
