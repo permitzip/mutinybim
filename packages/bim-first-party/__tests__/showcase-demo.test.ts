@@ -1704,6 +1704,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1171",
       "A-1172",
       "A-1173",
+      "A-1185",
       "A-1260",
       "A-151",
       "A-201",
@@ -3100,6 +3101,10 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(flat(sceneToSvg(scene))).toContain(drawingCaps("Receptacles with EF-1 starting"));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e170-load-scenarios")).toBe(true);
+      } else if (sh.number === "A-1185") {
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-a1185-records-basis")).toBe(true);
+        expect(flat(sceneToSvg(scene))).toContain(drawingCaps("Hot water port lost"));
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1130") {
         // The design studio's plan and its live room-constraints table (showcase-room-constraints.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

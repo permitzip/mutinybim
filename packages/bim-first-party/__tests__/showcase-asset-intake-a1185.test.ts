@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { buildSheetSceneFor, sceneToSvg, sheetProof, summarizeLinkedModels, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, drawingCaps, sceneToSvg, sheetProof, summarizeLinkedModels, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { defineScript, rendering, runScript, sliceModel, units, type AssetIntakeReview } from "@permitzip/bim-script";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { ASSET_INTAKE, ASSET_INTAKE_ASK, ASSET_INTAKE_ROWS } from "../src/seed/showcase-asset-intake";
@@ -25,6 +26,18 @@ it("A-1185 prints what the review answers for its five records", async () => {
 it("A-1185 fits its sheet in both unit systems", () => {
   const svg = sceneToSvg(buildSheetSceneFor(model, ASSET_INTAKE.sheetId, { projectName: "Showcase" }));
   if (process.env.WRITE_SHEET) require("node:fs").writeFileSync(process.env.WRITE_SHEET, svg);
-  expect(svg).toContain("Hot water port lost");
+  expect(svg).toContain(drawingCaps("Hot water port lost"));
   for (const system of ["imperial", "metric"] as const) expect(sheetProof(showcaseInUnits(model, system), ASSET_INTAKE.sheetId).findings).toEqual([]);
+});
+
+it("keeps both sample basins off the plumbing fixture and campus quantities", () => {
+  for (const id of ASSET_INTAKE.placed) expect(model.elements[id]?.groupId).toBe(ASSET_INTAKE.groupId);
+  for (const viewId of ["view-sched-plumb", "view-sched-campus-takeoff", "view-quantity-handoff"]) {
+    const view = model.elements[viewId];
+    if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`Missing schedule ${viewId}`);
+    const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId, revision: model.revision }).rows();
+    const listed = (rows.rowElementIds ?? rows.elementIds).flat();
+    expect(listed.length).toBeGreaterThan(0);
+    for (const id of ASSET_INTAKE.placed) expect(listed).not.toContain(id);
+  }
 });

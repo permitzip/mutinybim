@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { ASSET_INTAKE } from "./showcase-asset-intake";
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
 import { scheduleExclusions, takeoffScheduleDefinition } from "@permitzip/bim-kernel";
@@ -157,6 +158,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
 /** The same isolated examples stay out of CAD, wall inventory and both quantity schedules.
  * Keep the membership list separate from bounded schedule filters. */
 export const SHOWCASE_STUDY_GROUPS = [
+  ASSET_INTAKE.groupId,
   WALL_DEVICE_TRIAL_GROUP,
   PONDING_GROUP,
   PIPE_PLAN_HEADINGS_GROUP,

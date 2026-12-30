@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { linksOf, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { canonicalJson, isLiveElement, linksOf, resolveConnectors, type ResolvedConnector, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -83,11 +83,11 @@ const NOT_CHECKED = [
   "Whether the permission covers this use. The review only sees that one is named.",
   "The picture's size against the part's own shape. Clashes, quantities and drawings read the part's shape, never the picture.",
 ];
-const DIGEST = /^sha(256|384|512):[0-9a-f]{64,128}$/;
+const DIGEST = /^(?:sha256:[0-9a-f]{64}|sha384:[0-9a-f]{96}|sha512:[0-9a-f]{128})$/;
 const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const need = (ok: boolean, message: string): void => { if (!ok) throw new ScriptBuildError(`${HELPER}: ${message}`); };
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
-/** Makers print one SKU with and without spaces, dashes and capitals. */
+/** Makers print one SKU with and without spaces, punctuation and capitals. */
 const keyOf = (r: AssetIntakeRecord): string => `${r.maker.trim().toLowerCase()} ${r.sku.toLowerCase().replace(/[\s\-_./]/g, "")}`;
 
 function checkRecord(r: AssetIntakeRecord): void {
@@ -104,17 +104,22 @@ function checkRecord(r: AssetIntakeRecord): void {
   for (const x of r.ratings ?? []) need(isText(x.name) && isText(x.value) && (x.basis === "illustrative" || (x.basis === "verified" && isText(x.source))), `${at}: each rating needs a name, a value and a basis, and a verified one its source.`);
 }
 
-const typeOf = (model: ModelState, id: string): PartTypeDefinition | null => { const el = model.elements[id]; return el?.kind === "part_type" ? el.definition : null; };
-const placedOf = (model: ModelState, typeId: string) => Object.values(model.elements).flatMap((el) => (el.kind === "part" && el.typeId === typeId ? [el] : []));
-/** Everything about a port that a joined run relies on. */
-const portKey = (c: PartTypeDefinition["connectors"][number]): string => JSON.stringify([c.domain, c.systemKind, c.shape ?? null, c.diameter ?? null, c.width ?? null, c.height ?? null]);
+const typeOf = (model: ModelState, id: string): PartTypeDefinition | null => { const el = model.elements[id]; return isLiveElement(el) && el.kind === "part_type" ? el.definition : null; };
+const placedOf = (model: ModelState, typeId: string) => Object.values(model.elements).flatMap((el) => (isLiveElement(el) && el.kind === "part" && el.typeId === typeId ? [el] : []));
+/** Compare the resolved ports, including the size driven by each type's parameters. A renamed label alone changes no connection. */
+const portKey = ({ label: _label, ...port }: ResolvedConnector): string => canonicalJson(port);
 
-function replacementOf(model: ModelState, from: string, to: string | undefined): AssetReplacement {
-  const placed = placedOf(model, from), old = typeOf(model, from)?.connectors ?? [], next = (to && typeOf(model, to)?.connectors) || [];
-  const has = (list: PartTypeDefinition["connectors"], c: PartTypeDefinition["connectors"][number]) => list.some((o) => o.id === c.id && portKey(o) === portKey(c));
+function replacementOf(model: ModelState, from: string, before: PartTypeDefinition, after: PartTypeDefinition): AssetReplacement {
+  const placed = placedOf(model, from), lost = new Set<string>(), added = new Set<string>();
+  for (const values of placed.length ? placed.map((part) => part.values) : [{}]) {
+    const old = new Map(resolveConnectors(before, values).map((c) => [c.id, portKey(c)]));
+    const next = new Map(resolveConnectors(after, values).map((c) => [c.id, portKey(c)]));
+    for (const [id, port] of old) if (next.get(id) !== port) lost.add(id);
+    for (const [id, port] of next) if (old.get(id) !== port) added.add(id);
+  }
   return {
     from, placed: placed.map((p) => p.id), connected: placed.filter((p) => linksOf(p).length > 0).map((p) => p.id),
-    portsLost: old.filter((c) => !has(next, c)).map((c) => c.id), portsAdded: next.filter((c) => !has(old, c)).map((c) => c.id),
+    portsLost: [...lost], portsAdded: [...added],
   };
 }
 
@@ -136,9 +141,12 @@ function reviewRecord(model: ModelState, r: AssetIntakeRecord, same: readonly As
   if (r.size?.basis !== "verified") say("size_unverified", r.size ? "Its size is only illustrative." : "No size is stated.");
   const loose = (r.ratings ?? []).filter((x) => x.basis !== "verified");
   if (loose.length) say("rating_unverified", `Not verified: ${loose.map((x) => `${x.name} ${x.value}`).join(", ")}. Don't design with ${loose.length === 1 ? "it" : "them"}.`);
-  const replacement = r.replaces === undefined ? null : replacementOf(model, r.replaces, r.partType);
+  const old = r.replaces === undefined ? null : typeOf(model, r.replaces);
+  if (r.replaces !== undefined && !old) say("part_type_missing", `No part type ${r.replaces} is here to replace.`);
+  if (r.replaces !== undefined && r.partType === undefined) say("part_type_missing", "Name the new part type to check the replacement.");
+  const replacement = r.replaces !== undefined && old && type ? replacementOf(model, r.replaces, old, type) : null;
   if (replacement?.placed.length) say("replaces_placed", `${plural(replacement.placed.length, "placed part")} would change, ${replacement.connected.length} of them connected. A person has to agree first.`);
-  if (replacement?.portsLost.length) say("ports_differ", `Runs joined at ${replacement.portsLost.join(", ")} would come loose.`);
+  if (replacement?.portsLost.length) say("ports_differ", `Check runs at ${replacement.portsLost.join(", ")}. The replacement changes or removes those ports.`);
   return {
     maker: r.maker, sku: r.sku, revision: r.revision, source: r.source, status: notes.some((n) => HOLDS.has(n.problem)) ? "hold" : notes.length ? "review" : "clear", notes,
     partType: type && r.partType !== undefined ? r.partType : null, placed: type && r.partType !== undefined ? placedOf(model, r.partType).map((p) => p.id) : [], replacement,
@@ -147,7 +155,7 @@ function reviewRecord(model: ModelState, r: AssetIntakeRecord, same: readonly As
 
 /** See `rendering.reviewAssetIntake`. */
 export function reviewAssetIntake(ctx: ScriptContext, spec: AssetIntakeSpec): AssetIntakeReview {
-  need(!!spec && typeof spec === "object" && !!spec.records?.length && spec.records.length <= 500, "give 1 to 500 records.");
+  need(!!spec && typeof spec === "object" && Array.isArray(spec.records) && spec.records.length > 0 && spec.records.length <= 500, "give 1 to 500 records.");
   assertKnownOptions(spec, OPTIONS, HELPER);
   for (const r of spec.records) checkRecord(r);
   const groups = new Map<string, AssetIntakeRecord[]>();

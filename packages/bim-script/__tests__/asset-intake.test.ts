@@ -41,6 +41,7 @@ describe("rendering.reviewAssetIntake", () => {
     const got = await review([rec({ sku: "AB-12" }), rec({ sku: "ab 12", revision: "2" }), rec({ maker: "Other", sku: "AB-12" })]);
     expect(got.map(problems)).toEqual([["duplicate_sku"], ["duplicate_sku"], []]);
     expect(got[0]?.notes[0]?.detail).toContain("revisions 1 and 2");
+    expect((await review([rec({ sku: "A_B.1/2" }), rec({ sku: "ab12" })])).map(problems)).toEqual([["duplicate_sku"], ["duplicate_sku"]]);
   });
   it("never takes a size or a rating without its source as verified", async () => {
     const [none, loose] = await review([rec({ sku: "a", size: undefined as never }), rec({ sku: "b", size: { ...size, basis: "illustrative" }, ratings: [{ name: "Load", value: "5 kN", basis: "illustrative" }] })]);
@@ -69,10 +70,36 @@ describe("rendering.reviewAssetIntake", () => {
     expect(problems(swap)).toEqual(["replaces_placed", "ports_differ"]);
     expect(back).toMatchObject({ status: "clear", placed: ["intake-basin-1", "intake-basin-2"], replacement: { placed: [], portsLost: [], portsAdded: ["hot"] } });
   });
+  it("holds incomplete replacements and excludes deleted parts", async () => {
+    const on = apply(model, [{ type: "delete_elements", ids: ["intake-basin-1"], policy: "disconnect" }]);
+    const [missing, unspecified, replacement] = await review([
+      rec({ sku: "none", partType: A, replaces: "gone" }), rec({ sku: "no-new", replaces: A }), rec({ sku: "new", partType: B, replaces: A }),
+    ], on);
+    for (const r of [missing, unspecified]) expect(r).toMatchObject({ status: "hold", notes: [{ problem: "part_type_missing" }], replacement: null });
+    expect(missing?.placed).toEqual(["intake-basin-2"]);
+    expect(replacement?.replacement?.placed).toEqual(["intake-basin-2"]);
+  });
+
+  it("checks the actual port size when two types use the same parameter name", async () => {
+    const original = model.elements[A];
+    if (original?.kind !== "part_type") throw new Error("type");
+    const save = (typeId: string, bore: number) => ({ typeId, definition: {
+      ...original.definition, typeName: typeId, typeParams: [{ name: "bore", label: "Bore", kind: "number" as const }], typeValues: { bore },
+      connectors: original.definition.connectors.map((c) => c.id === "cold" ? { ...c, diameter: { param: "bore" } } : c),
+    } });
+    const run = async (bore: number) => {
+      const on = apply(model, [{ type: "save_part_types", types: [save(A, 12.7), save(B, bore)] }]);
+      return (await review([rec({ partType: A, replaces: B })], on))[0];
+    };
+    expect(await run(12.7)).toMatchObject({ status: "clear", replacement: { portsLost: [], portsAdded: [] } });
+    expect(await run(25.4)).toMatchObject({ status: "review", replacement: { portsLost: ["cold"], portsAdded: ["cold"] } });
+  });
+
   it("holds a part type that isn't here, and refuses a record it can't read", async () => {
     expect((await review([rec({ partType: "no:such@1" })])).map((r) => [r.status, r.partType])).toEqual([["hold", null]]);
     await expect(review([])).rejects.toThrow("1 to 500 records");
     await expect(review([rec({ sku: " " })])).rejects.toThrow("maker, sku, revision and source");
+    await expect(review([rec({ picture: { digest: `sha384:${"c".repeat(64)}` } })])).rejects.toThrow("fingerprint");
     await expect(review([rec({ picture: { digest: "abc" } })])).rejects.toThrow("fingerprint");
     await expect(review([rec({ rights: { ...rights, evidence: "" } })])).rejects.toThrow("where that is written down");
   });
