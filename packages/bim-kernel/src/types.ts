@@ -1,4 +1,5 @@
 import type { StraightSliderAttachment } from "./straight-slider";
+import type { SavedOperation } from "./saved-operations";
 import type { DrawingItem, SheetProps, ViewProps, ViewTemplateElement, ViewType, Viewport } from "./documents";
 import { readStoredPackPins, storedPackPin } from "./packs/pin";
 
@@ -23,6 +24,7 @@ import type { PlannedPlacement } from "./placement/types";
 import type { GeometricPlacement } from "./placement/geometric";
 import type { PlacementAnchor } from "./placement/anchor";
 import type { DrawingUnderlay, Space, SpaceSeparator, Zone } from "./spaces/types";
+import type { UnderlayVectorsRecord } from "./spaces/underlay-vectors";
 import type { PackPin } from "./packs/set";
 import type { GraphElement } from "./graph/types";
 import type { RequirementsSourcePin } from "./graph/source";
@@ -198,12 +200,32 @@ export interface MaterialLayerSet {
  * them only `classId` and `provenance` apply. Written only to peers
  * advertising `elements:core`.
  */
+/** Snapshot of a linked source element's placement and classification when copied or synced, for revision delta tracking. */
+export interface LinkedCopySnapshot {
+  /** Plan center in model mm. */
+  readonly center: Vec2;
+  /** Source box base elevation (minZ) in model mm. */
+  readonly baseMm: number;
+  /** Source box top elevation (maxZ) in model mm. */
+  readonly topMm: number;
+  /** Plan orientation angle in degrees (-180..180) derived from the source footprint. */
+  readonly rotationDeg: number;
+  /** Source IFC occurrence class, upper case (e.g. "IFCWALL", "IFCBUILDINGELEMENTPROXY"). */
+  readonly ifcClass: string;
+  /** Source IFC type name when stated by the linked file. */
+  readonly typeName?: string;
+  /** Source element name when stated. */
+  readonly name?: string;
+}
+
 /** Where a copy came from: the linked model (stable across its versions), the element's IFC GlobalId, the version copied and a fingerprint of the source's shape then. */
 export interface LinkedCopyStamp {
   readonly linkId: string;
   readonly globalId: string;
   readonly version: string;
   readonly fingerprint: string;
+  /** Source placement and classification snapshot when recorded, for move/rotation/type delta checks. */
+  readonly snapshot?: LinkedCopySnapshot;
 }
 
 /**
@@ -539,6 +561,38 @@ export interface SectionPoint {
   readonly y: number;
 }
 
+export const COLUMN_NOTCH_SIDES = ["x+", "x-", "y+", "y-"] as const;
+export type ColumnNotchSide = (typeof COLUMN_NOTCH_SIDES)[number];
+
+/** A planar bevel cut across a column's top face, expressed in its local turned frame. */
+export interface ColumnHeadBevel {
+  readonly kind: "bevel";
+  /** Vertical offset of the bevel plane at the column's plan centre relative to its nominal top, mm. Absent: 0. */
+  readonly offsetMm?: number;
+  /** Slope along the column's local +x axis (rise per unit run). */
+  readonly riseX: number;
+  /** Slope along the column's local +y axis (rise per unit run). */
+  readonly riseY: number;
+}
+
+/** A rectangular shoulder/seat notch cut down from one local side face of a column's top end. */
+export interface ColumnHeadNotch {
+  readonly kind: "notch";
+  /** Local side face the notch opens toward ("x+" | "x-" | "y+" | "y-"). */
+  readonly side: ColumnNotchSide;
+  /** Inward cut width from that side face, mm (> 0 and strictly less than the full dimension along that axis). */
+  readonly widthMm: number;
+  /** Vertical step down from the column's nominal top to the notch seat at the seat's plan centre, mm (> 0). */
+  readonly depthMm: number;
+  /** Optional slope of the notch seat along local +x (rise per unit run). Absent: 0 (level seat). */
+  readonly seatRiseX?: number;
+  /** Optional slope of the notch seat along local +y (rise per unit run). Absent: 0 (level seat). */
+  readonly seatRiseY?: number;
+}
+
+/** Explicit geometry cut at a column's top end (bevel or shoulder notch). */
+export type ColumnHeadCut = ColumnHeadBevel | ColumnHeadNotch;
+
 export interface Column extends ModelElementBase, ElementCore {
   readonly kind: "column";
   /** Writers send a known material; a newer peer's (`timber`, `masonry`) is kept. */
@@ -555,6 +609,8 @@ export interface Column extends ModelElementBase, ElementCore {
   readonly sectionOutline?: readonly SectionPoint[];
   /** A void inside the outline: one closed ring, in the same frame. Its interior contributes no material. */
   readonly sectionHole?: readonly SectionPoint[];
+  /** Explicit end-cut geometry at the column's top end (bevel or shoulder notch). Absent: flat square head. */
+  readonly headCut?: ColumnHeadCut;
 }
 
 /** Default cross-section width for a plain rectangular beam when neither the beam nor its type specifies one, mm. */
@@ -614,6 +670,17 @@ export interface Sheet extends ModelElementBase {
   readonly title: string;
   readonly viewIds: readonly ElementId[];
   readonly props?: SheetProps;
+  readonly deleted?: boolean;
+}
+
+/** A saved, named, ordered list of sheets in the model (e.g. a permit set, bid set, or coordination review set). */
+export interface SheetSet extends ModelElementBase {
+  readonly kind: "sheet_set";
+  readonly name: string;
+  /** Stable live sheet element IDs in authored print order; each appears at most once. */
+  readonly sheetIds: readonly ElementId[];
+  /** Optional short description of what the set is for (e.g. "Permit set", "Bid set"). */
+  readonly purpose?: string;
   readonly deleted?: boolean;
 }
 
@@ -736,6 +803,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly kind: "part";
   /** Optional child-owned named slider relation, separate from its actual parked geometry. */
   readonly straightSlider?: StraightSliderAttachment;
+  /** Optional ordered 3D straight-line move sequences stored on this part. */
+  readonly savedOperations?: readonly SavedOperation[];
   readonly typeId: ElementId;
   readonly levelId: ElementId;
   /** Insertion point in plan. Authored. */
@@ -791,7 +860,7 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
 export type ParamValue = number | string | boolean;
 
 export type BuildingElement = Wall | Slab | Opening | Room | GridLine | Column | Beam | RiserSegment | Component | Ceiling;
-export type DocumentElement = ViewElement | ViewTemplateElement | Sheet | Tag | Dimension | Viewport | DrawingItem;
+export type DocumentElement = ViewElement | ViewTemplateElement | Sheet | SheetSet | Tag | Dimension | Viewport | DrawingItem;
 export type PartElement = Level | PartTypeElement | PartInstance | MountingPlane | ElementTypeElement;
 
 /** A group, phase, phase filter or the active-group/phase settings (organization/model.ts). */
@@ -804,7 +873,7 @@ export type SpatialDesignElement = Space | Zone | DrawingUnderlay | SpaceSeparat
  * Records the kernel keeps through a kind row (`registerKernelKindRows`): never drawn, no shape, no ends. A saved
  * analysis result is one too, but its `values` is a list, not an element's parameter values, so it stays out of the union.
  */
-export type KernelRecordElement = SubmittalElement | DivergenceElement | QuestionAnswerElement | QuestionReplyElement | FindingDispositionElement | GateElement | StagePlanElement | IfcSetRecord | MeshFileRecord;
+export type KernelRecordElement = SubmittalElement | DivergenceElement | QuestionAnswerElement | QuestionReplyElement | FindingDispositionElement | GateElement | StagePlanElement | IfcSetRecord | MeshFileRecord | UnderlayVectorsRecord;
 
 export type BimElement = AddOnElement | BuildingElement | DocumentElement | PartElement | RunElement | OrganizationElement | SiteElement | ServiceLink | ServiceCatalogElement | LoadPointElement | SpatialDesignElement | Question | GraphElement | ConstructionStageElement | ReferencePlane | KernelRecordElement;
 export type ElementKind = BimElement["kind"];

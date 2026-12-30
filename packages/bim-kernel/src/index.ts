@@ -6,6 +6,33 @@ export * from "./display-units";
 export { lengthLabelSchema, lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
 export { modelEnvelopeSchema, readModelSnapshot } from "./model-snapshot";
+export {
+  auditModelExternalAssets,
+  createPortableNativePackage,
+  FORBIDDEN_PORTABLE_TOP_LEVEL_KEYS,
+  PORTABLE_NATIVE_PACKAGE_FORMAT,
+  PORTABLE_NATIVE_PACKAGE_SCHEMA_VERSION,
+  PORTABLE_PACKAGE_LIMITS,
+  PORTABLE_PACKAGE_MODEL_ID,
+  portableNativePackageSchema,
+  readPortableNativePackage,
+  serializePortableNativePackage,
+  SUPPORTED_PORTABLE_ASSET_FORMATS,
+  type CreatePortableNativePackageInput,
+  type DecodedPortableAsset,
+  type PortableAssetEntry,
+  type PortableAssetIssue,
+  type PortableAssetIssueKind,
+  type PortableNativePackage,
+  type PortableNativePackagePayload,
+  type PortablePackageAssets,
+  type PortablePackageMeshInput,
+  type PortablePackageReadErrorCode,
+  type PortablePackageReadResult,
+  type PortablePackageScope,
+  type PortablePackageSource,
+  type ReadPortableNativePackageOptions,
+} from "./portable-package";
 export type { StoryRead } from "./story-reads";
 export * from "./topology";
 export * from "./derived";
@@ -19,6 +46,7 @@ export * from "./solver";
 export * from "./commands";
 export * from "./parts";
 export * from "./straight-slider";
+export * from "./saved-operations";
 export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";
@@ -90,6 +118,7 @@ export { elementInCrop, elementsDrawnInView } from "./drawing/element-in-crop";
 export * from "./drawing/views";
 export * from "./drawing/graphic-style";
 export * from "./drawing/graphics-profile";
+export { BREAKABLE_SHAPES, BREAK_CUT_SYMBOL } from "./drawing/break-cuts";
 export * from "./drawing/linked-3d";
 export * from "./drawing/plan-visibility";
 export { hasPartPlanSymbol, planSymbolResize, type SymbolSizeAxis } from "./drawing/part-outline";
@@ -102,6 +131,7 @@ export * from "./drawing/printed-items";
 export * from "./drawing/print-hash";
 export { STANDARD_SHEET_CAP_RATIO, sheetTextFamily, usesCourier } from "./drawing/printed-text";
 export * from "./drawing/title-block-definition";
+export * from "./drawing/title-block-bindings";
 export * from "./drawing/inline-picture";
 export * from "./drawing/title-block";
 export * from "./drawing/title-block-fit";
@@ -146,6 +176,7 @@ export * from "./routing/rules";
 export * from "./routing/geometry";
 export { BRANCH_PORT, OPPOSITE_BRANCH_PORT, DOUBLE_STATION_TOL_MM, doubleFamiliesOf, doubleFamilyFor, isDoubleBranch, singleFamilyOf } from "./routing/hosted-double";
 export * from "./routing/topology";
+export { previewRunDelete, type RunDeleteKept, type RunDeleteOpening, type RunDeletePiece, type RunDeletePreview, type RunDeleteTag } from "./routing/delete-preview";
 export { collectHeightChange, type HeightChangeSet } from "./routing/height-change";
 export { collectRunLevelChange } from "./routing/run-level";
 export * from "./routing/commands";
@@ -210,6 +241,7 @@ export * from "./annotation/auto-dimension";
 export * from "./annotation/elbow-leader";
 export * from "./annotation/elbow-layout";
 export * from "./annotation/perpendicular-tag";
+export * from "./annotation/tag-retarget";
 export * from "./organization/typicals-totals";
 export * from "./organization/typical-copies";
 export * from "./annotation/tag-types";
@@ -403,11 +435,13 @@ export * from "./registry/class-plan-graphics-point";
 export * from "./elements/section-parameter-point";
 export * from "./connections/run-faces";
 export * from "./elements/create-feature";
+export * from "./elements/type-reach";
 export * from "./datums/rows";
 export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type ReferencePlane as DatumReferencePlane } from "./datums/reference-plane";
 export * from "./datums/grid-labels";
 export * from "./datums/layout-points";
 export * from "./datums/site-zones";
+export * from "./datums/safety-zone-policy";
 export * from "./datums/grid-curve";
 export * from "./datums/grid-location";
 export { PLACEMENT_MAX_OFFSET_MM } from "./placement/geometric";
@@ -423,6 +457,8 @@ export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIN
 export { hostedIds, hostIdOf } from "./qto/hosted";
 export { describedRecordWords, recordsDescribing } from "./kinds/describes";
 export { OPENING_KEEP_OUT_RULE, openingKeepOutZones } from "./opening-keep-out";
+// Contract 1.47.0: domain-neutral clearance zones by class (`kernel.class_clearances`).
+export * from "./kinds/class-clearances-point";
 // Contract 1.13.0 (round 15, A15): bodies by class (`kernel.class_solids`), with a see-through `glazing` look.
 export * from "./kinds/class-solids-point";
 // Round 15 (A15): the live plan draws the same plan graphics the printed drawing draws.
@@ -449,6 +485,7 @@ export { surfaceBindingSchema, toBinding } from "./elements/create";
 export { joinLinesInBox } from "./joins/solve";
 // Nov 7 follow-ups: starter element types an add-on ships, adopted by the drawing that names one.
 export * from "./elements/starter-types";
+export * from "./elements/field-review";
 export * from "./elements/completion";
 // Nov 7 follow-ups: drag one end of a wall (or any joinable line); the lines joined at that end follow.
 export { lineEndCommandSchemas, isLineEndCommand, type LineEndCommand } from "./joins/end-commands";
@@ -576,8 +613,31 @@ export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
 export { insetPlanOutline, type InsetResult as PlanInsetResult } from "./placement/outline-inset";
 export { mixPoints, type MixKind, type MixPoint, type MixPointsResult } from "./placement/mix-points";
+export { PATH_POINT_SLACK_MM, pathPoints, type PathPoint, type PathPointsResult, type PathPointsSpec, type PathSide } from "./placement/path-points";
 export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
+export {
+  DEFAULT_SURFACE_COVERAGE_TOLERANCE_MM2,
+  MAX_SURFACE_COVERAGE_CORNERS,
+  MAX_SURFACE_COVERAGE_EXCLUSIONS,
+  MAX_SURFACE_COVERAGE_FINISHES,
+  surfaceCoverageConfirmationSchema,
+  surfaceCoverageTargetRecordId,
+  surfaceCoverageTargetSchema,
+  type SurfaceCoverageAreaTarget,
+  type SurfaceCoverageConfirmation,
+  type SurfaceCoverageTarget,
+  type SurfaceCoverageZoneSpec,
+} from "./placement/surface-coverage-types";
+export {
+  SURFACE_COVERAGE_SLAB_CLASS_POINT,
+  evaluateSurfaceCoverage,
+  surfaceCoverageRefusal,
+  type SurfaceCoverageEvalOptions,
+  type SurfaceCoverageEvalSpec,
+  type SurfaceCoverageResult,
+  type SurfaceCoverageSlabClassRow,
+} from "./placement/surface-coverage";
 export { convexPlanUnionRings, sweptPlanRings } from "./placement/convex-plan-union";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
 export * from "./view-atmosphere";
@@ -586,6 +646,9 @@ export * from "./flythrough";
 export * from "./drawing/spec-sheet";
 // Configurable spatial containment and routing-zone policy rules.
 export * from "./policy/routing-zones";
+// Inherited edit-lock policy, indirect write validation, and checkpoint feasibility evaluation.
+export * from "./policy/edit-locks";
+export * from "./policy/feasibility";
 export * from "./discard-branch-changes";
 export * from "./words";
 // Linked point clouds: a bounded LAS sample, a plan cut, wall candidates and a deviation check (#2272).

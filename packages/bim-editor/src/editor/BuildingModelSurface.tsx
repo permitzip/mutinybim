@@ -1,5 +1,6 @@
 'use client'
 
+import { EnergyReportButton } from './ventilation/EnergyReportButton'
 import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
 import { confirmedExportSource } from './export-3d/saved-export-source'
@@ -1500,9 +1501,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         : save.pending > 0 ? 'Wait for your edits to finish saving before reviewing the merge.' : null
   /** Manage › Copies: one copy question to the model server. */
   const askCopies = useCallback((msg: LineageRequest) => (syncChannel ? syncChannel.lineageRequest(msg) : Promise.reject(new Error('Not connected to the model server yet. Try again in a moment.'))), [syncChannel])
-  const requestMergePreview = useCallback(async (): Promise<MergePreview> => {
+  const requestMergePreview = useCallback(async (targetId?: string): Promise<MergePreview> => {
     if (!syncChannel) throw new Error('Not connected to the model server yet. Try again in a moment.')
-    const answer = await syncChannel.mergeRequest({ type: 'merge_preview' })
+    const answer = await syncChannel.mergeRequest({ type: 'merge_preview', ...(targetId ? { targetId } : {}) })
     if (answer.type === 'merge_preview_result') return answer.preview
     throw new Error(answer.type === 'merge_refused' ? answer.message : "The model server's answer didn't match the question. Try again.")
   }, [syncChannel])
@@ -2963,11 +2964,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setPendingDelete({ ids: [...ids], title: `these ${ids.length} elements`, plan: session.planDelete(ids) })
   }, [])
 
-  const confirmDelete = useCallback((policy: 'refuse' | 'disconnect' | 'cascade') => {
+  const confirmDelete = useCallback((policy: 'refuse' | 'disconnect' | 'cascade', ids?: readonly string[]) => {
     const target = pendingDelete
     setPendingDelete(null)
     if (!target) return
-    const refused = sessionRef.current?.deleteElements(target.ids, policy) ?? null
+    const refused = sessionRef.current?.deleteElements(ids ?? target.ids, policy) ?? null
     if (refused) toast.error(refused)
   }, [pendingDelete])
 
@@ -3177,11 +3178,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       } else if (tool !== 'select') chooseTool('select')
       else void session?.clearSelection()
     }
-    const onKeyUp = (e: KeyboardEvent) => {
+    const releaseWalkKey = (e: KeyboardEvent) => {
       // A walk key came up wherever the focus is by then (a field too): the camera must not keep walking.
       const walker = sessionRef.current?.viewer
       if (walker?.walking()) walker.walkKey(e.code, false)
       walker?.lookKey?.(e.code, false)
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
       nudgeKeys.current.delete(e.code)
       if (e.key === 'Shift') sessionRef.current?.setShiftHeld(false)
       if (e.key === 'Alt') {
@@ -3204,10 +3207,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       sessionRef.current?.setAltHeld(false)
     }
     window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', releaseWalkKey, true)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', releaseWalkKey, true)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
@@ -4032,6 +4037,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     linkUnavailableReason: linkUnavailableReason(linkSources, hostCapabilities.hostName),
     ifcExportUnavailableReason: ifcExportUnavailableReason(host.data, hostCapabilities),
     drawingSetsUnavailableReason: drawingSetsUnavailableReason(host.data, hostCapabilities),
+    browserPrintSets: hostCapabilities.browserPrintSets === true,
     openConnectAgent: () => setConnectAgentOpen(true),
     addLevel: () => setLevelRequest('add'),
     addMountingPlane: () => setPlaneDialogOpen(true),
@@ -4533,7 +4539,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   })
 
   const sheetPager = useSheetPager(index?.sheets, openSheet, openItem)
-  const documentTabs = <>{sheetPager?.controls}<DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} /></>
+  const documentTabs = <><ModelFromStore store={modelStore}>{shown => <EnergyReportButton model={shown} projectName={projectName} />}</ModelFromStore>{sheetPager?.controls}<DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} /></>
 
   const documents = showBranches ? (
         <ModelFromStore store={modelStore}>
@@ -6719,6 +6725,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             sheets={index?.sheets ?? []}
             selectedIds={selectedIds}
             readSavedExportModel={readSavedExportModel}
+            browserPrintInputs={{ title: sheetTitle, backgrounds: printBackgrounds, images: sheetImages.source }}
             meshReferenceIds={request?.kind === 'export_3d' ? currentReferences.map((reference) => reference.id) : undefined}
             save={setSaveState}
             canEdit={canEdit}
