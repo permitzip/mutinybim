@@ -264,7 +264,7 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
       if (eave.includes(before)) {
         expect(got.widthMm).toBe(139.7);
         // A 9 1/4 inch beam lands on the half-tenth boundary of the IFC importer.
-        expect(Math.abs(got.depthMm - 234.95)).toBeLessThanOrEqual(0.050001);
+        expect([234.9, 235]).toContain(got.depthMm);
       }
       if (timber.includes(before)) {
         // 7 1/2 x 11 1/4 in. is 190.5 x 285.75 mm, and the importer keeps sizes to 0.1 mm.

@@ -181,6 +181,7 @@ building.lookInside :: lookInside(ctx: ScriptContext, spec: LookInsideSpec): Loo
 building.matchSchedule :: matchSchedule(ctx: ScriptContext, spec: ScheduleMatchSpec): ScheduleMatch
 building.materialFlow :: materialFlow(ctx: ScriptContext, spec: MaterialFlowSpec): MaterialFlowReport
 building.materials :: materials(ctx?: ScriptContext): readonly { readonly id: string; readonly name: string; readonly category?: string; readonly color: string; readonly pattern?: string; readonly thermalConductivityWPerMK?: number; readonly densityKgPerM3?: number; readonly specificHeatJPerKgK?: number; readonly shgc?: number }[]
+building.measureDistance :: measureDistance(from: Point3Spec, to: Point3Spec): { length: Measure; horizontal: Measure; height: Measure }
 building.measurePathOfTravel :: measurePathOfTravel(ctx: ScriptContext, spec: MeasurePathOfTravelSpec): MeasurePathOfTravelResult
 building.memberJoint :: memberJoint(ctx: ScriptContext, spec: MemberJointSpec): string
 building.metalDeck :: metalDeck(ctx: ScriptContext, spec: MetalDeckSpec): string
@@ -347,6 +348,7 @@ checks.doorClearance :: doorClearance(ctx: ScriptContext, spec?: DoorClearanceSp
 checks.drivenMotion :: drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>
 checks.exitWidth :: exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport
 checks.fallHazards :: fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport
+checks.feasibility :: feasibility(ctx: ScriptContext, spec: FeasibilitySpec): CrossTradeFeasibilityReport
 checks.findingLedger :: findingLedger(ctx: ScriptContext, spec?: FindingLedgerSpec): FindingTrace
 checks.floorFinishCoverage :: floorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageSpec): FloorFinishCoverage
 checks.floorFinishCoverageTargets :: floorFinishCoverageTargets(ctx: ScriptContext): readonly ConfiguredFloorFinishCoverageTarget[]
@@ -374,6 +376,7 @@ checks.riskReport :: riskReport(ctx: ScriptContext, spec?: RiskReportSpec): Risk
 checks.routedTension :: routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>
 checks.routingZones :: routingZones(ctx: ScriptContext, options?: RoutingZonesSpec): RoutingZoneReport
 checks.rules :: rules(ctx: ScriptContext, spec?: CheckRulesSpec): readonly CheckRuleInfo[]
+checks.safetyZones :: safetyZones(ctx: ScriptContext, spec: SafetyZoneCheckSpec): Promise<SafetyZoneCheckAnswer>
 checks.saveOperation :: saveOperation(ctx: ScriptContext, spec: SaveOperationSpec): SavedOperationSummary
 checks.scissorLift :: scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>
 checks.servicesIn :: servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult
@@ -394,6 +397,7 @@ civil.bucketCut :: bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
 civil.buildGradingSurface :: buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string
 civil.clearVision :: clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview
 civil.compareMassing :: compareMassing(ctx: ScriptContext, parcelId: string, spec: CompareMassingSpec): MassingComparison
+civil.createSafetyZone :: createSafetyZone(ctx: ScriptContext, spec: CreateSafetyZoneSpec): CreatedSafetyZone
 civil.designStorm :: designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult
 civil.detentionRouting :: detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult
 civil.earthwork :: earthwork(ctx: ScriptContext, spec: CivilEarthworkSpec): RunResult

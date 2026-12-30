@@ -52905,6 +52905,129 @@ export default defineScript({
 });
 ```
 
+## Site-safety zones with time windows and audience rules checked against moves
+
+Creates a 22 t excavator's 2.83 m tail-swing circle (swing_sector, trigger slewing, excluding people while permitting a signaller) and a yard pedestrian route (excluding machines), then runs checks.safetyZones to report breaches with the zone as witness, permitted roles, and clearances outside the live time window.
+
+Run it: `npm run example -- site-safety-zone-moves`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/site-safety-zone-moves.ts`](../../packages/bim-script/examples/site-safety-zone-moves.ts).
+
+```ts
+/**
+ * Operational site-safety zones checked against moves (#1541):
+ *
+ * 1. A 22 t excavator's 2.83 m tail-swing circle during a dig (`swing_sector`,
+ *    `trigger: "slewing"`): excludes `people`, permits `signaller`, active only
+ *    during the dig window.
+ * 2. A site pedestrian route (`pedestrian_route`, excludes `machines`) checked
+ *    against a reversing haul truck (`vehicle` move with negative length).
+ *
+ * Run it: `npm run example -- site-safety-zone-moves`.
+ */
+import { building, checks, civil, defineScript, units } from "@permitzip/bim-script";
+
+const m = units.m;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: m(0) });
+
+    // 1. 22 t excavator tail-swing circle (2.83 m radius), live during the dig shift when slewing.
+    const tailSwing = civil.createSafetyZone(ctx, {
+      id: "zone-excavator-tail-swing",
+      name: "22t excavator tail-swing circle",
+      kind: "swing_sector",
+      level,
+      circle: { center: { x: m(10), y: m(10) }, radius: m(2.83) },
+      top: m(3.2),
+      from: "2027-04-01T07:00Z",
+      to: "2027-04-01T17:00Z",
+      rules: [
+        { subject: "people", policy: "exclude" },
+        { subject: "signaller", policy: "permit" },
+      ],
+      trigger: "slewing",
+    });
+
+    // 2. Pedestrian route across the yard, excluding machines during site hours.
+    const walkway = civil.createSafetyZone(ctx, {
+      id: "zone-yard-walkway",
+      name: "North yard pedestrian route",
+      kind: "pedestrian_route",
+      level,
+      outline: [
+        { x: m(20), y: m(6) },
+        { x: m(23), y: m(6) },
+        { x: m(23), y: m(16) },
+        { x: m(20), y: m(16) },
+      ],
+      top: m(2.5),
+      from: "2027-04-01T07:00Z",
+      to: "2027-04-01T17:00Z",
+      rules: [{ subject: "machines", policy: "exclude" }],
+      trigger: "always",
+    });
+
+    const workerStanding = { kind: "standing" as const, level, at: { x: m(12.1), y: m(10) } };
+
+    // General worker inside the 2.83 m tail-swing circle while slewing during the dig: BREACHED.
+    const workerDuringDig = await checks.safetyZones(ctx, {
+      subject: { category: "people" },
+      motion: workerStanding,
+      when: { at: "2027-04-01T10:00Z" },
+      activeTriggers: ["slewing"],
+    });
+
+    // Signaller at the exact same spot while slewing: PERMITTED.
+    const signallerDuringDig = await checks.safetyZones(ctx, {
+      subject: { category: "people", role: "signaller" },
+      motion: workerStanding,
+      when: { at: "2027-04-01T10:00Z" },
+      activeTriggers: ["slewing"],
+    });
+
+    // Same worker after the dig window closes: CLEAR.
+    const workerAfterDig = await checks.safetyZones(ctx, {
+      subject: { category: "people" },
+      motion: workerStanding,
+      when: { at: "2027-04-01T18:30Z" },
+      activeTriggers: ["slewing"],
+    });
+
+    // Haul truck reversing across the pedestrian route during site hours: BREACHED.
+    const reversingTruck = await checks.safetyZones(ctx, {
+      subject: { category: "machines" },
+      motion: {
+        kind: "vehicle",
+        levelId: level,
+        vehicle: {
+          wheelbase: m(3.8),
+          maxSteerDeg: 35,
+          pieces: [{ id: "body", x: [m(-1.2), m(4.6)], y: [m(-1.25), m(1.25)], z: [m(0.3), m(3.0)] }],
+        },
+        start: { x: m(27), y: m(11), headingDeg: 0 },
+        segments: [{ kind: "straight", length: m(-8) }],
+      },
+      when: { at: "2027-04-01T10:00Z" },
+    });
+
+    ctx.report("Created safety zones", [
+      { id: tailSwing.id, kind: tailSwing.kind, trigger: tailSwing.trigger, rules: tailSwing.rules },
+      { id: walkway.id, kind: walkway.kind, trigger: walkway.trigger, rules: walkway.rules },
+    ]);
+    ctx.report("Safety zone checks", [
+      { case: "Worker in 2.83 m tail-swing (slewing, live)", state: workerDuringDig.state, witness: workerDuringDig.breaches[0]?.zoneId ?? null, summary: workerDuringDig.breaches[0]?.summary ?? "clear" },
+      { case: "Signaller in 2.83 m tail-swing (slewing, live)", state: signallerDuringDig.state, permitted: signallerDuringDig.permitted.map((p) => p.zoneId) },
+      { case: "Worker in 2.83 m tail-swing (after shift)", state: workerAfterDig.state, breaches: workerAfterDig.breaches.length },
+      { case: "Reversing truck across pedestrian route (live)", state: reversingTruck.state, witness: reversingTruck.breaches[0]?.zoneId ?? null, enterMm: reversingTruck.breaches[0]?.witness.enterMm ?? null, summary: reversingTruck.breaches[0]?.summary ?? "clear" },
+    ]);
+    ctx.note({ publicNote: "Add excavator tail-swing and pedestrian route safety zones and verify move checks." });
+  },
+});
+```
+
 ## Questions as a BCF 3.0 file
 
 Lists every question as the BCF 3.0 topic it becomes (comments from answers and replies, subject elements, the saved 3D view's camera, private notes left out) and writes them as a .bcf file for a coordination tool, subject elements named by the IFC export's GlobalIds (G-980 on Showcase). A model with no questions gets a sentence and no file.
@@ -55127,7 +55250,7 @@ export default defineScript({
 
 ## What is inside this wall here
 
-Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and "No framing modeled here".
+Two partitions with the same layers, one framed with 2x6 studs and a pipe measured end to end and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and "No framing modeled here".
 
 Run it: `npm run example -- see-inside`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/see-inside.ts`](../../packages/bim-script/examples/see-inside.ts).
 
@@ -55188,6 +55311,9 @@ export default defineScript({
         notes: [...(words?.notes ?? [])],
       });
     }
+    // Measure the same pipe from end to end. In Walk, aim at each end and press 5.
+    const span = building.measureDistance({ ...beside, z: ft(1) }, { ...beside, z: ft(7) });
+    ctx.report("Pipe height", span.height);
     ctx.label("Look inside a framed wall and a bare one");
   },
 });
@@ -64558,6 +64684,88 @@ export default defineScript({
       east: documents.sheets(ctx, { order: "number", numberingScope: "Sample East" }).map((s) => ({ id: s.id, number: s.number, scope: s.numberingScope })),
       west: documents.sheets(ctx, { order: "number", numberingScope: "Sample West" }).map((s) => ({ id: s.id, number: s.number, scope: s.numberingScope })),
     });
+  },
+});
+```
+
+## Inherited edit locks and cross-trade checkpoint feasibility
+
+Places a panelboard protected by an inherited parent edit lock, routes a supply duct clearing solids into or around its NEC 110.26 working space, and evaluates checks.feasibility for pass, fail (citing both duct and panel IDs) or explicit unknown when links are unread.
+
+Run it: `npm run example -- cross-trade-feasibility`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cross-trade-feasibility.ts`](../../packages/bim-script/examples/cross-trade-feasibility.ts).
+
+```ts
+// Cross-trade checkpoint feasibility and inherited edit-lock check (#886).
+// Routes a supply duct near an electrical panelboard while inheriting a parent
+// structural edit lock, verifies that a duct clearing solids but entering the
+// panel's NEC 110.26 working space fails naming both element IDs, and shows
+// how missing links produce explicit unknown.
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {
+    enterWorkingSpace: { type: "boolean", label: "Enter working space", default: true, description: "Route the duct through the panel's NEC 110.26 working space (triggers fail citing both IDs)" },
+    simulateMissingLink: { type: "boolean", label: "Simulate missing link", default: false, description: "Report an unread linked reference model (produces unknown rather than pass)" },
+  },
+  run(ctx, p) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const at = (xFt: number, yFt: number) => ({ x: units.ft(xFt), y: units.ft(yFt) });
+
+    // Place a 208V panelboard whose NEC 110.26 working space extends 36 in. in front of its door (+Y).
+    const panel = equipment.place(ctx, {
+      id: "lp-feasibility",
+      type: "builtin:panelboard-225-mcb@3",
+      level,
+      at: at(20, 20),
+      height: units.in(48),
+      mark: "LP-FEAS",
+    });
+
+    // Parent study locks existing structure; child scope inherits that lock and requires clearances + hard clashes.
+    const parentPolicy = {
+      scopeId: "building-coordination",
+      editLocks: {
+        scopeId: "building-coordination",
+        locks: [{ id: "lock-structure", selector: { categories: ["structure"] }, reason: "Existing building structure is fixed" }],
+      },
+      requiredChecks: ["clearance-intrusion", "clash-hard"],
+    };
+
+    // Route a supply duct either through the panel working space (y = 21.5 ft, z = 5 ft — clears panel solid!)
+    // or clear of the working space (y = 26 ft, z = 9 ft).
+    const ductY = p.enterWorkingSpace ? 21.5 : 26;
+    const ductZ = p.enterWorkingSpace ? 5 : 9;
+    const run = routes.along(ctx, {
+      level,
+      domain: "duct",
+      size: routes.rect(units.in(12), units.in(8)),
+      system: { id: "sys-feas-sa", name: "Feasibility Supply", kind: "supply_air" },
+      height: units.ft(ductZ),
+      points: [at(16, ductY), at(24, ductY)],
+      capEnd: true,
+    });
+
+    const report = checks.feasibility(ctx, {
+      policy: {
+        scopeId: "duct-reroute-trial",
+        parent: parentPolicy,
+      },
+      includeConnectivity: false,
+      ...(p.simulateMissingLink ? { missingLinks: ["Arch_Linked.ifc"] } : {}),
+    });
+
+    ctx.report("Feasibility checkpoint", {
+      verdict: report.verdict,
+      summary: report.summary,
+      panelId: panel.id,
+      ductId: run.segment(1),
+      inheritedFrom: report.inheritedFrom,
+      introduced: report.findings.introduced.map((f) => ({ rule: f.rule, elementIds: f.elementIds, message: f.message })),
+      unknowns: report.unknowns,
+    });
+    ctx.label(`Cross-trade feasibility: ${report.verdict}`);
   },
 });
 ```

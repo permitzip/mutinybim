@@ -3194,6 +3194,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["site safety", "safety zones", "4d", "4d schedule", "construction stage", "series", "period", "time window", "crane swing", "excavation", "worker tracking", "geofence", "geojson", "site-zones-geojson", "civil.safetyZoneSeries", "site_safety.stage", "C-129"],
   },
   {
+    name: "site-safety-zone-moves",
+    title: "Site-safety zones with time windows and audience rules checked against moves",
+    builds: "Creates a 22 t excavator's 2.83 m tail-swing circle (swing_sector, trigger slewing, excluding people while permitting a signaller) and a yard pedestrian route (excluding machines), then runs checks.safetyZones to report breaches with the zone as witness, permitted roles, and clearances outside the live time window.",
+    topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "move check", "reversing", "slewing", "Pset_Risk", "IfcSpatialZone", "civil.createSafetyZone", "checks.safetyZones"],
+  },
+  {
     name: "questions-bcf",
     title: "Questions as a BCF 3.0 file",
     fixture: "showcase",
@@ -3409,8 +3415,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "see-inside",
     title: "What is inside this wall here",
-    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
-    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill"],
+    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe measured end to end and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
+    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill", "building.measureDistance", "walk measurement"],
   },
   {
     name: "wall-layer-joints",
@@ -4283,6 +4289,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Independent sheet numbering scopes for separate drawing packages",
     builds: "Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.",
     topics: ["numbering scope", "sheet numbering scope", "numberingScope", "same sheet number", "duplicate sheet number", "independent packages", "drawing packages", "documents.sheet", "documents.sheets"],
+  },
+  {
+    name: "cross-trade-feasibility",
+    title: "Inherited edit locks and cross-trade checkpoint feasibility",
+    builds: "Places a panelboard protected by an inherited parent edit lock, routes a supply duct clearing solids into or around its NEC 110.26 working space, and evaluates checks.feasibility for pass, fail (citing both duct and panel IDs) or explicit unknown when links are unread.",
+    topics: ["feasibility", "inherited edit locks", "indirect write", "checkpoint policy", "working space", "panel clearance", "cross-trade", "baseline finding", "authorized exception", "missing link", "unknown evidence"],
   },
 ];
 

@@ -12102,6 +12102,120 @@ export interface SafetyZoneSeries {
   /** Every zone read, in force or not, as civil.safetyZones returns them. */
   readonly zones: SafetyZoneSet;
 }
+export type SafetyZoneKind = "exclusion" | "pedestrian_route" | "swing_sector" | "fall_zone" | "reversing_path";
+export type SafetyZonePolicy = "exclude" | "warn" | "permit";
+export type SafetyZoneTrigger = "always" | "moving" | "slewing" | "reversing";
+export interface SafetyZoneRule {
+  readonly subject: string;
+  readonly policy: SafetyZonePolicy;
+}
+export interface SafetyZoneSubject {
+  readonly category: "machines" | "people";
+  readonly role?: string;
+}
+export interface SafetyZoneCircleSpec {
+  readonly center: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly radius: Measure;
+  readonly segments?: number;
+}
+export interface CreateSafetyZoneSpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly kind: SafetyZoneKind;
+  readonly level?: string;
+  readonly outline?: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
+  readonly circle?: SafetyZoneCircleSpec;
+  readonly bottom?: Measure;
+  readonly top?: Measure;
+  readonly from?: string;
+  readonly to?: string;
+  readonly stage?: string;
+  readonly rules: readonly SafetyZoneRule[];
+  readonly trigger?: SafetyZoneTrigger;
+  readonly trackerKind?: "restricted" | "hazard" | "muster";
+}
+export interface CreatedSafetyZone {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: SafetyZoneKind;
+  readonly levelId: string;
+  readonly bottomMm: number;
+  readonly topMm: number;
+  readonly rules: readonly SafetyZoneRule[];
+  readonly trigger: SafetyZoneTrigger;
+  readonly window?: { readonly from?: string; readonly to?: string };
+  readonly stage?: { readonly id: string; readonly name: string };
+}
+export interface StandingMotionSpec {
+  readonly kind: "standing";
+  readonly level: string;
+  readonly at: { readonly x: Measure; readonly y: Measure; readonly z?: Measure };
+  readonly radius?: Measure;
+  readonly height?: Measure;
+}
+export interface PathMotionSpec {
+  readonly kind: "path";
+  readonly level: string;
+  readonly points: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly radius?: Measure;
+  readonly bottom?: Measure;
+  readonly height?: Measure;
+  readonly reversing?: boolean;
+}
+export type SafetyZoneMotionSpec =
+  | StandingMotionSpec
+  | PathMotionSpec
+  | VehicleCheckSpec
+  | { readonly partId: string; readonly kind: "slide"; readonly localAxis: readonly [number, number, number]; readonly from: Measure; readonly to: Measure; readonly restsOn?: readonly string[] }
+  | { readonly partId: string; readonly kind: "turn"; readonly localAxis: readonly [number, number, number]; readonly localPivot?: readonly [Measure, Measure, Measure]; readonly from: Measure; readonly to: Measure; readonly restsOn?: readonly string[] };
+export type SafetyZoneWhenSpec =
+  | { readonly at: string }
+  | { readonly from?: string; readonly to?: string }
+  | { readonly stage: string };
+export interface SafetyZoneCheckSpec {
+  readonly subject: SafetyZoneSubject;
+  readonly motion: SafetyZoneMotionSpec;
+  readonly when?: SafetyZoneWhenSpec;
+  readonly activeTriggers?: readonly SafetyZoneTrigger[];
+}
+export interface SafetyZoneWitness {
+  readonly zoneId: string;
+  readonly piece?: string;
+  readonly enterMm?: number;
+  readonly exitMm?: number;
+  readonly enterDeg?: number;
+  readonly exitDeg?: number;
+  readonly atMm: { readonly x: number; readonly y: number; readonly z: number };
+}
+export interface SafetyZoneBreach {
+  readonly zoneId: string;
+  readonly zoneName: string;
+  readonly zoneKind: SafetyZoneKind;
+  readonly severity: "error" | "warning";
+  readonly policy: "exclude" | "warn";
+  readonly matchedRule: SafetyZoneRule;
+  readonly trigger: SafetyZoneTrigger;
+  readonly window: { readonly from?: string; readonly to?: string; readonly stage?: { readonly id: string; readonly name: string } };
+  readonly subject: SafetyZoneSubject;
+  readonly witness: SafetyZoneWitness;
+  readonly summary: string;
+}
+export interface SafetyZonePermitted {
+  readonly zoneId: string;
+  readonly zoneName: string;
+  readonly zoneKind: SafetyZoneKind;
+  readonly matchedRule: SafetyZoneRule;
+  readonly window: { readonly from?: string; readonly to?: string; readonly stage?: { readonly id: string; readonly name: string } };
+}
+export interface SafetyZoneCheckAnswer {
+  readonly state: "clear" | "warn" | "breached" | "not-proven";
+  readonly breaches: readonly SafetyZoneBreach[];
+  readonly warnings: readonly SafetyZoneBreach[];
+  readonly permitted: readonly SafetyZonePermitted[];
+  readonly checkedZones: readonly string[];
+  readonly skipped: readonly string[];
+  readonly basis: { readonly modelId: string; readonly revision: number };
+}
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
   /** The saved survey basis in words, or null when there is none. */
@@ -19803,6 +19917,80 @@ export interface FindingTrace {
 }
 /** \`checks.findingLedger\`: findings about these elements (omit for every finding read and every decision on file); \`sources\` the source ids to read ("lint_rule" runs the clash check near the elements); \`open\` only those still needing someone. */
 export interface FindingLedgerSpec { readonly elementIds?: readonly string[]; readonly sources?: readonly string[]; readonly open?: boolean; }
+export interface EditLockSelector {
+  readonly elementIds?: readonly string[]; readonly groupIds?: readonly string[]; readonly categories?: readonly string[];
+  readonly disciplines?: readonly string[]; readonly kinds?: readonly string[]; readonly levelIds?: readonly string[]; readonly systemIds?: readonly string[];
+}
+export interface EditLockEntry { readonly id: string; readonly selector: EditLockSelector; readonly reason: string; readonly lockedBy?: string; }
+export interface PolicyAuthorRef { readonly provider: string; readonly subject: string; readonly kind: "person" | "agent" | "system"; readonly displayName?: string; }
+export interface AuthorizedLockException {
+  readonly id: string; readonly lockId: string; readonly elementIds: readonly string[]; readonly reason: string;
+  readonly by: PolicyAuthorRef; readonly at: string; readonly inheritToChildren?: boolean;
+}
+export interface EditLockPolicy {
+  readonly scopeId: string; readonly parent?: EditLockPolicy; readonly locks?: readonly EditLockEntry[];
+  readonly editableScope?: EditLockSelector; readonly exceptions?: readonly AuthorizedLockException[]; readonly enforceModelLocks?: boolean;
+}
+export interface RequiredCheckRule { readonly id: string; readonly blockingSeverity?: "error" | "warning"; }
+export interface AuthorizedFindingException {
+  readonly id: string; readonly findingId?: string; readonly rule?: string; readonly elementIds?: readonly string[];
+  readonly sourceVersion?: string; readonly reason: string; readonly by: PolicyAuthorRef; readonly at: string; readonly inheritToChildren?: boolean;
+}
+export interface CheckpointPolicy {
+  readonly checkpointId?: string; readonly scopeId: string; readonly parent?: CheckpointPolicy; readonly editLocks?: EditLockPolicy;
+  readonly requiredChecks?: readonly (string | RequiredCheckRule)[]; readonly baselinePolicy?: "preserve_traceable" | "require_clean";
+  readonly requireLinksReadable?: boolean; readonly requireCompleteSlice?: boolean; readonly exceptions?: readonly AuthorizedFindingException[];
+  readonly lineageId?: string;
+}
+/** \`checks.feasibility\` input (#886). */
+export interface FeasibilitySpec {
+  readonly policy: CheckpointPolicy; readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
+  readonly scope?: "impacted" | "all"; readonly includeLinked?: boolean; readonly includeConnectivity?: boolean;
+  readonly includeValidation?: boolean; readonly missingLinks?: readonly string[];
+}
+export interface EditLockViolation {
+  readonly protectedElementId: string; readonly triggerElementId: string; readonly writeKind: "direct" | "indirect";
+  readonly via?: "part_type" | "element_type" | "level" | "system" | "host";
+  readonly lockSource: "element_lock" | "organization_element" | "organization_group" | "organization_category" | "policy_lock" | "outside_editable_scope";
+  readonly lockId?: string; readonly scopeId: string; readonly inherited: boolean; readonly reason: string; readonly lockedBy?: string; readonly message: string;
+}
+export interface EditLockEvaluation {
+  readonly status: "pass" | "fail"; readonly scopeId: string; readonly inheritedFrom: readonly string[];
+  readonly directTouchedIds: readonly string[];
+  readonly indirectWrites: readonly { readonly protectedElementId: string; readonly triggerElementId: string; readonly via: "part_type" | "element_type" | "level" | "system" | "host"; readonly detail: string }[];
+  readonly violations: readonly EditLockViolation[];
+  readonly appliedExceptions: readonly { readonly exceptionId: string; readonly lockId: string; readonly protectedElementId: string; readonly triggerElementId: string; readonly writeKind: "direct" | "indirect"; readonly reason: string; readonly by: PolicyAuthorRef; readonly at: string }[];
+  readonly rejectedExceptions: readonly { readonly exceptionId: string; readonly lockId: string; readonly protectedElementId: string; readonly reason: string; readonly by: PolicyAuthorRef; readonly refusal: string }[];
+}
+export interface TraceableFinding {
+  readonly id: string; readonly key: string; readonly rule: string; readonly ruleVersion?: string; readonly sourceKind?: string;
+  readonly severity: "error" | "warning" | "info"; readonly elementIds: readonly string[];
+  readonly linked?: readonly { readonly modelId: string; readonly globalId: string; readonly name?: string; readonly ifcClass?: string }[];
+  readonly subject?: string; readonly message: string;
+  readonly classification: "introduced" | "baseline" | "resolved" | "excepted";
+  readonly presentInBaseline: boolean; readonly blocking: boolean;
+  readonly exception?: { readonly source: "finding_disposition" | "policy_exception"; readonly action: string; readonly reason: string; readonly by: PolicyAuthorRef; readonly at: string; readonly sourceVersion: string; readonly recordId?: string | null; readonly exceptionId?: string; readonly inherited?: boolean };
+}
+export interface UnknownEvidence {
+  readonly kind: "missing_link" | "incomplete_slice" | "unverified_geometry" | "evaluator_failed" | "evaluator_unavailable";
+  readonly subject: string; readonly reason: string; readonly elementIds: readonly string[]; readonly rule?: string;
+}
+export interface FeasibilityImpact {
+  readonly directIds: readonly string[]; readonly indirectIds: readonly string[]; readonly typedIds: readonly string[];
+  readonly networkIds: readonly string[]; readonly spatialIds: readonly string[]; readonly clearanceZoneOwnerIds: readonly string[];
+  readonly allImpactedIds: readonly string[];
+}
+export interface CrossTradeFeasibilityReport {
+  readonly verdict: "pass" | "fail" | "unknown"; readonly checkpointId: string; readonly scopeId: string;
+  readonly inheritedFrom: readonly string[]; readonly baselineRevision: number; readonly candidateRevision: number;
+  readonly baselinePolicy: "preserve_traceable" | "require_clean"; readonly lockCheck: EditLockEvaluation;
+  readonly impact: FeasibilityImpact; readonly rulesEvaluated: readonly string[];
+  readonly findings: { readonly introduced: readonly TraceableFinding[]; readonly baseline: readonly TraceableFinding[]; readonly resolved: readonly TraceableFinding[]; readonly excepted: readonly TraceableFinding[] };
+  readonly unknowns: readonly UnknownEvidence[];
+  readonly rejectedExceptions: readonly { readonly source: "finding_disposition" | "policy_exception"; readonly id: string; readonly findingKey: string; readonly reason: string; readonly by?: PolicyAuthorRef; readonly refusal: string }[];
+  readonly counts: { readonly lockViolations: number; readonly blockingIntroduced: number; readonly blockingBaseline: number; readonly introduced: number; readonly baseline: number; readonly resolved: number; readonly excepted: number; readonly unknowns: number };
+  readonly summary: string;
+}
 /** \`documents.decisionReach\`: one question (by id or number) or one determination. */
 export type DecisionReachSpec = { readonly questionId: string; readonly determinationId?: undefined } | { readonly determinationId: string; readonly questionId?: undefined };
 export interface DecisionReach {
