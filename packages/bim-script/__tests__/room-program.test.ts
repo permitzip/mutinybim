@@ -1,8 +1,9 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { building, checkScriptOutput, defineScript, documents, jsonBytes, runScript, sliceModel, units, type RoomProgramComparison, type RoomProgramSpec, type ScriptDefinition } from "../src";
+import { readScheduleTable } from "../src/kit-documents";
 import { compareRoomProgram } from "../src/kit-room-program";
 
 const execute = (model: ModelState, script: ScriptDefinition) =>
@@ -299,4 +300,65 @@ it("reads a brief from a model static schedule by ID or name, and refuses unread
   const checked = checkScriptOutput(model, output, { features: SERVER_FEATURES, pictures: false, onAfterEdits(m) { withSchedule = m; } });
   if (!checked.ok || !withSchedule) throw new Error("Expected schedule fixture to apply.");
   await expect(run(withSchedule, { schedule: "Clinic brief schedule", actualSpaceIds: ["office"] }, ["office"])).rejects.toThrow("reads.kinds");
+});
+
+describe("room brief import safeguards", () => {
+  const review = (table: NonNullable<RoomProgramSpec["table"]>) =>
+    run(model, { name: "Office", table, actualSpaceIds: ["office"] });
+
+  it.each([
+    ["CSV", "use,count,area (ft2)\noffice_space,1,1,250"],
+    ["TSV", "use\tcount\tarea (ft2)\noffice_space\t1\t1\t250"],
+    ["Markdown", "|use|count|area (ft2)|\n|---|---|---|\n|office_space|1|1|250|"],
+  ])("refuses surplus %s cells before they can shift the area", async (_format, text) => {
+    await expect(review(text)).rejects.toThrow(/4 cells.*3 columns/);
+  });
+
+  it("reads a correctly quoted area and incomplete targets without guessing", async () => {
+    const result = await review('use,count,area (ft2)\noffice_space,1,"1,250"\nconference_meeting,1,');
+    expect(result.status).toBe("partial");
+    expect(result.rows[0]?.targetAreaPerSpace?.value).toBeCloseTo(116.1288, 6);
+    expect(result.rows[1]?.targetAreaPerSpace).toBeNull();
+  });
+
+  it.each<[string, number]>([["1e2", 100], ["19 1/2", 19.5]])("requires a unit for %s and applies an explicit ft2 heading", async (text, amount) => {
+    const unspecified = await review("use,count,area\noffice_space,1," + text);
+    expect(unspecified).toMatchObject({ status: "partial", briefRows: [{ status: "missing_area_unit" }] });
+    const stated = await review("use,count,area (ft2)\noffice_space,1," + text);
+    expect(stated.rows[0]?.targetAreaPerSpace?.value).toBeCloseTo(amount * 0.09290304, 7);
+  });
+
+  it("uses the exact heading when the area appears in two units", async () => {
+    const text = "use,count,area (ft2),area (m2)\noffice_space,1,150,13.935456";
+    await expect(review(text)).rejects.toThrow(/multiple columns match area/);
+    const result = await review({ text, columns: { area: "area (ft2)" } });
+    expect(result.rows[0]?.targetAreaPerSpace?.value).toBeCloseTo(13.935456, 7);
+  });
+
+  it("rejects a mapping that uses a count as an area too", async () => {
+    const table = { text: "use,count\noffice_space,1", columns: { area: "count" }, areaUnit: "m2" };
+    await expect(review(table)).rejects.toThrow(/different columns/);
+  });
+
+  it("rejects a truncated list schedule even if its first page loads", async () => {
+    const space = model.elements.office;
+    if (space?.kind !== "space") throw new Error("Missing office fixture");
+    const spaces = Array.from({ length: 2001 }, (_, index) => {
+      const id = asElementId("space-" + index);
+      return [id, { ...space, id, number: String(index + 1) }] as const;
+    });
+    const brief = defineScript({
+      kind: "layout", parameters: {}, reads: { all: true },
+      run(ctx) {
+        const view = documents.schedule(ctx, { name: "Imported list", classes: ["gen.space"], columns: ["number", "area"], itemize: true });
+        const table = readScheduleTable(ctx, view, "building.roomProgramComparison");
+        ctx.report("Rows", table.rows.length);
+      },
+    });
+    const levels = Object.fromEntries(Object.entries(model.elements).filter(([, e]) => e.kind === "level"));
+    const project = (count: number) => ({ ...model, elements: { ...levels, ...Object.fromEntries(spaces.slice(0, count)) } });
+    const small = await execute(project(2), brief);
+    expect(small).toMatchObject({ kind: "edits", report: [{ label: "Rows", value: 2 }] });
+    await expect(execute(project(2001), brief)).rejects.toThrow(/2001 rows.*2000/);
+  });
 });

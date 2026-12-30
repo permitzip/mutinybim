@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  asElementId, extractSpaceAnalyticalBoundaries, isUnfilledOpening, outlineProblem, spaceAreaM2,
-  sharedSpaceBoundaries, type BimElement, type ModelState, type SpaceAnalyticalBoundaries, type Vec2,
+  asElementId, extractSpaceAnalyticalBoundaries, isReadonlyArray, isUnfilledOpening, outlineProblem, spaceAreaM2,
+  sharedSpaceBoundaries, utf8Bytes, type BimElement, type ModelState, type SpaceAnalyticalBoundaries, type Vec2,
 } from "@permitzip/bim-kernel";
 import { csvRunsAsFormula, parseScheduleCsv, ScheduleCsvError } from "@permitzip/bim-kernel/schedules";
 import { spaceUseCatalog } from "@permitzip/bim-library";
-import { findUnit, measure, parseMeasure, toSI, UnitError, type Measure, type UnitCode } from "@permitzip/bim-units";
+import { findUnit, isBareMeasure, measure, parseMeasure, toSI, UnitError, type Measure, type UnitCode } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { readScheduleTable } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -621,7 +621,6 @@ interface RawBriefRow {
 }
 
 const HEADING_UNIT_RE = /^(.*?)\s*(?:\(([^)]+)\)|\[([^\]]+)\])\s*$/;
-const BARE_NUMBER_RE = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$|^[+-]?\.\d+$/;
 const PLAIN_INT_RE = /^[+-]?\d+$/;
 
 function normalizeHeader(raw: string): { readonly base: string; readonly unitText: string | null } {
@@ -650,11 +649,8 @@ function resolveColumn(
     const key = requireText(explicit, `columns.${role}`, 200);
     const keyLower = key.toLowerCase();
     const keyNorm = normalizeHeader(key).base;
-    const hits = cols.filter((c) =>
-      (c.id !== undefined && c.id.toLowerCase() === keyLower)
-      || c.heading.trim().toLowerCase() === keyLower
-      || normalizeHeader(c.heading).base === keyNorm,
-    );
+    const exact = cols.filter((c) => c.id?.toLowerCase() === keyLower || c.heading.trim().toLowerCase() === keyLower);
+    const hits = exact.length ? exact : cols.filter((c) => normalizeHeader(c.heading).base === keyNorm);
     if (hits.length === 1 && hits[0]) return hits[0];
     if (hits.length > 1) {
       throw new ScriptRunError(`building.roomProgramComparison: columns.${role} ("${key}") matches more than one column (${hits.map((h) => `"${h.heading}"`).join(", ")}).`);
@@ -678,7 +674,7 @@ function resolveColumn(
 
 function checkPlainTextTable(text: string): string {
   if (typeof text !== "string" || !text.trim()) throw new ScriptRunError("building.roomProgramComparison: give non-empty CSV, TSV, or Markdown table text.");
-  if (text.length > MAX_TABLE_BYTES) throw new ScriptRunError(`building.roomProgramComparison: the table text is larger than ${MAX_TABLE_BYTES / 1024} KB.`);
+  if (text.length > MAX_TABLE_BYTES || utf8Bytes(text).length > MAX_TABLE_BYTES) throw new ScriptRunError(`building.roomProgramComparison: the table text is larger than ${MAX_TABLE_BYTES / 1024} KB.`);
   for (let i = 0; i < text.length; i++) {
     const ch = text.charAt(i);
     const code = ch.charCodeAt(0);
@@ -745,6 +741,9 @@ function parseBriefTableText(rawText: string): {
 
   if (first.line.includes("|") && isMarkdownDivider(second.line)) {
     const headers = splitMarkdownCells(first.line);
+    if (splitMarkdownCells(second.line).length !== headers.length) {
+      throw new ScriptRunError("building.roomProgramComparison: the Markdown divider must have one cell per column.");
+    }
     const dataLines = rawLines.slice(2);
     if (dataLines.length === 0) throw new ScriptRunError("building.roomProgramComparison: the Markdown table has a header but no data rows.");
     if (dataLines.length > MAX_TABLE_ROWS) throw new ScriptRunError(`building.roomProgramComparison: the table has more than ${MAX_TABLE_ROWS} rows. Split the brief into smaller tables.`);
@@ -811,6 +810,10 @@ function parseBriefRows(
   const countCol = resolveColumn(columns, "count", opts.columns?.count, ALIAS_COUNT, false);
   const areaCol = resolveColumn(columns, "area", opts.columns?.area, ALIAS_AREA, false);
 
+  const mapped = [useCol, libCol, countCol, areaCol].flatMap((col) => col ? [col.index] : []);
+  if (new Set(mapped).size !== mapped.length) {
+    throw new ScriptRunError("building.roomProgramComparison: choose different columns for use, library, count and area.");
+  }
   if (!countCol && !areaCol) {
     const available = columns.map((c) => `"${c.heading}"`).join(", ");
     throw new ScriptRunError(`building.roomProgramComparison: no count or area column found. Columns present: ${available || "(none)"}. Pass columns: { count, area }.`);
@@ -844,6 +847,9 @@ function parseBriefRows(
     v === undefined || v === null || (typeof v === "string" && v.trim() === "");
 
   for (const r of rows) {
+    if (r.values.length !== columns.length) {
+      throw new ScriptRunError(`building.roomProgramComparison: row ${r.row} has ${r.values.length} cells for ${columns.length} columns. Quote a value containing the delimiter.`);
+    }
     const rawUseVal = cellOf(r, useCol);
     const rawLibVal = cellOf(r, libCol);
     const rawCountVal = cellOf(r, countCol);
@@ -941,13 +947,14 @@ function parseBriefRows(
           briefRows.push({ row: r.row, status: "invalid_area", use, rawUse: rawUseText, message: "Target area varies across grouped rows." });
           continue;
         }
-        if (BARE_NUMBER_RE.test(txt)) {
-          const n = Number(txt.replace(/,/g, ""));
-          if (!Number.isFinite(n) || n <= 0) {
+        try {
+          const bare = isBareMeasure(txt, "area");
+          const parsed = parseMeasure(bare ? txt + " m2" : txt, "area");
+          if (!Number.isFinite(parsed.value) || parsed.value <= 0) {
             briefRows.push({ row: r.row, status: "invalid_area", use, rawUse: rawUseText, message: `Target area "${txt}" must be a positive area.` });
             continue;
           }
-          if (!defaultAreaUnit) {
+          if (bare && !defaultAreaUnit) {
             briefRows.push({
               row: r.row,
               status: "missing_area_unit",
@@ -957,20 +964,11 @@ function parseBriefRows(
             });
             continue;
           }
-          targetAreaPerSpace = area(toSI(n, defaultAreaUnit));
-        } else {
-          try {
-            const parsed = parseMeasure(txt, "area");
-            if (!Number.isFinite(parsed.value) || parsed.value <= 0) {
-              briefRows.push({ row: r.row, status: "invalid_area", use, rawUse: rawUseText, message: `Target area "${txt}" must be a positive area.` });
-              continue;
-            }
-            targetAreaPerSpace = area(parsed.value);
-          } catch (err) {
-            const detail = err instanceof UnitError ? err.message : `not a valid area (such as "18 m2" or "200 ft2")`;
-            briefRows.push({ row: r.row, status: "invalid_area", use, rawUse: rawUseText, message: `Target area "${txt}": ${detail}` });
-            continue;
-          }
+          targetAreaPerSpace = area(bare && defaultAreaUnit ? toSI(parsed.value, defaultAreaUnit) : parsed.value);
+        } catch (err) {
+          const detail = err instanceof UnitError ? err.message : `not a valid area (such as "18 m2" or "200 ft2")`;
+          briefRows.push({ row: r.row, status: "invalid_area", use, rawUse: rawUseText, message: `Target area "${txt}": ${detail}` });
+          continue;
         }
       }
     }
@@ -1007,7 +1005,7 @@ export function compareRoomProgram(
   const targets = spec.targets;
   const hasBriefMeta = meta?.briefRows !== undefined;
   const hasBriefErrors = meta?.briefRows?.some((r) => r.status !== "ok") ?? false;
-  if (!Array.isArray(targets) || (!hasBriefMeta && targets.length < 1) || targets.length > MAX_TARGETS) {
+  if (!isReadonlyArray(targets) || (!hasBriefMeta && targets.length < 1) || targets.length > MAX_TARGETS) {
     throw new ScriptRunError(`building.roomProgramComparison: give 1 to ${MAX_TARGETS} use targets at a time.`);
   }
   if (!Array.isArray(spec.actualSpaceIds) || spec.actualSpaceIds.length > MAX_SPACES) {

@@ -3162,7 +3162,11 @@ export function readScheduleTable(
     if (view.viewType !== "schedule") throw new ScriptRunError(`${helper}: ${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
     const def = storedDefinition(view);
     const session = openRows(model, def, view.id, sliceOf(ctx));
-    const out = rowsOut(view.name, session.window(0, 2000), session, def, model.settings?.unitSystem, "si");
+    const page = session.window(0, 2000);
+    if (page.window && page.window.totalRows > page.rowCount) {
+      throw new ScriptRunError(`${helper}: this schedule has ${page.window.totalRows} rows. Filter it to 2000 rows or fewer before comparing the brief.`);
+    }
+    const out = rowsOut(view.name, page, session, def, model.settings?.unitSystem, "si");
     return { viewId: view.id, viewName: view.name, columns: out.columns, rows: out.rows };
   });
 }
