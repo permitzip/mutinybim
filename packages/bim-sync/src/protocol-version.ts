@@ -8,7 +8,7 @@ import { FINDINGS_LEDGER_FEATURE } from "@permitzip/bim-kernel/findings";
 import { GATES_RECORDS_FEATURE } from "@permitzip/bim-kernel/lifecycle";
 import { LINEAGES_ACCEPT_BACK_FEATURE, LINEAGES_REVIEW_FEATURE, LINEAGES_ROLES_FEATURE } from "@permitzip/bim-kernel/lineages";
 import { VALUES_BASIS_FEATURE } from "@permitzip/bim-kernel/basis";
-import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LARGE_MASSING_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEW_MARKUPS_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_EMBEDDED_BEYOND_FEATURE, VIEW_PART_MARK_FILTER_FEATURE, VIEW_RUN_LABEL_MOVES_FEATURE, VIEW_TYPE_MARK_FALLBACK_FEATURE, VIEW_HIDE_UNPLACED_MARKS_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_MARKER_LEVEL_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HATCHED_ELEMENTS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_HALFTONE_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
+import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LARGE_MASSING_FEATURE, SITE_LOCATION_FEATURE, SURFACE_COVERAGE_TARGETS_FEATURE, TYPICALS_MIRROR_FEATURE, VIEW_MARKUPS_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_EMBEDDED_BEYOND_FEATURE, VIEW_PART_MARK_FILTER_FEATURE, VIEW_RUN_LABEL_MOVES_FEATURE, VIEW_TYPE_MARK_FALLBACK_FEATURE, VIEW_HIDE_UNPLACED_MARKS_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_MARKER_LEVEL_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HATCHED_ELEMENTS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_HALFTONE_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
 import { PACKS_OUTSIDE_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, PARTS_HUNG_HOSTING_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE } from "@permitzip/bim-kernel";
 import { FITTING_FINISH_FEATURE, DIAGRAM_OPEN_KINDS_FEATURE, LIBRARY_ADDON_ROWS_FEATURE, ROUTING_DRAG_GRADE_FEATURE, ROUTING_INSERT_PART_FEATURE, ROUTING_TAP_OFFSET_FEATURE } from "@permitzip/bim-kernel";
@@ -22,11 +22,11 @@ import { z } from "zod";
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE } from "./meetings/protocol";
 import { LINEAGES_DELTA_FEATURE, LINEAGES_GRANTS_FEATURE } from "./lineages/features";
-import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE } from "./branches/protocol";
+import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_REOPEN_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
-import { REFERENCE_AREA_DEDUCTIONS_FEATURE, REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
+import { REFERENCE_AREA_DEDUCTIONS_FEATURE, REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE, UNDERLAYS_CAD_3D_FEATURE, UNDERLAYS_VECTOR_RECORDS_FEATURE } from "@permitzip/bim-kernel";
 import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
 import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE, LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, VIEW_LINK_SWEEP_FEATURE, NOTE_LEADER_REFS_FEATURE } from "@permitzip/bim-kernel";
@@ -142,6 +142,8 @@ export const PROTOCOL_FEATURES = {
    * Branch list / create / close and `~` branch sessions; welcome carries the branch.
    */
   branchesSessions: BRANCHES_SESSIONS_FEATURE,
+  /** Restore a closed proposal by id on Main, advertised by supporting hosts only. */
+  branchesReopen: BRANCHES_REOPEN_FEATURE,
   /** The meeting on a model: `meeting` messages and `meeting_status` (served by every hub, read by the editor). */
   meetings: MEETINGS_FEATURE,
   /** People in a meeting ask their own assistant for a change, and an assistant listens (meetings/ask-protocol.ts). Served by every hub. */
@@ -486,6 +488,8 @@ export const PROTOCOL_FEATURES = {
   noteAboutElements: NOTE_ABOUT_ELEMENTS_FEATURE,
   /** 3D plane placement (level, reference plane, section/elevation view plane, explicit 3D plane), layer toggles, and vector geometry on `DrawingUnderlay`. */
   underlaysCad3d: UNDERLAYS_CAD_3D_FEATURE,
+  /** Content-addressed `underlay_vectors` records referenced by `DrawingUnderlay.vectorsDigest`, so setting changes never rewrite drawing lines. */
+  underlaysVectorRecords: UNDERLAYS_VECTOR_RECORDS_FEATURE,
   /** `asin`, `acos`, `atan` and `atan2` in part formulas. A peer from before them can't evaluate such a formula, so writers refuse to store one while it is connected, and a model server doesn't send one to it. Advertised by both peers. */
   partsFormulaInverseTrig: PARTS_FORMULA_INVERSE_TRIG_FEATURE,
   /** Composable ordered sub-component sections, inline performance curves, and schedule keys on `PartTypeDefinition`. */
@@ -498,6 +502,8 @@ export const PROTOCOL_FEATURES = {
   diagramsPipingHints: DIAGRAM_PIPING_HINTS_FEATURE,
   /** Project-embedded operating schedules and shared performance curves stored in `organization` records. */
   modelPerformanceData: MODEL_PERFORMANCE_DATA_FEATURE,
+  /** Opted-in plan surface coverage targets stored in `organization` records (`upsert_surface_coverage_target` / `delete_surface_coverage_target`). */
+  surfaceCoverageTargets: SURFACE_COVERAGE_TARGETS_FEATURE,
   /** Per-connector network role (`source` / `load` / `passthrough`) on part types. Advertised by both peers. */
   partsConnectorRole: CONNECTOR_ROLE_FEATURE,
   /** Per-connector intentional open dispositions (`PartInstance.connectorDispositions` and `PartConnector.openAsDesigned`). Advertised by both peers. */
@@ -613,6 +619,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.routingConnectIntoPoints,
   PROTOCOL_FEATURES.routingDragGrade,
   PROTOCOL_FEATURES.geometrySolidProgram2,
+  PROTOCOL_FEATURES.documentsSheetSets,
   PROTOCOL_FEATURES.schedulesEditSteps,
   PROTOCOL_FEATURES.tagsMaskLeader,
   PROTOCOL_FEATURES.schedulesColumnWidths,
@@ -698,6 +705,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.draftingRegionColour,
   PROTOCOL_FEATURES.draftingComponentOptions,
   PROTOCOL_FEATURES.underlaysCad3d,
+  PROTOCOL_FEATURES.underlaysVectorRecords,
   PROTOCOL_FEATURES.partsFormulaInverseTrig,
   PROTOCOL_FEATURES.geometryPartMechanism1,
   PROTOCOL_FEATURES.partsPositionValues,
@@ -745,6 +753,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.documentsViewMarkups,
   PROTOCOL_FEATURES.partsLinkedCopy,
   PROTOCOL_FEATURES.partsSavedOperations,
+  PROTOCOL_FEATURES.surfaceCoverageTargets,
 ];
 
 /** Features a model server of this release stores and forwards. */
@@ -809,6 +818,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.routingConnectIntoPoints,
   PROTOCOL_FEATURES.routingDragGrade,
   PROTOCOL_FEATURES.geometrySolidProgram2,
+  PROTOCOL_FEATURES.documentsSheetSets,
   PROTOCOL_FEATURES.schedulesEditSteps,
   PROTOCOL_FEATURES.tagsMaskLeader,
   PROTOCOL_FEATURES.schedulesColumnWidths,
@@ -894,6 +904,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.draftingRegionColour,
   PROTOCOL_FEATURES.draftingComponentOptions,
   PROTOCOL_FEATURES.underlaysCad3d,
+  PROTOCOL_FEATURES.underlaysVectorRecords,
   PROTOCOL_FEATURES.partsFormulaInverseTrig,
   PROTOCOL_FEATURES.geometryPartMechanism1,
   PROTOCOL_FEATURES.partsPositionValues,
@@ -941,6 +952,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.documentsViewMarkups,
   PROTOCOL_FEATURES.partsLinkedCopy,
   PROTOCOL_FEATURES.partsSavedOperations,
+  PROTOCOL_FEATURES.surfaceCoverageTargets,
 ];
 
 /** A feature an earlier release's model server advertised and this release no longer does. */
