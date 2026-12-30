@@ -1372,8 +1372,11 @@ the web process's own work, and holds it for up to 3 s on a branch that size.
   way to the machine: they don't start unless the machine has
   3 GB free (2 GB for them and 1 GB to spare), or 2 GB for a branch that changes
   at most 100 elements and 25 sheets (measured at 0.65 to 0.8 GB). They stop if
-  less than 1 GB is left, whatever took it. The answer is then "The server is
-  short of memory, so it couldn't check the branch."
+  less than 1 GB is left, whatever took it. Large checks give other jobs up
+  to five seconds to free 2 GB in the child budget before asking for the
+  usual 1 GB starting share. The share grows with the worker. The 1 GB kept
+  spare on the machine is separate. The answer when memory runs short is
+  "The server is short of memory, so it couldn't check the branch."
 - **Time.** 10 minutes for one run (`checkTimeoutMs`), not counting its wait
   for a turn. People who ask about the same branch head share one run. A PDF
   asked for behind a very long check can run out of time waiting, as it can
