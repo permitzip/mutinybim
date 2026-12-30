@@ -67,6 +67,29 @@ describe("reviewHosts", () => {
     expect(row(edit(base(part("closer", "wall_face", true)), door(5000, 2700)), "pw")).toMatchObject({ status: "sound" });
   });
 
+  it("reads the door head at the centre of an opening on a sloping wall", () => {
+    // The mount is at 5 m and 2500 mm high. The foot rises 100 mm/m. A 2 m door
+    // centred at 4.7 m ends 30 mm below the mount, one at 5.3 m ends 30 mm above.
+    const sloped = edit(base(), { type: "set_element_placement", elementId: "w", placement: { ...line(6000), endOffsetMm: 600 } });
+    expect(row(edit(sloped, door(4700, 2000)), "pw")).toMatchObject({ status: "sound" });
+    expect(row(edit(sloped, door(5300, 2000)), "pw")).toMatchObject({ reason: "in_wall_opening", openingId: "d" });
+  });
+
+  it("ignores removed openings and never calls a removed host sound", () => {
+    const model = edit(base(), door(5000, 2700));
+    const without = (id: string) => {
+      const el = model.elements[id];
+      if (!el) throw new Error("Missing fixture record");
+      const removed = { ...el, deleted: true };
+      return { ...model, elements: { ...model.elements, [id]: removed } };
+    };
+    expect(row(without("d"), "pw")).toMatchObject({ status: "sound" });
+    expect(row(without("w"), "pw")).toMatchObject({ status: "detached", reason: "host_gone" });
+    expect(row(without("s"), "ps")).toMatchObject({ status: "detached", reason: "host_gone" });
+    expect(() => reviewHosts(without("pw"), ["pw"])).toThrow(/"pw" isn't a placed part/);
+    expect(reviewHosts(without("pw")).map((r) => r.partId)).toEqual(["ps"]);
+  });
+
   it("ignores an opening made after the mount was taken down", () => {
     const m = edit(base(), door(5000, 2700));
     const phased = [

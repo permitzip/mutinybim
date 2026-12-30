@@ -7,12 +7,12 @@
 import { clipPolygonToConvex, signedPolygonArea } from "./drawing/polygon-clip";
 import { hostVoidsOf } from "./hosting/voids";
 import { organizationOf, phasesCoexist } from "./organization/model";
-import { isOpeningAccessory, partFootprint } from "./parts";
+import { isOpeningAccessory, paramNamed, partFootprint } from "./parts";
 import { sampleWallProfileMm, wallBaseAtMm } from "./placement/wall-span";
 import { pointInOutline } from "./propose/perimeter";
-import { hostName, hostState, partBaseMm, SEATED_TOLERANCE_MM, standsOnRow } from "./spatial";
+import { hostName, hostState, partBaseMm, SEATED_TOLERANCE_MM, standsOnRow, wallFaceFrame } from "./spatial";
 import { elementsOfKind, isLiveElement } from "./store";
-import type { ModelState, PartInstance } from "./types";
+import type { ModelState, PartInstance, PartTypeElement, Wall } from "./types";
 
 export type HostReviewStatus =
   /** Its host is gone, or there is none of it where the part is. */
@@ -49,6 +49,19 @@ export interface HostReviewRow {
 type Finding = Pick<HostReviewRow, "status" | "reason"> & Partial<Pick<HostReviewRow, "byMm" | "openingId">>;
 const round = (v: number): number => Math.round(v * 1000) / 1000;
 
+/** A through-wall part declares the depth it crosses and has a body that reaches
+ * the other face. Only a plain void can receive it, never a door or window. */
+function throughWall(type: PartTypeElement, part: PartInstance, wall: Wall): boolean {
+  if (part.host?.kind !== "wall_face") return false;
+  const depth = paramNamed(type.definition, "wall_depth");
+  const reach = part.values.wall_depth;
+  if (depth?.kind !== "length" || depth.unit !== "mm" || typeof reach !== "number" || Math.abs(reach - wall.thickness) > SEATED_TOLERANCE_MM) return false;
+  const { normal, position } = wallFaceFrame(wall, part.host.stationMm, part.host.side);
+  return partFootprint(type, part).some((p) =>
+    (position.x - p.x) * normal.x + (position.y - p.y) * normal.y >= wall.thickness - SEATED_TOLERANCE_MM,
+  );
+}
+
 /** What is wrong with a wall mount that touches the wall's face. Openings are for things made to go in them. */
 function wallMount(model: ModelState, part: PartInstance, wallLevelMm: number): Finding | null {
   if (part.host?.kind !== "wall_face") return null;
@@ -64,12 +77,18 @@ function wallMount(model: ModelState, part: PartInstance, wallLevelMm: number): 
   if (up - topMm > SEATED_TOLERANCE_MM) return { status: "detached", reason: "above_wall_top", byMm: round(up - topMm) };
   if (baseMm - up > SEATED_TOLERANCE_MM) return { status: "detached", reason: "below_wall_base", byMm: round(baseMm - up) };
   const type = model.elements[part.typeId];
-  if (type?.kind === "part_type" && isOpeningAccessory(type.definition)) return null;
-  const spot = { x: stationMm, y: up - wallBaseAtMm(wall, stationMm) };
+  const liveType = isLiveElement(type) && type.kind === "part_type" ? type : null;
+  if (liveType && isOpeningAccessory(liveType.definition)) return null;
+  const org = organizationOf(model);
   const cut = hostVoidsOf(model.elements, wall.id).find((v) => {
     const opening = model.elements[v.elementId];
     // An opening made after the part is taken down never meets it.
-    return opening && opening.id !== part.id && v.depthMm === undefined && pointInOutline(spot, v.profile) && phasesCoexist(organizationOf(model), part, opening);
+    if (!isLiveElement(opening) || opening.id === part.id || v.depthMm !== undefined) return false;
+    if (!phasesCoexist(org, part, opening) || !phasesCoexist(org, wall, opening)) return false;
+    // A door's sill and head are measured from the foot at its centre, even on a sloping wall.
+    const foot = wallBaseAtMm(wall, opening.kind === "opening" ? opening.offset : stationMm);
+    if (!pointInOutline({ x: stationMm, y: up - foot }, v.profile)) return false;
+    return !(v.role === "open" && liveType && throughWall(liveType, part, wall));
   });
   return cut ? { status: "detached", reason: "in_wall_opening", openingId: cut.elementId } : null;
 }
@@ -90,6 +109,10 @@ function offSlab(model: ModelState, part: PartInstance): boolean {
 }
 
 function find(model: ModelState, part: PartInstance): Finding {
+  if (part.host && "elementId" in part.host) {
+    const host = model.elements[part.host.elementId];
+    if (!isLiveElement(host)) return { status: "detached", reason: "host_gone" };
+  }
   const state = hostState(model, part);
   switch (state.status) {
     case "missing": return { status: "detached", reason: "host_gone" };
@@ -111,7 +134,10 @@ const ORDER: readonly HostReviewStatus[] = ["detached", "out_of_place", "look", 
 
 /** Every placed part that names a host, worst first. `only`: these parts. Throws a `RangeError` for an id that isn't a part. */
 export function reviewHosts(model: ModelState, only?: readonly string[]): readonly HostReviewRow[] {
-  for (const id of only ?? []) if (model.elements[id]?.kind !== "part") throw new RangeError(`"${id}" isn't a placed part in this model.`);
+  for (const id of only ?? []) {
+    const part = typeof id === "string" && Object.hasOwn(model.elements, id) ? model.elements[id] : undefined;
+    if (!isLiveElement(part) || part.kind !== "part" || part.planned !== undefined) throw new RangeError(`"${id}" isn't a placed part in this model.`);
+  }
   const wanted = only ? new Set(only) : null;
   const rows: HostReviewRow[] = [];
   for (const part of elementsOfKind(model.elements, "part")) {
