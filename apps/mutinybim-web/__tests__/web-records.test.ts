@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
+import { assistantTokenDigest } from "../src/secrets";
 import { WebSocket } from "ws";
 import { createApp, type App, type VerifiedWebSession } from "../src/app";
 import { openDb } from "../src/db";
@@ -182,7 +183,7 @@ test.each(["summaryOf", "head"] as const)("verified native session context stays
   const token = "synthetic-assistant-access-token";
   await app.db.saveAssistantClient({ clientId: "mixed-credentials", clientName: "Mixed fixture", redirectUris: ["https://example.test/callback"], kind: "registered" });
   await app.db.createAssistantGrant({ id: randomUUID(), userId: users[1]!.id, clientId: "mixed-credentials", clientName: "Mixed fixture",
-    resource: settings.origin + "/mcp", scope: "models", accessHash: createHash("sha256").update(token).digest("hex"),
+    resource: settings.origin + "/mcp", scope: "models", accessHash: assistantTokenDigest(token),
     accessExpiresAt: new Date(Date.now() + 60000), refreshHash: "synthetic-refresh-digest", refreshExpiresAt: new Date(Date.now() + 60000) });
   const lookup = app.db.assistantGrantByAccess.bind(app.db);
   const verifiedAssistant = jest.spyOn(app.db, "assistantGrantByAccess").mockImplementation(async (hash) => {
