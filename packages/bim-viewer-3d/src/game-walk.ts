@@ -6,7 +6,7 @@ import { standsAcross, supportAcross } from "./footing";
 import { placeOfHit } from "./solid-batch";
 import type { HandHold } from "./walk-grip";
 import { clearAhead, findHold, findLeanBeyond, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Leans, type Ledge, type Standing } from "./walk-climb";
-import { KEY_TILT_RADPS, KEY_TURN_RADPS, WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
+import { KEY_TILT_RADPS, KEY_TURN_RADPS, onWalkFocusLost, WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { arrowsBelongTo, GAME_WALK_ACTIONS, isTyping, lookKeyOf, walkKeyOf, type LookKey, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
 import type { CameraModeClaim } from "./viewer";
@@ -1820,12 +1820,11 @@ export class GameWalkController {
       };
 
       window.addEventListener("keydown", onKeyDown);
-      window.addEventListener("keyup", onKeyUp);
-      window.addEventListener("blur", onBlur);
+      window.addEventListener("keyup", onKeyUp, { capture: true });
+      this.cleanupListeners.push(onWalkFocusLost(window, onBlur));
       this.cleanupListeners.push(() => {
         window.removeEventListener("keydown", onKeyDown);
-        window.removeEventListener("keyup", onKeyUp);
-        window.removeEventListener("blur", onBlur);
+        window.removeEventListener("keyup", onKeyUp, { capture: true });
       });
     }
 

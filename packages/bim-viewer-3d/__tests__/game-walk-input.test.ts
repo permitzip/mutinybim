@@ -76,6 +76,20 @@ describe("laptop controls in grounded Walk", () => {
     expect(lens).not.toHaveBeenCalled();
   });
 
+  it("releases movement even if a newly focused control takes the keyup", () => {
+    const field = document.body.appendChild(document.createElement("input"));
+    try {
+      field.addEventListener("keyup", event => event.stopPropagation());
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
+      expect(walk.steering().throttle).toBe(1);
+      field.focus();
+      field.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW", bubbles: true }));
+      expect(walk.steering().throttle).toBe(0);
+      field.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW", bubbles: true }));
+      expect(walk.steering().throttle).toBe(0);
+    } finally { field.remove(); }
+  });
+
   it("recognizes a Chromium wheel notch by its legacy delta", () => {
     const event = new WheelEvent("wheel", { deltaY: -100 });
     Object.defineProperty(event, "wheelDeltaY", { value: 120 });
@@ -90,6 +104,18 @@ describe("laptop controls in grounded Walk", () => {
     wheel({ deltaY: 3, deltaMode: 1 });
     expect(speed.mock.calls).toEqual([[1], [-1]]);
     expect(camera.fov).toBeLessThan(60);
+  });
+
+  it("drops held input on page hide even when there was no window blur", () => {
+    const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(walk.steering().throttle).toBe(1);
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(walk.isSteering()).toBe(false);
+    } finally { hidden.mockRestore(); }
   });
 
   it("free look works without clicking and skips the first movement after reentry", () => {

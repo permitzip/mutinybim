@@ -59,6 +59,7 @@ import { movingBodies, rollingHeightBand, stationaryContact, straightControl, ty
 import type { DriveCheck, DriveStop, JointCheck, JointStep } from "./walk-guard";
 import { clearOfPeople, turnedBox } from "./walk-people";
 import { isTyping } from "./walk-keys";
+import { onWalkFocusLost } from "./walk";
 import { WalkLoads, type LoadPage } from "./walk-load";
 import { WalkNear, type WalkUsable } from "./walk-near";
 import { WalkPaint } from "./walk-paint";
@@ -1101,8 +1102,8 @@ export class WalkPlay implements SharedDriving {
     const drop = () => keys.clear();
     const page = typeof window === "undefined" ? null : window;
     page?.addEventListener("keydown", press);
-    page?.addEventListener("keyup", release);
-    page?.addEventListener("blur", drop);
+    page?.addEventListener("keyup", release, { capture: true });
+    const stopWatching = page && onWalkFocusLost(page, drop);
     this.driven.set(id, driven);
     this.loads.boarded();
     if (peer) {
@@ -1115,8 +1116,8 @@ export class WalkPlay implements SharedDriving {
       driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), steer: 0, eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false, redrawn: false, contactStop: null,
       stop: () => {
         page?.removeEventListener("keydown", press);
-        page?.removeEventListener("keyup", release);
-        page?.removeEventListener("blur", drop);
+        page?.removeEventListener("keyup", release, { capture: true });
+        stopWatching?.();
       },
     };
     // What it runs into doesn't include itself.
