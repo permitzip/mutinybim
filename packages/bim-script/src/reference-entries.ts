@@ -7247,7 +7247,7 @@ export default defineScript({
   },
   {
     name: "documents.scheduleFields",
-    summary: "Lists registered schedule classes (`mep.system`, `mep.pipe`, `mep.riser`, `mep.load_point`) with populated `fields` (incl. `stack.level_range`, `stack.wsfu`, `stack.dfu`) and `relationships`. Field totals include quantity defaults unless overridden by the field. Also lists values stored on the elements this script reads under names of their own (`demo.source`).",
+    summary: "Lists registered schedule classes (`mep.system`, `mep.pipe`, `mep.riser`, `mep.pipe_accessory`, `mep.load_point`) with populated `fields` (incl. `stack.level_range`, `stack.wsfu`, `stack.dfu`, `stack.vented_dfu`) and `relationships` (incl. `vents_stacks` / `vented_by` from vent stacks, 904.5 vent headers and VTRs to the drainage stacks they serve). Field totals include quantity defaults unless overridden by the field. Also lists values stored on the elements this script reads under names of their own (`demo.source`).",
     signature: "scheduleFields(ctx: ScriptContext, classes?: string | readonly string[]): readonly ScheduleClassFields[]",
     example: layout(`    const pipe = documents.scheduleFields(ctx, "mep.pipe")[0];\n    const space = documents.scheduleFields(ctx, ["gen.space"])[0];\n    const fields = (space?.fields ?? []).filter((f) => f.path === "area" || f.path === "occupants").map((f) => f.path);\n    documents.schedule(ctx, { name: "Space schedule", classes: ["gen.space"], columns: ["number", "name", ...fields], totals: true });\n    ctx.report("Pipe fields", pipe?.fields.length ?? 0);`),
     topics: ["schedule fields", "schedule classes", "what can a schedule show", "columns", "mep.system", "mep.pipe", "mep.riser", "mep.load_point", "stack.level_range", "stack.wsfu", "stack.dfu"],
@@ -10472,6 +10472,20 @@ const authoredRecipes = defineRecipes([
     uses: ["documents.schedule", "documents.scheduleRows", "building.isBuildingStory", "building.setBuildingStory"],
     topics: ["stack schedule", "riser schedule", "stack DFU", "DFU total", "total once per stack", "combined row", "itemize false", "totals multiply", "stack.floors", "stack.level_range", "stack.dfu", "building story", "datum level", "floors count", "condensate stack"],
     example: kitExampleSource("stack-schedule"),
+  },
+  {
+    name: "Vent stack, vent header & VTR schedule",
+    task: "schedule values",
+    summary: "Schedule or tag stack.vented_dfu and the drainage stacks a vent stack, VPC 904.5 vent header, or VTR serves.",
+    steps: [
+      "documents.schedule(ctx, { classes: [\"mep.pipe\"], columns: [\"pipe.size\", { id: \"served\", kind: \"aggregate\", fn: \"list\", relationship: \"vents_stacks\", path: \"stack.number\", heading: \"SERVES STACKS\" }, { id: \"vented_dfu\", kind: \"field\", path: \"stack.vented_dfu\", heading: \"VENTED DFU\" }], filters: [{ path: \"stack.vented_dfu\", op: \"present\" }], itemize: false, showAutoCount: false }).",
+      "For VTR terminals, use classes: [\"mep.pipe_accessory\"] with mark, stack.vented_dfu, and list(vents_stacks, {stack.number}) (or expand: vents_stacks to show child rows for each served drainage stack).",
+      "Tags on a vent stack, header or VTR read {stack.vented_dfu} and {vents_stacks.stack.number} / {vents_stacks.stack.tag}.",
+      "Why: stack.vented_dfu reads the served drainage stack's base DFU for a stack vent or vent stack, and the deduplicated sum over all connected drainage stacks for a VPC 904.5 vent header or VTR; disconnected vents and non-vent stacks return empty.",
+    ],
+    uses: ["documents.schedule", "documents.scheduleFields", "documents.scheduleRows", "plumbing.sizeSystem"],
+    topics: ["vent stack", "vent header", "VTR", "vent through roof", "stack.vented_dfu", "vented_dfu", "vented DFU", "vents_stacks", "vented_by", "904.5", "VPC 904.5", "vent schedule", "VTR schedule", "drainage stacks served"],
+    example: kitExampleSource("vent-header-stacks"),
   },
   {
     name: "Read a schedule's numbers",
