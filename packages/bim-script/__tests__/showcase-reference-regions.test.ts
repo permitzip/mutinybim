@@ -7,8 +7,8 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
-  buildSheetSceneFor, executeCommand, quantityHandoff, sceneToSvg, sheetProof, withUpgradePolicy, type DrawingUnderlay, type ModelState,
-  REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE, UNDERLAYS_VECTOR_RECORDS_FEATURE,
+  buildSheetSceneFor, executeCommand, quantityHandoff, sceneToSvg, sheetProof, resolveUnderlayVectors, UNDERLAYS_VECTOR_RECORDS_FEATURE, withUpgradePolicy, type DrawingUnderlay, type ModelState,
+  REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_REGIONS_FEATURE,
 } from "@permitzip/bim-kernel";
 import {
   REFERENCE_REGIONS_DETAIL, REFERENCE_REGIONS_DIGEST, REFERENCE_REGIONS_PAGE, REFERENCE_REGIONS_ROOM, REFERENCE_REGIONS_ROOM_TABLE,
@@ -23,6 +23,8 @@ const showcase = withShowcaseFixture();
 
 function print(model: ModelState) {
   const sheet = cutTo(model, [REFERENCE_REGIONS_SHEET, REFERENCE_REGIONS_ROOM_TABLE, REFERENCE_REGIONS_SHAFT_TABLE, REFERENCE_REGIONS_UNDERLAY, "vp-g956-reference-page", "note-g956-reference-regions"]);
+  const page = sheet.elements[REFERENCE_REGIONS_UNDERLAY] as DrawingUnderlay;
+  expect(resolveUnderlayVectors(sheet.elements, page)).toMatchObject({ status: "ready", source: "record" });
   const scene = buildSheetSceneFor(sheet, REFERENCE_REGIONS_SHEET, { projectName: "MutinyBIM Showcase" });
   expect(sheetProof(sheet, REFERENCE_REGIONS_SHEET).findings).toEqual([]);
   return sceneToSvg(scene).replace(/\u00a0/g, " ").replaceAll("&#39;", "'").replaceAll("&apos;", "'").replaceAll("&quot;", "\"");
@@ -59,7 +61,7 @@ it("refuses a measurement across the detail's edge on the seeded page", () => {
 });
 
 it("marks the detail's measurement stale when the detail is recalibrated, and leaves the plan's alone", () => {
-  const unlocked = withUpgradePolicy(() => true, () => executeCommand(showcase(), { type: "edit_underlay", underlayId: REFERENCE_REGIONS_UNDERLAY, locked: false }));
+  const unlocked = withUpgradePolicy(feature => feature === UNDERLAYS_VECTOR_RECORDS_FEATURE, () => executeCommand(showcase(), { type: "edit_underlay", underlayId: REFERENCE_REGIONS_UNDERLAY, locked: false }));
   if (!unlocked.ok) throw new Error(unlocked.error.message);
   const recalibrated = withUpgradePolicy(() => true, () => executeCommand(unlocked.model, {
     type: "calibrate_reference_region", underlayId: REFERENCE_REGIONS_UNDERLAY, regionId: REFERENCE_REGIONS_DETAIL, name: "Detail 3",

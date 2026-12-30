@@ -53,7 +53,7 @@ import { isSpacesZone, KNOWN_ZONE_PURPOSES, withZoneSpaceIds, zoneBoundsOf, zone
 import { calibrateReferenceRegionScale, referenceRegionFor, referenceRegionScaleText, REFERENCE_REGION_MAX, REFERENCE_REGIONS_FEATURE } from "./reference-measurement";
 import { measureReferenceArea, measureReferencePoints, referenceMeasurementStatus, REFERENCE_AREA_MAX_RINGS, REFERENCE_MEASUREMENT_MAX_POINTS, REFERENCE_MEASUREMENT_MAX_ROWS, REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_AREA_DEDUCTIONS_FEATURE, REFERENCE_SOURCE_DIGEST } from "./reference-measurement";
 import { UNDERLAY_MAX_LAYERS, UNDERLAY_MAX_SEGMENTS, UNDERLAY_MAX_TEXTS, UNDERLAYS_CAD_3D_FEATURE } from "./underlay-plane";
-import { resolveUnderlayVectors, underlayHasVectorSource, underlayVectorsRecord, UNDERLAYS_VECTOR_RECORDS_FEATURE } from "./underlay-vectors";
+import { resolveUnderlayVectors, underlayHasVectorSource, underlayVectorsRecord, underlayVectorsRecordData, UNDERLAYS_VECTOR_RECORDS_FEATURE } from "./underlay-vectors";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
 /**
@@ -1211,13 +1211,17 @@ function requireVectorRecordsReadable(u: DrawingUnderlay): void {
  */
 function storeUnderlayVectors(
   e: Edit,
+  drawingId: ElementId,
   vectors: UnderlayVectorData,
 ): { readonly vectorsDigest: string } | { readonly vectors: UnderlayVectorData } {
   if (!peerReadsServiceFeature(UNDERLAYS_VECTOR_RECORDS_FEATURE)) {
     return { vectors };
   }
   const rec = underlayVectorsRecord(vectors, GLOBAL_PARTITION);
-  const existing = e.working[rec.id] ?? e.reader.find(rec.id);
+  const existing = e.reader.find(rec.id) ?? e.working[rec.id];
+  if (rec.id === drawingId || (existing && underlayVectorsRecordData(existing)?.digest !== rec.digest)) {
+    refuse("already_exists", "The vector record id conflicts with another record. The drawing is unchanged.", [rec.id]);
+  }
   if (!existing) {
     e.working[rec.id] = rec;
     e.touched.push(rec.id);
@@ -1296,7 +1300,7 @@ function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, {
   if (usesCad3d) requireCad3dPlacement();
   const placement = command.placement ? validatePlacement(e, command.placement) : undefined;
   const viewOnlyId = command.viewOnlyId !== undefined ? validateViewOnly(e, command.viewOnlyId) : undefined;
-  const storedVectors = command.vectors !== undefined ? storeUnderlayVectors(e, command.vectors) : undefined;
+  const storedVectors = command.vectors !== undefined ? storeUnderlayVectors(e, uid, command.vectors) : undefined;
   const base: DrawingUnderlay = {
     id: uid,
     kind: "drawing_underlay",
@@ -1401,14 +1405,18 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
     command.vectors !== undefined;
   if (usesCad3d) requireCad3dPlacement();
   const replacement = command.replacement;
+  const prevResolved = command.vectors ? resolveUnderlayVectors(e.working, u) : undefined;
   if (replacement) {
     const previous = u.source;
-    const prevResolved = resolveUnderlayVectors(e.working, u);
-    if (!underlayHasVectorSource(u) || !command.vectors || previous.sourceDigest || previous.sourceFileDigest !== replacement.expectedDigest)
+    if (!underlayHasVectorSource(u) || !command.vectors || !prevResolved || previous.sourceDigest || previous.sourceFileDigest !== replacement.expectedDigest)
       refuse("invalid_value", "Reload requires the current original drawing digest and replacement vectors. Check the link again.", [u.id]);
     const prevCadUnit = prevResolved.status === "ready" ? prevResolved.vectors.cadUnit : undefined;
     if (previous.format !== replacement.format || previous.page !== replacement.page || (prevResolved.status === "ready" && prevCadUnit !== command.vectors.cadUnit))
       refuse("invalid_value", "Keep the same format, page and drawing units when reloading. Link separately to change scale.", [u.id]);
+  }
+  // A direct geometry edit replaces the same payload as a file reload.
+  // Preserve the old drawing when a reader returns only labels or no lines.
+  if (command.vectors && prevResolved && prevResolved.status !== "none") {
     if (prevResolved.status === "ready") {
       validateReloadVectors(u.id, prevResolved.vectors, command.vectors);
     } else {
@@ -1425,7 +1433,7 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
   const { viewOnlyId: _prevViewOnly, vectors: prevInlineVectors, vectorsDigest: prevVectorsDigest, ...rest } = u;
   const nextVectorsPayload =
     command.vectors !== undefined
-      ? storeUnderlayVectors(e, command.vectors)
+      ? storeUnderlayVectors(e, u.id, command.vectors)
       : prevVectorsDigest !== undefined
         ? { vectorsDigest: prevVectorsDigest }
         : prevInlineVectors !== undefined
@@ -1455,7 +1463,7 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
   let next: DrawingUnderlay = candidate;
   if (command.vectors === undefined && prevInlineVectors !== undefined && prevVectorsDigest === undefined && peerReadsServiceFeature(UNDERLAYS_VECTOR_RECORDS_FEATURE)) {
     const { vectors: _droppedInline, ...withoutInline } = candidate;
-    next = { ...withoutInline, ...storeUnderlayVectors(e, prevInlineVectors) };
+    next = { ...withoutInline, ...storeUnderlayVectors(e, u.id, prevInlineVectors) };
   }
   put(e, next);
   const what = [

@@ -33,6 +33,7 @@ import {
   UNDERLAY_VECTORS_KIND,
   UNDERLAYS_CAD_3D_FEATURE,
   underlayVectorsIdOf,
+  underlayVectorsRecord,
   underlayVectorsOf,
   underlayWorldGeometry,
   withUpgradePolicy,
@@ -462,6 +463,30 @@ describe("Issue #2539: content-addressed underlay_vectors records", () => {
     expect(upgraded.vectors).toBeUndefined();
     expect(upgraded.vectorsDigest).toMatch(/^sha384:/);
     expect(underlayVectorsOf(state.model.elements, upgraded)).toEqual(sampleVectors());
+  });
+
+  it("refuses a vector key shared with a drawing or a record containing different linework", () => {
+    const model = baseModel();
+    const vectors = sampleVectors();
+    const record = underlayVectorsRecord(vectors);
+    const place = (target: ModelState, underlayId: string) => withUpgradePolicy(ALL_FEATURES, () => executeCommand(target, {
+      type: "place_underlay", underlayId, levelId: "L1",
+      source: { format: "dxf", provider: "local.cad", ref: "a.dxf", name: "Plan.dxf" },
+      calibration: { method: "cad_units", unit: "mm" }, vectors,
+    }));
+    expect(place(model, record.id).ok).toBe(false);
+    const linked = place(model, "drawing");
+    if (!linked.ok) throw new Error(linked.error.message);
+    const page = linked.model.elements.drawing as DrawingUnderlay;
+    const labelsOnly = withUpgradePolicy(ALL_FEATURES, () => executeCommand(linked.model, {
+      type: "edit_underlay", underlayId: page.id, vectors: { ...vectors, segments: [] },
+    }));
+    expect(labelsOnly.ok ? "" : labelsOnly.error.message).toMatch(/no usable linework/i);
+    const damaged = { ...record, vectors: sampleVectors(400) };
+    const elements = { ...linked.model.elements, [record.id]: damaged };
+    expect(resolveUnderlayVectors(elements, page).status).toBe("missing");
+    expect(place({ ...linked.model, elements }, "second").ok).toBe(false);
+    expect(underlayVectorsOf(linked.model.elements, page)).toEqual(vectors);
   });
 
   it("reports a missing underlay_vectors record in words across all readers (never empty sheet or clean check)", () => {

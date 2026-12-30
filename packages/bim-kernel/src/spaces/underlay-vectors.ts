@@ -13,7 +13,8 @@ import type { DrawingUnderlay, UnderlayVectorData } from "./types";
  *
  * Every reader resolves linework through `resolveUnderlayVectors` (or
  * `underlayVectorsOf`), which reads both new `vectorsDigest` references and
- * legacy inline `DrawingUnderlay.vectors` in O(1) without rewriting saved history.
+ * legacy inline `DrawingUnderlay.vectors` without rewriting saved history. Check
+ * the content once per immutable record and reuse that result across views.
  */
 
 export const UNDERLAY_VECTORS_KIND = "underlay_vectors";
@@ -100,6 +101,17 @@ export function underlayVectorsRecordData(el: object | undefined): { readonly di
     checkedVectorRecords.set(el, null);
     return null;
   }
+  // A record at the expected key can still have stale or damaged linework.
+  // Never substitute those vectors for the drawing that named this digest.
+  try {
+    if (storedField(el, "id") !== underlayVectorsId(digest) || underlayVectorsDigest(vectors as UnderlayVectorData) !== digest) {
+      checkedVectorRecords.set(el, null);
+      return null;
+    }
+  } catch {
+    checkedVectorRecords.set(el, null);
+    return null;
+  }
   const result = { digest, vectors: vectors as UnderlayVectorData };
   checkedVectorRecords.set(el, result);
   return result;
@@ -118,7 +130,7 @@ export function underlayVectorsIdOf(underlay: DrawingUnderlay): ElementId | null
 }
 
 /**
- * Single shared resolver for a `DrawingUnderlay`'s vector linework (O(1)).
+ * Single shared resolver for a `DrawingUnderlay`'s vector linework (O(1) after validation).
  * Supports both content-addressed `underlay_vectors` records (`vectorsDigest`)
  * and legacy inline `vectors`. Never silently treats a missing vector record as
  * an empty drawing: returns `{ status: "missing", reason }`.
@@ -146,7 +158,7 @@ export function resolveUnderlayVectors(
       status: "missing",
       digest: underlay.vectorsDigest,
       recordId,
-      reason: `Missing vector linework for "${underlay.source.name}" (record ${recordId} is not in the model). Reload the drawing or restore the record.`,
+      reason: `Missing vector linework for "${underlay.source.name}" (record ${recordId} is unavailable or does not match). Reload the drawing or restore the record.`,
     };
   }
   if (underlay.vectors !== undefined) {
