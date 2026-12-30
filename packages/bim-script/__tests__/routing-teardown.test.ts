@@ -347,3 +347,22 @@ it("keeps the stacks when a collector goes, and previews it first (#377)", async
   // Tags outside what the script read would be missed, so a partial read is refused.
   await expect(step((ctx) => { ctx.report("preview", routes.previewDelete(ctx, { segment: "col-s1" }).refused ?? "ok"); }, false)).rejects.toThrow("reads: { all: true }");
 });
+
+it.each(["previewDelete", "deleteRun", "removeBranch"] as const)("routes.%s refuses a text branch switch before it can remove the stacks", async (helper) => {
+  const m = runCmds(baseModel(), [{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 }]);
+  const script = defineScript({
+    kind: "route", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const pipe = { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "cw-1", kind: "domestic_cold_water" }, height: units.ft(9) } as const;
+      const main = routes.along(ctx, { ...pipe, id: "main", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+      routes.branch(ctx, { ...pipe, id: "arm", trunk: main.segment(1), points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(6) }] });
+      // A choice parameter or an imported value can arrive as text at runtime.
+      const includeSubBranches = "false" as unknown as boolean;
+      if (helper === "removeBranch") routes.removeBranch(ctx, { from: main, includeSubBranches });
+      else if (helper === "deleteRun") routes.deleteRun(ctx, { handle: main, includeSubBranches });
+      else ctx.report("Preview", routes.previewDelete(ctx, { handle: main, includeSubBranches }).alsoRemoved.length);
+    },
+  });
+  await expect(runScript(script, { slice: { ...sliceModel(m, script.manifest.reads), features: Object.values(PROTOCOL_FEATURES) }, values: {}, scriptHash: "branch-switch" }))
+    .rejects.toThrow("routes." + helper + ": includeSubBranches must be true or false.");
+});

@@ -1342,6 +1342,7 @@ export const routes = {
   ): BranchCollection & { readonly removedIds: readonly ElementId[]; readonly openPorts: readonly { readonly elementId: ElementId; readonly port: string }[] } {
     assertKnownOptions(spec, knownOptionKeys<typeof spec>({ from: true, includeSubBranches: true, policy: true, openEnds: true, keepTakeoff: true }), "routes.removeBranch");
     if (spec.keepTakeoff !== undefined && typeof spec.keepTakeoff !== "boolean") throw new ScriptRunError("routes.removeBranch: keepTakeoff must be true or false.");
+    const includeSubBranches = branchSelection(spec.includeSubBranches, "routes.removeBranch");
     const seed =
       typeof spec.from === "string"
         ? asElementId(spec.from)
@@ -1349,7 +1350,7 @@ export const routes = {
           ? asElementId(spec.from.segment(1))
           : { partId: asElementId(typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id), connectorId: spec.from.connector };
     const collected = onWorking(ctx, "routes.removeBranch", (m) =>
-      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true, keepTakeoffs: spec.keepTakeoff ?? false }),
+      collectBranchElements(m.elements, seed, { includeSubBranches, keepTakeoffs: spec.keepTakeoff ?? false }),
     );
     if (collected.elementIds.length === 0) {
       throw new ScriptRunError(
@@ -1617,9 +1618,15 @@ const DELETE_RUN_OPTIONS = knownOptionKeys<DeleteRunSpec>({ prefix: true, handle
 const deleteRunCommand = (spec: DeleteRunSpec, ids: readonly ElementId[]) =>
   ({ type: "delete_elements" as const, ids: [...ids], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
 
+function branchSelection(value: boolean | undefined, helper: string): boolean {
+  if (value !== undefined && typeof value !== "boolean") throw new ScriptRunError(helper + ": includeSubBranches must be true or false.");
+  return value ?? true;
+}
+
 /** The pieces `routes.deleteRun` and its preview take, found the same way. */
 function collectForDelete(ctx: ScriptContext, spec: DeleteRunSpec, helper: string): RunCollection {
   assertKnownOptions(spec, DELETE_RUN_OPTIONS, helper);
+  const includeSubBranches = branchSelection(spec.includeSubBranches, helper);
   const prefix = spec.prefix ?? spec.handle?.prefix;
   if (!prefix && !spec.segment && (!spec.ids || spec.ids.length === 0)) throw new ScriptRunError(`${helper} needs \`prefix\`, \`handle\`, \`segment\`, or \`ids\`.`);
   const collected = onWorking(ctx, helper, (m) =>
@@ -1627,7 +1634,7 @@ function collectForDelete(ctx: ScriptContext, spec: DeleteRunSpec, helper: strin
       ...(prefix ? { prefix } : {}),
       ...(spec.segment ? { segmentId: asElementId(spec.segment) } : {}),
       ...(spec.ids ? { ids: spec.ids.map(asElementId) } : {}),
-      includeSubBranches: spec.includeSubBranches ?? true,
+      includeSubBranches,
     }),
   );
   if (collected.elementIds.length > 0) return collected;
