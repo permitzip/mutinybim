@@ -1373,6 +1373,7 @@ thermal.listPerformanceData :: listPerformanceData(ctx: ScriptContext): Performa
 thermal.listWeatherStations :: listWeatherStations(): readonly WeatherStationDescriptor[]
 thermal.placeStagedRunChart :: placeStagedRunChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: StagedRunChartSpec): string
 thermal.placeVentilationChart :: placeVentilationChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: VentilationChartSpec): string
+thermal.planSensorCoverage :: planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult
 thermal.returnPlenum :: returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec): ReturnPlenumPlaced
 thermal.roomGainSchedule :: roomGainSchedule(ctx: ScriptContext, spec: RoomGainScheduleSpec): void
 thermal.runEnergyPlus :: runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest
