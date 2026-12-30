@@ -8601,8 +8601,8 @@ export interface ViewChanges {
   typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
-  /** Replaces the view's category override map; pass {} to clear all overrides. */
-  categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
+  /** Merges into the view's category override map (omitted categories stay; { cat: null } clears one category; {} or null clears all). */
+  categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec | null>> | null;
   cropPolygon?: readonly PlanPoint[] | null;
   diagramHints?: DiagramHints;
   /** Saved 3D views: true freezes the camera, projection and crop box so the view takes notes, tags and dimensions; false unlocks it. */

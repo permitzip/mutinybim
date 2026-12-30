@@ -1101,9 +1101,9 @@ Uses: `parts.systemKinds`, `PartBuilder.connector`, `PartBuilder.connectorAt`, `
 
 Task: lock categories
 
-Lock or unlock whole model categories with `building.lockCategory(ctx, category, locked)`. Validated against `building.lockableCategories()`: duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, sections, elevations, callouts.
+Lock or unlock whole model categories with `building.lockCategory(ctx, category, locked)`. Validated against `building.lockableCategories()`: duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, load_point, sections, elevations, callouts.
 
-1. Call `building.lockableCategories()` to list every canonical lockable category programmatically (duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, sections, elevations, callouts).
+1. Call `building.lockableCategories()` to list every canonical lockable category programmatically (duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, load_point, sections, elevations, callouts).
 2. Call `building.lockCategory(ctx, category, true)` to freeze a category against accidental edits or agent moves, or `false` to unlock it. Unknown spellings fail fast with a "Did you mean ...?" hint matching the kernel `lock_category` command.
 3. Display-only overlays (`tags`, `dimensions`, `rooms`, `insulation`, `opening_tags`, `run_labels`, `part_marks`, `space_labels`) are excluded from the quick-lock toolbar; view markers (`sections`, `elevations`, `callouts`) are first-class lockable categories.
 

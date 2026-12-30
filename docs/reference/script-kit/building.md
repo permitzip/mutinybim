@@ -228,7 +228,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.deleteLoadTemplate`](#buildingdeleteloadtemplate): Deletes an unused `load_template` from the service catalog (refused if linked load points still reference it).
 - [`building.roomAssemblyProvenance`](#buildingroomassemblyprovenance): Read a native space's plan area, level datum and stated heights, plus elevations and authored material or layer-set references of named floor, ceiling and overhead slab records at one point inside it.
 - [`building.classification`](#buildingclassification): An element's classification codes (`{ elementId, typeId, codes }`): its own codes, then its type's for every code list it doesn't code itself.
-- [`building.lockableCategories`](#buildinglockablecategories): List every canonical view category accepted by `building.lockCategory` and `lock_category`: duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, sections, elevations, callouts.
+- [`building.lockableCategories`](#buildinglockablecategories): List every canonical view category accepted by `building.lockCategory` and `lock_category`: duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, load_point, sections, elevations, callouts.
 - [`building.inspectAssembly`](#buildinginspectassembly): Inspect the resolved envelope assembly & thermal metadata of a wall, slab, roof, ceiling, opening, or `element_type` (authored U-factor, R-value, SHGC, material conductivity/density/specific heat, layer-set id and its R/U from its layers, `boundary.condition` override). `effective` is the U/R EnergyPlus gets and where it came from (authored, layer set, material, default); `incompleteFields` names every missing piece in words, including each layer-set layer with no conductivity, and is empty only when nothing is missing.
 
 ## building.setSprinklered
@@ -6561,7 +6561,7 @@ export default defineScript({
 
 ## building.lockCategory
 
-Lock or unlock an entire canonical view category across the model. Validated up front against `building.lockableCategories()` (duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, sections, elevations, callouts) with "Did you mean ...?" hints on typos.
+Lock or unlock an entire canonical view category across the model. Validated up front against `building.lockableCategories()` (duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, load_point, sections, elevations, callouts) with "Did you mean ...?" hints on typos.
 
 ```ts
 lockCategory(ctx: ScriptContext, category: string, locked?: boolean): void
@@ -10345,7 +10345,7 @@ export default defineScript({
 
 ## building.lockableCategories
 
-List every canonical view category accepted by `building.lockCategory` and `lock_category`: duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, sections, elevations, callouts.
+List every canonical view category accepted by `building.lockCategory` and `lock_category`: duct, duct_fitting, pipe, air_terminal, equipment, walls, doors_windows, rooms, grids, structure, tags, dimensions, electrical_devices, lighting_fixtures, electrical_equipment, load_point, sections, elevations, callouts.
 
 ```ts
 lockableCategories(): readonly LockableCategory[]
