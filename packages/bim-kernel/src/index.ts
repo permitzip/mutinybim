@@ -441,6 +441,7 @@ export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type Refer
 export * from "./datums/grid-labels";
 export * from "./datums/layout-points";
 export * from "./datums/site-zones";
+export * from "./datums/safety-zone-policy";
 export * from "./datums/grid-curve";
 export * from "./datums/grid-location";
 export { PLACEMENT_MAX_OFFSET_MM } from "./placement/geometric";

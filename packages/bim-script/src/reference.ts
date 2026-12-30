@@ -12102,6 +12102,120 @@ export interface SafetyZoneSeries {
   /** Every zone read, in force or not, as civil.safetyZones returns them. */
   readonly zones: SafetyZoneSet;
 }
+export type SafetyZoneKind = "exclusion" | "pedestrian_route" | "swing_sector" | "fall_zone" | "reversing_path";
+export type SafetyZonePolicy = "exclude" | "warn" | "permit";
+export type SafetyZoneTrigger = "always" | "moving" | "slewing" | "reversing";
+export interface SafetyZoneRule {
+  readonly subject: string;
+  readonly policy: SafetyZonePolicy;
+}
+export interface SafetyZoneSubject {
+  readonly category: "machines" | "people";
+  readonly role?: string;
+}
+export interface SafetyZoneCircleSpec {
+  readonly center: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly radius: Measure;
+  readonly segments?: number;
+}
+export interface CreateSafetyZoneSpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly kind: SafetyZoneKind;
+  readonly level?: string;
+  readonly outline?: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
+  readonly circle?: SafetyZoneCircleSpec;
+  readonly bottom?: Measure;
+  readonly top?: Measure;
+  readonly from?: string;
+  readonly to?: string;
+  readonly stage?: string;
+  readonly rules: readonly SafetyZoneRule[];
+  readonly trigger?: SafetyZoneTrigger;
+  readonly trackerKind?: "restricted" | "hazard" | "muster";
+}
+export interface CreatedSafetyZone {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: SafetyZoneKind;
+  readonly levelId: string;
+  readonly bottomMm: number;
+  readonly topMm: number;
+  readonly rules: readonly SafetyZoneRule[];
+  readonly trigger: SafetyZoneTrigger;
+  readonly window?: { readonly from?: string; readonly to?: string };
+  readonly stage?: { readonly id: string; readonly name: string };
+}
+export interface StandingMotionSpec {
+  readonly kind: "standing";
+  readonly level: string;
+  readonly at: { readonly x: Measure; readonly y: Measure; readonly z?: Measure };
+  readonly radius?: Measure;
+  readonly height?: Measure;
+}
+export interface PathMotionSpec {
+  readonly kind: "path";
+  readonly level: string;
+  readonly points: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly radius?: Measure;
+  readonly bottom?: Measure;
+  readonly height?: Measure;
+  readonly reversing?: boolean;
+}
+export type SafetyZoneMotionSpec =
+  | StandingMotionSpec
+  | PathMotionSpec
+  | VehicleCheckSpec
+  | { readonly partId: string; readonly kind: "slide"; readonly localAxis: readonly [number, number, number]; readonly from: Measure; readonly to: Measure; readonly restsOn?: readonly string[] }
+  | { readonly partId: string; readonly kind: "turn"; readonly localAxis: readonly [number, number, number]; readonly localPivot?: readonly [Measure, Measure, Measure]; readonly from: Measure; readonly to: Measure; readonly restsOn?: readonly string[] };
+export type SafetyZoneWhenSpec =
+  | { readonly at: string }
+  | { readonly from?: string; readonly to?: string }
+  | { readonly stage: string };
+export interface SafetyZoneCheckSpec {
+  readonly subject: SafetyZoneSubject;
+  readonly motion: SafetyZoneMotionSpec;
+  readonly when?: SafetyZoneWhenSpec;
+  readonly activeTriggers?: readonly SafetyZoneTrigger[];
+}
+export interface SafetyZoneWitness {
+  readonly zoneId: string;
+  readonly piece?: string;
+  readonly enterMm?: number;
+  readonly exitMm?: number;
+  readonly enterDeg?: number;
+  readonly exitDeg?: number;
+  readonly atMm: { readonly x: number; readonly y: number; readonly z: number };
+}
+export interface SafetyZoneBreach {
+  readonly zoneId: string;
+  readonly zoneName: string;
+  readonly zoneKind: SafetyZoneKind;
+  readonly severity: "error" | "warning";
+  readonly policy: "exclude" | "warn";
+  readonly matchedRule: SafetyZoneRule;
+  readonly trigger: SafetyZoneTrigger;
+  readonly window: { readonly from?: string; readonly to?: string; readonly stage?: { readonly id: string; readonly name: string } };
+  readonly subject: SafetyZoneSubject;
+  readonly witness: SafetyZoneWitness;
+  readonly summary: string;
+}
+export interface SafetyZonePermitted {
+  readonly zoneId: string;
+  readonly zoneName: string;
+  readonly zoneKind: SafetyZoneKind;
+  readonly matchedRule: SafetyZoneRule;
+  readonly window: { readonly from?: string; readonly to?: string; readonly stage?: { readonly id: string; readonly name: string } };
+}
+export interface SafetyZoneCheckAnswer {
+  readonly state: "clear" | "warn" | "breached" | "not-proven";
+  readonly breaches: readonly SafetyZoneBreach[];
+  readonly warnings: readonly SafetyZoneBreach[];
+  readonly permitted: readonly SafetyZonePermitted[];
+  readonly checkedZones: readonly string[];
+  readonly skipped: readonly string[];
+  readonly basis: { readonly modelId: string; readonly revision: number };
+}
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
   /** The saved survey basis in words, or null when there is none. */
