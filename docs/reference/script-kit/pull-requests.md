@@ -2,7 +2,7 @@
 
 # pullRequests
 
-Read hosted model reviews and preview comments, replies, findings or requests for human review. A person confirms each assistant post. Only people can approve or merge.
+Read hosted model reviews and preview comments, replies, findings or requests for human review. On the review’s own development branch, check lands_without_approval for unattended posts with or without pictures. Main and requests for review always ask.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
