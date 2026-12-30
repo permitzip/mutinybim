@@ -48,6 +48,45 @@ describe("runInsulationTakeoff", () => {
     expect(t.lines[0]?.system).toBe("Return");
   });
 
+  it("keeps distinct round sizes apart even when their printed inch labels match", () => {
+    const t = runInsulationTakeoff(model(
+      seg("a", "sa", { shape: "round", diameter: 250 }, 1000, WRAP),
+      seg("b", "sa", { shape: "round", diameter: 251 }, 1000, WRAP),
+      seg("c", "sa", { diameter: 250, shape: "round" }, 1000, WRAP),
+    ));
+    expect(t.lines).toHaveLength(2);
+    expect(t.lines[0]?.size).toBe(t.lines[1]?.size);
+    expect(t.lines[0]).toMatchObject({ segmentIds: ["a", "c"], runSize: { diameter: 250 }, lengthM: 2, onMetalM2: 1.571 });
+    expect(t.lines[1]).toMatchObject({ segmentIds: ["b"], runSize: { diameter: 251 }, lengthM: 1, onMetalM2: 0.789 });
+  });
+
+  it("keeps spray-coated liners separate and defaults an unstated surface to faced", () => {
+    const t = runInsulationTakeoff(model(
+      seg("a", "sa", TRUNK, 1000, LINER),
+      seg("b", "sa", TRUNK, 1000, { ...LINER, surface: "faced" }),
+      seg("c", "sa", TRUNK, 1000, { ...LINER, surface: "spray_coated" }),
+    ));
+    expect(t.lines).toMatchObject([
+      { surface: "faced", segmentIds: ["a", "b"] },
+      { surface: "spray_coated", segmentIds: ["c"] },
+    ]);
+  });
+
+  it("reports unreadable sizes and lengths instead of ordering a collapsed liner or returning NaN", () => {
+    const t = runInsulationTakeoff(model(
+      seg("bad", "sa", undefined, 1000, WRAP),
+      seg("bare", "sa", TRUNK, NaN),
+      seg("collapsed", "sa", { ...TRUNK, height: 40 }, 1000, LINER),
+      seg("invalid", "sa", { ...TRUNK, height: -20 }, 1000, WRAP),
+      seg("wrong", "sa", TRUNK, 1000, WRAP, { domain: "pipe" }),
+    ));
+    expect(t.lines).toEqual([]);
+    expect(t.bare).toEqual([]);
+    expect(t.notMeasured).toEqual(["bad", "bare", "collapsed", "invalid", "wrong"].map((elementId) => ({ elementId, reason: "no_size" })));
+    const deleted = { ...system("sa", "Supply"), deleted: true };
+    expect(() => runInsulationTakeoff(model(deleted), { systemIds: ["sa"] })).toThrow(/"sa" isn't a system/);
+  });
+
   it("adds only the waste it is given, once", () => {
     const m = model(seg("a", "sa", TRUNK, 10_000, LINER));
     expect(runInsulationTakeoff(m, { wasteRatio: 0.1 }).lines[0]).toMatchObject({ onMetalM2: 18, withWaste: { lengthM: 11, onMetalM2: 19.8, exposedM2: 17.6 } });

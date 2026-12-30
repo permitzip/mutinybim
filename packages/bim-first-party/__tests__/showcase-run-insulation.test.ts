@@ -27,7 +27,7 @@ it("M-410 prints what the takeoff gives", () => {
   expect(t.bare).toMatchObject([{ domain: "duct" }]);
   expect(t.fittingsNotMeasured).toMatchObject([{ fittingType: "elbow", count: 1 }]);
   const svg = sceneToSvg(buildSheetSceneFor(model, RUN_INSULATION_SHEET, { projectName: "Showcase" }));
-  const text = svg.replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const text = svg.replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").toLowerCase();
   expect(text).toContain("1 insulated elbow");
   expect(text).toContain("180 sq ft against the duct");
   expect(sheetProof(model, RUN_INSULATION_SHEET, { projectName: "Showcase" }).findings).toEqual([]);

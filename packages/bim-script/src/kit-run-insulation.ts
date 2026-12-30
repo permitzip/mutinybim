@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** `cost.runInsulation` (#230): the insulation duct and pipe runs carry. */
 import { runInsulationTakeoff } from "@permitzip/bim-calc";
+import type { RunSize } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -16,9 +17,12 @@ export interface RunInsulationSpec {
 export interface RunInsulationLine {
   readonly systemId: string; readonly system: string; readonly domain: "duct" | "pipe";
   readonly kind: "wrap" | "liner"; readonly material: string | null; readonly rValue: number | null;
+  readonly surface: "faced" | "spray_coated" | null;
   readonly thicknessMm: number;
-  /** The duct's or pipe's own size. */
+  /** Printed size. Two different runs may round to the same label. */
   readonly size: string;
+  /** The stored dimensions in mm and, for pipe, the product specification. */
+  readonly runSize: RunSize;
   /** Straight duct or pipe between fitting faces. The areas are for this length. */
   readonly lengthM: number;
   /** The same runs along the centreline, through their fittings. */

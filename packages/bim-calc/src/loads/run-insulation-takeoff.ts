@@ -4,7 +4,7 @@
  * thickness and size. Bare runs are listed too, so what has none is seen. Fittings are counted and not measured:
  * their shapes aren't cut and folded here. Waste is the caller's, and nothing is priced (#230).
  */
-import { elementsOfKind, isLiveElement, runAirway, runOuterSize, segmentAxisLengthMm, sizeLabel, straightPiece, type BimElement, type RunElement, type RunInsulation, type RunInsulationKind, type RunSize } from "@permitzip/bim-kernel";
+import { elementsOfKind, insulationIssue, isLiveElement, linerSurface, runAirway, runInsulationSchema, runOuterSize, runSizeSchema, segmentAxisLengthMm, sizeFitsDomain, sizeLabel, straightPiece, type BimElement, type RunElement, type RunInsulation, type RunInsulationKind, type RunSize } from "@permitzip/bim-kernel";
 
 export interface RunInsulationOptions {
   /** Only these systems. Absent: every system with duct or pipe. */
@@ -22,9 +22,12 @@ export interface RunInsulationLine {
   /** As the run names it. Null: no material was given. */
   readonly material: string | null;
   readonly rValue: number | null;
+  readonly surface: "faced" | "spray_coated" | null;
   readonly thicknessMm: number;
-  /** The duct's or pipe's own size. */
+  /** Printed size. Two different runs may round to the same label. */
   readonly size: string;
+  /** The stored dimensions in mm and, for pipe, the product specification. */
+  readonly runSize: RunSize;
   /** Straight duct or pipe between fitting faces. The areas are for this length. */
   readonly lengthM: number;
   /** The same runs along the centreline, through their fittings. */
@@ -80,9 +83,12 @@ const inDomain = (el: Pick<RunElement, "domain">): el is { readonly domain: "duc
 export function runInsulationTakeoff(elements: Readonly<Record<string, BimElement>>, options: RunInsulationOptions = {}): RunInsulationTakeoff {
   const { systemIds, wasteRatio } = options;
   if (wasteRatio !== undefined && !(Number.isFinite(wasteRatio) && wasteRatio >= 0 && wasteRatio <= 10)) throw new RangeError("Waste must be 0 to 1000 %.");
-  for (const id of systemIds ?? []) if (elements[id]?.kind !== "mep_system") throw new RangeError(`"${id}" isn't a system in this model.`);
+  for (const id of systemIds ?? []) {
+    const system = typeof id === "string" && Object.hasOwn(elements, id) ? elements[id] : undefined;
+    if (!isLiveElement(system) || system.kind !== "mep_system") throw new RangeError(`"${id}" isn't a system in this model.`);
+  }
   const wanted = systemIds ? new Set(systemIds) : null;
-  const nameOf = (systemId: string): string => { const s = elements[systemId]; return s?.kind === "mep_system" ? s.name : systemId; };
+  const nameOf = (systemId: string): string => { const s = elements[systemId]; return isLiveElement(s) && s.kind === "mep_system" ? s.name : systemId; };
 
   const lines = new Map<string, { readonly head: Omit<RunInsulationLine, "lengthM" | "centrelineM" | "onMetalM2" | "exposedM2" | "withWaste" | "segmentIds">; readonly tally: Tally }>();
   const bare = new Map<string, { readonly systemId: string; readonly domain: "duct" | "pipe"; lengthMm: number; ids: string[] }>();
@@ -93,10 +99,22 @@ export function runInsulationTakeoff(elements: Readonly<Record<string, BimElemen
       if (seg.insulation) notMeasured.push({ elementId: seg.id, reason: "demolished" });
       continue;
     }
+    // Validate both dimensions before computing a perimeter. One collapsed side
+    // can still give a positive area, and a missing size cannot be labelled.
+    const parsed = runSizeSchema.safeParse(seg.size);
+    const { insulation } = seg;
+    if (!parsed.success || !sizeFitsDomain(parsed.data, seg.domain)
+      || (insulation && (!runInsulationSchema.safeParse(insulation).success || insulationIssue(parsed.data, insulation)))) {
+      notMeasured.push({ elementId: seg.id, reason: "no_size" });
+      continue;
+    }
     const centrelineMm = segmentAxisLengthMm(seg);
     // What its fittings leave of it. Fittings that meet leave nothing.
     const lengthMm = Math.max(0, straightPiece(elements, seg).lengthMm);
-    const { insulation } = seg;
+    if (!Number.isFinite(lengthMm) || !Number.isFinite(centrelineMm)) {
+      notMeasured.push({ elementId: seg.id, reason: "no_size" });
+      continue;
+    }
     if (!insulation) {
       const key = `${seg.systemId}\n${seg.domain}`;
       const row = bare.get(key) ?? { systemId: seg.systemId, domain: seg.domain, lengthMm: 0, ids: [] };
@@ -106,15 +124,18 @@ export function runInsulationTakeoff(elements: Readonly<Record<string, BimElemen
       continue;
     }
     const faces = facesMm(seg.size, insulation);
-    if (!faces || !Number.isFinite(lengthMm)) {
+    if (!faces) {
       notMeasured.push({ elementId: seg.id, reason: "no_size" });
       continue;
     }
     const size = sizeLabel(seg.size), material = insulation.material ?? null, rValue = insulation.rValue ?? null;
-    const key = JSON.stringify([seg.systemId, seg.domain, insulation.kind, material, rValue, insulation.thicknessMm, size]);
+    // The printed label rounds to eighths of an inch. Use the actual dimensions
+    // and product spec in schema order so distinct purchases never merge.
+    const surface = linerSurface(insulation);
+    const key = JSON.stringify([seg.systemId, seg.domain, insulation.kind, material, rValue, surface, insulation.thicknessMm, parsed.data]);
     let line = lines.get(key);
     if (!line) {
-      line = { head: { systemId: seg.systemId, system: nameOf(seg.systemId), domain: seg.domain, kind: insulation.kind, material, rValue, thicknessMm: insulation.thicknessMm, size }, tally: { lengthMm: 0, centrelineMm: 0, onMetalMm2: 0, exposedMm2: 0, ids: [] } };
+      line = { head: { systemId: seg.systemId, system: nameOf(seg.systemId), domain: seg.domain, kind: insulation.kind, material, rValue, surface, thicknessMm: insulation.thicknessMm, size, runSize: parsed.data }, tally: { lengthMm: 0, centrelineMm: 0, onMetalMm2: 0, exposedMm2: 0, ids: [] } };
       lines.set(key, line);
     }
     line.tally.lengthMm += lengthMm;
