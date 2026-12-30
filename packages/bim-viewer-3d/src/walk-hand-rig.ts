@@ -150,6 +150,8 @@ export class HandMesh {
   readonly hands = [new HandBones(-1), new HandBones(1)] as const;
   private readonly skeleton: RestingSkeleton;
   private shape: HandShape | null = null;
+  private warming = false;
+  private shown = true;
   private look = gloveLook();
   private drawnParts: readonly HandPart[] | null = null;
 
@@ -204,8 +206,24 @@ export class HandMesh {
     geometry.setAttribute("glove", new THREE.BufferAttribute(glove, 2));
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     this.wear(this.look);
-    this.mesh.visible = true;
+    this.syncVisible();
     return true;
+  }
+
+  /** Whether the first-person hand mesh is allowed to draw. */
+  isShown(): boolean {
+    return this.shown;
+  }
+
+  /** Show or hide only the first-person hand mesh, respecting lazy shape build and shader warm-up. */
+  setShown(shown: boolean): void {
+    if (this.shown === shown) return;
+    this.shown = shown;
+    this.syncVisible();
+  }
+
+  private syncVisible(): void {
+    this.mesh.visible = this.shape !== null && !this.warming && this.shown;
   }
 
   /** The bones as the hand was drawn: fingers fanned, the arm straight back. */
@@ -226,9 +244,11 @@ export class HandMesh {
   /** Build the shader for the lights `scene` has now, out of the way, and show the hands when it is done. */
   warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene, offscreen: boolean, done: () => void): void {
     const target = renderer.getRenderTarget(), buffer = offscreen ? new THREE.WebGLRenderTarget(1, 1) : null;
-    this.mesh.visible = false;
+    this.warming = true;
+    this.syncVisible();
     const show = () => {
-      this.mesh.visible = true;
+      this.warming = false;
+      this.syncVisible();
       done();
     };
     const failed = (error: unknown) => {
