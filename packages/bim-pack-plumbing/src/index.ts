@@ -77,6 +77,7 @@ export * from "./plumbing/expansion-tank-review";
 export * from "./vents/appliance-vent-review";
 export * from "./plumbing/combustion-air-review";
 export * from "./plumbing/hot-water-loop-review";
+export * from "./checks/trap-arm-review";
 export * from "./plumbing/fixture-unit-sources-read";
 export * from "./checks/velocity-band";
 export * from "./checks/wet-vent";

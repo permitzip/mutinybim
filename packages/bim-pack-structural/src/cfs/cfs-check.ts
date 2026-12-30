@@ -14,6 +14,8 @@ export interface CfsCheck {
   ratio: number | null;
   clause: string;
   how: string;
+  /** What to compare before relying on the number. It changes no strength, ratio or status. */
+  caution?: string;
 }
 export type CfsMethod = "ASD" | "LRFD";
 
@@ -32,7 +34,7 @@ export class CheckList {
   strength(key: string, label: string, unit: "lbf" | "lbf.ft", demand: number, s: CfsStrength, count = 1): number | null {
     const scale = (unit === "lbf" ? 1000 : 1000 / 12) * count;
     if (!s.ok) {
-      this.checks.push({ key, label, status: "unsupported", demand: demand * scale, capacity: null, unit, ratio: null, clause: s.clause, how: s.reason });
+      this.checks.push({ key, label, status: s.open ? "not_checked" : "unsupported", demand: demand * scale, capacity: null, unit, ratio: null, clause: s.clause, how: s.reason });
       return null;
     }
     const capacity = availableStrength(s, this.method);
@@ -49,4 +51,13 @@ export class CheckList {
   get complete(): boolean { return this.checks.length > 0 && this.checks.every((c) => c.status === "ok" || c.status === "over"); }
   get passes(): boolean { return this.complete && this.checks.every((c) => c.status === "ok"); }
   get worst(): number | null { const r = this.checks.flatMap((c) => (c.ratio === null ? [] : [c.ratio])); return r.length ? Math.max(...r) : null; }
+}
+
+/** One note naming every row whose checks ask for a comparison, with the first one's reason. It opens nothing and changes no result. */
+export function cautionFinding(rows: readonly { readonly target: string; readonly checks: readonly CfsCheck[] }[]): { code: string; severity: "info"; message: string }[] {
+  const told = rows.flatMap((r) => { const c = r.checks.find((x) => x.caution); return c ? [{ target: r.target, caution: c.caution }] : []; });
+  const [first] = told;
+  if (!first) return [];
+  const names = told.slice(0, 6).map((t) => t.target).join(", ") + (told.length > 6 ? ` and ${told.length - 6} more` : "");
+  return [{ code: "short-column", severity: "info", message: `Compression strength to compare: ${names}. ${told.length > 1 ? `${first.target}: ` : ""}${first.caution}` }];
 }

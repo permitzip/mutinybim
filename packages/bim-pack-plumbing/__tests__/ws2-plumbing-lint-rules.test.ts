@@ -416,6 +416,74 @@ describe("WS-2 Part 3: Cross-connection / Backflow Protection Taxonomy", () => {
     expect(runRules(ok.head, backflowRules)).toEqual([]);
   });
 
+  describe("a part the water passes through", () => {
+    /** An irrigation zone valve. `sides` says whether its ports state which way the water goes. */
+    const valve = (sides: "stated" | "unstated", extra: Partial<PartTypeDefinition> = {}): PartTypeDefinition => {
+      const base = makeBackflowDevice("valve", "Irrigation zone valve", "pvb");
+      return { ...base, typeParams: [], typeValues: {}, connectors: base.connectors.map((c) => (sides === "stated" ? c : { ...c, flowDirection: "bidirectional" as const })), ...extra };
+    };
+    const place = (b: Ws2Building, partId: string, typeId: string, partType: PartTypeDefinition, xFt: number) =>
+      b.ok({ type: "place_part", partId, typeId, partType, levelId: "lvl-1", position: { x: xFt * FT, y: 0 }, mark: partId.toUpperCase() });
+    const pipe = (b: Ws2Building, idPrefix: string, from: readonly [string, string, number], to: readonly [string, string, number]) =>
+      b.ok({
+        type: "route_run", idPrefix, levelId: "lvl-1", domain: "pipe", size: COPPER(1), elevationMm: 0, system: DCW,
+        from: { kind: "part", partId: from[0], connectorId: from[1] }, to: { kind: "part", partId: to[0], connectorId: to[1] },
+        points: [{ x: from[2] * FT, y: 0 }, { x: to[2] * FT, y: 0 }],
+      });
+    /** Meter, then the device when there is one, then the valve, then the manifold it feeds. */
+    const line = (device: PartTypeDefinition | null, zoneValve: PartTypeDefinition): Ws2Building => {
+      const b = new Ws2Building(), mtr = starter("water-meter");
+      place(b, "mtr-1", mtr.id, mtr.definition, 0);
+      if (device) place(b, "dev-1", "type-device", device, 10);
+      place(b, "zv-1", "type-valve", zoneValve, 20);
+      place(b, "irr-1", "type-irr", IRRIGATION_MANIFOLD, 30);
+      if (device) {
+        pipe(b, "a", ["mtr-1", "out", 2], ["dev-1", "in", 8]);
+        pipe(b, "b", ["dev-1", "out", 12], ["zv-1", "in", 18]);
+      } else pipe(b, "a", ["mtr-1", "out", 2], ["zv-1", "in", 18]);
+      pipe(b, "c", ["zv-1", "out", 22], ["irr-1", "cw", 28]);
+      return b;
+    };
+    const say = (b: Ws2Building) => runRules(b.head, backflowRules).map((f) => `${f.rule.replace("backflow-protection-", "")} ${f.elementIds.join(" ")}`).sort();
+    const pvb = makeBackflowDevice("pvb", "Pressure vacuum breaker", "pvb");
+    const avb = makeBackflowDevice("avb", "Atmospheric vacuum breaker", "avb");
+
+    it("passes behind a device that is good enough", () => {
+      expect(say(line(pvb, valve("stated")))).toEqual([]);
+    });
+    it("is still flagged once, like the head it feeds, when nothing protects them", () => {
+      expect(say(line(null, valve("stated")))).toEqual(["missing irr-1", "missing zv-1"]);
+    });
+    it("is still too weakly protected behind a lesser device", () => {
+      expect(say(line(avb, valve("stated")))).toEqual(["insufficient dev-1 irr-1", "insufficient dev-1 zv-1"]);
+    });
+    it("is still flagged when its ports don't say which way the water goes", () => {
+      expect(say(line(pvb, valve("unstated")))).toEqual(["missing zv-1"]);
+    });
+    it("is still flagged when a second meter feeds the far side with no device", () => {
+      const b = line(pvb, valve("stated")), mtr = starter("water-meter");
+      place(b, "mtr-2", mtr.id, mtr.definition, 60);
+      b.ok({
+        type: "route_run", idPrefix: "back", levelId: "lvl-1", domain: "pipe", size: COPPER(1), elevationMm: 0, system: DCW,
+        from: { kind: "part", partId: "mtr-2", connectorId: "in" }, to: { kind: "run_branch", segmentId: "c-s1" },
+        points: [{ x: 58 * FT, y: 0 }, { x: 58 * FT, y: 8 * FT }, { x: 25 * FT, y: 8 * FT }, { x: 25 * FT, y: 0 }],
+      });
+      expect(say(b)).toContain("missing zv-1");
+    });
+    it("is still flagged when it is piped backwards", () => {
+      const b = new Ws2Building(), mtr = starter("water-meter");
+      place(b, "mtr-1", mtr.id, mtr.definition, 0);
+      place(b, "zv-1", "type-valve", valve("stated"), 20);
+      b.ok({ type: "route_run", idPrefix: "a", levelId: "lvl-1", domain: "pipe", size: COPPER(1), elevationMm: 0, system: DCW, from: { kind: "part", partId: "mtr-1", connectorId: "out" }, to: { kind: "part", partId: "zv-1", connectorId: "out" }, points: [{ x: 2 * FT, y: 0 }, { x: 2 * FT, y: 6 * FT }, { x: 24 * FT, y: 6 * FT }, { x: 24 * FT, y: 0 }, { x: 22 * FT, y: 0 }] });
+      expect(say(b)).toEqual(["missing zv-1"]);
+    });
+    it("isn't called too weak by its outlet when it has a lesser device built in", () => {
+      const own = valve("stated", { typeParams: [textParam("integral_backflow", "Built-in protection")], typeValues: { integral_backflow: "avb" } });
+      expect(say(line(pvb, own))).toEqual([]);
+      expect(say(line(null, own))).toContain("insufficient zv-1");
+    });
+  });
+
   it("handles irrigation (PVB), hose bibb (AVB), and sibling branch isolation", () => {
     const mtr = starter("water-meter");
     const avb = makeBackflowDevice("avb", "Atmospheric vacuum breaker", "avb");
@@ -490,6 +558,18 @@ describe("WS-2 Part 4: Real-world plumbing code lint rules", () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]?.severity).toBe("error");
     expect(hits[0]?.message).toContain("IPC 903.5");
+
+    expect(hits[0]?.fix?.tool).toBe("bim_move_elements");
+    expect(hits[0]?.ruleVersion).toBe("2");
+    // Planned parts at the placeholder origin neither trigger a finding nor hide the placed pair there.
+    near.ok({ type: "plan_part", partId: "rtu-2", typeId: "type-rtu", levelHint: "lvl-1" });
+    near.ok({ type: "plan_part", partId: "vtr-2", typeId: vtr.id, levelHint: "lvl-1" });
+    const pairs = () => runRules(near.head, plumbingRules).filter((f) => f.rule === "vtr-air-intake-clearance").map((f) => f.elementIds);
+    expect(pairs()).toEqual([["rtu-1", "vtr-1"]]);
+    near.ok({ type: "unplace_part", partId: "rtu-1" });
+    expect(pairs()).toEqual([]);
+    near.ok({ type: "place_planned_part", partId: "rtu-2", levelId: "lvl-1", position: { x: 0, y: 0 } });
+    expect(pairs()).toEqual([["rtu-2", "vtr-1"]]);
 
     // 2. VTR 6 ft away, raised so its top is >= 3 ft above the OA intake (offsetMm = 8 ft -> top = 9 ft vs intake top ~3.8 ft) -> CLEAN.
     const high = new Ws2Building();

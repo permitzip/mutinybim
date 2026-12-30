@@ -24,7 +24,7 @@ import { useModelLamps } from './lighting/use-model-lamps'
 import { useViewLight } from './lighting/use-view-light'
 import { viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
 import { useRenderExportController } from './lighting/useRenderExportController'
-import type { ConnectionStatus, Presence, SaveState } from '@permitzip/bim-sync'
+import { CameraPosePublisher, type ConnectionStatus, type Presence, type SaveState } from '@permitzip/bim-sync'
 import { editAccess } from './edit-access'
 import type { ConnectionProblem } from './operator-messages'
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
@@ -274,6 +274,7 @@ import { useTrimAlignChords } from './trim-align-chord'
 import { PROPERTIES_DEFAULT_WIDTH_PX, PROPERTIES_SURFACE, ResizableSideRail } from './layout/ResizableSideRail'
 import { isPlaneLockKey, isTurnKey } from './placement-keys'
 import { LivePlanConnectGrip } from './connect-grip/LivePlanConnectGrip'
+import { LivePlanReferencePlanes } from './LivePlanReferencePlanes'
 import { LivePlanRouteTicks, type LivePlanRouteTicksProps } from './LivePlanRouteTicks'
 import { RunGrabHandle } from './RunGrabHandle'
 import type { ModelEditBridge } from './view-input/bridge'
@@ -294,6 +295,7 @@ import type { ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
+import { noticeTitle, noticeWithUndo, UNDO_REFUSED, undoOrSay } from './undo-notice'
 import { typingInField } from './input/typing-in-field'
 import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
@@ -310,7 +312,7 @@ import { groupSelectionKeys } from './selection-keys'
 import { deleteKeyTarget } from './delete-key'
 import { heightAfterChoosingPart, type TypedPlaceHeight } from './place-height'
 import { sharedValue, useAddonWorkflows } from './contributions/host-slots'
-import type { WorkflowServices } from './contributions/types'
+import type { RailSectionProps, WorkflowServices } from './contributions/types'
 import { useAutoSize, useRoutePipeTypes } from './plumbing/surface'
 import { createDiagramCommand, diagramViews } from './diagrams/diagram-commands'
 import { OrganizationStatusBar } from './organization/OrganizationStatusBar'
@@ -345,6 +347,8 @@ interface Props {
   userName: string
   userId: string
   initialView: BuildingModelView
+  /** A host's explicit 3D opening takes priority over a previously saved tab. */
+  preferInitial3D?: boolean
   /** An explicit sheet link takes priority over the last open document. */
   initialSheetNumber?: string
   initialHubSection?: ProjectHubSection
@@ -438,7 +442,7 @@ function ModelToolDock({ store, ...props }: Omit<ComponentProps<typeof ToolDock>
   return <ToolDock {...props} focus={focus} />
 }
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, reviewGuide, branchReview, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -625,8 +629,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [plannedPlacing, setPlannedPlacing] = useState<PlannedPlacing | null>(null)
   /** Spaces and zones in the left panel (Plan › Spaces). */
   const [spacesOpen, setSpacesOpen] = useState(false)
-  /** The add-on rail section open in the left panel (its id); null: none. */
-  const [openRail, setOpenRail] = useState<string | null>(null)
+  /** The add-on rail section and optional request from a view's Properties. */
+  const [openRail, setOpenRail] = useState<{ id: string; viewRequest?: RailSectionProps['viewRequest'] } | null>(null)
   const [questionFocus, setQuestionFocus] = useState<{ readonly questionId: ElementId } | null>(null)
   const openQuestion = useCallback((questionId: ElementId) => {
     setQuestionFocus({ questionId })
@@ -840,6 +844,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       onBranchState: () => sessionChromeStore.notify(),
       onPresence: setPeople,
       onActivity: (message) => toast(message),
+      onEditNote: (edit, label) => noticeWithUndo(noticeTitle(label), edit, () => sessionRef.current),
+      onEditNoteOver: (key) => void toast.dismiss(key),
       onProblem: (next) => {
         setProblem(next)
         sessionChromeStore.notify()
@@ -1192,7 +1198,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return () => viewer.setXrayOverlay(null)
   }, [viewer, live3dOpen, witness])
   const pendingInspection = useRef<SampledCameraPose | null>(null)
-  const publicationPreview = publishedReview?.publicationPreview ? publishedReview : null
   const [previewCanvas, setPreviewCanvas] = useState<{ review: PublishedModelReview; viewer: ModelViewer3D } | null>(null)
   // Read before the canvas resizes under the drawing and the viewer re-fits the plan beneath it.
   useLayoutEffect(() => {
@@ -1217,10 +1222,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         await openWholeModel(viewer, cameraKey === 'model:plan' ? 'plan' : '3d', levelFilter, { frame: !returning, planCamera })
         // The model's own 3D reopens where this person left it.
         if (cameraKey !== 'model:3d' || placement.cancelled) return
-        // Let the publication overlay frame its own bounds after the mode switch.
+        // Let the comparison frame its own bounds after the mode switch.
         // Restoring a saved camera or fitting the site can hide a proposed addition.
-        if (publicationPreview) {
-          setPreviewCanvas({ review: publicationPreview, viewer })
+        if (publishedReview) {
+          setPreviewCanvas({ review: publishedReview, viewer })
           return
         }
         // A check opened from plan owns the first shot after the mode switch.
@@ -1285,10 +1290,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       toast.error("The view couldn't be shown in the canvas. Its printed drawing is still available.")
     }).finally(placement.finish)
     return placement.cancel
-  }, [cameraKey, showDrawing, viewer, currentModel, cameraMemory.loaded, publicationPreview])
+  }, [cameraKey, showDrawing, viewer, currentModel, cameraMemory.loaded, publishedReview])
 
   // Remember where this person is in a 3D view each time the camera rests (saved per person, per view, in the database).
-  const cameraRememberKey = redlineReview || publicationPreview ? null : cameraMemoryKey(open, openView, showDrawing)
+  const cameraRememberKey = redlineReview || publishedReview ? null : cameraMemoryKey(open, openView, showDrawing)
   const rememberCamera = cameraMemory.remember
   useEffect(() => {
     if (!viewer || !cameraRememberKey || !cameraMemory.loaded) return
@@ -1520,7 +1525,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** Undo your newest edit, whether a part, ductwork, view or sheet change (Ctrl+Z does the same). */
   const undo = useCallback(() => {
     const refused = sessionRef.current?.undo() ?? null
-    if (refused) toast.error(refused)
+    if (refused) toast.error(refused, UNDO_REFUSED)
   }, [])
 
   const openItem = useCallback(
@@ -1669,12 +1674,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (!index || openViewId) return
     const scopeKey = `${projectId}:${authorityModelId ?? 'default'}`
     if (restoredOpenScopeRef.current === scopeKey) return
+    const opening3D = !restoredOpenScopeRef.current && preferInitial3D && initialView === '3d'
     restoredOpenScopeRef.current = scopeKey
     setRestoredOpenScope(scopeKey)
     const scope = { projectId, modelId: authorityModelId, userId }
     const savedTabs = (readOpenTabs(scope) ?? []).filter((item) => tabStillThere(item, index))
     const requested = initialView === 'sheet' && initialSheetNumber ? index.sheets.find(sheet => sheet.number === initialSheetNumber) : null
-    const item: OpenItem | null = requested ? { kind: 'sheet', id: requested.id } : initialHubSection ? { kind: 'hub', section: initialHubSection } : null
+    const item: OpenItem | null = requested ? { kind: 'sheet', id: requested.id } : initialHubSection ? { kind: 'hub', section: initialHubSection } : opening3D ? { kind: 'model', mode: '3d' } : null
     if (item) {
       const next = withOpenedTab(savedTabs, item)
       tabsRef.current = next
@@ -1689,7 +1695,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setTabs(session.tabs)
     writeOpenTabs(scope, session.tabs)
     openItem(session.active)
-  }, [index, openViewId, initialView, initialSheetNumber, initialHubSection, projectId, authorityModelId, userId, openItem])
+  }, [index, openViewId, initialView, preferInitial3D, initialSheetNumber, initialHubSection, projectId, authorityModelId, userId, openItem])
 
   const openedReview = useRef<string | null>(null)
   useEffect(() => {
@@ -1787,14 +1793,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     [requestedView, viewDisplayPrefs],
   )
 
-  /** After an edit, a toast with Undo (Ctrl+Z does the same). */
+  /** After an edit, a notice whose Undo takes back that edit and no other. */
   const submitWithUndo = useCallback<SubmitCommand>(
     (command, label = 'change') => {
       const refusal = submit(command, label)
-      if (!refusal) toast(`${label.charAt(0).toUpperCase()}${label.slice(1)}`, { action: { label: 'Undo', onClick: undo } })
-      return refusal
+      if (refusal) return refusal
+      const title = noticeTitle(label)
+      const edit = sessionRef.current?.sentEdit()
+      if (edit) noticeWithUndo(title, edit, () => sessionRef.current)
+      else toast(title)
+      return null
     },
-    [submit, undo],
+    [submit],
   )
 
   // Sync 3D Focus / X-Ray isolation to ModelViewer3D and allow Escape to exit focus cleanly.
@@ -1983,9 +1993,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         setVerticalViewTool(kind)
         return
       }
-      const plan = index?.views.find((v) => v.viewType === 'floor_plan')
+      const views = index?.views ?? []
+      const active = resolveActiveInspectedView(openView, openSheet, sheetModelView, views)
+      const plan = planForVerticalView(active, views)
       if (plan) {
-        openItem({ kind: 'view', id: plan.id })
+        // The cut overlay needs a live plan even when this view normally opens on paper.
+        openItem({ kind: 'view', id: plan.id }, 'model')
+        if (openSheet) setReturnSheet(openSheet.id)
         setVerticalViewTool(kind)
         toast(kind === 'elevation' ? `Opened ${plan.name}. Drag across it where the elevation looks.` : `Opened ${plan.name}. Drag across it where the section cuts.`)
       } else {
@@ -1993,7 +2007,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         setRequest({ kind: 'new_view', viewType: 'floor_plan' })
       }
     },
-    [planOpen, index, openItem],
+    [planOpen, index, openItem, openView, openSheet, sheetModelView],
   )
   const startSection = useCallback(() => startVerticalView('section'), [startVerticalView])
 
@@ -2793,6 +2807,39 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (hint) setToolHint(hint)
   }, [tool, activeLevel, routeChoices, routeSystem, routeSizeOrReason, systems, newSystemId, pipeTypes])
 
+  // Share this collaborator's live 3D camera pose (rate-limited at 10 Hz with deadband & 15 s keepalive).
+  useEffect(() => {
+    if (!viewer || showDrawing || planOpen) return undefined
+    const publisher = new CameraPosePublisher((activity) => {
+      sessionRef.current?.publishActivity(activity)
+    })
+    const emitCurrent = () => {
+      if (viewer.walking()) return
+      const cam = viewer.camera3dState()
+      if (!cam) return
+      const dx = cam.target.x - cam.eye.x
+      const dy = cam.target.y - cam.eye.y
+      const dz = cam.target.z - cam.eye.z
+      if (Math.hypot(dx, dy, dz) <= 1e-6) return
+      publisher.update({
+        kind: 'camera',
+        position: cam.eye,
+        target: cam.target,
+        fov: cam.fovDeg,
+        up: cam.up,
+        ...(openView?.props?.level ? { level: openView.props.level } : {}),
+      })
+    }
+    emitCurrent()
+    const offMove = viewer.onCameraChange(emitCurrent)
+    return () => {
+      offMove()
+      const hadPublished = publisher.hasPublished()
+      publisher.dispose()
+      if (hadPublished) sessionRef.current?.publishActivity({ kind: 'idle' })
+    }
+  }, [viewer, showDrawing, planOpen, openView?.props?.level])
+
   // Whether the camera is still easing (a wheel zoom, an orbit), on the canvas as data-camera for people's tools and tests.
   const [cameraStill, setCameraStill] = useState(true)
   useEffect(() => {
@@ -2928,7 +2975,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     const session = sessionRef.current
     if (!session) return
     const refused = direction === 'undo' ? session.undo() : session.redo()
-    if (refused) toast.error(refused)
+    // One message, however often it is pressed.
+    if (refused) toast.error(refused, UNDO_REFUSED)
   }, [])
 
   /** Keys whose press began as a nudge: only those go on nudging while held. */
@@ -2992,7 +3040,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           setToolHint(session.nudgeSelection(ids, e.key, e.shiftKey))
           return
         }
-        if (act && (act === 'hold' || walker?.lookKey?.(e.code, true))) {
+        if (act && (act === 'hold' || walker?.lookKey?.(e.code, true, e.repeat))) {
           e.preventDefault()
           return
         }
@@ -3525,6 +3573,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const sheetPlan = showDrawing && open.kind === 'sheet' && sheetPlanPointer && sheetPlanPointer.viewId === sheetModelView ? sheetPlanPointer : null
   const sheetOpenedViewType = sheetOpenedView?.kind === 'view' ? sheetOpenedView.viewType : null
   const workflowServices: WorkflowServices = {
+    actorName: userName,
     modelCopy: {
       scope: JSON.stringify([projectId, authorityModelId, pageBranch, onBranch?.branchId, userId]),
       generation: syncChannel?.confirmedCopyGeneration(),
@@ -3559,6 +3608,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       setListScheduleFor('mechanical_equipment')
     },
     openDiagram,
+    openViewRail: (id, viewId) => setOpenRail(previous => ({ id, viewRequest: { viewId, nonce: (previous?.viewRequest?.nonce ?? 0) + 1 } })),
     choosePlace: () => chooseTool('place'),
     routeAs,
     previewParts: previewProposal,
@@ -3838,7 +3888,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       equipmentListBlocked: model ? null : 'The model is still loading.',
       notPlacedYet: { open: setNotPlacedFor, counts: plannedCountsByTab, blocked: model ? null : 'The model is still loading.' },
       spaces: { open: () => setSpacesOpen(true), blocked: model ? null : 'The model is still loading.', roomFromWalls, findFromWalls: findRoomsFromWalls, split: separationLine },
-      openRail: { open: setOpenRail, blocked: model ? null : 'The model is still loading.' },
+      openRail: { open: id => setOpenRail({ id }), blocked: model ? null : 'The model is still loading.' },
     },
     schedules: {
       views: (index?.views ?? []).filter((v) => v.viewType === 'schedule').map((v) => ({ id: v.id, name: v.name })),
@@ -4198,16 +4248,56 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       {invite?.link && !walk.meet.room && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive" disabled={invite.busy} title="Guests can still walk in this building. This puts them out." onClick={invite.end}>End guest link</Button>}
       {others.length > 0 && (
         <div className="flex -space-x-2" aria-label={`${others.length} other ${others.length === 1 ? 'person' : 'people'} here`}>
-          {others.slice(0, 5).map(([id, p]) => (
-            <Tooltip key={id}>
-              <TooltipTrigger asChild>
-                <Avatar size="sm" className="ring-2 ring-background">
-                  <AvatarFallback>{initials(p.actor.name)}</AvatarFallback>
-                </Avatar>
-              </TooltipTrigger>
-              <TooltipContent>{p.activity.kind === 'dragging_tap' ? `${p.actor.name} is moving a branch` : p.activity.kind === 'editing_note' ? `${p.actor.name} is editing a note` : `${p.actor.name} is here`}</TooltipContent>
-            </Tooltip>
-          ))}
+          {others.slice(0, 5).map(([id, p]) => {
+            const cam = p.activity.kind === 'camera' ? p.activity : null
+            const label =
+              p.activity.kind === 'dragging_tap'
+                ? `${p.actor.name} is moving a branch`
+                : p.activity.kind === 'editing_note'
+                  ? `${p.actor.name} is editing a note`
+                  : cam?.intent
+                    ? `${p.actor.name} (${cam.intent.phase}): ${cam.intent.summary}`
+                    : cam
+                      ? `${p.actor.name} is viewing 3D${cam.level ? ` (${cam.level})` : ''} · click to look here`
+                      : `${p.actor.name} is here`
+            return (
+              <Tooltip key={id}>
+                <TooltipTrigger asChild>
+                  {cam ? (
+                    <button
+                      type="button"
+                      className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={label}
+                      data-testid={`presence-camera-${id}`}
+                      onClick={() => {
+                        if (!viewer) return
+                        if (showDrawing || planOpen) openItem({ kind: 'model', mode: '3d' })
+                        void viewer.setCamera3d(
+                          {
+                            eye: cam.position,
+                            target: cam.target,
+                            up: cam.up ?? { x: 0, y: 0, z: 1 },
+                            fovDeg: cam.fov,
+                            orthoHeightMm: viewer.camera3dState()?.orthoHeightMm ?? 10000,
+                          },
+                          true,
+                        )
+                      }}
+                    >
+                      <Avatar size="sm" className="ring-2 ring-primary">
+                        <AvatarFallback>{initials(p.actor.name)}</AvatarFallback>
+                      </Avatar>
+                    </button>
+                  ) : (
+                    <Avatar size="sm" className="ring-2 ring-background">
+                      <AvatarFallback>{initials(p.actor.name)}</AvatarFallback>
+                    </Avatar>
+                  )}
+                </TooltipTrigger>
+                <TooltipContent>{label}</TooltipContent>
+              </Tooltip>
+            )
+          })}
         </div>
       )}
       {open.kind === 'sheet' && openSheet ? (
@@ -4316,7 +4406,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           onSeparationLine: separationLine,
           onSelectSpace: selectSpace,
           onSelectElements: (ids: readonly ElementId[]) => selectFromBreakdown(ids, ids.length === 1 ? 'that' : 'those'),
-          onUndo: undo,
+          undoOpened: (spaceId: ElementId) => {
+            const edit = sessionRef.current?.roomOpenedBy(spaceId)
+            return edit ? () => undoOrSay(edit, sessionRef.current) : undefined
+          },
           loads: spaceLoads,
           onClose: () => {
             spacesTool.stop()
@@ -4326,8 +4419,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       : null,
     addonRail: openRail
       ? {
-          id: openRail,
+          id: openRail.id,
           props: {
+            viewRequest: openRail.viewRequest,
             levelId: spacesLevelId,
             levelName: spacesLevelName,
             selectedIds,
@@ -4335,6 +4429,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onOpenSpaces: () => setSpacesOpen(true),
             onOpenView: (id: string) => openItem({ kind: 'view', id }, 'model'),
             onClose: () => setOpenRail(null),
+            ...(live3dOpen && viewer && !scheduleGridOpen ? { vectorViewer: viewer, scalarViewer: viewer } : {}),
+            onOpenModel3d: () => openItem({ kind: 'model', mode: '3d' }),
             projectId,
             canEdit,
             blockedReason: editBlocked,
@@ -4615,7 +4711,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
       <Workspace className="relative flex min-h-0 flex-1" data-guide-return="">
         <NewVersionNotice port={host.data.pageBuild} connected={socketLive || status === 'read_only'} sendPaused={() => sessionRef.current?.flushNudge()} waitReason={reloadWait} />
-        {studio && <ModelToolDock store={modelStore} libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} />}
+        {studio && <ModelToolDock store={modelStore} chromeHidden={!!partEditor || !!shapeEditor} libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} />}
         {libraryOpen && (
           <PartLibrary
             section={librarySection}
@@ -5585,6 +5681,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {boxDrag && <BoxOverlay drag={boxDrag} />}
           {grabHandle && tool === 'select' && !showDrawing && <RunGrabHandle handle={grabHandle} />}
+          {viewer && livePlanOpen && (
+            <ModelFromStore store={modelStore}>{(live) => live && (
+              <LivePlanReferencePlanes
+                viewer={viewer}
+                model={live}
+                levelId={openView ? viewLevelId : level === 'all' ? activeLevel : (viewModelLevel(live, level)?.id ?? null)}
+                display={displayContext}
+                view={openView ?? { viewType: 'floor_plan', props: freeCategoryProps }}
+                crop={openView && openView.props?.cropView !== false ? { min: openView.cropMin, max: openView.cropMax } : undefined}
+              />
+            )}</ModelFromStore>
+          )}
           {viewer && model && livePlanOpen && tool === 'select' && canEdit && (
             // The grip reads what a source already serves and has spare: the newest model, not the chrome's.
             <ModelFromStore store={modelStore}>{(live) => live && <LivePlanConnectGrip viewer={viewer} model={live} elementId={liveGripId} submit={submitWithUndo} hint={setToolHint} />}</ModelFromStore>
@@ -5653,8 +5761,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     branchId={pageBranch}
                     onClose={() => onClosePublishedReview?.()} onDetails={onPublishedReviewDetails} detailsLabel={publishedReviewDetailsLabel}
                     docked overlayHost={sheetDiffHost} rightInsetPx={besidePropertiesRight(propertiesOpen, propertiesWidth)}
-                    viewer={live3dOpen && (!publicationPreview ||
-                      (previewCanvas?.review === publicationPreview && previewCanvas.viewer === viewer)) ? viewer : null}
+                    viewer={live3dOpen && previewCanvas?.review === publishedReview && previewCanvas.viewer === viewer ? viewer : null}
                     selectedIds={selectedIds}
                     onShowInModel={() => {
                       // Free-view display only: show the proposed phase and
@@ -6818,6 +6925,11 @@ export function resolveCreateSimilarRoute(
     levelId: el.levelId,
     elevationMm: sourceElevationMm,
   }
+}
+
+export function planForVerticalView(active: ViewElement | null, views: readonly ViewElement[]): ViewElement | undefined {
+  if (active?.viewType === 'floor_plan' || active?.viewType === 'ceiling_plan') return active
+  return views.find((v) => v.viewType === 'floor_plan')
 }
 
 /**
