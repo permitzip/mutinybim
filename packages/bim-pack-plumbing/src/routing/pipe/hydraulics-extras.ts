@@ -472,7 +472,14 @@ export function isRecircPumpPart(elements: Elements, part: PartInstance): boolea
   const hasHwrPair =
     conns.some((c) => c.systemKind === "domestic_hot_water_return" && c.flowDirection === "in") &&
     conns.some((c) => c.systemKind === "domestic_hot_water_return" && c.flowDirection === "out");
-  return hasHwrPair && (def.category === "pipe_accessory" || def.category === "mechanical_equipment");
+  if (!hasHwrPair || (def.category !== "pipe_accessory" && def.category !== "mechanical_equipment")) return false;
+  // A valve or strainer can have the same inlet and outlet as a pump.
+  // Keep pump identity separate from whether its duty can be verified.
+  return readPartParam(elements, part, "rated_head_ft") !== undefined ||
+    readPartParam(elements, part, "pump_rated_head_ft") !== undefined ||
+    readPartParam(elements, part, "external_pump") !== undefined ||
+    readPartParam(elements, part, "pump_location") !== undefined ||
+    partConnectionTypeName(elements, part) === "RP";
 }
 
 export function extractBufferTankMetadata(elements: Elements, parts: readonly PartInstance[], dhwrDesign: DhwrDesign): DhwrBufferTankMetadata | null {
