@@ -121,6 +121,7 @@ partsPackValues = parts:pack_values
 partsPartHost = parts:part_host
 partsPointComponentHost = parts:point_component_host
 partsPositionValues = parts:position_values_1
+partsSavedOperations = parts:saved_operations
 partsSavedSlider = parts:saved_slider
 partsSchematic = parts:schematic_1
 partsSections = parts:sections_1
@@ -350,6 +351,7 @@ parts:pack_values
 parts:part_host
 parts:point_component_host
 parts:position_values_1
+parts:saved_operations
 parts:saved_slider
 parts:schematic_1
 parts:sections_1
@@ -412,6 +414,7 @@ submittals:records
 typicals:mirror
 underlays:cad_3d_placement
 validity:reliance
+values:basis
 views:analysis_overlay
 views:annotated_3d
 views:chart
@@ -567,6 +570,7 @@ parts:pack_values
 parts:part_host
 parts:point_component_host
 parts:position_values_1
+parts:saved_operations
 parts:saved_slider
 parts:schematic_1
 parts:sections_1
@@ -629,6 +633,7 @@ submittals:records
 typicals:mirror
 underlays:cad_3d_placement
 validity:reliance
+values:basis
 views:analysis_overlay
 views:annotated_3d
 views:chart

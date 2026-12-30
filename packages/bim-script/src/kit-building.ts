@@ -220,6 +220,7 @@ import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { convert, isKind, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measure, type UnitCode, type UnitFor } from "@permitzip/bim-units";
 import { placeAssetMembers, regenerateAssetMembers, type AssetEnvelopeReferenceOnly } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { setValueBasis, valueBasisResult } from "./kit-value-basis";
 import { similarSpaces, type SimilarSpacesSpec } from "./kit-similar-spaces";
 export type { SimilarSpacesSpec } from "./kit-similar-spaces";
 import { chunkElementIds, editElementValues } from "./output";
@@ -257,6 +258,7 @@ import type { CompartmentReport } from "@permitzip/bim-pack-architecture";
 import { readEgressRoutes, type EgressRoutesSpec } from "./kit-egress-routes";
 import type { EgressReport } from "@permitzip/bim-pack-architecture";
 import { readRatedCrossings, type RatedCrossingSpec } from "./kit-rated-crossings";
+import { placeServicePenetration, readServicePenetrations, type ServicePenetrationPlaced, type ServicePenetrationSchedule, type ServicePenetrationScheduleSpec, type ServicePenetrationSpec } from "./kit-penetrations";
 import type { RatedCrossingReport } from "@permitzip/bim-pack-architecture";
 import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
@@ -1199,6 +1201,54 @@ export interface SectionalDoorSpec extends OpeningSpec {
   readonly operatorSide?: "left" | "right";
 }
 
+/** Sectional (`ohdoor.sectional`) or rolling coiling (`ohdoor.rolling`) overhead door authored with the `@permitzip/bim-pack-ohdoor` add-on. */
+export interface OverheadDoorSpec extends OpeningSpec {
+  readonly kind: "sectional" | "rolling";
+  /** Optional new type record id when `typeId` is not an existing overhead-door type. */
+  readonly newTypeId?: string;
+  /** Sectional lift arrangement: standard, high_lift, vertical_lift or follow_roof. */
+  readonly liftType?: "standard" | "high_lift" | "vertical_lift" | "follow_roof";
+  /** Sectional track channel size (default 2 in. / 51 mm standard, 3 in. / 76 mm high/vertical/follow-roof). */
+  readonly trackSize?: Measure;
+  /** Sectional curve radius (default 15 in. / 381 mm). */
+  readonly trackRadius?: Measure;
+  /** Vertical track rise above the head before the bend (high_lift and follow_roof). */
+  readonly highLift?: Measure;
+  /** Upward roof pitch angle in degrees (1–45) for follow_roof lift. */
+  readonly roofPitchDeg?: number;
+  /** Number of horizontal sectional door panels (1–32). */
+  readonly sections?: number;
+  /** Torsion shaft & springs location (front_header or rear_torsion). */
+  readonly springMount?: "front_header" | "rear_torsion";
+  /** Rolling door coil hood height above the opening head. */
+  readonly hoodHeight?: Measure;
+  /** Rolling door coil hood projection into the room from the inside wall face. */
+  readonly hoodDepth?: Measure;
+  /** Rolling door jamb guide width outside the clear opening. */
+  readonly guideWidth?: Measure;
+  /** Rolling door jamb guide projection from the inside wall face. */
+  readonly guideDepth?: Measure;
+  /** Rolling door nominal curtain slat height. */
+  readonly slatHeight?: Measure;
+  /** Operator drive: manual, trolley (sectional), jackshaft, or chain_hoist (rolling). */
+  readonly operator?: "manual" | "trolley" | "jackshaft" | "chain_hoist";
+  /** Jamb side for jackshaft or chain_hoist operator and its service zone. */
+  readonly operatorSide?: "left" | "right";
+  /** Optional motor supply voltage (V), phase ("1" | "3"), power (HP), or apparent power (VA). */
+  readonly operatorVoltageV?: number;
+  readonly operatorPhase?: "1" | "3";
+  readonly operatorHp?: number;
+  readonly operatorVa?: number;
+  /** Optional overrides for generic planning clearance zones. */
+  readonly headroom?: Measure;
+  readonly backroom?: Measure;
+  readonly sideroomLeft?: Measure;
+  readonly sideroomRight?: Measure;
+  readonly operatorService?: Measure;
+  /** Optional basis/submittal note overriding the generic planning disclaimer. */
+  readonly planningBasis?: string;
+}
+
 export interface WindowSpec extends OpeningSpec, GlazedSpec {
   /** Window sash/panel partitioning (IFC4 enum or alias, e.g. `"DOUBLE_PANEL_HORIZONTAL"`, `"TRIPLE_PANEL_VERTICAL"`, or `"double_hung"`, `"double_vertical"`). */
   readonly partitioning?: WindowPartitioning;
@@ -1902,6 +1952,15 @@ const SECTIONAL_DOOR_OPTIONS = knownOptionKeys<SectionalDoorSpec>({
   ...OPENING_KEYS, newTypeId: true, trackRadiusIn: true, liftType: true, highLift: true,
   sections: true, operator: true, operatorSide: true,
 });
+const OVERHEAD_DOOR_OPTIONS = knownOptionKeys<OverheadDoorSpec>({
+  ...OPENING_KEYS,
+  kind: true, newTypeId: true, liftType: true, trackSize: true, trackRadius: true, highLift: true,
+  roofPitchDeg: true, sections: true, springMount: true, hoodHeight: true, hoodDepth: true,
+  guideWidth: true, guideDepth: true, slatHeight: true, operator: true, operatorSide: true,
+  operatorVoltageV: true, operatorPhase: true, operatorHp: true, operatorVa: true,
+  headroom: true, backroom: true, sideroomLeft: true, sideroomRight: true, operatorService: true,
+  planningBasis: true,
+});
 const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({ ...OPENING_KEYS, partitioning: true, glazingMaterial: true });
 export interface WallOpeningSpec extends OpeningSpec {
   /** Round through-bore. Give this instead of width and height. Sill is the bottom tangent. */
@@ -2177,6 +2236,7 @@ function reviewScopeIssue(ctx: ScriptContext): string | null {
   return slice?.complete === true ? null : "Include all model kinds (set reads: { all: true }) so the review sees phase order and the current group, category and element locks.";
 }
 
+export type { ValueBasisResult, ValueBasisWrite, ValueRef } from "./kit-value-basis";
 const PHASE_OPTIONS = knownOptionKeys<PhaseSpec>({ name: true, after: true, id: true });
 const SET_PHASES_OPTIONS = knownOptionKeys<Parameters<typeof building.setPhases>[2]>({ created: true, demolished: true });
 const MOVE_WALL_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof building.moveWall>[3]>>({ disjoin: true });
@@ -2226,6 +2286,19 @@ function checkedAnchor(anchor: TemplateLoadAnchorSpec): CheckedAnchor {
 }
 
 export const building = {
+  /**
+   * Record where one value (`key`, as the record stores it: `height`, `architecture.risers`) or a whole record came
+   * from: a registered rung (`assumed`, `rule_of_thumb`, `calculated`, `measured`, `field_verified` …), an optional
+   * source (person, agent, calc, vendor_doc, survey, lidar, old_drawings) with a reference, a confidence and a time.
+   * `basis: null` clears that entry only. Stages `set_element_basis`, refused where the model server is older.
+   */
+  setValueBasis,
+  /**
+   * Work out a value from model inputs (`{ elementId, key }`) and earlier results, and return it with every input's
+   * basis, the weakest rung, the placeholders (`assumed`) it depends on, what is not recorded, and a summary in words.
+   * A measured value on a placeholder record still names the placeholder. Writes nothing.
+   */
+  valueBasisResult,
   /** Record the flag and its evidence together. Replacing an existing decision requires its exact id. */
   setSprinklered(ctx: ScriptContext, spec: SprinkleredSpec, replaceId?: string): string {
     const current = readSprinklered(ctx);
@@ -2672,6 +2745,22 @@ export const building = {
   /** What goes through each fire-rated wall and floor, and the firestop note typed for it. Edits nothing. */
   ratedCrossings(ctx: ScriptContext, spec: RatedCrossingSpec = {}): RatedCrossingReport {
     return readRatedCrossings(ctx, spec);
+  },
+  /**
+   * Cut a service penetration in a wall, floor slab, or roof where a straight run passes through it, sized to the
+   * run's outer envelope (product OD, insulation, and skew across the host thickness) plus clearance on every side.
+   * Delegates to `building.wallOpening`, `building.floorOpening`, or `building.roofOpening`.
+   */
+  penetration(ctx: ScriptContext, spec: ServicePenetrationSpec): ServicePenetrationPlaced {
+    return placeServicePenetration(ctx, spec, {
+      wallOpening: (c, s) => building.wallOpening(c, s),
+      floorOpening: (c, s) => building.floorOpening(c, s),
+      roofOpening: (c, s) => building.roofOpening(c, s),
+    });
+  },
+  /** Read-only schedule of every straight service run crossing a wall, floor slab, or roof (rated and unrated), grouped by host. */
+  penetrations(ctx: ScriptContext, spec: ServicePenetrationScheduleSpec = {}): ServicePenetrationSchedule {
+    return readServicePenetrations(ctx, spec);
   },
   /** One short straight wall extension that closes the room at the point, or why none can be offered. Never writes. */
   wallGapRepairPreview(ctx: ScriptContext, spec: Pick<SpaceInWallsSpec, "level" | "inside">): WallGapRepairPreview {
@@ -4979,6 +5068,140 @@ export const building = {
       });
     }
     for (const command of placement) ctx.edit(command);
+    return door.elementId;
+  },
+  /**
+   * Create a sectional (`ohdoor.sectional`) or rolling coiling (`ohdoor.rolling`) overhead door with 3D tracks/hood,
+   * operator, electrical load parameters and generic planning clearance zones (requires the `@permitzip/bim-pack-ohdoor`
+   * add-on pinned on the model); return its id.
+   */
+  overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string {
+    assertKnownOptions(spec, OVERHEAD_DOOR_OPTIONS, "overhead door");
+    if (spec.kind !== "sectional" && spec.kind !== "rolling") throw new Error('Overhead door kind must be "sectional" or "rolling".');
+    if (!spec.width || !spec.height) throw new Error("An overhead door needs an explicit width and height.");
+    if (spec.typeId && spec.newTypeId) throw new Error("Choose either typeId for an existing overhead door type or newTypeId for a new type.");
+    const positiveMm = (value: Measure, label: string): number => {
+      const size = mm(value, label);
+      if (!(size > 0)) throw new Error(label + " must be positive.");
+      return size;
+    };
+    const widthMm = positiveMm(spec.width, "Overhead door width");
+    const heightMm = positiveMm(spec.height, "Overhead door height");
+    const classId = spec.kind === "sectional" ? "ohdoor.sectional" : "ohdoor.rolling";
+    if (spec.kind === "sectional") {
+      for (const key of ["hoodHeight", "hoodDepth", "guideWidth", "guideDepth", "slatHeight"] as const) {
+        if (spec[key] !== undefined) throw new Error(key + " applies only to rolling doors.");
+      }
+    } else {
+      for (const key of ["liftType", "trackSize", "trackRadius", "highLift", "roofPitchDeg", "sections", "springMount"] as const) {
+        if (spec[key] !== undefined) throw new Error(key + " applies only to sectional doors.");
+      }
+    }
+    const typeValues: Record<string, string | number | boolean> = {
+      "architecture.door_operation": "ROLLINGUP",
+    };
+
+    if (spec.kind === "sectional") {
+      const liftType = spec.liftType ?? "standard";
+      if (liftType !== "standard" && liftType !== "high_lift" && liftType !== "vertical_lift" && liftType !== "follow_roof") {
+        throw new Error('Sectional liftType must be "standard", "high_lift", "vertical_lift" or "follow_roof".');
+      }
+      if (spec.operator !== undefined && spec.operator !== "manual" && spec.operator !== "trolley" && spec.operator !== "jackshaft") {
+        throw new Error('Sectional operator must be "manual", "trolley" or "jackshaft".');
+      }
+      if (spec.springMount !== undefined && spec.springMount !== "front_header" && spec.springMount !== "rear_torsion") {
+        throw new Error('springMount must be "front_header" or "rear_torsion".');
+      }
+      if (liftType === "vertical_lift" && (spec.operator === "trolley" || spec.springMount === "rear_torsion")) {
+        throw new Error("A vertical lift has no horizontal return for a trolley or rear torsion shaft.");
+      }
+      typeValues["ohdoor.lift_type"] = liftType;
+      if (spec.trackSize !== undefined) typeValues["ohdoor.track_size_mm"] = positiveMm(spec.trackSize, "Track size");
+      if (spec.trackRadius !== undefined) typeValues["ohdoor.track_radius_mm"] = positiveMm(spec.trackRadius, "Track radius");
+      if (spec.highLift !== undefined) {
+        const highLiftMm = positiveMm(spec.highLift, "High lift");
+        if (highLiftMm > Math.max(600, heightMm) - 150) throw new Error("High lift must leave at least 150 mm of door height.");
+        typeValues["ohdoor.high_lift_mm"] = highLiftMm;
+      }
+      if (spec.roofPitchDeg !== undefined) {
+        if (!Number.isFinite(spec.roofPitchDeg) || spec.roofPitchDeg < 1 || spec.roofPitchDeg > 45) {
+          throw new Error("roofPitchDeg must be between 1 and 45 degrees.");
+        }
+        typeValues["ohdoor.roof_pitch_deg"] = spec.roofPitchDeg;
+      }
+      if (spec.sections !== undefined) {
+        if (!Number.isInteger(spec.sections) || spec.sections < 1 || spec.sections > 32) {
+          throw new Error("Section count must be a whole number from 1 to 32.");
+        }
+        typeValues["ohdoor.section_count"] = spec.sections;
+      }
+      if (spec.springMount) typeValues["ohdoor.spring_mount"] = spec.springMount;
+    } else {
+      if (spec.operator !== undefined && spec.operator !== "manual" && spec.operator !== "jackshaft" && spec.operator !== "chain_hoist") {
+        throw new Error('Rolling door operator must be "manual", "jackshaft" or "chain_hoist".');
+      }
+      if (spec.hoodHeight !== undefined) typeValues["ohdoor.hood_height_mm"] = positiveMm(spec.hoodHeight, "Hood height");
+      if (spec.hoodDepth !== undefined) typeValues["ohdoor.hood_depth_mm"] = positiveMm(spec.hoodDepth, "Hood depth");
+      if (spec.guideWidth !== undefined) typeValues["ohdoor.guide_width_mm"] = positiveMm(spec.guideWidth, "Guide width");
+      if (spec.guideDepth !== undefined) typeValues["ohdoor.guide_depth_mm"] = positiveMm(spec.guideDepth, "Guide depth");
+      if (spec.slatHeight !== undefined) typeValues["ohdoor.curtain_slat_height_mm"] = positiveMm(spec.slatHeight, "Slat height");
+    }
+
+    if (spec.operator !== undefined) typeValues["ohdoor.operator"] = spec.operator;
+    if (spec.operatorSide !== undefined) {
+      if (spec.operatorSide !== "left" && spec.operatorSide !== "right") throw new Error('operatorSide must be "left" or "right".');
+      typeValues["ohdoor.operator_side"] = spec.operatorSide;
+    }
+    if (spec.operatorVoltageV !== undefined) {
+      if (!Number.isFinite(spec.operatorVoltageV) || spec.operatorVoltageV <= 0) throw new Error("operatorVoltageV must be positive.");
+      typeValues["ohdoor.operator_voltage_v"] = spec.operatorVoltageV;
+    }
+    if (spec.operatorPhase !== undefined) {
+      if (spec.operatorPhase !== "1" && spec.operatorPhase !== "3") throw new Error('operatorPhase must be "1" or "3".');
+      typeValues["ohdoor.operator_phase"] = spec.operatorPhase;
+    }
+    if (spec.operatorHp !== undefined) {
+      if (!Number.isFinite(spec.operatorHp) || spec.operatorHp <= 0) throw new Error("operatorHp must be positive.");
+      typeValues["ohdoor.operator_hp"] = spec.operatorHp;
+    }
+    if (spec.operatorVa !== undefined) {
+      if (!Number.isFinite(spec.operatorVa) || spec.operatorVa <= 0) throw new Error("operatorVa must be positive.");
+      typeValues["ohdoor.operator_va"] = spec.operatorVa;
+    }
+    if (spec.headroom !== undefined) typeValues["ohdoor.headroom_mm"] = positiveMm(spec.headroom, "Headroom");
+    if (spec.backroom !== undefined) typeValues["ohdoor.backroom_mm"] = positiveMm(spec.backroom, "Backroom");
+    if (spec.sideroomLeft !== undefined) typeValues["ohdoor.sideroom_left_mm"] = positiveMm(spec.sideroomLeft, "Left sideroom");
+    if (spec.sideroomRight !== undefined) typeValues["ohdoor.sideroom_right_mm"] = positiveMm(spec.sideroomRight, "Right sideroom");
+    if (spec.operatorService !== undefined) typeValues["ohdoor.operator_service_mm"] = positiveMm(spec.operatorService, "Operator service");
+    typeValues["ohdoor.planning_basis"] = spec.planningBasis?.trim() || "Generic planning default — verify against project and manufacturer submittal";
+
+    const typeId = spec.typeId ?? spec.newTypeId ?? ctx.id(`ohdoor-${spec.kind}-type`);
+    const door = openingCommand(ctx, "door", { ...spec, typeId });
+    if (spec.typeId) {
+      const existing = ctx.model.get(spec.typeId);
+      if (existing.kind !== "element_type" || existing.classId !== classId || !existing.forKinds?.includes("opening")) {
+        throw new Error(spec.typeId + " must be an existing " + spec.kind + " overhead door type for openings.");
+      }
+      const compatible = Object.entries(typeValues).every(([key, value]) =>
+        (key === "ohdoor.lift_type" && spec.liftType === undefined) ||
+        (key === "ohdoor.planning_basis" && spec.planningBasis === undefined) ||
+        key === "architecture.door_operation" || existing.values?.[key] === value);
+      if (!compatible || existing.size?.widthMm !== widthMm || existing.size?.heightMm !== heightMm) {
+        throw new Error(spec.typeId + " does not match the requested overhead door dimensions or options. Use newTypeId for a separate type.");
+      }
+    } else {
+      ctx.edit({
+        type: "create_element_type",
+        typeId,
+        name: spec.mark ? `${spec.kind === "sectional" ? "Sectional" : "Rolling"} overhead door ${spec.mark}` : `${spec.kind === "sectional" ? "Sectional" : "Rolling"} overhead door`,
+        classId,
+        forKinds: ["opening"],
+        size: { widthMm, heightMm },
+        values: typeValues,
+      });
+    }
+    ctx.edit({ ...door, values: { ...door.values, "architecture.door_operation": "ROLLINGUP" } });
+    ctx.edit({ type: "set_element_class", elementIds: [door.elementId], classId });
     return door.elementId;
   },
   /** Read the moving groups of a door as seen in Walk, without changing the model. */

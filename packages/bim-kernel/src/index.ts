@@ -19,6 +19,7 @@ export * from "./solver";
 export * from "./commands";
 export * from "./parts";
 export * from "./straight-slider";
+export * from "./saved-operations";
 export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";
@@ -146,6 +147,7 @@ export * from "./routing/rules";
 export * from "./routing/geometry";
 export { BRANCH_PORT, OPPOSITE_BRANCH_PORT, DOUBLE_STATION_TOL_MM, doubleFamiliesOf, doubleFamilyFor, isDoubleBranch, singleFamilyOf } from "./routing/hosted-double";
 export * from "./routing/topology";
+export { previewRunDelete, type RunDeleteKept, type RunDeleteOpening, type RunDeletePiece, type RunDeletePreview, type RunDeleteTag } from "./routing/delete-preview";
 export { collectHeightChange, type HeightChangeSet } from "./routing/height-change";
 export { collectRunLevelChange } from "./routing/run-level";
 export * from "./routing/commands";
@@ -424,6 +426,8 @@ export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIN
 export { hostedIds, hostIdOf } from "./qto/hosted";
 export { describedRecordWords, recordsDescribing } from "./kinds/describes";
 export { OPENING_KEEP_OUT_RULE, openingKeepOutZones } from "./opening-keep-out";
+// Contract 1.47.0: domain-neutral clearance zones by class (`kernel.class_clearances`).
+export * from "./kinds/class-clearances-point";
 // Contract 1.13.0 (round 15, A15): bodies by class (`kernel.class_solids`), with a see-through `glazing` look.
 export * from "./kinds/class-solids-point";
 // Round 15 (A15): the live plan draws the same plan graphics the printed drawing draws.

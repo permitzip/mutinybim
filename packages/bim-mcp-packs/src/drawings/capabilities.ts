@@ -3,7 +3,7 @@ import type { SavedDrawings } from "@permitzip/bim-mcp";
 import type { FiledInProject } from "@permitzip/bim-editor-contracts/bim/filed-in-project";
 import type { LinkedModelStoreys } from "@permitzip/bim-editor-contracts/building-model/linked-levels-contract";
 import type { Extra } from "../runtime";
-import type { FirmClassesSource, SheetImagesFor, StoreSheetPdf } from "../views/capabilities";
+import type { FirmClassesSource, SheetImagesFor, StoredDrawingMeta, StoreSheetPdf } from "../views/capabilities";
 import type { ResolveSheetTitle } from "../views/sheet-title";
 import type { BlockSnapshotStore } from "./block-snapshots";
 
@@ -74,6 +74,7 @@ export type StoreProjectFile = (
   path: string,
   bytes: Uint8Array,
   contentType: string,
+  meta?: StoredDrawingMeta,
 ) => Promise<{ readonly existed: boolean; readonly downloadUrl: string; readonly expiresInSeconds: number }>;
 
 // ---------------------------------------------------------------------------
