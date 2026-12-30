@@ -197,6 +197,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_active_group`](#set_active_group) | kernel |
 | [`set_active_phase`](#set_active_phase) | kernel |
 | [`set_beam_depth`](#set_beam_depth) | kernel |
+| [`set_beam_end_cuts`](#set_beam_end_cuts) | kernel |
 | [`set_branch_approvals`](#set_branch_approvals) | kernel |
 | [`set_branch_system`](#set_branch_system) | kernel |
 | [`set_cast_in`](#set_cast_in) | kernel |
@@ -756,6 +757,8 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - sectionOutline?: { x: number; y: number }[]
 - sectionHole?: { x: number; y: number }[]
 - depthMeasured?: "square"|"vertical"
+- startCutDeg?: number
+- endCutDeg?: number
 
 ## create_element_type
 
@@ -789,6 +792,8 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - sectionOutline?: { x: number; y: number }[]
 - sectionHole?: { x: number; y: number }[]
 - depthMeasured?: "square"|"vertical"
+- startCutDeg?: number
+- endCutDeg?: number
 
 ## create_graphic_style
 
@@ -1865,6 +1870,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - elementIds: string[]
 - measured?: "square"|"vertical"
 - depthMm?: number
+
+## set_beam_end_cuts
+
+- elementIds: string[]
+- startCutDeg?: number | null
+- endCutDeg?: number | null
 
 ## set_branch_approvals
 

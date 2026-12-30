@@ -641,6 +641,15 @@ export interface Beam extends ModelElementBase, ElementCore {
   readonly sectionOutline?: readonly SectionPoint[];
   /** A void inside the outline: one closed ring, in the same frame. Its interior contributes no material. */
   readonly sectionHole?: readonly SectionPoint[];
+  /**
+   * Plan mitre angle at the start end, degrees from square (0 or absent: square).
+   * Positive rotates the end face counter-clockwise in plan (pulling the left side back and extending the right side);
+   * the same sign convention at both ends means reversing a beam swaps `startCutDeg` and `endCutDeg` without negating.
+   * Bounded to [-60, 60] (no sharper than 30° to the beam's length).
+   */
+  readonly startCutDeg?: number;
+  /** Plan mitre angle at the end, degrees from square (0 or absent: square). See `startCutDeg`. */
+  readonly endCutDeg?: number;
 }
 
 /** One level's piece of a vertical riser. All pieces sharing `riserId` are one riser through the building. */

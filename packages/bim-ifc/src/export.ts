@@ -140,7 +140,7 @@ import {
 import { activePackSet, withModelInForce } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { SYSTEM_PIPE_PLAN_HEADINGS } from "./system-heading-evidence";
-import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
+import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEvidenceRow } from "@permitzip/bim-kernel/formats";
 import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
@@ -2350,12 +2350,27 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         bag.set("MutinyBIM_Placement", { kind: "number", name: "RollDeg", value: p.rollDeg });
         bag.set("MutinyBIM_Placement", { kind: "text", name: "Lateral", value: p.lateral });
       }
+      const mitredBlock = !axisOnly && !ownBody && !meshBody && !roll && !classParts?.length && hasBeamEndCuts(el) && len > 0
+        ? rectangularBeamPrism(el, { elements: els, floorMm: 0 })
+        : null;
       const placement = isSloped || roll || meshBody || ownBody || axisOnly
         ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }))
         : geo.placement(frame, geo.turned({ x: el.start.x, y: el.start.y, z: startOff + zShift - depth }, (Math.atan2(dy, dx) * 180) / Math.PI));
+      const mitredBody = mitredBlock
+        ? isSloped
+          ? geo.blocks([mitredBlock])
+          : geo.prism(
+              mitredBlock.outline.map((q) => ({
+                x: ((q.x - el.start.x) * dx + (q.y - el.start.y) * dy) / len,
+                y: (-(q.x - el.start.x) * dy + (q.y - el.start.y) * dx) / len,
+              })),
+              0,
+              depth,
+            )
+        : null;
       const body = axisOnly
         ? geo.polyline3d(context, [{ ...el.start, z: startOff }, { ...el.end, z: endOff }])
-        : ownBody ?? meshBody ?? (len > 0
+        : ownBody ?? meshBody ?? mitredBody ?? (len > 0
           ? isSloped || roll
             ? geo.plumbSweep(
                 { x: el.start.x, y: el.start.y, z: roll ? startOff : startOff + zShift - depth / 2 },

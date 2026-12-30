@@ -31,7 +31,7 @@ import { LEGACY_PART_GEOMETRY_LIMIT, PART_CATEGORIES, PART_CONNECTOR_LIMIT, conn
 import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
 import { catalogueSectionOf } from "../elements/member-catalogue";
 import { classSolidsOf } from "../kinds/class-solids-point";
-import { rectangularBeamPrism, rolledBeamLoft } from "../elements/beam-prism";
+import { rectangularBeamPrism, rolledBeamLoft, roundBeamEndCutDeg } from "../elements/beam-prism";
 import { tiltedZ } from "../geometry";
 import type { ConvexLoft, KindSolidContext } from "../registry/kind-row-faces";
 import { MESH_SEVERAL_PIECES, checkMesh, meshFileBodyOf, meshFileOf, meshFilePartModel, type MeshFileInfo } from "../part-model/mesh-file";
@@ -60,7 +60,7 @@ import { LINKED_CURTAIN_WALL, LINKED_HOST, NO_HOST_IN_FILE, NO_WALL_HOLDS_IT, be
 import { beamOutline, columnOutline, matchesCatalogueOutline, withNamedSectionChecked } from "./member-outline";
 import { shortHash } from "./short-hash";
 import { capFace } from "./fitting-kinds";
-import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, seatCoordinate, seatPosition, runSweep, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
+import { holedPrism, type HoledPrism, lyingSweep, mitredBeamPrism, outlineArea, outlineCentre, rectangleAxis, roundPlan, seatCoordinate, seatPosition, runSweep, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
 import { LYING_FRAMING, prismFromEvidence } from "./prism-evidence";
 import { joinedBoxes, solidFromPiece } from "./piece-evidence";
 import { EXACT_SLAB_OPTION, SLAB_DRAWN_OFF_MM, SLAB_FAR_FROM_ORIGIN, slabDrawnOffMm, slabMeshProblem, slabNamesMaterial } from "./slab-shape";
@@ -1246,8 +1246,52 @@ function convertLine(p: ImportProduct, ctx: ImportRuleContext, level: Level): Im
     if (p.catalogueProfile && !matchesCatalogueOutline(classed, own.outline)) return fail(CATALOGUE_MISMATCH);
     return landLevelBeam(p, ctx, level, own.depthMm, withNamedSectionChecked(classed));
   }
-  if (incompleteMemberSection(p) || (!sweep && p.geometry.extrusions.length === 1)) return fail("its section isn't a solid rectangle or circle");
-  if (!sweep) return fail("it isn't one straight piece with a constant section");
+  if (incompleteMemberSection(p)) return fail("its section isn't a solid rectangle or circle");
+  if (!sweep) {
+    const mitred = mitredBeamPrism(p.geometry, p.placement);
+    if (mitred && "reason" in mitred) return fail(mitred.reason);
+    if (mitred) {
+      const face = p.lineFace ?? "top";
+      const start = roundPlan(mitred.start);
+      const end = roundPlan(mitred.end);
+      const widthMm = round(mitred.widthMm);
+      const depthMm = round(mitred.depthMm);
+      const startCutDeg = roundBeamEndCutDeg(mitred.startCutDeg);
+      const endCutDeg = roundBeamEndCutDeg(mitred.endCutDeg);
+      const offset = steady(mitred.top - level.elevationMm - (face === "bottom" ? depthMm : face === "center" ? depthMm / 2 : 0));
+      const plain: Beam = {
+        ...memberBase(ctx, p, level),
+        kind: "beam",
+        sectionName: p.sectionName?.slice(0, 200) ?? typeNameOf(p, `${Math.round(widthMm)}×${Math.round(depthMm)}`),
+        start,
+        end,
+        widthMm,
+        depthMm,
+        ...(startCutDeg !== undefined ? { startCutDeg } : {}),
+        ...(endCutDeg !== undefined ? { endCutDeg } : {}),
+        placement: {
+          kind: "line",
+          levelId: level.id,
+          start,
+          end,
+          startOffsetMm: offset,
+          endOffsetMm: offset,
+          lateral: "center",
+          vertical: face,
+        },
+      };
+      const block = rectangularBeamPrism(plain, { elements: { [level.id]: level, [plain.id]: plain }, floorMm: level.elevationMm });
+      const matchesOutline = block !== null
+        && Math.abs(block.z0 - mitred.bottom) <= 0.5
+        && Math.abs(block.z1 - mitred.top) <= 0.5
+        && mitred.corners.every((f) => block.outline.some((q) => Math.hypot(f.x - q.x, f.y - q.y) <= 1))
+        && block.outline.every((q) => mitred.corners.some((f) => Math.hypot(f.x - q.x, f.y - q.y) <= 1));
+      if (!matchesOutline) return fail("its mitred ends, placed back along its line, wouldn't land where the file has them");
+      return landLevelBeam(p, ctx, level, depthMm, plain);
+    }
+    if (p.geometry.extrusions.length === 1) return fail("its section isn't a solid rectangle or circle");
+    return fail("it isn't one straight piece with a constant section");
+  }
   if (Math.abs(sweep.end.z - sweep.start.z) > 1) return fail("it slopes");
   if (!sweep.upright) return fail("its section is turned about its own length");
   // The sweep runs along the middle of the section. The beam's line is the face the file says (the top when it
