@@ -43,7 +43,7 @@ import {
   RunInputRefusal,
   UNIT_VENTILATION_CHART_ID,
   buildApplyScenarioCommands,
-  compareScenarios,
+  compareScenarios, energyPerformance, type EnergyPerformance,
   compileModelToEpJson,
   resolveAnnualStarterWeather,
   iecc2021EnvelopeLimits,
@@ -173,6 +173,7 @@ export type {
   HvacTopologySummary,
   OperatingSchedule,
   PerformanceCurve,
+  EnergyPerformance,
   ScenarioComparisonReport,
   ScenarioComparisonRow,
   ScenarioEvaluationEntry,
@@ -661,7 +662,23 @@ function ensureEpJsonFileName(raw: string): string {
   return trimmed.toLowerCase().endsWith(".epjson") ? trimmed : `${trimmed}.epjson`;
 }
 
+export interface EnergyPerformanceOptions {
+  readonly scenario?: ScenarioOverlay;
+  readonly meterCsv?: string;
+}
+const performanceKeys = knownOptionKeys<EnergyPerformanceOptions>({ scenario: true, meterCsv: true });
+
 export const thermal = {
+  /** Annual client report from the whole model, a design option or a verified EnergyPlus meter file. */
+  energyPerformance(ctx: ScriptContext, options: EnergyPerformanceOptions = {}): EnergyPerformance {
+    const helper = "thermal.energyPerformance";
+    assertKnownOptions(options, performanceKeys, helper);
+    return onCompleteWorking(ctx, helper, model => {
+      const report = compareScenarios(model, options.scenario ? [options.scenario] : []);
+      return energyPerformance(report, report.scenarios[0], options.meterCsv);
+    });
+  },
+
   /**
    * Draws a ceiling return plenum over rooms: a space on a ceiling level, with
    * the role `"plenum"`. Check the compiled return path separately from

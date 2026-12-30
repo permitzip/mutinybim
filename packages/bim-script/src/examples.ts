@@ -1716,6 +1716,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design value", "design decisions", "decision ledger", "payback", "simple payback", "first cost", "energy cost", "what each decision changed", "storybook decisions", "not compared", "live sheet"],
   },
   {
+    name: "energy-performance",
+    title: "Client energy performance report",
+    builds: "An annual energy report with monthly electricity and natural gas, cost, intensity, peak demand and end use shares. Adds a sample office only if the model has no spaces.",
+    topics: ["energy performance", "client energy report", "monthly energy use", "end use shares", "annual energy cost"],
+  },
+  {
     name: "measured-energy",
     title: "Measured energy against predicted",
     builds: "One office unit, a synthetic energy run's monthly results and a synthetic year of bills: each month's predicted, measured, difference and percent per fuel in kWh, a missing month skipped and named, the source of every reading, the typical-year weather flagged, and the electricity meter on a sheet as a live block against the model's own estimate.",

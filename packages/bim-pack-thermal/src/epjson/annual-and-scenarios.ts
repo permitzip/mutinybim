@@ -117,7 +117,7 @@ export interface AnnualEnergyReport {
   readonly monthlyKwh: TwelveMonthNumbers;
   /**
    * The analytical estimate's months split by fuel: electricity (lighting, equipment, cooling, fans, pumps) and fuel
-   * (heating and water heating, priced as natural gas). The two add up to `monthlyKwh`. Absent for EnergyPlus reports.
+   * (heating and water heating, priced as natural gas). The two add up to `monthlyKwh`. Also available for verified electricity and gas meter imports.
    */
   readonly monthlyByFuelKwh?: { readonly electricity: TwelveMonthNumbers; readonly fuel: TwelveMonthNumbers };
   /** Facility electrical demand in kW. Null when no peak was reported. Analytical scenarios estimate it separately. */
@@ -134,6 +134,8 @@ export interface RawAnnualEnergyOutputs {
 }
 
 export interface ParseAnnualEnergyOptions {
+  /** Client reports use only calendar-verified electricity and natural gas facility meters. */
+  readonly requireElectricGasYear?: boolean;
   readonly electricityRateUsdPerKwh?: number;
   readonly gasRateUsdPerTherm?: number;
 }
@@ -864,6 +866,7 @@ export function parseAnnualEnergyResults(
   }
 
   // 3. Parse EnergyPlus meter CSV (`eplusmtr.csv`)
+  let monthlyByFuelKwh: AnnualEnergyReport["monthlyByFuelKwh"];
   let meterBreakdown: ReturnType<typeof monthlyEndUses> | undefined;
   const meterMonthly = new Map<number, number>();
   const partialMeterMonths = new Set<number>();
@@ -929,6 +932,18 @@ export function parseAnnualEnergyResults(
       // Verified interval dates identify month ends even if every monthly cell
       // on one of those rows is empty. Earlier sizing rows must stay excluded.
       const year = intervals?.monthEnds ?? calendarMeterRows(lines, monthlyMeters);
+      if (options.requireElectricGasYear) {
+        const seen = new Set<string>();
+        for (const h of headers) {
+          if (!/:facility\b/i.test(h)) continue;
+          const match = /^(electricity|(?:natural)?gas):facility\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]\s*\((monthly|hourly|daily|timestep)\)$/i.exec(h);
+          if (!match) throw new Error("Use electricity and natural gas facility meters with energy units and a reporting interval.");
+          const key = h.toLowerCase().replace(/^naturalgas/, "gas").replace(/\[.*?\]/, "").replace(/\s/g, "");
+          if (seen.has(key)) throw new Error("Keep one facility meter per fuel and reporting interval.");
+          seen.add(key);
+        }
+        if (!year || !meters.length) throw new Error("Choose an EnergyPlus meter CSV with a full January–December year.");
+      }
       const fallback = new Map<number, { column: number; months: Set<number> }>();
       // A missing calendar row can leave readings in all twelve months. Keep
       // available daily subtotals, but never promote them to an annual result.
@@ -1048,6 +1063,9 @@ export function parseAnnualEnergyResults(
       }
       if (!tabularCsv && !summaryJson) {
         if (year && meterMonthly.size === 12 && partialMeterMonths.size === 0) {
+          if (options.requireElectricGasYear) {
+            monthlyByFuelKwh = { electricity: toTwelveMonths(electricity ?? []), fuel: toTwelveMonths(gas ?? []) };
+          }
           meterBreakdown = monthlyEndUses(headers, lines, year, { Electricity: electricity, NaturalGas: gas }, warnings);
         } else {
           warnings.push("Monthly end uses are unavailable without a complete facility year. Their zeros are placeholders.");
@@ -1171,6 +1189,7 @@ export function parseAnnualEnergyResults(
       fuelTotalKwh: roundN(fuelTotalKwh, 2),
     },
     monthlyKwh: toTwelveMonths(monthly),
+    ...(monthlyByFuelKwh ? { monthlyByFuelKwh } : {}),
     peakDemandKw: peakDemandKw === null ? null : roundN(peakDemandKw, 2),
     estimatedAnnualEnergyCostUsd: roundN(estimatedAnnualEnergyCostUsd, 2),
     source,

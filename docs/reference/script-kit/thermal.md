@@ -7,6 +7,7 @@ Script-first EnergyPlus 26.1 epJSON compilation, `.epjson` file export, and host
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`thermal.encodeTracerRuns`](#thermalencodetracerruns): Encode one air mask or one frame of concentration bands for thermal.setTracerVolume.
+- [`thermal.energyPerformance`](#thermalenergyperformance): Client energy performance report for the whole building.
 - [`thermal.compareMeasured`](#thermalcomparemeasured): Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model).
 - [`thermal.compileEpJson`](#thermalcompileepjson): For a direct DX heat-pump DOAS use hvacMode auto and hvacOptions.doasControls keyed by part id.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
@@ -104,6 +105,44 @@ export default defineScript({
     });
     ctx.report("Volume test", { spaceId, plan, runId: grid.runId });
     ctx.label("Attach a test volume to a timed tracer plan");
+  },
+});
+```
+
+</details>
+
+## thermal.energyPerformance
+
+Client energy performance report for the whole building. Read site consumption, estimated annual energy cost in USD, energy intensity, peak demand, monthly electricity and natural gas, end use shares and peak months. Use reads: { all: true }. Optionally supply a scenario for changes from baseline or meterCsv for a complete EnergyPlus electricity and gas facility year (up to 16 MB). Check default prices of $0.14/kWh and $1.20/therm. Place the live analytical baseline with documents.placeCalcBlock and template mech.energy_performance.
+
+```ts
+energyPerformance(ctx: ScriptContext, options?: EnergyPerformanceOptions): EnergyPerformance
+```
+
+Topics: thermal, client energy report, energy performance, energy dashboard, annual energy cost, energy by end use, monthly energy use, energy intensity, peak demand, EnergyPlus meter CSV, client presentation
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- energy-performance. Existing spaces need no edits.
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Report annual energy performance. Add a sample office only on an empty plan." },
+  run(ctx) {
+    if (!ctx.model.ofKind("space").length) {
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      building.space(ctx, { level, number: "101", name: "Sample office",
+        outline: [[0, 0], [30, 0], [30, 20], [0, 20]].map(([x = 0, y = 0]) => ({ x: units.ft(x), y: units.ft(y) })),
+      });
+    }
+    const report = thermal.energyPerformance(ctx);
+    ctx.report("Energy performance", report);
+    ctx.label(Math.round(report.totalSiteKwh) + " kWh per year");
   },
 });
 ```

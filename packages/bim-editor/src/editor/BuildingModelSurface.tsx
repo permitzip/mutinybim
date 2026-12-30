@@ -1,5 +1,6 @@
 'use client'
 
+import { EnergyReportButton } from './ventilation/EnergyReportButton'
 import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
 import { confirmedExportSource } from './export-3d/saved-export-source'
@@ -4533,7 +4534,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   })
 
   const sheetPager = useSheetPager(index?.sheets, openSheet, openItem)
-  const documentTabs = <>{sheetPager?.controls}<DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} /></>
+  const documentTabs = <><ModelFromStore store={modelStore}>{shown => <EnergyReportButton model={shown} projectName={projectName} />}</ModelFromStore>{sheetPager?.controls}<DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} /></>
 
   const documents = showBranches ? (
         <ModelFromStore store={modelStore}>

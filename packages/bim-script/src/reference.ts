@@ -19305,6 +19305,26 @@ export interface CompareScenariosOptions {
   readonly defaultHeatingEfficiency?: number;
   readonly occupiedHoursPerYear?: number;
 }
+export interface EnergyPerformanceOptions {
+  readonly scenario?: ScenarioOverlay;
+  readonly meterCsv?: string;
+}
+export interface EnergyPerformance {
+  readonly source: "energyplus_csv" | "energyplus_json" | "analytical_estimate";
+  readonly climateZone: string;
+  readonly conditionedAreaM2: number;
+  readonly totalSiteKwh: number;
+  readonly annualCostUsd: number;
+  readonly siteEuiKbtuPerFt2Yr: number;
+  readonly siteEuiKwhPerM2Yr: number;
+  readonly peakDemandKw: number | null;
+  readonly months: readonly { month: string; totalKwh: number; electricityKwh: number; gasKwh: number }[];
+  readonly endUses: readonly { name: string; kwh: number; percent: number }[];
+  readonly peakMonths: readonly string[];
+  readonly energyChangeKwh: number | null;
+  readonly savingsUsd: number | null;
+  readonly warnings: readonly string[];
+}
 export interface ScenarioEvaluationEntry extends Readonly<Record<string, unknown>> {
   readonly id: string;
   readonly label: string;

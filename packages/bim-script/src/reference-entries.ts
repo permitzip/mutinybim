@@ -6714,6 +6714,13 @@ export default defineScript({
     topics: ["thermal", "run length encoding", "tracer bands", "air mask", "encode tracer runs"],
   },
   {
+    name: "thermal.energyPerformance",
+    summary: "Client energy performance report for the whole building. Read site consumption, estimated annual energy cost in USD, energy intensity, peak demand, monthly electricity and natural gas, end use shares and peak months. Use reads: { all: true }. Optionally supply a scenario for changes from baseline or meterCsv for a complete EnergyPlus electricity and gas facility year (up to 16 MB). Check default prices of $0.14/kWh and $1.20/therm. Place the live analytical baseline with documents.placeCalcBlock and template mech.energy_performance.",
+    signature: "energyPerformance(ctx: ScriptContext, options?: EnergyPerformanceOptions): EnergyPerformance",
+    example: kitExampleSource("energy-performance"),
+    topics: ["thermal", "client energy report", "energy performance", "energy dashboard", "annual energy cost", "energy by end use", "monthly energy use", "energy intensity", "peak demand", "EnergyPlus meter CSV", "client presentation"],
+  },
+  {
     name: "thermal.compareMeasured",
     summary: "Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`\"typical\"` for a typical-year file), or `\"model_estimate\"` for the model's analytical annual estimate (reads the whole model). Each `measured` series is a meter (a label, or `{ element }` for a meter in the model), a fuel, a unit (kWh, MWh, MJ, GJ, therm, kBtu, MMBtu) and `\"YYYY-MM\"` readings of one calendar year, each with a source (a bill page, or an export file and its sha384 digest). Gives each month's predicted, measured, difference and percent in kWh with the source of every reading, and the totals of the months compared. A month with no reading, no source or a negative reading is in `skippedMonths` with the reason, never read as zero; two meters of one fuel add only in months both read. A fuel the prediction lacks, or whose meter measures something other than what it covers (`scope`), is `withheld` with the reason. `weatherMismatch` says when a typical-year or other-year run is compared with the measured year. Nothing is adjusted for weather and nothing is written.",
     signature: "compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison",

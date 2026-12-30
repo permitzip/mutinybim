@@ -4,6 +4,7 @@
  */
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { EnergyReportButton } from '../src/editor/ventilation/EnergyReportButton'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
 import {
   DEFAULT_SETTINGS,
@@ -333,6 +334,23 @@ describe('PerformanceLibraryPanel — Curves & Operating Schedules editor', () =
 })
 
 describe('ScenarioComparePanel — Pure-model live comparison & Apply to Model', () => {
+  it('opens the title bar energy report, inspects a month and switches designs without edits', async () => {
+    const model = makeRoomModel('metric')
+    const before = JSON.stringify(model)
+    render(<EnergyReportButton model={model} projectName="Sample office" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Energy report' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Energy performance' })
+    expect(dialog).toHaveTextContent('Sample office')
+    expect(dialog).toHaveTextContent('kWh/m²·yr')
+    fireEvent.focus(screen.getByRole('button', { name: /^January ·/ }))
+    expect(dialog).toHaveTextContent('kWh electricity')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'reduced_lpd' } })
+    expect(dialog).toHaveTextContent('Compared with baseline')
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(JSON.stringify(model)).toBe(before)
+  })
+
   it('evaluates all 3 built-in presets without mutating the model and dispatches undoable batch_edits on Apply', async () => {
     const model = makeRoomModel()
     const beforeSnapshot = JSON.stringify(model.elements)
