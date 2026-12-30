@@ -562,6 +562,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "dwv-fitting-rules", title: "DWV fitting rules",
     builds: "Routes a sloped 3 in. drain with a 45 degree wye branch and a 3 1/2 in. close-nipple stub, then resizes the trunk to 6 in. while its branch fitting slides clear of the elbow. Set slide_hosted off to read the refusal that names the fitting, the direction and the distance. Then joins two back-to-back lavatories to one 2 in. riser: the second routes.branch, opposite the first at the same height, makes the sanitary tee a double sanitary tee (or, with long_turn, the double fixture fitting); routes.hostedOn shows the one fitting with both openings, and the trap-arm-length and common-vent rules see both lavatories on it.",
     topics: ["sanitary", "drain", "DWV", "wye", "45 degree", "angleDeg", "trap arm", "short stub", "shortest straight piece", "resize", "resize_stretch", "slideHosted", "slide branch", "refusal", "back to back", "back-to-back fixtures", "double sanitary tee", "sanitary cross", "double fixture fitting", "double wye", "cross", "opposite branches", "same height", "riser", "common vent", "IPC 911", "IPC 706.3", "routes.hostedOn"] },
+  { name: "pumped-discharge-double-fitting", title: "Pumped discharge on a double fitting (IPC 706.3)",
+    builds: "Marks a clothes washer as pumped discharge with plumbing.setPumpedDischarge and connects it opposite a lavatory on one 2 in. sanitary stack. Default routes.branch picks a long-turn dwv.double_fixture_fitting instead of a short-pattern dwv.double_sanitary_tee. Set force_sanitary_tee true to see the common-vent IPC 706.3 finding, or prohibit_pumped false to configure venting.doubleSanitaryTeeProhibitPumped.",
+    topics: ["pumped discharge", "pumping action", "clothes washer", "dishwasher", "ejector", "sump", "condensate pump", "double sanitary tee", "double fixture fitting", "double wye", "back to back", "common vent", "IPC 706.3", "plumbing.setPumpedDischarge", "doubleSanitaryTeeProhibitPumped", "plumbing.configureCodeRules"] },
   { name: "dwv-material-transition", title: "DWV material transition",
     builds: "Routes a 2 in. PVC drain and changes its middle 800 mm to cast iron at the same size, with a no-hub transition coupling named for each end (routes.resize with transition: { family: \"dwv.transition_coupling\" }). Then resizes the whole drain to 3 in. with keepMaterial, so the PVC stays PVC and the cast iron stays cast iron. Set coupling off to read the refusal, which says a material change needs a transition fitting made for that pair. The router never picks a material-change fitting for you, and a coupling is made for one pair of materials at one size.",
     topics: ["material", "change material", "pipe material", "PVC", "cast iron", "ABS", "transition", "transition coupling", "no-hub", "shielded coupling", "adapter", "resize", "resize_stretch", "routes.resize", "sanitary", "DWV", "drain", "refusal", "joins different materials"] },
@@ -1415,8 +1418,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "rate-table-pricing",
     title: "Price with a pasted table of unit rates",
-    builds: "Reads an invented CSV table of unit rates into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, the table pinned by its digest. Then prices the model with it and lists the codes it has no rate for. Writes nothing.",
-    topics: ["cost", "unit rates", "price list", "rate table", "CSV", "spreadsheet", "import", "estimate", "price book"],
+    builds: "Reads an invented CSV table of unit rates with optional breakdown columns into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, SF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, breakdown gaps reported, coverage checked against the model (unmatched model codes and unused table rows), and the table pinned by its digest. Then prices the model with it. Writes nothing.",
+    topics: ["cost", "unit rates", "price list", "rate table", "CSV", "spreadsheet", "import", "estimate", "price book", "breakdown", "breakdownGaps", "coverage", "unused rows"],
   },
   {
     name: "reconcile-check-report",
@@ -2992,6 +2995,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Seismic base shear (ASCE 7-22 equivalent lateral force)",
     builds: "Runs struct.asce7_seismic_base_shear with ctx.calc on a synthetic 100 ft frame: Ta (Eq. 12.8-8) and the period used, Cs by Method 2 of §12.8.1.1 and the limit that sets it (Eq. 12.8-3 to 12.8-7), and V = Cs·W. Every site or table value goes in with its source; without S1 its floor reads not checked. Then places the same calc as a live block on a new sheet (Showcase S-701).",
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
+  },
+  {
+    name: "lateral-wind-diaphragm-shearwall",
+    title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
+    builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",
+    topics: ["structural calc", "wind", "wind pressure", "wind mwfrs", "mwfrs", "directional procedure", "asce 7", "asce 7-22", "velocity pressure", "qz", "qh", "gcpi", "diaphragm", "diaphragm shear", "chord force", "shear wall", "shear wall unit shear", "unit shear", "hold-down", "hold down", "hold-down tension", "overturning", "lateral load", "calc block", "S-702", "S-703"],
   },
   {
     name: "geotech-bearing-settlement",
