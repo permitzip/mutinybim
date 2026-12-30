@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, asRevision, executeCommand, measureElement, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { frameOf } from "@permitzip/bim-pack-structural";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { building, defineScript, runScript, sliceModel, structural, units, type ScriptContext } from "../src";
 
@@ -35,6 +36,8 @@ it("keeps uniform and panel loads separate and takes off no fictitious solid ste
   });
   expect(elements.j).toMatchObject({ kind: "beam", classId: "struct.steel_joist", depthMm: 600, widthMm: 200, values: { mark: "J1", "struct.joist_total": 5000, "struct.joist_live": 0 } });
   expect(elements.g).toMatchObject({ classId: "struct.joist_girder", values: { mark: "G1", "struct.panel_total": 40000, "struct.panel_live": 15000 } });
+  // Neither the joist nor its girder can absorb tributary loads or act as a solid support.
+  expect(frameOf({ elements }).beams.map(beam => beam.id)).toEqual(["solid"]);
   const measures = (id: string) => measureElement(elements, elements[id]!)?.values;
   expect(measures("j")).toEqual({ "qto.length": 13, "qto.count": 1 });
   expect(measures("g")).toEqual({ "qto.length": 12, "qto.count": 1 });

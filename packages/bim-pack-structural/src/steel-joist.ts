@@ -9,8 +9,8 @@ export const isSteelJoist = (id: string | undefined) => id === JOIST || id === G
 
 // Explicit classes only. A generic imported beam tells us nothing about its web or design loads.
 export const STEEL_JOIST_CLASSES: readonly PackClass[] = [
-  { id: JOIST, label: "Open-web steel joists", discipline: "structure", parent: "struct.beam", ifc: { exportOnly: true, entity: "IfcBeam", predefinedType: "JOIST", typeEntity: "IfcBeamType" }, description: "Coordination envelope of a steel joist with specified uniform gravity loads." },
-  { id: GIRDER, label: "Joist girders", discipline: "structure", parent: "struct.beam", ifc: { exportOnly: true, entity: "IfcBeam", predefinedType: "USERDEFINED", objectType: "JOIST_GIRDER_ENVELOPE", typeEntity: "IfcBeamType" }, description: "Coordination envelope of a joist girder with specified gravity loads per panel point." },
+  { id: JOIST, label: "Open-web steel joists", discipline: "structure", parent: "struct.beam", ifc: { exportOnly: true, importsStated: true, import: { rule: "kernel.beam" }, entity: "IfcBeam", predefinedType: "JOIST", typeEntity: "IfcBeamType" }, description: "Coordination envelope of a steel joist with specified uniform gravity loads." },
+  { id: GIRDER, label: "Joist girders", discipline: "structure", parent: "struct.beam", ifc: { exportOnly: true, importsStated: true, import: { rule: "kernel.beam" }, entity: "IfcBeam", predefinedType: "USERDEFINED", objectType: "JOIST_GIRDER_ENVELOPE", typeEntity: "IfcBeamType" }, description: "Coordination envelope of a joist girder with specified gravity loads per panel point." },
 ];
 
 const uniform = { classes: [JOIST], group: "Specified loads", valueType: "quantity", kind: "line_load", unit: "N/m" } as const;
