@@ -1322,11 +1322,11 @@ export class GameWalkController {
 
     this.scratchDesiredVel.set(0, lift, 0);
     // Give a missed tap one normal collision-checked slice, never a whole slow frame.
-    const keys = this.heldKeys.size ? this.heldKeys : this.freshKeys;
-    if (keys.has("forward")) this.scratchDesiredVel.add(this.scratchForward);
-    if (keys.has("back")) this.scratchDesiredVel.sub(this.scratchForward);
-    if (keys.has("right")) this.scratchDesiredVel.add(this.scratchRight);
-    if (keys.has("left")) this.scratchDesiredVel.sub(this.scratchRight);
+    const { heldKeys, freshKeys } = this;
+    if (heldKeys.has("forward") || freshKeys.has("forward")) this.scratchDesiredVel.add(this.scratchForward);
+    if (heldKeys.has("back") || freshKeys.has("back")) this.scratchDesiredVel.sub(this.scratchForward);
+    if (heldKeys.has("right") || freshKeys.has("right")) this.scratchDesiredVel.add(this.scratchRight);
+    if (heldKeys.has("left") || freshKeys.has("left")) this.scratchDesiredVel.sub(this.scratchRight);
     if (this.freshKeys.size) this.freshKeys.clear();
 
     const stoop = this.flying ? 0 : this.stoop();
