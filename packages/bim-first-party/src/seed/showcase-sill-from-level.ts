@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { OPENING_SILL_KEY, type Command } from "@permitzip/bim-kernel";
 
-/** A-1161: two windows on a wall that starts 600 mm below its level: one sill given from the level, one from the wall's base. */
+/** A-1162: two windows on a wall that starts 600 mm below its level: one sill given from the level, one from the wall's base. */
 export function showcaseSillFromLevel(): readonly Command[] {
   const wallId = "showcase-low-wall";
-  const viewId = "view-a1161-sill-from-level";
-  const sheetId = "sheet-a1161-sill-from-level";
-  const groupId = "group-a1161-sill-from-level";
+  const viewId = "view-a1162-sill-from-level";
+  const sheetId = "sheet-a1162-sill-from-level";
+  const groupId = "group-a1162-sill-from-level";
   // Isolate the witness from campus plans and schedules.
   const placed = (x: number, y: number) => ({ x: 250_000 + x, y: 310_000 + y });
   const window = (elementId: string, mark: string, s: number, sillMm: number): Command => ({
@@ -14,7 +14,7 @@ export function showcaseSillFromLevel(): readonly Command[] {
     s, side: 1, mark, size: { widthMm: 900, heightMm: 1200 }, values: { [OPENING_SILL_KEY]: sillMm },
   });
   return [
-    { type: "create_group", groupId, name: "A-1161 Sill From Level", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "A-1162 Sill From Level", defaultVisibility: "hide" },
     {
       type: "create_element", elementId: wallId, kind: "wall", levelId: "L1",
       placement: { kind: "line", start: placed(0, 0), end: placed(6000, 0) },
@@ -34,11 +34,11 @@ export function showcaseSillFromLevel(): readonly Command[] {
       },
     },
     {
-      type: "create_sheet", sheetId, number: "A-1161", name: "SILL ABOVE THE LEVEL", discipline: "architecture",
-      group: "Architectural", sortOrder: 1161, titleBlock: "ansi_b_mutinybim",
+      type: "create_sheet", sheetId, number: "A-1162", name: "SILL ABOVE THE LEVEL", discipline: "architecture",
+      group: "Architectural", sortOrder: 1162, titleBlock: "ansi_b_mutinybim",
     },
     {
-      type: "create_text_note", itemId: "note-a1161-sill-from-level", ownerId: sheetId, at: { x: 22, y: 20 },
+      type: "create_text_note", itemId: "note-a1162-sill-from-level", ownerId: sheetId, at: { x: 22, y: 20 },
       width: 310, textSize: 3.4,
       paragraphs: [
         { runs: [{ text: "THIS WALL STARTS 600 MM BELOW ITS LEVEL", bold: true }] },
@@ -47,6 +47,6 @@ export function showcaseSillFromLevel(): readonly Command[] {
         { runs: [{ text: "In a script, give sillFrom: \"level\". In Properties, choose what the sill height is measured from." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-a1161-sill-from-level", sheetId, viewId, center: { x: 178, y: 162 }, scale: 25, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1162-sill-from-level", sheetId, viewId, center: { x: 178, y: 162 }, scale: 25, title: "none" },
   ];
 }

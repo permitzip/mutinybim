@@ -64,6 +64,14 @@ it("takes the base under the opening's own centre on a sloped or stepped wall", 
   expect(refusal(w, -200, { ...WINDOW, offsetMm: 3000 })).toMatch(/sill would be 200 mm below its level, but wall w starts at its level there/);
 });
 
+it("checks the lower face of a wall whose top slopes across its thickness", () => {
+  const bodyProfile = [0, 6000].map((atMm) => ({ atMm, baseMm: 0, topMm: 3000, leftTopMm: 2800, rightTopMm: 3200 }));
+  const w: Wall = { ...wallOf(wall(0).head), bodyProfile };
+  expect(refusal(w, 1600)).toBeNull();
+  expect(refusal(w, 1700)).toMatch(/head would be 2.?900 mm above its level, but wall w stops 2.?800 mm/);
+  expect(refusal(w, 1700, { ...WINDOW, pastTop: true })).toBeNull();
+});
+
 it("refuses one that would leave the wall, saying where the wall is", () => {
   const w = wallOf(wall(-600).head);
   expect(refusal(w, -600)).toBeNull();

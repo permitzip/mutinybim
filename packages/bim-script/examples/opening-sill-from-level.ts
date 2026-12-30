@@ -6,7 +6,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
   parameters: {},
   run(ctx) {
-    // A-1161 already holds this wall in the Showcase. Read it in place, so a preview doesn't add a second one.
+    // A-1162 already holds this wall in the Showcase. Read it in place, so a preview doesn't add a second one.
     if (ctx.model.find("showcase-low-wall")) {
       for (const id of ["showcase-low-from-level", "showcase-low-from-base"]) {
         ctx.report(`${id}, above the level (mm)`, building.openingSill(ctx, id, "level"));
