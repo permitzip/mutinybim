@@ -19,6 +19,7 @@ import {
   type PartTypeDefinition,
   type RunSegment,
 } from "@permitzip/bim-kernel";
+import { isIpc2021Basis } from "@permitzip/bim-calc";
 import { branchIntervalLoads } from "../calc/plumbing/branch-intervals";
 import { ventPipeIndex } from "./vent-pipe-index";
 import { isCleanoutFitting, isCleanoutPart } from "../drainage/cleanouts";
@@ -69,6 +70,10 @@ export type VentingFindingCode =
   | "island_vent_cleanout_missing"
   | "stack_vent_too_many_stories"
   | "stack_vent_undersized"
+  | "stack_vent_oversized"
+  | "stack_vent_nonuniform"
+  | "stack_vent_table_size_unlisted"
+  | "stack_vent_missing"
   | "stack_vent_over_dfu"
   | "stack_vent_branch_interval_over_dfu"
   | "stack_vent_prohibited_fixture"
@@ -915,8 +920,8 @@ function drainStackWithOffsets(els: Elements, seedId: string): {
     }
   };
 
-  while (queue.length > 0) {
-    const id = queue.shift() as string;
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i] as string;
     const el = els[id];
     if (isDrainSegment(els, el) && (plumbOnly ? isPlumbVertical(el) : isVertical(el))) {
       if (!seenSeg.has(el.id)) {
@@ -1052,8 +1057,8 @@ function fixturesDrainingIntoStackDetailed(
       visit(nb, connectionZAtStack(els, junction, nb), joinedOffsetId);
     }
   }
-  while (queue.length > 0) {
-    const { node, joinZ, joinedOffsetId } = queue.shift() as { readonly node: string; readonly joinZ: number; readonly joinedOffsetId: string | null };
+  for (let i = 0; i < queue.length; i++) {
+    const { node, joinZ, joinedOffsetId } = queue[i]!;
     const hash = node.indexOf("#");
     if (hash >= 0) {
       const part = els[node.slice(0, hash)];
@@ -1181,8 +1186,8 @@ function ventedApartFromStack(els: Elements, part: PartInstance, stackIds: Reado
   const queue = seeds.filter((id) => !stackIds.has(id));
   const branchFixtures: PartInstance[] = [];
   const horizontalBranch: RunSegment[] = [];
-  while (queue.length > 0) {
-    const node = queue.shift() as string;
+  for (let i = 0; i < queue.length; i++) {
+    const node = queue[i] as string;
     const hash = node.indexOf("#");
     if (hash >= 0) {
       const other = els[node.slice(0, hash)];
@@ -1245,7 +1250,8 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
   const els = model.elements;
   const rules = codeRulesFor(els, rulesOverride);
   const vr = rules.venting;
-  const code = rules.codeBasis;
+  // A comparison against an IPC table does not establish a different book's requirements.
+  const code = isIpc2021Basis(rules.codeBasis) ? rules.codeBasis : "IPC 2021 reference only";
   const findings: VentingFinding[] = [];
 
   // Process plumb vertical drain segments first so 45-degree offsets between plumb pieces are
@@ -1312,8 +1318,12 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
     // Evidence of stack venting: an explicit mark, two or more fixtures with no other vent, or one such fixture on a stack that goes on up as a vent.
     if (!explicitStackVent && fixtures.length < 2 && !(fixtures.length === 1 && stackVentSegs.size > 0)) continue;
 
-    const stackMaxIn = Math.max(...allStackSegs.map((s) => nominalInOf(s.size)));
-    const stackSizeText = `${Math.round(stackMaxIn * 100) / 100}"`;
+    const sizes = allStackSegs.map((s) => nominalInOf(s.size));
+    // Both methods require a uniform stack. Never grant a narrow section the
+    // capacity of a larger one while the designer resolves a size change.
+    const stackMinIn = Math.min(...sizes);
+    const stackMaxIn = Math.max(...sizes);
+    const stackSizeText = `${Math.round(stackMinIn * 100) / 100}"`;
     const distinctLevels = new Set<string>(fixtures.map((f) => f.levelId));
 
     // 1. Stories served: a project rule only (the IPC sets no story limit on a waste stack vent).
@@ -1334,22 +1344,49 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
     const urinals = upstreamParts.filter((p) => isUrinalPart(els, p));
     const isSingleStack = explicitSingleStack || (waterClosets.length > 0 && !explicitWasteStack);
 
+    if (stackMaxIn - stackMinIn > 1e-6) {
+      const cite = `${code} / IPC ${isSingleStack ? "917.2" : "913.4"}`;
+      findings.push({
+        kind: "stack_vent",
+        code: "stack_vent_nonuniform",
+        severity: "error",
+        elementIds: allStackSegs.map((s) => s.id),
+        anchorId: anchor.id,
+        message: `Stack ${runLabel(els, anchor)} changes size from ${stackSizeText} to ${Math.round(stackMaxIn * 100) / 100}". Capacity is checked at the smallest size (${cite})`,
+        cite,
+        fixHint: "use one diameter throughout the stack and check the full connected discharge",
+      });
+    }
+    if (explicitStackVent && stackVentSegs.size === 0) {
+      const cite = `${code} / IPC ${isSingleStack ? "917.1" : "913.3"}`;
+      findings.push({
+        kind: "stack_vent",
+        code: "stack_vent_missing",
+        severity: "error",
+        elementIds: [anchor.id],
+        anchorId: anchor.id,
+        message: `No stack vent found at the top of ${runLabel(els, anchor)} (${cite})`,
+        cite,
+        fixHint: "verify or model the stack vent at the top of the drainage stack",
+      });
+    }
+
     if (isSingleStack) {
       // --- IPC 917: Single-Stack Vent System ---
 
       // 2a. Stack vent must be the same size as the drainage stack (IPC 917.2)
       for (const sv of stackVentSegs.values()) {
         const svIn = nominalInOf(sv.size);
-        if (svIn + 1e-6 < stackMaxIn) {
+        if (Math.abs(svIn - stackMaxIn) > 1e-6) {
           findings.push({
             kind: "stack_vent",
-            code: "stack_vent_undersized",
+            code: svIn < stackMaxIn ? "stack_vent_undersized" : "stack_vent_oversized",
             severity: "error",
             elementIds: [sv.id, anchor.id],
             anchorId: sv.id,
-            message: `Single-stack vent ${runLabel(els, sv)} (${Math.round(svIn * 100) / 100}") is smaller than the ${stackSizeText} drainage stack it continues (${code} / IPC 917.2)`,
+            message: `Single-stack vent ${runLabel(els, sv)} (${Math.round(svIn * 100) / 100}") must match the ${Math.round(stackMaxIn * 100) / 100}" drainage stack it continues (${code} / IPC 917.2)`,
             cite: `${code} / IPC 917.2`,
-            fixHint: `extend the stack vent full-size (${stackSizeText}) to match the drainage stack`,
+            fixHint: "verify the uniform stack size and match its vent diameter",
           });
         }
       }
@@ -1359,7 +1396,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
       const joinZs = [...upstream.values()].map((c) => c.joinZ);
       const highestConnZ = joinZs.length > 0 ? Math.max(...joinZs) : stackTop(els, stackSegs).z;
       const stackHeightFt = Math.max(0, highestConnZ - stackBaseZ) / MM_PER_FT;
-      const row917 = [...IPC_917_2_ROWS].reverse().find((r) => r.sizeIn <= stackMaxIn + 1e-6);
+      const row917 = IPC_917_2_ROWS.find((r) => Math.abs(r.sizeIn - stackMinIn) <= 1e-6);
 
       // 2c. 3-inch single stack may serve at most two water closets (IPC 917.2)
       if (row917?.sizeIn === 3 && waterClosets.length > 2) {
@@ -1371,7 +1408,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
           anchorId: anchor.id,
           message: `Single-stack vent system ${runLabel(els, anchor)} (3") serves ${waterClosets.length} water closets; a 3" single stack may serve at most 2 water closets (${code} / IPC 917.2)`,
           cite: `${code} / IPC 917.2`,
-          fixHint: "upsize the single stack to at least 4\", move water closets to another stack, or add individual/wet/branch vents",
+          fixHint: "select a listed stack size of at least 4\" for the height and connected load or relocate the extra water closets",
         });
       }
 
@@ -1384,9 +1421,9 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
           severity: "error",
           elementIds: [anchor.id, ...upstreamParts.map((f) => f.id)],
           anchorId: anchor.id,
-          message: `Single-stack vent system ${runLabel(els, anchor)} (${stackSizeText}) is smaller than the 3" minimum stack diameter (${code} / IPC 917.2 / Table 917.2)`,
+          message: `Single-stack vent system ${runLabel(els, anchor)} (${stackSizeText}) ${stackMinIn < 3 ? 'is smaller than the 3" minimum stack diameter' : "has no size row in the single-stack table"} (${code} / IPC 917.2 / Table 917.2)`,
           cite: `${code} / IPC Table 917.2`,
-          fixHint: "upsize the drainage stack and its stack vent to at least 3\" (or 4\" for more than 2 water closets)",
+          fixHint: "select a listed drainage stack and matching vent size for the connected load and height",
         });
       } else {
         const band =
@@ -1395,7 +1432,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
             : stackHeightFt < 160 - 1e-6
               ? { label: "75 to < 160 ft", limit: row917.under160Ft }
               : { label: ">= 160 ft", limit: row917.atLeast160Ft };
-        if (band.limit === null && vr.stackVentMaxDfu === null) {
+        if (band.limit === null) {
           findings.push({
             kind: "stack_vent",
             code: "stack_vent_single_stack_not_permitted",
@@ -1407,7 +1444,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
             fixHint: "upsize the single stack for its height per IPC Table 917.2 or provide conventional individual/branch vents and a vent stack",
           });
         } else {
-          const maxDfu = vr.stackVentMaxDfu ?? (band.limit as number);
+          const maxDfu = vr.stackVentMaxDfu ?? band.limit;
           if (singleStackDfu > maxDfu + 1e-6) {
             const cite = vr.stackVentMaxDfu !== null
               ? "Project plumbing settings (venting.stackVentMaxDfu)"
@@ -1420,7 +1457,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
               anchorId: anchor.id,
               message: `Single-stack vent system ${runLabel(els, anchor)} (${stackSizeText}, ${band.label}) carries ${Math.round(singleStackDfu * 10) / 10} DFU, exceeding the ${maxDfu} DFU limit (${cite})`,
               cite,
-              fixHint: "upsize the single stack per IPC Table 917.2 or add individual/branch vents",
+              fixHint: "size the single stack for all connected discharge or reroute excess discharge",
             });
           }
         }
@@ -1484,18 +1521,37 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
           severity: "error",
           elementIds: [sv.id, anchor.id],
           anchorId: sv.id,
-          message: `Stack vent ${runLabel(els, sv)} (${Math.round(svIn * 100) / 100}") is smaller than the ${stackSizeText} stack it continues (${code} / IPC 913.3)`,
+          message: `Stack vent ${runLabel(els, sv)} (${Math.round(svIn * 100) / 100}") is smaller than the ${Math.round(stackMaxIn * 100) / 100}" stack it continues (${code} / IPC 913.3)`,
           cite: `${code} / IPC 913.3`,
-          fixHint: `extend the stack vent full-size (${stackSizeText}) to the vent terminal`,
+          fixHint: `carry a vent at least as large as the uniform waste stack to the vent terminal`,
         });
       }
     }
 
     // 5. Stack vent DFU capacity — total stack and per branch interval (project override or IPC Table 913.4)
-    const totalDfu = fixtures.reduce((sum, f) => sum + fixtureDfu(els, f), 0);
-    const table = IPC_913_4_ROWS.find((row) => stackMaxIn <= row.sizeIn + 1e-6);
-    const maxDfu = vr.stackVentMaxDfu ?? table?.maxTotalDfu ?? 100;
-    if (totalDfu > maxDfu + 1e-6) {
+    // Venting a trap independently changes which fixtures rely on this
+    // method. It does not remove discharge from the stack or its intervals.
+    const loads = upstreamParts.map((f) => ({
+      heightMm: upstream.get(f.id)?.joinZ ?? worldZ(els, f.levelId, f.offsetMm),
+      dfu: fixtureDfu(els, f),
+    }));
+    const totalDfu = loads.reduce((sum, c) => sum + c.dfu, 0);
+    const table = IPC_913_4_ROWS.find((row) => Math.abs(row.sizeIn - stackMinIn) <= 1e-6);
+    if (!table) {
+      const cite = `${code} / IPC Table 913.4`;
+      findings.push({
+        kind: "stack_vent",
+        code: "stack_vent_table_size_unlisted",
+        severity: "warning",
+        elementIds: [anchor.id],
+        anchorId: anchor.id,
+        message: `Waste stack vent ${runLabel(els, anchor)} (${stackSizeText}) has no table row. Branch interval and total table limits are unchecked (${cite})`,
+        cite,
+        fixHint: "verify the nominal diameter and the applicable limits for this size",
+      });
+    }
+    const maxDfu = vr.stackVentMaxDfu ?? table?.maxTotalDfu;
+    if (maxDfu !== undefined && totalDfu > maxDfu + 1e-6) {
       const cite = vr.stackVentMaxDfu !== null
         ? "Project plumbing settings (venting.stackVentMaxDfu)"
         : table ? `${code} / IPC Table 913.4` : "Fallback limit outside the stack vent table";
@@ -1503,22 +1559,17 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
         kind: "stack_vent",
         code: "stack_vent_over_dfu",
         severity: "error",
-        elementIds: [anchor.id, ...fixtures.map((f) => f.id)],
+        elementIds: [anchor.id, ...upstreamParts.map((f) => f.id)],
         anchorId: anchor.id,
-        message: `Stack-vented stack ${runLabel(els, anchor)} (${stackSizeText}) carries ${Math.round(totalDfu * 10) / 10} DFU, exceeding the ${maxDfu} DFU limit (${cite})`,
+        message: `Stack-vented stack ${runLabel(els, anchor)} (${stackSizeText}) carries ${Math.round(totalDfu * 10) / 10} DFU, exceeding the ${maxDfu} DFU limit (${cite}). ${fixtures.length} of ${upstreamParts.length} fixtures rely on this stack for venting.`,
         cite,
-        fixHint: "upsize the waste stack or add individual/branch vents to the fixtures",
+        fixHint: "size the waste stack for all connected discharge or reroute excess discharge",
       });
     }
 
     const maxIntervalDfu = table?.maxBranchIntervalDfu ?? null;
-    if (maxIntervalDfu !== null && fixtures.length > 0) {
-      const intervalLoads = branchIntervalLoads(
-        fixtures.map((f) => ({
-          heightMm: upstream.get(f.id)?.joinZ ?? worldZ(els, f.levelId, f.offsetMm),
-          dfu: fixtureDfu(els, f),
-        })),
-      );
+    if (maxIntervalDfu !== null && loads.length > 0) {
+      const intervalLoads = branchIntervalLoads(loads);
       const peakIntervalDfu = Math.max(0, ...intervalLoads);
       if (peakIntervalDfu > maxIntervalDfu + 1e-6) {
         const cite = `${code} / IPC Table 913.4`;
@@ -1526,11 +1577,11 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
           kind: "stack_vent",
           code: "stack_vent_branch_interval_over_dfu",
           severity: "error",
-          elementIds: [anchor.id, ...fixtures.map((f) => f.id)],
+          elementIds: [anchor.id, ...upstreamParts.map((f) => f.id)],
           anchorId: anchor.id,
           message: `Waste stack vent ${runLabel(els, anchor)} (${stackSizeText}) receives ${Math.round(peakIntervalDfu * 10) / 10} DFU in one branch interval, exceeding the ${maxIntervalDfu} DFU per-branch-interval limit (${cite})`,
           cite,
-          fixHint: "upsize the waste stack to at least 2-1/2\" (no per-branch-interval cap), spread connections across branch intervals, or add individual/branch vents",
+          fixHint: "upsize the waste stack to at least 2-1/2\" (no per-branch-interval cap), spread connections across branch intervals or reroute excess discharge",
         });
       }
     }

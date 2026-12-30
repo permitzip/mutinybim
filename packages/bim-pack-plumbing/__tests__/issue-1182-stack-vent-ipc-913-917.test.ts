@@ -282,6 +282,14 @@ describe("#1182 IPC 913.2: waste stack vent prohibited fixtures and offsets", ()
     expect(findings[0]!.cite).toContain("IPC 913.2");
     expect(findings[0]!.anchorId).toBe(offset.id);
     expect(findings[0]!.elementIds).toContain(offset.id);
+
+    // A large upper section cannot grant its capacity to the smaller lower one.
+    const connected = b.head.elements[lower.id];
+    if (connected?.kind !== "run_segment") throw new Error("missing connected lower stack");
+    const reduced = { elements: { ...b.head.elements, [lower.id]: { ...connected, size: PVC(1.5) } } };
+    const mixed = checkStackVenting(reduced);
+    expect(mixed.map((f) => f.code)).toEqual(expect.arrayContaining(["stack_vent_nonuniform", "stack_vent_over_dfu"]));
+    expect(mixed.find((f) => f.code === "stack_vent_nonuniform")?.cite).toContain("IPC 913.4");
   });
 
   it("flags a 45-degree vertical offset between the lowest and highest fixture drain connections (IPC 913.2)", () => {
@@ -491,6 +499,18 @@ describe("#1182 IPC 917 / Table 917.2: single-stack vent systems for water-close
     expect(findings[0]!.cite).toContain("IPC 917.2");
   });
 
+  it("distinguishes a full-size waste stack vent from a matching single-stack vent", () => {
+    for (const system of [WASTE_STACK_SAN, SINGLE_STACK_SAN]) {
+      const b = new StackTestBuilding();
+      const stk = addStraightStack(b, { stackIn: 3, ventIn: 4, topFt: 14, system });
+      joinSegment(b, "lav-1", "pt-lav", fixtureType("Lavatory", 1, 1.25), { x: 0, y: 4, offsetFt: 3, joinFt: 1.5, branchIn: 1.5, segmentId: stk, system });
+      const findings = checkStackVenting(b.head);
+      expect(findings.map((f) => f.code)).toEqual(system === WASTE_STACK_SAN ? [] : ["stack_vent_oversized"]);
+      const withoutVent = { elements: Object.fromEntries(Object.entries(b.head.elements).filter(([id]) => id !== "sv-s1")) };
+      expect(checkStackVenting(withoutVent).map((f) => f.code)).toEqual(["stack_vent_missing"]);
+    }
+  });
+
   it("IPC Table 917.2 height bands: 3\" at 80 ft is NP; 4\" at 80 ft allows 24 DFU (25 DFU fails); 4\" at 165 ft is NP; 5\" at 165 ft allows 24 DFU", () => {
     // 3" at 80 ft height (base at 0 ft, highest connection at 80 ft -> 75 to < 160 ft band -> NP)
     const s3Tall = new StackTestBuilding();
@@ -501,6 +521,10 @@ describe("#1182 IPC 917 / Table 917.2: single-stack vent systems for water-close
     expect(f3Tall.map((f) => f.code)).toEqual(["stack_vent_single_stack_not_permitted"]);
     expect(f3Tall[0]!.cite).toContain("IPC Table 917.2");
     expect(f3Tall[0]!.message).toContain("75 to < 160 ft");
+    // A custom DFU limit cannot turn a not-permitted height into an eligible size.
+    const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(s3Tall.head.elements));
+    const relaxed = { ...rules, venting: { ...rules.venting, stackVentMaxDfu: 75 } };
+    expect(checkStackVenting(s3Tall.head, relaxed).map((f) => f.code)).toEqual(["stack_vent_single_stack_not_permitted"]);
 
     // 4" at 80 ft height: 24 DFU passes, 25 DFU fails Table 917.2
     for (const [dfu2, expected] of [[21, []], [22, ["stack_vent_over_dfu"]]] as const) {
