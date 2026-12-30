@@ -1644,6 +1644,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
   },
   {
+    name: "model-access",
+    title: "Prepare a hosted model or company access request",
+    builds: "Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model"],
+  },
+  {
     name: "branch-close",
     title: "Close a finished hosted branch",
     builds: "Lists the model's hosted branches and which can be closed, then (step \"close\") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.",

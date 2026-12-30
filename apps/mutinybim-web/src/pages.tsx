@@ -1593,9 +1593,11 @@ export function assistantConsentPage(_config: WebConfig, user: UserRow, consent:
           It can read your {consent.models} model{consent.models === 1 ? "" : "s"}
           {consent.shared > 0 ? ` and the ${consent.shared} shared with you` : ""}.
         </li>
+        <li>It can see your companies, your roles and how you share models with them.</li>
         <li>It can propose changes. Every change asks you first, and models shared with you to view stay view-only.</li>
+        <li>Only with your approval can it create a model, change company access or publish a public showcase.</li>
         </>}
-        <li>It can’t share or delete models. Your password, settings and AI keys stay private.</li>
+        <li>{cli ? "It can’t share or delete models." : "It can’t delete models."} Your password, settings and AI keys stay private.</li>
         <li>Revoke access under <strong>Connect an assistant</strong>.</li>
       </ul>
       <CardDescription>{cli

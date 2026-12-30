@@ -31121,6 +31121,68 @@ export default defineScript({
 });
 ```
 
+## Prepare a hosted model or company access request
+
+Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.
+
+Run it: `npm run example -- model-access`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-access.ts`](../../packages/bim-script/examples/model-access.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// This script only prepares arguments. To run them, use the hosted connection.
+// With no model yet, start directly at bim_script_reference({ search: "model-access" }).
+// Send the reported arguments to bim_run_script. Review any proposed change
+// and use bim_apply_output with its apply_with.args only after approval.
+// Keep the same requestId and values for a creation retry. Check status again
+// on the returned Main id before changing or removing company access.
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  notes: { publicNote: "Prepare a hosted model request without changing access." },
+  parameters: {
+    action: {
+      type: "choice", label: "Request", default: "status",
+      choices: [
+        { value: "status", label: "List companies or check current access" },
+        { value: "create", label: "Create a model" },
+        { value: "share", label: "Change or remove company access" },
+      ],
+    },
+    modelId: { type: "text", label: "Main model id or new", default: "new", maxLength: 120 },
+    requestId: { type: "text", label: "Unique creation request UUID", default: "", maxLength: 36 },
+    name: { type: "text", label: "New model name", default: "Sample building", maxLength: 120 },
+    sample: { type: "boolean", label: "Start with a sample building", default: false },
+    organization: { type: "text", label: "Company UUID from status", default: "", maxLength: 36 },
+    previous: {
+      type: "choice", label: "Current access from status", default: "none",
+      choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
+    },
+    grant: {
+      type: "choice", label: "Requested access", default: "none",
+      choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
+    },
+  },
+  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant }) {
+    const label = "Arguments for hosted bim_run_script";
+    if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
+    if (action === "create") {
+      if (organization && grant === "none") throw new Error("Choose view or edit to share with this company.");
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, requestId, name, start: sample ? "sample" : "blank",
+        ...(grant === "none" ? {} : { organization, grant }),
+      }, modelId));
+    } else if (action === "share") {
+      if (previous !== "none" && previous !== "view" && previous !== "edit") throw new Error("Check current access.");
+      ctx.report(label, branches.modelAccess(ctx, { action, organization, previous, grant }, modelId));
+    } else {
+      ctx.report(label, branches.modelAccess(ctx, { action: "status" }, modelId));
+    }
+  },
+});
+```
+
 ## Close a finished hosted branch
 
 Lists the model's hosted branches and which can be closed, then (step "close") closes the named branch with an optional reason. A person approves the close; the branch keeps its history and becomes read-only, never deleted. Main, merged and closed branches are refused.
@@ -31179,6 +31241,51 @@ export default defineScript({
       notClosable: all.filter((b) => b.state !== "open" && b.state !== "merge_proposed").map((b) => ({ id: b.id, name: b.name, state: b.state })),
       note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : "Run again with step \"close\" and a target to close one.",
     });
+  },
+});
+```
+
+## Reopen a closed branch from Main
+
+Lists closed branch IDs. Run step "reopen" with one ID to resume editing that same branch, keeping its history and base revision. Showcase sheet G-707 uses the MEP test branch.
+
+Run it: `npm run example -- branch-reopen`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-reopen.ts`](../../packages/bim-script/examples/branch-reopen.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Resume work on a closed branch from Main. Run inspect first, then use
+ * the closed branch's exact id with step "reopen". On Showcase, sheet
+ * G-707 uses the MEP copy from the branch-close walkthrough.
+ *
+ * Read-only start: npm run example -- branch-reopen
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "inspect",
+      choices: [
+        { value: "inspect", label: "List closed branches" },
+        { value: "reopen", label: "Reopen the selected branch" },
+      ],
+    },
+    target: { type: "text", label: "Closed branch ID from inspect", default: "", maxLength: 200 },
+  },
+  run(ctx, { step, target }) {
+    const closedBranches = branches.list(ctx).filter(b => b.state === "closed");
+    if (step === "inspect") {
+      ctx.report("Closed branches", closedBranches.map(b => ({ id: b.id, name: b.name, baseRevision: b.baseRevision })));
+      return;
+    }
+    if (step !== "reopen") throw new Error("Choose inspect or reopen.");
+    const closed = closedBranches.find(b => b.id === target.trim());
+    if (!closed) throw new Error("Run inspect on Main and copy the ID of a closed branch.");
+    branches.reopen(ctx, { target: closed.id });
+    ctx.label(`Reopen "${closed.name}" (${closed.id})`);
   },
 });
 ```

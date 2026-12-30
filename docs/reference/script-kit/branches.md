@@ -20,10 +20,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`branches.setApprovals`](#branchessetapprovals): A model manager sets this rule on Main with human approval. `each_step` (default) asks for every step.
 - [`branches.approvals`](#branchesapprovals): Read the owner’s rule on Main. `each_step` (default) requires approval. `none` enables unattended work on eligible development branches.
 - [`branches.rebase`](#branchesrebase): Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `"parent"`; `"main"` is for a branch started from Main).
+- [`branches.reopen`](#branchesreopen): Reopen a closed branch from Main by its exact id.
 - [`branches.close`](#branchesclose): Requests closing a finished or abandoned hosted branch by id, composite `<model>~<id>` or exact name, with an optional `reason`.
 - [`branches.discardChanges`](#branchesdiscardchanges): Discard this branch's changes to these elements: each goes back to the parent’s version at the branch base (Main or a parent branch).
 - [`branches.ownRevisions`](#branchesownrevisions): Your own saved revisions on this branch, newest first, from the history the script declared with `reads: { undo: true }` (the branch's last 100 saves) or `reads: { undo: <revision> }` (from that revision on): each with its command, label, time, element count and whether a standing undo took it back.
 - [`branches.undo`](#branchesundo): Undo one of your own saved revisions on this branch (default: your newest one that isn't an undo and still stands): the kernel's collaborative undo, previewed like any result (restored, edited and removed elements listed, original ids kept) and applied through `bim_apply_output` as one undo step.
+- [`branches.modelAccess`](#branchesmodelaccess): Prepare arguments for a separate hosted bim_run_script call.
 
 ## branches.current
 
@@ -449,6 +451,36 @@ export default defineScript({
 
 </details>
 
+## branches.reopen
+
+Reopen a closed branch from Main by its exact id. The original history and base are kept. Reopen a closed parent first. Merged branches are ineligible. Each reopen needs approval. Run in a separate script without edits.
+
+```ts
+reopen(ctx: ScriptContext, spec: BranchReopenSpec): void
+```
+
+Topics: reopen, restore, recover, branch history
+
+Search phrases: reopen branch, restore closed branch, recover archived branch, undo branch close, resume editing closed branch
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const picked = branches.list(ctx).find(b => b.id === "replace-with-branch-id" && b.state === "closed");
+    if (picked) branches.reopen(ctx, { target: picked.id });
+    else ctx.report("Closed branches", branches.list(ctx).filter(b => b.state === "closed"));
+  },
+});
+```
+
+</details>
+
 ## branches.close
 
 Requests closing a finished or abandoned hosted branch by id, composite `<model>~<id>` or exact name, with an optional `reason`. The closed branch keeps its history and becomes read-only; closing is never a delete. Refused for Main, a merged or already-closed branch, or a branch the person may not edit. A person approves every close. Run in its own script without model edits.
@@ -572,6 +604,34 @@ export default defineScript({
     }
     const revision = branches.undo(ctx, { revision: latest.revision });
     ctx.label(`Undo Rev ${revision}`);
+  },
+});
+```
+
+</details>
+
+## branches.modelAccess
+
+Prepare arguments for a separate hosted bim_run_script call. The helper itself reads no account data and changes nothing. Send { model_id: "new", script: { key: "host.model-access", version: "1" }, values: { action: "status" } } to list organizations. To create, use "new" with { action: "create", requestId: freshUUID, name, start: "blank" | "sample" }. Reuse the same UUID and values on retry. Leave the model private or add both organization (UUID) and grant ("view" or "edit"). As owner, use the Main model id for status to see current grants, then { action: "share", organization, previous, grant } with previous from status and grant "none" to remove access. Review each change and apply only with approval. Check status again. Sharing with a company is separate from publishing a showcase.
+
+```ts
+modelAccess(ctx: ScriptContext, request: ModelAccessRequest, modelId?: string): ModelAccessCall
+```
+
+Topics: model-access, host.model-access, model access, company, organizations, sharing
+
+Search phrases: create hosted model, create model, new model, list organizations, share with company, remove company access, grant edit access, create sample project, unshare model, share model, create blank model, list companies
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Arguments for hosted bim_run_script", branches.modelAccess(ctx, { action: "status" }));
   },
 });
 ```
