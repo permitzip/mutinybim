@@ -201,6 +201,7 @@ export const SHEET_PROOF_SEVERITY: Readonly<Record<SheetProofKind, Severity>> = 
   viewport_overlap: "warning",
   note_overhang: "warning",
   faces_unordered: "warning",
+  moved_label_off_view: "warning",
   tight: "info",
 };
 

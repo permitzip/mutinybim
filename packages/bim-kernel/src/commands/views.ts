@@ -61,6 +61,7 @@ import {
   VIEW_PART_MARK_FILTER_FEATURE,
   VIEW_TYPE_MARK_FALLBACK_FEATURE,
   VIEW_HIDE_UNPLACED_MARKS_FEATURE,
+  VIEW_RUN_LABEL_ASIDE_FEATURE,
   VIEW_RUN_LABEL_MOVES_FEATURE,
   VIEW_GRID_HEADS_FEATURE,
   VIEW_MARKER_LEVEL_FEATURE,
@@ -435,6 +436,8 @@ const siteImagerySchema = z.object({ show: z.boolean(), opacityPct: z.number().f
 /** How a plan prints its grid heads: automatic jogging on or off, and heads placed by hand (paper mm from the grid line, within the sheet's reach). */
 const partMarkFilterSchema = z.strictObject({ disciplines: z.array(disciplineSchema).min(1).max(20).optional(), categories: z.array(categoryIdSchema).min(1).max(40).optional() })
   .refine((f) => f.disciplines !== undefined || f.categories !== undefined, "Give disciplines, categories or both. To mark every part, clear the filter");
+/** Paper mm by a code's place along its run. */
+const codeDistances = z.record(z.string().regex(/^(all|0|[1-9]\d{0,3})$/, 'a code\'s place from the run\'s start ("0"), or "all"'), z.number().finite().min(-500).max(500));
 const gridHeadsSchema = z
   .object({
     auto: z.boolean().optional(),
@@ -500,7 +503,7 @@ const viewPropsPatchObject = z
     gridHeadOffsetsMm: z.record(id, z.number().finite().min(-50).max(50)).refine((o) => Object.keys(o).length <= 512, "Offset at most 512 grid heads in a view."),
     /** Plans: a run's own labels moved in this view, paper mm, by run id. Replaces the whole setting; {} puts them all back. */
     runLabelMoves: z
-      .record(id, z.object({ code: z.record(z.string().regex(/^(all|0|[1-9]\d{0,3})$/, 'a code\'s place from the run\'s start ("0"), or "all"'), z.number().finite().min(-500).max(500)).optional(), size: z.object({ x: z.number().finite().min(-500).max(500), y: z.number().finite().min(-500).max(500) }).strict().optional() }).strict())
+      .record(id, z.object({ code: codeDistances.optional(), aside: codeDistances.optional(), size: z.object({ x: z.number().finite().min(-500).max(500), y: z.number().finite().min(-500).max(500) }).strict().optional() }).strict())
       .refine((o) => Object.keys(o).length <= 512, "Move the labels of at most 512 runs in a view."),
     showReferenceDisciplines: z.array(z.string().min(1).max(64)).max(20),
     /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors (0.5–3.0). */
@@ -606,6 +609,8 @@ const PART_MARK_FILTER_UNREAD = "A part mark filter can't be saved on a view yet
 const TYPE_MARK_FALLBACK_UNREAD = "Turning off the type mark fallback can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const HIDE_UNPLACED_MARKS_UNREAD = "Hiding unplaced section and elevation marks can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const RUN_LABEL_MOVES_UNREAD = "A moved run label can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+const RUN_LABEL_ASIDE_UNREAD = "A run label moved off its pipe can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+const movesAside = (moves: unknown): boolean => Object.values((moves ?? {}) as NonNullable<ViewProps["runLabelMoves"]>).some((m) => m.aside !== undefined);
 const EMBEDDED_BEYOND_UNREAD = "Embedded parts past the cut can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
 const SURFACE_COLORS_UNREAD = "Color or gray surfaces can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
@@ -710,6 +715,7 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   if (restored.props?.typeMarkFallback !== undefined && restored.props.typeMarkFallback !== existing?.typeMarkFallback && !peersReadStoredFeature(VIEW_TYPE_MARK_FALLBACK_FEATURE)) return TYPE_MARK_FALLBACK_UNREAD;
   if (restored.props?.hideUnplacedMarks !== undefined && restored.props.hideUnplacedMarks !== existing?.hideUnplacedMarks && !peersReadStoredFeature(VIEW_HIDE_UNPLACED_MARKS_FEATURE)) return HIDE_UNPLACED_MARKS_UNREAD;
   if (restored.props?.runLabelMoves !== undefined && !peersReadStoredFeature(VIEW_RUN_LABEL_MOVES_FEATURE) && canonicalJson(existing?.runLabelMoves ?? null) !== canonicalJson(restored.props.runLabelMoves)) return RUN_LABEL_MOVES_UNREAD;
+  if (movesAside(restored.props?.runLabelMoves) && !peersReadStoredFeature(VIEW_RUN_LABEL_ASIDE_FEATURE) && canonicalJson(existing?.runLabelMoves ?? null) !== canonicalJson(restored.props?.runLabelMoves)) return RUN_LABEL_ASIDE_UNREAD;
   if (restored.props?.embeddedBeyond !== undefined && restored.props.embeddedBeyond !== existing?.embeddedBeyond && !peersReadStoredFeature(VIEW_EMBEDDED_BEYOND_FEATURE)) return EMBEDDED_BEYOND_UNREAD;
   if (restored.props?.surfaceColors !== undefined && restored.props.surfaceColors !== existing?.surfaceColors && !peersReadStoredFeature(VIEW_SURFACE_COLORS_FEATURE)) return SURFACE_COLORS_UNREAD;
   if (restored.props?.graphicsProfile !== undefined && !peersReadStoredFeature(DRAFTING_GRAPHICS_PROFILE_FEATURE) && existing?.graphicsProfile !== restored.props.graphicsProfile) return GRAPHICS_PROFILE_UNREAD;
@@ -748,6 +754,7 @@ function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readon
   if (patch?.typeMarkFallback !== undefined && !peerReads(VIEW_TYPE_MARK_FALLBACK_FEATURE)) fail(TYPE_MARK_FALLBACK_UNREAD, [viewId]);
   if (patch?.hideUnplacedMarks !== undefined && !peerReads(VIEW_HIDE_UNPLACED_MARKS_FEATURE)) fail(HIDE_UNPLACED_MARKS_UNREAD, [viewId]);
   if (patch?.runLabelMoves !== undefined && !peerReads(VIEW_RUN_LABEL_MOVES_FEATURE)) fail(RUN_LABEL_MOVES_UNREAD, [viewId]);
+  if (movesAside(patch?.runLabelMoves) && !peerReads(VIEW_RUN_LABEL_ASIDE_FEATURE)) fail(RUN_LABEL_ASIDE_UNREAD, [viewId]);
   if (patch?.embeddedBeyond !== undefined && !peerReads(VIEW_EMBEDDED_BEYOND_FEATURE)) fail(EMBEDDED_BEYOND_UNREAD, [viewId]);
   if (patch?.surfaceColors !== undefined && !peerReads(VIEW_SURFACE_COLORS_FEATURE)) fail(SURFACE_COLORS_UNREAD, [viewId]);
   for (const [key, value] of Object.entries(patch ?? {})) {
@@ -1775,7 +1782,7 @@ function refuseRunLabelMoves(model: Pick<ModelState, "elements">, viewType: View
     if (!el && stored?.[id]) continue;
     if (!el) fail(`${id} isn't in this model, so it has no label to move.`, [viewId], "element_not_found");
     if (el.kind !== "run_segment") fail(`${id} isn't a straight run, so it prints no label of its own to move.`, [id], "wrong_kind");
-    if (!move.size && Object.keys(move.code ?? {}).length === 0) fail(`Say how far to move ${id}'s label, or leave it out to put it back.`, [id]);
+    if (!move.size && Object.keys({ ...move.code, ...move.aside }).length === 0) fail(`Say how far to move ${id}'s label, or leave it out to put it back.`, [id]);
   }
 }
 

@@ -3079,7 +3079,15 @@ export interface PlanVisibilityReport {
   readonly findings: readonly PlanVisibilityFinding[];
 }
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang" | "faces_unordered";
+/** which: the code counting from the run's start. nudged: the nearest clear spot that fits the view. outside_crop: put outside the crop, so it doesn't print. not_printed: the view prints no such label. */
+export interface MovedRunLabel {
+  readonly runId: string;
+  readonly label: "code" | "size";
+  readonly which?: number;
+  readonly result: "placed" | "nudged" | "outside_crop" | "not_printed";
+}
+
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang" | "faces_unordered" | "moved_label_off_view";
 export interface SheetProofFinding {
   readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
   readonly source?: "generated" | "typed" | "nominal"; readonly viewId?: string; readonly dense?: boolean;

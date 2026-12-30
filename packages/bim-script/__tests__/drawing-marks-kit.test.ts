@@ -281,6 +281,43 @@ describe("a run's own labels moved in one view (#329)", () => {
     expect(viewOf(back, "plan").props?.runLabelMoves).toBeUndefined();
   });
 
+  it("prints a code off its pipe on the view, SVG and PDF, says what became of it, and puts it back (#415)", async () => {
+    const before = await model();
+    const was = codes(before);
+    const after = await run(before, (ctx) => {
+      documents.moveRunLabel(ctx, { view: "plan", run: runId, code: mm(4), aside: mm(9), which: 1 });
+      expect(documents.runLabelMoves(ctx, { view: "plan" })).toEqual([{ runId, label: "code", which: 1, result: "placed" }]);
+      expect(documents.runLabelMoves(ctx, { view: "Coordination plan" })).toEqual([]);
+    });
+    const is = codes(after);
+    expect(is).toHaveLength(was.length);
+    const off = is.find((p) => Math.abs(p.y - (was[0]?.y ?? 0)) > 1);
+    expect(off?.x).toBeCloseTo((was[0]?.x ?? NaN) + 4, 3);
+    expect(off?.y).toBeCloseTo((was[0]?.y ?? NaN) - 9, 3);
+    expect(svg(after, "m-101")).toBe(svg(before, "m-101"));
+    const pdf = async (m: ModelState) => (await pdfWords(m)).filter((w) => w.text === "CW").map((w) => w.y).sort((a, b) => b - a);
+    const [a, b] = [await pdf(before), await pdf(after)];
+    expect(b).toHaveLength(a.length);
+    expect((b[0] ?? 0) - (a[0] ?? 0)).toBeCloseTo((9 * 72) / 25.4, 1);
+    for (const id of Object.keys(before.elements)) if (id !== "plan") expect(after.elements[id]).toEqual(before.elements[id]);
+    // Moving it along again leaves it off its pipe; 0 puts it back in the line.
+    const again = await run(after, (ctx) => { documents.moveRunLabel(ctx, { view: "plan", run: runId, code: mm(2), which: 1 }); });
+    expect(viewOf(again, "plan").props?.runLabelMoves).toEqual({ [runId]: { code: { "0": 2 }, aside: { "0": 9 } } });
+    const inLine = await run(after, (ctx) => { documents.moveRunLabel(ctx, { view: "plan", run: runId, code: mm(0), aside: mm(0), which: 1 }); });
+    expect(codes(inLine)).toEqual(was);
+    const back = await run(after, (ctx) => { documents.resetRunLabel(ctx, { view: "plan", run: runId }); });
+    expect(svg(back)).toBe(svg(before));
+  });
+
+  it("says a label put outside the crop doesn't print (#415)", async () => {
+    await run(await model(), (ctx) => {
+      documents.moveRunLabel(ctx, { view: "plan", run: runId, aside: mm(400), which: 1 });
+      expect(documents.runLabelMoves(ctx, { view: "plan" })).toEqual([{ runId, label: "code", which: 1, result: "outside_crop" }]);
+      documents.moveRunLabel(ctx, { view: "plan", run: runId, size: { up: mm(400) } });
+      expect(documents.runLabelMoves(ctx, { view: "plan" })).toContainEqual({ runId, label: "size", result: "outside_crop" });
+    });
+  });
+
   it("refuses a run it can't find, a fitting, a sheet's schedule, and a move of nothing", async () => {
     const m = await model();
     const move = (spec: object) => refused(m, (ctx) => { documents.moveRunLabel(ctx, { view: "plan", run: runId, ...spec }); });

@@ -832,6 +832,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rpz", "backflow preventer", "4 inch", "water service", "balancing valve", "circuit setter", "hot water return", "hwr", "recirculation", "branch system", "discipline", "booster pump", "halftone", "move pipe label", "pipe label overlap", "line code", "plan note"],
   },
   {
+    name: "pipe-label-off-line",
+    title: "Move pipe codes off their pipes on a crowded plan",
+    builds: "Three water pipes 4 in. apart, one of them too short to print a code in its line. On one plan the codes move above and below the pipes, and the short pipe gets one beside it. A second plan of the same pipes keeps the usual codes. The report says whether each moved label prints.",
+    topics: ["move pipe label", "label off the pipe", "label beside pipe", "pipe label overlap", "crowded pipes", "parallel pipes", "short pipe label", "label disappears", "label missing", "line code", "crop", "per view"],
+  },
+  {
     name: "roof-drain-and-scupper",
     title: "A roof drain's storm outlet, an overflow scupper and a downspout nozzle",
     builds: "A roof drain type with no pipe port gets a 4 in. storm outlet and a leader from it. A scupper through the parapet drains overflow into an outside leader, and a nozzle ends an indoor overflow leader at the wall. The wall is cut for both. Sizes, overflow height and flashing aren't checked.",

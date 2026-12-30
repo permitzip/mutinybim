@@ -328,6 +328,8 @@ export const VIEW_HIDE_UNPLACED_MARKS_FEATURE = "views:hide_unplaced_marks";
 /** Peers that store and draw what runs on past a section's cut inside the bodies it cuts (`ViewProps.embeddedBeyond`). */
 export const VIEW_EMBEDDED_BEYOND_FEATURE = "views:embedded_beyond";
 
+/** Peers that also store and draw a run's code off its pipe (`RunLabelMove.aside`). */
+export const VIEW_RUN_LABEL_ASIDE_FEATURE = "views:run_label_aside";
 /** Peers that store and draw a run's own labels where a person moved them in one view (`ViewProps.runLabelMoves`). */
 export const VIEW_RUN_LABEL_MOVES_FEATURE = "views:run_label_moves";
 
@@ -432,6 +434,11 @@ export interface RunLabelMove {
    * straight piece it is in.
    */
   readonly code?: Readonly<Record<string, number>>;
+  /**
+   * That code off its pipe, by the same places: this far square to the pipe, positive toward the top of the lettering
+   * as it reads. The line is then drawn whole, and `code` slides it along the pipe with no stop at the pipe's end.
+   */
+  readonly aside?: Readonly<Record<string, number>>;
   /** The size label, right and up on the page from the middle of the run's side where it prints first. */
   readonly size?: Vec2;
 }

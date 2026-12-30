@@ -41,6 +41,8 @@
  *   title strip.
  * - `faces_unordered`: a shaded view has so many surfaces passing through each
  *   other that they could not all be put in order (`paint-order.ts`).
+ * - `moved_label_off_view`: a run's own label that a person moved doesn't
+ *   print, because it was put outside the view's crop.
  * - `viewport_overhang`: a viewport's printed frame runs past the sheet's
  *   drawing area (inside the border, left of the title block), the same rule
  *   and words as the warning an edit gets (`frameOverhang`).
@@ -78,9 +80,9 @@ import { estimatedTextBox } from "./printed-text";
 import { draftingItemShown } from "../view-categories";
 import { calloutHead, HEAD_RADIUS_MM } from "../annotation/callouts";
 export { estimatedTextBox } from "./printed-text";
-import { buildSheetSceneFor, drawView, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
+import { buildSheetSceneFor, drawView, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, movedRunLabels, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang" | "faces_unordered";
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang" | "faces_unordered" | "moved_label_off_view";
 
 /** Where an imperial string on a metric sheet came from. */
 export type UnitLeakSource = "generated" | "typed" | "nominal";
@@ -432,6 +434,18 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
       findings.push({ kind: "faces_unordered", ids: [rawView.id], viewId: rawView.id, at: round(frame.center), message: `Too many surfaces in view ${rawView.id} pass through each other to put in order, so a far one may print over a near one. Hide the parts that overlap, crop the view tighter, or print it in the hidden line style.` });
     }
 
+    if (!opts.labelsOnly) {
+      for (const l of movedRunLabels(model, rawView, frame)) {
+        const run = l.result === "outside_crop" ? model.elements[l.runId] : undefined;
+        if (run?.kind !== "run_segment") continue;
+        const at = modelToPaper(frame, { x: (run.start.x + run.end.x) / 2, y: (run.start.y + run.end.y) / 2 });
+        findings.push({
+          kind: "moved_label_off_view", ids: [l.runId], viewId: rawView.id, at: round(at),
+          message: `The ${l.label === "size" ? "size" : `code${l.which === undefined || l.which === 1 ? "" : ` ${l.which}`}`} label of run ${run.id} was moved outside the crop of view ${rawView.name}, so it doesn't print. Move it closer, put it back (documents.resetRunLabel), or widen the crop.`,
+        });
+      }
+    }
+
     if (view.viewType === "schedule") {
       // Lint needs only printed ink, and only where a sheet note could cover it.
       if (opts.labelsOnly && !hasSheetNotes) continue;
@@ -595,7 +609,7 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
     }
   }
 
-  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0, title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0, faces_unordered: 0 };
+  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0, title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0, faces_unordered: 0, moved_label_off_view: 0 };
   for (const f of findings) counts[f.kind] += 1;
   return { sheetId, sheetNumber: sheet.number, findings, counts, crowdedLabels: crowded.size, views, ...(opts.callouts ? { callouts } : {}) };
 }

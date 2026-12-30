@@ -5,7 +5,7 @@ import { projectTemplates } from "./kit-project-template";
 import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
-import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
+import type { ElementCoordinationTrace, MovedRunLabel } from "@permitzip/bim-kernel";
 import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
@@ -425,7 +425,7 @@ export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-sc
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule, longLeadTimelineSchedule, runBillOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { ffeScheduleView } from "./kit-ffe";
-import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
+import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, runLabelMoves as runLabelMovesImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
 import { spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
 import { commissioningChecklistBlock, commissioningChecklistRead } from "./kit-commissioning";
@@ -4840,8 +4840,9 @@ export const documents = {
   },
   /**
    * Moves a label a plan prints on a run by itself, in that view only: the code in the line (`code`, along the pipe)
-   * or the size beside it (`size`). Distances are on paper. The run doesn't move, the label stays its run's when the
-   * drawing is made again, and a code stops at the end of its straight piece. Call it again to replace the move.
+   * or the size beside it (`size`). `aside` moves a code off its line, up the page, or left on a line that runs up it.
+   * Distances are on paper. The run doesn't move, and the label stays its run's when the drawing is made again.
+   * Call it again to replace the move.
    */
   moveRunLabel(ctx: ScriptContext, spec: MoveRunLabelSpec): void {
     moveRunLabelImpl(ctx, spec);
@@ -4849,6 +4850,10 @@ export const documents = {
   /** Puts moved run labels back where the plan prints them by itself: one run's, or every one in the view. Returns the runs. */
   resetRunLabel(ctx: ScriptContext, spec: ResetRunLabelSpec): readonly string[] {
     return resetRunLabelImpl(ctx, spec);
+  },
+  /** Every run label moved in a plan and whether it prints: `placed`, `nudged` to a clear spot, `outside_crop` or `not_printed`. Needs reads: { all: true }. */
+  runLabelMoves(ctx: ScriptContext, spec: { readonly view: string }): readonly MovedRunLabel[] {
+    return runLabelMovesImpl(ctx, spec);
   },
   /** Sets a view's crop box, fits it to what the view draws (`fit: true`), or sets a custom polygonal crop region (and optionally crop on/off, far clip depth, level datum extensions, or section head/tail/split). */
   setCrop(ctx: ScriptContext, viewRef: string, spec: CropBoxSpec): void {
