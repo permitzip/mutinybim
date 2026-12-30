@@ -65,6 +65,7 @@ import { levelOf } from "./levels";
 import { placeHanger as placeHangerImpl, setRodLength as setRodLengthImpl, type PlacedHanger, type PlaceHangerSpec, type SetRodLengthSpec } from "./kit-run-parts";
 export type { PlacedHanger, PlaceHangerSpec, RunStation, SetRodLengthSpec } from "./kit-run-parts";
 import { runReachability, type ReachableFromOptions, type RunReachability } from "./kit-reachability";
+import { reviewRouteProposals, useRouteProposal, type RouteProposalResult, type RouteProposalReview, type RouteReviewSpec } from "./kit-route-proposals";
 import { suggestConduitRoutes, type ConduitRouteSuggestions, type ConduitRouteSuggestionSpec } from "./kit-conduit-routes";
 import { onCompleteWorking, onUneditedInput, onWorking, sliceOf } from "./working";
 import { ScriptReadError } from "./slice";
@@ -99,6 +100,12 @@ export interface RoutePoint {
   readonly y: Measure;
   /** Change the run's centreline height here (a rise or drop), above the route's level. */
   readonly height?: Measure;
+  /**
+   * How the height change at this point is made, overriding the route's `riseStyle`:
+   * `"vertical"` (two 90° elbows) or a slope at `"45"`, `"60"`, or `"22.5"` (two elbows of that angle).
+   * Absent: uses the route's `riseStyle`.
+   */
+  readonly riseStyle?: NonNullable<RouteRun["points"][number]["riseStyle"]>;
   /**
    * The elbow at this point's turn (both, at a rise or drop here), over the route's `fittings` and the
    * system's choice: `{ family: "duct.elbow.mitred" }` for the short turn into a drop, while the
@@ -288,7 +295,7 @@ function command(ctx: ScriptContext, spec: RouteSpec, overrides: Partial<RouteRu
     size: spec.size,
     system: spec.system,
     ...(spec.insulation !== undefined ? { insulation: spec.insulation } : {}),
-    points: spec.points.map((p, i) => ({ x: mm(p.x, `Point ${i + 1} x`), y: mm(p.y, `Point ${i + 1} y`), ...heightIn(p.height, `Point ${i + 1} height`), ...(p.fitting ? { fitting: typeof p.fitting === "string" ? { family: p.fitting } : p.fitting } : {}) })),
+    points: spec.points.map((p, i) => ({ x: mm(p.x, `Point ${i + 1} x`), y: mm(p.y, `Point ${i + 1} y`), ...heightIn(p.height, `Point ${i + 1} height`), ...(p.riseStyle !== undefined ? { riseStyle: p.riseStyle } : {}), ...(p.fitting ? { fitting: typeof p.fitting === "string" ? { family: p.fitting } : p.fitting } : {}) })),
     ...heightIn(spec.height, "Height"),
     ...(spec.from ? { from: spec.from } : {}),
     ...(spec.to ? { to: spec.to } : {}),
@@ -982,6 +989,19 @@ export const routes = {
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
     assertKnownOptions(spec, ROUTE_OPTIONS, "routes.along");
     return send(ctx, command(ctx, spec));
+  },
+
+  /**
+   * Several ways to run one service, side by side. Each is drawn on a copy by its own `draw`, read by the model's checks
+   * and by your trade checks, and taken off again. What the service needs answered stays open until a check answers it.
+   */
+  reviewProposals(ctx: ScriptContext, spec: RouteReviewSpec): RouteProposalReview {
+    return reviewRouteProposals(ctx, spec);
+  },
+
+  /** Draws the way a person picked, after reviewing it again. Refused, with nothing drawn, when it no longer reads the same. */
+  useProposal(ctx: ScriptContext, spec: RouteReviewSpec, chosen: { readonly name: string; readonly basis: string }): RouteProposalResult {
+    return useRouteProposal(ctx, spec, chosen);
   },
 
   /** Level, square routes for one conduit between two known ends, built on a copy and measured. Draws nothing: a person picks one for `routes.along`. */

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { decimalBalance } from "@permitzip/bim-units";
+
 export interface HoodTracerBalanceSpec {
   readonly hoodId: string;
   readonly applianceId: string;
@@ -42,26 +44,10 @@ export function hoodTracerBalance(spec: HoodTracerBalanceSpec): HoodTracerBalanc
     || durationS === 0 || emittedG === 0 || toleranceG >= emittedG) {
     throw Error("Supply a positive duration and release, nonnegative masses and a tolerance below the release.");
   }
-  // Compare the reported decimal masses at a common scale. An epsilon here
-  // could grant credit just outside the specified limit, even at zero tolerance.
-  const decimal = (grams: number) => {
-    const [mantissa = "", exponent = "0"] = String(grams).split("e");
-    const dot = mantissa.indexOf(".");
-    const places = dot < 0 ? 0 : mantissa.length - dot - 1;
-    return { digits: mantissa.replace(".", ""), power: Number(exponent) - places };
-  };
-  const emitted = decimal(emittedG), captured = decimal(capturedG), escaped = decimal(escapedG);
-  const initial = decimal(initialG), final = decimal(finalG), tolerance = decimal(toleranceG);
-  const power = Math.min(emitted.power, captured.power, escaped.power, initial.power, final.power, tolerance.power);
-  const scaled = (m: ReturnType<typeof decimal>) => BigInt(m.digits + "0".repeat(m.power - power));
-  const grams = (value: bigint) => Number(`${value}e${power}`);
-  const stored = scaled(final) - scaled(initial);
-  const residual = scaled(emitted) - scaled(captured) - scaled(escaped) - stored;
-  const limit = scaled(tolerance);
-  const accumulationG = grams(stored);
-  const residualG = grams(residual);
-  if (!Number.isFinite(residualG)) throw Error("Tracer mass balance exceeds the supported range.");
-  const balanced = residual >= -limit && residual <= limit;
+  const accumulationG = decimalBalance([finalG, -initialG]).total;
+  const { total: residualG, withinTolerance: balanced } = decimalBalance(
+    [emittedG, -capturedG, -escapedG, initialG, -finalG], toleranceG,
+  );
   // An initial inventory can also reach the hood. Do not attribute it to the current release.
   const review = !balanced ? "Reconcile the tracer imbalance."
     : initialG > 0 ? "Repeat with a clean start to isolate this release."
