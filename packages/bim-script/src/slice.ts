@@ -11,6 +11,7 @@ import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
   COMPARE_TO_BASE_CATEGORIES,
   modelDiffElementCounts, type ModelDiffElementCounts, type ModelDiffKindCounts,
+  type AsBuiltDifferencesReport,
   VERSION_DELTA_MAX_KINDS, VERSION_DELTA_MAX_KIND_LENGTH,
   type CompareToBaseReview,
   isProjectAssetRecord,
@@ -267,6 +268,8 @@ export interface ModelSlice {
   readonly undo?: ScriptUndoHistory;
   /** `reads.versionDelta`: the quantity change between two saved versions, read by the host, or why it couldn't be read (#2274). */
   readonly versionDelta?: ScriptVersionDelta;
+  /** `reads.asBuiltDifferences`: element-level as-built differences with recorded reasons between two saved versions, read by the host (#2261). */
+  readonly asBuiltDifferences?: ScriptAsBuiltDifferences;
   readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: the construction stage of the named elements at saved revisions, read by the host, or why it couldn't be read (#2350). */
   readonly stageAt?: ScriptStageAt;
@@ -335,6 +338,16 @@ export type ScriptRiskTrend =
   | { readonly modelId: string; readonly trend: RiskTrendReport }
   | { readonly refused: string };
 
+/** What `reads.asBuiltDifferences` gives a run: the two resolved versions and the kernel's `asBuiltDifferences` report, or why it couldn't be read (#2261). */
+export type ScriptAsBuiltDifferences =
+  | {
+      readonly modelId: string;
+      readonly from: ScriptSavedVersion;
+      readonly to: ScriptSavedVersion;
+      readonly report: AsBuiltDifferencesReport;
+    }
+  | { readonly refused: string };
+
 /** Most changesets a slice carries for `reads.undo` (the model server's own `undo_history` limit). */
 export const MAX_SLICE_UNDO_CHANGESETS = 300;
 /** How many recent saves `reads: { undo: true }` reads. */
@@ -394,6 +407,8 @@ export interface SliceModelOptions {
   readonly undo?: ScriptUndoHistory;
   /** `reads.versionDelta`: what the host read between the two saved versions (or why it couldn't). */
   readonly versionDelta?: ScriptVersionDelta;
+  /** `reads.asBuiltDifferences`: what the host read of as-built differences between two saved versions (or why it couldn't). */
+  readonly asBuiltDifferences?: ScriptAsBuiltDifferences;
   readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: what the host read of the named elements' stages at saved revisions (or why it couldn't). */
   readonly stageAt?: ScriptStageAt;
@@ -549,6 +564,8 @@ export const MAX_SLICE_VERSION_DELTA_KINDS = VERSION_DELTA_MAX_KINDS;
 
 /** Most quantity lines a slice carries for `reads.versionDelta`; the host refuses more in words before it builds the slice. */
 export const MAX_SLICE_VERSION_DELTA_LINES = 5000;
+/** Most as-built difference rows a slice carries for `reads.asBuiltDifferences`. */
+export const MAX_SLICE_AS_BUILT_DIFFERENCES = 2000;
 const stageAtStageSchema = z.object({
   id: z.string().min(1).max(200), name: z.string().min(1).max(400), order: z.number().int().min(0),
   start: z.string().max(40).optional(), finish: z.string().max(40).optional(),
@@ -664,6 +681,21 @@ export const modelSliceSchema = z.object({
         && added + modified + removed <= changedCount
         && new Set(elements.byKind.map(row => row.kind)).size === elements.byKind.length;
     }, "Inconsistent saved-version element counts"),
+    z.object({ refused: z.string().min(1).max(2000) }),
+  ]).optional(),
+  asBuiltDifferences: z.union([
+    z.object({
+      modelId: z.string().min(1).max(200),
+      from: savedVersionSchema,
+      to: savedVersionSchema,
+      report: z.custom<AsBuiltDifferencesReport>(
+        (v) =>
+          typeof v === "object" && v !== null &&
+          Array.isArray((v as { differences?: unknown }).differences) &&
+          (v as { differences: unknown[] }).differences.length <= MAX_SLICE_AS_BUILT_DIFFERENCES &&
+          typeof (v as { counts?: unknown }).counts === "object" && (v as { counts?: unknown }).counts !== null,
+      ),
+    }),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
   stageAt: z.union([
@@ -1286,6 +1318,7 @@ function sliceNow(
     ...(undo ? { undo: "history" in undo ? { actorId: undo.actorId, history: undo.history.map((cs) => historyForSlice(cs, includePrivateNotes)) } : undo } : {}),
     ...(reads.issuedAgain && options.issuedAgain ? { issuedAgain: options.issuedAgain } : {}),
     ...(reads.versionDelta && options.versionDelta ? { versionDelta: options.versionDelta } : {}),
+    ...(reads.asBuiltDifferences && options.asBuiltDifferences ? { asBuiltDifferences: options.asBuiltDifferences } : {}),
     ...(reads.stageAt && options.stageAt ? { stageAt: options.stageAt } : {}),
     ...(reads.riskTrend && options.riskTrend ? { riskTrend: options.riskTrend } : {}),
   };
