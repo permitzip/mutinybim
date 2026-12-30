@@ -18301,6 +18301,23 @@ export interface StageAtResult {
   readonly at: string | number; readonly revision: number; readonly versionId?: string; readonly name?: string;
   readonly rows: readonly StageAtRow[]; readonly notAssessed: readonly string[];
 }
+export interface StageRevisionRef {
+  readonly at: string | number; readonly revision: number; readonly versionId?: string; readonly name?: string;
+}
+export type StageChangeStatus = "changed" | "unchanged" | "unread";
+export interface StageChangeRow {
+  readonly id: string; readonly status: StageChangeStatus; readonly from: StageAtRow; readonly to: StageAtRow;
+}
+export interface StageChangeCounts {
+  readonly changed: number; readonly unchanged: number; readonly unread: number;
+}
+export interface StageChangesSpec {
+  readonly from: string | number; readonly to: string | number; readonly ids?: readonly string[]; readonly onlyChanged?: boolean;
+}
+export interface StageChangesResult {
+  readonly from: StageRevisionRef; readonly to: StageRevisionRef; readonly onlyChanged: boolean;
+  readonly rows: readonly StageChangeRow[]; readonly counts: StageChangeCounts; readonly notAssessed: readonly string[];
+}
 export interface StageNowResult { readonly rows: readonly StageAtRow[]; readonly notAssessed: readonly string[] }
 export type PackSet = unknown;
 export interface Money { readonly minor: number; readonly currency: string; }

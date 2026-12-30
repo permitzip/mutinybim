@@ -1230,6 +1230,7 @@ schedule.setInstallStatus :: setInstallStatus(ctx: ScriptContext, elementIds: re
 schedule.shiftStage :: shiftStage(ctx: ScriptContext, stageId: string, deltaDays: number, options?: { readonly cascade?: boolean }): CascadeShiftPreview
 schedule.stageAt :: stageAt(ctx: ScriptContext, spec: StageAtSpec): StageAtResult
 schedule.stageBlock :: stageBlock(ids: readonly string[]): { template: string; options: Record<string, string> }
+schedule.stageChanges :: stageChanges(ctx: ScriptContext, spec: StageChangesSpec): StageChangesResult
 schedule.stageNow :: stageNow(ctx: ScriptContext, ids: readonly string[]): StageNowResult
 schedule.stages :: stages(ctx: ScriptContext, options?: { readonly on?: string }): readonly ScheduleStageSummary[]
 scriptRefusalOf :: function scriptRefusalOf(err: unknown, options?: { readonly repairHint?: boolean }): ScriptRefusal | undefined

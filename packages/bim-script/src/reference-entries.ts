@@ -984,9 +984,17 @@ export default defineScript({
   },
   {
     name: "schedule.stageAt",
-    summary: "Which construction stage some elements were in at one saved revision of this model, without restoring it. Declare reads: { stageAt: { ids, at } } with the element ids and each revision as a saved version's id or exact name from the Versions panel, or a revision number (at most 10); the host reads only those elements, and the stages they store, from the model's history before the script runs. Pass at (one declared revision) and optionally ids (some declared ids). Each row is assigned (stageId, and stage: its name, order and planned start and finish as saved then, or null when that stage record can't be read), unassigned, absent (the element didn't exist then) or unread. The first 40 ids are read; the rest come back in notAssessed. Refuses an undeclared revision or id, an unknown or ambiguous version name, another model's version and a revision not saved yet, in words. Compare two calls to list elements that changed stage.",
+    summary: "Which construction stage some elements were in at one saved revision of this model, without restoring it. Declare reads: { stageAt: { ids, at } } with the element ids and each revision as a saved version's id or exact name from the Versions panel, or a revision number (at most 10); the host reads only those elements, and the stages they store, from the model's history before the script runs. Pass at (one declared revision) and optionally ids (some declared ids). Each row is assigned (stageId, and stage: its name, order and planned start and finish as saved then, or null when that stage record can't be read), unassigned, absent (the element didn't exist then) or unread. The first 40 ids are read; the rest come back in notAssessed. Refuses an undeclared revision or id, an unknown or ambiguous version name, another model's version and a revision not saved yet, in words. Use schedule.stageChanges to compare two revisions and filter elements whose stage changed.",
     signature: "stageAt(ctx: ScriptContext, spec: StageAtSpec): StageAtResult",
-    topics: ["schedule", "4d", "construction stage", "saved version", "versions", "revision", "stage history", "stage changed", "playback", "what changed", "as saved"],
+    topics: ["schedule", "4d", "construction stage", "saved version", "versions", "revision", "stage history", "playback", "as saved"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
+    name: "schedule.stageChanges",
+    summary: "Compare which construction stage elements were in between two saved revisions (from -> to), without restoring either version. Declare both revisions in reads: { stageAt: { ids, at: [from, to] } }. Classifies each assessed element as changed (different stage id, assigned <-> unassigned, or absent <-> present), unchanged, or unread (history unreadable at either revision; never silently counted as unchanged), keeping full from and to stage records (id, name, order, planned dates). Pass onlyChanged: true to filter rows to elements whose stage changed while keeping counts across all assessed elements. Caps at 40 elements with the rest in notAssessed.",
+    signature: "stageChanges(ctx: ScriptContext, spec: StageChangesSpec): StageChangesResult",
+    topics: ["schedule", "4d", "construction stage", "stage changed", "stage changes", "stage diff", "compare stages", "compare versions", "saved version", "versions", "revision", "stage history", "onlyChanged", "before after", "playback", "what changed"],
+    searchPhrases: ["stage changed", "stage changes", "compare construction stages", "which elements changed stage", "stage diff between revisions", "stage changes between saved versions", "filter stage changed"],
     example: kitExampleSource("stage-at"),
   },
   {
