@@ -1477,6 +1477,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const check = thermal.verifyEquipmentCutSheet(ctx, "showcase:dc-chiller-air@1");\n    ctx.report("Cut-sheet verification", { ok: check.ok, curvesEvaluated: check.curvesEvaluated, summary: check.summary });\n  },\n});\n`,
   },
   {
+    name: "thermal.rankReturnSites",
+    summary: "Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles.",
+    topics: ["return grille placement", "return sites", "contaminant removal"],
+    searchPhrases: ["return grille placement", "return sites", "contaminant removal"],
+    signature: "rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult",
+    example: kitExampleSource("return-sites"),
+  },
+  {
     name: "thermal.listWeatherStations",
     summary: "Return the 8 built-in offline ASHRAE 169 climate-zone EPW starter weather station descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`, `longitudeDeg`).",
     topics: ["thermal", "energyplus", "weather", "epw", "climate zone", "ashrae", "station", "annual", "offline"],
@@ -19524,6 +19532,25 @@ export interface CompareScenariosOptions {
   readonly defaultHeatingEfficiency?: number;
   readonly occupiedHoursPerYear?: number;
 }
+export interface RankReturnSitesSpec {
+  readonly caseIds: readonly string[];
+  readonly maxImbalanceFraction: number;
+  readonly minimumEffectiveness: number;
+  readonly sites: readonly {
+    readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly blockers: readonly string[];
+    readonly cases: Readonly<Record<string, {
+      readonly runId: string; readonly supplyM3s: number; readonly supplyPpm: number; readonly occupiedPpm: number;
+      readonly outlets: readonly { readonly flowM3s: number; readonly ppm: number }[];
+    }>>;
+  }[];
+}
+export interface RankReturnSitesResult {
+  readonly proposal: string | null;
+  readonly ranked: readonly { readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly worst: number;
+    readonly cases: readonly { readonly caseId: string; readonly runId: string; readonly returnPpm: number; readonly effectiveness: number }[] }[];
+  readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
+}
+
 export interface EnergyPerformanceOptions {
   readonly scenario?: ScenarioOverlay;
   readonly meterCsv?: string;

@@ -87,6 +87,7 @@ import {
   type EpJsonSplitRoom,
   type EnvelopeCodeBasis,
   type EnvelopeCodeLimitSet,
+  rankReturnSites, type RankReturnSitesSpec, type RankReturnSitesResult,
   type EnvelopeOccupancy,
   type HvacTopologyOptions,
   type ResolvedSiteClimate,
@@ -502,16 +503,24 @@ export interface VentilationChartSpec {
 }
 
 const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
+const rankThermostatsKeys = {
+  input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
+  cases: knownOptionKeys<RankThermostatsSpec["cases"][number]>({ id: true, runId: true, occupiedC: true, weight: true }),
+  sites: knownOptionKeys<RankThermostatsSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, readingsC: true }),
+};
 const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
 const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
-const rankThermostatsKeys = {
-  input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
-  cases: knownOptionKeys<RankThermostatsSpec["cases"][number]>({ id: true, runId: true, occupiedC: true, weight: true }),
-  sites: knownOptionKeys<RankThermostatsSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, readingsC: true }),
+const rankReturnSitesKeys = {
+  input: knownOptionKeys<RankReturnSitesSpec>({ caseIds: true, maxImbalanceFraction: true, minimumEffectiveness: true, sites: true }),
+  sites: knownOptionKeys<RankReturnSitesSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, cases: true }),
+  cases: knownOptionKeys<RankReturnSitesSpec["sites"][number]["cases"][string]>({
+    runId: true, supplyM3s: true, supplyPpm: true, occupiedPpm: true, outlets: true,
+  }),
+  outlets: knownOptionKeys<RankReturnSitesSpec["sites"][number]["cases"][string]["outlets"][number]>({ flowM3s: true, ppm: true }),
 };
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
@@ -559,6 +568,8 @@ export interface WeatherStationDescriptor {
   readonly latitudeDeg: number;
   readonly longitudeDeg: number;
 }
+
+export type { RankReturnSitesSpec, RankReturnSitesResult };
 
 export interface ApplyScenarioResult {
   readonly scenarioId: string;
@@ -1286,6 +1297,26 @@ export const thermal = {
    */
   siteClimate(ctx: ScriptContext): ResolvedSiteClimate {
     return onWorking(ctx, "thermal.siteClimate", (model) => resolveSiteClimate(model));
+  },
+
+  /** Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles. */
+  rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult {
+    const label = "thermal.rankReturnSites";
+    assertKnownOptions(spec, rankReturnSitesKeys.input, label);
+    if (spec.sites?.length <= 128) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, rankReturnSitesKeys.sites, label + ".sites");
+      if (spec.caseIds?.length <= 32) for (const id of spec.caseIds) {
+        if (!row.cases || !Object.hasOwn(row.cases, id)) continue;
+        const input = row.cases[id];
+        if (!input) continue;
+        assertKnownOptions(input, rankReturnSitesKeys.cases, label + ".cases");
+        if (input.outlets?.length <= 64) for (const outlet of input.outlets) {
+          if (outlet) assertKnownOptions(outlet, rankReturnSitesKeys.outlets, label + ".outlets");
+        }
+      }
+    }
+    return rankReturnSites(spec);
   },
 
   /**
