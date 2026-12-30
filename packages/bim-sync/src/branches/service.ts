@@ -315,7 +315,7 @@ export class BranchService {
     const registry = this.opts.registry;
     switch (msg.type) {
       case "branch_list": {
-        const [approvals, coordinationPolicy] = await Promise.all([this.approvalRule(who), this.coordinationPolicyRule(false)]);
+        const [approvals, coordinationPolicy] = await Promise.all([this.approvalRule(who), this.hearsMainRules(who).then((hears) => (hears ? this.coordinationPolicyRule(false) : undefined))]);
         return {
           type: "branches",
           requestId,
@@ -1713,6 +1713,17 @@ export class BranchService {
       branchHead: created.branchHead,
       message: `Started proposed reversal branch "${branch.name}" at Rev ${created.branchHead} from Main Rev ${mainHead} (${counts}).${keptWords} Main stays unchanged until this proposal passes review and approval.`,
     };
+  }
+
+  /** Whether a branch list tells this caller Main's own rules: on Main, or on a proposal branch to someone who may read Main. Acting on the board checks the rule either way. */
+  private async hearsMainRules(who: BranchCaller): Promise<boolean> {
+    const { registry } = this.opts;
+    const branch = this.branch;
+    if (!branch || !isLineageStore(registry)) return true;
+    const rows = await registry.rows(this.baseModelId);
+    const row = rows.find((r) => r.lineage.id === branch.branchId);
+    const root = rows.find((r) => r.lineage.parent === null);
+    return row !== undefined && root !== undefined && row.lineage.role === "proposal" && (!who.lineage || rightsOn(who.lineage.rightsOf([root]), root.lineage.id).has("read"));
   }
 
   /** The rule as it holds where this caller is. Undefined when it can't be read, or isn't theirs to read: never a guess. */

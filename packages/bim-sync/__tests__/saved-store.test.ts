@@ -204,6 +204,9 @@ describe("an in-memory host started with a save function", () => {
     held.land();
     await settle();
     expect(onMain.outcome).toMatchObject({ status: "committed" });
+    // A landed edit is shared with the coordination board, and that is a save of its own (#2793).
+    held.land();
+    await settle();
 
     const creating = host.registry.create({ baseModelId: "site-1", name: "Option B", baseRevision: start.revision + 1, createdBy: avery.id });
     await settle();
