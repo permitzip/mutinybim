@@ -66,7 +66,8 @@ test('dense drawings defer label placement until requested and keep every callou
 test('large vector sheets use one image, release it when replaced and keep linked schedules interactive', () => {
   const originalCreate = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
   const originalRevoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
-  const create = jest.fn((_blob: Blob) => 'blob:drawing')
+  let sequence = 0
+  const create = jest.fn((_blob: Blob) => 'blob:drawing-' + ++sequence)
   const revoke = jest.fn()
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: create })
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revoke })
@@ -78,22 +79,31 @@ test('large vector sheets use one image, release it when replaced and keep linke
   }
   try {
     const { container, rerender, unmount } = render(<SheetDiffGraphic scene={scene} label="S-001" />)
-    expect(screen.getByRole('img', { name: 'S-001' }).getAttribute('src')).toBe('blob:drawing')
+    const first = screen.getByRole('img', { name: 'S-001' })
+    expect(first.getAttribute('src')).toBe('blob:drawing-1')
     expect(create.mock.calls[0]?.[0].type).toBe('image/svg+xml')
     expect(container.querySelectorAll('line')).toHaveLength(0)
     rerender(<SheetDiffGraphic scene={scene} label="S-001 updated" />)
     expect(create).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('img')).toBe(first)
+    const next = { ...scene, primitives: scene.primitives.slice(1) }
+    rerender(<SheetDiffGraphic scene={next} label="S-002" />)
+    const second = screen.getByRole('img', { name: 'S-002' })
+    expect(second).not.toBe(first)
+    expect(first.isConnected).toBe(false)
+    expect(second.getAttribute('src')).toBe('blob:drawing-2')
+    expect(revoke).toHaveBeenCalledWith('blob:drawing-1')
     const linked: SheetScene = { ...scene, primitives: [...scene.primitives, {
       kind: 'text', at: { x: 10, y: 10 }, size: 4, anchor: 'start', text: 'Cut sheet', href: 'https://example.org/spec',
     }] }
     rerender(<SheetDiffGraphic scene={linked} label="P-601" />)
-    expect(revoke).toHaveBeenCalledWith('blob:drawing')
+    expect(revoke).toHaveBeenCalledWith('blob:drawing-2')
     expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.org/spec')
     rerender(<SheetDiffGraphic scene={scene} label="S-001" />)
     fireEvent.error(screen.getByRole('img'))
     expect(container.querySelectorAll('line')).toHaveLength(3000)
     unmount()
-    expect(revoke).toHaveBeenCalledTimes(2)
+    expect(revoke).toHaveBeenCalledTimes(3)
   } finally {
     if (originalCreate) Object.defineProperty(URL, 'createObjectURL', originalCreate)
     else Reflect.deleteProperty(URL, 'createObjectURL')

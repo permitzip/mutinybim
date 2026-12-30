@@ -68,8 +68,11 @@ export const SheetDiffGraphic = memo(function SheetDiffGraphic({ scene, label }:
     }
   }, [scene])
   const image = useRef<HTMLImageElement>(null)
-  const [failed, setFailed] = useState<SheetScene>()
-  const compact = drawing?.compact && failed !== scene && typeof URL.createObjectURL === 'function'
+  // Browsers can keep painting the old image while a replacement decodes.
+  // Give each new scene its own image, even on the same sheet or revision.
+  const [picture, setPicture] = useState({ scene, key: 0, failed: false })
+  if (picture.scene !== scene) setPicture({ scene, key: picture.key + 1, failed: false })
+  const compact = drawing?.compact && !picture.failed && typeof URL.createObjectURL === 'function'
   useEffect(() => {
     const node = image.current
     if (!compact || !drawing || !node) return
@@ -79,7 +82,8 @@ export const SheetDiffGraphic = memo(function SheetDiffGraphic({ scene, label }:
   }, [compact, drawing])
   if (!drawing) return <p role="status">Could not draw {label}.</p>
   return compact
-    ? <img ref={image} alt={label} draggable={false} decoding="async" className="size-full" onError={() => setFailed(scene)} />
+    ? <img key={picture.key} ref={image} alt={label} draggable={false} decoding="async" className="size-full"
+        onError={() => setPicture({ ...picture, failed: true })} />
     : <div className="size-full [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={drawing.markup} />
 })
 
