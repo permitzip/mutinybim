@@ -71,6 +71,34 @@ describe("two levels at the same elevation", () => {
     });
   });
 
+  it("detects one floor entered in feet and millimetres without merging distinct elevations", () => {
+    const second = other(0);
+    const at = (elevationMm: number) => ({ ...floor, b: second,
+      l1: { ...l2, id: id("l1"), elevationMm: 9 * 304.8 }, l2: { ...l2, elevationMm } });
+    expect(measureZoneSpaceAreas(at(2743.2), "z")).toHaveProperty("reason", expect.stringContaining("overlapping"));
+    expect(measureSelectedSpaceAreas(at(2743.2), [a, second]).problems).toHaveLength(1);
+    expect(measureZoneSpaceAreas(at(2743.201), "z")).toMatchObject({ areaM2: 24 });
+  });
+
+  it("requires a live level and reports it as a dependency even when deleted", () => {
+    const second = { ...other(3000), ceilingHeightMm: 2500 };
+    const elements = { ...floor, b: second, l2: { ...l2, deleted: true } };
+    const reads: string[] = [];
+    expect(measureZoneSpaceAreas(elements, "z", (key) => reads.push(key))).toMatchObject({ spaces: [], reason: "Space b needs a level." });
+    expect(reads).toContain("l2");
+    expect(measureSelectedSpaceAreas(elements, [second])).toMatchObject({ problems: ["Space b needs a level."], rows: [{ areaM2: null }] });
+    expect(measureSelectedSpaceVolume(elements, [second])).toMatchObject({ volumeM3: null, problems: ["Space b needs a level."] });
+    expect(measureZoneSpaceAreas({ ...elements, l2 }, "z")).toMatchObject({ areaM2: 24 });
+  });
+
+  it("keeps a live level without a finite elevation in its own group", () => {
+    const second = other(0);
+    const elements = { ...floor, b: second, l2: { ...l2, elevationMm: NaN } };
+    expect(measureZoneSpaceAreas(elements, "z")).toMatchObject({ areaM2: 24 });
+    expect(measureSelectedSpaceAreas(elements, [a, second]).problems).toEqual([]);
+    expect(measureSelectedSpaceVolume(elements, [{ ...second, ceilingHeightMm: 2500 }])).toMatchObject({ volumeM3: null });
+  });
+
   it("does not use a parent on another level to excuse a repeated floor", () => {
     const child = { ...other(0), parentId: a.id };
     const { problems, rows } = measureSelectedSpaceAreas({ ...floor, b: child }, [a, child]);

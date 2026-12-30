@@ -1,3 +1,4 @@
+import { isLiveElement } from "../store";
 import type { BimElement, Vec2 } from "../types";
 import { polygonOverlapAreaMm2 } from "./analytical-boundaries";
 import { boxOf, MM2_PER_M2, outlineAreaMm2, outlineFault, spaceOutlines, type Box } from "./space-geometry";
@@ -44,7 +45,7 @@ export function measureZoneSpaceAreas(
   };
   const fail = (reason: string): ZoneSpaceAreas => ({ zoneId, reason, spaces: [] });
   const zone = read(zoneId);
-  if (zone?.kind !== "zone") return fail(`Zone ${zoneId} is missing.`);
+  if (!isLiveElement(zone) || zone.kind !== "zone") return fail(`Zone ${zoneId} is missing.`);
   const bounds = zoneBoundsOf(zone);
   if (bounds.kind !== "spaces" || !bounds.spaceIds.length) return fail(`Zone ${zoneId} needs an explicit set of spaces.`);
   const seen = new Set<string>();
@@ -55,7 +56,7 @@ export function measureZoneSpaceAreas(
     if (seen.has(id)) return fail(`Zone ${zoneId} repeats space ${id}.`);
     seen.add(id);
     const space = read(id);
-    if (space?.kind !== "space") return fail(`Zone ${zoneId} is missing space ${id}.`);
+    if (!isLiveElement(space) || space.kind !== "space") return fail(`Zone ${zoneId} is missing space ${id}.`);
     const areaM2 = measureFloor(elements, space, levels, read, "elevation", { seen, zoneId });
     if (typeof areaM2 === "string") return fail(areaM2);
     spaces.push({ id, areaM2, category: space.use?.useId ?? "" });
@@ -80,14 +81,14 @@ function measureFloor(
   if (space.origin.kind === "detected" && !space.origin.accepted) return `Space ${id} has not been accepted.`;
   const level = floorLevel(space);
   const storey = level ? read(level) : undefined;
-  if (!level || storey?.kind !== "level") return `Space ${id} needs a level.`;
+  if (!level || !isLiveElement(storey) || storey.kind !== "level") return `Space ${id} needs a level.`;
   if (space.bounds.kind === "bounded" && space.bounds.levelId !== level) return `Space ${id} has conflicting levels.`;
   if (space.bounds.kind === "rooms") {
     for (const roomId of space.bounds.roomIds) {
       if (scope?.seen.has(roomId)) return `Zone ${scope.zoneId} counts room ${roomId} twice.`;
       scope?.seen.add(roomId);
       const room = read(roomId);
-      if (room?.kind !== "room") return `Space ${id} is missing room ${roomId}.`;
+      if (!isLiveElement(room) || room.kind !== "room") return `Space ${id} is missing room ${roomId}.`;
       const wrongLevel = room.placement?.kind === "area" ? room.placement.levelId !== level : room.partition?.level && room.partition.level !== storey.name;
       if (wrongLevel) return `Room ${roomId} and space ${id} are on different levels.`;
     }
@@ -109,9 +110,35 @@ function measureFloor(
   return areaM2;
 }
 
+// A converted height (9 * 304.8) can differ from the entered value (2743.2)
+// by one floating-point step. Use the same tolerance for areas and volumes.
+function elevationNoise(a: number, b: number) {
+  return Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+function* floorGroups(levels: Floors) {
+  // Keep level IDs independent for volume and for floors without an elevation.
+  const planes: [number, Footprint[]][] = [];
+  for (const [key, floor] of levels) {
+    if (typeof key === "string") yield floor;
+    else planes.push([key, floor]);
+  }
+  planes.sort(([a], [b]) => a - b);
+  let group: [number, Footprint[]] | undefined;
+  for (const plane of planes) {
+    if (group && plane[0] - group[0] <= elevationNoise(plane[0], group[0])) {
+      for (const item of plane[1]) group[1].push(item);
+    } else {
+      if (group) yield group[1];
+      group = plane;
+    }
+  }
+  if (group) yield group[1];
+}
+
 function* overlaps(levels: Floors, compare?: (a: string, b: string) => boolean) {
   // Sweep each group separately. Touching walls do not count as overlaps.
-  for (const floor of levels.values()) {
+  for (const floor of floorGroups(levels)) {
     floor.sort((a, b) => a.box.minX - b.box.minX);
     for (const [i, a] of floor.entries()) {
       for (let j = i + 1; j < floor.length; j++) {
@@ -138,6 +165,11 @@ function selectedFloors(elements: Elements, spaces: readonly Space[], levels: Fl
   const read = (id: string) => elements[id];
   const areas = new Map<string, number>();
   for (const space of spaces) {
+    const { id } = space;
+    if (!isLiveElement(space)) {
+      problems.push(`Space ${id} is missing.`);
+      continue;
+    }
     if (areas.has(space.id)) {
       problems.push(`Space ${space.id} is listed twice.`);
       continue;
@@ -213,11 +245,9 @@ export function measureSelectedSpaceVolume(elements: Elements, spaces: readonly 
     for (const { a, b } of overlaps(all, (i, j) => {
       const x = ranges.get(i), y = ranges.get(j);
       if (!x || !y || x.level === y.level) return false;
-      // A converted ceiling (9 * 304.8) and a stored level (2743.2) can
-      // differ by an ulp. Ignore only floating point noise at a shared face.
       const lower = Math.max(x.bottom, y.bottom);
       const upper = Math.min(x.top, y.top);
-      return upper - lower > Number.EPSILON * Math.max(1, Math.abs(lower), Math.abs(upper));
+      return upper - lower > elevationNoise(lower, upper);
     })) {
       problems.push(`Spaces ${a} and ${b} overlap in height and plan. Check the level elevations and ceilings.`);
       break;
