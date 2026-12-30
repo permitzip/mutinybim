@@ -2986,6 +2986,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
   },
   {
+    name: "lateral-wind-diaphragm-shearwall",
+    title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
+    builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",
+    topics: ["structural calc", "wind", "wind pressure", "wind mwfrs", "mwfrs", "directional procedure", "asce 7", "asce 7-22", "velocity pressure", "qz", "qh", "gcpi", "diaphragm", "diaphragm shear", "chord force", "shear wall", "shear wall unit shear", "unit shear", "hold-down", "hold down", "hold-down tension", "overturning", "lateral load", "calc block", "S-702", "S-703"],
+  },
+  {
     name: "load-calculation-report",
     title: "Load calculation report on a sheet",
     fixture: "showcase",
