@@ -938,7 +938,7 @@ export function joinsOvalSaddle(elements: Elements, seg: RunSegment, end: "start
   const link = seg.links[end];
   if (!link || seg.size.shape !== "oval" || seg.flex) return false;
   const tap = elements[link.elementId];
-  if (tap?.kind !== "run_fitting" || tap.fittingType !== "tap" || tap.ports[0]?.link?.elementId !== seg.id) return false;
+  if (tap?.kind !== "run_fitting" || tap.fittingType !== TAP_FITTING || tap.ports[0]?.link?.elementId !== seg.id) return false;
   const rim = fittingBody(elements, tap).tubes[0]?.rings[0];
   return rim?.shape === "oval" && rim.saddle !== undefined;
 }
