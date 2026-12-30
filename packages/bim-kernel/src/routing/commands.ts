@@ -60,6 +60,7 @@ import { routeFittingOverrides } from "./route-fitting-slots";
 import { routeFittingsWords } from "./fitting-choice-words";
 import { isFaceConnection } from "./topology";
 import { attachRunFace, attachRunFaceCommandSchema } from "./run-face";
+import { setRunLevel, setRunLevelSchema } from "./run-level";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
 import { setBranchSystem, setBranchSystemSchema } from "./branch-system";
 import { OPPOSITE_BRANCH_PORT, oppositeBranchAt, partAtBranchEnd } from "./hosted-double";
@@ -147,6 +148,7 @@ export const routingCommandSchemas = [
   setBranchSystemSchema,
   joinPartsCommandSchema,
   attachRunFaceCommandSchema,
+  setRunLevelSchema,
 ] as const;
 
 export const routingCommandSchema = z.discriminatedUnion("type", [...routingCommandSchemas]);
@@ -1733,13 +1735,15 @@ export function executeRoutingCommand(model: ModelState, command: RoutingCommand
       return setBranchSystem(model, command);
     case "attach_run_face":
       return attachRunFace(model, command);
+    case "set_run_level":
+      return setRunLevel(model, command);
     case "join_parts":
       return joinParts(model, command);
   }
 }
 
 export function isRoutingCommand(command: { type: string }): command is RoutingCommand {
-  return command.type === "route_run" || command.type === "set_branch_system" || command.type === "connect_runs" || command.type === "disconnect_run" || command.type === "join_parts" || command.type === "attach_run_face";
+  return command.type === "route_run" || command.type === "set_branch_system" || command.type === "connect_runs" || command.type === "disconnect_run" || command.type === "join_parts" || command.type === "attach_run_face" || command.type === "set_run_level";
 }
 
 /** The insulation a route gets: what it asks for (null: none), else its system's default. */

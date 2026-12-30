@@ -5647,6 +5647,60 @@ export default defineScript({
 });
 ```
 
+## Put the top of a stack on the floor it passes
+
+Draws a vent stack from Level 1 up through Level 2 with a branch near the top, then puts the upper piece on Level 2 with routes.changeLevel. The pipe stays where it is, still joined below and to its branch; its height now reads from Level 2.
+
+Run it: `npm run example -- run-level`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/run-level.ts`](../../packages/bim-script/examples/run-level.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Put the top of a stack on the floor it passes.
+ *
+ * A vent stack is drawn in one go from Level 1. Its upper piece runs through
+ * Level 2, but its heights are still measured from Level 1. `routes.changeLevel`
+ * puts that piece on Level 2 without moving it: it stays joined to the pipe
+ * below and to its branch, and its height reads from Level 2. With
+ * `keep: "offset"` a run keeps its height above the level and moves instead.
+ *
+ * Run it: `npm run example -- run-level`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Outside the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(1700 + x), y: ft(1400 + y) });
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // The model's own Level 2 when it has one, else one 12 ft up.
+    const l2 = ctx.model.levels().find((l) => l.name === "Level 2")?.id ?? building.level(ctx, { name: "Level 2", elevation: ft(12) });
+    const system = { id: "run-level-vent", kind: "vent" as const, name: "Vent (level change demo)" };
+    const startOf = (id: string) => Reflect.get(ctx.model.get(id), "start") as { z: number };
+
+    const stack = routes.along(ctx, { id: "run-level-stack", level: l1, domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system, height: ft(1), points: [at(0, 0), { ...at(0, 0), height: ft(20) }] });
+    // The stack is cut at each floor it passes; the last piece is the one through Level 2.
+    let n = 1;
+    while (ctx.model.find(stack.segment(n + 1))) n++;
+    const upper = stack.segment(n);
+    routes.branch(ctx, { id: "run-level-branch", trunk: upper, level: l1, domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system, height: ft(18), slope: { rise: units.in(0), per: ft(1) }, points: [at(0, 0), at(6, 0)] });
+
+    const before = startOf(upper).z;
+    const moved = routes.changeLevel(ctx, { ids: [upper], level: l2 });
+    const after = startOf(upper).z;
+
+    ctx.report("level change", { pieces: moved.elementIds, heightAboveLevel1Mm: Math.round(before), heightAboveLevel2Mm: Math.round(after) });
+    ctx.note({ publicNote: "Put the upper piece of a synthetic vent stack on Level 2 without moving it." });
+    ctx.label("Put the top of the vent stack on Level 2, in place");
+  },
+});
+```
+
 ## Move roof equipment to a lowered roof
 
 Lowers the equipment on a roof by 4'-0" to a new roof level with equipment.changeLevel: EF-1 goes from its cap slab onto the new roof's cap slab and still stands on it, HP-1 keeps its 2'-4" stand and the refrigerant line set it is the source of to AH-1 indoors, and EF-2 takes the exhaust riser from a Level 1 ceiling grille with it (the riser shrinks 4'-0" and stays joined). Each part keeps its id, type, mark, values, position and rotation, in one undo step; keep: "elevation" instead keeps where it is in the building.
@@ -15347,6 +15401,29 @@ export default defineScript({
 });
 ```
 
+## Prepare a showcase release
+
+Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.
+
+Run it: `npm run example -- showcase-snapshot --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/showcase-snapshot.ts`](../../packages/bim-script/examples/showcase-snapshot.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run npm run example -- showcase-snapshot --showcase to inspect the private walk.
+import { defineScript, rendering } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked the private guest walk before preparing a release." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { revision, startViewId, records, shapes, omitted } = rendering.showcaseSnapshot(ctx);
+    ctx.report("Private walk preview", { revision, startViewId, records, shapes, omitted });
+  },
+});
+```
+
 ## Look of a place: time of day, dark, fog, lamps, flashlight
 
 One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.
@@ -23250,6 +23327,73 @@ export default defineScript({
     ctx.report("Draft for an outside reader", draft.length ? draft : [story.total ? "No more decisions on this page." : "No decisions are recorded on this model yet."]);
     ctx.report("Private notes this draft could not see", documents.audienceWithheld(ctx).notes);
     ctx.report("Private notes in the draft", story.entries.filter((entry) => entry.privateNote !== undefined).length);
+  },
+});
+```
+
+## Independent outline and hatch/fill colours on 2D regions
+
+A plan placed on a sheet with a red-hatched setback region under an independent blue dashed outline and a green solid-filled zone under an orange outline, keeping Black-only print monochrome.
+
+Run it: `npm run example -- region-colours`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/region-colours.ts`](../../packages/bim-script/examples/region-colours.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Independent outline and hatch/fill colours on 2D drafted regions (#525).
+ *
+ * Draws a red-hatched setback region with a navy dashed outline and a teal
+ * solid-filled zone with a dark outline on a plan view placed on a sheet.
+ * Outline colour (`colour`) and hatch/fill colour (`fillColour`) stay
+ * independent, and Black-only print mode renders both in monochrome.
+ */
+import { building, defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const xy = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Draw 2D filled regions with independent outline and hatch/fill colours." },
+  reads: { levels: true, kinds: ["view", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const plan = documents.planView(ctx, {
+      level,
+      name: "Setback Plan",
+      scale: 100,
+      crop: { from: xy(0, 0), to: xy(60, 40) },
+    });
+    const sheet = documents.sheet(ctx, { number: "C-101", name: "Setback Colours", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: mm(260), y: mm(200) });
+
+    // Red diagonal hatch with an independent blue dashed outline.
+    const setbackId = drafting.region(ctx, {
+      view: plan,
+      rect: { corner: xy(5, 5), opposite: xy(28, 25) },
+      hatch: "diagonal",
+      pattern: "dashed",
+      colour: "#2563eb",
+      fillColour: "#dc2626",
+    });
+
+    // Green solid fill with an independent dark-orange outline.
+    const zoneId = drafting.region(ctx, {
+      view: plan,
+      rect: { corner: xy(32, 5), opposite: xy(55, 25) },
+      hatch: "solid",
+      colour: "#ea580c",
+      fillColour: "#16a34a",
+    });
+
+    ctx.report("Coloured regions", {
+      viewId: plan,
+      sheetId: sheet,
+      setback: { id: setbackId, outlineColour: "#2563eb", fillColour: "#dc2626", hatch: "diagonal" },
+      zone: { id: zoneId, outlineColour: "#ea580c", fillColour: "#16a34a", hatch: "solid" },
+    });
+    ctx.label("Add 2D regions with independent outline and hatch/fill colours");
   },
 });
 ```
@@ -31852,6 +31996,57 @@ export default defineScript({
     const review = electrical.conduitReview(ctx, segmentId);
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
+  },
+});
+```
+
+## Check EMT fill for a phase-only branch
+
+Preview a WH-1 span with three phases, zero neutrals and an equipment ground. Check installed fill and the current-carrying count together.
+
+Run it: `npm run example -- phase-only-fill --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/phase-only-fill.ts`](../../packages/bim-script/examples/phase-only-fill.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview a three-pole branch without a neutral on a fresh, disposable Showcase.
+ * This models a sample span only. Run npm run example -- phase-only-fill --showcase.
+ */
+import { defineScript, electrical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const linkId = "ckt-hp-wh";
+    const mark = "WH30";
+    if (!ctx.model.find(linkId) || !ctx.model.find("L1") || !ctx.model.find("wh-1")) {
+      ctx.report("Branch", "Open a fresh Showcase to review the WH-1 branch.");
+      return;
+    }
+    const design = routes.serviceDesign(ctx, linkId, "electrical");
+    if (ctx.model.find("etype:feeder:" + mark) || routes.serviceRuns(ctx, linkId).length ||
+        (design && typeof design === "object" && ("conductors" in design || "feederType" in design))) {
+      throw new Error("Use a fresh Showcase without a WH30 type, assigned WH-1 segments or conductor overrides.");
+    }
+    ctx.note({ publicNote: "Preview one EMT span for WH-1 with three phase conductors and an equipment ground." });
+    ctx.edit({ type: "save_catalog_entry", entry: {
+      type: "feeder_type", mark, ratingA: 30, poles: 3, insulation: "THHN", description: "WH-1 phase only",
+      conductors: { sets: 1, material: "cu", phaseSize: "10", neutralCount: 0, groundSize: "10" },
+      conduit: { type: "emt", tradeSize: "1/2" }, conduitBelowGrade: null,
+    } });
+    const run = routes.along(ctx, {
+      level: "L1", domain: "conduit", size: routes.conduit(units.in(0.5), "emt"),
+      system: { id: "wh30-power", kind: "power", name: "WH-1 branch" }, height: units.ft(9),
+      points: [4, 8].map(y => ({ x: units.ft(2), y: units.ft(y) })),
+    });
+    const segmentId = run.segment(1);
+    ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: mark }, realizedBy: [segmentId] });
+    const review = electrical.conduitReview(ctx, segmentId);
+    ctx.report("WH-1 fill", review.status === "unverified" ? review.reason : {
+      phaseOnly: review.phaseOnlyLinkIds, conductors: review.conductors, areaIn2: review.areaIn2,
+      fill: review.status, adjustment: review.adjustment,
+    });
   },
 });
 ```
@@ -54287,6 +54482,64 @@ export default defineScript({
 });
 ```
 
+## See whose plans draw an imported object in ink
+
+Draws the objects imported on Showcase G-921 on an architectural, a structural and a plumbing plan and reports, for each object, the discipline it is stored under, the disciplines its IFC class belongs to and its tone on each plan. The planters and the boulder, which their file calls only objects, are in ink on all three; the roof plate, an IFC slab, is grey on the plumbing plan.
+
+Run it: `npm run example -- imported-object-disciplines --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/imported-object-disciplines.ts`](../../packages/bim-script/examples/imported-object-disciplines.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- imported-object-disciplines --showcase
+ *
+ * Whose plans draw an imported object in ink?
+ *
+ * An IFC object that fits no category comes in as a generic model, stored under
+ * the discipline "general". A view drawn for one discipline still shows it as
+ * that discipline's own work when its IFC class belongs there. Showcase sheet
+ * G-921 has four such objects: two planters and a boulder their file calls only
+ * "an object", which every discipline draws in ink, and a roof plate, an IFC
+ * slab, which is the architect's and the structural engineer's.
+ *
+ * The script draws the four on a plan for each of three disciplines and reads
+ * `documents.planVisibility`: `discipline` is what is stored and never changes,
+ * `drawnFor` lists whose plans draw the object in ink, `tone` is how this plan
+ * prints it. On an empty model the objects aren't there, so it says so and stops.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+const OBJECTS = ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003", "imp.showcase-mesh.3mEsH0RoofPlate0000004"];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["imp.showcase-mesh.3mEsH0PlanterA00000001", "imp.showcase-mesh.3mEsH0PlanterB00000002", "imp.showcase-mesh.3mEsH0Boulder000000003", "imp.showcase-mesh.3mEsH0RoofPlate0000004"] },
+  parameters: {},
+  run(ctx) {
+    const objects = OBJECTS.flatMap((id) => ctx.model.find(id) ?? []);
+    if (objects.length === 0) {
+      ctx.report("No imported objects", "This model has none of the objects on G-921. Run with --showcase.");
+      return;
+    }
+    const reports = ["architecture", "structure", "plumbing"].map((discipline) => {
+      const plan = documents.planView(ctx, { level: "Level 1", name: `Imported objects - ${discipline}`, discipline, scale: 100 });
+      return { discipline, elements: documents.planVisibility(ctx, plan).elements };
+    });
+    for (const { id } of objects) {
+      const seen = reports.map(({ discipline, elements }) => ({ discipline, found: elements.find((e) => e.id === id) }));
+      const first = seen[0]?.found;
+      ctx.report(first?.mark ?? id, {
+        storedUnder: first?.discipline,
+        drawnFor: first?.drawnFor,
+        tones: Object.fromEntries(seen.map(({ discipline, found }) => [discipline, found?.tone ?? "not drawn"])),
+      });
+    }
+    ctx.label("Whose plans draw the imported objects in ink");
+    ctx.note({ publicNote: "Adds an architectural, a structural and a plumbing plan of Level 1 to compare how each draws the imported objects." });
+  },
+});
+```
+
 ## Read the mesh file of an object imported as a free-form mesh
 
 Reads the two planters and the faceted boulder on Showcase G-921, imported from an IFC file whose shapes were triangles: each part's mesh file digest, triangle and corner counts, box, volume and surface measured from the mesh, and that the two planters share one file. Makes no edits.
@@ -58962,6 +59215,18 @@ export default defineScript({
         thermal.encodeTracerRuns([3, 4, 2, 2, 3, 4, 5]),
       ],
     });
+    thermal.setTracerPassages(ctx, plan, {
+      runId: grid.runId, watchedIds: [spaceId], method: "Synthetic section order test",
+      routes: [{ label: "Test duct", cells: [
+        { centerMm: [3450, 3000, 700], axis: [1, 0, 0], lengthMm: 400, diameterMm: 200 },
+        { centerMm: [3850, 3000, 700], axis: [1, 0, 0], lengthMm: 400, diameterMm: 200 },
+      ] }],
+      frames: [
+        { seconds: 0, bands: thermal.encodeTracerRuns([0, 0]) },
+        { seconds: 30, bands: thermal.encodeTracerRuns([5, 3]) },
+        { seconds: 60, bands: thermal.encodeTracerRuns([1, 2]) },
+      ],
+    });
     ctx.report("Volume test", { spaceId, plan, runId: grid.runId });
     ctx.label("Attach a test volume to a timed tracer plan");
   },
@@ -59990,7 +60255,7 @@ export default defineScript({
     }));
     const deviation = building.scanDeviation(ctx, { link: scan.link, walls, tolerance: units.mm(10) });
     ctx.report("Deviation from the scan (tolerance 10 mm)", deviation.walls);
-    ctx.label(`Place ${walls.length} walls fitted to the linked scan; ${deviation.beyond} beyond 10 mm`);
+    ctx.label(`Place ${walls.length} walls fitted to the linked scan; ${deviation.beyond} beyond 10 mm, ${deviation.partlyMeasured} not measured along their whole length`);
   },
 });
 ```

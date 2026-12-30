@@ -3,7 +3,7 @@ import { necEdition } from "@permitzip/bim-calc";
 import { GLOBAL_PARTITION, asElementId, codeOfRecordDecision, withUpgradePolicy, type DeterminationElement, type ModelState, type RunSize } from "@permitzip/bim-kernel";
 import { activePackSet, PACK_READ_POINT, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { conduitFill, conduitFillReader, conduitRules, installedConduitFill, type FeederTypeEntry, type FillConductor } from "../src";
+import { conduitFill, conduitFillReader, conduitRules, feederTypeSchema, installedConduitFill, type FeederTypeEntry, type FillConductor } from "../src";
 import { loadType, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const nec = necEdition("2023");
@@ -122,6 +122,81 @@ describe("fill of a shared physical raceway", () => {
     expect(warnings()).toMatchObject([{ elementIds: [id], message: expect.stringMatching(/4 current-carrying.*80%/) }]);
     engine.advance({ ...model, elements: { ...model.elements, c3: { ...c3, realizedBy: [] } } }, [c3.id]);
     expect(warnings()).toHaveLength(0);
+  });
+
+  it.each([2, 3] as const)("counts an explicit %iP phase-only branch and its EGC, never a guessed neutral", (poles) => {
+    const b = referenceDistribution();
+    const wires = { sets: 1, material: "cu" as const, phaseSize: "10", groundSize: "10" };
+    const type = { ...entry, poles, conductors: wires, description: "No neutral" };
+    b.ok({ type: "save_catalog_entry", entry: type });
+    const elementId = b.place("load", poles === 2 ? "equip2" : "mech3", { voltage: poles === 2 ? 208 : 480, load_va: 3000 });
+    b.ok({ type: "create_service_link", sourceId: poles === 2 ? "l1" : "h1", linkId: "branch",
+      members: [{ elementId }], positions: [1, 3, 5].slice(0, poles), electrical: { feederType: type.mark } });
+    b.ok({ type: "route_run", domain: "conduit", levelId: "lvl-1", idPrefix: "raceway", size: half, elevationMm: 2500,
+      system: { id: "power", kind: "power", name: "Power" }, points: [{ x: 0, y: 0 }, { x: 5000, y: 0 }] });
+    b.ok({ type: "edit_service_link", linkId: "branch", realizedBy: [id] });
+    const model = () => ({ ...b.head, elements: { ...b.head.elements, nec: code } });
+    const read = () => conduitFillReader(model())(id);
+    // Missing evidence stays unknown, even with a suggestive description.
+    expect(read()).toMatchObject({ status: "unverified", adjustment: { status: "unverified" } });
+    const engine = new LintEngine([...conduitRules]);
+    engine.build(model(), []);
+    const findings = () => engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => ["conduit-fill", "conduit-ampacity-adjustment"].includes(f.rule));
+    expect(findings()).toMatchObject([{ rule: "conduit-fill" }]);
+    const change = b.ok({ type: "save_catalog_entry", entry: { ...type, conductors: { ...wires, neutralCount: 0 } } });
+    const result = read();
+    expect(result).toMatchObject({ status: "within_limit", conductors: poles + 1, phaseOnlyLinkIds: ["branch"],
+      adjustment: { status: "screen", currentCarrying: poles, factor: 1 } });
+    if (result.status === "unverified") throw new Error(result.reason);
+    // NEC 2023 Ch. 9 Table 5, #10 THHN occupies 0.0211 in² per wire, including the EGC.
+    expect(result.areaIn2).toBeCloseTo(poles === 2 ? 0.0633 : 0.0844, 8);
+    const segment = b.el(id);
+    if (segment.kind !== "run_segment") throw new Error("fixture");
+    const fmc = { ...segment, size: { ...half, conduitType: "fmc" as const } };
+    expect(conduitFillReader({ elements: { ...model().elements, [id]: fmc } })(id)).toMatchObject({
+      status: "within_limit", conduitType: "fmc", allowedIn2: 0.127, phaseOnlyLinkIds: ["branch"],
+      conductors: poles + 1, adjustment: { status: "screen", currentCarrying: poles, factor: 1 },
+    });
+    engine.advance(model(), change.elements.map(e => e.id));
+    expect(findings()).toHaveLength(0);
+    // A replacement set owns its inventory. Never inherit the type's absence declaration.
+    b.ok({ type: "edit_service_link", linkId: "branch", electrical: { conductors: wires } });
+    expect(read()).toMatchObject({ status: "unverified", adjustment: { status: "unverified" } });
+    b.ok({ type: "edit_service_link", linkId: "branch", electrical: { conductors: conductorSet("10") } });
+    expect(read()).toMatchObject({ conductors: poles + 2, adjustment: { status: "neutral_review", unresolvedNeutralLinkIds: ["branch"] } });
+  });
+
+  it("rejects conflicting declarations and reviews only the present multipole neutral on a shared span", () => {
+    const b = referenceDistribution();
+    const wires = { sets: 1, material: "cu" as const, phaseSize: "10", groundSize: "10", neutralCount: 0 as const };
+    const type = { ...entry, mark: "F100T", poles: 3 as const, conductors: wires };
+    for (const invalid of [{ ...type, poles: 1 }, { ...type, conductors: { ...wires, neutralSize: "10" } }]) {
+      expect(feederTypeSchema.safeParse(invalid)).toMatchObject({ success: false });
+    }
+    b.ok({ type: "save_catalog_entry", entry: feederTypeSchema.parse(type) });
+    b.ok({ type: "save_catalog_entry", entry: { ...entry, mark: "F225", poles: 3 } });
+    const { segment } = fixture();
+    const assigned = (name: string) => {
+      const link = b.el(name);
+      if (link.kind !== "service_link") throw new Error("fixture");
+      return { ...link, realizedBy: [segment.id] };
+    };
+    const elements = { ...b.head.elements, [id]: segment, nec: code, "f-t1": assigned("f-t1"), "f-h1": assigned("f-h1") };
+    expect(conduitFillReader({ elements })(id)).toMatchObject({
+      status: "over_limit", conductors: 9, phaseOnlyLinkIds: ["f-t1"], adjustment: {
+        status: "neutral_review", unresolvedNeutralLinkIds: ["f-h1"],
+        minimumCount: { currentCarrying: 6, factor: 0.8 }, maximumCount: { currentCarrying: 7, factor: 0.7 },
+      },
+    });
+    // Bypass the writer as an older or damaged snapshot could.
+    const catalog = b.el("etype:feeder:F100T");
+    if (catalog.kind !== "service_catalog") throw new Error("fixture");
+    for (const patch of [{ neutralSize: "10" }, { neutralCount: 2 }, { groundSize: "" }]) {
+      const corrupt = { ...catalog, entry: { ...type, conductors: { ...wires, ...patch } } };
+      const result = conduitFillReader({ elements: { ...elements, [catalog.id]: corrupt } })(id);
+      expect(result).toMatchObject({ status: "unverified", adjustment: { status: "unverified" } });
+      expect(result).not.toHaveProperty("areaIn2");
+    }
   });
 
   it("keeps multipole neutral duty open without inferring balance or harmonic content", () => {

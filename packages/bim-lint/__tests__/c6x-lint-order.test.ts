@@ -189,7 +189,7 @@ const NOTE_ABOUT_MISSING: Row = [
   "A text note that names an element that was deleted",
 ];
 const PARALLEL_SUPPLY: Row = [
-  "parallel-supply-flow", "warning", "systems", 1, undefined,
+  "parallel-supply-flow", "warning", "systems", 2, undefined,
   "Stored pipe flow counts from one source on a shared supply header",
 ];
 const WATER_DROP: Row = [
