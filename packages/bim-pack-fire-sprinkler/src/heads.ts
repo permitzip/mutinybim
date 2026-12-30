@@ -433,6 +433,10 @@ export function readSprinklerHead(
   if (kFactor === null) missing.push("k_factor");
   if (temperatureRatingF === null) missing.push("temperature_rating_f");
   if (responseType === null) missing.push("response_type");
+  if (coverageType === "extended" || responseType === "esfr") {
+    if (listedMaxAreaFt2 === null) missing.push("listed_max_area_ft2");
+    if (listedMaxSpacingFt === null) missing.push("listed_max_spacing_ft");
+  }
 
   const minFlowGpm =
     kFactor !== null && minPressurePsi > 0

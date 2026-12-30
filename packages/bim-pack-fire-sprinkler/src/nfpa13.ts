@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { inchesOfDn, nominalDn } from "@permitzip/bim-kernel";
 import { measure, qty, to, type Measure } from "@permitzip/bim-units";
 import type { CeilingConstruction, HazardClass, SprinklerTemperatureClass } from "./ids";
 
@@ -32,10 +33,10 @@ export interface HazardCriteria {
   readonly minWallDistanceIn: number;
 }
 
-/** NFPA 13 §10.2.6.3: minimum 6 ft (1.8 m) spacing between standard spray sprinklers to prevent cold soldering. */
+/** NFPA 13 §10.2.5.4: minimum 6 ft (1.8 m) spacing between standard spray sprinklers to prevent cold soldering. */
 export const MIN_HEAD_SPACING_FT = 6;
 export const MIN_HEAD_SPACING_MM = to(qty("length", MIN_HEAD_SPACING_FT, "ft"), "mm");
-export const MIN_HEAD_SPACING_CLAUSE = "NFPA 13 §10.2.6.3";
+export const MIN_HEAD_SPACING_CLAUSE = "NFPA 13 §10.2.5.4 (standard upright/pendent), §10.3.4.4 (sidewall)";
 
 /** NFPA 13 §10.2.5.3.1: minimum 4 in. (102 mm) distance from walls. */
 export const MIN_WALL_DISTANCE_IN = 4;
@@ -60,7 +61,7 @@ export const HAZARD_CRITERIA: Readonly<Record<Exclude<HazardClass, "unprotected_
     label: "Light Hazard",
     classificationClause: "NFPA 13 §4.3.2",
     spacingClause: "NFPA 13 Table 10.2.4.2.1(a)",
-    densityClause: "NFPA 13 Fig. 19.2.3.1.1",
+    densityClause: "NFPA 13 Table 19.2.3.1.1",
     defaultDensityGpmFt2: 0.1,
     defaultRemoteAreaFt2: 1500,
     maxAreaUnobstructedFt2: 225,
@@ -76,7 +77,7 @@ export const HAZARD_CRITERIA: Readonly<Record<Exclude<HazardClass, "unprotected_
     label: "Ordinary Hazard Group 1",
     classificationClause: "NFPA 13 §4.3.3.1",
     spacingClause: "NFPA 13 Table 10.2.4.2.1(b)",
-    densityClause: "NFPA 13 Fig. 19.2.3.1.1",
+    densityClause: "NFPA 13 Table 19.2.3.1.1",
     defaultDensityGpmFt2: 0.15,
     defaultRemoteAreaFt2: 1500,
     maxAreaUnobstructedFt2: 130,
@@ -92,7 +93,7 @@ export const HAZARD_CRITERIA: Readonly<Record<Exclude<HazardClass, "unprotected_
     label: "Ordinary Hazard Group 2",
     classificationClause: "NFPA 13 §4.3.3.2",
     spacingClause: "NFPA 13 Table 10.2.4.2.1(b)",
-    densityClause: "NFPA 13 Fig. 19.2.3.1.1",
+    densityClause: "NFPA 13 Table 19.2.3.1.1",
     defaultDensityGpmFt2: 0.2,
     defaultRemoteAreaFt2: 1500,
     maxAreaUnobstructedFt2: 130,
@@ -108,7 +109,7 @@ export const HAZARD_CRITERIA: Readonly<Record<Exclude<HazardClass, "unprotected_
     label: "Extra Hazard Group 1",
     classificationClause: "NFPA 13 §4.3.4.1",
     spacingClause: "NFPA 13 Table 10.2.4.2.1(c)",
-    densityClause: "NFPA 13 Fig. 19.2.3.1.1",
+    densityClause: "NFPA 13 Table 19.2.3.1.1",
     defaultDensityGpmFt2: 0.3,
     defaultRemoteAreaFt2: 2500,
     maxAreaUnobstructedFt2: 100,
@@ -124,7 +125,7 @@ export const HAZARD_CRITERIA: Readonly<Record<Exclude<HazardClass, "unprotected_
     label: "Extra Hazard Group 2",
     classificationClause: "NFPA 13 §4.3.4.2",
     spacingClause: "NFPA 13 Table 10.2.4.2.1(c)",
-    densityClause: "NFPA 13 Fig. 19.2.3.1.1",
+    densityClause: "NFPA 13 Table 19.2.3.1.1",
     defaultDensityGpmFt2: 0.4,
     defaultRemoteAreaFt2: 2500,
     maxAreaUnobstructedFt2: 100,
@@ -220,7 +221,8 @@ export function temperatureClassFromF(tempF: number): SprinklerTemperatureClass 
 
 export interface PipeScheduleLimit {
   readonly nominalIn: number;
-  readonly minDiameterMm: number;
+  /** DN corresponding to the nominal inch size. */
+  readonly dn: number;
   readonly maxHeadsLight: number;
   readonly maxHeadsOrdinary: number;
 }
@@ -232,27 +234,27 @@ export interface PipeScheduleLimit {
  * Hydraulic calculations govern for hydraulically designed systems.
  */
 export const STEEL_PIPE_SCHEDULE_LIMITS: readonly PipeScheduleLimit[] = [
-  { nominalIn: 1, minDiameterMm: 25, maxHeadsLight: 2, maxHeadsOrdinary: 2 },
-  { nominalIn: 1.25, minDiameterMm: 31, maxHeadsLight: 3, maxHeadsOrdinary: 3 },
-  { nominalIn: 1.5, minDiameterMm: 38, maxHeadsLight: 5, maxHeadsOrdinary: 5 },
-  { nominalIn: 2, minDiameterMm: 50, maxHeadsLight: 10, maxHeadsOrdinary: 10 },
-  { nominalIn: 2.5, minDiameterMm: 63, maxHeadsLight: 30, maxHeadsOrdinary: 20 },
-  { nominalIn: 3, minDiameterMm: 75, maxHeadsLight: 60, maxHeadsOrdinary: 40 },
-  { nominalIn: 3.5, minDiameterMm: 88, maxHeadsLight: 100, maxHeadsOrdinary: 65 },
-  { nominalIn: 4, minDiameterMm: 100, maxHeadsLight: 100, maxHeadsOrdinary: 100 },
-  { nominalIn: 5, minDiameterMm: 125, maxHeadsLight: 100, maxHeadsOrdinary: 160 },
-  { nominalIn: 6, minDiameterMm: 150, maxHeadsLight: 100, maxHeadsOrdinary: 275 },
-];
+  { nominalIn: 1, maxHeadsLight: 2, maxHeadsOrdinary: 2 },
+  { nominalIn: 1.25, maxHeadsLight: 3, maxHeadsOrdinary: 3 },
+  { nominalIn: 1.5, maxHeadsLight: 5, maxHeadsOrdinary: 5 },
+  { nominalIn: 2, maxHeadsLight: 10, maxHeadsOrdinary: 10 },
+  { nominalIn: 2.5, maxHeadsLight: 30, maxHeadsOrdinary: 20 },
+  { nominalIn: 3, maxHeadsLight: 60, maxHeadsOrdinary: 40 },
+  { nominalIn: 3.5, maxHeadsLight: 100, maxHeadsOrdinary: 65 },
+  { nominalIn: 4, maxHeadsLight: 100, maxHeadsOrdinary: 100 },
+  { nominalIn: 5, maxHeadsLight: 100, maxHeadsOrdinary: 160 },
+  { nominalIn: 6, maxHeadsLight: 100, maxHeadsOrdinary: 275 },
+].map((row) => ({ ...row, dn: nominalDn(ftToMm(row.nominalIn / 12)) }));
 
 export function pipeScheduleMaxHeads(
   nominalMm: number,
   hazardGroup: "light" | "ordinary",
 ): { readonly nominalIn: number; readonly maxHeads: number; readonly clause: string } | null {
   if (!Number.isFinite(nominalMm) || nominalMm < MIN_BRANCH_PIPE_MM - 0.5) return null;
-  let matched: PipeScheduleLimit | null = null;
-  for (const row of STEEL_PIPE_SCHEDULE_LIMITS) {
-    if (nominalMm >= row.minDiameterMm - 0.5) matched = row;
-  }
+  // Match NPS and DN through the shared kernel. A 110 mm pipe cannot
+  // silently inherit the 4 inch (DN100) schedule, nor an 8 inch main the 6 inch one.
+  const nps = inchesOfDn(nominalDn(nominalMm));
+  const matched = STEEL_PIPE_SCHEDULE_LIMITS.find((row) => row.nominalIn === nps);
   if (!matched) return null;
   return {
     nominalIn: matched.nominalIn,
@@ -347,7 +349,8 @@ export function effectiveSpacingLimits(
     minWallDistanceMm: to(qty("length", base.minWallDistanceIn, "in"), "mm"),
     densityGpmFt2,
     remoteAreaFt2,
-    spacingClause: base.spacingClause,
+    spacingClause: maxAreaFt2 === baseAreaFt2 && maxSpacingFt === baseSpacingFt
+      ? base.spacingClause : "Sprinkler type or product listing limits, verify with the manufacturer",
     classificationClause: base.classificationClause,
     densityClause: base.densityClause,
   };

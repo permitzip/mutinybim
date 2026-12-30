@@ -223,7 +223,7 @@ export const FIRE_SPRINKLER_PARAMETER_SETS: readonly PackParameterSet[] = [
         kind: "density_sprinkler",
         unit: "gpm/ft2",
         group: "Fire sprinkler",
-        description: "Optional explicit design density overriding NFPA 13 Fig. 19.2.3.1.1 default.",
+        description: "Optional explicit design density overriding NFPA 13 Table 19.2.3.1.1 default.",
       },
       {
         key: FIRE_SPRINKLER_PARAM.remoteAreaFt2,
@@ -233,7 +233,7 @@ export const FIRE_SPRINKLER_PARAMETER_SETS: readonly PackParameterSet[] = [
         kind: "area",
         unit: "ft2",
         group: "Fire sprinkler",
-        description: "Optional explicit area of sprinkler operation overriding NFPA 13 Fig. 19.2.3.1.1 default.",
+        description: "Optional explicit area of sprinkler operation overriding NFPA 13 Table 19.2.3.1.1 default.",
       },
       {
         key: FIRE_SPRINKLER_PARAM.protectionRequired,
@@ -257,7 +257,7 @@ export const FIRE_SPRINKLER_PARAMETER_SETS: readonly PackParameterSet[] = [
 
 const SPACE_CLASSES = ["arch.room", "gen.space"] as const;
 const READS_PART_TYPE = { elementKinds: ["part_type", "run_segment", "run_fitting", "mep_system", "room", "space"] } as const;
-const READS_SPACE_HEADS = { elementKinds: ["part", "part_type"] } as const;
+const READS_SPACE_HEADS = { elementKinds: ["level", "room", "space", "part", "part_type"] } as const;
 
 export const FIRE_SPRINKLER_FIELD_PROVIDER: FieldProvider = {
   id: "fire_sprinkler.fields",
@@ -373,7 +373,7 @@ export const FIRE_SPRINKLER_FIELD_PROVIDER: FieldProvider = {
       valueType: "quantity",
       kind: "density_sprinkler",
       unit: "gpm/ft2",
-      writer: locked("Derived from NFPA 13 Fig. 19.2.3.1.1 (override via fire_sprinkler.design_density_gpm_ft2)."),
+      writer: locked("Derived from NFPA 13 Table 19.2.3.1.1 (override via fire_sprinkler.design_density_gpm_ft2)."),
       group: "Fire sprinkler",
       read: (el) => {
         if (el.kind !== "room" && el.kind !== "space") return null;
@@ -387,7 +387,7 @@ export const FIRE_SPRINKLER_FIELD_PROVIDER: FieldProvider = {
       valueType: "quantity",
       kind: "area",
       unit: "ft2",
-      writer: locked("Derived from NFPA 13 Fig. 19.2.3.1.1 (override via fire_sprinkler.remote_area_ft2)."),
+      writer: locked("Derived from NFPA 13 Table 19.2.3.1.1 (override via fire_sprinkler.remote_area_ft2)."),
       group: "Fire sprinkler",
       read: (el) => {
         if (el.kind !== "room" && el.kind !== "space") return null;
@@ -403,9 +403,10 @@ export const FIRE_SPRINKLER_FIELD_PROVIDER: FieldProvider = {
       unit: "ft2",
       writer: locked("Derived from NFPA 13 Table 10.2.4.2.1."),
       group: "Fire sprinkler",
-      read: (el) => {
+      deps: READS_SPACE_HEADS,
+      read: (el, ctx) => {
         if (el.kind !== "room" && el.kind !== "space") return null;
-        return resolveSpaceHazard(el).limits?.maxAreaFt2 ?? null;
+        return sprinklerSpatialIndexOf({ elements: ctx.elements }).evaluationsBySpaceId.get(el.id)?.effectiveLimits?.maxAreaFt2 ?? null;
       },
     },
     {
@@ -417,9 +418,10 @@ export const FIRE_SPRINKLER_FIELD_PROVIDER: FieldProvider = {
       unit: "ft",
       writer: locked("Derived from NFPA 13 Table 10.2.4.2.1."),
       group: "Fire sprinkler",
-      read: (el) => {
+      deps: READS_SPACE_HEADS,
+      read: (el, ctx) => {
         if (el.kind !== "room" && el.kind !== "space") return null;
-        return resolveSpaceHazard(el).limits?.maxSpacingFt ?? null;
+        return sprinklerSpatialIndexOf({ elements: ctx.elements }).evaluationsBySpaceId.get(el.id)?.effectiveLimits?.maxSpacingFt ?? null;
       },
     },
     {
@@ -439,8 +441,25 @@ export const FIRE_SPRINKLER_FIELD_PROVIDER: FieldProvider = {
       },
     },
     {
+      path: "fire_sprinkler.largest_grid_area",
+      label: "Largest S × L",
+      classes: SPACE_CLASSES,
+      valueType: "quantity",
+      kind: "area",
+      unit: "ft2",
+      writer: locked("Largest head protection area in a complete standard-spray grid."),
+      group: "Fire sprinkler",
+      deps: READS_SPACE_HEADS,
+      read: (el, ctx) => {
+        if (el.kind !== "room" && el.kind !== "space") return null;
+        const result = sprinklerSpatialIndexOf({ elements: ctx.elements }).evaluationsBySpaceId.get(el.id);
+        if (!result || result.unprotected || !result.gridAreas.length || result.gridAreas.length !== result.heads.length) return null;
+        return result.gridAreas.reduce((maximum, h) => Math.max(maximum, h.areaFt2), 0);
+      },
+    },
+    {
       path: "fire_sprinkler.actual_area_per_head",
-      label: "Actual area / head",
+      label: "Average area / head",
       classes: SPACE_CLASSES,
       valueType: "quantity",
       kind: "area",
@@ -499,7 +518,8 @@ export const FIRE_SPRINKLER_HAZARD_SCHEDULE: ScheduleDefinitionV2 = {
     col("fire_sprinkler.required_density", "DENSITY"),
     col("fire_sprinkler.max_area_per_head", "MAX AREA/HD"),
     col("fire_sprinkler.head_count", "HEADS"),
-    col("fire_sprinkler.actual_area_per_head", "ACT AREA/HD"),
+    col("fire_sprinkler.actual_area_per_head", "AVG AREA/HD"),
+    col("fire_sprinkler.largest_grid_area", "LARGEST S × L"),
   ],
   filters: [{ path: FIRE_SPRINKLER_PARAM.hazardClass, op: "present" }],
   sort: [{ path: "number", direction: "asc" }],
@@ -531,7 +551,7 @@ export const FIRE_SPRINKLER_LIBRARY_ROWS: readonly LibraryRow[] = [
       key: "fire_sprinkler.hazard_spaces",
       name: "Fire sprinkler hazard & coverage schedule",
       discipline: "fire_protection",
-      description: "Classified rooms with NFPA 13 hazard class, design density, max area per head, placed head count, and actual area per head.",
+      description: "Classified rooms with NFPA 13 hazard class, design density, max area per head, placed head count, average area and largest S × L.",
       definition: FIRE_SPRINKLER_HAZARD_SCHEDULE,
     },
   },

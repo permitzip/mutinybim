@@ -3,6 +3,8 @@ import {
   SERVICES_REGISTRY_FEATURE,
   elementsOfKind,
   isLiveElement,
+  runNeighbours,
+  runNodeElementId,
   type BimElement,
   type MepSystem,
   type ModelState,
@@ -19,7 +21,8 @@ import {
   type FireSprinklerServiceId,
   type SprinklerPipeRole,
 } from "./ids";
-import { listSprinklerHeads, type SprinklerHeadData } from "./heads";
+import { sprinklerSpatialIndexOf } from "./spaces";
+import type { SprinklerHeadData } from "./heads";
 import { defaultHazenWilliamsC, MIN_BRANCH_PIPE_MM, pipeScheduleMaxHeads } from "./nfpa13";
 
 const dist = (predefinedType: string, objectType?: string) => ({
@@ -121,7 +124,9 @@ export interface SprinklerPipeSegmentSummary {
   readonly hazenWilliamsC: number;
   readonly lengthMm: number;
   readonly directHeadIds: readonly string[];
-  readonly downstreamHeadCount: number;
+  /** Counts through a loop depend on the hydraulic split. No tree estimate is reported there. */
+  readonly downstreamHeadCount: number | null;
+  readonly scheduleNote: string | null;
   readonly undersizedBranch: boolean;
   readonly pipeScheduleMaxHeads: number | null;
   readonly pipeScheduleClause: string | null;
@@ -158,7 +163,17 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
   if (hit) return hit;
 
   const elements = model.elements;
-  const heads = listSprinklerHeads(model);
+  const { heads, evaluationsBySpaceId } = sprinklerSpatialIndexOf(model);
+  // Combine every applicable room and space classification. An engineering
+  // space must not lose its higher hazard to the alphabetically first room.
+  const LIGHT = 1, ORDINARY = 2, EXTRA = 4, UNKNOWN = 8;
+  const headHazards = new Map<string, number>();
+  for (const { heads: localHeads, space } of evaluationsBySpaceId.values()) {
+    const hazard = space.hazardClass;
+    if (!hazard || hazard === "unprotected_exempt") continue;
+    const bit = hazard === "light" ? LIGHT : hazard.startsWith("ordinary") ? ORDINARY : EXTRA;
+    for (const h of localHeads) headHazards.set(h.id, (headHazards.get(h.id) ?? 0) | bit);
+  }
 
   const fpSystems: MepSystem[] = [];
   const fpSystemById = new Map<string, MepSystem>();
@@ -238,37 +253,22 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
       sv.add(u);
     };
 
-    const segMap = new Map<string, RunSegment>();
-    for (const seg of segs) {
-      segMap.set(seg.id, seg);
-      if (!adj.has(seg.id)) adj.set(seg.id, new Set<string>());
-      for (const link of [seg.links.start, seg.links.end]) {
-        if (!link) continue;
-        const peer = elements[link.elementId];
+    const segMap = new Map<string, RunSegment>(segs.map((seg) => [seg.id, seg]));
+    // Keep port identity through inline valves. Parts may have independent
+    // circuits; joining all ports of the same part would invent flow paths.
+    const nodes: string[] = [...segs, ...fittings].map((n) => n.id);
+    const seen = new Set(nodes);
+    for (const node of nodes) {
+      for (const id of runNeighbours(elements, node)) {
+        const peer = elements[runNodeElementId(id)];
         if (!peer || !isLiveElement(peer)) continue;
-        if ((peer.kind === "run_segment" || peer.kind === "run_fitting") && peer.systemId === sys.id) {
-          addEdge(seg.id, peer.id);
-        }
-      }
-      for (const brId of seg.branches) {
-        const br = elements[brId];
-        if (br && isLiveElement(br) && br.kind === "run_fitting" && br.systemId === sys.id) {
-          addEdge(seg.id, br.id);
-        }
-      }
-    }
-    for (const fit of fittings) {
-      if (!adj.has(fit.id)) adj.set(fit.id, new Set<string>());
-      if (fit.host && segMap.has(fit.host.segmentId)) {
-        addEdge(fit.id, fit.host.segmentId);
-      }
-      for (const port of fit.ports) {
-        if (!port.link) continue;
-        const peer = elements[port.link.elementId];
-        if (!peer || !isLiveElement(peer)) continue;
-        if ((peer.kind === "run_segment" || peer.kind === "run_fitting") && peer.systemId === sys.id) {
-          addEdge(fit.id, peer.id);
-        }
+        if (peer.kind === "part") {
+          if (!seen.has(id)) {
+            nodes.push(id);
+            seen.add(id);
+          }
+        } else if ((peer.kind !== "run_segment" && peer.kind !== "run_fitting") || peer.systemId !== sys.id) continue;
+        addEdge(node, id);
       }
     }
 
@@ -281,23 +281,6 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
       if (role === "branch_line") return 1;
       return 0;
     };
-    let rootId: string | null =
-      sys.entryId && segMap.has(sys.entryId) ? sys.entryId : null;
-    if (!rootId && segs.length > 0) {
-      let best = segs[0];
-      for (const seg of segs) {
-        if (!best) {
-          best = seg;
-          continue;
-        }
-        const rp = rolePriority(seg) - rolePriority(best);
-        if (rp > 0 || (rp === 0 && (pipeNominalMmOf(seg) ?? 0) > (pipeNominalMmOf(best) ?? 0))) {
-          best = seg;
-        }
-      }
-      rootId = best ? best.id : null;
-    }
-
     // Traverse from root (and any disconnected components) via BFS tree to accumulate downstream head counts.
     // Order component roots by supply priority (entryId > riser > feed_main > cross_main > larger nominal pipe > more hosted branches > longer run).
     const segLen = (seg: RunSegment): number =>
@@ -315,7 +298,11 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
         return a.id.localeCompare(b.id);
       })
       .map((s) => s.id);
+    const rootId = sys.entryId && segMap.has(sys.entryId) ? sys.entryId : sortedSegIds[0] ?? null;
     const downstreamCount = new Map<string, number>();
+    const looped = new Set<string>();
+    // Carry a bit per hazard family upstream, alongside the count.
+    const hazards = new Map<string, number>();
     const visited = new Set<string>();
     const roots = rootId ? [rootId, ...sortedSegIds] : sortedSegIds;
 
@@ -326,12 +313,14 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
       const queue: string[] = [startNode];
       visited.add(startNode);
       parent.set(startNode, null);
-      while (queue.length > 0) {
-        const curr = queue.shift();
+      let degreeSum = 0;
+      for (let q = 0; q < queue.length; q++) {
+        const curr = queue[q];
         if (!curr) break;
         order.push(curr);
         const neighbors = adj.get(curr);
         if (!neighbors) continue;
+        degreeSum += neighbors.size;
         for (const nxt of neighbors) {
           if (visited.has(nxt)) continue;
           visited.add(nxt);
@@ -339,15 +328,23 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
           queue.push(nxt);
         }
       }
+      // An undirected connected tree has exactly n - 1 edges. Never size
+      // a loop from whichever path the traversal happened to visit first.
+      if (degreeSum >= 2 * order.length) for (const id of order) looped.add(id);
       // Post-order accumulation: leaves up to root.
       for (let i = order.length - 1; i >= 0; i -= 1) {
         const nodeId = order[i];
         if (!nodeId) continue;
-        const own = directHeadsByNode.get(nodeId)?.length ?? 0;
+        const direct = directHeadsByNode.get(nodeId) ?? [];
+        const own = direct.length;
+        let mask = hazards.get(nodeId) ?? 0;
+        for (const head of direct) mask |= headHazards.get(head.id) ?? UNKNOWN;
+        hazards.set(nodeId, mask);
         const currTotal = (downstreamCount.get(nodeId) ?? 0) + own;
         downstreamCount.set(nodeId, currTotal);
         const p = parent.get(nodeId);
         if (p) {
+          hazards.set(p, (hazards.get(p) ?? 0) | mask);
           downstreamCount.set(p, (downstreamCount.get(p) ?? 0) + currTotal);
         }
       }
@@ -365,10 +362,22 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
         seg.end.y - seg.start.y,
         seg.end.z - seg.start.z,
       );
-      const dsCount = downstreamCount.get(seg.id) ?? 0;
-      const undersizedBranch = nomMm !== null && nomMm < MIN_BRANCH_PIPE_MM - 0.5;
-      // Use Ordinary Hazard steel pipe-schedule limit as conservative screening check when > 0 heads downstream.
-      const sched = nomMm !== null && dsCount > 0 ? pipeScheduleMaxHeads(nomMm, "ordinary") : null;
+      const dsCount = looped.has(seg.id) ? null : downstreamCount.get(seg.id) ?? 0;
+      const material = pipeMaterialOf(seg);
+      const steel = material === "black_steel" || material === "steel" || material === "galvanized";
+      const undersizedBranch = steel && nomMm !== null && nomMm < MIN_BRANCH_PIPE_MM - 0.5;
+      const mask = hazards.get(seg.id) ?? 0;
+      const light = nomMm === null ? null : pipeScheduleMaxHeads(nomMm, "light");
+      const ordinary = nomMm === null ? null : pipeScheduleMaxHeads(nomMm, "ordinary");
+      // A common limit can screen an unclassified branch, but never apply a
+      // steel table to copper or CPVC, or a light/ordinary table to extra hazard.
+      const scheduleNote = dsCount === null ? "Looped network. Check hydraulic distribution."
+        : !steel ? "Steel pipe schedules do not apply. Verify material and listing."
+        : !light || !ordinary ? "No steel schedule limit for this nominal size."
+        : (mask & EXTRA) ? "Extra hazard. Check hydraulic design."
+        : mask !== LIGHT && mask !== ORDINARY && light.maxHeads !== ordinary.maxHeads
+          ? "Mixed or unknown hazard. Verify the applicable schedule." : null;
+      const sched = !scheduleNote && dsCount ? (mask === LIGHT ? light : ordinary) : null;
       const summary: SprinklerPipeSegmentSummary = {
         id: seg.id,
         systemId: sys.id,
@@ -376,7 +385,8 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
         levelId: seg.levelId,
         pipeRole: role,
         nominalMm: nomMm,
-        material: pipeMaterialOf(seg) ?? null,
+        material: material ?? null,
+        scheduleNote,
         hazenWilliamsC: pipeHazenWilliamsC(seg, sysKind),
         lengthMm: Number(lengthMm.toFixed(1)),
         directHeadIds: directHeads.map((h) => h.id),
@@ -384,7 +394,7 @@ export function analyzeFireSprinklerNetwork(model: Pick<ModelState, "elements">)
         undersizedBranch,
         pipeScheduleMaxHeads: sched ? sched.maxHeads : null,
         pipeScheduleClause: sched ? sched.clause : null,
-        pipeScheduleExceeded: sched !== null && dsCount > sched.maxHeads,
+        pipeScheduleExceeded: sched !== null && dsCount !== null && dsCount > sched.maxHeads,
       };
       segSummaries.push(summary);
       segmentById.set(seg.id, summary);

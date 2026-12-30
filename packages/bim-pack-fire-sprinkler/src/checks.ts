@@ -9,6 +9,7 @@ import {
   MIN_BRANCH_PIPE_CLAUSE,
   MIN_BRANCH_PIPE_MM,
   MIN_HEAD_SPACING_CLAUSE,
+  ftToMm,
   MIN_WALL_DISTANCE_CLAUSE,
 } from "./nfpa13";
 import { analyzeFireSprinklerNetwork, isDryOrPreactionService, isFireSprinklerService } from "./services";
@@ -68,7 +69,7 @@ export const FIRE_SPRINKLER_MAX_SPACING_RULE: RuleDef = {
   title: "Sprinkler head spacing exceeds NFPA 13 maximum (Table 10.2.4.2.1)",
   scope: "element",
   kinds: ["room", "space"],
-  reads: ["part", "part_type"],
+  reads: ["level", "room", "space", "part", "part_type"],
   run(ctx, el) {
     if (el.kind !== "room" && el.kind !== "space") return;
     const idx = sprinklerSpatialIndexOf(ctx.model);
@@ -90,24 +91,24 @@ export const FIRE_SPRINKLER_MAX_SPACING_RULE: RuleDef = {
         "error",
         [el.id, pair.a.id, pair.b.id],
         mid,
-        `${pair.a.mark}–${pair.b.mark} spacing ${lengthText(pair.distanceMm, unitSys)} exceeds ${lengthText(lim.maxSpacingMm, unitSys)} max (${lim.spacingClause}).`,
+        `${pair.a.mark}–${pair.b.mark} spacing ${lengthText(pair.distanceMm, unitSys)} exceeds ${lengthText((pair.limits ?? lim).maxSpacingMm, unitSys)} max (${(pair.limits ?? lim).spacingClause}).`,
       );
     }
   },
 };
 
 /**
- * 2. NFPA 13 §10.2.6.3 — Minimum 6 ft (1.8 m) spacing between sprinklers to prevent cold soldering.
+ * 2. NFPA 13 §10.2.5.4 — Minimum 6 ft (1.8 m) spacing between sprinklers to prevent cold soldering.
  */
 export const FIRE_SPRINKLER_MIN_SPACING_RULE: RuleDef = {
   id: FIRE_SPRINKLER_LINT.minHeadSpacing,
   version: 1,
   pack: FIRE_SPRINKLER_PACK_ID,
   severity: "warning",
-  title: "Sprinkler heads closer than 6 ft minimum cold-soldering spacing (NFPA 13 §10.2.6.3)",
+  title: "Sprinkler heads closer than their cold-soldering spacing",
   scope: "element",
   kinds: ["room", "space"],
-  reads: ["part", "part_type"],
+  reads: ["level", "room", "space", "part", "part_type"],
   run(ctx, el) {
     if (el.kind !== "room" && el.kind !== "space") return;
     const idx = sprinklerSpatialIndexOf(ctx.model);
@@ -129,7 +130,7 @@ export const FIRE_SPRINKLER_MIN_SPACING_RULE: RuleDef = {
         "warning",
         [el.id, pair.a.id, pair.b.id],
         mid,
-        `${pair.a.mark}–${pair.b.mark} spacing ${lengthText(pair.distanceMm, unitSys)} is under ${lengthText(lim.minSpacingMm, unitSys)} min (${MIN_HEAD_SPACING_CLAUSE}, cold soldering).`,
+        `${pair.a.mark}–${pair.b.mark} spacing ${lengthText(pair.distanceMm, unitSys)} is under ${lengthText(ftToMm(pair.minimumFt ?? lim.minSpacingFt), unitSys)} min (${pair.minimumFt === 8 ? "NFPA 13 extended coverage, verify listing and baffle exceptions" : MIN_HEAD_SPACING_CLAUSE}, cold soldering).`,
       );
     }
   },
@@ -146,7 +147,7 @@ export const FIRE_SPRINKLER_WALL_DISTANCE_RULE: RuleDef = {
   title: "Sprinkler distance to wall outside NFPA 13 limits (§10.2.5.2.1 / §10.2.5.3.1)",
   scope: "element",
   kinds: ["room", "space"],
-  reads: ["part", "part_type"],
+  reads: ["level", "room", "space", "part", "part_type"],
   run(ctx, el) {
     if (el.kind !== "room" && el.kind !== "space") return;
     const idx = sprinklerSpatialIndexOf(ctx.model);
@@ -154,7 +155,6 @@ export const FIRE_SPRINKLER_WALL_DISTANCE_RULE: RuleDef = {
     if (!evalRes || !evalRes.effectiveLimits || evalRes.wallFindings.length === 0) return;
 
     const unitSys = unitSystemOf(ctx.model);
-    const lim = evalRes.effectiveLimits;
     const z = evalRes.heads[0]?.offsetMm ?? 2700;
     for (const wf of evalRes.wallFindings) {
       if (wf.kind === "too_close") {
@@ -165,7 +165,7 @@ export const FIRE_SPRINKLER_WALL_DISTANCE_RULE: RuleDef = {
           "error",
           wf.headId ? [el.id, wf.headId] : [el.id],
           { x: wf.point.x, y: wf.point.y, z },
-          `${wf.headMark ?? "Head"} is ${lengthText(wf.distanceMm, unitSys)} from wall, under ${lengthText(lim.minWallDistanceMm, unitSys)} min (${MIN_WALL_DISTANCE_CLAUSE}).`,
+          `${wf.headMark ?? "Head"} is ${lengthText(wf.distanceMm, unitSys)} from wall, under ${lengthText(wf.limitMm, unitSys)} min (${MIN_WALL_DISTANCE_CLAUSE}).`,
         );
       } else {
         emitAt(
@@ -175,7 +175,7 @@ export const FIRE_SPRINKLER_WALL_DISTANCE_RULE: RuleDef = {
           "error",
           [el.id],
           { x: wf.point.x, y: wf.point.y, z },
-          `Room ${evalRes.space.number} wall distance ${lengthText(wf.distanceMm, unitSys)} exceeds ${lengthText(lim.maxWallDistanceMm, unitSys)} max (${MAX_WALL_DISTANCE_CLAUSE}).`,
+          `Room ${evalRes.space.number} wall distance ${lengthText(wf.distanceMm, unitSys)} exceeds ${lengthText(wf.limitMm, unitSys)} max (${MAX_WALL_DISTANCE_CLAUSE}).`,
         );
       }
     }
@@ -193,12 +193,12 @@ export const FIRE_SPRINKLER_MAX_AREA_RULE: RuleDef = {
   title: "Protection area per sprinkler exceeds NFPA 13 maximum (Table 10.2.4.2.1)",
   scope: "element",
   kinds: ["room", "space"],
-  reads: ["part", "part_type"],
+  reads: ["level", "room", "space", "part", "part_type"],
   run(ctx, el) {
     if (el.kind !== "room" && el.kind !== "space") return;
     const idx = sprinklerSpatialIndexOf(ctx.model);
     const evalRes = idx.evaluationsBySpaceId.get(el.id);
-    if (!evalRes || !evalRes.effectiveLimits || !evalRes.maxAreaExceeded || evalRes.actualAreaPerHeadFt2 === null) return;
+    if (!evalRes || !evalRes.effectiveLimits || !evalRes.maxAreaExceeded || evalRes.governingAreaFt2 === null) return;
 
     const unitSys = unitSystemOf(ctx.model);
     const lim = evalRes.effectiveLimits;
@@ -210,7 +210,7 @@ export const FIRE_SPRINKLER_MAX_AREA_RULE: RuleDef = {
       "error",
       [el.id, ...evalRes.heads.map((h) => h.id)],
       { x: c.x, y: c.y, z: evalRes.heads[0]?.offsetMm ?? 2700 },
-      `Room ${evalRes.space.number} has ${fmtArea(evalRes.actualAreaPerHeadFt2, unitSys)}/head, above ${fmtArea(lim.maxAreaFt2, unitSys)} max (${lim.spacingClause}).`,
+      `Room ${evalRes.space.number} has ${fmtArea(evalRes.governingAreaFt2, unitSys)}/head (${evalRes.gridAreas.length ? "largest S × L" : "room average"}), above ${fmtArea(lim.maxAreaFt2, unitSys)} max (${lim.spacingClause}).`,
     );
   },
 };
@@ -226,7 +226,7 @@ export const FIRE_SPRINKLER_UNPROTECTED_SPACE_RULE: RuleDef = {
   title: "Classified room or space has no sprinkler coverage (NFPA 13 §9.1.1)",
   scope: "element",
   kinds: ["room", "space"],
-  reads: ["part", "part_type"],
+  reads: ["level", "room", "space", "part", "part_type"],
   run(ctx, el) {
     if (el.kind !== "room" && el.kind !== "space") return;
     const idx = sprinklerSpatialIndexOf(ctx.model);
@@ -241,7 +241,9 @@ export const FIRE_SPRINKLER_UNPROTECTED_SPACE_RULE: RuleDef = {
       "error",
       [el.id],
       { x: c.x, y: c.y, z: 2700 },
-      `Room ${evalRes.space.number} (${evalRes.effectiveLimits.label}) has 0 sprinkler heads; protection required (NFPA 13 §9.1.1).`,
+      evalRes.heads.length
+        ? `Space ${evalRes.space.number} has ${evalRes.unprotectedOutlines} room(s) without a sprinkler head. Verify required coverage.`
+        : `Room ${evalRes.space.number} (${evalRes.effectiveLimits.label}) has 0 sprinkler heads; protection required (NFPA 13 §9.1.1).`,
     );
   },
 };
@@ -258,7 +260,7 @@ export const FIRE_SPRINKLER_MISSING_HAZARD_RULE: RuleDef = {
   title: "Room or space missing NFPA 13 occupancy hazard classification (§4.3.1)",
   scope: "element",
   kinds: ["room", "space"],
-  reads: ["part", "part_type"],
+  reads: ["level", "room", "space", "part", "part_type"],
   run(ctx, el) {
     if (el.kind !== "room" && el.kind !== "space") return;
     const idx = sprinklerSpatialIndexOf(ctx.model);
@@ -340,7 +342,7 @@ export const FIRE_SPRINKLER_PIPE_NETWORK_RULE: RuleDef = {
   title: "Fire sprinkler pipe sizing or head connectivity issue (NFPA 13 §16.3.9.2 / Table 23.7.3.2.1)",
   scope: "element",
   kinds: ["run_segment", "part"],
-  reads: ["part", "part_type", "run_segment", "run_fitting", "mep_system"],
+  reads: ["level", "room", "space", "part", "part_type", "run_segment", "run_fitting", "mep_system"],
   run(ctx, el) {
     const unitSys = unitSystemOf(ctx.model);
     if (el.kind === "part") {

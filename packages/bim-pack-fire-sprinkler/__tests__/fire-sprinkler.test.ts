@@ -38,6 +38,8 @@ import {
   analyzeFireSprinklerNetwork,
   buildFireSprinklerShowcaseCommands,
   effectiveSpacingLimits,
+  evaluateRoomCoverage,
+  evaluateWallDistances,
   ftToMm,
   gabrielHeadPairs,
   listSprinklerHeads,
@@ -225,6 +227,9 @@ describe("@permitzip/bim-pack-fire-sprinkler", () => {
     });
 
     it("resolves steel pipe-schedule head limits (NFPA 13 Table 23.7.2.2.1 & Table 23.7.3.2.1)", () => {
+      expect(pipeScheduleMaxHeads(76.2, "ordinary")).toEqual(pipeScheduleMaxHeads(80, "ordinary"));
+      expect(pipeScheduleMaxHeads(110, "ordinary")).toBeNull();
+      expect(pipeScheduleMaxHeads(200, "ordinary")).toBeNull();
       expect(pipeScheduleMaxHeads(19, "light")).toBeNull(); // < 1 in. refused
       expect(pipeScheduleMaxHeads(25.4, "light")).toMatchObject({ nominalIn: 1, maxHeads: 2, clause: "NFPA 13 Table 23.7.2.2.1" });
       expect(pipeScheduleMaxHeads(32, "ordinary")).toMatchObject({ nominalIn: 1.25, maxHeads: 3, clause: "NFPA 13 Table 23.7.3.2.1" });
@@ -397,7 +402,7 @@ describe("@permitzip/bim-pack-fire-sprinkler", () => {
       });
     });
 
-    it("triggers fire_sprinkler.min_head_spacing for heads < 6 ft apart (NFPA 13 §10.2.6.3 cold soldering)", () => {
+    it("triggers fire_sprinkler.min_head_spacing for heads < 6 ft apart (NFPA 13 §10.2.5.4 cold soldering)", () => {
       withSprinklerPack(() => {
         // Worked example: 2 heads placed 4 ft apart in a 16 ft x 12 ft room => cold soldering warning.
         const m = runCommands(emptyModel("cold-solder"), [
@@ -418,7 +423,7 @@ describe("@permitzip/bim-pack-fire-sprinkler", () => {
         const findings = lintSprinklerRules(m).filter((f) => f.rule === FIRE_SPRINKLER_LINT.minHeadSpacing);
         expect(findings).toHaveLength(1);
         expect(findings[0]?.severity).toBe("warning");
-        expect(findings[0]?.message).toContain("NFPA 13 §10.2.6.3");
+        expect(findings[0]?.message).toContain("NFPA 13 §10.2.5.4");
       });
     });
 
@@ -661,6 +666,89 @@ describe("@permitzip/bim-pack-fire-sprinkler", () => {
   });
 
   describe("Showcase FP-620, pack reads, and refusal behavior", () => {
+    it("counts the same physical heads in the classified room and its linked engineering space", () => {
+      withSprinklerPack(() => {
+        const preview = createAddOnPreviewModel("fp-linked-room", { optIn: [addOnPack] });
+        const office = Object.values(preview.elements).find((el) => el.kind === "room" && el.number === "FP-101");
+        if (!office) throw new Error("Missing office");
+        const linked = runCommands(preview, [{ type: "make_spaces_from_rooms", roomIds: [office.id] }]);
+        const space = Object.values(linked.elements).find((el) => el.kind === "space");
+        if (!space) throw new Error("Missing engineering space");
+        const model = runCommands(linked, setSpaceHazardCommands({ elementIds: [space.id], hazardClass: "light" }));
+        const idx = sprinklerSpatialIndexOf(model);
+        const room = idx.evaluationsBySpaceId.get(office.id);
+        const result = idx.evaluationsBySpaceId.get(space.id);
+        expect(result?.space.areaFt2).toBeCloseTo(576, 0);
+        expect(result?.heads).toHaveLength(4);
+        expect(result?.heads).toEqual(room?.heads);
+        expect(result?.unprotected).toBe(false);
+        expect(idx.heads).toHaveLength(8);
+        const report = FIRE_SPRINKLER_READS.find((r) => r.id === FIRE_SPRINKLER_READ.coverageReport)!;
+        expect(report.run(model, {}, { ...WHOLE_MODEL_READ_SCOPE, holdsAll: (kind: string) => kind !== "room" })).toMatchObject({ refused: expect.stringContaining("room") });
+      });
+    });
+
+    it("checks a local S × L area, flow and pressure even where average area passes", () => {
+      withSprinklerPack(() => {
+        const preview = createAddOnPreviewModel("fp-unequal-grid", { optIn: [addOnPack] });
+        const idx = sprinklerSpatialIndexOf(preview);
+        const room = idx.spaces.find((sp) => sp.hazardClass === "ordinary_1")!;
+        const at = (x: number, y: number) => ({ x: ftToMm(x), y: ftToMm(y) });
+        const outline = [at(0, 0), at(20, 0), at(20, 10), at(0, 10)];
+        const space = { ...room, outline, outlines: [outline], areaFt2: 200 };
+        const heads = [4, 13].map((x, i) => ({
+          ...idx.heads[i]!, position: at(x, 5), headType: "pendent" as const, kFactor: 5.6, minPressurePsi: 7,
+        }));
+        const result = evaluateRoomCoverage(space, heads);
+        expect(result.actualAreaPerHeadFt2).toBe(100);
+        expect(result.maxAreaExceeded).toBe(true);
+        expect(result.governingAreaFt2).toBeCloseTo(140);
+        expect(result.gridAreas[1]?.requiredFlowGpm).toBeCloseTo(21);
+        expect(result.gridAreas[1]?.requiredPressurePsi).toBeCloseTo(14.0625, 4);
+        const annex = outline.map(({ x, y }) => ({ x: x + ftToMm(20), y }));
+        const grouped = evaluateRoomCoverage({ ...space, areaFt2: 400, outlines: [outline, annex] }, heads);
+        expect(grouped.unprotected).toBe(true);
+        expect(grouped.unprotectedOutlines).toBe(1);
+        expect(grouped.governingAreaFt2).toBeCloseTo(140);
+        const stricter = evaluateRoomCoverage(space, [{ ...heads[0]!, listedMaxAreaFt2: 90, listedMaxSpacingFt: 8 }, heads[1]!]);
+        expect(stricter.effectiveLimits).toMatchObject({ maxAreaFt2: 90, maxSpacingFt: 8 });
+        expect(stricter.overSpacedPairs).toHaveLength(1);
+        const extended = evaluateRoomCoverage(space, heads.map((h, i) => ({
+          ...h, coverageType: "extended", position: at(6 + i * 7, 5), listedMaxSpacingFt: 18, listedMaxAreaFt2: 300,
+        })));
+        expect(extended.coldSolderPairs[0]?.minimumFt).toBe(8);
+        expect(extended.gridAreas).toHaveLength(0);
+        // A short wall gap between adjacent spans, off any regular sample grid.
+        const wall = [at(0, 0), at(26, 0), at(26, 10), at(0, 10)];
+        const spaced = heads.map((h, i) => ({ ...h, position: at(i ? 20.18 : 5.15, 5) }));
+        expect(evaluateWallDistances(wall, spaced, effectiveSpacingLimits("light")))
+          .toContainEqual(expect.objectContaining({ kind: "too_far" }));
+      });
+    });
+
+    it("does not apply steel head counts to a copper system", () => {
+      withSprinklerPack(() => {
+        const preview = createAddOnPreviewModel("fp-copper", { optIn: [addOnPack] });
+        const elements = { ...preview.elements };
+        for (const el of Object.values(elements)) {
+          if (el.kind === "run_segment" && el.size.shape === "pipe") {
+            // This run explicitly overrides C=120 in the steel example.
+            // Clear that override before checking the copper material default.
+            const values = { ...el.values };
+            delete values["fire_sprinkler.hazen_williams_c"];
+            elements[el.id] = { ...el, values, size: { ...el.size, material: "copper", nominalMm: 19.05 } };
+          }
+        }
+        const result = analyzeFireSprinklerNetwork({ elements });
+        const pipes = [...result.segmentById.values()];
+        expect(pipes.length).toBeGreaterThan(2);
+        for (const pipe of pipes) {
+          expect(pipe).toMatchObject({ pipeScheduleMaxHeads: null, undersizedBranch: false, hazenWilliamsC: 150 });
+          expect(pipe.scheduleNote).toMatch(/steel/i);
+        }
+      });
+    });
+
     it("builds a clean preview model and Showcase sheet FP-620 with 0 sprinkler findings", () => {
       const preview = createAddOnPreviewModel("fp-preview", { optIn: [addOnPack] });
       expect(modelSetupOf(preview).pins).toContainEqual({ id: FIRE_SPRINKLER_PACK_ID, version: FIRE_SPRINKLER_PACK_VERSION });

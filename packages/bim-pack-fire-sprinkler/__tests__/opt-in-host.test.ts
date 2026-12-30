@@ -82,13 +82,20 @@ describe("opt-in host with @permitzip/bim-pack-fire-sprinkler", () => {
   beforeAll(async () => {
     envGuard.set();
     models = startInMemoryModelServer({ seededModelsOnly: true });
+    // Build the actual opt-in runner as part of host setup, as the PID pack does.
+    // Discovery and script execution keep their existing request time limits.
+    let ready: Promise<{ readonly ok: boolean }> | undefined;
     cli = await startCli(
       parseArgs(["--approve", "auto"]) as CliOptions,
       process.cwd(),
-      undefined,
+      (host) => {
+        ready = host.runner(undefined).availability();
+        return [];
+      },
       { server: models, where: "fire-sprinkler test model server" },
       connect(client),
     );
+    expect(await ready).toEqual({ ok: true });
     await models.seed(createAddOnPreviewModel("fp-pinned", { optIn: [addOnPack] }));
     await models.seed(unpinnedLevel("fp-unpinned"));
   }, 120_000);

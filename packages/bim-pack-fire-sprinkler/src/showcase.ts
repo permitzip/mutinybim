@@ -119,7 +119,7 @@ export function buildFireSprinklerShowcaseCommands(options: FireSprinklerShowcas
     }),
   );
 
-  // 2. Shared pipe network: 4 in. feed main -> 2.5 in. cross main along x = 2 ft -> 4 branch lines (1.25 in.) + 8 armovers (1 in.).
+  // 2. Shared pipe network: 4 in. feed main -> 2.5 in. cross main along x = 2 ft -> 4 branch lines (1 in.) + 8 armovers (1 in.).
   const feedPrefix = `${prefix}-feed`;
   const crossPrefix = `${prefix}-cross`;
 
@@ -163,7 +163,7 @@ export function buildFireSprinklerShowcaseCommands(options: FireSprinklerShowcas
   );
   groupMemberIds.push(`${feedPrefix}-s1`, `${crossPrefix}-s1`);
 
-  // Four branch lines: y = 6, 18 (Office Light Hazard) and y = 29, 39 (Storage OH1).
+  // Four head rows: y = 6, 18 (Office Light Hazard) and y = 29, 39 (Storage OH1).
   const branches: readonly {
     readonly key: string;
     readonly yFt: number;
@@ -182,6 +182,9 @@ export function buildFireSprinklerShowcaseCommands(options: FireSprinklerShowcas
   for (const br of branches) {
     const blPrefix = `${prefix}-${br.key}`;
     const armPrefix = `${prefix}-${br.key}-arm`;
+    // Keep both heads on the dimensioned row. Run the branch six inches
+    // behind it and turn up in plan to the far head with the same armover.
+    const branchY = br.yFt - 0.5;
     // 1 in. (25.4 mm) branch line (NFPA 13 Table 23.7.2.2.1 allows up to 2 heads on 1 in. steel) from cross main (x=2) to x=18.
     commands.push(
       {
@@ -192,7 +195,7 @@ export function buildFireSprinklerShowcaseCommands(options: FireSprinklerShowcas
         system: sys,
         elevationMm: pipeElevMm,
         size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" }, // 1 in.
-        points: [pt(2, br.yFt), pt(18, br.yFt)],
+        points: [pt(2, branchY), pt(18, branchY), pt(18, br.yFt)],
         from: { kind: "run_branch", segmentId: `${crossPrefix}-s1` },
       },
       {
@@ -212,19 +215,19 @@ export function buildFireSprinklerShowcaseCommands(options: FireSprinklerShowcas
         system: sys,
         elevationMm: pipeElevMm,
         size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" }, // 1 in.
-        points: [pt(6, br.yFt), pt(6, br.yFt + 0.5)],
+        points: [pt(6, branchY), pt(6, br.yFt)],
         from: { kind: "run_branch", segmentId: `${blPrefix}-s1` },
       },
       {
         type: "set_element_values",
-        elementIds: [`${armPrefix}-s1`],
+        elementIds: [`${armPrefix}-s1`, `${blPrefix}-s2`],
         values: {
           "fire_sprinkler.pipe_role": "armover",
           "fire_sprinkler.hazen_williams_c": 120,
         },
       },
     );
-    groupMemberIds.push(`${blPrefix}-s1`, `${blPrefix}-f1`, `${armPrefix}-s1`, `${armPrefix}-f1`);
+    groupMemberIds.push(`${blPrefix}-s1`, `${blPrefix}-s2`, `${blPrefix}-f1`, `${blPrefix}-f2`, `${armPrefix}-s1`, `${armPrefix}-f1`);
 
     const h1Id = `${prefix}-${br.marks[0].toLowerCase()}`;
     const h2Id = `${prefix}-${br.marks[1].toLowerCase()}`;
@@ -236,7 +239,7 @@ export function buildFireSprinklerShowcaseCommands(options: FireSprinklerShowcas
         typeId: `${typeId}-${br.key}-a`,
         levelId,
         mark: br.marks[0],
-        position: pt(6, br.yFt + 0.5),
+        position: pt(6, br.yFt),
         offsetMm: pipeElevMm,
         rotationDeg: 90,
         headType: br.headType,
@@ -252,13 +255,14 @@ export function buildFireSprinklerShowcaseCommands(options: FireSprinklerShowcas
         levelId,
         mark: br.marks[1],
         position: pt(18, br.yFt),
+        rotationDeg: 90,
         offsetMm: pipeElevMm,
         headType: br.headType,
         kFactor: br.kFactor,
         temperatureRatingF: br.tempF,
         responseType: br.response,
         systemKind: sys.kind,
-        connectTo: { elementId: `${blPrefix}-s1`, port: "end" },
+        connectTo: { elementId: `${blPrefix}-s2`, port: "end" },
       }),
     );
     groupMemberIds.push(h1Id, h2Id);
