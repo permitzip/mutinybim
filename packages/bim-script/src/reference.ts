@@ -3278,6 +3278,42 @@ export interface IndexCheckReport {
 }
 /** The zoning controls a site summary lists, in print order. */
 export type SiteSummaryControl = "far" | "impervious" | "openSpace" | "parking" | "ada" | "setbacks" | "easements";
+export type SiteSummaryUnits = "imperial" | "metric";
+export type CarbonDeclaredUnit = "kg" | "m3" | "m2";
+/** One material's private A1–A3 embodied carbon factor, never stored in the model. */
+export interface SiteSummaryCarbonFactor {
+  readonly kgCO2ePerUnit: number; readonly declaredUnit: CarbonDeclaredUnit;
+  readonly factorId?: string; readonly source?: string; readonly densityKgPerM3?: number;
+}
+/** Caller-supplied private factor set evaluated against layerTakeoff in memory only. */
+export interface SiteSummaryCarbonFactorSource {
+  readonly source: string; readonly version?: string; readonly verified?: boolean;
+  readonly factors: Readonly<Record<string, SiteSummaryCarbonFactor>>;
+}
+export interface SiteSummaryCarbonRead {
+  readonly source: string; readonly version?: string; readonly verified?: boolean;
+  readonly totalKgCO2e: number; readonly factoredLineCount: number; readonly totalLineCount: number;
+  readonly factoredAreaM2: number; readonly totalAreaM2: number;
+  readonly notMeasuredElementCount?: number; readonly thicknessMismatchCount?: number;
+  readonly unfactoredMaterials?: readonly string[];
+}
+export type SiteSummaryCarbonSpec =
+  | SiteSummaryCarbonFactorSource
+  | { readonly source: string; readonly version?: string; readonly verified?: boolean; readonly estimate: Omit<SiteSummaryCarbonRead, "source" | "version" | "verified"> };
+export interface SiteSummaryOptionRow {
+  readonly option: string; readonly label: string;
+  readonly changedIds: readonly string[]; readonly skippedIds: readonly string[];
+  readonly energy?: { readonly siteEuiKbtuPerFt2Yr: number; readonly siteEuiKwhPerM2Yr: number; readonly annualSiteKwh: number; readonly peakCoolingW: number; readonly source: string };
+  readonly quantities?: readonly { readonly label: string }[];
+  readonly cost?: { readonly sourceId: string; readonly currency: string; readonly totalMinor: number; readonly deltaMinor: number; readonly unpriced: readonly string[] };
+  readonly carbon?: SiteSummaryCarbonRead;
+  readonly notCompared: readonly { readonly metric: string; readonly reason: string }[];
+}
+export interface SiteSummaryOptionsRead {
+  readonly basis: { readonly modelId: string; readonly revision: number; readonly overlayDigests: Readonly<Record<string, string>> };
+  readonly baseline: SiteSummaryOptionRow; readonly rows: readonly SiteSummaryOptionRow[]; readonly warnings: readonly string[];
+}
+export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec;
 /** Where a control's limit comes from. Only verified: true prints as checked. */
 export interface SiteSummarySource { readonly source: string; readonly verified?: boolean }
 /** computed: worked from the model and stated inputs. not_set: an input is missing, so no figure. unverified: a figure whose source is not checked. withheld: worked but not printed. not_estimated: no read exists. */
@@ -3288,24 +3324,28 @@ export interface SiteSummaryRow {
   readonly limit: string | null;
   /** The figure as printed, or the state in words when there is none. */
   readonly value: string;
+  /** Column values in print order for multi-column blocks (such as options). */
+  readonly values?: readonly string[];
   readonly result: "meets" | "does_not_meet" | null; readonly source: string; readonly state: SiteSummaryState;
 }
 export interface SiteSummaryBlock {
-  readonly name: "zoning" | "yield" | "cost" | "carbon"; readonly title: string;
+  readonly name: "zoning" | "yield" | "cost" | "carbon" | "options"; readonly title: string;
+  readonly columns?: readonly string[];
   /** not_set if any row is not set, else unverified, not_estimated or withheld if any row is, else computed. */
   readonly state: SiteSummaryState; readonly rows: readonly SiteSummaryRow[]; readonly notes: readonly string[];
 }
 export interface SiteSummary {
   readonly schema: "site-summary/1";
+  readonly units: SiteSummaryUnits;
   readonly basis: { readonly modelId: string; readonly revision: number };
   readonly parcel: { readonly id: string; readonly name: string; readonly district: string } | null;
-  /** Zoning, yield, cost and carbon, in that order. */
+  /** Zoning, yield, cost, carbon, and optional side-by-side options, in that order. */
   readonly blocks: readonly SiteSummaryBlock[];
   /** No verdict, the model revision the figures were read at, and where the print hash comes from. */
   readonly footer: readonly string[];
 }
 export interface SiteSummarySheetSpec {
-  /** The new sheet's number, like "G-011". */
+  /** The sheet's number, like "G-011". */
   readonly number: string;
   /** Default "SITE SUMMARY". */
   readonly name?: string; readonly id?: string;
@@ -3317,8 +3357,16 @@ export interface SiteSummarySheetSpec {
   readonly proForma?: ProFormaInput;
   /** Set true to save amounts in visible sheet notes. By default the sheet withholds them. */
   readonly showAmounts?: boolean;
+  /** Private A1–A3 embodied carbon factors or pre-computed read; never stored in the model. Omitted: prints "Not estimated". */
+  readonly carbon?: SiteSummaryCarbonSpec;
+  /** Optional side-by-side design option comparison (1 to 3 options beside baseline), either a checks.compareOptions result or its inputs. */
+  readonly options?: SiteSummaryOptionsSpec;
+  /** Display unit system ("imperial" default, or "metric"). */
+  readonly units?: SiteSummaryUnits;
+  /** When true, update an existing sheet with this id or number in place without duplicating the sheet or leaving orphaned notes. */
+  readonly refresh?: boolean;
 }
-export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
+export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string; readonly refreshed: boolean };
 export type SourceCandidateStatus = "available" | "read-only" | "missing" | "disconnected" | "wrong" | "not-checked";
 export type SourceMountStatus = SourceCandidateStatus | "ambiguous";
 export interface SourceCandidateWitness { readonly id: string; readonly status: SourceCandidateStatus }

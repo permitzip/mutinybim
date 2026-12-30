@@ -189,6 +189,10 @@ import {
   viewCamera3d,
   viewCropBox3d,
   workingAngleOf,
+  ambiguousSheetReferenceMessage,
+  applyScenarioOverlay,
+  sheetReferenceMatches,
+  type DrawingItem,
   type Aabb3,
   type AudienceCalendarInput,
   type AudienceCalendarReview,
@@ -410,10 +414,42 @@ import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { refuseExtraUnit } from "./length-option";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
-import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
+import { compareOptions, DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type CompareOptionsSpec, type DesignOptionComparison, type PlaceOptionComparisonSpec } from "./kit-design-options";
+import { readDesignOptions } from "@permitzip/bim-pack-thermal";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
 import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
-import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
+import {
+  CARBON_DECLARED_UNITS,
+  evaluateSiteSummaryCarbon,
+  SITE_SUMMARY_CONTROLS,
+  SITE_SUMMARY_UNITS,
+  siteSummary,
+  siteSummaryNoteCommands,
+  siteSummaryRefreshCommands,
+  type CarbonDeclaredUnit,
+  type ProFormaInput,
+  type SiteSummary,
+  type SiteSummaryCarbonFactor,
+  type SiteSummaryCarbonFactorSource,
+  type SiteSummaryCarbonRead,
+  type SiteSummaryControl,
+  type SiteSummaryOptionsRead,
+  type SiteSummarySource,
+  type SiteSummaryUnits,
+  type SiteSummaryZoningRead,
+} from "@permitzip/bim-pack-development";
+export type {
+  CarbonDeclaredUnit,
+  SiteSummary,
+  SiteSummaryCarbonFactor,
+  SiteSummaryCarbonFactorSource,
+  SiteSummaryCarbonRead,
+  SiteSummaryControl,
+  SiteSummaryOptionRow,
+  SiteSummaryOptionsRead,
+  SiteSummarySource,
+  SiteSummaryUnits,
+} from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { applyBcfImportIn, bcfFindingsForExport, bcfQuestionsForExport, previewBcfImportIn, readBcfFindingTopics, readBcfTopics, type BcfImportApplied, type BcfImportScriptOptions } from "./kit-bcf";
 import { pcfLinework, pcfLineworkBlock, type PcfLineworkRead, type PcfLineworkSpec, type PlacePcfLineworkOptions } from "./pcf-reads";
@@ -1799,9 +1835,22 @@ const INDEX_CHECK_OPTIONS = knownOptionKeys<IndexCheckSpec>({ entries: true, sch
 
 export type IndexCheckReport = SheetIndexCheckResult;
 
-/** `documents.siteSummarySheet`'s input. The pro forma assumptions are the script's own and are never stored. */
+/** Carbon input for `documents.siteSummarySheet`: private A1–A3 material factors (evaluated against layer takeoff) or a pre-computed read. Never stored in the model. */
+export type SiteSummaryCarbonSpec =
+  | SiteSummaryCarbonFactorSource
+  | {
+      readonly source: string;
+      readonly version?: string;
+      readonly verified?: boolean;
+      readonly estimate: Omit<SiteSummaryCarbonRead, "source" | "version" | "verified">;
+    };
+
+/** Side-by-side options input for `documents.siteSummarySheet`: either a `checks.compareOptions` report or its inputs (1 to 3 options beside baseline). */
+export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec;
+
+/** `documents.siteSummarySheet`'s input. The pro forma and carbon assumptions are the script's own and are never stored. */
 export interface SiteSummarySheetSpec {
-  /** The new sheet's number, like "G-011". */
+  /** The sheet's number, like "G-011". */
   readonly number: string;
   /** Default "SITE SUMMARY". */
   readonly name?: string;
@@ -1814,9 +1863,17 @@ export interface SiteSummarySheetSpec {
   readonly proForma?: ProFormaInput;
   /** Print the cost amounts. Default false: the cost rows read "withheld". */
   readonly showAmounts?: boolean;
+  /** Private A1–A3 embodied carbon factors or pre-computed read; never stored in the model. Omitted: prints "Not estimated". */
+  readonly carbon?: SiteSummaryCarbonSpec;
+  /** Optional side-by-side design option comparison (1 to 3 options beside baseline). */
+  readonly options?: SiteSummaryOptionsSpec;
+  /** Display unit system (`"imperial"` default, or `"metric"`). */
+  readonly units?: SiteSummaryUnits;
+  /** When true, refresh an existing sheet with this id or number in place without duplicating the sheet or leaving orphaned notes. Default false. */
+  readonly refresh?: boolean;
 }
-/** The summary as printed, with the sheet it went on. */
-export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
+/** The summary as printed, with the sheet it went on and whether an existing sheet was refreshed in place. */
+export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string; readonly refreshed: boolean };
 
 /** One checked page: its sheet and the hash of what it printed. A `proofSheet` report is one. */
 export interface PageProof {
@@ -3022,7 +3079,19 @@ const CAD_OPENING_OPTIONS = knownOptionKeys<OpeningFromCadSpec>({
 });
 const BCF_IMPORT_PREVIEW_OPTIONS = knownOptionKeys<Pick<BcfImportScriptOptions, "projectId">>({ projectId: true });
 const BCF_IMPORT_APPLY_OPTIONS = knownOptionKeys<BcfImportScriptOptions>({ projectId: true, topics: true });
-const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
+const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({
+  number: true,
+  name: true,
+  id: true,
+  parcelId: true,
+  sources: true,
+  proForma: true,
+  showAmounts: true,
+  carbon: true,
+  options: true,
+  units: true,
+  refresh: true,
+});
 const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
 const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
 const TEMPLATE_OPTIONS = knownOptionKeys<TemplateScheduleSpec>({ template: true, name: true, filters: true, id: true });
@@ -4231,15 +4300,16 @@ export const documents = {
   },
 
   /**
-   * A one-page site summary on a new sheet: zoning fit, yield, cost and carbon, each figure with its source and
-   * state. Zoning and yield come from the civil site statistics of the parcel; cost from `cost.proForma` when the
-   * script gives its own assumptions, with the amounts withheld unless `showAmounts` is true; carbon always reads
-   * "not estimated". A control whose source is not stated as verified prints as unverified; a missing input prints
-   * as not set, never as a zero. The page gives no verdict. Needs `reads: { all: true }`.
+   * Print a one-page site summary: zoning fit, yield, cost, embodied carbon (A1 to A3) and optional side-by-side
+   * design options, each figure with its source and state. Zoning and yield come from the civil site statistics of the
+   * parcel; cost from `cost.proForma` when the script gives its own assumptions, with amounts withheld unless
+   * `showAmounts` is true; carbon from caller-supplied A1–A3 factors (never stored in the model) or `"Not estimated"`
+   * (never zero); options from `checks.compareOptions` (1 to 3 options beside baseline, no verdict or score). Set
+   * `units: "metric"` for metric display and `refresh: true` to update an existing sheet in place. Needs `reads: { all: true }`.
    */
   siteSummarySheet(ctx: ScriptContext, spec: SiteSummarySheetSpec): SiteSummarySheet {
     if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
-      throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts? }.');
+      throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts?, carbon?, options?, units?, refresh? }.');
     }
     assertKnownOptions(spec, SITE_SUMMARY_SHEET_OPTIONS, "documents.siteSummarySheet");
     const number = typeof spec.number === "string" ? spec.number.trim() : "";
@@ -4248,6 +4318,11 @@ export const documents = {
     nameFits("Sheet number", number, SHEET_NUMBER_MAX_CHARS);
     nameFits("Sheet name", name, SHEET_NAME_MAX_CHARS);
     if (spec.showAmounts !== undefined && typeof spec.showAmounts !== "boolean") throw new ScriptRunError("documents.siteSummarySheet: showAmounts is true or false.");
+    if (spec.refresh !== undefined && typeof spec.refresh !== "boolean") throw new ScriptRunError("documents.siteSummarySheet: refresh is true or false.");
+    const summaryUnits: SiteSummaryUnits = spec.units ?? "imperial";
+    if (!(SITE_SUMMARY_UNITS as readonly string[]).includes(summaryUnits)) {
+      throw new ScriptRunError(`documents.siteSummarySheet: units must be ${SITE_SUMMARY_UNITS.map((u) => `"${u}"`).join(" or ")}.`);
+    }
     const sources: Partial<Record<SiteSummaryControl, SiteSummarySource>> = {};
     for (const [key, value] of Object.entries(spec.sources ?? {})) {
       if (!(SITE_SUMMARY_CONTROLS as readonly string[]).includes(key)) {
@@ -4258,18 +4333,216 @@ export const documents = {
       if (v.verified !== undefined && typeof v.verified !== "boolean") throw new ScriptRunError(`documents.siteSummarySheet: sources.${key}.verified is true or false.`);
       sources[key as SiteSummaryControl] = { source: v.source.trim(), ...(v.verified === true ? { verified: true } : {}) };
     }
-    const basis = onCompleteWorking(
+
+    // Validate optional embodied carbon spec up front before running reads.
+    let carbonFactorSource: SiteSummaryCarbonFactorSource | null = null;
+    let precomputedCarbon: SiteSummaryCarbonRead | null = null;
+    if (spec.carbon !== undefined) {
+      const c: unknown = spec.carbon;
+      if (!c || typeof c !== "object" || Array.isArray(c)) {
+        throw new ScriptRunError('documents.siteSummarySheet: carbon must be { source, version?, verified?, factors } or { source, version?, verified?, estimate }.');
+      }
+      const rec = c as Record<string, unknown>;
+      const src = typeof rec.source === "string" ? rec.source.trim() : "";
+      if (!src) throw new ScriptRunError('documents.siteSummarySheet: carbon.source must name the factor source, like "Illustrative EPD table".');
+      if (rec.version !== undefined && typeof rec.version !== "string") throw new ScriptRunError("documents.siteSummarySheet: carbon.version must be text.");
+      if (rec.verified !== undefined && typeof rec.verified !== "boolean") throw new ScriptRunError("documents.siteSummarySheet: carbon.verified is true or false.");
+      const hasFactors = rec.factors !== undefined;
+      const hasEstimate = rec.estimate !== undefined;
+      if (hasFactors === hasEstimate) {
+        throw new ScriptRunError("documents.siteSummarySheet: pass either carbon.factors or carbon.estimate (not both).");
+      }
+      if (hasFactors) {
+        if (!rec.factors || typeof rec.factors !== "object" || Array.isArray(rec.factors)) {
+          throw new ScriptRunError("documents.siteSummarySheet: carbon.factors must map materialId to { kgCO2ePerUnit, declaredUnit }.");
+        }
+        const cleanedFactors: Record<string, SiteSummaryCarbonFactor> = {};
+        for (const [matId, rawFactor] of Object.entries(rec.factors as Record<string, unknown>)) {
+          if (!rawFactor || typeof rawFactor !== "object" || Array.isArray(rawFactor)) {
+            throw new ScriptRunError(`documents.siteSummarySheet: carbon.factors["${matId}"] must be { kgCO2ePerUnit, declaredUnit }.`);
+          }
+          const f = rawFactor as Record<string, unknown>;
+          if (typeof f.kgCO2ePerUnit !== "number" || !Number.isFinite(f.kgCO2ePerUnit) || f.kgCO2ePerUnit <= 0) {
+            throw new ScriptRunError(`documents.siteSummarySheet: carbon.factors["${matId}"].kgCO2ePerUnit must be a finite number greater than zero.`);
+          }
+          if (typeof f.declaredUnit !== "string" || !(CARBON_DECLARED_UNITS as readonly string[]).includes(f.declaredUnit)) {
+            throw new ScriptRunError(`documents.siteSummarySheet: carbon.factors["${matId}"].declaredUnit must be ${CARBON_DECLARED_UNITS.map((u) => `"${u}"`).join(", ")}.`);
+          }
+          if (f.densityKgPerM3 !== undefined && (typeof f.densityKgPerM3 !== "number" || !Number.isFinite(f.densityKgPerM3) || f.densityKgPerM3 <= 0)) {
+            throw new ScriptRunError(`documents.siteSummarySheet: carbon.factors["${matId}"].densityKgPerM3 must be a finite number greater than zero.`);
+          }
+          cleanedFactors[matId] = {
+            kgCO2ePerUnit: f.kgCO2ePerUnit,
+            declaredUnit: f.declaredUnit as CarbonDeclaredUnit,
+            ...(typeof f.factorId === "string" ? { factorId: f.factorId } : {}),
+            ...(typeof f.source === "string" ? { source: f.source } : {}),
+            ...(typeof f.densityKgPerM3 === "number" ? { densityKgPerM3: f.densityKgPerM3 } : {}),
+          };
+        }
+        carbonFactorSource = {
+          source: src,
+          ...(typeof rec.version === "string" && rec.version.trim() ? { version: rec.version.trim() } : {}),
+          ...(rec.verified === true ? { verified: true } : {}),
+          factors: cleanedFactors,
+        };
+      } else {
+        const est = rec.estimate as Record<string, unknown> | null;
+        if (
+          !est || typeof est !== "object" || Array.isArray(est) ||
+          typeof est.totalKgCO2e !== "number" || !Number.isFinite(est.totalKgCO2e) || est.totalKgCO2e < 0 ||
+          typeof est.factoredLineCount !== "number" || !Number.isInteger(est.factoredLineCount) || est.factoredLineCount < 0 ||
+          typeof est.totalLineCount !== "number" || !Number.isInteger(est.totalLineCount) || est.totalLineCount < 0 ||
+          typeof est.factoredAreaM2 !== "number" || !Number.isFinite(est.factoredAreaM2) || est.factoredAreaM2 < 0 ||
+          typeof est.totalAreaM2 !== "number" || !Number.isFinite(est.totalAreaM2) || est.totalAreaM2 < 0
+        ) {
+          throw new ScriptRunError("documents.siteSummarySheet: carbon.estimate needs finite non-negative totalKgCO2e, factoredLineCount, totalLineCount, factoredAreaM2, and totalAreaM2.");
+        }
+        precomputedCarbon = {
+          source: src,
+          ...(typeof rec.version === "string" && rec.version.trim() ? { version: rec.version.trim() } : {}),
+          ...(rec.verified === true ? { verified: true } : {}),
+          totalKgCO2e: est.totalKgCO2e,
+          factoredLineCount: est.factoredLineCount,
+          totalLineCount: est.totalLineCount,
+          factoredAreaM2: est.factoredAreaM2,
+          totalAreaM2: est.totalAreaM2,
+          ...(typeof est.notMeasuredElementCount === "number" ? { notMeasuredElementCount: est.notMeasuredElementCount } : {}),
+          ...(typeof est.thicknessMismatchCount === "number" ? { thicknessMismatchCount: est.thicknessMismatchCount } : {}),
+          ...(Array.isArray(est.unfactoredMaterials) ? { unfactoredMaterials: est.unfactoredMaterials.map(String) } : {}),
+        };
+      }
+    }
+
+    const working = onCompleteWorking(
       ctx,
       "documents.siteSummarySheet",
-      (model) => ({ modelId: model.modelId, revision: model.revision }),
+      (model) => {
+        const carbonRead = carbonFactorSource ? evaluateSiteSummaryCarbon(model, carbonFactorSource) : precomputedCarbon;
+        let existingSheet: Sheet | null = null;
+        if (spec.refresh === true) {
+          if (spec.id !== undefined) {
+            const byId = model.elements[spec.id];
+            if (byId && byId.kind === "sheet" && !byId.deleted) {
+              existingSheet = byId;
+            } else {
+              const byNum = sheetReferenceMatches(model, number);
+              const firstByNum = byNum[0];
+              if (firstByNum) {
+                throw new ScriptRunError(`documents.siteSummarySheet: sheet id "${spec.id}" does not exist, while sheet "${number}" already exists (${firstByNum.id}). Omit id or pass the existing sheet's id to refresh it.`);
+              }
+            }
+          } else {
+            const matches = sheetReferenceMatches(model, number);
+            if (matches.length > 1) throw new ScriptRunError(`documents.siteSummarySheet: ${ambiguousSheetReferenceMessage(number, matches)}`);
+            existingSheet = matches[0] ?? null;
+          }
+        }
+        const targetSheetId = existingSheet?.id;
+        const existingNotes: DrawingItem[] = targetSheetId
+          ? Object.values(model.elements).filter(
+              (el): el is DrawingItem => el.kind === "drawing_item" && !el.deleted && el.ownerId === targetSheetId && el.shape === "text",
+            )
+          : [];
+        return {
+          basis: { modelId: model.modelId, revision: model.revision },
+          carbonRead,
+          existingSheet,
+          existingNotes,
+          occupiedIds: new Set(Object.keys(model.elements)),
+          model,
+        };
+      },
       "documents.siteSummarySheet reads the parcel, every floor and every stall: set reads: { all: true } and run the script again.",
     );
+
     const run = ctx.calc({ calc: "civil.site_statistics", inputs: spec.parcelId !== undefined ? { parcelId: spec.parcelId } : {} });
     if (!run.ok) throw new ScriptRunError(`documents.siteSummarySheet: the site statistics did not run: ${run.reason}`);
     const zoning = run.run.detail as SiteSummaryZoningRead;
     if (spec.parcelId !== undefined && zoning.parcelId !== spec.parcelId) throw new ScriptRunError(`documents.siteSummarySheet: no parcel zone "${spec.parcelId}" in the model.`);
     const proForma = spec.proForma ? cost.proForma(ctx, spec.proForma) : null;
-    const summary = siteSummary({ basis, zoning, sources, proForma, ...(spec.showAmounts !== undefined ? { showAmounts: spec.showAmounts } : {}) });
+
+    let optionsRead: SiteSummaryOptionsRead | null = null;
+    if (spec.options !== undefined) {
+      const rawOpt: unknown = spec.options;
+      if (!rawOpt || typeof rawOpt !== "object" || Array.isArray(rawOpt)) {
+        throw new ScriptRunError("documents.siteSummarySheet: options must be a checks.compareOptions result or { options: ScenarioOverlay[], metrics?, cost?, energy? }.");
+      }
+      if ("options" in rawOpt) {
+        const cmpSpec = rawOpt as CompareOptionsSpec;
+        if (Array.isArray(cmpSpec.options) && cmpSpec.options.length > 3) {
+          throw new ScriptRunError("documents.siteSummarySheet: site summary fits at most 3 options side by side alongside the baseline.");
+        }
+        const cmp = compareOptions(ctx, cmpSpec);
+        if (carbonFactorSource) {
+          const overlays = readDesignOptions(cmpSpec.options);
+          const carbonByOption = new Map<string, SiteSummaryCarbonRead>();
+          for (const overlay of overlays) {
+            const applied = applyScenarioOverlay(working.model, overlay);
+            carbonByOption.set(overlay.scenario.id, evaluateSiteSummaryCarbon(applied.after, carbonFactorSource));
+          }
+          optionsRead = {
+            basis: cmp.basis,
+            baseline: { ...cmp.baseline, ...(working.carbonRead ? { carbon: working.carbonRead } : {}) },
+            rows: cmp.rows.map((r) => {
+              const optionCarbon = carbonByOption.get(r.option);
+              return optionCarbon ? { ...r, carbon: optionCarbon } : r;
+            }),
+            warnings: cmp.warnings,
+          };
+        } else {
+          optionsRead = cmp;
+        }
+      } else if ("baseline" in rawOpt && "rows" in rawOpt && "basis" in rawOpt) {
+        const cmp = rawOpt as SiteSummaryOptionsRead;
+        if (!Array.isArray(cmp.rows) || cmp.rows.length === 0 || cmp.rows.length > 3) {
+          throw new ScriptRunError("documents.siteSummarySheet: options comparison must include 1 to 3 options beside the baseline.");
+        }
+        optionsRead = cmp;
+      } else {
+        throw new ScriptRunError("documents.siteSummarySheet: options must be a checks.compareOptions result or { options: ScenarioOverlay[], metrics?, cost?, energy? }.");
+      }
+    }
+
+    let summary: SiteSummary;
+    try {
+      summary = siteSummary({
+        basis: working.basis,
+        zoning,
+        sources,
+        proForma,
+        carbon: working.carbonRead,
+        options: optionsRead,
+        units: summaryUnits,
+        ...(spec.showAmounts !== undefined ? { showAmounts: spec.showAmounts } : {}),
+      });
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new ScriptRunError(`documents.siteSummarySheet: ${error.message}`);
+    }
+
+    if (working.existingSheet) {
+      const sheetId = working.existingSheet.id;
+      let commands: readonly Command[];
+      try {
+        commands = siteSummaryRefreshCommands(
+          summary,
+          sheetId,
+          `${sheetId}-summary`,
+          working.existingNotes,
+          working.occupiedIds,
+          working.existingSheet,
+        );
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        throw new ScriptRunError(`documents.siteSummarySheet: ${error.message}`);
+      }
+      if (spec.name !== undefined && spec.name !== working.existingSheet.title) {
+        ctx.edit({ type: "set_sheet_properties", sheetId, name: spec.name });
+      }
+      for (const command of commands) ctx.edit(command);
+      return { ...summary, sheetId, number: working.existingSheet.number, refreshed: true };
+    }
+
     const sheetId = spec.id ?? ctx.id("sheet");
     // A caller can catch a layout refusal and retry on the same sheet number.
     let notes: readonly Command[];
@@ -4281,7 +4554,7 @@ export const documents = {
     }
     ctx.edit({ type: "create_sheet", sheetId, number, name, discipline: "general", group: "General" });
     for (const command of notes) ctx.edit(command);
-    return { ...summary, sheetId, number };
+    return { ...summary, sheetId, number, refreshed: false };
   },
 
   /** Merge one reviewed batch into the preceding page register. Unreviewed pages carry forward. */
