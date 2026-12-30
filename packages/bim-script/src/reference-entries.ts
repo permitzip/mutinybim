@@ -8380,6 +8380,14 @@ export default defineScript({
     topics: ["mechanical", "fabrication", "sheet metal", "export", "DXF", "plasma", "laser", "coil line", "CNC", "nesting", "MAJ", "CAMduct", "Autodesk Fabrication", "flat pattern", "ZIP", "cut list"],
   },
   {
+    name: "structural.exportShearPlateFabrication",
+    summary: "Experimental, NOT FOR FABRICATION. Queues one ZIP for a level wide-flange beam with a single plate at each end, bolted to its web and shop-welded to the flanges of two columns: a drawing (PDF) and an NC1 file for the beam and for the plate, the material and bolt lists (CSV) and a validation report (JSON). The model gives the members' place, section and grade. You give every connection size and its `source`; none is assumed. Contradictions, copes, slopes, rolls, skewed columns, other beams on the member and sizes a sheet can't print exactly are refused with no file. Each file is read back and compared with sizes worked out from the model. `TEMP-` marks are provisional, never piece marks. No strength is checked: tell the person what `notCovered` says. Include levels, beams, columns and element_types in reads.",
+    signature: "exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlateFabricationSpec): ShearPlateFabricationReport",
+    example: kitExampleSource("shear-plate-fabrication"),
+    searchPhrases: ["steel shop drawings from the model", "NC1 file for a beam", "DSTV file for a beam line", "single plate connection fabrication drawing"],
+    topics: ["structural", "steel", "fabrication", "shop drawing", "shear tab", "single plate", "NC1", "DSTV", "CNC", "bolt list", "bill of materials", "export", "ZIP", "PDF"],
+  },
+  {
     name: "mechanical.fabricDuct",
     summary: "Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow. Works for any round duct with outlets along it. Gives the static pressure needed at the inlet, how uneven the outlets are, throw to `terminalVelocity` and the air speed at `speedAtHeight`; `conditions` adds cool and warm air for outlets pointing straight down or up, one outlet on its own. With `part`, a placed air terminal takes the airflow (so its duct run, `sizeDucts` and the unit carry it), the inlet static pressure (so the fan's external static counts it) and the results its schedule prints: `mechanical:schedule_template:fabric_duct_schedule`. No coefficient is built in: each is `{ value, source }` or `{ value, assumed: true }`, and the result and schedule name the assumed ones. Refuses in words what can't work. An estimate from ASHRAE Handbook methods: check it against the manufacturer's data. Not covered: throw from micro-perforation or cloth, angled or merged warm and cool jets, noise.",
     signature: "fabricDuct(ctx: ScriptContext, spec: FabricDuctSpec): FabricDuctResult",

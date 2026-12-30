@@ -164,6 +164,8 @@ import { STRUCTURAL_LINKED_REFERENCE } from "./linked-reference";
 import { BEAM_SECTION_UNRESOLVED_RULE_ID, BEAM_SECTION_UNRESOLVED_RULE_VERSION, beamSectionUnresolved, COLUMN_ON_BEAM_RULE_ID, COLUMN_ON_BEAM_SEVERITY, FOOTING_UNSUPPORTED_RULE_ID, FOOTING_UNSUPPORTED_RULE_VERSION, runColumnOnBeam, runFootingUnsupported } from "./lint";
 import { LIVE_LOAD_RATE_TARGET, STRUCT_RATE_VALUES, STRUCT_SPACE_USES } from "./live-loads";
 import { LOAD_PATH_ADAPTER } from "./load-path";
+import { EXPORT_TARGET_POINT } from "@permitzip/bim-kernel/formats";
+import { SHEAR_PLATE_FABRICATION_EXPORT_TARGET } from "./fabrication";
 import { STRUCTURAL_READS } from "./reads";
 import { BEARING_LENGTH_RULE_ID, beamEndUnsupportedRule, beamTypeReadIssue, bearingLengthRule, memberClashRule, steelConnectivityRule } from "./member-checks";
 import { STRUCTURAL_MEASURE_RULES } from "./measure";
@@ -437,6 +439,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(LINKED_PLAN_DISPLAY_POINT, STRUCTURAL_LINKED_PLAN_DISPLAY),
   contribute(LINKED_REFERENCE_POINT, STRUCTURAL_LINKED_REFERENCE),
   contribute(PACK_READ_POINT, STRUCTURAL_READS),
+  contribute(EXPORT_TARGET_POINT, [SHEAR_PLATE_FABRICATION_EXPORT_TARGET]),
   contribute(MATERIAL_POINT, STRUCTURAL_MATERIALS),
   contribute(IFC_RELATION_POINT, [WOOD_TRUSS_IFC_RELATIONS]),
   contribute(MEASURE_RULE_POINT, [...STRUCTURAL_MEASURE_RULES, ANCHOR_ASSEMBLY_MEASURE_RULE]),

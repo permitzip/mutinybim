@@ -15758,6 +15758,49 @@ export interface ExportDuctBlanksSpec {
   readonly fileName?: string;
 }
 
+export interface ShearPlateFabricationSpec {
+  /** A level steel beam. Its section, place and grade come from the model. */
+  readonly beam: string;
+  /** The steel columns at the beam's start and end. */
+  readonly startColumn: string;
+  readonly endColumn: string;
+  /** Where the connection's sizes come from, such as a drawing or calculation. Printed in the report. */
+  readonly source: string;
+  readonly columnFace: "flange";
+  /** The side of the beam's web the plates are on, as a direction in plan: \`{ x: -1, y: 0 }\` is west. */
+  readonly plateSide: { readonly x: number; readonly y: number };
+  readonly plate: { readonly thickness: Measure; readonly width: Measure; readonly height: Measure; readonly grade: string; readonly topBelowBeamTop: Measure };
+  readonly bolts: {
+    readonly diameter: Measure; readonly hole: Measure; readonly grade: string; readonly length: Measure; readonly rows: number; readonly pitch: Measure;
+    /** From the plate's top and bottom edges to the nearest bolt. */
+    readonly verticalEdge: Measure;
+    readonly lineFromColumn: Measure; readonly firstBelowBeamTop: Measure;
+  };
+  readonly weld: { readonly type: "fillet_both_sides"; readonly size: Measure };
+  /** Between the column's face and the beam's end. */
+  readonly beamEndGap: Measure;
+  /** Needed only where the model states no grade. One that disagrees with the model is refused. */
+  readonly beamGrade?: string;
+  readonly columnGrade?: string;
+  readonly drawingUnits: "feet_inches" | "millimeters";
+  readonly paper: "A3" | "A2" | "ANSI-B" | "ANSI-C" | "ANSI-D";
+  readonly label?: string;
+  readonly fileName?: string;
+}
+
+export interface ShearPlateFabricationReport {
+  readonly status: "NOT FOR FABRICATION";
+  readonly note: string;
+  /** \`TEMP-\` marks are provisional. Never use one as a piece mark. */
+  readonly pieces: readonly { readonly provisionalMark: string; readonly piece: "beam" | "plate"; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
+  readonly bolts: { readonly count: number; readonly diameterMm: number; readonly lengthMm: number; readonly grade: string };
+  readonly checks: readonly { readonly check: string; readonly passed: true }[];
+  readonly warnings: readonly string[];
+  /** What nobody has checked. Read it to the person before they use the files. */
+  readonly notCovered: readonly string[];
+  readonly files: readonly string[];
+}
+
 export interface FabricDuctOutletsSpec extends FabricDuctBodySpec {
   readonly staticPressure: Measure | number;
   /** One row of equal outlets at each clock position. */

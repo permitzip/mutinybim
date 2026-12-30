@@ -79,6 +79,16 @@ shadcn/ui components
   Licensed under the MIT License. The full license is in
   packages/bim-ui/src/ui/LICENSE-shadcn.md.
 
+DetailCraft (steel shop drawings, NC1 files and lists for shear plate
+fabrication packages), packages/bim-pack-structural/src/fabrication/detailcraft/
+  Copyright 2026 The Data Design Group, Inc.
+  Licensed under the Apache License, Version 2.0. The license text is in
+  LICENSE-DetailCraft.txt in that folder, beside DetailCraft's own NOTICE.
+  We changed some of the files: COPIED_CODE.md lists them.
+  DetailCraft and CadCraft are trademarks of The Data Design Group, Inc.
+  MutinyBIM is not connected with or endorsed by them.
+  Source: https://github.com/getcadcraft/detailcraft
+
 IFC 4.3 schema facts
   File: packages/bim-ifc/src/schema-ifc4x3.ts
   Entity attribute names and enumeration members of the IFC 4.3 ADD2 schema
