@@ -340,6 +340,40 @@ export default defineScript({
 });
 ```
 
+## Review a coupled room study before running the solvers
+
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.
+
+Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// The default case label is illustrative. Supply a trusted case ID for the active project.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
+    maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
+    start: { type: "number", label: "First zone interval (zero based)", default: 0 },
+    intervals: { type: "number", label: "Intervals", default: 2 },
+    substeps: { type: "number", label: "Air steps per interval", default: 600 },
+  },
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
+      return;
+    }
+    ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
+      spaceId, caseId, maxCellM, start, intervals, substeps,
+    }));
+  },
+});
+```
+
 ## Generate a structured mesh for a rectangular room
 
 Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.

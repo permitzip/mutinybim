@@ -10256,6 +10256,7 @@ const authoredRecipes = defineRecipes([
     summary: "Upload an IFC file from Linked models in the app. A script can't read a chat attachment or a file on your computer.",
     steps: [
       "Open Linked models and choose Link. In Link a model, select Upload an IFC file if there is a choice of sources. Choose the .ifc file, then Upload and link.",
+      "If the IFC file is already on the hosted model's Files page, a script can link it on Main with the built-in host.ifc-link script: call bim_script_reference({ topic: \"ifc-link\" }) to list IFC files, preview file name, size, label and discipline, and apply after human approval.",
       "If the file is in a ZIP or RAR archive, extract it first. A chat attachment limit is separate from the file limit shown by the app.",
       "If this app does not offer IFC uploads, check the available sources in Linked models. Use Add from Autodesk Docs if offered and the file is already there.",
       "Before a linked model is opened as a branch, the person can press Preview what converts in Propose changes, where the app offers it: how many of each kind of item would become editable, how many would stay linked, and why. It makes no branch.",
@@ -10264,7 +10265,7 @@ const authoredRecipes = defineRecipes([
       "To send the model out as IFC, a script can make the file: search: \"ifc export\".",
     ],
     uses: ["ctx.model", "ctx.report"],
-    topics: ["ifc", "ifc import", "import ifc", "upload ifc", "ifc upload", "attach ifc", "ifc attachment", "link a model", "linked model", "read a file", "coordination model"],
+    topics: ["ifc", "ifc import", "import ifc", "upload ifc", "ifc upload", "attach ifc", "ifc attachment", "ifc-link", "host.ifc-link", "link ifc", "link ifc file", "link a model", "linked model", "read a file", "coordination model"],
     example: layout(`    const levels = ctx.model.levels();\n    ctx.report("Levels in this model, for the person to check when they link the IFC file", { levels: levels.map((l) => l.name) });`),
   },
   {

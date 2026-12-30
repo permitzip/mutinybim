@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { asElementId, computeAnalysisInputFingerprint } from "@permitzip/bim-kernel";
+import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { roomMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { extractRoomShell } from "../../packages/bim-pack-mechanical/src/airflow/room-shell.ts";
 import { cavityBenchmark } from "./cavity.mjs";
@@ -15,7 +16,7 @@ const id = z.string().min(1).max(256).refine(s => s === s.trim());
 const triple = z.array(z.number().finite()).length(3);
 const request = z.strictObject({
   status:z.literal("review"), revision:z.int().nonnegative(), originM:triple, dimensionsM:triple,
-  counts:triple, cells:z.int().positive().max(50000), review:z.array(z.string().max(512)).max(12),
+  counts:triple, cells:z.int().positive().max(ROOM_EXCHANGE_CELL_LIMIT), review:z.array(z.string().max(512)).max(12),
   spec:z.strictObject({spaceId:id,caseId:id,maxCellM:z.number().positive().finite(),start:z.int().min(0).max(1439),
     intervals:z.int().min(1).max(48),substeps:z.int().min(1).max(1000)}),
 });
@@ -34,13 +35,14 @@ function snapshot(plan,current) {
       (epw !== null && (typeof epw !== "string" || !epw.length || Buffer.byteLength(epw) > 8_000_000))) {
     throw Error("Check the authorized room, thermal case, revision and input sizes.");
   }
-  const {mesh,refused} = roomMesh(model,{spaceId,maxCellM:spec.maxCellM,maxCells:50000});
+  const {mesh,refused} = roomMesh(model,{spaceId,maxCellM:spec.maxCellM,maxCells:ROOM_EXCHANGE_CELL_LIMIT});
   if (!mesh) throw Error(refused);
   const {shell} = extractRoomShell(model,spaceId);
   if (!shell || shell.surfaces.some(s => s.glazedWall || s.subSurfaces.length)) throw Error("Select opaque faces without openings.");
   const {originM,dimensionsM} = mesh;
-  const counts = mesh.counts.map(n => n+12);
-  const cells = counts.reduce((a,b) => a*b,1);
+  const grid = roomExchangeGrid(dimensionsM,mesh.counts,6);
+  if ("refused" in grid) throw Error(grid.refused);
+  const {counts,cells} = grid;
   if (cells !== plan.cells || counts.some((n,i) => n !== plan.counts[i] ||
       dimensionsM[i] !== plan.dimensionsM[i] || originM[i] !== plan.originM[i])) throw Error("Rebuild the room plan.");
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
