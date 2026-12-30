@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "note-about-elements", title: "Name the elements a text note is about",
+    builds: "Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.",
+    topics: ["text note", "note", "about", "aboutElementIds", "note about elements", "note-about-missing-element", "deleted element", "drafting.note", "drafting.editNote", "annotation", "documents check"] },
   { name: "export-landxml", title: "Export LandXML 1.2 as a downloadable file", fixture: "showcase",
     builds: "Queues a host-written LandXML 1.2 .xml file export (civil.exportLandXmlFile) covering the saved model's grading TIN surfaces, alignments, and civil pipe networks without overflowing ctx.report.",
     topics: ["civil", "landxml", "export", "file", "civil 3d", "surface", "pipe network", "alignment", "civil.exportLandXmlFile", "documents.exportModel"] },
@@ -1341,6 +1344,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Lists three consumers for an electrical engineer on the Showcase: receptacle R-04 read from its part and connector (180 VA at 120 V), a pump declared on a schedule page that is not linked (its pin is missing, so nothing of it is counted) and a future line left out with its reason. Real power, apparent power, frequency, coincidence and inrush stay separate, and the connected subtotals say how many rows fed them. Nothing is edited.",
     fixture: "showcase",
     topics: ["electrical load basis handoff", "load list", "consumer list", "connected load", "apparent power", "real power", "coincidence", "inrush", "missing inputs", "source pin"],
+  },
+  {
+    name: "utility-boundary",
+    title: "Utility service boundary for a handoff",
+    builds: "Reads the Showcase main service for an electrical engineer: the service point at switchboard MDP's feeder connector (480 V, 3 poles, read from the model), what the utility side and the customer side each provide as stated, the receiving equipment, a project estimate pinned to a page that is not linked (so it isn't evidenced), no charge from the utility, and three listed inputs, two with no page yet. The estimate and the utility's charge are never converted or added. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["utility service boundary handoff", "service point", "point of demarcation", "utility side", "customer side", "receiving equipment", "utility charge", "estimate", "outstanding inputs", "source pin"],
   },
   {
     name: "power-scenario",
@@ -3344,6 +3354,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Checks the M-204 branch at both wall crossings. The duct crosses the ceiling barrier and passes above the short wall on its own level.",
     topics: ["duct-rated-crossing", "rated wall", "fire damper", "elevation", "level", "checks.clashes", "M-204"],
+  },
+  {
+    name: "wall-head-sleeve",
+    title: "Sleeve a pipe at the head of a wall, and join two holes",
+    builds: "A pipe on the top line of an 8 ft wall in a 6 in. sleeve centred there (pastTop), and a 6 in. sleeve that breaks into the corner of a louver opening (combine). Reports what each cuts from the wall, the pipe's findings before and after its sleeve, and the refusals for the same holes without those options and for a sleeve wholly inside the louver opening.",
+    topics: ["wall opening", "sleeve", "wall head", "top of wall", "head of wall", "pastTop", "combine", "overlapping openings", "opening above the top", "would overlap", "pipe sleeve", "penetration", "louver", "coordination"],
   },
   {
     name: "duct-through-wall-opening",

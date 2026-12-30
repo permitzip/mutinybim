@@ -21,6 +21,7 @@ import { ORGANIZATION_SCHEMA, sqliteOrganizations, type Organizations, type Audi
 import { occupiedSlots, sqliteTransfers, SQLITE_TRANSFER_SCHEMA, type Transfers } from "./model-transfers";
 import { sqliteInvitations, SQLITE_INVITATION_SCHEMA, type Invitations } from "./model-invitations";
 import { sqliteModelFiles, SQLITE_MODEL_FILES_SCHEMA, type ModelFiles } from "./model-files";
+import { readRows, teamGrantSchema, type TeamGrant } from "./model-audience";
 import { SQLITE_MODEL_ACCESS, SQLITE_SHARED_MODELS, SQLITE_TEAM_SCHEMA } from "./team-access";
 
 export interface UserRow {
@@ -523,6 +524,8 @@ export interface WebStore {
   sharedWith(userId: string): Promise<readonly SharedModelRow[]>;
   /** Editor grants on this model, including team grants. Never a directory or a handover grant. */
   modelEditors(modelId: string): Promise<readonly Pick<UserRow, "id" | "display_name">[]>;
+  /** Team grants on this model by role and date. Never the team's id, name or members. */
+  teamGrantsOf(modelId: string): Promise<readonly TeamGrant[]>;
   /** Personal grants only. A model handover offer binds to one of these grants. */
   sharesOf(modelId: string): Promise<readonly ShareRow[]>;
   changeShareRole(modelId: string, userId: string, ownerId: string, grantId: string, role: ShareRole): Promise<boolean>;
@@ -1214,6 +1217,9 @@ export function openDb(file: string): WebStore {
       return db.prepare(`SELECT DISTINCT u.id, u.display_name FROM model_share_sources s
         JOIN users u ON u.id = s.user_id WHERE s.model_id = ? AND s.role = 'edit' ORDER BY u.id`)
         .all(modelId).map(r => ({ id: str(r, "id"), display_name: str(r, "display_name") }));
+    },
+    async teamGrantsOf(modelId) {
+      return readRows(teamGrantSchema, db.prepare("SELECT role, created_at FROM team_shares WHERE model_id = ? ORDER BY created_at").all(modelId), "team grants");
     },
     async sharesOf(modelId) {
       return db

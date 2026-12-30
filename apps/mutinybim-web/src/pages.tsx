@@ -29,6 +29,8 @@ import type { Release } from "./showcases";
 import type { Directory } from "./organizations";
 import { Organizations, OrganizationShares } from "./organization-views";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
+import type { ModelAudience } from "./model-audience";
+import { WhoCanOpenCard } from "./who-can-open-card";
 import type { Transfer } from "./model-transfers";
 import type { PublishableNote } from "./note-publication";
 import { formatWhen, page, REVIEW_PAGE_WORDS, waitingApprovalsOf, type Flash, type FrameUser } from "./ui";
@@ -851,6 +853,8 @@ export interface ShareOptions {
   readonly mail?: boolean;
   /** A link to copy, shown once right after an invitation is saved with mail off. */
   readonly link?: { readonly email: string; readonly url: string };
+  /** Every way into the model, for its owner only. */
+  readonly audience?: ModelAudience;
 }
 
 export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, shares: readonly ShareRow[], options: ShareOptions = {}): string {
@@ -954,6 +958,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </ul> : <p className="text-(--mutiny-muted)">No invitations waiting.</p>}
         </CardContent>
       </Card>
+      {options.audience ? <WhoCanOpenCard audience={options.audience} /> : null}
       </>}
       <Card>
         <CardHeader>
