@@ -1,3 +1,4 @@
+import { referenceScaleY } from "./reference-scale";
 import { type UnitSystem } from "../display-units";
 import { geometryAt } from "../math/geometry-index";
 import { pointInOutline, signedArea } from "../propose/perimeter";
@@ -194,14 +195,14 @@ function rotate(v: Vec2, deg: number): Vec2 {
 
 /** A point on the underlay (source units) in model mm. */
 export function sourceToModel(cal: UnderlayCalibration, p: Vec2): Vec2 {
-  const sy = cal.mmPerUnitY ?? cal.mmPerUnit;
+  const sy = referenceScaleY(cal);
   const local = rotate({ x: (p.x - cal.sourceOrigin.x) * cal.mmPerUnit, y: (p.y - cal.sourceOrigin.y) * sy }, cal.rotationDeg);
   return { x: cal.modelOrigin.x + local.x, y: cal.modelOrigin.y + local.y };
 }
 
 /** A model point (mm) on the underlay, in source units. */
 export function modelToSource(cal: UnderlayCalibration, p: Vec2): Vec2 {
-  const sy = cal.mmPerUnitY ?? cal.mmPerUnit;
+  const sy = referenceScaleY(cal);
   const local = rotate({ x: p.x - cal.modelOrigin.x, y: p.y - cal.modelOrigin.y }, -cal.rotationDeg);
   return { x: cal.sourceOrigin.x + local.x / cal.mmPerUnit, y: cal.sourceOrigin.y + local.y / sy };
 }
@@ -298,8 +299,9 @@ export const CAD_UNIT_MM = { mm: 1, cm: 10, m: 1000, in: MM_PER_INCH, ft: 304.8 
 export type CadUnit = keyof typeof CAD_UNIT_MM;
 
 export function isCalibrated(u: DrawingUnderlay): u is DrawingUnderlay & { readonly calibration: UnderlayCalibration } {
-  return u.calibration !== undefined && u.calibration.mmPerUnit > 0 &&
-    (u.calibration.mmPerUnitY === undefined || (Number.isFinite(u.calibration.mmPerUnitY) && u.calibration.mmPerUnitY > 0));
+  const cal = u.calibration;
+  return !!cal && Number.isFinite(cal.mmPerUnit) && cal.mmPerUnit > 0 &&
+    Number.isFinite(referenceScaleY(cal)) && referenceScaleY(cal) > 0;
 }
 
 /** Placement takes precedence over the original level. A vertical or custom

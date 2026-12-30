@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { stockSizeText, unitSystemOf } from "../display-units";
 import { referenceHandoffRow } from "../qto/reference-row";
+import { referenceScaleY } from "../spaces/reference-scale";
 import { referenceRegionScaleText } from "../spaces/reference-measurement";
 import { isLiveElement } from "../store";
 import type { CalcSheetTemplateRow } from "./point";
@@ -29,7 +30,7 @@ export const REFERENCE_AREA_SHEET: CalcSheetTemplateRow = {
     const row = referenceHandoffRow(page, measurement);
     const status = row.status === "unverified" ? "unverified (saved review accepted)" : row.status;
     const scaleX = row.region?.mmPerUnit ?? row.calibration.mmPerUnit;
-    const scaleY = row.region ? (row.region.mmPerUnitY ?? row.region.mmPerUnit) : (row.calibration.mmPerUnitY ?? row.calibration.mmPerUnit);
+    const scaleY = referenceScaleY(row.region ?? row.calibration);
     const units = unitSystemOf(model);
     const recordedScale = scaleY !== scaleX
       ? `1 page unit = ${stockSizeText(scaleX, units)} X / ${stockSizeText(scaleY, units)} Y`

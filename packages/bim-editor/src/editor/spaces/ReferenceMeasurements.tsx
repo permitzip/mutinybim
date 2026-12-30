@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useEffect, useState } from 'react'
 import {
   calibrateReferenceRegionAxes,
   isCalibrated,
@@ -8,6 +8,7 @@ import {
   referenceMeasurementStatus,
   referenceRegionFor,
   referenceRegionScaleText,
+  referenceScaleY,
   REFERENCE_MEASUREMENT_MAX_POINTS,
   type DrawingUnderlay,
   type ReferenceMeasurementKind,
@@ -20,7 +21,7 @@ import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
 import { Badge } from '../../ui/badge'
 import { NativeSelect } from '@permitzip/bim-ui'
-import { normalizedToSource } from '../../contracts/bim/underlays/formats'
+import { ReferencePageCanvas } from './ReferencePageCanvas'
 import { newElementId } from '../placement'
 import type { SubmitCommand } from '../views-sheets/types'
 import { CalibrateUnderlayDialog, distanceMm } from './CalibrateUnderlayDialog'
@@ -108,10 +109,9 @@ export function ReferenceMeasurements({ projectId, underlay, submit, editBlocked
   const pageSize = { x: page?.info.width ?? 0, y: page?.info.height ?? 0 }
 
   const activeRegion = points.length > 0 ? referenceRegionFor(regions, points, kind) : null
-  const activeScaleX = typeof activeRegion === 'object' && activeRegion ? activeRegion.mmPerUnit : (calibrated?.mmPerUnit ?? 0)
-  const activeScaleY = typeof activeRegion === 'object' && activeRegion
-    ? (activeRegion.mmPerUnitY ?? activeRegion.mmPerUnit)
-    : (calibrated?.mmPerUnitY ?? calibrated?.mmPerUnit ?? 0)
+  const scale = typeof activeRegion === 'object' && activeRegion ? activeRegion : calibrated
+  const activeScaleX = scale?.mmPerUnit ?? 0
+  const activeScaleY = scale ? referenceScaleY(scale) : 0
   const value = typeof activeRegion === 'string'
     ? activeRegion
     : measureReferencePoints(kind, points, pageSize, activeScaleX, activeScaleY)
@@ -126,10 +126,6 @@ export function ReferenceMeasurements({ projectId, underlay, submit, editBlocked
     if (!canDraw || !Number.isFinite(point.x) || !Number.isFinite(point.y) || point.x < 0 || point.y < 0 || point.x > pageSize.x || point.y > pageSize.y) return
     setHighlight(null)
     setPoints((ps) => [...ps, point])
-  }
-  function pick(event: MouseEvent<HTMLImageElement>) {
-    const box = event.currentTarget.getBoundingClientRect()
-    if (box.width > 0 && box.height > 0) addPoint(normalizedToSource({ x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height }, pageSize.x, pageSize.y))
   }
   async function checkCurrent(): Promise<string | null> {
     setError(null)
@@ -320,31 +316,30 @@ export function ReferenceMeasurements({ projectId, underlay, submit, editBlocked
           </div>
         ) : null}
         <div className="max-h-[45vh] overflow-auto rounded-md border">
-          <div className="relative">
-            {/* eslint-disable-next-line @next/next/no-img-element -- exact verified page bytes */}
-            <img className={`block w-full select-none ${canDraw ? 'cursor-crosshair' : ''}`} src={page.href} alt={`${underlay.source.name} page ${page.info.page}`} onClick={pick} draggable={false} />
-            <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${pageSize.x} ${pageSize.y}`} preserveAspectRatio="none">
-              {regions.map((r) => (
-                <g key={r.id}>
-                  <rect
-                    x={r.rect.min.x}
-                    y={pageSize.y - r.rect.max.y}
-                    width={r.rect.max.x - r.rect.min.x}
-                    height={r.rect.max.y - r.rect.min.y}
-                    fill="none"
-                    className="stroke-amber-600 dark:stroke-amber-400"
-                    strokeDasharray="6 4"
-                    strokeWidth={2}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </g>
-              ))}
-              {displayKind === 'area' && displayPoints.length >= 3
-                ? <polygon points={displayPoints.map((p) => `${p.x},${pageSize.y - p.y}`).join(' ')} fill="none" stroke="var(--mutiny-selection)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-                : displayKind !== 'count' && <polyline points={displayPoints.map((p) => `${p.x},${pageSize.y - p.y}`).join(' ')} fill="none" stroke="var(--mutiny-selection)" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
-              {displayPoints.map((p, i) => <circle key={i} cx={p.x} cy={pageSize.y - p.y} r={Math.max(pageSize.x, pageSize.y) / 160} fill="var(--mutiny-selection)" />)}
-            </svg>
-          </div>
+          <ReferencePageCanvas
+            src={page.href} alt={`${underlay.source.name} page ${page.info.page}`}
+            width={pageSize.x} height={pageSize.y} onPick={canDraw ? addPoint : undefined}
+          >
+            {regions.map((r) => (
+              <g key={r.id}>
+                <rect
+                  x={r.rect.min.x}
+                  y={pageSize.y - r.rect.max.y}
+                  width={r.rect.max.x - r.rect.min.x}
+                  height={r.rect.max.y - r.rect.min.y}
+                  fill="none"
+                  className="stroke-amber-600 dark:stroke-amber-400"
+                  strokeDasharray="6 4"
+                  strokeWidth={2}
+                  vectorEffect="non-scaling-stroke"
+                />
+              </g>
+            ))}
+            {displayKind === 'area' && displayPoints.length >= 3
+              ? <polygon points={displayPoints.map((p) => `${p.x},${pageSize.y - p.y}`).join(' ')} fill="none" stroke="var(--mutiny-selection)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+              : displayKind !== 'count' && <polyline points={displayPoints.map((p) => `${p.x},${pageSize.y - p.y}`).join(' ')} fill="none" stroke="var(--mutiny-selection)" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+            {displayPoints.map((p, i) => <circle key={i} cx={p.x} cy={pageSize.y - p.y} r={Math.max(pageSize.x, pageSize.y) / 160} fill="var(--mutiny-selection)" />)}
+          </ReferencePageCanvas>
         </div>
         {ready && !editBlocked ? <>
           <div className="flex flex-wrap items-center gap-2">

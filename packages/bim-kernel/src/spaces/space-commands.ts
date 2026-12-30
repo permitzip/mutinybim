@@ -1,3 +1,4 @@
+import { referenceScaleY } from "./reference-scale";
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
 import { unitSystemOf, type UnitSystem } from "../display-units";
@@ -1584,10 +1585,12 @@ function recordReferenceMeasurement(model: ModelState, c: Extract<SpaceDesignCom
   if (typeof region === "string") refuse("invalid_value", region, [u.id]);
   if (region && !peerReadsServiceFeature(REFERENCE_REGIONS_FEATURE))
     refuse("invalid_value", "This model server does not store page regions at their own scale yet.");
-  const mmPerUnit = region ? region.mmPerUnit : u.calibration.mmPerUnit;
-  const mmPerUnitY = region ? (region.mmPerUnitY ?? region.mmPerUnit) : (u.calibration.mmPerUnitY ?? u.calibration.mmPerUnit);
+  const scale = region ?? u.calibration;
+  const mmPerUnit = scale.mmPerUnit;
+  const mmPerUnitY = referenceScaleY(scale);
   const stretched = mmPerUnitY !== mmPerUnit;
-  if (stretched) requireStretchedScale();
+  // A row snapshots both the page calibration and any local region, even when the region is isotropic.
+  if (u.calibration.mmPerUnitY !== undefined || region?.mmPerUnitY !== undefined) requireStretchedScale();
   const yMatches = stretched
     ? c.expectedMmPerUnitY === mmPerUnitY
     : c.expectedMmPerUnitY === undefined || c.expectedMmPerUnitY === mmPerUnitY;

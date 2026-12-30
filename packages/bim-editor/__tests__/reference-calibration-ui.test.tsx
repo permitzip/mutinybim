@@ -63,9 +63,9 @@ function Subject({ submit }: { readonly submit: (cmd: Command, label: string) =>
 function clickAt(img: HTMLElement, u: number, v: number) {
   Object.defineProperty(img, 'getBoundingClientRect', {
     configurable: true,
-    value: () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300, x: 0, y: 0, toJSON: () => ({}) }),
+    value: () => ({ left: 12, top: -100, width: 800, height: 600, right: 812, bottom: 500, x: 12, y: -100, toJSON: () => ({}) }),
   })
-  fireEvent.click(img, { clientX: u * 400, clientY: v * 300 })
+  fireEvent.click(img, { clientX: 12 + u * 800, clientY: -100 + v * 600 })
 }
 
 it.each(['light', 'dark'] as const)('submits stretched X/Y calibration with optional diagonal check in %s theme', (colorScheme) => {
@@ -83,6 +83,11 @@ it.each(['light', 'dark'] as const)('submits stretched X/Y calibration with opti
   fireEvent.click(stretchedTab)
 
   const img = screen.getByTestId('calibrate-stretched-page')
+  // The markers must follow the full page, even if only the bottom of a tall scan is visible.
+  const frame = img.parentElement
+  expect(frame?.querySelector('svg')).toHaveAttribute('viewBox', '0 0 400 300')
+  expect(frame?.parentElement).toHaveClass('overflow-auto')
+  expect(frame).not.toHaveClass('overflow-auto')
   // X points: (0, 0) -> (100, 0) in bottom-left page coords (u=0..0.25, v=1)
   clickAt(img, 0, 1)
   clickAt(img, 0.25, 1)

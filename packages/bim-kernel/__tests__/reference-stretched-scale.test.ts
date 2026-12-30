@@ -368,6 +368,22 @@ describe("anisotropic X/Y scale for stretched scans", () => {
       ).ok,
     ).toBe(true);
 
+    const localDetail = commit(calibratedStretched(), {
+      type: "calibrate_reference_region", underlayId, regionId: "detail-uniform", name: "Uniform detail",
+      expectedDigest: digest, pageSize,
+      rect: { min: { x: 200, y: 120 }, max: { x: 380, y: 280 } },
+      a: { x: 210, y: 130 }, b: { x: 260, y: 130 }, distanceMm: 1000,
+    });
+    const inDetail: Command = {
+      type: "record_reference_measurement", underlayId, measurementId: "inside-detail", label: "Local measurement",
+      expectedDigest: digest, expectedMmPerUnit: 20, kind: "length", pageSize,
+      points: [{ x: 210, y: 130 }, { x: 260, y: 130 }],
+    };
+    expect(message(tryCommit(localDetail, inDetail, older))).toMatch(/does not store stretched X\/Y scan scales/);
+    const detailRow = page(commit(localDetail, inDetail)).referenceMeasurements![0]!;
+    expect(detailRow.calibration.mmPerUnitY).toBe(104);
+    expect(detailRow.region?.mmPerUnit).toBe(20);
+
     // Recording against an already-stretched underlay on an older peer is refused
     expect(
       message(

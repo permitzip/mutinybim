@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   parseDrawingScale,
   referenceRegionScaleText,
@@ -19,6 +19,7 @@ import { Input } from '../../ui/input'
 import { Skeleton } from '../../ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
 import { useEditorHost } from '@permitzip/bim-editor/host'
+import { ReferencePageCanvas } from './ReferencePageCanvas'
 import { useUnderlayPageFrom } from './use-underlays'
 import type { UnderlayPageInfo } from '../../contracts/bim/underlays/formats'
 
@@ -72,7 +73,6 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
   const [scale, setScale] = useState(`1/8" = 1'-0"`)
   const [tab, setTab] = useState<CalibrateTab>('points')
   const [refusal, setRefusal] = useState<string | null>(null)
-  const imgRef = useRef<HTMLImageElement>(null)
 
   useEffect(() => {
     if (open) {
@@ -92,28 +92,11 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
   }, [open, underlay?.id])
 
   if (!underlay || !page) return null
-  const ready = page.state === 'ready' ? page.value : null
-
-  const pagePointFromClick = (e: React.MouseEvent<HTMLImageElement>): Vec2 | null => {
-    const img = imgRef.current
-    if (!img || !ready) return null
-    const box = img.getBoundingClientRect()
-    if (!(box.width > 0 && box.height > 0)) return null
-    const u = (e.clientX - box.left) / box.width
-    const v = (e.clientY - box.top) / box.height
-    // Source units: page points (or pixels) from the bottom-left, y up.
-    return { x: u * ready.width, y: (1 - v) * ready.height }
-  }
-
-  const pick = (e: React.MouseEvent<HTMLImageElement>) => {
-    const p = pagePointFromClick(e)
-    if (!p) return
+  const pick = (p: Vec2) => {
     setPoints((prev) => (prev.length >= 2 ? [p] : [...prev, p]))
   }
 
-  const pickStretched = (e: React.MouseEvent<HTMLImageElement>) => {
-    const p = pagePointFromClick(e)
-    if (!p) return
+  const pickStretched = (p: Vec2) => {
     if (pickTarget === 'x') {
       const next = xPoints.length >= 2 ? [p] : [...xPoints, p]
       setXPoints(next)
@@ -223,13 +206,13 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl" data-testid="calibrate-underlay-dialog">
+      <DialogContent className="max-h-[95dvh] grid-cols-1 overflow-y-auto sm:max-w-3xl" data-testid="calibrate-underlay-dialog">
         <DialogHeader>
           <DialogTitle>Set the scale of {underlay.source.name}</DialogTitle>
           <DialogDescription>Tracing over it stays off until it has a scale, so spaces come out the right size.</DialogDescription>
         </DialogHeader>
         <Tabs value={tab} onValueChange={(v) => setTab(v === 'scale' ? 'scale' : v === 'stretched' ? 'stretched' : 'points')}>
-          <TabsList>
+          <TabsList className="h-auto flex-wrap">
             <TabsTrigger value="points">Two points and a distance</TabsTrigger>
             <TabsTrigger value="stretched" data-testid="calibrate-tab-stretched">Stretched scan (X &amp; Y)</TabsTrigger>
             <TabsTrigger value="scale" disabled={underlay.source.format !== 'pdf'} title={underlay.source.format !== 'pdf' ? 'A picture has no printed size; use two points.' : undefined}>
@@ -245,15 +228,16 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
                 <AlertDescription>{page.message}</AlertDescription>
               </Alert>
             ) : (
-              <div className="relative max-h-[50vh] overflow-auto rounded border">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a served page picture, sized by the dialog */}
-                <img ref={imgRef} src={page.value.imageUrl} alt={`${underlay.source.name}, page ${underlay.source.page ?? 1}`} className="block w-full cursor-crosshair select-none" onClick={pick} draggable={false} data-testid="calibrate-page" />
-                <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${page.value.width} ${page.value.height}`} preserveAspectRatio="none">
+              <div className="max-h-[50vh] overflow-auto rounded border">
+                <ReferencePageCanvas
+                  src={page.value.imageUrl} alt={`${underlay.source.name}, page ${underlay.source.page ?? 1}`}
+                  width={page.value.width} height={page.value.height} onPick={pick} testId="calibrate-page"
+                >
                   {points.map((p, i) => (
                     <circle key={i} cx={p.x} cy={page.value.height - p.y} r={Math.max(page.value.width, page.value.height) / 250} fill="var(--mutiny-selection)" />
                   ))}
                   {points[0] && points[1] ? <line x1={points[0].x} y1={page.value.height - points[0].y} x2={points[1].x} y2={page.value.height - points[1].y} stroke="var(--mutiny-selection)" strokeWidth={Math.max(page.value.width, page.value.height) / 600} /> : null}
-                </svg>
+                </ReferencePageCanvas>
               </div>
             )}
             <Field data-invalid={points.length >= 2 && typeof parsedDistance === 'string' && distance !== ''}>
@@ -305,10 +289,11 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
                 <AlertDescription>{page.message}</AlertDescription>
               </Alert>
             ) : (
-              <div className="relative max-h-[42vh] overflow-auto rounded border">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a served page picture, sized by the dialog */}
-                <img ref={imgRef} src={page.value.imageUrl} alt={`${underlay.source.name}, page ${underlay.source.page ?? 1}`} className="block w-full cursor-crosshair select-none" onClick={pickStretched} draggable={false} data-testid="calibrate-stretched-page" />
-                <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${page.value.width} ${page.value.height}`} preserveAspectRatio="none">
+              <div className="max-h-[42vh] overflow-auto rounded border">
+                <ReferencePageCanvas
+                  src={page.value.imageUrl} alt={`${underlay.source.name}, page ${underlay.source.page ?? 1}`}
+                  width={page.value.width} height={page.value.height} onPick={pickStretched} testId="calibrate-stretched-page"
+                >
                   {xPoints.map((p, i) => (
                     <circle key={`x-${i}`} cx={p.x} cy={page.value.height - p.y} r={Math.max(page.value.width, page.value.height) / 220} fill="var(--mutiny-selection)" />
                   ))}
@@ -321,7 +306,7 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
                     <circle key={`d-${i}`} cx={p.x} cy={page.value.height - p.y} r={Math.max(page.value.width, page.value.height) / 220} className="fill-amber-600 dark:fill-amber-400" />
                   ))}
                   {useDiagonal && diagPoints[0] && diagPoints[1] ? <line x1={diagPoints[0].x} y1={page.value.height - diagPoints[0].y} x2={diagPoints[1].x} y2={page.value.height - diagPoints[1].y} className="stroke-amber-600 dark:stroke-amber-400" strokeDasharray="6 4" strokeWidth={2} vectorEffect="non-scaling-stroke" /> : null}
-                </svg>
+                </ReferencePageCanvas>
               </div>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

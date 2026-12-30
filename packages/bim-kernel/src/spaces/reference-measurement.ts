@@ -1,3 +1,4 @@
+import { referenceScaleY } from "./reference-scale";
 import { measure, type Measure } from "@permitzip/bim-units";
 import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import { geometryAt } from "../math/geometry-index";
@@ -39,8 +40,8 @@ export type ReferenceMeasurementStatus = "pending" | "accepted" | "omitted" | "s
 export function referenceMeasurementStatus(underlay: DrawingUnderlay, row: ReferenceMeasurement, observedDigest?: string): ReferenceMeasurementStatus {
   if (row.review === "omitted") return "omitted";
   const { source, calibration } = underlay;
-  const calY = calibration ? (calibration.mmPerUnitY ?? calibration.mmPerUnit) : undefined;
-  const rowCalY = row.calibration.mmPerUnitY ?? row.calibration.mmPerUnit;
+  const calY = calibration ? referenceScaleY(calibration) : undefined;
+  const rowCalY = referenceScaleY(row.calibration);
   if (source.format !== "pdf" || source.provider !== row.source.provider || source.ref !== row.source.ref ||
       source.page !== row.source.page || source.sourceDigest !== row.source.sourceDigest ||
       calibration?.mmPerUnit !== row.calibration.mmPerUnit || calY !== rowCalY ||
@@ -50,8 +51,8 @@ export function referenceMeasurementStatus(underlay: DrawingUnderlay, row: Refer
   if (row.region || underlay.referenceRegions?.length) {
     const now = referenceRegionFor(underlay.referenceRegions ?? [], row.points, row.kind, row.otherOutlines, row.deductions);
     if (typeof now === "string" || now?.id !== row.region?.id) return "stale";
-    const nowY = now ? (now.mmPerUnitY ?? now.mmPerUnit) : undefined;
-    const rowRegY = row.region ? (row.region.mmPerUnitY ?? row.region.mmPerUnit) : undefined;
+    const nowY = now ? referenceScaleY(now) : undefined;
+    const rowRegY = row.region ? referenceScaleY(row.region) : undefined;
     if (now && row.region && (now.mmPerUnit !== row.region.mmPerUnit || nowY !== rowRegY || !sameRect(now.rect, row.region.rect))) return "stale";
   }
   return row.review === "accepted" && observedDigest === undefined ? "unverified" : row.review;
