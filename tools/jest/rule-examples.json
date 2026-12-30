@@ -543,5 +543,15 @@
   ],
   "packages/bim-lint/__tests__/saved-operations.test.ts": [
     "saved-operation-blocked"
+  ],
+  "packages/bim-pack-fire-sprinkler/__tests__/fire-sprinkler.test.ts": [
+    "fire_sprinkler.max_head_spacing",
+    "fire_sprinkler.min_head_spacing",
+    "fire_sprinkler.wall_distance",
+    "fire_sprinkler.max_coverage_area",
+    "fire_sprinkler.unprotected_space",
+    "fire_sprinkler.missing_hazard_class",
+    "fire_sprinkler.unrated_head",
+    "fire_sprinkler.pipe_network_sizing"
   ]
 }
