@@ -2023,6 +2023,7 @@ describe("createShowcaseDemoModel", () => {
       "G-960",
       "G-962",
       "G-963",
+      "G-964",
       "G-965",
       "G-967",
       "G-970",
@@ -2858,6 +2859,13 @@ describe("createShowcaseDemoModel", () => {
         // One table of the partitions' face area, waste and boards, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("REQUIRED AFTER WASTE");
+      } else if (sh.number === "G-964") {
+        // One table of whose work a linked file's objects are, plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("WHOSE WORK");
+        expect(text).toContain("EVERY DISCIPLINE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-922") {
         // Two tables of a linked file's objects as a script on the local demo reads them (the second, roofs), plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);

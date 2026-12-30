@@ -423,6 +423,7 @@ import { showcaseIfcClassificationSheet } from "./showcase-ifc-classification";
 import { showcaseIfcClassificationImport, showcaseIfcClassificationImportSheet } from "./showcase-ifc-classification-import";
 import { IFC_IMPORT_CHECKS_SYSTEM_ID, showcaseIfcImportChecks, showcaseIfcImportChecksSheet } from "./showcase-ifc-import-checks";
 import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elements";
+import { showcaseLinkedTradesSheet } from "./showcase-linked-trades";
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
@@ -4645,7 +4646,7 @@ function buildShowcase(modelId: string): ModelState {
         ],
       }],
     },
-    { type: "place_viewport", viewportId: "vp-sched-doors", sheetId: "sheet-a103", viewId: "view-sched-doors", center: { x: 225, y: 410 } },
+    { type: "place_viewport", viewportId: "vp-sched-doors", sheetId: "sheet-a103", viewId: "view-sched-doors", center: { x: 225, y: 406 } },
     {
       type: "create_text_note", itemId: "note-a103-resize", ownerId: "sheet-a103",
       at: { x: 125, y: 578 }, width: 215, textSize: 2.5,
@@ -11047,6 +11048,8 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-922: every object of the same linked file as a script on the local demo reads it, through the local tool
   // server and the dev server's linked models, read with the hosted app's reader.
   m = runCmds(m, showcaseLocalLinkedObjectsSheet());
+  // Sheet G-964: whose work each object of a linked file is, by its class, type, subtype and system, as a script reads it.
+  m = runCmds(m, showcaseLinkedTradesSheet());
   // Sheet G-923: a linked element with no properties; the panel's advice names the program the file says wrote it.
   m = runCmds(m, showcaseLinkedPropertiesAdviceSheet());
   // Sheet G-928: a made-up point cloud linked as a reference, cut at 1.2 m, with the straight wall candidates fitted to the
