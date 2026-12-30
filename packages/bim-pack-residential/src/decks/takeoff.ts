@@ -2,7 +2,7 @@
 import { ARCH_STAIR_KIND, ARCH_RAILING_KIND } from "../ids";
 import { EPS_MM, ORDER_STANDING, readBooleanValue, readNumberValue, readStringValue, retained, subtractIntervals, wallUnitAxes, type Elements, type Interval } from "../geometry";
 import { DEFAULT_KERF_MM } from "../envelope-types";
-import { applyWasteCount, FT_MM, IN_MM, round2, round4, summarizeStockPlan, type StockSummary } from "../shared";
+import { appendTakeoffItems, applyWasteCount, checkedItemCount, TakeoffDimensionError, FT_MM, IN_MM, round2, round4, summarizeStockPlan, type StockSummary } from "../shared";
 import { stairMetrics } from "../stairs";
 import {
   elementsOfKind,
@@ -27,7 +27,7 @@ import { qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import { DECK_ATTACHMENTS, DECK_PARAM, DECKING_MATERIALS, type DeckAttachment, type DeckingMaterial } from "./parameters";
 
-export class DeckDimensionError extends RangeError {}
+export class DeckDimensionError extends TakeoffDimensionError {}
 
 export const DECK_TAKEOFF_READ_ID = "residential.deck_takeoff" as const;
 
@@ -308,11 +308,11 @@ function slicePolygonRuns(
   const startY = minY + insetMm;
   const endY = maxY - insetMm;
   const courses = Math.ceil((endY - startY) / spacingMm - 1e-9);
-  if (!Number.isSafeInteger(courses)) throw new DeckDimensionError("Deck course spacing is too small.");
+  checkedItemCount(courses, "deck courses");
   const runs: number[] = [];
   for (let course = 0; course < courses; course++) {
     const low = startY + course * spacingMm;
-    runs.push(...lengthsAt(rOuter, rHoles, (low + Math.min(endY, low + spacingMm)) / 2, insetMm));
+    appendTakeoffItems(runs, lengthsAt(rOuter, rHoles, (low + Math.min(endY, low + spacingMm)) / 2, insetMm), "deck cuts");
   }
   return runs;
 }
@@ -328,7 +328,11 @@ function joistRunsMm(
   const rOuter = outer.map((p) => rotatePoint(p, angleRad));
   const rHoles = holes.map((h) => h.map((p) => rotatePoint(p, angleRad)));
   const minY = Math.min(...rOuter.map((p) => p.y));
-  return Array.from({ length: bays - 1 }, (_, i) => lengthsAt(rOuter, rHoles, minY + (i + 1) * spacingMm, 0)).flat();
+  const runs: number[] = [];
+  for (let i = 1; i < bays; i++) {
+    appendTakeoffItems(runs, lengthsAt(rOuter, rHoles, minY + i * spacingMm, 0), "joist cuts");
+  }
+  return runs;
 }
 
 function isRectangle(ring: readonly Vec2[]): boolean {
@@ -442,6 +446,7 @@ function computeDeckPlatformTakeoff(
     throw new DeckDimensionError("Deck " + slab.id + " needs positive board width and joist spacing and a nonnegative gap.");
   }
   const bays = Math.max(1, Math.ceil(widthMm / joistSpacingMm - 1e-9));
+  checkedItemCount(bays, "deck joist bays");
   const fieldJoistCount = framingOwnedByStructural ? 0 : Math.max(0, bays - 1);
   const endRimJoistCount = framingOwnedByStructural ? 0 : 2;
   const totalJoistCount = fieldJoistCount + endRimJoistCount;
@@ -773,7 +778,7 @@ export const DECK_TAKEOFF_READ: PackReadDef = {
     try {
       return computeDeckTakeoff(model.elements, defaults);
     } catch (error) {
-      if (error instanceof DeckDimensionError) return { refused: error.message };
+      if (error instanceof TakeoffDimensionError) return { refused: error.message };
       throw error;
     }
   },

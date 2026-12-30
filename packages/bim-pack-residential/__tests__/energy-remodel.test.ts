@@ -544,8 +544,9 @@ describe("Slice 5: residential energy, IRC extra rules, and kernel-phase-native 
     const sepWallGood = wall("w_sep", 20 * FT, 0, 20 * FT, 20 * FT, {
       values: { [ENERGY_REMODEL_PARAM.garageSeparationGypsumMm]: 12.7 },
     });
+    const hardware = { [ENERGY_REMODEL_PARAM.doorSelfClosing]: true, [ENERGY_REMODEL_PARAM.doorSelfLatching]: true };
     const goodDoor = opening("d_gar_hall", sepWallGood, "door", 16 * FT, 32 * IN, 80 * IN, {
-      values: { "arch.fire_rating": "20 min" },
+      values: { ...hardware, "arch.fire_rating": "20 min" },
     });
     const goodGarFindings = withPackSet(packSet, () =>
       runPackLint(modelOf([LV1, garage, bedroom, hallway, sepWallGood, goodDoor]), packSet),
@@ -553,11 +554,20 @@ describe("Slice 5: residential energy, IRC extra rules, and kernel-phase-native 
     expect(goodGarFindings).toEqual([]);
     const ratedType: BimElement = {
       kind: "element_type", id: asElementId("rated"), version: 1, authoredRev: {}, name: "Rated assembly",
-      values: { "arch.fire_rating": "20-minute" },
+      values: { ...hardware, "arch.fire_rating": "20-minute" },
     };
     const typedDoor = { ...goodDoor, typeId: ratedType.id, values: {} };
     const typedLint = runPackLint(modelOf([LV1, garage, hallway, sepWallGood, ratedType, typedDoor]), packSet);
     expect(typedLint.filter((f) => f.rule === ENERGY_REMODEL_LINT.garageDwellingSeparation)).toEqual([]);
+
+    const garageFindings = (values: Record<string, string | boolean | number>) =>
+      findingsOf(ENERGY_REMODEL_LINT.garageDwellingSeparation, [LV1, garage, hallway, sepWallGood, { ...goodDoor, values }]);
+    for (const material of ["solid_wood", "solid_steel", "honeycomb_core_steel"]) {
+      const construction = { ...hardware, [ENERGY_REMODEL_PARAM.garageDoorMaterial]: material };
+      expect(garageFindings({ ...construction, [ENERGY_REMODEL_PARAM.garageDoorThicknessMm]: 1.375 * IN })).toEqual([]);
+      expect(garageFindings({ ...construction, [ENERGY_REMODEL_PARAM.garageDoorThicknessMm]: 1.25 * IN })).toHaveLength(1);
+    }
+    expect(garageFindings({ "arch.fire_rating": "20 min" })[0]?.message).toContain("self-latching");
 
     // Habitable room above garage requires 5/8 in. (15.875 mm) Type X gypsum.
     const bedAbove = room("rm_bed_up", "Bonus Room", 0, 0, 16, 16, {
@@ -567,7 +577,13 @@ describe("Slice 5: residential energy, IRC extra rules, and kernel-phase-native 
     const aboveFindings = withPackSet(packSet, () =>
       runPackLint(modelOf([LV1, LV2, garage, hallway, bedAbove, sepWallGood, goodDoor]), packSet),
     ).filter((f) => f.rule === ENERGY_REMODEL_LINT.garageDwellingSeparation);
-    expect(aboveFindings.some((f) => f.message.includes("Type X"))).toBe(true);
+    expect(aboveFindings).toHaveLength(1);
+    expect(aboveFindings[0]?.message).toContain("Type X");
+    expect(aboveFindings[0]?.elementIds).toEqual([garage.id]);
+    const protectedGarage = { ...garage, values: {
+      ...garage.values, [ENERGY_REMODEL_PARAM.garageCeilingTypeX]: true, [ENERGY_REMODEL_PARAM.garageSeparationGypsumMm]: 15.875,
+    } };
+    expect(findingsOf(ENERGY_REMODEL_LINT.garageDwellingSeparation, [LV1, LV2, protectedGarage, hallway, bedAbove, sepWallGood, goodDoor])).toEqual([]);
 
     // 2. Property line separation (IRC R302.1): <5 ft needs 1-hr rating, <3 ft forbids openings.
     const wLotLine = wall("w_lot", 0, 0, 15 * FT, 0, {
@@ -835,7 +851,9 @@ it("skips a demolished cut-in opening but still counts it as demolition", () => 
 it("does not treat a bedroom's closet as a sleeping room behind a garage door", () => {
   const garage = room("gar", "Garage", 0, 0, 20, 20, { values: GARAGE });
   const sep = wall("w_sep", 20 * FT, 0, 20 * FT, 20 * FT, { values: { [ENERGY_REMODEL_PARAM.garageSeparationGypsumMm]: 12.7 } });
-  const door = opening("d_gar", sep, "door", 6 * FT, 32 * IN, 80 * IN, { values: { "arch.fire_rating": "20 min" } });
+  const door = opening("d_gar", sep, "door", 6 * FT, 32 * IN, 80 * IN, { values: {
+    "arch.fire_rating": "20 min", [ENERGY_REMODEL_PARAM.doorSelfClosing]: true, [ENERGY_REMODEL_PARAM.doorSelfLatching]: true,
+  } });
   const beyond = (name: string) =>
     findingsOf(ENERGY_REMODEL_LINT.garageDwellingSeparation, [LV1, garage, room("rm", name, 20, 0, 34, 20, { values: DWELLING }), sep, door])
       .map((f) => f.message);

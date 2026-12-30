@@ -32,15 +32,39 @@ export function applyWasteCount(rawCount: number, wastePct: number): number {
   return Math.ceil(rawCount * (1 + wastePct / 100) - 1e-9);
 }
 
+export class TakeoffDimensionError extends RangeError {}
+
+// A spacing or unit error must refuse a component, never silently truncate an order.
+// Bound allocations before expanding a model dimension or count into individual pieces.
+const MAX_COMPONENT_ITEMS = 100_000;
+export function checkedItemCount(count: number, item: string): number {
+  if (!Number.isSafeInteger(count) || count < 0 || count > MAX_COMPONENT_ITEMS) {
+    throw new TakeoffDimensionError(`Check dimensions and units for ${item}. A single component can have at most ${MAX_COMPONENT_ITEMS} items.`);
+  }
+  return count;
+}
+
+export function appendTakeoffItems<T>(out: T[], extra: readonly T[], item: string): void {
+  checkedItemCount(out.length + extra.length, item);
+  for (const value of extra) out.push(value);
+}
+
 export function summarizeStockPlan(pieces: readonly StockPiece[], stockLengthMm: number, kerfMm: number, wastePct: number): StockSummary {
   const usable = pieces.filter((p) => p.count > 0 && p.lengthMm > EPS_MM);
   const splitPieces: StockPiece[] = [];
+  if (!(Number.isFinite(stockLengthMm) && stockLengthMm > 0)) {
+    throw new TakeoffDimensionError("Check stock length. It must be finite and positive.");
+  }
+  let cutCount = 0;
   for (const piece of usable) {
+    checkedItemCount(cutCount + piece.count * Math.ceil(piece.lengthMm / stockLengthMm), "stock cuts");
     if (piece.lengthMm <= stockLengthMm) {
+      cutCount += piece.count;
       splitPieces.push(piece);
       continue;
     }
     const parts = splitStockLength(piece.lengthMm, stockLengthMm, Math.min(150, stockLengthMm / 4));
+    cutCount = checkedItemCount(cutCount + Math.max(1, parts.length) * piece.count, "stock cuts");
     if (parts.length === 0) {
       splitPieces.push(piece);
     } else {

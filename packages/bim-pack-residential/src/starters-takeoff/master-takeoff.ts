@@ -3,7 +3,8 @@ import { unitSystemOf } from "@permitzip/bim-kernel";
 import type { ModelState, PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { computeDeckTakeoff, type DeckTakeoffDefaults } from "../decks";
-import { DeckDimensionError, deckTakeoffInput } from "../decks/takeoff";
+import { TakeoffDimensionError } from "../shared";
+import { deckTakeoffInput } from "../decks/takeoff";
 import { computeRemodelScope } from "../energy-remodel";
 import { computeModelEnvelopeTakeoff, type EnvelopeDefaults } from "../envelope";
 import { computeModelInteriorTakeoff, type InteriorTakeoffDefaults } from "../interiors";
@@ -133,7 +134,7 @@ export const MASTER_TAKEOFF_READ: PackReadDef = {
     try {
       return computeMasterTakeoff(model, defaults);
     } catch (error) {
-      if (error instanceof DeckDimensionError) return { refused: error.message };
+      if (error instanceof TakeoffDimensionError) return { refused: error.message };
       throw error;
     }
   },

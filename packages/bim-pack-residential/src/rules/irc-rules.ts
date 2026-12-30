@@ -91,6 +91,14 @@ export const EGRESS_WINDOW_RULE: RuleDef = {
       if (explicitH === undefined) missing.push(RESIDENTIAL_PARAM.netClearHeightMm);
       else if (inches(explicitH) + 1e-6 < egress.minHeightIn) reasons.push(`clear height ${lengthText(explicitH, units)} < ${lengthText(egress.minHeightIn * 25.4, units)}`);
 
+      if (explicitArea !== undefined && explicitW !== undefined && explicitH !== undefined) {
+        // The clear dimensions bound the usable area even when the opening is not rectangular.
+        const maximumArea = explicitW * explicitH / MM2_PER_FT2;
+        if (explicitArea > maximumArea + 1e-6) {
+          reasons.push(`clear area ${explicitArea.toFixed(2)} ft² exceeds the ${maximumArea.toFixed(2)} ft² maximum within the clear width and height`);
+        }
+      }
+
       if (sillIn - 1e-6 > egress.maxSillIn) reasons.push(`sill height ${sillIn.toFixed(1)} in. > ${egress.maxSillIn} in.`);
 
       if (reasons.length === 0 && missing.length === 0) return;

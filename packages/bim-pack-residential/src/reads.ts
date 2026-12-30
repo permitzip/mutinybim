@@ -4,6 +4,7 @@ import type { ModelState, PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { computeModelEnvelopeTakeoff, type EnvelopeDefaults } from "./envelope";
 import { CLADDING_SYSTEMS, RESIDENTIAL_READ } from "./ids";
+import { TakeoffDimensionError } from "./shared";
 import { RESIDENTIAL_SHOWCASE_READ } from "./showcase";
 
 export const envelopeReadInput = z
@@ -46,7 +47,12 @@ export const ENVELOPE_TAKEOFF_READ: PackReadDef = {
       return { refused: "This takeoff needs the whole model. Set reads: { all: true }." };
     }
     const defaults: EnvelopeDefaults = parsed.data ?? {};
-    return computeModelEnvelopeTakeoff(model.elements, defaults, unitSystemOf(model));
+    try {
+      return computeModelEnvelopeTakeoff(model.elements, defaults, unitSystemOf(model));
+    } catch (error) {
+      if (error instanceof TakeoffDimensionError) return { refused: error.message };
+      throw error;
+    }
   },
 };
 

@@ -83,11 +83,9 @@ export const DECK_LEDGER_CALC = defineCalc({
     const ledgerLineLoadPlf = round2(linePlf);
     const requiredSpacingIn = round2(capacitySpacingIn);
     const designSpacingIn = Math.floor(Math.min(capacitySpacingIn, input.max_fastener_spacing_in ?? Infinity) + 1e-9);
-    const demandPerFastenerLbf = round2(linePlf * ((designSpacingIn > 0 ? designSpacingIn : capacitySpacingIn) / 12));
 
     const spanOk =
       input.max_joist_span_ft === undefined || input.deck_joist_span_ft <= input.max_joist_span_ft + 1e-6;
-    const minSpacingOk = input.min_fastener_spacing_in === undefined || designSpacingIn + 1e-6 >= input.min_fastener_spacing_in;
     const bandDepthOk =
       input.ledger_band_depth_in === undefined ||
       input.ledger_band_depth_in + 1e-6 >= thresholds.deckLedger.minLedgerDepthIn;
@@ -101,9 +99,16 @@ export const DECK_LEDGER_CALC = defineCalc({
         ? Math.max(2, Math.ceil(clearLedgerIn / designSpacingIn - 1e-9) + 1)
         : null;
 
+    // Even spacing between the specified ends. Each end fastener also carries
+    // the portion outside the first/last fastener. Group capacity can hide that overload.
+    const pitchIn = clearLedgerIn !== null && minFastenerCount !== null ? clearLedgerIn / (minFastenerCount - 1) : designSpacingIn;
+    const minSpacingOk = input.min_fastener_spacing_in === undefined || pitchIn + 1e-6 >= input.min_fastener_spacing_in;
+    const endWidthIn = clearLedgerIn === null ? 0 : input.end_edge_distance_in + pitchIn / 2;
+    const demand = linePlf * Math.max(minFastenerCount === 2 ? 0 : pitchIn, endWidthIn) / 12;
+    const demandPerFastenerLbf = round2(designSpacingIn > 0 ? demand : input.fastener_capacity_lbf);
     const totalDemand = linePlf * (input.ledger_length_ft ?? 0);
     const groupCapacity = (minFastenerCount ?? 0) * input.fastener_capacity_lbf;
-    const capacityOk = designSpacingIn > 0 && groupCapacity >= totalDemand && clearLedgerIn !== 0;
+    const capacityOk = designSpacingIn > 0 && groupCapacity + 1e-6 >= totalDemand && clearLedgerIn !== 0 && demand <= input.fastener_capacity_lbf + 1e-6;
 
     const cite = {
       source: "method" as const,
@@ -132,13 +137,15 @@ export const DECK_LEDGER_CALC = defineCalc({
         severity: "error",
         message: clearLedgerIn === 0
           ? "The stated end distances leave no length for fasteners."
-          : `${minFastenerCount} fasteners carry ${groupCapacity} lbf combined, below the ${totalDemand} lbf ledger demand. Reduce spacing or increase capacity.`,
+          : groupCapacity + 1e-6 >= totalDemand
+            ? `End fastener demand ${demandPerFastenerLbf} lbf exceeds ${input.fastener_capacity_lbf} lbf at the stated end distance. Verify the end layout or increase capacity.`
+            : `${minFastenerCount} fasteners carry ${groupCapacity} lbf combined, below the ${totalDemand} lbf ledger demand. Reduce spacing or increase capacity.`,
         cite: [cite],
       });
     }
     if (designSpacingIn <= 0 || !minSpacingOk) {
       const needs = `${input.fastener_label} (${input.fastener_capacity_lbf} lbf each) at ${ledgerLineLoadPlf} plf needs a spacing of ${requiredSpacingIn.toFixed(2)} in. o.c. or closer`;
-      const limit = designSpacingIn <= 0 ? "less than 1 in." : `and the design spacing of ${designSpacingIn} in. is closer than the stated minimum of ${input.min_fastener_spacing_in} in.`;
+      const limit = designSpacingIn <= 0 ? "less than 1 in." : `and the design spacing of ${round2(pitchIn)} in. is closer than the stated minimum of ${input.min_fastener_spacing_in} in.`;
       issues.push({
         severity: "error",
         message: `${needs}, ${limit} Use a fastener with more capacity or a shorter joist span, and check the connection in a separate calculation.`,
@@ -160,8 +167,8 @@ export const DECK_LEDGER_CALC = defineCalc({
         { key: "status", label: "Screening status", value: status, unit: null, cite: [cite] },
         { key: "ledger_line_load", label: "Ledger tributary line load", value: ledgerLineLoadPlf, unit: "plf" as const, cite: [cite] },
         { key: "required_spacing", label: "Max spacing from stated capacity", value: requiredSpacingIn, unit: "in" as const, cite: [cite] },
-        { key: "design_spacing", label: "Recommended whole-inch spacing", value: designSpacingIn, unit: "in" as const, cite: [cite] },
-        { key: "fastener_demand", label: "Demand per fastener at design spacing", value: demandPerFastenerLbf, unit: "lbf" as const, cite: [cite] },
+        { key: "design_spacing", label: "Whole-inch spacing limit", value: designSpacingIn, unit: "in" as const, cite: [cite] },
+        { key: "fastener_demand", label: "Governing fastener demand", value: demandPerFastenerLbf, unit: "lbf" as const, cite: [cite] },
         ...(minFastenerCount !== null
           ? [{ key: "min_fastener_count", label: "Minimum fasteners along ledger", value: minFastenerCount, unit: "ea" as const, cite: [cite] }]
           : []),
@@ -174,7 +181,7 @@ export const DECK_LEDGER_CALC = defineCalc({
         },
         {
           label: "Fastener spacing",
-          detail: `s_req = (${input.fastener_capacity_lbf} lbf / ${ledgerLineLoadPlf} plf) × 12 in/ft = ${requiredSpacingIn.toFixed(2)} in. o.c. (recommended ${designSpacingIn} in. o.c., demand ${demandPerFastenerLbf} lbf per fastener).`,
+          detail: `s_req = (${input.fastener_capacity_lbf} lbf / ${ledgerLineLoadPlf} plf) × 12 in/ft = ${requiredSpacingIn.toFixed(2)} in. o.c. (whole-inch limit ${designSpacingIn} in. o.c., layout pitch ${round2(pitchIn)} in., governing demand ${demandPerFastenerLbf} lbf per fastener).`,
           cite: [cite],
         },
       ],

@@ -262,6 +262,16 @@ describe("IRC 2021 residential code checks (screening)", () => {
 
     expect(findings.some((f) => f.elementIds.includes("r_pass"))).toBe(false);
 
+    const impossible = { ...winPass, values: {
+      [RESIDENTIAL_PARAM.netClearAreaFt2]: 6,
+      [RESIDENTIAL_PARAM.netClearWidthMm]: 20 * IN,
+      [RESIDENTIAL_PARAM.netClearHeightMm]: 24 * IN,
+    } };
+    const contradiction = withPackSet(basePackSet, () =>
+      runPackLint(modelOf([LEVEL, wPass, rPass, impossible]), basePackSet),
+    ).find((f) => f.rule === RESIDENTIAL_LINT.egressWindow);
+    expect(contradiction?.message).toContain("3.33 ft² maximum");
+
     // Must NOT silently pass when net clear dimensions are unstated.
     const unstatedFinding = findings.find((f) => f.elementIds.includes("r_unstated"));
     expect(unstatedFinding?.severity).toBe("warning");
@@ -380,7 +390,15 @@ describe("IRC 2021 residential code checks (screening)", () => {
     // 70 psf over 6 ft is 420 plf, so 100 lbf each works at 2.86 in. No code or product limit was stated against that.
     const longEnds = { deck_joist_span_ft: 10, fastener_capacity_lbf: 250, ledger_length_ft: 10, end_edge_distance_in: 14 };
     expect(deck(longEnds).detail).toMatchObject({ status: "fail", capacityOk: false, minFastenerCount: 9 });
-    expect(deck({ ...longEnds, end_edge_distance_in: 10 }).detail).toMatchObject({ status: "pass", minFastenerCount: 10 });
+    // Group capacity exactly balances 2500 lbf, but the end tributary width is 10 + (100/9)/2 in.
+    expect(deck({ ...longEnds, end_edge_distance_in: 10 }).detail).toMatchObject({
+      status: "fail", minFastenerCount: 10, demandPerFastenerLbf: 324.07,
+    });
+    expect(deck({ ...longEnds, end_edge_distance_in: 6 }).detail).toMatchObject({
+      status: "pass", minFastenerCount: 10, demandPerFastenerLbf: 250,
+    });
+    expect(deck({ ...longEnds, ledger_length_ft: 1, end_edge_distance_in: 2, min_fastener_spacing_in: 12 }).detail)
+      .toMatchObject({ status: "fail", minSpacingOk: false });
 
     const close = { deck_joist_span_ft: 12, fastener_capacity_lbf: 100, live_load_psf: 60 };
     expect(deck(close).detail).toMatchObject({ status: "pass", ledgerLineLoadPlf: 420, requiredSpacingIn: 2.86, designSpacingIn: 2, demandPerFastenerLbf: 70 });

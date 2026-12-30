@@ -283,6 +283,8 @@ describe("bim-pack-residential decks slice", () => {
     expect(read).toBeDefined();
     const refused = read?.run(modelOf([LEVEL_GRADE]), { joistSpacingMm: -50, unknownFlag: true });
     expect(refused).toMatchObject({ refused: expect.stringContaining("joistSpacingMm") });
+    const model = modelOf([LEVEL_GRADE, LEVEL_DECK, deckSlab("deck", 16 * FT, 12 * FT)]);
+    expect(read?.run(model, { joistStockLengthMm: 0.01 })).toMatchObject({ refused: expect.stringContaining("stock cuts") });
   });
 
   it("recomputes joists, hangers, composite cut-stock boards, stringers, and footing CY when resizing 12x16 to 14x20", () => {

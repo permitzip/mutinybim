@@ -18,6 +18,8 @@ export const OCCUPANCY_SCOPES = [
 
 export type OccupancyScope = (typeof OCCUPANCY_SCOPES)[number];
 
+export const GARAGE_DOOR_MATERIALS = ["solid_wood", "solid_steel", "honeycomb_core_steel"] as const;
+
 export const ENERGY_REMODEL_PARAM = {
   climateZone: "residential.climate_zone",
   slabEdgeRValue: "residential.slab_edge_r_value",
@@ -27,6 +29,10 @@ export const ENERGY_REMODEL_PARAM = {
   fireSeparationDistanceMm: "residential.fire_separation_distance_mm",
   eaveProjectionMm: "residential.eave_projection_mm",
   garageSeparationGypsumMm: "residential.garage_separation_gypsum_mm",
+  garageCeilingTypeX: "residential.garage_ceiling_type_x",
+  garageDoorMaterial: "residential.garage_door_material",
+  garageDoorThicknessMm: "residential.garage_door_thickness_mm",
+  doorSelfLatching: "residential.door_self_latching",
   doorSelfClosing: "residential.door_self_closing",
   stairHeadroomMm: "residential.stair_headroom_mm",
 
@@ -123,7 +129,7 @@ export const ENERGY_REMODEL_PARAMETER_SETS: readonly PackParameterSet[] = [
       {
         key: ENERGY_REMODEL_PARAM.garageSeparationGypsumMm,
         label: "Garage separation gypsum thickness",
-        classes: INSULATED_CLASSES,
+        classes: [...INSULATED_CLASSES, "arch.room"],
         valueType: "quantity",
         kind: "length",
         unit: "mm",
@@ -131,12 +137,47 @@ export const ENERGY_REMODEL_PARAMETER_SETS: readonly PackParameterSet[] = [
         description: "Gypsum board thickness on the garage side (12.7 mm [1/2 in.] wall, 15.875 mm [5/8 in.] Type X below habitable room).",
       },
       {
-        key: ENERGY_REMODEL_PARAM.doorSelfClosing,
-        label: "Self-closing door device",
+        key: ENERGY_REMODEL_PARAM.garageCeilingTypeX,
+        label: "Type X gypsum at garage ceiling",
+        classes: ["arch.room"],
+        valueType: "boolean",
+        group: "Fire separation",
+        description: "Type X protection beneath habitable rooms. State the ceiling thickness on the garage room.",
+      },
+      {
+        key: ENERGY_REMODEL_PARAM.garageDoorMaterial,
+        label: "Garage separation door construction",
+        classes: OPENING_DOOR_CLASSES,
+        valueType: "choice",
+        choices: [...GARAGE_DOOR_MATERIALS],
+        group: "Fire separation",
+        description: "Prescriptive door construction alternative to a 20-minute rating under IRC R302.5.1.",
+      },
+      {
+        key: ENERGY_REMODEL_PARAM.garageDoorThicknessMm,
+        label: "Garage separation door leaf thickness",
+        classes: OPENING_DOOR_CLASSES,
+        valueType: "quantity",
+        kind: "length",
+        unit: "mm",
+        group: "Fire separation",
+        description: "Leaf thickness for the solid wood or steel construction alternative.",
+      },
+      {
+        key: ENERGY_REMODEL_PARAM.doorSelfLatching,
+        label: "Self-latching door",
         classes: OPENING_DOOR_CLASSES,
         valueType: "boolean",
         group: "Fire separation",
-        description: "Whether the garage-to-dwelling door is equipped with a self-closing device (IRC R302.5.1).",
+        description: "Whether the garage-to-dwelling door self-latches (IRC R302.5.1).",
+      },
+      {
+        key: ENERGY_REMODEL_PARAM.doorSelfClosing,
+        label: "Self-closing or automatic-closing door device",
+        classes: OPENING_DOOR_CLASSES,
+        valueType: "boolean",
+        group: "Fire separation",
+        description: "Whether the garage-to-dwelling door is equipped with a self-closing or automatic-closing device (IRC R302.5.1).",
       },
       {
         key: ENERGY_REMODEL_PARAM.stairHeadroomMm,

@@ -20,18 +20,21 @@ import {
   liveOpeningWorldPoint,
   readBooleanValue,
   readNumberValue,
+  readStringValue,
+  ringCenter,
   retained,
   ringsOverlapXY,
   stands,
   wallUnitAxes,
   type Elements,
 } from "../geometry";
-import { ARCH_RAILING_KIND, ARCH_ROOF_KIND, ARCH_SHARED_PARAM, ARCH_STAIR_KIND, RESIDENTIAL_PACK_ID } from "../ids";
+import { ARCH_RAILING_KIND, ARCH_ROOF_KIND, ARCH_SHARED_PARAM, ARCH_STAIR_KIND, RESIDENTIAL_PACK_ID, RESIDENTIAL_PARAM } from "../ids";
 import { emitFinding, isSleepingRoom } from "../shared";
 import { stairMetrics } from "../stairs";
 import {
   ENERGY_REMODEL_LINT,
   ENERGY_REMODEL_PARAM,
+  GARAGE_DOOR_MATERIALS,
   readOccupancyScope,
   readRawNum,
 } from "./parameters";
@@ -130,7 +133,8 @@ function hasHabitableRoomAbove(elements: Elements, idx: IrcExtraIndex, garage: R
     const elev = lvlEl?.kind === "level" ? lvlEl.elevationMm : garageElev;
     if (elev <= garageElev + 100) continue;
     for (const room of rooms) {
-      if (effectiveRoomScope(elements, room) === "irc_dwelling" && ringsOverlapXY(garage.outline, room.outline)) {
+      const habitable = readBooleanValue(elements, room, RESIDENTIAL_PARAM.isHabitable);
+      if ((habitable ?? effectiveRoomScope(elements, room) === "irc_dwelling") && ringsOverlapXY(garage.outline, room.outline)) {
         return true;
       }
     }
@@ -149,13 +153,31 @@ export const GARAGE_DWELLING_SEPARATION_RULE: RuleDef = {
   severity: "error",
   title: "Garage-to-dwelling separation, gypsum thickness, or door rating defect (IRC R302.5.1 / R302.6)",
   scope: "element",
-  kinds: ["wall"],
+  kinds: ["wall", "room"],
   reads: ["wall", "room", "opening", "level", "element_type"],
   run(ctx, el) {
-    if (el.kind !== "wall") return;
     const elements = ctx.model.elements;
     if (!stands(elements, el)) return;
     const idx = ircIndexOf(elements);
+    // Table R302.6 assigns the thicker Type X protection to the horizontal
+    // separation, even in a garage with no shared vertical dwelling wall.
+    if (el.kind === "room") {
+      if (effectiveRoomScope(elements, el) !== "accessory_garage" || !hasHabitableRoomAbove(elements, idx, el)) return;
+      const thickness = readNumberValue(elements, el, ENERGY_REMODEL_PARAM.garageSeparationGypsumMm);
+      const typeX = readBooleanValue(elements, el, ENERGY_REMODEL_PARAM.garageCeilingTypeX);
+      if (!typeX || thickness === undefined || thickness < GARAGE_HABITABLE_ABOVE_GYPSUM_MM - 1e-6) {
+        emitFinding(ctx, el, {
+          rule: ENERGY_REMODEL_LINT.garageDwellingSeparation,
+          subject: "garage-ceiling",
+          severity: "warning",
+          elementIds: [el.id],
+          at: ringCenter(el.outline),
+          message: "Check garage ceiling separation below habitable rooms for at least 5/8 in. Type X gypsum or equivalent (IRC Table R302.6). State the assembly on the garage room.",
+        });
+      }
+      return;
+    }
+    if (el.kind !== "wall") return;
     const rooms = idx.roomsByLevel.get(levelKeyOf(elements, el)) ?? [];
     if (rooms.length < 2) return;
 
@@ -178,12 +200,11 @@ export const GARAGE_DWELLING_SEPARATION_RULE: RuleDef = {
 
     const units = unitSystemOf(ctx.model);
     const mid = { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
-    const habitableAbove = [...garageMap.values()].some((g) => hasHabitableRoomAbove(elements, idx, g));
-    const reqGypsumMm = habitableAbove ? GARAGE_HABITABLE_ABOVE_GYPSUM_MM : GARAGE_WALL_GYPSUM_MM;
+    const reqGypsumMm = GARAGE_WALL_GYPSUM_MM;
     const gypsumMm = readNumberValue(elements, el, ENERGY_REMODEL_PARAM.garageSeparationGypsumMm);
 
-    if (gypsumMm === undefined || gypsumMm < reqGypsumMm - 0.05) {
-      const spec = habitableAbove ? "5/8 in. Type X gypsum (habitable room above garage)" : "1/2 in. gypsum";
+    if (gypsumMm === undefined || gypsumMm < reqGypsumMm - 1e-6) {
+      const spec = "1/2 in. gypsum or equivalent";
       emitFinding(ctx, el, {
         rule: ENERGY_REMODEL_LINT.garageDwellingSeparation,
         severity: "error",
@@ -216,21 +237,22 @@ export const GARAGE_DWELLING_SEPARATION_RULE: RuleDef = {
       const doorIssues: string[] = [];
       const hours = ratingOf(elements, op, "fire_resistance");
       const effectiveMin = hours === null ? undefined : hours * 60;
-      if (effectiveMin === undefined || effectiveMin < GARAGE_DOOR_MIN_MINUTES - 1e-4) {
-        doorIssues.push(
-          `requires at least a ${GARAGE_DOOR_MIN_MINUTES}-minute fire rating (current: ${effectiveMin !== undefined ? `${effectiveMin} min` : "unstated"})`,
-        );
+      const material = readStringValue(elements, op, ENERGY_REMODEL_PARAM.garageDoorMaterial);
+      const thickness = readNumberValue(elements, op, ENERGY_REMODEL_PARAM.garageDoorThicknessMm);
+      const prescriptive = GARAGE_DOOR_MATERIALS.some((value) => value === material) &&
+        thickness !== undefined && thickness >= 1.375 * 25.4 - 1e-6;
+      if (!prescriptive && (effectiveMin === undefined || effectiveMin < GARAGE_DOOR_MIN_MINUTES - 1e-4)) {
+        doorIssues.push("verify a 20-minute rating or at least 1-3/8 in. solid wood, solid steel or honeycomb-core steel");
       }
-      if (selfClosing === false) {
-        doorIssues.push("is marked non-self-closing (self-closing device required)");
-      }
+      if (!selfClosing) doorIssues.push("verify a self-closing or automatic-closing device");
+      if (!readBooleanValue(elements, op, ENERGY_REMODEL_PARAM.doorSelfLatching)) doorIssues.push("verify self-latching");
       if (doorIssues.length > 0) {
         emitFinding(ctx, op, {
           rule: ENERGY_REMODEL_LINT.garageDwellingSeparation,
           severity: "error",
           elementIds: [op.id, el.id],
           at: pt,
-          message: `Garage-to-dwelling ${label} fails IRC R302.5.1: ${doorIssues.join("; ")}.`,
+          message: `Garage-to-dwelling ${label} needs IRC R302.5.1 review: ${doorIssues.join("; ")}.`,
         });
       }
     }

@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { ENVELOPE_TAKEOFF_READ } from "../src/reads";
+import { MASTER_TAKEOFF_READ } from "../src/starters-takeoff/master-takeoff";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { PackSet, installedFirstPartyPacks, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import {
@@ -619,4 +621,18 @@ it("reports no cladding, bounds or flashing finding on a demolished wall or its 
   const found = (w: Wall) => runPackLint(modelOf([LEVEL, w, win]), packSet).map((f) => f.rule).filter((rule) => rules.includes(rule)).sort();
   expect(found(host)).toEqual([...rules].sort());
   expect(found({ ...host, phaseDemolished: "phase-new" })).toEqual([]);
+});
+
+it("refuses excessive course, grid and cut counts before expanding an order", () => {
+  const model = modelOf([LEVEL, wall("a", { x: 0, y: 0 }, { x: 12 * FT, y: 0 }, 8 * FT, { [ARCH_SHARED_PARAM.isExternal]: true })]);
+  for (const envelope of [
+    { claddingSystem: "lap_siding", exposureMm: 0.01, stockLengthMm: 20 * FT },
+    { claddingSystem: "panel_siding", panelWidthMm: 5, panelHeightMm: 5 },
+    { claddingSystem: "lap_siding", exposureMm: 7 * IN, stockLengthMm: 0.01 },
+  ]) {
+    withPackSet(packSet, () => {
+      expect(ENVELOPE_TAKEOFF_READ.run(model, envelope)).toMatchObject({ refused: expect.stringContaining("units") });
+      expect(MASTER_TAKEOFF_READ.run(model, { envelope })).toMatchObject({ refused: expect.stringContaining("units") });
+    });
+  }
 });
