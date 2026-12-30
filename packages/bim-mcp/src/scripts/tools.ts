@@ -60,6 +60,7 @@ import {
   undoOfBatch,
   readsWarnings,
   recipesForStage,
+  notOffered,
   DISCOVERY_LIMIT,
   INLINE_SCRIPT_HELP,
   SCRIPT_RULES,
@@ -2023,7 +2024,8 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
       : action.purpose === "finding" ? "record a finding on " + canonicalJson(action.anchor)
       : action.threadId ? "reply to thread " + action.threadId
       : action.anchor ? "comment on " + canonicalJson(action.anchor) : "start a thread";
-    return `${target} on model pull request ${action.id} (version ${action.version}) as the assistant with this text: ${JSON.stringify(action.body)}`;
+    const attachment = action.image ? " with one attached picture" : "";
+    return `${target} on model pull request ${action.id} (version ${action.version}) as the assistant${attachment} with this text: ${JSON.stringify(action.body)}`;
   }
   if (action.action === "merge_into") {
     const group = action.resolutions?.find(r => "elementIds" in r);
@@ -2178,7 +2180,7 @@ async function planBranchProposal(helpers: ScriptToolHelpers, extra: unknown, pr
 const renderReceipt = Symbol("render receipt");
 type RenderReceipt = { files: readonly ScriptExportedFile[]; note?: string };
 
-/** The caller has resolved the script and its target again. Share only matching presentation exports. */
+/** The caller has resolved the script and its target again. Share only matching presentation or sheet PDF receipts. */
 async function checkedRender(
   helpers: ScriptToolHelpers, extra: unknown, target: ModelArgs, run: RunOnModel, callerId: string,
   retry: { args: unknown; requests: readonly ScriptExportRequest[]; startedAt: number } | null,
@@ -2521,9 +2523,16 @@ function examplePageAnswer(offset = 0, extra?: Parameters<typeof examplePage>[2]
   return { content: [{ type: "text", text: JSON.stringify(page) }] };
 }
 
+/** Why a script can't send a command that exists, its name typed as loosely as `commandNamed` reads one, or null. */
+function commandRefusal(name: string): string | null {
+  return notOffered({ type: name.trim().toLowerCase().replace(/[\s-]+/g, "_") });
+}
+
 function referenceDetailBody(args: ReferenceLookup, programmable: boolean, reservedBytes: number): object | null {
   if (typeof args.command === "string" && args.command) {
     const found = commandFields(commandNamed(args.command) ?? args.command);
+    const why = found ? null : commandRefusal(args.command);
+    if (why) return { found: false, command: args.command, message: why };
     if (!found) {
       const query = args.command.replace(/_/g, " ");
       const nearCommands = [...nearCommandNames(args.command, 6)];
@@ -2554,6 +2563,8 @@ function referenceDetailBody(args: ReferenceLookup, programmable: boolean, reser
     if (asCommand) {
       return { topic: args.topic, message: `"${args.topic}" is a ctx.edit command, not a kit function. Its fields follow.`, ...commandAnswer(asCommand) };
     }
+    const why = found ? null : commandRefusal(args.topic);
+    if (why) return { found: false, topic: args.topic, message: why };
     if (!found) {
       const near = searchReference(args.topic, 5).map((h) => h.name);
       const meant = nearTopicNames(args.topic, 5);
@@ -3811,7 +3822,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const clashesArg = z
     .union([z.boolean(), z.record(z.string(), z.unknown())])
     .optional()
-    .describe("For a report, pass true or set options such as scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in and max_findings (up to 100). If a report has next_offset, pass it as offset to read on. Set compare: true to see introduced, retained and resolved clashes. Use changes.next_offset to page through changes.");
+    .describe("For a report, pass true or set options such as scope (touched|level|all), types (hard, self, soft, clearance), min_severity (error|warning|info; \"hard\" is a type, not a severity), detail, level, ids, involving, id_prefix, only_rules, include_linked, tolerance_in and max_findings (up to 100). coverage.whole_model: false means a 0 covers only part of the model; use scope: \"all\" for all of it. If a report has next_offset, pass it as offset to read on. Set compare: true to see introduced, retained and resolved clashes. Use changes.next_offset to page through changes.");
 
   server.registerTool(
     "bim_run_script",
@@ -4025,9 +4036,14 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           try {
             if (!args.model_id) throw new Error("Give model_id to export a saved model.");
             const target = { project_id: args.project_id, model_id: args.model_id };
-            const rendersOnly = !analysisRequests.length && !renderRequests.length && exportRequests.every((r) => r.render && !r.zip);
+            // Re-resolve the model and sheet ids on every call, including inline scripts. A different
+            // checkout cannot match the receipt: checkedRender keys the actual branch and revision.
+            const sheetPrint = !pin && !args.request && !args.selection &&
+              exportRequests.every(r => r.target === "pdf" && !r.zip && !r.render && (r.scope.kind === "sheet" || r.scope.kind === "sheets"));
+            const resumable = !analysisRequests.length && !renderRequests.length &&
+              (sheetPrint || (explicit && exportRequests.every(r => r.render && !r.zip)));
             const result = await checkedRender(helpers, extra, { ...target, ...(effectiveBranch ? { branch: effectiveBranch } : {}) }, run, lib.callerId,
-              explicit && rendersOnly ? { args, requests: exportRequests, startedAt } : null, async () => {
+              resumable ? { args, requests: exportRequests, startedAt } : null, async () => {
                 const model = await confirmedExportModel(helpers, extra, target, run.head);
                 return writeScriptExports(helpers, extra, target, model, exportRequests, false, {
                   ...(pinnedSheet ? { pinnedSheet } : {}),
@@ -4696,6 +4712,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             modelId: onLine(normArgs, run.head.modelId).model_id,
             summary: branchActionApprovalSummary(onLine(normArgs, run.head.modelId).model_id, branchAction, run, got.closeTarget?.branch, approvalExtra),
             ...(branchAction.action === "pull_comment" ? { pullComment: true as const } : {}),
+            ...(branchAction.action === "pull_comment" && branchAction.image ? { pullPicture: branchAction.image } : {}),
             tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "close" || branchAction.action === "merge_into" ? "ask_every_time" : "session_allowed",
             outputEvidence: { baseRevision: run.slice.revision, previewHash, outputHash: args.output_hash },
             ...(branchAction.action === "propose_merge" ? { reasons: [BRANCH_PROPOSAL_APPROVAL_REASON] } : {}),

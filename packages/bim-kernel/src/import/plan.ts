@@ -28,6 +28,7 @@ import { meetAtFittings, settleRank, stageFitting } from "./fitting-meets";
 import { settleBoxRuns } from "./box-run-line";
 import { runSweep } from "./shape";
 import { type FileJoins, SQUARE_DEG, squareNearRuns } from "./square-runs";
+import { settleDrainSlopes } from "./drain-slopes";
 import { closeLinks } from "./links";
 import { floorOffsetNote, LEVEL_OFFSET_NOTE_MM, type FloorsBefore } from "./floor-offset";
 import { hostFinder } from "./host-from-shape";
@@ -79,6 +80,8 @@ export interface PlanImportOptions {
   readonly blockedPartDisciplines?: ReadonlyMap<string, string>;
   /** The destination can't store classification codes yet, in words: the file's codes are all left out with this reason (#2145). */
   readonly classificationBlocked?: string;
+  /** The destination can't store recesses in walls yet, in words: a wall that needs one stays linked with this reason. */
+  readonly wallCutsBlocked?: string;
   /**
    * The caller can keep mesh files (`part-model/mesh-file.ts`): a product whose shape is a free-form mesh may then
    * convert, its file handed back in `IfcImportPlan.meshFiles` to store before the records land. Absent: such a
@@ -765,6 +768,7 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
         return made;
       },
       ...(opts.meshFiles ? { meshFile } : {}),
+      ...(opts.wallCutsBlocked ? { wallCutsBlocked: opts.wallCutsBlocked } : {}),
       values: (p) => mappedValues(withPackParameters(registry), cls.id, p, note),
       saysClass: (p, recognisedAs) => saysClass(p, mappedValues(withPackParameters(registry), cls.id, p), cls.id, recognisedAs, registry),
       provenance: (p) => ({ ifcGlobalId: p.sourceId, ifcReferenceId: opts.referenceId, source: source.id }),
@@ -914,6 +918,8 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
   // Runs drawn a hair off plumb or off a 45° heading, set square once joined (`square-runs.ts`).
   const fileJoins = runEndsJoinedInFile(source.products, converted, acceptedPoints);
   const square = squareNearRuns(records, replace, opts.model.settings.connectorToleranceMm, fileJoins);
+  // Drains at exactly their least slope, once their ends are final (`drain-slopes.ts`).
+  settleDrainSlopes(records, opts.model, replace, note);
   if (square.count > 0) note(`${square.count === 1 ? "1 run the file draws" : `${square.count} runs the file draws`} within ${SQUARE_DEG}° of straight up and down, or of a 45° heading in plan, ${square.count === 1 ? "was" : "were"} set square, no end moved more than the model's connector tolerance`);
 
   // A wall's end cut at an angle isn't kept on the wall: the model draws it again where the wall meets its neighbour.
@@ -928,6 +934,12 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
       const text = joins ? angledEndNote(wall.label, wall.footprint, joins, units, wall.stepped === true) : null;
       if (text) note(text);
     }
+  }
+
+  const recessed = records.flatMap((r) => (r.kind === "wall" && r.cuts ? [r.cuts.length] : []));
+  if (recessed.length > 0) {
+    const n = recessed.reduce((sum, c) => sum + c, 0);
+    note(`${n === 1 ? "1 opening that stops" : `${n} openings that stop`} part way through a wall came in as ${n === 1 ? "a recess" : `recesses, in ${plural(recessed.length, "walls")}`}`);
   }
 
   // Groups, after every product: each asks for its class and that class's rule as a product does.

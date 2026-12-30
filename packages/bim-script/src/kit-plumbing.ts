@@ -1,3 +1,4 @@
+import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
@@ -11,6 +12,7 @@ import {
   elementsOfKind,
   executeCommand,
   insertPartOnRun,
+  isLiveElement,
   len3,
   lengthText,
   levelElevationOf,
@@ -39,10 +41,8 @@ import {
   type PipeSizingMode,
   type RunDomain,
   type RunInsulation,
-  type RunSegment,
   type RunSize,
   type SystemKind,
-  type UnitSystem,
 } from "@permitzip/bim-kernel";
 import { planEaveDrain, type EaveDrainResult, type EaveDrainSpec } from "@permitzip/bim-pack-architecture";
 export type { EaveDrainResult, EaveDrainSpec } from "@permitzip/bim-pack-architecture";
@@ -60,6 +60,8 @@ import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf } from "./working";
 import { previewPipeGrade, type PipeGradePreview } from "./pipe-grade-preview";
 export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePreview } from "./pipe-grade-preview";
+import { placeRoofScupper as placeRoofScupperImpl, type PlacedRoofScupper, type PlaceRoofScupperSpec } from "./kit-roof-scupper";
+export type { PlacedRoofScupper, PlaceRoofScupperSpec } from "./kit-roof-scupper";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
 import { readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
@@ -150,29 +152,6 @@ function resolvePart(model: ModelState, ref: string | PlacedPart): PartInstance 
   throw new ScriptRunError(`No placed part "${id}" found in the working model.`);
 }
 
-function resolveStationMm(
-  seg: RunSegment,
-  spec: { readonly at?: Measure | number; readonly fromEnd?: Measure | number; readonly fraction?: number },
-  what: string,
-  units: UnitSystem,
-): number {
-  const totalMm = len3(sub3(seg.end, seg.start));
-  if (spec.at !== undefined) return lengthMm(spec.at, `${what} station (at)`);
-  if (spec.fromEnd !== undefined) {
-    const dist = lengthMm(spec.fromEnd, `${what} offset from end (fromEnd)`);
-    const station = Math.round((totalMm - dist) * 1000) / 1000;
-    if (!(station > 0 && station < totalMm)) {
-      throw new ScriptRunError(`${what} fromEnd (${lengthText(dist, units)}) falls outside segment ${seg.id} (length ${lengthText(totalMm, units)}).`);
-    }
-    return station;
-  }
-  const frac = spec.fraction ?? 0.5;
-  if (!(Number.isFinite(frac) && frac > 0 && frac < 1)) {
-    throw new ScriptRunError(`${what} fraction must be strictly between 0 and 1 (got ${frac}).`);
-  }
-  return Math.round(totalMm * frac * 1000) / 1000;
-}
-
 /**
  * The code edition a kit call names, for the calc it runs. A calc's refusal
  * asks for `plumbing_edition` / `fuel_gas_edition` (the calc tools' field
@@ -195,7 +174,7 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 
 // ------------------------------------------------------------------ types
 
-/** Water supply flow test curve data (aligned with WS-1 `design.pipe.flowTest`). */
+/** Service flow test for Project plumbing_settings.flowTests[systemId]. */
 export interface WaterFlowTestSpec {
   readonly staticPsi: number;
   readonly residualPsi: number;
@@ -297,7 +276,7 @@ export interface PlumbingSystemDesignSpec {
   readonly demandTable?: readonly { readonly fu: number; readonly gpm: number }[];
   /** Per-fixture-family overrides for WSFU, DFU, and gas input (MBH). */
   readonly fixtureTable?: readonly { readonly fixture: string; readonly wsfu?: number; readonly dfu?: number; readonly mbh?: number }[];
-  /** Municipal hydrant flow test data (WS-1 `design.pipe.flowTest`). */
+  /** Replaces this supply’s flow test. Read service_catalog. A fixed supply pressure would mask the test. */
   readonly flowTest?: WaterFlowTestSpec;
   // ---- DHWR ----
   /** Return loop overrides. Read service_catalog to preserve other settings. */
@@ -562,8 +541,8 @@ export interface GasRegulatorParams {
 }
 
 export interface PlacePlumbingAccessorySpec {
-  /** Straight pipe segment id. */
-  readonly segment: string;
+  /** The straight pipe piece: its segment id (`route.segment(n)`), or the route's handle or id when the run has one straight piece. Runs drawn earlier in the script count. */
+  readonly segment: RunPieceRef;
   /** Friendly accessory kind (maps to fitting family or inline part type). */
   readonly kind?: PlumbingAccessoryKind;
   /** Explicit pipe fitting family id (overrides `kind`, e.g. `"pipe.gas.regulator"`). */
@@ -774,7 +753,7 @@ export interface CompressedAirLoopSpec {
   /** Define standard flow explicitly. Pressure here is absolute. */
   readonly standardTemperature: Measure;
   readonly standardPressure: Measure;
-  /** Simultaneous dry standard flows (units.of("flow_air", scfm, "cfm")). */
+  /** Simultaneous dry standard flows (units.of("flow_air", scfm, "cfm")). Declare idle outlets with zero flow. */
   readonly loads: readonly {
     readonly segment: string; readonly end: "start" | "end"; readonly standardFlow: Measure; readonly minimumGauge?: Measure;
   }[];
@@ -831,6 +810,30 @@ export interface HotWaterLoopReview {
   readonly problems: readonly {
     readonly problem: "not_connected" | "no_return" | "return_open" | "no_pump" | "no_check_valve" | "too_far";
     readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
+export interface TrapArmSpec {
+  /** Placed fixtures' ids. Leave out to read every plumbing fixture. */
+  readonly fixtures?: readonly string[];
+}
+export interface TrapArmReview {
+  /** The code basis and table the limits come from. */
+  readonly limitSource: string;
+  /** Length, fall and vertical drop problems come first, followed by unknown results. */
+  readonly fixtures: readonly {
+    readonly id: string; readonly mark: string; readonly trapSize: Measure | null;
+    readonly ventedBy: "own" | "dry" | "wet" | "stack" | null;
+    /** Trap to vent, along the pipe drawn. Null when it can't be measured, and why says so. */
+    readonly length: Measure | null;
+    /** vent_pipe: only the level vent pipe after the fixture's own vent connector, so the status is never within. */
+    readonly measuredFrom: "drain_pipe" | "vent_pipe" | null;
+    readonly fall: Measure | null; readonly limit: Measure | null;
+    readonly status: "within" | "too_long" | "excessive_fall" | "drops_before_vent" | "no_limit" | "not_known";
+    readonly why: string | null;
+    readonly pipeIds: readonly string[];
+    readonly problems: readonly { readonly rule: string; readonly severity: "error" | "warning"; readonly message: string; readonly fix: string }[];
   }[];
   readonly notChecked: readonly string[];
 }
@@ -933,6 +936,7 @@ const AIR_LOOP_OPTIONS = knownOptionKeys<CompressedAirLoopSpec>({
   standardPressure: true, loads: true, pipes: true,
 });
 const HOT_WATER_LOOP_OPTIONS = knownOptionKeys<HotWaterLoopSpec>({ heater: true, maxLength: true, maxVolume: true, source: true });
+const TRAP_ARM_OPTIONS = knownOptionKeys<TrapArmSpec>({ fixtures: true });
 const ROOF_DRAINAGE_OPTIONS = knownOptionKeys<RoofDrainageSpec>({ roof: true, drains: true, scuppers: true, excludeOpenings: true, addedArea: true, rainfallInPerHr: true });
 
 export type ManageStackSpec =
@@ -1142,6 +1146,7 @@ const ACCESSORY_FAMILY_MAP: Readonly<Record<string, string>> = {
   coupling: "pipe.water.coupling",
 };
 
+const RPZ_4IN = "builtin:plumbing-rpz-zurn-wilkins-375-4-in-nrs-flanged@1";
 const INLINE_BACKFLOW_PART_MAP: Readonly<Record<string, string>> = {
   backflow: "builtin:plumbing-rpz@1",
   rpz: "builtin:plumbing-rpz@1",
@@ -1150,6 +1155,13 @@ const INLINE_BACKFLOW_PART_MAP: Readonly<Record<string, string>> = {
   water_meter: "builtin:plumbing-water-meter@1",
   backwater_valve: "builtin:plumbing-backwater-valve@1",
 };
+
+/** Library assemblies at a size the generic part above doesn't come in, by nominal inches. */
+const INLINE_PART_BY_SIZE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  backflow: { "4": RPZ_4IN },
+  rpz: { "4": RPZ_4IN },
+};
+const pipeInches = (size: RunSize): string => (size.shape === "pipe" ? String(Math.round((size.nominalMm / 25.4) * 100) / 100) : "");
 
 const VENT_KINDS: ReadonlySet<string> = new Set(["stack_vent", "vent_stack", "vent_header", "individual_vent", "branch_vent", "relief_vent"]);
 
@@ -1299,12 +1311,19 @@ function saveDhwrSettings(ctx: ScriptContext, systemId: string, spec: DhwrDesign
   if (pumpGpm !== undefined) patch.designFlowGpm ??= pumpGpm;
   if (!Object.keys(patch).length) return;
 
+  saveSystemSettings(ctx, systemId, { dhwr: patch });
+}
+
+// A loop edit patches its settings. A flow test replaces one entire measurement, including its optional metadata.
+function saveSystemSettings(ctx: ScriptContext, systemId: string, change: { dhwr: Record<string, unknown> } | { flowTest: WaterFlowTestSpec }): void {
   const existing = projectCodeSettings(ctx, "plumbing.setSystemDesign");
-  const bySystem = asRecord(existing?.dhwrBySystem);
+  const key = "flowTest" in change ? "flowTests" : "dhwrBySystem";
+  const bySystem = asRecord(existing?.[key]);
+  const value = "flowTest" in change ? change.flowTest : { ...asRecord(bySystem?.[systemId]), ...change.dhwr };
   const entry: Record<string, unknown> = {
     type: "plumbing_settings", name: "Project", sizingMode: "check",
     ...existing,
-    dhwrBySystem: { ...bySystem, [systemId]: { ...asRecord(bySystem?.[systemId]), ...patch } },
+    [key]: { ...bySystem, [systemId]: value },
   };
   ctx.edit({ type: "save_catalog_entry", entry: entry as Extract<Command, { type: "save_catalog_entry" }>["entry"] });
 }
@@ -1732,6 +1751,34 @@ export interface WetBodyWitness extends WetBodyLoss {
   readonly ports: readonly string[];
 }
 
+/** Synthetic supply at the same upstream datum as the required entry pressure. */
+export interface WetSupplyStudy {
+  readonly systemId: string;
+  readonly staticPsi: number;
+  readonly residualPsi: number;
+  readonly residualGpm: number;
+  readonly source: string;
+}
+
+const WET_SUPPLY_OPTIONS = knownOptionKeys<WetSupplyStudy>({ systemId:true, staticPsi:true, residualPsi:true, residualGpm:true, source:true });
+
+export interface WetSupplyWitness extends WetSupplyStudy {
+  readonly id: string;
+  readonly version: number | null;
+  readonly typeId: string;
+  readonly typeVersion: number | null;
+  readonly entryId: string;
+  readonly totalGpm: number;
+  readonly entryPsi: number;
+  readonly exponent: number;
+  readonly status: "evaluated" | "above_range";
+  readonly availablePsi: number | null;
+  readonly marginPsi: number | null;
+  readonly modeledMarginPsi: number | null;
+  readonly marginBasis: "all_supported_losses_modeled" | "modeled_losses_only_tee_losses_omitted";
+  readonly omittedTeeIds: readonly string[];
+}
+
 export interface WetTreeReport {
   readonly systemId: string;
   readonly modelId: string;
@@ -1748,6 +1795,7 @@ export interface WetTreeReport {
       readonly loss: "tee losses included" | "tee loss omitted";
     }[];
     readonly teeLosses?: readonly WetTeeWitness[];
+    readonly supplyCurve?: WetSupplyWitness;
     readonly fittings?: readonly WetBodyWitness[];
     readonly products: readonly {
       readonly runId: string; readonly materialId: string; readonly productId: string;
@@ -1769,6 +1817,14 @@ export const plumbing = {
     const prepared = ctx.read<{ command: Command; geometryDigest: string }>("fire_protection.prepare_tee", spec);
     ctx.edit(prepared.command);
     return prepared.geometryDigest;
+  },
+
+  /** Bind one supply curve at a free entry. Returns the marker ID. Re-pin with wetTree. */
+  markWetSupply(ctx: ScriptContext, spec: WetSupplyStudy): string {
+    assertKnownOptions(spec, WET_SUPPLY_OPTIONS, "plumbing.markWetSupply");
+    const prepared = ctx.read<{ command: Command; markerId: string }>("fire_protection.prepare_supply", spec);
+    ctx.edit(prepared.command);
+    return prepared.markerId;
   },
 
   /** Pin and evaluate this complete working snapshot, including pending script edits. */
@@ -1863,6 +1919,15 @@ export const plumbing = {
   },
 
   /**
+   * Compare each fixture's trap arm length and fall with the project's limits for its trap size.
+   * What can't be measured says why and is never within. It changes and approves nothing.
+   */
+  reviewTrapArms(ctx: ScriptContext, spec: TrapArmSpec = {}): TrapArmReview {
+    assertKnownOptions(spec, TRAP_ARM_OPTIONS, "plumbing.reviewTrapArms");
+    return ctx.read<TrapArmReview>("plumbing.review_trap_arms", spec);
+  },
+
+  /**
    * Compare one roof's drains with the roof: the areas entered on them against its plan area, an overflow on its own
    * system that opens above the primary drain, and drains above the low point. It sizes and approves nothing.
    */
@@ -1891,6 +1956,16 @@ export const plumbing = {
    */
   setSystemDesign(ctx: ScriptContext, systemRef: string, spec: PlumbingSystemDesignSpec): { readonly systemId: string } {
     const systemId = onWorking(ctx, "plumbing.setSystemDesign", (m) => {
+      if (spec.flowTest !== undefined) {
+        const system = resolvePipeSystem(m, systemRef);
+        if (!isLiveElement(system) || spec.dhwr !== undefined || (system.systemKind !== "domestic_cold_water" && system.systemKind !== "domestic_hot_water")) {
+          throw new ScriptRunError("plumbing.setSystemDesign: apply flowTest only to a domestic cold or hot water supply.");
+        }
+        if (system.design?.pipe?.supplyPressurePsi !== undefined || asRecord(system.design?.pipe)?.flowTest !== undefined) {
+          throw new ScriptRunError("plumbing.setSystemDesign: this system already has a supply override. Use flowTest on a system without a supply override.");
+        }
+        return system.id;
+      }
       if (spec.dhwr !== undefined) {
         const system = resolvePipeSystem(m, systemRef);
         if (system.systemKind !== "domestic_hot_water_return") {
@@ -1938,15 +2013,16 @@ export const plumbing = {
     if (spec.heatingValueBtuPerCf !== undefined) pipe.heatingValueBtuPerCf = spec.heatingValueBtuPerCf;
 
     // Domestic water
-    if (spec.staticPressure !== undefined) {
-      pipe.supplyPressurePsi = pressurePsi(spec.staticPressure, "Static pressure");
-    } else if (spec.staticPressurePsi !== undefined) {
-      pipe.supplyPressurePsi = spec.staticPressurePsi;
-    } else if (spec.supplyPressurePsi !== undefined) {
-      pipe.supplyPressurePsi = spec.supplyPressurePsi;
-    } else if (spec.flowTest !== undefined) {
-      // Seed supplyPressurePsi from flow test residual so hydraulics works both with and before WS-1 flowTest schema.
-      pipe.supplyPressurePsi = spec.flowTest.residualPsi;
+    const pressure = spec.staticPressure === undefined ? undefined : pressurePsi(spec.staticPressure, "Static pressure");
+    if (spec.flowTest !== undefined) {
+      // Some scripts repeat the static reading. Storing it as a fixed supply would disable the curve.
+      if ([pressure, spec.staticPressurePsi, spec.supplyPressurePsi].some((p) => p !== undefined && p !== spec.flowTest?.staticPsi)) {
+        throw new ScriptRunError("plumbing.setSystemDesign: the fixed pressure disagrees with flowTest.staticPsi. Give only the flow test or only a fixed pressure.");
+      }
+      saveSystemSettings(ctx, systemId, { flowTest: spec.flowTest });
+    } else {
+      const supply = pressure ?? spec.staticPressurePsi ?? spec.supplyPressurePsi;
+      if (supply !== undefined) pipe.supplyPressurePsi = supply;
     }
     if (spec.fixedLosses !== undefined) pipe.fixedLossesPsi = pressurePsi(spec.fixedLosses, "Fixed losses");
     else if (spec.fixedLossesPsi !== undefined) pipe.fixedLossesPsi = spec.fixedLossesPsi;
@@ -1960,7 +2036,6 @@ export const plumbing = {
     if (spec.demandMethod !== undefined) pipe.demandMethod = spec.demandMethod;
     if (spec.demandTable !== undefined) pipe.demandTable = [...spec.demandTable];
     if (spec.fixtureTable !== undefined) pipe.fixtureTable = [...spec.fixtureTable];
-    if (spec.flowTest !== undefined) pipe.flowTest = { ...spec.flowTest };
 
     // The kernel accepts scalar pipe defaults. The plumbing pack reads loop overrides from the catalog.
     if (spec.dhwr !== undefined) {
@@ -1996,7 +2071,7 @@ export const plumbing = {
             };
 
     const hasDesign = Object.keys(pipe).length > 0 || insulation !== undefined;
-    if (spec.dhwr && !hasDesign && !spec.name && !spec.fittingDefaults) return { systemId };
+    if ((spec.dhwr || spec.flowTest) && !hasDesign && !spec.name && !spec.fittingDefaults) return { systemId };
     ctx.edit({
       type: "set_system_design",
       systemId,
@@ -2260,6 +2335,17 @@ export const plumbing = {
   },
 
   /**
+   * Puts roof overflow through a wall: a scupper that empties into a conductor head outside, or the nozzle an
+   * indoor overflow leader ends at. It is set on the outside face with its depth read from the wall, the wall is
+   * cut for it, and `leader` is the storm port a leader starts from. Moving the wall carries both. Refused off the
+   * wall, on anything but a wall, or where the hole can't be cut. It doesn't size the opening, set the overflow
+   * height above the primary drains, or detail the flashing.
+   */
+  placeRoofScupper(ctx: ScriptContext, spec: PlaceRoofScupperSpec): PlacedRoofScupper {
+    return placeRoofScupperImpl(ctx, spec);
+  },
+
+  /**
    * Places an inline plumbing/gas accessory on a straight pipe segment using typed
    * length units (`at`, `fromEnd`, or `fraction`): gas pressure regulators (with typed
    * outlet/drop/vent params), gas shutoffs, drip legs, ball/gate/check/balancing valves,
@@ -2267,14 +2353,11 @@ export const plumbing = {
    */
   placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult {
     const resolved = onWorking(ctx, "plumbing.placeAccessory", (m) => {
-      const seg = m.elements[spec.segment];
-      if (seg?.kind !== "run_segment" || seg.domain !== "pipe") {
-        throw new ScriptRunError(`"${spec.segment}" is not a straight pipe segment in the working model.`);
-      }
+      const seg = runPiece(ctx, m, spec.segment, "plumbing.placeAccessory", "pipe");
       const atMm = resolveStationMm(seg, spec, "plumbing.placeAccessory", unitSystemOf(m));
 
       // Inline part mode: explicit partTypeId OR inline device kind (RPZ/DCVA/PVB/water_meter)
-      const inlinePartId = spec.partTypeId ?? (spec.kind ? INLINE_BACKFLOW_PART_MAP[spec.kind] : undefined);
+      const inlinePartId = spec.partTypeId ?? (spec.kind ? INLINE_PART_BY_SIZE[spec.kind]?.[pipeInches(seg.size)] ?? INLINE_BACKFLOW_PART_MAP[spec.kind] : undefined);
       if (inlinePartId && !spec.family) {
         const existingType = m.elements[inlinePartId];
         const hasModelPartType = existingType?.kind === "part_type";
@@ -2854,18 +2937,20 @@ export const plumbing = {
           : null;
     const developedLengthFt = typeof sizingDetail?.developedLengthFt === "number" ? sizingDetail.developedLengthFt : null;
 
-    // Optionally run plumbing.pressure_report when explicit pressure inputs or system supply pressure exist
+    // Use the same supply at design flow as the sizer unless the report requests its own pressure.
     let pressureReport: WaterSystemReport["pressureReport"] = null;
     const supplyPsi = opts.pressure?.supplyPsi ?? sys.design?.pipe?.supplyPressurePsi;
     if (opts.pressure || supplyPsi !== undefined) {
       const p = opts.pressure;
-      const effSupply = supplyPsi ?? 50;
+      const testedPsi = asRecord(sizingDetail?.flowTest)?.availableAtDesignPsi;
+      const useTest = supplyPsi === undefined && typeof testedPsi === "number";
+      const effSupply = useTest ? testedPsi : supplyPsi ?? 50;
       const highestFt = p?.highestFixtureHeight !== undefined ? lengthFt(p.highestFixtureHeight, "Highest fixture height") : 0;
       const devFt = p?.developedLength !== undefined ? lengthFt(p.developedLength, "Developed length") : (developedLengthFt ?? undefined);
       const pr = ctx.calc({
         calc: "plumbing.pressure_report",
         inputs: {
-          supply: { kind: p?.supplyKind ?? "design_minimum", psi: effSupply },
+          supply: { kind: p?.supplyKind ?? (useTest ? "flow_test" : "design_minimum"), psi: effSupply },
           ...(p?.meterLossPsi !== undefined ? { meter_loss_psi: p.meterLossPsi } : {}),
           ...(p?.backflowLossPsi !== undefined ? { backflow_loss_psi: p.backflowLossPsi } : {}),
           ...(p?.backflowDevice ? { backflow_device: p.backflowDevice } : {}),
@@ -3398,7 +3483,7 @@ export const plumbing = {
         : (outfallOrOpts ?? {});
     const res = ctx.calc({
       calc: "plumbing.outfall_audit",
-      inputs: opts.outfall ? { outfall_id: opts.outfall } : {},
+      inputs: opts.outfall !== undefined ? { outfall_id: opts.outfall } : {},
       ...codeEditions(opts),
     });
     const detail = res.ok ? asRecord(res.run.detail) : null;
@@ -3462,7 +3547,7 @@ export const plumbing = {
     const totalBranches = outfalls.reduce((sum, o) => sum + o.branches.length, 0);
     const issues = res.ok ? res.run.issues.map((i) => i.message) : [res.reason];
     return {
-      ok: res.ok && allFindings.length === 0,
+      ok: res.ok && outfalls.length > 0 && allFindings.length === 0,
       outfalls,
       totalBranches,
       findingCount: allFindings.length,

@@ -76,6 +76,8 @@ export interface PlumbingNodeMeta {
   readonly connectorServices?: readonly string[];
   readonly gasRegulator?: GasRegulatorMeta;
   readonly gasSource?: GasSourceMeta;
+  /** Numbers of the named stacks this fixture's pipe runs through (riser-stacks.ts). */
+  readonly stackNumbers?: readonly string[];
 }
 
 const NODE_META = new WeakMap<DiagramNode, PlumbingNodeMeta>();
@@ -291,6 +293,7 @@ function metaFromFitting(system: MepSystem, f: RunFitting, reg?: GasRegulator, i
   else if (acc === "cleanout" || acc === "test_tee") deviceKind = "cleanout";
   else if (acc === "prv") deviceKind = "prv";
   else if (famId === "pipe.valve.check") deviceKind = "check_valve";
+  else if (famId === "pipe.valve.balancing") deviceKind = "balancing_valve";
   else if (acc === "gas_cock" || acc === "valve") {
     const fromName = classifyDeviceFromName(`${famName} ${f.label}`, system.systemKind);
     deviceKind = fromName !== "generic" ? fromName : "shutoff_valve";

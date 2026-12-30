@@ -755,6 +755,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly feeds?: readonly ElementId[];
   /** One straight run this hardware bears against. A contact declaration, never a network port or motion constraint. */
   readonly supportedRunId?: ElementId;
+  /** The one element this part is cast into (reinforcing in its pier). They overlap by design where it stands inside. Authored (`set_cast_in`). */
+  readonly castInId?: ElementId;
   /** The slab or roof it stands on (spatial.ts). Authored. */
   readonly host?: PartHost;
   /** Curb or rail height between its host and its base, mm. Authored. */
@@ -777,6 +779,13 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
    * through `placementOf` / `isPlaced`.
    */
   readonly planned?: PlannedPlacement;
+  /**
+   * Only in a guest's copy (play/): the disciplines whose views draw this part
+   * as their own work besides its stored one (`"all"`: every one). A guest's
+   * type doesn't say which IFC class it came from, so the copy brings the
+   * answer. Not read on any other part (`importedDisciplinesOf`).
+   */
+  readonly drawnFor?: readonly string[];
 }
 
 export type ParamValue = number | string | boolean;

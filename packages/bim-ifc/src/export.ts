@@ -1,6 +1,7 @@
 import { geometryAt } from "@permitzip/bim-kernel";
 import {
   BUILDING_FALLBACK_CLASS_ID,
+  assignedMaterialId,
   MATERIAL_ID_KEY,
   DERIVED_ZONE_RULE_POINT,
   ZONE_PURPOSE_POINT,
@@ -272,8 +273,8 @@ export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
   readonly coverage: Readonly<Record<string, IfcClassCoverage>>;
   /**
    * What the writer did to building elements instead of writing them as the model has them, as it decided while
-   * writing each one, one entry per thing it did (an element can have two): written as a proxy, with a predefined type it adjusted, with a placeholder body, with no body, or
-   * with a modelled solid as triangles. Sorted by element id. An element whose writer failed is not in it.
+   * writing each one, one entry per thing it did (an element can have two): written as a proxy, with a predefined type it adjusted, with a placeholder body, with no body,
+   * with a modelled solid as triangles, or a wall written whole, without its recesses. Sorted by element id. An element whose writer failed is not in it.
    */
   readonly approximated: readonly IfcApproximation[];
   /** The GlobalId each exported model record got, by its id. */
@@ -284,7 +285,7 @@ export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
 }
 
 /** What the writer did instead of writing the element as the model has it. */
-export type IfcApproximationKind = "proxy" | "predefined_type" | "placeholder_body" | "no_body" | "mesh";
+export type IfcApproximationKind = "proxy" | "predefined_type" | "placeholder_body" | "no_body" | "mesh" | "without_recesses";
 
 /** One element in `IfcExportReport.approximated`. */
 export interface IfcApproximation {
@@ -2009,7 +2010,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       product = writeElement(el, cls, el.wallType || null, null, placement, body);
       // The body is the whole wall. A recess is a change to the solid the export doesn't write yet.
       const recesses = wallCutsOf(els, el).recesses.length;
-      if (recesses > 0) warn(`${el.id}: its ${recesses} recess${recesses === 1 ? "" : "es"} (wall the model leaves out of its volume) ${recesses === 1 ? "is" : "are"} not in the file; the wall is written whole`);
+      if (recesses > 0) approximate(el.id, "without_recesses", `${el.id}: its ${recesses} recess${recesses === 1 ? "" : "es"} (wall the model leaves out of its volume) ${recesses === 1 ? "is" : "are"} not in the file; the wall is written whole`);
       layerPlace = wallLayerPlace(el.thickness, elementTypeValue(els, el, MATERIAL_EXTERIOR_SIDE_KEY)) ?? "side";
       const legacy = legacyWallTypeKey(els, el);
       if (cls.typeEntity && el.wallType && legacy) writeType(`${legacy}|${cls.entity}`, cls.typeEntity, cls.predefinedType, el.wallType, null, null, {}, cls.objectType).members.push(product.ref);
@@ -2634,10 +2635,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     }
     // An element all of one of the model's own materials names it, with its colour.
     // A part (a generic model, such as a slab no slab record holds) is one solid too: its material goes out the same way.
-    const solid = el.kind === "wall" || el.kind === "slab" || el.kind === "part" || layerThickness !== null || el.kind === "beam" || el.kind === "column" || (el.kind === "component" && SOLID_COMPONENTS.has(el.category));
+    const solid = el.kind === "wall" || el.kind === "slab" || el.kind === "ceiling" || el.kind === "part" || layerThickness !== null || el.kind === "beam" || el.kind === "column" || (el.kind === "component" && SOLID_COMPONENTS.has(el.category));
     // A column's stated structural material (steel, concrete) is what other programs and the checks read: it stays.
     const stated = el.kind === "column" && el.material !== "unspecified";
-    const plain = !layers && solid && !stated && schema !== IFC4_ARCHITECTURE_SCHEMA ? elementTypeValue(els, el, MATERIAL_ID_KEY) : undefined;
+    const plain = !layers && solid && !stated && schema !== IFC4_ARCHITECTURE_SCHEMA ? assignedMaterialId(els, el) : undefined;
     const whole = ownMaterial(plain);
     if (whole) materialName = undefined;
     // An add-on's material goes out by name, as a model with that add-on finds it again.
