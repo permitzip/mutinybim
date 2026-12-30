@@ -15,6 +15,6 @@ it("C-142 draws both rows and states what it left empty", () => {
   const svg = sceneToSvg(buildSheetSceneFor(model, PLANTING_ALONG_SHEET, { projectName: "Showcase" }));
   const text = svg.replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/\s+/g, " ");
   expect(rows.length).toBeGreaterThan(12);
-  for (const words of [`${rows.length} places, 8'-0" apart`, "left empty where the bend", "1.33 cu yd"]) expect(text).toContain(words);
+  for (const words of [`${rows.length} PLACES, 8'-0" APART`, "LEFT EMPTY WHERE THE BEND", "1.33 cu yd"]) expect(text).toContain(words);
   expect(sheetProof(model, PLANTING_ALONG_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
 });
