@@ -29,17 +29,23 @@ export function mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundarie
   const matches = series.timesteps.flatMap((t,i) => t.environment === environment && t.at === at ? [i] : []);
   const index = matches[0];
   if (matches.length !== 1 || index === undefined) throw Error("Select an environment and time with exactly one match.");
-  const dictionary = new Map<string, string[]>();
+  // Match the series reader's report codes and names, including empty units.
+  // A second definition must not bind one patch to another patch's values.
+  const dictionary = new Map<string, string | null>();
+  const codes = new Set<number>();
   for (const line of eso.split(/\r?\n/)) {
     if (line === "End of Data Dictionary") break;
-    const m = /^\d+,1,([^,]*),(.*?) \[([^\]]*)\] *!TimeStep\b/i.exec(line);
-    if (!m || !m[1] || !m[2] || !m[3]) continue;
-    const key = JSON.stringify([m[1].trim().toUpperCase(), m[2].trim().toUpperCase()]);
-    dictionary.set(key, [...(dictionary.get(key) ?? []), m[3]]);
+    const m = /^(\d+),1,([^,]*),(.*?) \[([^\]]*)\] *!TimeStep\b/i.exec(line);
+    if (!m || Number(m[1]) < 7) continue;
+    const code = Number(m[1]);
+    if (!Number.isSafeInteger(code) || codes.has(code)) throw Error("Invalid or repeated EnergyPlus report code.");
+    codes.add(code);
+    const key = JSON.stringify([(m[2] ?? "").trim().toUpperCase(), (m[3] ?? "").trim().toUpperCase()]);
+    dictionary.set(key, dictionary.has(key) ? null : m[4] ?? "");
   }
   const value = (name: string, variable: string, unit: string) => {
     const units = dictionary.get(JSON.stringify([name.trim().toUpperCase(), variable.toUpperCase()]));
-    if (units?.length !== 1 || units[0] !== unit) throw Error("Request one " + variable + " [" + unit + "] series for " + name);
+    if (units !== unit) throw Error("Request one " + variable + " [" + unit + "] series for " + name);
     const s = series.get(name, variable);
     if ("problem" in s) throw Error(s.problem);
     const result = s.values[index];

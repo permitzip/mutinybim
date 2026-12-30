@@ -16,3 +16,16 @@ it("uses a common timestep and preserves source names", () => {
   expect(() => mapRoomBoundaries({ ...spec, eso: spec.eso.replace("kg/s","g/s") })).toThrow();
   expect(() => mapRoomBoundaries({ ...spec, eso: spec.eso.replace("9,26","") })).toThrow();
 });
+
+it("refuses a report code shared by two temperatures", () => {
+  // Both names would otherwise resolve to the same one measurement.
+  const eso = spec.eso.replace("9,1,W1", "7,1,W1").replace("9,26\n", "");
+  expect(() => mapRoomBoundaries({ ...spec, eso })).toThrow(/report code/i);
+});
+
+it("refuses a unitless duplicate even when it has a different report code", () => {
+  const eso = spec.eso
+    .replace("End of Data Dictionary", "10,1,s1,System Node Temperature [] !TimeStep\nEnd of Data Dictionary")
+    .replace("9,26", "9,26\n10,80");
+  expect(() => mapRoomBoundaries({ ...spec, eso })).toThrow(/System Node Temperature/);
+});
