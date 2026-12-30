@@ -6,8 +6,8 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`documents.designMetrics`](#documentsdesignmetrics): Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words.
-- [`documents.designMetricsChange`](#documentsdesignmetricschange): What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost.
+- [`documents.designMetrics`](#documentsdesignmetrics): Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind, optional cost, optional A1-A3 embodied carbon, and the latest recorded energy run with explicit current/stale freshness. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. carbon: your private CarbonFactorSourceDef ({ id, name, version, factors() }); absent, carbon reads not_bound in words, and uncovered materials or elements are named in notEstimated, never counted as zero.
+- [`documents.designMetricsChange`](#documentsdesignmetricschange): What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind, cost, and A1-A3 embodied carbon.
 - [`documents.designMetricsSchedule`](#documentsdesignmetricsschedule): Create a live design metrics schedule view, read from the model each time it prints: gross area total, by use and by level, the floors left out with their ids, and the most common element kinds.
 - [`documents.assetRegisterSchedule`](#documentsassetregisterschedule): Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks.
 - [`documents.checklist`](#documentschecklist): Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families, levels, construction stages and grid locations, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location, construction stage, grid location and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first).
@@ -95,10 +95,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.scheduleTemplates`](#documentsscheduletemplates): Lists schedule templates from enabled add-ons.
 - [`documents.schedule`](#documentsschedule): Creates a schedule view and returns its id.
 - [`documents.takeoffSchedule`](#documentstakeoffschedule): Creates the standard takeoff schedule and returns its view id.
+- [`documents.calibrateUnderlay`](#documentscalibrateunderlay): Calibrates a linked PDF, image, or CAD underlay by two points and a real distance, a printed scale, or CAD units.
 - [`documents.recordReferenceMeasurement`](#documentsrecordreferencemeasurement): Records source points from a calibrated PDF as pending evidence.
-- [`documents.referenceMeasurement`](#documentsreferencemeasurement): Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out.
+- [`documents.referenceMeasurement`](#documentsreferencemeasurement): Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out, plus any named region and its X/Y scale.
 - [`documents.calibrateReferenceRegion`](#documentscalibratereferenceregion): Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left.
-- [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its scale in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
+- [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its X scale (`mmPerUnit`) and optional Y scale (`mmPerUnitY`, null when uniform) in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
 - [`documents.reviewReferenceMeasurement`](#documentsreviewreferencemeasurement): Accept, omit, or reopen a reference PDF measurement with a reason.
 - [`documents.tag`](#documentstag): For a door or window, the `type` field prints the assigned type name used in its schedule.
 - [`documents.updateTag`](#documentsupdatetag): Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
@@ -183,6 +184,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.proofSet`](#documentsproofset): Print Proof across the set: documents.proofSheet's checks on every sheet, or the sheets named, plus callout_unresolved, which only this set mode adds: a callout whose head prints that the view it points at is on no sheet ("NOT ON A SHEET") or gone ("VIEW REMOVED"), or, with its label hidden, prints "—" for the sheet.
 - [`documents.indexCheck`](#documentsindexcheck): The drawing index against the set.
 - [`documents.siteSummarySheet`](#documentssitesummarysheet): A one-page site summary on a new sheet, for an owner or lender deciding whether to pursue a site: zoning fit, yield, cost and carbon, each figure with its source and state.
+- [`documents.changeSummarySheet`](#documentschangesummarysheet): Build a printable Change Summary sheet from cost.versionDelta or cost.quantityChange, showing element counts added/modified/removed per kind, quantity delta lines with contributor counts, opt-in priced columns (priced from cost.priceDelta plus showAmounts: true), and optional embodied carbon A1-A3 deltas (carbon from cost.carbonDelta).
 - [`documents.sealProjectTemplate`](#documentssealprojecttemplate): Make an exact pinned reference of reusable phase IDs, folders, deliverable slots and review policy.
 - [`documents.previewProjectTemplate`](#documentspreviewprojecttemplate): Plan a new value-free workspace from a sealed reference.
 - [`documents.extractProjectTemplate`](#documentsextractprojecttemplate): Read a workspace's retained template only, rechecking its receipt.
@@ -263,15 +265,15 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## documents.designMetrics
 
-Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. A use or group with no price is named in unpriced, never priced as zero. The cost basis is yours and is never written to the model. The same read as the editor's metrics strip; it carries edit by edit, measuring only the floors an edit touched. Needs reads: { all: true }; refuses a level or zone slice.
+Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind, optional cost, optional A1-A3 embodied carbon, and the latest recorded energy run with explicit current/stale freshness. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. carbon: your private CarbonFactorSourceDef ({ id, name, version, factors() }); absent, carbon reads not_bound in words, and uncovered materials or elements are named in notEstimated, never counted as zero. Cost and carbon assumptions are yours and are never written to the model. energy reads saved analysis_result records and marks them stale when watched envelope or space inputs change (never runs EnergyPlus synchronously). The same incremental read powers the editor's metrics strip. Needs reads: { all: true }; refuses a level or zone slice.
 
 ```ts
-designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput }): DesignMetricsRead
+designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput; carbon?: CarbonFactorSourceDef }): DesignMetricsRead
 ```
 
-Topics: design metrics, gross area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, massing, feasibility
+Topics: design metrics, gross area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, embodied carbon, kgco2e, tco2e, a1-a3, energy indicator, eui, stale, massing, feasibility
 
-Search phrases: gross floor area
+Search phrases: gross floor area, embodied carbon, energy stale
 
 <details><summary>Example script</summary>
 
@@ -375,13 +377,13 @@ export default defineScript({
 
 ## documents.designMetricsChange
 
-What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost. It checks like with like first: two models, two use keys, a different cost basis (other rates or price list) or a different set of unpriced work withholds that figure with the reason instead of subtracting. Needs no model.
+What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind, cost, and A1-A3 embodied carbon. It checks like with like first: two models, two use keys, a different cost or carbon basis, or a different set of uncovered work withholds that figure with the reason instead of subtracting. Needs no model.
 
 ```ts
 designMetricsChange(before: DesignMetricsRead, after: DesignMetricsRead): DesignMetricsChange
 ```
 
-Topics: design metrics, change, delta, before and after, area change, cost change
+Topics: design metrics, change, delta, before and after, area change, cost change, carbon change
 
 <details><summary>Example script</summary>
 
@@ -2761,13 +2763,15 @@ export default defineScript({
 
 ## documents.technicalRoomFit
 
-Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked. A variant may declare one way out (`removal`: a door, a plan path to its face, the hinge jamb and the side the leaf opens to): the report says whether the path stays in the region and reaches the door, whether the door is as wide as the equipment's narrow side, which parts stand in an aisle that wide, and what the leaf sweeps. Without every part read (`reads.kinds` with `part`), the aisle says `not_checked`. Door height, turning space, floor capacity and lifting points are not checked.
+Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked. A variant may declare one way out (`removal`: a door, a plan path to its face, the hinge jamb and the side the leaf opens to): the report says whether the path stays in the region and reaches the door, whether the door is as wide as the equipment's narrow side, which parts stand in an aisle that wide, and what the leaf sweeps. Without every part read (`reads.kinds` with `part`), the aisle says `not_checked`. Door height, turning space, floor capacity and lifting points are not checked. When proposing a plant room layout (example `assistant-plant-room-layout`), pair `documents.technicalRoomFit` with `building.roomConstraints` (before and after placement), `checks.clashes`, `building.pathOfTravel`, and `checks.doorClearance`.
 
 ```ts
 technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitSpec): TechnicalRoomFitReport
 ```
 
-Topics: technical room, equipment fit, space, service clearance, inlet, plan variants, equipment removal, door width, door swing
+Topics: technical room, plant room layout, mechanical room layout, equipment fit, space, service clearance, inlet, plan variants, equipment removal, door width, door swing, post-layout checks
+
+Search phrases: plant room layout, mechanical room layout, check equipment fit and removal path, does the air handler fit in the plant room
 
 <details><summary>Example script</summary>
 
@@ -4670,15 +4674,63 @@ export default defineScript({
 
 </details>
 
-## documents.recordReferenceMeasurement
+## documents.calibrateUnderlay
 
-Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net. A measurement wholly inside a named region of the page (documents.calibrateReferenceRegion) is measured at the region's scale: pass the region's `mmPerUnit` as `expectedMmPerUnit`. One that crosses a region's edge is refused.
+Calibrates a linked PDF, image, or CAD underlay by two points and a real distance, a printed scale, or CAD units. For a stretched scan where X and Y scales differ, pass `calibrationY` (two vertical points and their real distance) and an optional `diagonal` cross-check (`{ a, b, distanceMm, toleranceMm? }`) on `method: "two_points"`. When `calibrationY` is omitted, calibration stays uniform (`mmPerUnitY = mmPerUnit`). Wildly degenerate X/Y ratios (over 2:1) or failing diagonal checks are refused.
 
 ```ts
-recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: "count" | "length" | "area"; pageSize: { x: number; y: number }; points?: { x: number; y: number }[]; outlines?: { x: number; y: number }[][]; deductions?: { x: number; y: number }[][] }): string
+calibrateUnderlay(ctx: ScriptContext, input: { underlayId: string; calibration: { method: "two_points"; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; calibrationY?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }; diagonal?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; toleranceMm?: number } } | { method: "stated_scale"; scale: string; pixelsPerInch?: number } | { method: "cad_units"; unit: "mm" | "cm" | "m" | "in" | "ft" }; expectedDigest?: string; modelAt?: { x: number; y: number }; rotationDeg?: number }): void
 ```
 
-Topics: PDF, drawings, underlay, takeoff, count, length, area, record reference measurement, area deductions, deduct a shaft, area with holes, net area
+Topics: PDF, underlay, calibrate underlay, stretched scan, anisotropic scale, X Y scale, two axes, diagonal check, takeoff, reference measurement
+
+Search phrases: calibrate a stretched scan with different x and y scales, anisotropic scale calibration on a pdf page, independent horizontal and vertical scale with diagonal check
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // Synthetic demonstration. Use the actual verified source and calibration on a project.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Reference demo level", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const digest = "sha256:" + "0".repeat(64);
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic reference", page: 1, sourceDigest: digest } });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });
+    const measurement = {
+      underlayId, label: "Reference wall", kind: "length" as const,
+      expectedDigest: digest, expectedMmPerUnit: 50,
+      pageSize: { x: 250, y: 150 }, points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    };
+    // Calibrate a stretched scan: 100 units along X = 10 m, 100 units along Y = 10.4 m, checked on the diagonal.
+    documents.calibrateUnderlay(ctx, {
+      underlayId, expectedDigest: digest,
+      calibration: {
+        method: "two_points",
+        a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 10_000,
+        calibrationY: { a: { x: 20, y: 20 }, b: { x: 20, y: 120 }, distanceMm: 10_400 },
+        diagonal: { a: { x: 20, y: 20 }, b: { x: 120, y: 120 }, distanceMm: 14_428, toleranceMm: 1 },
+      },
+    });
+  },
+});
+```
+
+</details>
+
+## documents.recordReferenceMeasurement
+
+Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale (`expectedMmPerUnit`, plus `expectedMmPerUnitY` on a stretched scan or stretched region) and page size. Points are PDF page points from the lower left. Does not add to model takeoff. Lengths use `sqrt((dx * sx)^2 + (dy * sy)^2)` and areas use `sx * sy`. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net. A measurement wholly inside a named region of the page (documents.calibrateReferenceRegion) is measured at the region's scale: pass the region's `mmPerUnit` as `expectedMmPerUnit` (and `mmPerUnitY` as `expectedMmPerUnitY` when stretched). One that crosses a region's edge is refused.
+
+```ts
+recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; expectedMmPerUnitY?: number; kind: "count" | "length" | "area"; pageSize: { x: number; y: number }; points?: { x: number; y: number }[]; outlines?: { x: number; y: number }[][]; deductions?: { x: number; y: number }[][] }): string
+```
+
+Topics: PDF, drawings, underlay, takeoff, count, length, area, record reference measurement, area deductions, deduct a shaft, area with holes, net area, stretched scan, anisotropic scale, expectedMmPerUnitY
 
 <details><summary>Example script</summary>
 
@@ -4709,7 +4761,7 @@ export default defineScript({
 
 ## documents.referenceMeasurement
 
-Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out. Null when the page has no measurement by that id. Put the page's id in reads.ids.
+Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out, plus any named region and its X/Y scale. Null when the page has no measurement by that id. Put the page's id in reads.ids.
 
 ```ts
 referenceMeasurement(ctx: ScriptContext, underlayId: string, measurementId: string): ReferenceMeasurementReading | null
@@ -4754,15 +4806,15 @@ export default defineScript({
 
 ## documents.calibrateReferenceRegion
 
-Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left. A measurement wholly inside the region then uses its scale; one that crosses its edge is refused. Regions may not overlap or touch. A scale that no drawing uses (outside 1:1 to 1:10 000) is refused. The same `regionId` again recalibrates the region and its measurements go stale. Returns the region id. Model quantities are unchanged.
+Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left. For a stretched scan, pass optional `calibrationY` (vertical points inside `rect` and distance) and an optional `diagonal` check. A measurement wholly inside the region then uses its scale (pass `expectedMmPerUnit` and, when stretched, `expectedMmPerUnitY`); one that crosses its edge is refused. Regions may not overlap or touch. A scale that no drawing uses (outside 1:1 to 1:10 000) or an X/Y ratio over 2:1 is refused. The same `regionId` again recalibrates the region and its measurements go stale. Returns the region id. Model quantities are unchanged.
 
 ```ts
-calibrateReferenceRegion(ctx: ScriptContext, input: { underlayId: string; regionId?: string; name: string; expectedDigest: string; pageSize: { x: number; y: number }; rect: { min: { x: number; y: number }; max: { x: number; y: number } }; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }): string
+calibrateReferenceRegion(ctx: ScriptContext, input: { underlayId: string; regionId?: string; name: string; expectedDigest: string; pageSize: { x: number; y: number }; rect: { min: { x: number; y: number }; max: { x: number; y: number } }; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; calibrationY?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }; diagonal?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; toleranceMm?: number } }): string
 ```
 
-Topics: PDF, takeoff, reference measurement, mixed scale, detail scale, region scale, page region, two scales on one page, G-956
+Topics: PDF, takeoff, reference measurement, mixed scale, detail scale, region scale, page region, two scales on one page, stretched scan, anisotropic scale, G-956
 
-Search phrases: a detail at another scale on the same pdf page, measure a 1:20 detail on a 1:100 plan, calibrate part of a page
+Search phrases: a detail at another scale on the same pdf page, measure a 1:20 detail on a 1:100 plan, calibrate part of a page, calibrate a stretched detail region on a mixed-scale pdf
 
 <details><summary>Example script</summary>
 
@@ -4803,13 +4855,13 @@ export default defineScript({
 
 ## documents.referenceRegions
 
-Lists the named regions of a linked PDF page, each with its rectangle, its scale in model mm per page point, the paper scale it works out to and the distance it was calibrated from. Empty when the page has none. Put the page's id in reads.ids.
+Lists the named regions of a linked PDF page, each with its rectangle, its X scale (`mmPerUnit`) and optional Y scale (`mmPerUnitY`, null when uniform) in model mm per page point, the paper scale it works out to and the distance it was calibrated from. Empty when the page has none. Put the page's id in reads.ids.
 
 ```ts
 referenceRegions(ctx: ScriptContext, underlayId: string): readonly ReferenceRegionReading[]
 ```
 
-Topics: PDF, reference regions, mixed scale, region scale, read regions, G-956
+Topics: PDF, reference regions, mixed scale, region scale, read regions, stretched scan, G-956
 
 <details><summary>Example script</summary>
 
@@ -4835,7 +4887,7 @@ export default defineScript({
       underlayId, name: "Detail 3", expectedDigest: digest, pageSize: measurement.pageSize,
       rect: { min: { x: 150, y: 20 }, max: { x: 240, y: 140 } }, a: { x: 160, y: 30 }, b: { x: 210, y: 30 }, distanceMm: 1000,
     });
-    ctx.report("Regions", documents.referenceRegions(ctx, underlayId).map((r) => ({ name: r.name, scale: r.scale })));
+    ctx.report("Regions", documents.referenceRegions(ctx, underlayId).map((r) => ({ name: r.name, scale: r.scale, mmPerUnitY: r.mmPerUnitY })));
   },
 });
 ```
@@ -7913,6 +7965,200 @@ export default defineScript({
     const proof = documents.proofSheet(ctx, page.sheetId);
     ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof.counts);
     ctx.report(`Sheet ${proof.sheetNumber} print hash`, proof.printHash);
+  },
+});
+```
+
+</details>
+
+## documents.changeSummarySheet
+
+Build a printable Change Summary sheet from cost.versionDelta or cost.quantityChange, showing element counts added/modified/removed per kind, quantity delta lines with contributor counts, opt-in priced columns (priced from cost.priceDelta plus showAmounts: true), and optional embodied carbon A1-A3 deltas (carbon from cost.carbonDelta). By default (showAmounts false or omitted), no money is printed and no private prices enter the model (cost reads withheld when priced is given with showAmounts false). Unpriced and unfactored lines are explicitly called out, never silently zeroed; omitted or unfactored carbon reads Not estimated. Every note is validated against the sheet drawing area before creation so documents.proofSheet passes with 0 collisions and 0 note overhangs. Pass sheetSet (id or name of an existing saved sheet set) to attach the sheet directly to a drawing set for issuing.
+
+```ts
+changeSummarySheet(ctx: ScriptContext, spec: ChangeSummarySheetSpec): ChangeSummarySheet
+```
+
+Topics: sheets, change summary, change summary sheet, version delta, quantity delta, opt-in pricing, showAmounts, priced delta, embodied carbon, carbon delta, A1-A3, kgCO2e, not estimated, withheld, drawing set, sheet set, issue set, print proof, G-935
+
+Search phrases: create a change summary sheet, change summary sheet with cost and carbon, attach change summary sheet to drawing set, printable version delta summary sheet, opt-in priced change summary
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A printable Change Summary sheet with opt-in pricing, embodied carbon A1-A3
+ * deltas, Print Proof, and drawing-set attachment (#2274).
+ *
+ * Reads the quantity change for the Showcase C-101 storm network with
+ * `cost.quantityChange` (use `cost.versionDelta` identically for two saved
+ * versions on a model server). Evaluates an illustrative private price book
+ * with `cost.priceDelta` and an illustrative A1-A3 factor source with
+ * `cost.carbonDelta` — both stay in memory and are never stored in the model.
+ *
+ * By default (`showAmounts: false`), monetary amounts are withheld from the
+ * printed sheet. Set `showAmounts: true` to opt in to printing the priced
+ * columns and subtotal; unpriced and unfactored lines are called out explicitly
+ * and never silently zeroed. Attaches the new sheet to a saved drawing set and
+ * runs `documents.proofSheet` to verify zero collisions and zero overhangs.
+ *
+ * Run it: npm run example -- change-summary-sheet --showcase
+ */
+import {
+  cost,
+  defineScript,
+  documents,
+  type CarbonFactorSourceDef,
+  type CostSourceDef,
+} from "@permitzip/bim-script";
+
+const PARTY = { kind: "gc" as const, id: "illustrative-gc", label: "Illustrative Estimator (Made Up)" };
+
+// PLACEHOLDER rates for illustration only. Replace with your own private price book.
+const ILLUSTRATIVE_BOOK: CostSourceDef = {
+  id: "illustrative-storm-book",
+  party: PARTY,
+  visibility: { kind: "party_only" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  rates: () => [
+    {
+      groupKey: "class:civil.storm_inlet",
+      measure: "qto.count",
+      per: "ea",
+      unitRate: { minor: 420_000, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    {
+      groupKey: "class:civil.manhole",
+      measure: "qto.count",
+      per: "ea",
+      unitRate: { minor: 680_000, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    {
+      classId: "mep.pipe",
+      measure: "qto.length",
+      per: "ft",
+      unitRate: { minor: 12_500, currency: "USD" },
+      provenance: { ownedBy: { party: PARTY.id }, source: "Illustrative (made up)", date: "2026-12-01" },
+    },
+    // Outfall is intentionally left unpriced so the sheet calls it out instead of printing $0.
+  ],
+};
+
+// PLACEHOLDER A1-A3 carbon factors for illustration only. Replace with project EPDs or ICE/EC3 data.
+const ILLUSTRATIVE_CARBON: CarbonFactorSourceDef = {
+  id: "illustrative-a1-a3-2026",
+  source: "Illustrative A1-A3 factors (made up)",
+  version: "2026.1",
+  effectiveDate: "2026-12-01",
+  factors: () => [
+    {
+      id: "fac-inlet",
+      groupKey: "class:civil.storm_inlet",
+      measure: "qto.count",
+      per: "ea",
+      kgCO2ePerUnit: 480,
+      module: "A1-A3",
+      description: "Precast concrete storm inlet (illustrative)",
+    },
+    {
+      id: "fac-manhole",
+      groupKey: "class:civil.manhole",
+      measure: "qto.count",
+      per: "ea",
+      kgCO2ePerUnit: 920,
+      module: "A1-A3",
+      description: "Precast concrete manhole (illustrative)",
+    },
+    {
+      id: "fac-rcp",
+      classId: "mep.pipe",
+      measure: "qto.length",
+      per: "m",
+      kgCO2ePerUnit: 64,
+      module: "A1-A3",
+      description: "Reinforced concrete storm pipe per metre (illustrative)",
+    },
+    // Outfall is intentionally left unfactored so the sheet reports partial coverage honestly.
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: {
+    publicNote:
+      "Build a printable Change Summary sheet with optional opt-in pricing, embodied carbon A1-A3 delta, drawing-set attachment, and Print Proof.",
+  },
+  parameters: {
+    added: {
+      type: "text",
+      label: "Elements the later issue added (ids, comma-separated)",
+      default: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1",
+      maxLength: 400,
+    },
+    from: { type: "text", label: "Earlier issue name", default: "Issue 1 (before storm)", maxLength: 80 },
+    to: { type: "text", label: "Later issue name", default: "Issue 2 (storm network)", maxLength: 80 },
+    showAmounts: { type: "boolean", label: "Opt in to print cost amounts on the sheet", default: false },
+  },
+  run(ctx, { added, from, to, showAmounts }) {
+    const ids = added
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id !== "");
+    const change = cost.quantityChange(ctx, { added: ids });
+    if (change.present.length === 0) {
+      ctx.label("None of the named elements is in this model: nothing placed");
+      ctx.report("Change summary", { created: false, reason: "None of the named elements exist in this model." });
+      return;
+    }
+
+    const priced = cost.priceDelta(ctx, change.lines, ILLUSTRATIVE_BOOK.id, PARTY.id, {
+      sources: [ILLUSTRATIVE_BOOK],
+    });
+    const carbon = cost.carbonDelta(change.lines, ILLUSTRATIVE_CARBON);
+
+    // Ensure a drawing set exists to attach the Change Summary sheet to.
+    const existingSheets = documents.sheets(ctx, { order: "number" });
+    const baseSheets = existingSheets.slice(0, 2).map((s) => s.id);
+    const setId = documents.sheetSet(ctx, {
+      name: "Issue 2 Revised Set",
+      purpose: "Revised drawing set with Change Summary",
+      sheets: baseSheets,
+    });
+
+    const page = documents.changeSummarySheet(ctx, {
+      number: "G-936A",
+      name: "CHANGE SUMMARY (OPT-IN COST & CARBON)",
+      change,
+      from,
+      to,
+      priced,
+      showAmounts,
+      carbon,
+      sheetSet: setId,
+    });
+
+    const proof = documents.proofSheet(ctx, page.sheetId);
+    ctx.label(`Change Summary sheet ${page.number} (${page.cost.state}, carbon ${page.carbon.state})`);
+    ctx.report("Change summary", {
+      sheetId: page.sheetId,
+      sheetNumber: page.number,
+      elements: page.elements,
+      costState: page.cost.state,
+      costTotal: page.cost.totalText,
+      unpricedLines: page.cost.unpricedLabels,
+      carbonState: page.carbon.state,
+      carbonTotalKgCO2e: page.carbon.totalKgCO2e,
+      unfactoredLines: page.carbon.unfactoredLabels,
+      attachedSheetSet: page.sheetSet,
+      proofCounts: proof.counts,
+      printHash: proof.printHash,
+    });
   },
 });
 ```

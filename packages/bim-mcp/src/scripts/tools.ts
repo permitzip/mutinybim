@@ -753,7 +753,7 @@ async function showcaseResult(
 ): Promise<ToolResult> {
   const { modelId, revision } = run.head;
   const { action } = request;
-  const callId = markShowcase();
+  const callId = markShowcase(action);
   const meta = { kind: "showcase", action, model_id: modelId, revision, ...(apply && callId ? { apply_id: callId } : {}) };
   const refuse = (message: string) => json({ ...meta, status: "refused", message, nothing_changed: true });
   if (!helpers.showcase) {
