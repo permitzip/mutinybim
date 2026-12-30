@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "note-about-elements", title: "Name the elements a text note is about",
+    builds: "Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.",
+    topics: ["text note", "note", "about", "aboutElementIds", "note about elements", "note-about-missing-element", "deleted element", "drafting.note", "drafting.editNote", "annotation", "documents check"] },
   { name: "export-landxml", title: "Export LandXML 1.2 as a downloadable file", fixture: "showcase",
     builds: "Queues a host-written LandXML 1.2 .xml file export (civil.exportLandXmlFile) covering the saved model's grading TIN surfaces, alignments, and civil pipe networks without overflowing ctx.report.",
     topics: ["civil", "landxml", "export", "file", "civil 3d", "surface", "pipe network", "alignment", "civil.exportLandXmlFile", "documents.exportModel"] },
@@ -1344,6 +1347,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical load basis handoff", "load list", "consumer list", "connected load", "apparent power", "real power", "coincidence", "inrush", "missing inputs", "source pin"],
   },
   {
+    name: "utility-boundary",
+    title: "Utility service boundary for a handoff",
+    builds: "Reads the Showcase main service for an electrical engineer: the service point at switchboard MDP's feeder connector (480 V, 3 poles, read from the model), what the utility side and the customer side each provide as stated, the receiving equipment, a project estimate pinned to a page that is not linked (so it isn't evidenced), no charge from the utility, and three listed inputs, two with no page yet. The estimate and the utility's charge are never converted or added. Nothing is edited.",
+    fixture: "showcase",
+    topics: ["utility service boundary handoff", "service point", "point of demarcation", "utility side", "customer side", "receiving equipment", "utility charge", "estimate", "outstanding inputs", "source pin"],
+  },
+  {
     name: "power-scenario",
     title: "Power scenario",
     builds: "Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.",
@@ -1506,6 +1516,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check doors and windows against their wall's ratings",
     builds: "Draws an STC 50 smoke partition with an STC 30 door, a door that matches the wall and an STC 35 window, then runs the architecture.opening_rating_below_wall check on them. It flags the STC 30 door for sound and smoke and the window for sound (a window takes no smoke barrier value), and passes the matching door. Fire is left to the rating table.",
     topics: ["door rating", "window rating", "rated below wall", "sound", "acoustic", "stc", "smoke barrier", "model check", "lint", "architecture", "wall opening ratings", "opening-rating-check"],
+  },
+  {
+    name: "door-handover",
+    title: "Review doors for handover: schedule rating, wall and code side by side",
+    builds: "Draws a 1-hour STC 50 partition with a 45-minute door, a 60-minute door and a door marked \"90\" with no unit, then reads all three with building.doorHandover. It reports the schedule's RATING cell, the wall type, the recorded building code and what to look at for each door: the 45-minute door in the 1-hour wall, and the unreadable \"90\" with no sound class. It works out no required rating.",
+    topics: ["door handover", "fire door review", "door fire rating", "door schedule rating", "wall type rating", "code of record", "rated door", "architecture"],
   },
   {
     name: "action-receipt-review",
@@ -1776,7 +1792,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "raceway-adjustment",
     title: "Check assigned EMT fill and current-carrying conductors",
     fixture: "showcase",
-    builds: "Inspect the HP-1 segment on E-104. Report the assignment, conductor fill and grouping factor or the reason a check is unverified. No edits.",
+    builds: "Inspect the HP-1 segment on E-104. Report the assignment, fill and grouping factor. Short EMT with complete inputs also shows an ordinary screen while nipple eligibility remains unverified. No edits.",
     topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
   },
   {
@@ -2022,6 +2038,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Checks the three Showcase G-926 samples: one slab and one run segment per campus building, and a studio wall with its window, a worktable and a duct elbow. Set interiors_only for a separate sample with the stair room and studio ceiling. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.",
     fixture: "showcase",
     topics: ["campus", "selected IFC", "chosen rooms", "selected ceilings", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "wall", "window", "part", "fitting", "elbow", "documents.exportModel", "G-926"],
+  },
+  {
+    name: "ifc-level-view-scope",
+    title: "Export one level or one view to IFC 4.3",
+    builds: "Inspects a storey and a floor plan (or 3D) view and, with write_files enabled, exports one IFC 4.3 file for that level (`scope: { level }`) and another for that view (`scope: { view }`), keeping whole-model GlobalIds and view visibility rules.",
+    fixture: "showcase",
+    topics: ["ifc", "ifc level", "ifc view", "export level to ifc", "export view to ifc", "level scope ifc", "view scope ifc", "storey ifc", "floor plan ifc", "partial ifc", "scoped IFC", "documents.exportModel", "scope"],
   },
   {
     name: "finish-schedule-join",
@@ -3345,6 +3368,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Checks the M-204 branch at both wall crossings. The duct crosses the ceiling barrier and passes above the short wall on its own level.",
     topics: ["duct-rated-crossing", "rated wall", "fire damper", "elevation", "level", "checks.clashes", "M-204"],
+  },
+  {
+    name: "wall-head-sleeve",
+    title: "Sleeve a pipe at the head of a wall, and join two holes",
+    builds: "A pipe on the top line of an 8 ft wall in a 6 in. sleeve centred there (pastTop), and a 6 in. sleeve that breaks into the corner of a louver opening (combine). Reports what each cuts from the wall, the pipe's findings before and after its sleeve, and the refusals for the same holes without those options and for a sleeve wholly inside the louver opening.",
+    topics: ["wall opening", "sleeve", "wall head", "top of wall", "head of wall", "pastTop", "combine", "overlapping openings", "opening above the top", "would overlap", "pipe sleeve", "penetration", "louver", "coordination"],
   },
   {
     name: "duct-through-wall-opening",

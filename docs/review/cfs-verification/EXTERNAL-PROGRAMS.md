@@ -28,7 +28,8 @@ dependency of it. Commits and license files are at the end.
 | AISIS100.cs `ChapterGShearWebCripplingTorsion` | `cfs-strength.ts` `webCrippling`; not `webShear` | Equations | Done |
 | AISIS100.cs `ChapterJConnections` | `cfs-strength.ts` `screwShear`; not `screwTension` | Equations | Done |
 | pyCUFSM constrained modes | `cfs-strength.ts` `distortionalStress` | Modal split | **Blocked** |
-| pyCUFSM or CUFSM signature curves | A future buckling data file | Offline data for DSM | Phase 2 or later |
+| pyCUFSM signature curves | `cfs-buckling-catalog.generated.ts`, `buckling_catalog.py` | Offline check of the stored buckling stresses | Done |
+| AISIS100.cs `ChapterECompression`, `ChapterFFlexure` local and distortional curves | `cfs-direct-strength.ts` `directLocal`, `cfs-strength.ts` `columnDistortional`, `beamDistortional` | Equations | Done |
 | handcalcs rendering | Calculation reports | Layout idea | Later |
 | None found | `cfs-built-up.ts`, `cfs-shear-wall.ts`, `cfs-prescriptive.ts`, `cfs-track.ts` | - | Gap |
 
