@@ -53,6 +53,8 @@ export interface PlannedDependencySave {
   /** The dependency this was worked out from. The save is worked out again if it changed meanwhile. */
   readonly basedOn?: CoordinationDependency;
   readonly notes: readonly string[];
+  /** Ids of the other branches the notes name. */
+  readonly namedLines: readonly string[];
 }
 
 /** A readable branch by id, name or "main". Null when there is none, which reads the same as one the caller can't open. */
@@ -73,6 +75,17 @@ const reload = "Refresh to inspect the latest values before marking reviewed.";
 
 /** Works out what one saved dependency should hold: its accepted values, where they came from and what has been reviewed. */
 export async function planDependencySave(item: DependencyInput, ctx: DependencySaveContext): Promise<PlannedDependencySave> {
+  const named = new Set<string>();
+  try {
+    return await planSave(item, ctx, named);
+  } catch (err: unknown) {
+    // A refusal says which branches its words may name.
+    named.delete(ctx.line);
+    throw err instanceof BranchRefusal && named.size > 0 ? new BranchRefusal(err.message, [...named]) : err;
+  }
+}
+
+async function planSave(item: DependencyInput, ctx: DependencySaveContext, namedLines: Set<string>): Promise<PlannedDependencySave> {
   const { line, lines, readable, reader, state } = ctx;
   if (item.kind === "question" && !item.questionId) throw new BranchRefusal('A "question" dependency requires questionId.');
   if (item.kind === "decision" && !item.decisionId) throw new BranchRefusal('A "decision" dependency requires decisionId.');
@@ -80,10 +93,14 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   if ((item.kind === "question" || item.kind === "decision") && item.elementIds?.length) {
     throw new BranchRefusal(`A "${item.kind}" dependency waits for the ${item.kind === "question" ? "answer" : "decision"} only. Leave elementIds out, and record what you use of the elements as its own "element" dependency.`);
   }
-  const nameOf = (id: string) => readable.get(id) ?? (id === MAIN_LINE_ID ? "Main" : "that branch");
+  const nameOf = (id: string) => {
+    namedLines.add(id);
+    return readable.get(id) ?? (id === MAIN_LINE_ID ? "Main" : "that branch");
+  };
   const seqNow = Math.max(0, state.nextSeq - 1);
   const seenSeq = Math.min(item.expectedEventSeq ?? seqNow, seqNow);
   const notes: string[] = [];
+  const noteNames: string[] = [];
 
   const lineFor = (ref: string, what: string): string => {
     const found = readableLine(ref, readable);
@@ -106,7 +123,9 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   if (existing && item.id === undefined && existing.assumption !== item.assumption.trim()) notes.push(`Note: this replaces "${existing.assumption}", recorded for the same thing. To keep both, give each its own id.`);
 
   // Someone may have changed this since its reader looked. Their change stays, and the reader looks again.
-  const reviewing = expectedAssumption !== undefined || (existing !== undefined && (reviewFromLine !== undefined || expectedBaseline !== undefined || expectedPresence !== undefined));
+  /** The reader was shown this dependency and is answering what they saw. */
+  const shown = expectedAssumption !== undefined;
+  const reviewing = shown || (existing !== undefined && (reviewFromLine !== undefined || expectedBaseline !== undefined || expectedPresence !== undefined));
   if (reviewing && !existing) throw new BranchRefusal("This dependency was removed since you read it, so there is nothing to review. Read the board again.");
   if (reviewing && existing) {
     if (expectedAssumption !== undefined && expectedAssumption.trim() !== existing.assumption) throw new BranchRefusal(`Someone reworded this dependency since you read it: "${existing.assumption}". Read it again, then review it.`);
@@ -121,8 +140,9 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
     if (keepBaseline || reviewFromLine !== undefined) throw new BranchRefusal("Only a dependency on an element or a question is reviewed against another branch.");
     const decision = state.decisions.find((d) => d.id === item.decisionId);
     if (item.kind === "decision" && (!decision || !readable.has(decision.line) || (decision.questionLine !== undefined && !readable.has(decision.questionLine)))) throw new BranchRefusal(`Decision "${item.decisionId}" was not found or is not readable from your access.`);
-    // Saving it again is how its reader says they have read the decision, up to what they were shown.
-    return { input: { ...input, ...preserve, ...(existing && decision ? { reviewedEventSeqs: { [decision.line]: seenSeq } } : {}) }, ...based, notes };
+    // Saving it again is how its reader says they have read the decision, up to what they were shown. New words alone show nobody anything.
+    const read = existing && decision && (shown || expectedEventSeq !== undefined);
+    return { input: { ...input, ...preserve, ...(read ? { reviewedEventSeqs: { [decision.line]: seenSeq } } : {}) }, ...based, notes, namedLines: [] };
   }
 
   const head: WatchedModel = ctx.head ?? { elements: {}, settings: {} as ModelState["settings"] };
@@ -145,6 +165,7 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
     if (!existing) throw new BranchRefusal(`"${nameOf(target)}" was closed without merging, so nothing can depend on it. Name an open branch, or leave targetLine out.`);
     if (from !== undefined || expectedEventSeq !== undefined || expectedBaseline || expectedPresence) {
       notes.push(`Note: "${nameOf(target)}" was closed without merging, so this now watches every open branch.`);
+      noteNames.push(target);
       target = undefined;
     }
   }
@@ -166,6 +187,7 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
       ...(expectedPresence ? { expectedPresence } : {}),
       labelOf,
       ...(ignore ? { ignore } : {}),
+      unitsShown: shown,
     });
     if (!change) return;
     if (change.field === null) throw new BranchRefusal(`Watched element "${change.elementId}" ${change.present ? "appeared" : "was removed"} on ${where} while you were reviewing. ${reload}`);
@@ -180,16 +202,17 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
     const live = captureWatch(reading.live, watch);
     moved(live, nameOf(named));
     const start = reading.started ? captureWatch(reading.started, watch) : live;
-    const shown = keepBaseline ? live : mergedValues(live, start, own);
-    action = { how: keepBaseline ? "keep" : "adopt", source: { line: named, answersFor: new Set([named]), live: shown, start, direct: false }, at: { revision: reading.revision, start: reading.start } };
+    const merged = keepBaseline ? live : mergedValues(live, start, own);
+    action = { how: keepBaseline ? "keep" : "adopt", source: { line: named, answersFor: new Set([named]), live: merged, start, direct: false }, at: { revision: reading.revision, start: reading.start }, shown };
   } else if (here && hereDiffers) {
     moved(own, ctx.lineName);
-    action = { how: keepBaseline ? "keep" : "adopt", source: here, at: { revision: 0, start: 0 } };
+    action = { how: keepBaseline ? "keep" : "adopt", source: here, at: { revision: 0, start: 0 }, shown };
   } else if (answering === line && closed.size > 0 && existing) {
     takeBack(existing);
   } else if (answering === line) {
     moved(own, ctx.lineName);
-    action = { how: "adopt", source: { line, answersFor: new Set([line]), live: own, start: own, direct: false }, at: { revision: 0, start: 0 } };
+    // Sent again after it was saved, a review has nothing left to take: starting over from this branch would drop what was kept from others.
+    if (!shown) action = { how: "adopt", source: { line, answersFor: new Set([line]), live: own, start: own, direct: false }, at: { revision: 0, start: 0 } };
   } else if (answering !== undefined) {
     const reading = await reader.read(answering, watch.ids);
     if (!reading) throw new BranchRefusal(`Could not read ${nameOf(answering)} to capture the reviewed baseline. Try again in a moment.`);
@@ -208,7 +231,7 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
       ...(start ? { start } : {}),
       direct: target !== undefined,
     };
-    action = { how: keepBaseline ? "keep" : "adopt", source, at: { revision: reading.revision, start: reading.start } };
+    action = { how: keepBaseline ? "keep" : "adopt", source, at: { revision: reading.revision, start: reading.start }, shown };
   } else if (closed.size > 0 && existing && (expectedEventSeq !== undefined || expectedBaseline || expectedPresence)) {
     takeBack(existing);
   }
@@ -246,6 +269,15 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
   const elsewhere = missing.length > 0 ? await reader.find(line, missing, ctx.revisions) : new Map<string, { readonly line: string; readonly reading: LineReading }>();
   const found = new Map([...elsewhere].map(([id, at]) => [id, { line: at.line, values: captureWatch(at.reading.live, { ...watch, ids: [id] })[id] ?? null }]));
 
+  // Watching everything after naming some: a value this branch lacks is named by the branch it was accepted from.
+  const elsewhereNamed: Record<string, Record<string, unknown>> = {};
+  if (existing && watchOf(existing)?.fields && !watch.fields) {
+    for (const from of new Set([...acceptedFromLines(existing)].map((id) => lineNow(lines, id)))) {
+      const reading = from === undefined || from === line ? null : await reader.read(from, watch.ids);
+      if (reading) for (const [id, bag] of Object.entries(captureWatch(reading.live, watch))) if (bag) elsewhereNamed[id] = { ...elsewhereNamed[id], ...bag };
+    }
+  }
+
   const worked = reviewDependency({
     line,
     watch,
@@ -253,6 +285,7 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
     own,
     ownModel: head,
     found,
+    named: elsewhereNamed,
     startValues: { ...existing?.startValues, ...starts },
     closedLines: new Set([...lines.values()].filter((each) => each.state !== "open" && lineNow(lines, each.id) !== line).map((each) => each.id)),
     ...(action ? { action } : {}),
@@ -300,6 +333,7 @@ export async function planDependencySave(item: DependencyInput, ctx: DependencyS
     },
     ...based,
     notes,
+    namedLines: noteNames.filter((id) => id !== line),
   };
 }
 

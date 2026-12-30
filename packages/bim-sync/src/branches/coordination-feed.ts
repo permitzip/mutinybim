@@ -2,6 +2,7 @@
 import {
   appendCoordinationEvents,
   applyChangeset,
+  COORDINATION_MAX_EVENTS,
   diffElementsForCoordination,
   ForkHistoryError,
   forkState,
@@ -14,6 +15,7 @@ import {
   type ModelState,
 } from "@permitzip/bim-kernel";
 import { agentOnBehalfOf } from "../agent-principal";
+import { boardLines, lineNow } from "./coordination-lines";
 import type { BranchRegistry } from "./registry";
 
 /**
@@ -172,12 +174,16 @@ export function createCoordinationFeed(opts: CoordinationFeedOptions): Coordinat
       updates.push({ revision: changeset.revision, events: updatesFrom(board, opts, before, after, changeset) });
       before = after;
     }
+    // A full feed makes room. It needs to know which branches closed, so notes nobody can read any more go first.
+    const full = board.events.length + updates.reduce((count, update) => count + update.events.length, 0) > COORDINATION_MAX_EVENTS;
+    const lines = full ? await boardLines(registry, baseModelId) : null;
+    const now = lines ? (id: string) => lineNow(lines, id) : undefined;
     let added = 0;
     const next = await change(baseModelId, (current) => {
       added = 0;
       let state = current.publishedRevisions ? current : markCoordinationShared(current, { ...Object.fromEntries(others ?? []), [line]: from });
       for (const update of updates) {
-        const result = appendCoordinationEvents(state, update.events, { sourceLine: line, sourceRevision: update.revision });
+        const result = appendCoordinationEvents(state, update.events, { sourceLine: line, sourceRevision: update.revision }, now);
         state = result.state;
         added += result.added.length;
       }

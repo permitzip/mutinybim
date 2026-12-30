@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 // SPDX-License-Identifier: Apache-2.0
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { DependencySource, DependencyViewItem } from '@permitzip/bim-kernel'
 import { DependencyCard } from '../src/editor/branches/DependencyCard'
 
@@ -88,7 +88,7 @@ test('Escape closes the review and nothing else', () => {
 })
 
 test('each branch is settled on its own: a value, a note and one that couldn’t be read', async () => {
-  const note = { seq: 11, id: 'ev', sourceLine: 'main', sourceRevision: 3, at: '2026-12-28T05:00:00.000Z', kind: 'handoff_note' as const, deltas: [], summary: 'Curb moves 2 ft east', actor: { personId: 'maya', personName: 'Maya', kind: 'human' as const, name: 'Maya' } }
+  const note = { seq: 11, id: 'ev', line: 'main', sourceLine: 'main', sourceRevision: 3, at: '2026-12-28T05:00:00.000Z', kind: 'handoff_note' as const, deltas: [], summary: 'Curb moves 2 ft east', actor: { personId: 'maya', personName: 'Maya', kind: 'human' as const, name: 'Maya' } }
   const { onSave, onReadBranch } = show({ ...dependency, sources: [mechanical, { line: 'main', lineName: 'Main', drifts: [], notes: [{ ...note, note: 'Keep 14 in. clear' }] }, { line: 'b-elec', lineName: 'Electrical', drifts: [], unread: true }] })
   const rows = screen.getAllByTestId('coordination-dep-source')
   expect(rows).toHaveLength(3)
@@ -126,6 +126,17 @@ test('a rejected proposal says so, with who and why, and never reads as decided'
   expect(card).toHaveTextContent('Proposal rejected')
   expect(card).toHaveTextContent('Curb heightUse a 20 in. curb“Submittal was withdrawn”Rejected by Maria on Mechanical')
   expect(card).not.toHaveTextContent(/decided|Decision made/)
+})
+
+test('what was decided, by whom and why is shown to people who can’t mark it read', () => {
+  const { sources: _sources, liveSourceLine: _line, elementIds: _ids, fields: _fields, baseline: _baseline, ...rest } = dependency
+  const decided: DependencyViewItem = { ...rest, kind: 'decision', decisionId: 'dec-1', assumption: 'Curb is 20 in.', outcome: { status: 'rejected', line: 'b-mech', lineName: 'Mechanical', title: 'Curb height', decision: 'Use a 20 in. curb', by: 'Maria', note: 'Submittal was withdrawn' } }
+  for (const [dep, canEdit] of [[{ ...decided, canManage: false }, true], [decided, false]] as const) {
+    show(dep, canEdit)
+    expect(screen.getByTestId('coordination-dep-outcome')).toHaveTextContent('Curb heightUse a 20 in. curb“Submittal was withdrawn”Rejected by Maria on Mechanical')
+    expect(screen.queryByTestId('coordination-dep-again')).toBeNull()
+    cleanup()
+  }
 })
 
 test('a changed shape says so instead of showing its data', () => {

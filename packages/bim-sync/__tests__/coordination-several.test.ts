@@ -99,10 +99,8 @@ class Several {
     expect({ id, line, how, saved: reply.type === "coordination_state" }).toEqual({ id, line, how, saved: current });
     if (!current) return;
     const before = new Map(SOURCES.map((each) => [each, this.waiting(known, each)]));
-    if (how === "adopt") {
-      const waiting = this.waiting(known, line);
-      for (const level of waiting.length > 0 ? waiting : this.differs(known, line)) known.accepted[level] = { value: this.now[line]?.[level] ?? 0, from: line };
-    }
+    // Only what was waiting is taken: a value kept earlier stays kept, however often the same review is sent.
+    if (how === "adopt") for (const level of this.waiting(known, line)) known.accepted[level] = { value: this.now[line]?.[level] ?? 0, from: line };
     for (const level of known.ids) known.reviewed.set(`${line}:${level}`, this.now[line]?.[level] ?? 0);
     for (const other of SOURCES) {
       for (const level of this.waiting(known, other)) {
@@ -154,9 +152,12 @@ test.each([11, 12, 14, 115, 116, 159])("random edits, changed scopes and late re
       } else if (roll < 0.95) {
         const how = pick(["adopt", "keep"] as const);
         const again = random() < 0.6;
-        steps.push(`${again ? "look and " : ""}${how} ${id} from ${line}`);
+        // Sent twice, as a retry is, or answered the other way from the same reading.
+        const then = pick(["once", "once", how, how === "adopt" ? "keep" : "adopt"] as const);
+        steps.push(`${again ? "look and " : ""}${how} ${id} from ${line}${then === "once" ? "" : `, then ${then} again`}`);
         if (again) await several.look(id);
         await several.review(id, line, how);
+        if (then !== "once") await several.review(id, line, then);
       } else {
         const ids = pick([[ROOF, DECK], [DECK, PIT], [ROOF], LEVELS]);
         steps.push(`watch ${id} ${ids.join()}`);

@@ -17,6 +17,7 @@ import {
   exampleRooftopUnit,
   executeCommand,
   parseCoordinationStateStrict,
+  COORDINATION_MAX_DECISIONS,
   proposeCoordinationDecision,
   readCoordinationState,
   releaseCoordinationDecisionReservation,
@@ -106,7 +107,8 @@ describe("cross-branch coordination model (#2793)", () => {
     );
     expect(hijack.ok).toBe(false);
     const badRemove = removeCoordinationClaim(second.state, "b2", bob, first.claim.id);
-    expect(badRemove.ok).toBe(false);
+    // Someone else's id reads like one that was never used: nothing is released, and nothing is told.
+    expect(badRemove).toMatchObject({ ok: true, removed: 0, state: { claims: second.state.claims } });
 
     const removed = removeCoordinationClaim(second.state, "b1", anaRenamed);
     expect(removed.ok).toBe(true);
@@ -476,6 +478,10 @@ describe("cross-branch coordination model (#2793)", () => {
     });
     expect(samPendingView.decisions[0]?.canConfirm).toBe(false);
     expect(samPendingView.decisions[0]?.sourceRedacted).toBe(true);
+    // Only a person confirms: the proposer's own agent is never offered it.
+    const offered = (actor: typeof alexHuman | typeof alexAgent) =>
+      buildCoordinationView(proposed.state, { line: "b-mech", lineName: "Mechanical", actor, readableLines: allReadable, canViewRestrictedSources: true }).decisions[0]?.canConfirm;
+    expect([offered(alexHuman), offered(alexAgent)]).toEqual([true, false]);
 
     const confirmed = confirmCoordinationDecision(
       proposed.state,
@@ -1097,6 +1103,19 @@ describe("cross-branch coordination model (#2793)", () => {
       stDec = p.state;
     }
     expect(stDec.decisions.some((d) => d.id === "dec-long" && d.status === "confirmed")).toBe(true);
+
+    // When work depends on every decision kept, one more is refused, not kept past the limit or dropped unsaid.
+    let full = EMPTY_COORDINATION_STATE;
+    const another = (state: typeof full, i: number) =>
+      proposeCoordinationDecision(state, { line: "b-mech", title: `Relied on ${i}`, decision: `Relied on ${i}`, source: { kind: "meeting", title: "OAC" }, actor: alex }, NOW + i, () => `dec-r-${i}`);
+    for (let i = 0; i < COORDINATION_MAX_DECISIONS; i += 1) {
+      const next = another(full, i);
+      if (!next.ok) throw new Error(next.reason);
+      const relied = upsertCoordinationDependencies(next.state, { line: i % 2 ? "b-struct" : "b-elec", actor: alex, items: [{ id: `dep-r-${i}`, origin: "declared", kind: "decision", decisionId: next.decision.id, assumption: `Waits for ${i}` }] }, NOW + i, () => `dep-r-${i}`);
+      if (!relied.ok) throw new Error(relied.reason);
+      full = relied.state;
+    }
+    expect(another(full, COORDINATION_MAX_DECISIONS)).toMatchObject({ ok: false, reason: expect.stringContaining(`already keeps ${COORDINATION_MAX_DECISIONS} decisions`) });
   });
 
   it("keeps ids that differ only by punctuation apart, and gives a reopened claim no old seniority", () => {

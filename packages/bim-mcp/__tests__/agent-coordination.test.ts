@@ -662,6 +662,93 @@ describe("cross-branch agent coordination (#2793) over core MCP", () => {
     expect(result?.notRead).toBeUndefined();
   });
 
+  describe("a host that denies a branch the model server allows", () => {
+    const actor = { personId: "u-1", kind: "human", name: "Ben" };
+    const session = (reply: Record<string, unknown>) => ({
+      coordinationAvailable: () => true,
+      branch: () => ({ branchId: "b-struct", name: "Structural" }),
+      model: () => ({ modelId: "m-1~b-struct" }),
+      request: async () => ({ requestId: "r-1", ...reply }),
+    });
+    const view = (more: Record<string, unknown>) => ({
+      note: "Shared coordination records.",
+      currentLine: { id: "b-struct", name: "Structural" },
+      latestSeq: 9,
+      lastSeenSeq: 0,
+      claims: [],
+      dependencies: [],
+      relevantChanges: [],
+      decisions: [],
+      pendingConfirmations: [],
+      ...more,
+    });
+    /** Opens every branch but `b-private`. */
+    const host = {
+      withModel: async (_extra: unknown, args: { readonly model_id: string }, work: (opened: { model: () => { modelId: string } }) => unknown) => {
+        if (args.model_id.endsWith("~b-private")) throw new Error("Access denied");
+        return work({ model: () => ({ modelId: args.model_id }) });
+      },
+    };
+    const hostAccess = { host: host as never, extra: {}, target: { project_id: "p-1" } };
+    const note = (seq: number, line: string, summary: string) => ({ seq, at: "2026-12-28T00:00:00.000Z", actor, summary, line });
+    const dependency = (sources: readonly Record<string, unknown>[]) => ({
+      id: "roof", line: "b-struct", actor, origin: "declared", kind: "element", elementIds: ["lvl-roof"], assumption: "Framing sized for this roof height",
+      baseline: { "lvl-roof": { elevationMm: 3000 } }, recordedAt: "2026-12-28T00:00:00.000Z", updatedAt: "2026-12-28T00:00:00.000Z", status: "changed", matchingEvents: [], sources,
+    });
+
+    test("a note written on it stays hidden after it merges, and a pointer leaves it out", async () => {
+      const { readBranchCoordination } = await import("../src/branch-coordination");
+      const read = (dependencies: readonly unknown[], more: Record<string, unknown> = {}) =>
+        readBranchCoordination(host as never, {}, { project_id: "p-1" }, session({ type: "coordination_state", policy: { routine: "autonomous" }, view: view({ dependencies, ...more }) }) as never, { opens: 6, waitMs: 2000 });
+
+      const both = await read([dependency([{ line: "main", lineName: "Main", drifts: [], notes: [note(4, "b-private", "Confidential plan 235"), note(5, "main", "Roof height is final")] }])]);
+      expect(both?.dependencies[0]?.sources?.[0]?.notes?.map((each) => each.summary)).toEqual(["Roof height is final"]);
+      const hidden = await read([dependency([{ line: "main", lineName: "Main", drifts: [], notes: [note(4, "b-private", "Confidential plan 235")] }])]);
+      expect(hidden?.dependencies[0]).toMatchObject({ status: "unverified" });
+      expect(JSON.stringify([both, hidden])).not.toMatch(/Confidential|b-private/);
+
+      const work = (updatesFrom: readonly string[]) => ({ line: "b-mine", lineName: "Mine", claims: 1, dependencies: 0, updatesFrom: updatesFrom.map((line) => ({ line, lineName: line === "main" ? "Main" : "Private" })) });
+      const pointed = await read([], { elsewhere: [work(["b-private"]), work(["main", "b-private"])] });
+      expect(pointed?.elsewhere).toEqual([{ line: "b-mine", lineName: "Mine", claims: 1, dependencies: 0, updatesFrom: [{ line: "main", lineName: "Main" }] }]);
+    });
+
+    test("the model server's words about it aren't repeated, saved or refused", async () => {
+      const { executeCoordinationAction } = await import("../src/branch-coordination");
+      const depend = { action: "coordination_depend", dependencies: [{ id: "roof", kind: "element", elementIds: ["lvl-roof"], assumption: "Framing sized for this roof height" }] } as const;
+      const words = 'Recorded 1 dependency on branch "Structural". "Framing sized for this roof height" (roof) already differs on "Private".';
+      const saved = (namedLines: readonly string[]) => ({ type: "coordination_state", policy: { routine: "autonomous" }, view: view({}), message: words, namedLines, plainMessage: 'Recorded 1 dependency on branch "Structural".' });
+      expect(await executeCoordinationAction(session(saved(["b-private"])) as never, depend, { hostAccess })).toMatchObject({ status: "coordination_saved", message: 'Recorded 1 dependency on branch "Structural".' });
+      expect(await executeCoordinationAction(session(saved(["b-open"])) as never, depend, { hostAccess })).toMatchObject({ status: "coordination_saved", message: words });
+
+      const refusal = (namedLines: readonly string[]) => ({ type: "request_refused", reason: 'Question "q-1" was asked on several branches: "Private", "Structural". Say which one with questionLine.', namedLines });
+      const propose = { action: "coordination_decide", mode: "propose", questionId: "q-1", title: "Curb", decision: "20 in.", source: { kind: "meeting", title: "OAC 12" } } as const;
+      const hidden = await executeCoordinationAction(session(refusal(["b-private", "b-struct"])) as never, propose, { hostAccess });
+      expect(hidden).toMatchObject({ status: "refused", message: expect.stringContaining("names a branch you can't open here") });
+      expect(JSON.stringify(hidden)).not.toContain("Private");
+      expect(await executeCoordinationAction(session(refusal(["b-open", "b-struct"])) as never, propose, { hostAccess })).toMatchObject({ status: "refused", message: expect.stringContaining('"Private", "Structural"') });
+    });
+  });
+
+  test("the summary gives the total, says how to mark everything seen, and stays quiet about decisions already seen", async () => {
+    const { coordinationSummaryForMcp } = await import("../src/branch-coordination");
+    const actor = { personId: "u-1", kind: "human" as const, name: "Ben" };
+    const change = (seq: number) => ({
+      event: { seq, id: `ev-${seq}`, sourceLine: "b-mech", sourceRevision: seq, actor, at: "2026-12-28T00:00:00.000Z", kind: "element_changed" as const, elementId: "rtu-1", deltas: [], summary: `Change ${seq}` },
+      sourceLineName: "Mechanical", matchKind: "claim_scope" as const, reason: "Touched RTU-1", unseen: true,
+    });
+    const decision = { id: "dec-1", line: "b-mech", lineName: "Mechanical", title: "Curb height", decision: "18 in. curb", status: "confirmed" as const, source: { kind: "meeting" as const, title: "OAC 12" }, proposedBy: actor, proposedAt: "2026-12-28T00:00:00.000Z", confirmedBy: actor, seq: 3, unseen: false, canConfirm: false };
+    const board = { note: "n", currentLine: { id: "main", name: "Main" }, policy: { routine: "autonomous" as const }, latestSeq: 40, lastSeenSeq: 0, claims: [], dependencies: [], relevantChanges: [], decisions: [decision], pendingConfirmations: [] };
+    expect(coordinationSummaryForMcp(board)).toBeUndefined();
+    expect(coordinationSummaryForMcp({ ...board, decisions: [{ ...decision, unseen: true }] })).toMatchObject({ confirmed_decisions: [{ id: "dec-1", unseen: true }] });
+
+    const busy = coordinationSummaryForMcp({ ...board, relevantChanges: Array.from({ length: 14 }, (_, i) => change(i + 1)) });
+    expect(busy).toMatchObject({ relevant_changes_total: 14, mark_seen: expect.stringContaining("{ ackSeq: 40 } marks everything up to now seen") });
+    expect(busy?.relevant_changes).toHaveLength(10);
+
+    const back = coordinationSummaryForMcp({ ...board, elsewhere: [{ line: "b-struct", lineName: "Structural", claims: 1, dependencies: 2, updatesFrom: [{ line: "b-mech", lineName: "Mechanical" }] }] });
+    expect(back).toMatchObject({ your_other_branches: [{ branch: "Structural", claims: 1, dependencies: 2, updates_from: ["Mechanical"] }], see_other_branches: expect.stringContaining('branch: "<branch>"') });
+  });
+
   test("a claim holder reads a handoff in full, and a branch can be focused by its name", async () => {
     const { coordinationSummaryForMcp, readBranchCoordination } = await import("../src/branch-coordination");
     const event = { seq: 3, id: "ev-1", sourceLine: "b-mech", sourceRevision: 4, actor: { personId: "u-2", kind: "agent", name: "Codex" }, at: "2026-12-28T00:00:00.000Z", kind: "handoff_note", deltas: [], summary: "Curb update", note: "Allow 14 in. clear. Curb moved 2 ft north." };

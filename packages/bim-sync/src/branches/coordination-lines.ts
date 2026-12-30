@@ -146,6 +146,9 @@ export class LineReader {
     while (line && line.parent !== null && line.parent !== MAIN_LINE_ID) {
       const parent = this.lines.get(line.parent);
       if (!parent || (parent.state === "open" && this.canRead(parent.id))) break;
+      // A parent that merged has its changes reported by the branch its work went to.
+      const went = parent.state === "merged" ? lineNow(this.lines, parent.id) : undefined;
+      if (went !== undefined && this.canRead(went)) break;
       line = parent;
     }
     return line;

@@ -125,7 +125,7 @@ const dependencyViewSchema: z.ZodType<DependencyViewItem> = z.looseObject({
         drifts: z.array(deltaSchema),
         liveBaseline: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
         livePresence: z.record(z.string(), z.boolean()).optional(),
-        notes: z.array(z.looseObject({ seq: z.number().int(), at: z.string(), actor: actorSchema, summary: z.string(), note: z.string().optional() })).optional(),
+        notes: z.array(z.looseObject({ seq: z.number().int(), at: z.string(), actor: actorSchema, summary: z.string(), note: z.string().optional(), line: z.string() })).optional(),
         unread: z.literal(true).optional(),
       }),
     )
@@ -190,5 +190,6 @@ export const sliceBranchCoordinationSchema: z.ZodType<SliceBranchCoordination> =
   decisions: z.array(decisionViewSchema),
   pendingConfirmations: z.array(decisionViewSchema),
   updatesPending: z.array(z.string()).optional(),
+  elsewhere: z.array(z.looseObject({ line: z.string(), lineName: z.string(), claims: z.number().int(), dependencies: z.number().int(), updatesFrom: z.array(z.looseObject({ line: z.string(), lineName: z.string() })) })).optional(),
   notRead: z.number().int().min(1).optional(),
 });

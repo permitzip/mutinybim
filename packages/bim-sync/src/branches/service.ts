@@ -61,11 +61,11 @@ import { agentOnBehalfOf } from "../agent-principal";
 import { Budget } from "../budget";
 import { answerCoverage, COVERAGE_WORDS, CoverageRefusal } from "./coverage";
 import { planDependencySave, readableLine, type DependencyInput, type DependencySaveContext } from "./coordination-dependencies";
-import { lineNow, questionHomes, boardLines, closedLinesOf, LineReader, mergedIntoOf, unsharedLines, type BoardLine, type LineReads } from "./coordination-lines";
+import { lineNow, linesAbove, questionHomes, boardLines, closedLinesOf, LineReader, mergedIntoOf, unsharedLines, type BoardLine, type LineReads } from "./coordination-lines";
 import { BRANCH_EDIT_REQUIRED, type BranchClientMessage, type BranchServerMessage } from "./protocol";
 import { answerUndoHistory } from "./undo-history";
 import { idsChangedBetween, idsChangedMainVsBranch, type HistoryReader } from "./history";
-import { BranchRefusal, type BranchRegistry } from "./registry";
+import { BranchRefusal, refusalNames, type BranchRegistry } from "./registry";
 import { computeBranchMergeInto, type BranchMergeIntoHost } from "./merge-into";
 import { carryingBranches, lineStartIn, startIn } from "./received";
 import { createChildLineage } from "../lineages/registry";
@@ -287,7 +287,7 @@ export class BranchService {
     try {
       return await this.answer(msg, who, visibleRevision);
     } catch (err) {
-      if (err instanceof MergeSelectionError || err instanceof BranchRefusal || err instanceof ForkHistoryError || err instanceof CoverageRefusal || err instanceof LineageError) return { type: "request_refused", requestId, reason: err.message };
+      if (err instanceof MergeSelectionError || err instanceof BranchRefusal || err instanceof ForkHistoryError || err instanceof CoverageRefusal || err instanceof LineageError) return { type: "request_refused", requestId, reason: err.message, ...refusalNames(err) };
       console.error("[bim-sync] branch request failed", { type: msg.type, modelId: this.opts.modelId, err });
       return { type: "request_refused", requestId, reason: REQUEST_FAILED };
     }
@@ -953,6 +953,9 @@ export class BranchService {
       readonly overlaps?: readonly { readonly claim: CoordinationClaim; readonly reasons: readonly string[]; readonly strength: "exact" | "partial" }[];
       readonly decisionId?: string;
       readonly message?: string;
+      /** Ids of the other branches `message` names, and the message without them. */
+      readonly namedLines?: readonly string[];
+      readonly plainMessage?: string;
       readonly claimWhere?: string;
       readonly fallbackClaimTitle?: string;
     } = {},
@@ -985,6 +988,7 @@ export class BranchService {
       readableLines: postReadableLines,
       closedLines,
       mergedInto: mergedIntoOf(lines),
+      startedFrom: new Map(linesAbove(lines, currentLine).map((above) => [above.line, above.revision])),
       allowLocalOwnerConfirm: isLocalOwner,
       canManageRecords: postWho.canManage === true || isLocalOwner,
       canViewRestrictedSources: postWho.canViewRestrictedSources === true,
@@ -1025,6 +1029,7 @@ export class BranchService {
       ...(visibleOverlaps && visibleOverlaps.length > 0 ? { overlaps: visibleOverlaps } : {}),
       ...(safeDecision ? { decision: safeDecision } : {}),
       ...(finalMessage ? { message: finalMessage } : {}),
+      ...(extra.namedLines && extra.namedLines.length > 0 ? { namedLines: extra.namedLines, ...(extra.plainMessage ? { plainMessage: extra.plainMessage } : {}) } : {}),
     };
   }
 
@@ -1220,16 +1225,24 @@ export class BranchService {
       this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
       const where = this.branch ? `branch "${this.branch.name}"` : "Main";
       const words = (n: number) => `${n} dependenc${n === 1 ? "y" : "ies"} on ${where}.`;
-      const parts = [...(count > 0 ? [`Recorded ${words(count)}`] : []), ...(removed > 0 ? [`Removed ${words(removed)}`] : []), ...planned.flatMap((each) => each.notes)];
-      if (savedIds.length > 0 && items.some((item) => item.id === undefined)) parts.push(`${savedIds.length === 1 ? "Its id is" : "Their ids are"} ${savedIds.join(", ")}.`);
-      const plain = new Set(savedIds.filter((_, i) => items[i]?.reviewFromLine === undefined && items[i]?.expectedAssumption === undefined));
+      const did = [...(count > 0 ? [`Recorded ${words(count)}`] : []), ...(removed > 0 ? [`Removed ${words(removed)}`] : [])];
+      const ids = savedIds.length > 0 && items.some((item) => item.id === undefined) ? [`${savedIds.length === 1 ? "Its id is" : "Their ids are"} ${savedIds.join(", ")}.`] : [];
+      const parts = [...did, ...planned.flatMap((each) => each.notes), ...ids];
+      // The same without the notes that name another branch, for a host that doesn't let this caller open it.
+      const plain = [...did, ...planned.flatMap((each) => (each.namedLines.length > 0 ? [] : each.notes)), ...ids].join(" ") || `Updated dependencies on ${where}.`;
+      const named = new Set(planned.flatMap((each) => each.namedLines));
+      const recorded = new Set(savedIds.filter((_, i) => items[i]?.reviewFromLine === undefined && items[i]?.expectedAssumption === undefined));
       const answer = await this.coordinationAnswer(requestId, who, next, { message: parts.join(" ") || `Updated dependencies on ${where}.` });
       // Saving a dependency accepts only this branch's values, so say what already differs elsewhere and how to review it.
       const waiting = answer.view.dependencies.flatMap((dep) => {
-        const [source] = plain.has(dep.id) && dep.status === "changed" ? (dep.sources ?? []) : [];
-        return source ? [`"${dep.assumption}" (${dep.id}) already differs on "${source.lineName}". Review it: branches.reviewDependency(ctx, { id: "${dep.id}", from: "${source.lineName}", accept: "theirs" | "ours" }).`] : [];
+        const [source] = recorded.has(dep.id) && dep.status === "changed" ? (dep.sources ?? []) : [];
+        if (!source) return [];
+        named.add(source.line);
+        return [`"${dep.assumption}" (${dep.id}) already differs on "${source.lineName}". Review it: branches.reviewDependency(ctx, { id: "${dep.id}", from: "${source.lineName}", accept: "theirs" | "ours" }).`];
       });
-      return waiting.length > 0 ? { ...answer, message: [answer.message, ...waiting].join(" ") } : answer;
+      named.delete(line);
+      const message = [answer.message, ...waiting].join(" ");
+      return { ...answer, message, ...(named.size > 0 ? { namedLines: [...named], plainMessage: plain } : {}) };
     }
   }
 
@@ -1243,9 +1256,11 @@ export class BranchService {
     const headRev = this.opts.head ? (await this.opts.head()).revision : 0;
     const nowIso = new Date().toISOString();
     const { change } = this.requireCoordinationStore();
+    const lines = await boardLines(this.opts.registry, this.baseModelId);
+    const now = (id: string) => lineNow(lines, id);
     let refusal: string | null = null;
     const next = await change(this.baseModelId, (state) => {
-      refusal = handoffRefusal(state);
+      refusal = handoffRefusal(state, currentLine, now);
       if (refusal) return state;
       return appendCoordinationEvents(state, [
         {
@@ -1264,7 +1279,7 @@ export class BranchService {
           summary: msg.summary.trim(),
           ...(msg.note?.trim() ? { note: msg.note.trim() } : {}),
         },
-      ]).state;
+      ], undefined, now).state;
     });
     if (refusal) throw new BranchRefusal(refusal);
     this.opts.onCoordinationChanged?.(Math.max(0, next.nextSeq - 1));
@@ -1285,7 +1300,7 @@ export class BranchService {
     const named = msg.questionLine === undefined ? undefined : readableLine(msg.questionLine, readable);
     if (named === null) throw new BranchRefusal(`Question branch "${msg.questionLine}" was not found or is not readable from your access.`);
     let resolvedQuestionLine = named === undefined ? undefined : lineNow(lines, named);
-    if (named !== undefined && resolvedQuestionLine === undefined) throw new BranchRefusal(`"${readable.get(named) ?? msg.questionLine}" closed without merging, so its questions can't be answered.`);
+    if (named !== undefined && resolvedQuestionLine === undefined) throw new BranchRefusal(`"${readable.get(named) ?? msg.questionLine}" closed without merging, so its questions can't be answered.`, [named]);
     let questionText: string | undefined;
     if (msg.questionId && this.opts.lineReads) {
       const reader = this.lineReader(lines, readable);
@@ -1298,8 +1313,8 @@ export class BranchService {
         }),
       );
       const homes = questionHomes(lines, holds, currentLine);
-      if (homes.length === 0) throw new BranchRefusal(`Question "${msg.questionId}" was not found on ${resolvedQuestionLine ? `"${readable.get(resolvedQuestionLine) ?? resolvedQuestionLine}"` : "any readable branch"}.`);
-      if (homes.length > 1) throw new BranchRefusal(`Question "${msg.questionId}" was asked on several branches: ${homes.map((id) => `"${readable.get(id) ?? id}"`).sort().join(", ")}. Say which one with questionLine.`);
+      if (homes.length === 0) throw new BranchRefusal(`Question "${msg.questionId}" was not found on ${resolvedQuestionLine ? `"${readable.get(resolvedQuestionLine) ?? resolvedQuestionLine}"` : "any readable branch"}.`, resolvedQuestionLine ? [resolvedQuestionLine] : []);
+      if (homes.length > 1) throw new BranchRefusal(`Question "${msg.questionId}" was asked on several branches: ${homes.map((id) => `"${readable.get(id) ?? id}"`).sort().join(", ")}. Say which one with questionLine.`, homes);
       resolvedQuestionLine = homes[0];
       questionText = holds.get(resolvedQuestionLine ?? "")?.text || undefined;
     }
@@ -1382,11 +1397,11 @@ export class BranchService {
     const qLine = lineNow(await boardLines(this.opts.registry, this.baseModelId), askedOn);
     if (msg.outcome === "confirmed" && preTarget.questionId && this.opts.answerQuestionOnLine) {
       if (qLine === undefined) {
-        throw new BranchRefusal(`"${readable.get(askedOn) ?? askedOn}" closed without merging, so its question can't be answered. Reject this proposal, then propose the decision again without the question.`);
+        throw new BranchRefusal(`"${readable.get(askedOn) ?? askedOn}" closed without merging, so its question can't be answered. Reject this proposal, then propose the decision again without the question.`, [askedOn]);
       }
       if (!(await this.canEditLine(liveWho, qLine))) {
         const where = readable.get(qLine) ?? qLine;
-        throw new BranchRefusal(`Confirming this answers question ${preTarget.questionId} on "${where}", and you can't edit "${where}". Ask for edit access, or propose the decision again with questionLine naming a branch you can edit.`);
+        throw new BranchRefusal(`Confirming this answers question ${preTarget.questionId} on "${where}", and you can't edit "${where}". Ask for edit access, or propose the decision again with questionLine naming a branch you can edit.`, [qLine]);
       }
     }
 
@@ -1518,6 +1533,7 @@ export class BranchService {
         msg.outcome === "confirmed"
           ? `Confirmed project decision "${confirmed?.title ?? msg.decisionId}".${questionNote}`
           : `Rejected proposed decision "${confirmed?.title ?? msg.decisionId}".`,
+      ...(questionNote && (qLine ?? askedOn) !== (this.branch?.branchId ?? MAIN_LINE_ID) ? { namedLines: [qLine ?? askedOn], plainMessage: `Confirmed project decision "${confirmed?.title ?? msg.decisionId}". Resolved question ${preTarget.questionId}.` } : {}),
     });
   }
 

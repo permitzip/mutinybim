@@ -138,7 +138,7 @@ export class Stage {
   }
 
   reviewItem(seen: DependencyViewItem, how: "adopt" | "keep", from?: string, changes: Partial<DependencyInput> = {}): DependencyInput {
-    const asked = dependencyReviewRequest(seen, this.id("main"), how === "adopt" ? "theirs" : "ours", from ? this.id(from) : seen.liveSourceLine);
+    const asked = dependencyReviewRequest(seen, seen.line, how === "adopt" ? "theirs" : "ours", from ? this.id(from) : seen.liveSourceLine);
     if (!asked.ok) throw new Error(asked.reason);
     const { elementIds, fields, ...item } = asked.item;
     return { ...item, ...(elementIds ? { elementIds: [...elementIds] } : {}), ...(fields ? { fields: [...fields] } : {}), ...changes };

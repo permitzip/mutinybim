@@ -5,7 +5,7 @@
 /*
  * What a dependency on another branch's work says, and what reviewing it does (#2793).
  */
-import { asElementId, MAIN_LINE_ID, type CoordinationState } from "@permitzip/bim-kernel";
+import { appendCoordinationEvents, asElementId, COORDINATION_MAX_UNREAD_HANDOFFS_PER_LINE, MAIN_LINE_ID, type CoordinationState } from "@permitzip/bim-kernel";
 import { DECK, deckAt, ROOF, roofAt, RTU, RTU_TYPE, rtuDefinition, rtuWeighs, Stage, STAGE_MODEL, watchRoof, watchWeight } from "./support/coordination-stage";
 
 const drift = (previous: unknown, next: unknown) => expect.objectContaining({ previous, next });
@@ -329,7 +329,7 @@ describe("handoffs, questions and decisions", () => {
     expect((await s.dep("Structural", "curb")).status).toBe("holds");
   });
 
-  test("a confirmed decision stays unread after 500 later updates, until its reader saves it again", async () => {
+  test("a confirmed decision stays unread after 500 later updates, until its reader marks it read", async () => {
     const s = await Stage.open("Mechanical", "Structural");
     const proposed = await s.ask("Mechanical", { type: "coordination_decision_propose", title: "Curb height", decision: "18 in. curb", source: { kind: "meeting", title: "OAC 12" } });
     if (proposed.type !== "coordination_state" || !proposed.decision) throw new Error("proposal refused");
@@ -339,7 +339,10 @@ describe("handoffs, questions and decisions", () => {
     await s.ask("Mechanical", { type: "coordination_decision_confirm", decisionId, outcome: "confirmed", expectedSeq: seq });
     for (let i = 0; i < 510; i += 1) await s.edit("Mechanical", deckAt(1001 + i));
     expect((await s.dep("Structural", "curb")).status).toBe("changed");
-    expect((await s.save("Structural", item)).view.dependencies[0]?.status).toBe("holds");
+    // Declaring it again, as a script run twice does, isn't reading the outcome.
+    expect((await s.save("Structural", item)).view.dependencies[0]?.status).toBe("changed");
+    await s.review("Structural", await s.dep("Structural", "curb"), "adopt");
+    expect((await s.dep("Structural", "curb")).status).toBe("holds");
   });
 
   test("a dependency on something nobody has never holds", async () => {
@@ -411,7 +414,7 @@ describe("where a decision answers its question", () => {
   });
 });
 
-const typeWeight = (weight: number, unit: "kg" | "lb") => {
+const typeWeight = (weight: number, unit: "kg" | "lb" | "none") => {
   const definition = rtuDefinition(weight);
   return { type: "save_part_types" as const, types: [{ typeId: RTU_TYPE, definition: { ...definition, typeParams: (definition.typeParams ?? []).map((each) => (each.name === "weight" ? { ...each, unit } : each)) } }] };
 };
@@ -480,9 +483,12 @@ test.each(["adopt", "keep"] as const)("after a merge, a later edit here is settl
   expect((await s.dep("main", "both")).status).toBe("holds");
   await s.edit("main", roofAt(3400));
   const seen = await s.dep("main", "both");
-  await s.review("main", seen, "keep", "main");
-  if (how === "adopt") await s.review("main", seen, "adopt", "main");
-  expect(await s.dep("main", "both")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: how === "adopt" ? 3400 : 3300 }, [DECK]: { elevationMm: 1200 } } });
+  await s.review("main", seen, how, "main");
+  const settled = { status: "holds", baseline: { [ROOF]: { elevationMm: how === "adopt" ? 3400 : 3300 }, [DECK]: { elevationMm: 1200 } } };
+  expect(await s.dep("main", "both")).toMatchObject(settled);
+  // Sent again, or sent the other way from the same stale view, it changes nothing.
+  await s.review("main", seen, "adopt", "main");
+  expect(await s.dep("main", "both")).toMatchObject(settled);
   // Main's own later edits are quiet once the value is Main's, and news while it is still the merged branch's.
   await s.edit("main", roofAt(3500));
   expect((await s.dep("main", "both")).status).toBe(how === "adopt" ? "holds" : "changed");
@@ -633,5 +639,290 @@ describe("the feed and restarts", () => {
     await s.review("Structural", await s.dep("Structural", "roof"), "keep");
     await s.restart();
     expect(await s.dep("Structural", "roof")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: 3000 } } });
+  });
+});
+
+describe("a review records only what its reader was shown", () => {
+  test("sending the same review twice takes nothing more, from another branch or after a recovery", async () => {
+    const s = await Stage.open("Mechanical", "Electrical", "Structural");
+    await s.save("Structural", watchRoof("both", { elementIds: [ROOF, DECK] }));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.review("Structural", await s.dep("Structural", "both"), "keep", "Mechanical");
+    await s.edit("Mechanical", deckAt(1200));
+    const seen = await s.dep("Structural", "both");
+    expect(seen.sources?.[0]?.drifts).toEqual([drift(1000, 1200)]);
+    for (let sent = 0; sent < 2; sent += 1) {
+      await s.review("Structural", seen, "adopt", "Mechanical");
+      expect(await s.dep("Structural", "both")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: 3000 }, [DECK]: { elevationMm: 1200 } } });
+    }
+
+    // A value from a branch that closed comes back from this branch. Sent again, the one kept from Electrical stays.
+    await s.edit("Mechanical", roofAt(3600));
+    await s.edit("Electrical", deckAt(1500));
+    await s.review("Structural", await s.dep("Structural", "both"), "adopt", "Electrical");
+    await s.review("Structural", await s.dep("Structural", "both"), "adopt", "Mechanical");
+    await s.close("Mechanical");
+    const closed = await s.dep("Structural", "both");
+    expect(closed).toMatchObject({ status: "unverified", closedBaselineLines: [s.id("Mechanical")] });
+    for (let sent = 0; sent < 2; sent += 1) {
+      await s.save("Structural", s.reviewItem(closed, "adopt"));
+      expect(await s.dep("Structural", "both")).toMatchObject({ status: "holds", baseline: { [ROOF]: { elevationMm: 3000 }, [DECK]: { elevationMm: 1500 } } });
+    }
+  });
+
+  test("a unit added to a value shown without one is a change to look at first", async () => {
+    const s = await Stage.open();
+    await s.edit("main", typeWeight(10800, "none"));
+    await s.branch("Mechanical");
+    await s.branch("Structural");
+    await s.save("Structural", watchWeight("load"));
+    await s.edit("Mechanical", typeWeight(12400, "none"));
+    const seen = await s.dep("Structural", "load");
+    await s.edit("Mechanical", typeWeight(12400, "kg"));
+    expect(await s.refusal("Structural", s.reviewItem(seen, "adopt"))).toContain("changed while you were reviewing");
+    expect((await s.dep("Structural", "load")).baseline).toEqual({ [RTU]: { weight: 10800 } });
+  });
+
+  test("a value a merged branch removed and this branch kept stays, and isn't shown as its change", async () => {
+    const s = await Stage.open();
+    await s.edit("main", { type: "set_parameters", id: asElementId(RTU), scope: "instance", values: { room: "East Roof" } });
+    await s.branch("Mechanical");
+    await s.save("main", { id: "unit", kind: "element", elementIds: [RTU], assumption: "RTU-1 as scheduled" });
+    await s.edit("Mechanical", { type: "set_parameters", id: asElementId(RTU), scope: "instance", values: { room: null } }, rtuWeighs(12400));
+    // Main takes the weight and keeps the room.
+    await s.edit("main", rtuWeighs(12400));
+    await s.host.registry.markMerged(s.modelId("Mechanical"));
+    const seen = await s.dep("main", "unit");
+    expect(seen.sources?.map((source) => source.drifts.map((each) => each.field))).toEqual([["typeValues.weight"]]);
+    await s.review("main", seen, "adopt", "Mechanical");
+    expect(await s.dep("main", "unit")).toMatchObject({ status: "holds", baseline: { [RTU]: { "values.room": "East Roof", "typeValues.weight": 12400 } } });
+  });
+
+  test("watching everything after naming a value this branch lacks invents no change", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", { id: "room", kind: "element", elementIds: [RTU], fields: ["room"], assumption: "RTU-1 serves this room" });
+    await s.edit("Mechanical", { type: "set_parameters", id: asElementId(RTU), scope: "instance", values: { room: "Lobby" } });
+    await s.review("Structural", await s.dep("Structural", "room"), "adopt", "Mechanical");
+    await s.save("Structural", { id: "room", kind: "element", elementIds: [RTU], assumption: "RTU-1 as scheduled" });
+    const wide = await s.dep("Structural", "room");
+    expect(wide).toMatchObject({ status: "holds", baseline: { [RTU]: { "values.room": "Lobby" } } });
+    expect(wide.baseline?.[RTU]).not.toHaveProperty("room");
+    await s.edit("Mechanical", { type: "set_parameters", id: asElementId(RTU), scope: "instance", values: { room: "Atrium" } });
+    expect((await s.dep("Structural", "room")).sources?.[0]?.drifts).toEqual([drift("Lobby", "Atrium")]);
+  });
+
+  test("something no branch ever had is never reviewed as absent", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    const named = await s.save("Structural", watchRoof("ghost", { targetLine: "Mechanical", elementIds: ["missing"] }));
+    expect(named.view.dependencies[0]?.status).toBe("unverified");
+
+    await s.save("Structural", watchRoof("both", { elementIds: [ROOF, "missing"] }));
+    await s.edit("Mechanical", roofAt(3300));
+    await s.review("Structural", await s.dep("Structural", "both"), "keep", "Mechanical");
+    expect(await s.dep("Structural", "both")).toMatchObject({ status: "unverified", baseline: { [ROOF]: { elevationMm: 3000 } } });
+    expect((await s.dep("Structural", "both")).sources).toBeUndefined();
+
+    // One that was there and was shown to go is reviewed.
+    await s.save("Structural", watchRoof("deck", { elementIds: [DECK] }));
+    await s.edit("Mechanical", { type: "delete_elements", ids: [asElementId(DECK)], policy: "cascade" });
+    await s.review("Structural", await s.dep("Structural", "deck"), "adopt", "Mechanical");
+    expect((await s.dep("Structural", "deck")).status).toBe("holds");
+  });
+
+  test("someone else's decision answering your own question is yours to review", async () => {
+    for (const how of ["adopt", "keep"] as const) {
+      const s = await Stage.open("Mechanical", "Structural");
+      await s.edit("Structural", { type: "add_question", questions: [{ questionId: asElementId("q-curb"), number: "Q-1", text: "What curb height?", askOf: "Architecture", anchor: { elementIds: [asElementId(ROOF)] } }] });
+      await s.save("Structural", { id: "curb", kind: "question", questionId: "q-curb", assumption: "Assumes an 18 in. curb" });
+      const proposed = await s.ask("Mechanical", { type: "coordination_decision_propose", questionId: "q-curb", title: "Curb height", decision: "20 in. curb", source: { kind: "meeting", title: "OAC 12" } });
+      if (proposed.type !== "coordination_state" || !proposed.decision) throw new Error("not proposed");
+      expect((await s.dep("Structural", "curb")).status).toBe("holds");
+      await s.ask("Mechanical", { type: "coordination_decision_confirm", decisionId: proposed.decision.id, outcome: "confirmed", expectedSeq: proposed.decision.seq });
+
+      const dep = await s.dep("Structural", "curb");
+      expect(dep).toMatchObject({ status: "changed", sources: [{ line: s.id("Structural"), lineName: "Structural" }] });
+      expect(dep.sources?.[0]?.drifts).toEqual(expect.arrayContaining([expect.objectContaining({ field: "status", previous: "open", next: "answered" })]));
+      for (let sent = 0; sent < 2; sent += 1) {
+        const reply = await s.ask("Structural", { type: "coordination_dependency_set", items: [s.reviewItem(dep, how)] });
+        if (sent === 0 || how === "adopt") expect(reply.type).toBe("coordination_state");
+        expect(await s.dep("Structural", "curb")).toMatchObject({ status: "holds", baseline: { "q-curb": { status: how === "adopt" ? "answered" : "open" } } });
+      }
+    }
+  });
+});
+
+describe("words and notes are checked against the branch they came from", () => {
+  test("a note keeps the branch it was written on after that branch merges", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.handoff("Mechanical", "Reserve 20 in. for the curb");
+    await s.host.registry.markMerged(s.modelId("Mechanical"));
+    expect((await s.dep("Structural", "roof")).sources).toMatchObject([{ line: MAIN_LINE_ID, lineName: "Main", notes: [{ summary: "Reserve 20 in. for the curb", line: s.id("Mechanical") }] }]);
+  });
+
+  test("a save says which branches its words name, and the same without them", async () => {
+    const s = await Stage.open("Fit-out", "Structural");
+    await s.edit("Fit-out", roofAt(3300));
+    const saved = await s.save("Structural", watchRoof("roof"));
+    expect(saved.message).toContain('already differs on "Fit-out"');
+    expect(saved.namedLines).toEqual([s.id("Fit-out")]);
+    expect(saved.plainMessage).toBe('Recorded 1 dependency on branch "Structural".');
+
+    const seen = await s.dep("Structural", "roof");
+    await s.edit("Fit-out", roofAt(3600));
+    const refused = await s.ask("Structural", { type: "coordination_dependency_set", items: [s.reviewItem(seen, "adopt")] });
+    expect(refused).toMatchObject({ type: "request_refused", reason: expect.stringContaining("on Fit-out changed while you were reviewing"), namedLines: [s.id("Fit-out")] });
+  });
+
+  test("a guessed id gets one answer, whatever it belongs to and whatever became of it", async () => {
+    const s = await Stage.open("Private", "Other");
+    const proposed = await s.ask("Private", { type: "coordination_decision_propose", id: "dec-private", title: "Load limit", decision: "10,000 lb at most", source: { kind: "document", title: "Memo" } });
+    if (proposed.type !== "coordination_state" || !proposed.decision) throw new Error("not proposed");
+    await s.ask("Private", { type: "coordination_decision_confirm", decisionId: "dec-private", expectedSeq: proposed.decision.seq, outcome: "confirmed" });
+    await s.ask("Private", { type: "coordination_claim_set", claim: { id: "claim-private", title: "Quiet work" } });
+    await s.save("Private", watchRoof("dep-private"));
+    s.hide("Private", "Other");
+
+    const answers = [
+      await s.ask("Other", { type: "coordination_decision_propose", id: "dec-private", title: "Guess", decision: "Guess", source: { kind: "document", title: "Guess" } }),
+      await s.ask("Other", { type: "coordination_claim_set", claim: { id: "claim-private", title: "Guess" } }),
+      await s.ask("Other", { type: "coordination_dependency_set", items: [watchRoof("dep-private")] }),
+    ];
+    const reasons = answers.map((answer) => (answer.type === "request_refused" ? answer.reason.replace(/"[^"]+"/, '"id"') : answer.type));
+    expect(new Set(reasons)).toEqual(new Set(['The id "id" is already in use. Leave id out to get a new one, or use the id of a record of your own on this branch.']));
+    expect(JSON.stringify(answers)).not.toMatch(/confirmed|another branch|Private/);
+    // Removing one that isn't yours does the same as removing one that isn't there.
+    const removals = await Promise.all(["dep-private", "dep-none"].map((id) => s.ask("Other", { type: "coordination_dependency_set", items: [], removeIds: [id] })));
+    expect(removals.map((reply) => (reply.type === "coordination_state" ? reply.message : reply.type))).toEqual(['Updated dependencies on branch "Other".', 'Updated dependencies on branch "Other".']);
+    expect((await s.view("Private")).dependencies.map((dep) => dep.id)).toEqual(["dep-private"]);
+  });
+});
+
+describe("a note is unread only while someone can read it", () => {
+  /** Puts `count` more copies of a branch's first handoff note on the board, as that many separate notes. */
+  const repeat = (s: Stage, line: string, count: number) =>
+    s.host.registry.changeCoordination(STAGE_MODEL, (state: CoordinationState) => {
+      const note = state.events.find((ev) => ev.kind === "handoff_note" && ev.sourceLine === s.id(line));
+      if (!note) throw new Error("no note to repeat");
+      const { seq: _seq, ...copy } = note;
+      return appendCoordinationEvents(state, Array.from({ length: count }, (_, i) => ({ ...copy, id: `again-${line}-${i}` }))).state;
+    });
+  const send = (s: Stage, line: string) => s.ask(line, { type: "coordination_handoff", summary: "One more", elementIds: [ROOF] });
+
+  test("notes nobody can be shown hold up no one, and a branch with too many unread holds up only itself", async () => {
+    const s = await Stage.open("Mechanical", "Electrical", "Structural", "Abandoned");
+    // Structural hears about the roof from Main only, so Mechanical's notes never reach it.
+    await s.save("Structural", watchRoof("mainOnly", { targetLine: "main" }));
+    await s.handoff("Mechanical", "Moving the roof");
+    await repeat(s, "Mechanical", 249);
+    expect((await send(s, "Mechanical")).type).toBe("coordination_state");
+    expect((await send(s, "main")).type).toBe("coordination_state");
+
+    // Neither do notes from a branch that closed, or notes for a dependency on one.
+    await s.save("Abandoned", watchRoof("dead"));
+    await s.handoff("Abandoned", "Never mind");
+    await s.close("Abandoned");
+    await s.handoff("Electrical", "Conduit crosses the roof");
+    await repeat(s, "Electrical", COORDINATION_MAX_UNREAD_HANDOFFS_PER_LINE - 1);
+    expect((await send(s, "Electrical")).type).toBe("coordination_state");
+
+    // A dependency that hears from every branch does wait for them, up to a limit for each sender.
+    await s.save("Structural", watchRoof("all"));
+    await s.handoff("Electrical", "Conduit moved again");
+    await repeat(s, "Electrical", COORDINATION_MAX_UNREAD_HANDOFFS_PER_LINE);
+    expect(await send(s, "Electrical")).toMatchObject({ type: "request_refused", reason: expect.stringContaining("handoff notes from this branch are still unread") });
+    expect((await send(s, "Mechanical")).type).toBe("coordination_state");
+  }, 60_000);
+
+  test("a note for someone who only has a claim outlasts a hundred newer notes and 400 other updates", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.ask("Structural", { type: "coordination_claim_set", claim: { title: "Roof steel", scope: { elementIds: [ROOF] } } });
+    await s.handoff("Mechanical", "First: reserve 20 in.");
+    await s.handoff("Mechanical", "Later note");
+    await s.host.registry.changeCoordination(STAGE_MODEL, (state: CoordinationState) => {
+      const later = state.events.find((ev) => ev.summary === "Later note");
+      if (!later) throw new Error("no note");
+      const { seq: _seq, ...note } = later;
+      const filler = { ...note, kind: "element_changed" as const, elementId: DECK, connectedIds: [], summary: "Deck moved" };
+      return appendCoordinationEvents(state, [...Array.from({ length: 100 }, (_, i) => ({ ...note, id: `n${i}` })), ...Array.from({ length: 400 }, (_, i) => ({ ...filler, id: `d${i}` }))]).state;
+    });
+    const unseen = (await s.view("Structural")).relevantChanges.filter((item) => item.unseen).map((item) => item.event.summary);
+    expect(unseen).toContain("First: reserve 20 in.");
+    expect(unseen.filter((summary) => summary === "Later note")).toHaveLength(101);
+  });
+});
+
+describe("what a returning reader is told", () => {
+  test("what a branch started with isn't news to a claim made on it, and a handoff still is", async () => {
+    const s = await Stage.open();
+    for (let i = 0; i < 12; i += 1) await s.edit("main", roofAt(3001 + i));
+    await s.handoff("main", "Roof height is final");
+    await s.branch("Structural");
+    await s.ask("Structural", { type: "coordination_claim_set", claim: { title: "Roof framing", scope: { elementIds: [ROOF] } } });
+    const news = async () => (await s.view("Structural")).relevantChanges.filter((item) => item.unseen).map((item) => item.event.summary);
+    expect(await news()).toEqual(["Roof height is final"]);
+    await s.edit("main", roofAt(3100));
+    expect(await news()).toHaveLength(2);
+  });
+
+  test("marking a confirmed decision's update seen is seeing the decision", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    await s.ask("Structural", { type: "coordination_claim_set", claim: { title: "Roof beams", scope: { elementIds: [RTU] } } });
+    const proposed = await s.ask("Mechanical", { type: "coordination_decision_propose", title: "Curb height", decision: "18 in. curb", source: { kind: "meeting", title: "OAC 12" }, elementIds: [RTU] });
+    if (proposed.type !== "coordination_state" || !proposed.decision) throw new Error("not proposed");
+    await s.ask("Mechanical", { type: "coordination_decision_confirm", decisionId: proposed.decision.id, outcome: "confirmed", expectedSeq: proposed.decision.seq });
+    const before = await s.view("Structural");
+    expect(before.decisions.map((decision) => decision.unseen)).toEqual([true]);
+    const update = before.relevantChanges.find((item) => item.unseen && item.event.decisionId === proposed.decision?.id);
+    await s.ask("Structural", { type: "coordination_ack", eventSeq: update?.event.seq ?? -1 });
+    const after = await s.view("Structural");
+    expect(after.decisions.map((decision) => decision.unseen)).toEqual([false]);
+    expect(after.relevantChanges.filter((item) => item.unseen)).toEqual([]);
+  });
+
+  test("someone back on Main is pointed to their branch when updates wait there", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    const mine = async () => {
+      const reply = await s.ask("main", { type: "coordination_read" }, { person: "Structural-lead" });
+      if (reply.type !== "coordination_state") throw new Error("refused");
+      return reply.view.elsewhere;
+    };
+    await s.ask("Structural", { type: "coordination_claim_set", claim: { title: "Roof beams", scope: { elementIds: [ROOF] } } });
+    await s.save("Structural", watchWeight("load"));
+    expect(await mine()).toBeUndefined();
+    await s.edit("Mechanical", rtuWeighs(12400));
+    expect(await mine()).toEqual([{ line: s.id("Structural"), lineName: "Structural", claims: 1, dependencies: 1, updatesFrom: [{ line: s.id("Mechanical"), lineName: "Mechanical" }] }]);
+    await s.review("Structural", await s.dep("Structural", "load"), "adopt", "Mechanical");
+    expect(await mine()).toBeUndefined();
+    // Someone else's branch is nobody else's business.
+    expect((await s.view("Mechanical")).elsewhere).toBeUndefined();
+  });
+});
+
+describe("smaller rules", () => {
+  test("new words for a decision dependency don't mark its outcome read", async () => {
+    const s = await Stage.open("Mechanical", "Structural");
+    const proposed = await s.ask("Mechanical", { type: "coordination_decision_propose", title: "Curb height", decision: "20 in. curb", source: { kind: "meeting", title: "OAC 15" } });
+    if (proposed.type !== "coordination_state" || !proposed.decision) throw new Error("not proposed");
+    const item = { id: "curb", kind: "decision" as const, decisionId: proposed.decision.id, assumption: "Waiting on the curb height" };
+    await s.save("Structural", item);
+    await s.ask("Mechanical", { type: "coordination_decision_confirm", decisionId: proposed.decision.id, expectedSeq: proposed.decision.seq, outcome: "confirmed" });
+    await s.save("Structural", { ...item, assumption: "Shop drawings wait on the curb height" });
+    const dep = await s.dep("Structural", "curb");
+    expect(dep).toMatchObject({ status: "changed", outcome: { status: "confirmed" } });
+    await s.review("Structural", dep, "adopt");
+    expect((await s.dep("Structural", "curb")).status).toBe("holds");
+  });
+
+  test("a branch started from one that merged doesn't repeat what its parent changed", async () => {
+    const s = await Stage.open("Parent", "Structural");
+    await s.save("Structural", watchRoof("roof"));
+    await s.edit("Parent", roofAt(3300));
+    await s.branch("Child", "Parent");
+    await s.edit("main", roofAt(3300));
+    await s.host.registry.markMerged(s.modelId("Parent"));
+    expect((await s.dep("Structural", "roof")).sources?.map((source) => source.lineName)).toEqual(["Main"]);
+    await s.edit("Child", roofAt(3600));
+    expect((await s.dep("Structural", "roof")).sources?.map((source) => source.lineName).sort()).toEqual(["Child", "Main"]);
   });
 });

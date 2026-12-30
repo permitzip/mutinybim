@@ -1163,6 +1163,13 @@ export function releaseClaimsOnClosedLine(
  * scope or status changes, and never lets unreadable or closed branches influence
  * leadership or overlap reporting.
  */
+/**
+ * The one answer to an id that belongs to a record the caller doesn't own. It
+ * says the same whatever the record is, wherever it is and whatever became of
+ * it, so guessing ids tells nothing about a branch the caller can't open.
+ */
+const idInUse = (id: string): string => `The id "${id}" is already in use. Leave id out to get a new one, or use the id of a record of your own on this branch.`;
+
 export function upsertCoordinationClaim(state: CoordinationState, input: UpsertClaimInput, nowMs: number, newId: () => string): UpsertClaimResult {
   const nowIso = new Date(nowMs).toISOString();
   const title = cleanLineText(input.title);
@@ -1173,7 +1180,7 @@ export function upsertCoordinationClaim(state: CoordinationState, input: UpsertC
   if (input.id) {
     const byId = state.claims.find((c) => c.id === input.id);
     if (byId && (byId.line !== input.line || !canManageRecordOwner(byId.actor, input.actor, input.canManage))) {
-      return { ok: false, reason: `Claim "${input.id}" belongs to another branch or owner and cannot be modified.` };
+      return { ok: false, reason: idInUse(input.id) };
     }
   }
   const existing = input.id
@@ -1291,12 +1298,6 @@ export function removeCoordinationClaim(
   closedLines?: ReadonlySet<string>,
   canManage?: boolean,
 ): { readonly ok: true; readonly state: CoordinationState; readonly removed: number } | { readonly ok: false; readonly reason: string } {
-  if (claimId !== undefined) {
-    const found = state.claims.find((c) => c.id === claimId);
-    if (found && (found.line !== line || !canManageRecordOwner(found.actor, actor, canManage))) {
-      return { ok: false, reason: `Claim "${claimId}" belongs to another branch or owner and cannot be released.` };
-    }
-  }
   const removedClaims: CoordinationClaim[] = [];
   const kept: CoordinationClaim[] = [];
   for (const c of state.claims) {
@@ -1390,7 +1391,7 @@ export function upsertCoordinationDependencies(
     if (item.kind === "question" && !item.questionId?.trim()) return { ok: false, reason: 'A "question" dependency requires questionId.' };
     if (item.kind === "decision" && !item.decisionId?.trim()) return { ok: false, reason: 'A "decision" dependency requires decisionId.' };
     if (item.id && state.dependencies.some((d) => d.id === item.id) && !findCoordinationDependency(state.dependencies, input.line, input.actor, item, input.canManage)) {
-      return { ok: false, reason: `Dependency "${item.id}" belongs to another branch or owner and cannot be modified.` };
+      return { ok: false, reason: idInUse(item.id) };
     }
   }
   const kept = input.replace
@@ -1464,40 +1465,69 @@ export function removeCoordinationDependencies(
 ): { readonly ok: true; readonly state: CoordinationState; readonly removed: number } | { readonly ok: false; readonly reason: string } {
   const idSet = new Set(ids.map((s) => s.trim()).filter(Boolean));
   if (idSet.size === 0) return { ok: true, state, removed: 0 };
-  const canRemove = (d: CoordinationDependency): boolean => d.line === line && canManageDependency(d, actor, canManage);
-  for (const id of idSet) {
-    const found = state.dependencies.find((d) => d.id === id);
-    if (found && !canRemove(found)) {
-      return { ok: false, reason: `Dependency "${id}" belongs to another branch or owner and cannot be removed.` };
-    }
-  }
-  const nextDeps = state.dependencies.filter((d) => !idSet.has(d.id));
+  // An id that isn't the caller's to remove is left alone, exactly like one that doesn't exist.
+  const nextDeps = state.dependencies.filter((d) => !(idSet.has(d.id) && d.line === line && canManageDependency(d, actor, canManage)));
   return { ok: true, state: { ...state, dependencies: nextDeps }, removed: state.dependencies.length - nextDeps.length };
 }
 
-/** Handoff notes a dependency's reader hasn't marked read. */
-function waitingHandoffs(events: readonly CoordinationChangeEvent[], dependencies: readonly CoordinationDependency[]): ReadonlySet<number> {
-  return new Set(events.filter((ev) => ev.kind === "handoff_note" && dependencies.some((dep) => handoffWaits(ev, dep))).map((ev) => ev.seq));
+/** Unread handoff notes one branch may have waiting for dependencies. Past this it is refused, so a branch can only hold up itself. */
+export const COORDINATION_MAX_UNREAD_HANDOFFS_PER_LINE = 50;
+
+/** The open branch that has a branch's work now: itself, or where it merged. Undefined: it closed without merging. */
+export type LineNow = (line: string) => string | undefined;
+
+/**
+ * Whether a note is waiting for a dependency whose reader can still be shown it
+ * and mark it read: the dependency's branch is open, the note's branch didn't
+ * close unmerged, and the dependency hears from that branch. Without `now`,
+ * every branch counts as open.
+ */
+function waitsForDependency(ev: CoordinationChangeEvent, dep: CoordinationDependency, now?: LineNow): boolean {
+  if (!handoffWaits(ev, dep)) return false;
+  const target = dep.targetLine && dep.targetLine !== "any" && dep.targetLine !== dep.line ? dep.targetLine : undefined;
+  if (target && ev.sourceLine !== target && (!now || ev.sourceLine !== now(target))) return false;
+  return !now || (now(dep.line) === dep.line && now(ev.sourceLine) !== undefined);
 }
 
-/** Why the feed can't take another handoff note, or null. Unread notes are never trimmed, so they can't fill it either. */
-export function handoffRefusal(state: CoordinationState): string | null {
-  if (waitingHandoffs(state.events, state.dependencies).size < COORDINATION_MAX_EVENTS / 2) return null;
-  return `${COORDINATION_MAX_EVENTS / 2} handoff notes on this project are still unread, the most it keeps. Ask the people they were for to mark them read, then send this one.`;
+/** Handoff notes a dependency's reader hasn't marked read and still can. */
+function waitingHandoffs(events: readonly CoordinationChangeEvent[], dependencies: readonly CoordinationDependency[], now?: LineNow): readonly CoordinationChangeEvent[] {
+  return events.filter((ev) => ev.kind === "handoff_note" && dependencies.some((dep) => waitsForDependency(ev, dep, now)));
+}
+
+/** Handoff notes about a claim that the claim's holder hasn't marked seen. */
+function notesUnreadByClaims(state: Pick<CoordinationState, "claims" | "cursors">, events: readonly CoordinationChangeEvent[], nowMs: number): readonly CoordinationChangeEvent[] {
+  const holders = state.claims
+    .filter((claim) => claim.status !== "done" && !isClaimExpired(claim, nowMs))
+    .map((claim) => ({ claim, cursor: state.cursors.find((cursor) => cursorMatches(cursor, claim.line, claim.actor)) }));
+  if (holders.length === 0) return [];
+  return events.filter((ev) => ev.kind === "handoff_note" && holders.some(({ claim, cursor }) => claim.line !== ev.sourceLine && !cursorAcknowledgesSeq(cursor, cursor?.lastSeenSeq ?? 0, ev.seq) && eventMatchesClaim(ev, claim) !== null));
+}
+
+/**
+ * Why `line` can't send another handoff note, or null. Unread notes are kept
+ * until read, so each branch may have only so many waiting: a note nobody can
+ * read holds up the branch that sent it and no other.
+ */
+export function handoffRefusal(state: CoordinationState, line: string, now?: LineNow): string | null {
+  const waiting = waitingHandoffs(state.events, state.dependencies, now).filter((ev) => ev.sourceLine === line).length;
+  if (waiting < COORDINATION_MAX_UNREAD_HANDOFFS_PER_LINE) return null;
+  return `${waiting} handoff notes from this branch are still unread, the most one branch may have waiting. Ask the people who depend on them to review them, then send this one.`;
 }
 
 /**
  * Keeps the update feed bounded. Dependency status never reads trimmed events:
- * it compares values and decision records. The feed keeps every unread handoff,
- * then the latest change to each watched or claimed element and field, then the
- * newest of the rest.
+ * it compares values and decision records. The feed keeps unread handoffs
+ * first (those a dependency waits on, then those a claim's holder hasn't
+ * seen), then the latest change to each watched or claimed element and field,
+ * then the newest of the rest.
  */
 function trimCoordinationEvents(
   events: readonly CoordinationChangeEvent[],
-  dependencies: readonly CoordinationDependency[],
-  claims: readonly CoordinationClaim[],
-  prevTrimmedBeforeSeq?: number,
+  state: Pick<CoordinationState, "dependencies" | "claims" | "cursors" | "trimmedBeforeSeq">,
+  nowMs: number,
+  now?: LineNow,
 ): { readonly events: readonly CoordinationChangeEvent[]; readonly trimmedBeforeSeq?: number } {
+  const { dependencies, claims, trimmedBeforeSeq: prevTrimmedBeforeSeq } = state;
   if (events.length <= COORDINATION_MAX_EVENTS) return { events, ...(prevTrimmedBeforeSeq !== undefined ? { trimmedBeforeSeq: prevTrimmedBeforeSeq } : {}) };
   const watched = new Set(dependencies.flatMap((dep) => [...(dep.elementIds ?? []), ...(dep.derivedElementIds ?? []), ...(dep.questionId ? [dep.questionId] : [])]));
   const activeClaims = claims.filter((c) => c.status !== "done");
@@ -1512,9 +1542,11 @@ function trimCoordinationEvents(
     if (!hasScope) continue;
     for (const claim of activeClaims) if (claim.line !== ev.sourceLine && eventMatchesClaim(ev, claim)) reserve(`${claim.id}\n${ev.sourceLine}\n${ev.elementId ?? ev.id}`, ev);
   }
-  const keep = new Set(waitingHandoffs(events, dependencies));
-  // Each note says something of its own, so those for a claim are kept one by one too.
-  for (const ev of events.filter((each) => each.kind === "handoff_note").slice(-COORDINATION_MAX_EVENTS / 5)) keep.add(ev.seq);
+  // Unread notes come first, newest first, and together leave room for the rest of the feed.
+  const keep = new Set<number>();
+  for (const unread of [waitingHandoffs(events, dependencies, now), notesUnreadByClaims(state, events, nowMs)]) {
+    for (const ev of [...unread].reverse()) if (keep.size < (COORDINATION_MAX_EVENTS * 7) / 10) keep.add(ev.seq);
+  }
   const recent = [...new Set([...latest.values()].map((ev) => ev.seq))].sort((a, b) => b - a).slice(0, COORDINATION_MAX_EVENTS / 2);
   for (const seq of recent) if (keep.size < COORDINATION_MAX_EVENTS) keep.add(seq);
   for (let i = events.length - 1; i >= 0 && keep.size < COORDINATION_MAX_EVENTS; i -= 1) {
@@ -1533,12 +1565,14 @@ export function appendCoordinationEvents(
   state: CoordinationState,
   events: readonly Omit<CoordinationChangeEvent, "seq">[],
   from?: { readonly sourceLine: string; readonly sourceRevision: number },
+  /** What became of closed branches, so notes nobody can read any more make way. */
+  now?: LineNow,
 ): { readonly state: CoordinationState; readonly added: readonly CoordinationChangeEvent[] } {
   if (from && from.sourceRevision <= (state.publishedRevisions?.[from.sourceLine] ?? -1)) return { state, added: [] };
   const shared = from ? { publishedRevisions: { ...state.publishedRevisions, [from.sourceLine]: from.sourceRevision } } : {};
   if (events.length === 0) return { state: from ? { ...state, ...shared } : state, added: [] };
   const added = events.map((ev, i): CoordinationChangeEvent => ({ ...ev, seq: state.nextSeq + i }));
-  const trimmed = trimCoordinationEvents([...state.events, ...added], state.dependencies, state.claims, state.trimmedBeforeSeq);
+  const trimmed = trimCoordinationEvents([...state.events, ...added], state, Math.max(...added.map((ev) => Date.parse(ev.at) || 0)), now);
   return { state: { ...state, ...shared, ...trimmed, nextSeq: state.nextSeq + added.length }, added };
 }
 
@@ -1639,7 +1673,8 @@ function trimCoordinationDecisions(decisions: readonly CoordinationDecision[], n
   if (proposedTake + settledTake < budget) {
     settledTake = Math.min(settled.length, budget - proposedTake);
   }
-  const kept = [...locked, ...proposed.slice(-proposedTake), ...settled.slice(-settledTake)];
+  const newest = <T,>(list: readonly T[], count: number): readonly T[] => (count > 0 ? list.slice(-count) : []);
+  const kept = [...locked, ...newest(proposed, proposedTake), ...newest(settled, settledTake)];
   return kept.sort((a, b) => a.seq - b.seq);
 }
 
@@ -1652,14 +1687,13 @@ export function proposeCoordinationDecision(
   if (input.id) {
     const existing = state.decisions.find((d) => d.id === input.id);
     if (existing) {
+      // Whose it is comes first: what became of someone else's decision is theirs to know.
+      if (existing.line !== input.line || !sameCoordinationOwner(existing.proposedBy, input.actor)) return { ok: false, reason: idInUse(input.id) };
       if (existing.status !== "proposed") {
         return { ok: false, reason: `Decision "${input.id}" is already ${existing.status} and cannot be overwritten.` };
       }
       if (hasActiveConfirmLock(existing, nowMs)) {
         return { ok: false, reason: `Decision "${input.id}" is currently being confirmed and cannot be replaced right now.` };
-      }
-      if (existing.line !== input.line || !sameCoordinationOwner(existing.proposedBy, input.actor)) {
-        return { ok: false, reason: `Decision "${input.id}" belongs to another branch or owner and cannot be modified.` };
       }
     }
   }
@@ -1693,6 +1727,7 @@ export function proposeCoordinationDecision(
     seq,
   };
   const nextDecisions = trimCoordinationDecisions([...state.decisions.filter((d) => d.id !== record.id), record], nowMs, state.dependencies);
+  if (!nextDecisions.some((d) => d.id === record.id)) return { ok: false, reason: `This project already keeps ${COORDINATION_MAX_DECISIONS} decisions that work depends on, the most it keeps. Remove dependencies on settled decisions, then propose this one.` };
   return { ok: true, state: { ...state, nextSeq: seq + 1, decisions: nextDecisions }, decision: record };
 }
 
@@ -1767,7 +1802,7 @@ export function confirmCoordinationDecision(
       ...(existing.questionId ? { questionId: existing.questionId } : {}),
       summary: `Confirmed decision: ${updated.title} — ${updated.decision.slice(0, 180)}`,
     };
-    const trimmed = trimCoordinationEvents([...state.events, ev], state.dependencies, state.claims, state.trimmedBeforeSeq);
+    const trimmed = trimCoordinationEvents([...state.events, ev], state, nowMs);
     nextEvents = trimmed.events;
     nextTrimmedBeforeSeq = trimmed.trimmedBeforeSeq;
   }
@@ -2241,6 +2276,8 @@ export interface CoordinationViewer {
   readonly closedLines?: ReadonlySet<string>;
   /** For each branch that merged, the open branch that has its work now (Main, or the branch it merged into). */
   readonly mergedInto?: ReadonlyMap<string, string>;
+  /** For each branch above this one, the revision this branch's line left it at. What it changed up to then is already here. */
+  readonly startedFrom?: ReadonlyMap<string, number>;
   /** True only for unauthenticated local devserver sessions where the local human owns all local proposals. */
   readonly allowLocalOwnerConfirm?: boolean;
   /** True when the viewer is a human manager (or local demo owner) who can manage claims and dependencies on this branch. */
@@ -2287,7 +2324,10 @@ export interface ClaimViewItem extends CoordinationClaim {
 export type DependencyStatus = "holds" | "changed" | "untracked" | "unverified";
 
 /** What someone on another branch wrote for the people their work affects. */
-export type HandoffNote = Pick<CoordinationChangeEvent, "seq" | "at" | "actor" | "summary" | "note">;
+export interface HandoffNote extends Pick<CoordinationChangeEvent, "seq" | "at" | "actor" | "summary" | "note"> {
+  /** The branch it was written on. That branch may have merged since, and a reader's access is still checked against it. */
+  readonly line: string;
+}
 
 /** One branch that no longer agrees with a dependency, or couldn't be read. */
 export interface DependencySource {
@@ -2375,6 +2415,18 @@ export interface CoordinationView {
   readonly relevantChanges: readonly RelevantChangeItem[];
   readonly decisions: readonly DecisionViewItem[];
   readonly pendingConfirmations: readonly DecisionViewItem[];
+  /** Other open branches where this reader has work with updates they haven't seen, for someone who came back on another branch. */
+  readonly elsewhere?: readonly WorkElsewhere[];
+}
+
+/** A pointer to a reader's work on another branch. It says where to look; that branch's own board says what changed. */
+export interface WorkElsewhere {
+  readonly line: string;
+  readonly lineName: string;
+  readonly claims: number;
+  readonly dependencies: number;
+  /** The branches whose unseen updates touch that work. A host with its own access rules drops the ones its caller can't open. */
+  readonly updatesFrom: readonly { readonly line: string; readonly lineName: string }[];
 }
 
 function eventMatchesClaim(ev: CoordinationChangeEvent, claim: CoordinationClaim): { readonly kind: "connected_element" | "claim_scope" | "handoff"; readonly reason: string } | null {
@@ -2489,7 +2541,7 @@ function viewDependency(
   const ownNow = watch && viewer.own ? captureWatch(viewer.own, watch) : undefined;
   const answersFor = (line: string) => new Set([line, ...[...acceptedFrom].filter((from) => answering(from) === line)]);
   const add = (line: string, read: LineReading | null | undefined, waiting: readonly CoordinationChangeEvent[], direct: boolean): void => {
-    const notes = waiting.length > 0 ? { notes: waiting.map(({ seq, at, actor, summary, note }): HandoffNote => ({ seq, at, actor, summary, ...(note ? { note } : {}) })) } : {};
+    const notes = waiting.length > 0 ? { notes: waiting.map(({ seq, at, actor, summary, note, sourceLine }): HandoffNote => ({ seq, at, actor, summary, line: sourceLine, ...(note ? { note } : {}) })) } : {};
     // A branch read only for another dependency has nothing new for this one, as if it hadn't been read.
     const reading = read && watch && !watch.ids.every((id) => read.ids.includes(id)) ? undefined : read;
     if (reading === null) {
@@ -2531,8 +2583,10 @@ function viewDependency(
   }
   if (watch || notesBySource.size > 0) {
     const open = target ? (targetNow ? [targetNow] : []) : [...viewer.readableLines.keys()].filter((line) => line !== viewer.line && !viewer.closedLines?.has(line));
-    if (viewer.own && [...acceptedFrom].some((line) => answering(line) === viewer.line)) {
-      // A value taken from a branch that has since merged here is checked against this branch.
+    // Someone else's confirmed decision can answer this branch's own question. Its people didn't write that answer, so it is theirs to review.
+    const answeredHere = dep.kind === "question" && state.decisions.some((d) => d.status === "confirmed" && d.questionId === dep.questionId && answering(d.questionLine ?? d.line) === viewer.line);
+    if (viewer.own && (answeredHere || [...acceptedFrom].some((line) => answering(line) === viewer.line))) {
+      // So is a value taken from a branch that has since merged here: both are checked against this branch.
       add(viewer.line, { revision: 0, start: 0, ids: watch?.ids ?? [], live: viewer.own, started: viewer.own }, [], false);
     }
     // Merging a branch here doesn't review what it changed.
@@ -2669,9 +2723,11 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
       source: safeSource,
       lineName: viewer.readableLines.get(dec.line) ?? (dec.line === MAIN_LINE_ID ? "Main" : dec.line),
       ...(dec.questionId && questionLine ? { questionLineName: viewer.readableLines.get(questionLine) ?? questionLine } : {}),
-      unseen: isUnseen(dec.seq) && !confirmedByViewer.has(dec.id),
+      // The feed lists a confirmed decision under its update's number, so marking either seen is seeing the decision.
+      unseen: isUnseen(dec.seq) && !confirmedByViewer.has(dec.id) && !state.events.some((ev) => ev.decisionId === dec.id && !isUnseen(ev.seq)),
       ...(redactSource ? { sourceRedacted: true } : {}),
-      canConfirm: dec.status === "proposed" && (isProposerPerson || viewer.allowLocalOwnerConfirm === true),
+      // Only a person confirms. Their agent is told who it waits for.
+      canConfirm: dec.status === "proposed" && viewer.actor?.kind === "human" && (isProposerPerson || viewer.allowLocalOwnerConfirm === true),
     });
   }
   visibleDecisions.sort((a, b) => b.seq - a.seq);
@@ -2720,6 +2776,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
   const dependencies = myDepsRaw.map((dep) => viewDependency(dep, viewer, readableEvents, visibleDecisions, state, dependencyEvents));
 
   // 5. Build relevance-matched change feed.
+  const alreadyHere = (ev: CoordinationChangeEvent): boolean => (ev.kind === "element_changed" || ev.kind === "element_removed") && ev.sourceRevision <= (viewer.startedFrom?.get(ev.sourceLine) ?? -1);
   const relevantMap = new Map<number, RelevantChangeItem>();
   for (const ev of readableEvents) {
     if (ev.sourceLine === viewer.line) continue;
@@ -2741,6 +2798,8 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     }
 
     for (const claim of currentLineClaims) {
+      // What this branch started with was there before the claim was made: it is where the work begins, not news.
+      if (alreadyHere(ev) && (claim.claimSeq !== undefined ? ev.seq < claim.claimSeq : ev.at <= claim.claimedAt)) continue;
       const hit = eventMatchesClaim(ev, claim);
       if (hit) {
         relevantMap.set(ev.seq, {
@@ -2789,6 +2848,30 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     }
   }
 
+  // 6. Point to this reader's work on other open branches when updates are waiting there.
+  const elsewhere: WorkElsewhere[] = [];
+  if (viewerActor) {
+    const mine = new Map<string, { claims: CoordinationClaim[]; deps: CoordinationDependency[] }>();
+    const at = (line: string) => mine.get(line) ?? mine.set(line, { claims: [], deps: [] }).get(line);
+    const elsewhereOpen = (line: string) => line !== viewer.line && viewer.readableLines.has(line) && !viewer.closedLines?.has(line);
+    for (const claim of visibleReconciled) if (elsewhereOpen(claim.line) && claim.status !== "done" && claim.actor.personId === viewerActor.personId) at(claim.line)?.claims.push(claim);
+    for (const dep of state.dependencies) if (elsewhereOpen(dep.line) && dep.actor.personId === viewerActor.personId) at(dep.line)?.deps.push(dep);
+    for (const [line, work] of mine) {
+      const cursor = state.cursors.find((c) => cursorMatches(c, line, viewerActor));
+      const updatesFrom = new Set<string>();
+      for (const ev of readableEvents) {
+        if (ev.sourceLine === line || cursorAcknowledgesSeq(cursor, cursor?.lastSeenSeq ?? 0, ev.seq)) continue;
+        const forDependency = work.deps.some((dep) => {
+          if (ev.seq <= (dep.createdSeq ?? dep.baselineSeq ?? 0) || eventReviewed(ev, dep)) return false;
+          const watch = watchOf(dep);
+          return handoffWaits(ev, dep) || (watch !== null && eventTouches(ev, watch, dep.derivedElementIds ?? [])) || (dep.decisionId !== undefined && ev.decisionId === dep.decisionId);
+        });
+        if (forDependency || work.claims.some((claim) => (claim.claimSeq !== undefined ? ev.seq > claim.claimSeq : ev.at > claim.claimedAt) && eventMatchesClaim(ev, claim) !== null)) updatesFrom.add(ev.sourceLine);
+      }
+      if (updatesFrom.size > 0) elsewhere.push({ line, lineName: viewer.readableLines.get(line) ?? line, claims: work.claims.length, dependencies: work.deps.length, updatesFrom: [...updatesFrom].map((from) => ({ line: from, lineName: viewer.readableLines.get(from) ?? from })) });
+    }
+  }
+
   const updatesPending = [...(viewer.unsharedLines ?? [])].flatMap((line) => (line === viewer.line ? [] : (viewer.readableLines.get(line) ?? [])));
   const pendingConfirmations = visibleDecisions.filter((d) => d.status === "proposed");
   const relevantChanges = [...relevantMap.values()].sort((a, b) => b.event.seq - a.event.seq);
@@ -2811,6 +2894,7 @@ export function buildCoordinationView(state: CoordinationState, viewer: Coordina
     relevantChanges,
     decisions: visibleDecisions,
     pendingConfirmations,
+    ...(elsewhere.length > 0 ? { elsewhere } : {}),
   };
 }
 

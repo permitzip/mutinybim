@@ -63,7 +63,8 @@ export function DependencyCard({
   const newer = review !== null && decidedOn(review.shown) !== decidedOn(dep)
   const closed = (dep.closedBaselineLines?.length ?? 0) > 0
   // Nothing to compare on a branch: a decision was made, or no value was ever recorded.
-  const plain = mayChange && !dep.sourceRedacted && !closed && sources.length === 0 && (dep.status === 'changed' || dep.status === 'unverified')
+  // Anyone who can see the card reads what was decided and why. Only marking it read needs the right to change it.
+  const plain = !dep.sourceRedacted && !closed && sources.length === 0 && (dep.status === 'changed' || dep.status === 'unverified')
 
   const run = async (what: string, work: () => Promise<void>, failed: string) => {
     setBusy(what)
@@ -212,10 +213,12 @@ export function DependencyCard({
           ) : (
             <span>{dep.status === 'changed' ? 'This was decided.' : 'What this depends on isn’t on this branch or any branch you can open.'}</span>
           )}
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy !== null} data-testid="coordination-dep-again" onClick={() => void save('again', 'theirs', dep.status === 'changed' ? 'Marked read.' : 'Checked again.')}>
-            {busy === 'again' ? <Spinner /> : null}
-            {dep.status === 'changed' ? 'Mark read' : 'Check again'}
-          </Button>
+          {mayChange ? (
+            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy !== null} data-testid="coordination-dep-again" onClick={() => void save('again', 'theirs', dep.status === 'changed' ? 'Marked read.' : 'Checked again.')}>
+              {busy === 'again' ? <Spinner /> : null}
+              {dep.status === 'changed' ? 'Mark read' : 'Check again'}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

@@ -185,7 +185,8 @@ export function mergedValues(live: WatchedValues, start: WatchedValues, own: Wat
   for (const [id, bag] of Object.entries(live)) {
     const now = own[id] ?? null;
     const first = start[id] ?? null;
-    out[id] = bag === null || now === null ? (bag === now ? bag : first) : bagOf(bagFields(bag).map((field) => {
+    // A value the merged branch removed is one of its values too: where this branch kept it, it stays as it started.
+    out[id] = bag === null || now === null ? (bag === now ? bag : first) : bagOf([...new Set([...bagFields(bag), ...bagFields(first ?? {})])].map((field) => {
       const from = sameIn(bag, now, field) ? bag : (first ?? {});
       return [field, valueIn(from, field), unitIn(from, field)] as const;
     }));
@@ -242,8 +243,12 @@ export function changeAsDelta(change: WatchedChange, model: WatchedModel, line: 
 export type ReviewedParts = Pick<CoordinationDependency, "baseline" | "baselinePresence" | "baselineFieldLines" | "reviewedAbsentIds" | "reviewedLines" | "startValues">;
 
 export type ReviewAction =
-  /** Accept what `source` shows for everything its people changed. */
-  | { readonly how: "adopt"; readonly source: SourceValues; readonly at: Omit<ReviewedSource, "values"> }
+  /**
+   * Accept what `source` shows for everything its people changed. `shown`: the
+   * reviewer was shown what is waiting, so that is all it takes; sending it
+   * twice takes nothing more.
+   */
+  | { readonly how: "adopt"; readonly source: SourceValues; readonly at: Omit<ReviewedSource, "values">; readonly shown?: boolean }
   /** Leave the accepted values and note what `source` shows as reviewed. */
   | { readonly how: "keep"; readonly source: SourceValues; readonly at: Omit<ReviewedSource, "values"> }
   /** Take back from this branch every value that came from a branch closed without merging. */
@@ -269,6 +274,8 @@ export function reviewDependency(input: {
   readonly ownModel: WatchedModel;
   /** Newly watched elements this branch doesn't have, with the branch that does. */
   readonly found?: ReadonlyMap<string, { readonly line: string; readonly values: WatchedElement }>;
+  /** Watched elements read whole on the branches their accepted values came from, for the names a whole element gives those values. */
+  readonly named?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   /** What each branch above this one showed when this branch last agreed with it. */
   readonly startValues: Readonly<Record<string, WatchedValues>>;
   readonly closedLines: ReadonlySet<string>;
@@ -307,7 +314,12 @@ export function reviewDependency(input: {
     if (!watch.fields) {
       const derived = captureWatch(input.ownModel, { ids: [id], fields: bagFields(bag) })[id];
       // A value worked out from others (an element's `geometry`) is covered by those, so it goes once this branch agrees with it.
-      for (const field of bagFields(bag)) if (!taken.has(field) && valueIn(bag, field) !== null && !(before?.fields && derived && sameIn(bag, derived, field))) cell.fields.set(field, { value: bag[field], unit: unitIn(bag, field), owner: ownerOf(existing, id, field) });
+      for (const field of bagFields(bag)) {
+        if (taken.has(field) || valueIn(bag, field) === null || (before?.fields && derived && sameIn(bag, derived, field))) continue;
+        // This branch doesn't have the value, so the branch it came from says what a whole element calls it.
+        const elsewhere = before?.fields ? lookupBagValue(input.named?.[id] ?? {}, field) : undefined;
+        cell.fields.set(elsewhere?.found ? elsewhere.key : field, { value: bag[field], unit: unitIn(bag, field), owner: ownerOf(existing, id, field) });
+      }
     }
   }
 
@@ -352,15 +364,16 @@ export function reviewDependency(input: {
   } else if (action?.how === "adopt" && action.source.line === input.line && !(existing && differencesOn(existing, watch, action.source).length > 0)) {
     delete reviewed[input.line];
     for (const id of watch.ids) {
+      const was = cells.get(id)?.present === true;
       const cell = fromOwn(id);
       cells.set(id, cell);
       if (cell.present) absent.delete(id);
-      else absent.add(id);
+      else if (was) absent.add(id);
     }
   } else if (action?.how === "adopt") {
     const { source } = action;
-    // Taking what a branch just changed leaves alone what was kept from it before. With nothing new, it takes everything.
-    const earlier = existing && changesOn(existing, watch, source).length > 0 ? existing.reviewedLines?.[source.line]?.values : undefined;
+    // Taking what a branch just changed leaves alone what was kept from it before. With nothing new, a review written by hand takes everything.
+    const earlier = existing && (action.shown === true || changesOn(existing, watch, source).length > 0) ? existing.reviewedLines?.[source.line]?.values : undefined;
     const keptBefore = (id: string, field: string, live: Readonly<Record<string, unknown>>) => {
       const bag = earlier?.[id];
       return bag != null && (field in bag || !watch.fields) && sameIn(bag, live, field);
@@ -374,8 +387,8 @@ export function reviewDependency(input: {
       if (was !== undefined && (was !== null) === (live !== null) && cell.present !== (live !== null)) continue;
       if (live === null) {
         if ((cell.present && setBySource(id, null)) || source.direct) {
+          if (cell.present) absent.add(id);
           cells.set(id, { present: false, owner: source.line, fields: new Map() });
-          absent.add(id);
         }
         continue;
       }
@@ -393,7 +406,8 @@ export function reviewDependency(input: {
       }
     }
   } else if (action) {
-    for (const id of watch.ids) if (cells.get(id)?.present === false) absent.add(id);
+    // Keeping yours where the branch shows an element you don't have. One that no branch has was never shown to anyone.
+    for (const id of watch.ids) if (cells.get(id)?.present === false && (action.source.live[id] ?? null) !== null) absent.add(id);
   }
   // This branch's own values need noting only when they were compared, after a branch they came from merged here.
   if (action && action.how !== "recover" && (action.source.line !== input.line || (existing && differencesOn(existing, watch, action.source).length > 0))) reviewed[action.source.line] = { ...action.at, values: action.source.live };
@@ -483,6 +497,8 @@ export function reviewedValuesMoved(input: {
   readonly labelOf: (id: string, field: string) => string | undefined;
   /** Leave these alone: they aren't being taken from this branch. */
   readonly ignore?: (id: string, field: string) => boolean;
+  /** `expected` is what a reader was shown, units and all, so a value shown without a unit had none. */
+  readonly unitsShown?: boolean;
 }): { readonly elementId: string; readonly field: string | null; readonly present: boolean } | null {
   for (const id of input.watch.ids) {
     const live = input.live[id] ?? null;
@@ -497,7 +513,7 @@ export function reviewedValuesMoved(input: {
       const then = lookupBagValue(shown, field, labelOf);
       if (!sameAsShown(field, now.found ? now.value : null, then.found ? then.value : null)) return { elementId: id, field, present: true };
       // Values someone wrote out by hand carry no units.
-      if (UNITS_KEY in shown && now.found && then.found && now.value != null && unitIn(live, now.key) !== unitIn(shown, then.key)) return { elementId: id, field, present: true };
+      if ((input.unitsShown === true || UNITS_KEY in shown) && now.found && then.found && now.value != null && unitIn(live, now.key) !== unitIn(shown, then.key)) return { elementId: id, field, present: true };
     }
   }
   return null;

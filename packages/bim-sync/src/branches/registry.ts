@@ -55,11 +55,18 @@ export interface BranchRegistry {
 
 /** A request the registry refused, in words a person can act on. */
 export class BranchRefusal extends Error {
-  constructor(message: string) {
+  /**
+   * @param lines Ids of the other branches the words name. A host with its own
+   * access rules repeats the words only to someone it lets open them all.
+   */
+  constructor(message: string, readonly lines: readonly string[] = []) {
     super(message);
     this.name = "BranchRefusal";
   }
 }
+
+/** A refusal as it is sent, saying which branches its words name. */
+export const refusalNames = (err: unknown): { readonly namedLines?: readonly string[] } => (err instanceof BranchRefusal && err.lines.length > 0 ? { namedLines: err.lines } : {});
 
 export const BRANCH_NAME_TAKEN = "An open branch already has that name. Pick another name.";
 export const NO_SUCH_BRANCH = "That branch no longer exists. Pick another from the Branch list.";

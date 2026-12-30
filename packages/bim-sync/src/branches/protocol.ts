@@ -448,9 +448,12 @@ export type BranchServerMessage =
       readonly overlaps?: readonly { readonly claim: CoordinationClaim; readonly lineName: string; readonly reasons: readonly string[]; readonly strength: "exact" | "partial" }[];
       readonly decision?: CoordinationDecision;
       readonly message?: string;
+      /** Ids of the other branches `message` names, and the same message without them, for a host with its own access rules. */
+      readonly namedLines?: readonly string[];
+      readonly plainMessage?: string;
     }
-  /** Not done, in words a person can act on. */
-  | { readonly type: "request_refused"; readonly requestId: string; readonly reason: string };
+  /** Not done, in words a person can act on. `namedLines`: ids of the other branches the words name. */
+  | { readonly type: "request_refused"; readonly requestId: string; readonly reason: string; readonly namedLines?: readonly string[] };
 
 export const BRANCH_SERVER_TYPES: readonly BranchServerMessage["type"][] = [
   "branches",

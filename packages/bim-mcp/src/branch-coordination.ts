@@ -29,6 +29,7 @@ import type { ModelAccess } from "./host";
  */
 
 const COORDINATION_UNAVAILABLE = "Cross-branch coordination isn't available on this model server yet.";
+const REFUSAL_NAMES_HIDDEN_BRANCH = "The model server refused this, and its reason names a branch you can't open here, so it isn't repeated. Nothing was saved by this step. Read the board again with branches.coordination(ctx) to see what you can act on.";
 
 export interface CoordinationReadLimits {
   readonly opens: number;
@@ -59,7 +60,7 @@ function stateOf(answer: BranchServerMessage | undefined) {
  * critical alerts in favor of unrelated claims.
  */
 export function coordinationLines(
-  coord: Pick<CoordinationView, "claims" | "dependencies" | "relevantChanges" | "decisions" | "pendingConfirmations"> | null | undefined,
+  coord: Pick<CoordinationView, "claims" | "dependencies" | "relevantChanges" | "decisions" | "pendingConfirmations" | "elsewhere"> | null | undefined,
   here: string,
   focusLine?: string,
 ): string[] {
@@ -82,7 +83,11 @@ export function coordinationLines(
       add(dep.baselineLine);
       add(dep.liveSourceLine);
       for (const srcLine of dep.baselineSourceLines ?? []) add(srcLine);
-      for (const source of dep.sources ?? []) add(source.line);
+      for (const source of dep.sources ?? []) {
+        add(source.line);
+        // A note is checked against the branch it was written on, wherever that branch's work is now.
+        for (const note of source.notes ?? []) add(note.line);
+      }
     }
   }
   for (const r of coord.relevantChanges) if (r.unseen) add(r.event.sourceLine);
@@ -91,6 +96,10 @@ export function coordinationLines(
     add(d.questionLine);
   }
   for (const r of coord.relevantChanges) add(r.event.sourceLine);
+  for (const work of coord.elsewhere ?? []) {
+    add(work.line);
+    for (const from of work.updatesFrom) add(from.line);
+  }
   // Prioritize incumbent lead claims and overlapping claims ahead of unrelated claims.
   const claimById = new Map(coord.claims.map((c) => [c.id, c] as const));
   for (const c of coord.claims) {
@@ -283,7 +292,15 @@ export async function readBranchCoordination(
       };
     }
     const { sources: _sources, baselineDrifts: _drifts, liveSourceLine: _line, liveSourceRevision: _revision, liveBaseline: _values, livePresence: _presence, outcome, ...rest } = dep;
-    const sources = (dep.sources ?? []).filter((source) => keepLine(source.line));
+    const sources = (dep.sources ?? []).flatMap((source) => {
+      if (!keepLine(source.line)) return [];
+      if (!source.notes) return [source];
+      // A note keeps the branch it was written on after that branch merges, and is shown only to someone who can open it.
+      const { notes: all, ...rest } = source;
+      const notes = all.filter((note) => keepLine(note.line));
+      if (notes.length === 0 && source.drifts.length === 0 && !source.unread) return [];
+      return [{ ...rest, ...(notes.length > 0 ? { notes } : {}) }];
+    });
     const first = sources.find((source) => source.unread !== true);
     const matchingEvents = dep.matchingEvents.filter((ev) => keepLine(ev.sourceLine) && (ev.kind !== "decision_confirmed" || (ev.decisionId !== undefined && visibleDecisionIds.has(ev.decisionId))));
     const decided = dep.kind === "decision" && dep.decisionId !== undefined && visibleDecisionIds.has(dep.decisionId);
@@ -307,7 +324,12 @@ export async function readBranchCoordination(
       keepLine(r.event.sourceLine) &&
       (r.event.kind !== "decision_confirmed" || (r.event.decisionId !== undefined && visibleDecisionIds.has(r.event.decisionId))),
   );
-  const { updatesPending: _pending, ...view } = reply.view;
+  // A pointer to the caller's other branches names only branches, and updates from branches, this host lets them open.
+  const elsewhere = (reply.view.elsewhere ?? []).flatMap((work) => {
+    const updatesFrom = work.updatesFrom.filter((from) => keepLine(from.line));
+    return keepLine(work.line) && updatesFrom.length > 0 ? [{ ...work, updatesFrom }] : [];
+  });
+  const { updatesPending: _pending, elsewhere: _elsewhere, ...view } = reply.view;
   const openNames = new Set([
     ...reply.view.claims.filter((claim) => keepLine(claim.line)).map((claim) => claim.lineName),
     ...dependencies.flatMap((dep) => (dep.sources ?? []).map((source) => source.lineName)),
@@ -323,6 +345,7 @@ export async function readBranchCoordination(
     relevantChanges,
     decisions,
     pendingConfirmations,
+    ...(elsewhere.length > 0 ? { elsewhere } : {}),
     policy: reply.policy,
     ...(notRead > 0 ? { notRead } : {}),
   };
@@ -424,7 +447,9 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
   const unseenChanges = coord.relevantChanges.filter((r) => r.unseen && !(r.dependencyId !== undefined && told.has(r.dependencyId)));
   const unverifiedDeps = coord.dependencies.filter((d) => d.status === "unverified");
   const confirmedUnseen = coord.decisions.filter((d) => d.status === "confirmed" && d.unseen);
-  const confirmedShown = confirmedUnseen.length > 0 ? confirmedUnseen.slice(0, 4) : coord.decisions.filter((d) => d.status === "confirmed").slice(0, 2);
+  // A decision is news once. After that it is in branches.coordination(ctx).decisions for whoever asks.
+  const confirmedShown = confirmedUnseen.slice(0, 4);
+  const elsewhere = coord.elsewhere ?? [];
   const hasAnything =
     activeClaims.length > 0 ||
     unseenChanges.length > 0 ||
@@ -432,6 +457,7 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
     unverifiedDeps.length > 0 ||
     coord.pendingConfirmations.length > 0 ||
     confirmedShown.length > 0 ||
+    elsewhere.length > 0 ||
     Boolean(coord.notRead);
   if (!hasAnything) return undefined;
   const shownClaims = activeClaims.slice(0, 8);
@@ -469,7 +495,19 @@ export function coordinationSummaryForMcp(coord: SliceBranchCoordination): Recor
             reason: r.reason,
             ...(r.assumption ? { assumption: r.assumption } : {}),
           })),
-          mark_seen: "branches.dependOn(ctx, { ackEventSeq: <seq> }) marks one seen. Reviewing a dependency marks its own.",
+          ...(unseenChanges.length > 10 ? { relevant_changes_total: unseenChanges.length } : {}),
+          mark_seen: `branches.dependOn(ctx, { ackEventSeq: <seq> }) marks one seen, and { ackSeq: ${coord.latestSeq} } marks everything up to now seen. Reviewing a dependency marks its own.`,
+        }
+      : {}),
+    ...(elsewhere.length > 0
+      ? {
+          your_other_branches: elsewhere.slice(0, 6).map((work) => ({
+            branch: work.lineName,
+            ...(work.claims > 0 ? { claims: work.claims } : {}),
+            ...(work.dependencies > 0 ? { dependencies: work.dependencies } : {}),
+            updates_from: work.updatesFrom.map((from) => from.lineName),
+          })),
+          see_other_branches: 'You have work there with updates you haven\'t seen. Read that branch for what changed: bim_model_summary with branch: "<branch>".',
         }
       : {}),
     ...(coord.pendingConfirmations.length > 0
@@ -578,6 +616,18 @@ export async function executeCoordinationAction(
       limits.waitMs,
     );
   };
+  /**
+   * The model server's words, which may name branches. They are repeated only
+   * when this caller can open every branch they name through this host;
+   * otherwise `plain` is said instead.
+   */
+  const said = async (text: string, lines: readonly string[] | undefined, plain: string): Promise<string> => {
+    if (!lines || lines.length === 0 || !opts?.hostAccess) return text;
+    const probe = await probeOtherLines(lines);
+    return probe && lines.every((id) => id === here || probe.open.has(id)) ? text : plain;
+  };
+  const whyRefused = (reply: Exclude<BranchServerMessage, { type: "coordination_state" }>): Promise<string> =>
+    reply.type === "request_refused" ? said(reply.reason, reply.namedLines, REFUSAL_NAMES_HIDDEN_BRANCH) : Promise.resolve(COORDINATION_UNAVAILABLE);
   if (action.action === "coordination_claim") {
     const reply = await session.request({
       type: "coordination_claim_set",
@@ -586,7 +636,7 @@ export async function executeCoordinationAction(
       ...agentTag,
     });
     if (reply.type !== "coordination_state") {
-      return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
+      return { status: "refused", message: await whyRefused(reply) };
     }
     // The incumbent lead and overlapping claims are checked before unrelated ones.
     const leadClaimLine = reply.claim?.leadClaimId
@@ -660,11 +710,11 @@ export async function executeCoordinationAction(
         ...agentTag,
       });
       if (r.type !== "coordination_state") {
-        return failWith(r.type === "request_refused" ? r.reason : COORDINATION_UNAVAILABLE);
+        return failWith(await whyRefused(r));
       }
       lastReply = r;
       savedParts.push("dependencies");
-      if (r.message) messages.push(r.message);
+      if (r.message) messages.push(await said(r.message, r.namedLines, r.plainMessage ?? "Updated coordination dependencies."));
     }
     if (action.handoff) {
       let r: BranchServerMessage;
@@ -682,7 +732,7 @@ export async function executeCoordinationAction(
         return failWith(err instanceof Error ? err.message : COORDINATION_UNAVAILABLE);
       }
       if (r.type !== "coordination_state") {
-        return failWith(r.type === "request_refused" ? r.reason : COORDINATION_UNAVAILABLE);
+        return failWith(await whyRefused(r));
       }
       lastReply = r;
       savedParts.push("handoff");
@@ -701,7 +751,7 @@ export async function executeCoordinationAction(
         return failWith(err instanceof Error ? err.message : COORDINATION_UNAVAILABLE);
       }
       if (r.type !== "coordination_state") {
-        return failWith(r.type === "request_refused" ? r.reason : COORDINATION_UNAVAILABLE);
+        return failWith(await whyRefused(r));
       }
       lastReply = r;
       savedParts.push("acknowledgement");
@@ -730,7 +780,7 @@ export async function executeCoordinationAction(
       ...agentTag,
     });
     if (reply.type !== "coordination_state") {
-      return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
+      return { status: "refused", message: await whyRefused(reply) };
     }
     const probe = await probeOtherLines([reply.decision?.line, reply.decision?.questionLine]);
     const keepLine = (id: string) => id === here || (probe ? probe.open.has(id) : true);
@@ -757,8 +807,9 @@ export async function executeCoordinationAction(
     ...(action.shareSource !== undefined ? { shareSource: action.shareSource } : {}),
   });
   if (reply.type !== "coordination_state") {
-    return { status: "refused", message: reply.type === "request_refused" ? reply.reason : COORDINATION_UNAVAILABLE };
+    return { status: "refused", message: await whyRefused(reply) };
   }
+  const decided = `Decision ${action.mode === "confirm" ? "confirmed" : "rejected"}.`;
   const probe = await probeOtherLines([reply.decision?.line, reply.decision?.questionLine]);
   const keepLine = (id: string) => id === here || (probe ? probe.open.has(id) : true);
   const safeDecision =
@@ -770,7 +821,7 @@ export async function executeCoordinationAction(
     status: "coordination_saved",
     branch,
     action: "coordination_decide",
-    message: reply.message ?? `Decision ${action.mode === "confirm" ? "confirmed" : "rejected"}.`,
+    message: await said(reply.message ?? decided, reply.namedLines, reply.plainMessage ?? decided),
     ...(safeDecision ? { decision: safeDecision } : {}),
     latest_seq: reply.view.latestSeq,
   };
