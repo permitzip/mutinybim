@@ -3146,6 +3146,27 @@ export function scheduledElementIds(model: ModelState, schedule: string): readon
   return rows.rowElementIds?.flat() ?? rows.elementIds;
 }
 
+/** A schedule view's identity, columns and SI-unit rows, using the same read-slice checks as `documents.scheduleRows`. */
+export function readScheduleTable(
+  ctx: ScriptContext,
+  schedule: string,
+  helper: string,
+): {
+  readonly viewId: string;
+  readonly viewName: string;
+  readonly columns: ScheduleRows["columns"];
+  readonly rows: ScheduleRows["rows"];
+} {
+  return onWorking(ctx, helper, (model) => {
+    const view = viewIn(model, schedule, "schedule view");
+    if (view.viewType !== "schedule") throw new ScriptRunError(`${helper}: ${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+    const def = storedDefinition(view);
+    const session = openRows(model, def, view.id, sliceOf(ctx));
+    const out = rowsOut(view.name, session.window(0, 2000), session, def, model.settings?.unitSystem, "si");
+    return { viewId: view.id, viewName: view.name, columns: out.columns, rows: out.rows };
+  });
+}
+
 /** True when the script read only part of the model, so a value elements already store can be missing from it. */
 const readsPart = (slice: ModelSlice | undefined): boolean => slice !== undefined && !slice.complete && !slice.reads.all;
 
