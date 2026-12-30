@@ -189,7 +189,12 @@ export class ApprovalBook {
     const review = item.kind === "retry" && item.state === "waiting" && this.planStanding ? approvalPlanEvidence(item.landing) : undefined;
     if (!review || !this.planStanding) return Promise.resolve(undefined);
     const now = Date.now();
-    for (const [id, kept] of this.standings) if (now - kept.at >= STANDING_KEEP_MS) this.standings.delete(id);
+    // All entries have the same lifetime and Map preserves insertion order.
+    // Visit the expired prefix once, not the entire cache for each waiting plan.
+    for (const [id, entry] of this.standings) {
+      if (now - entry.at < STANDING_KEEP_MS) break;
+      this.standings.delete(id);
+    }
     const kept = this.standings.get(item.id);
     if (kept) return kept.standing;
     const standing = this.planStanding(review, item.modelId).catch((err: unknown) => {
@@ -282,9 +287,18 @@ export class ApprovalBook {
   }
 
   async get(userId: string, id: string): Promise<PendingApproval | null> {
-    await this.prune();
-    const row = await this.db.assistantApproval(id);
-    return row && row.user_id === userId ? this.read(row) : null;
+    let row = await this.db.assistantApproval(id);
+    if (!row || row.user_id !== userId) return null;
+    // Lists and creation still run the retention sweep. Opening a single
+    // current request needs no writes. At either cutoff, re-read the result
+    // of the conditional sweep so a concurrent decision still wins.
+    const age = Date.now() - row.created_at;
+    if (age > 2 * APPROVAL_KEEP_MS || (row.state === "waiting" && age > APPROVAL_KEEP_MS)) {
+      await this.prune();
+      row = await this.db.assistantApproval(id);
+      if (!row || row.user_id !== userId) return null;
+    }
+    return this.read(row);
   }
 
   /**

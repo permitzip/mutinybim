@@ -6,7 +6,7 @@
  * its answers is on the way. These tests hold that answer back.
  */
 import type { ApprovalStanding } from "../src/approval-plan";
-import { ApprovalBook, type PendingApproval } from "../src/assistant-approvals";
+import { ApprovalBook, APPROVAL_KEEP_MS, type PendingApproval } from "../src/assistant-approvals";
 import { openDb, type Db } from "../src/db";
 
 const person = "synthetic-reviewer";
@@ -442,4 +442,39 @@ test("a closed older preview stays hidden from a person who can no longer change
   expect((await book.of(person)).map((item) => item.id)).toContain(older.id);
   allowed = false;
   expect((await book.of(person)).map((item) => item.id)).not.toContain(older.id);
+});
+
+test("detail reads skip maintenance writes but cannot approve a request past its cutoff", async () => {
+  const book = open();
+  const item = await book.create(edit);
+  const sweep = jest.spyOn(db, "expireAssistantApprovals");
+  expect((await book.get(person, item.id))?.state).toBe("waiting");
+  jest.advanceTimersByTime(APPROVAL_KEEP_MS);
+  expect((await book.get(person, item.id))?.state).toBe("waiting");
+  expect(sweep).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(1);
+  expect(await book.answer(person, item.id, true)).toMatchObject({ state: "expired", landing: null });
+  expect(landed).toEqual([]);
+  expect(sweep).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(APPROVAL_KEEP_MS);
+  expect(await book.get(person, item.id)).toBeNull();
+});
+
+test("waiting plans share fresh comparisons without a full cache scan per plan", async () => {
+  const compare = jest.fn(async (): Promise<ApprovalStanding> => ({ state: "current" }));
+  const book = new ApprovalBook(db, async () => true, compare);
+  const count = 30;
+  for (let i = 0; i < count; i++) await book.create({ ...script, key: String(i), landing: planOf() });
+  await book.waiting(person);
+  let visited = 0;
+  for (const entry of book["standings"].values()) {
+    const stamp = entry.at;
+    Object.defineProperty(entry, "at", { get: () => { visited++; return stamp; } });
+  }
+  await book.waiting(person);
+  expect(compare).toHaveBeenCalledTimes(count);
+  expect(visited).toBeLessThanOrEqual(count);
+  jest.advanceTimersByTime(2_001);
+  await book.waiting(person);
+  expect(compare).toHaveBeenCalledTimes(count * 2);
 });
