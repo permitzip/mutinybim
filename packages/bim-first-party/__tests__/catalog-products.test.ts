@@ -152,6 +152,7 @@ const AWAITING_PRODUCT = new Set([
   "builtin:intake-hood-6@1",
   "builtin:intake-hood-8@1",
   "builtin:plumbing-shower@1",
+  "builtin:panelboard-250-400-mcb@1",
 ]);
 
 /**
