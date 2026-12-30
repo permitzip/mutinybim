@@ -8046,7 +8046,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; stageAt?: { ids: string[]; at: (string | number)[] }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; stageAt?: { ids: string[]; at: (string | number)[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -11816,6 +11816,113 @@ export interface RiskReport {
   readonly notChecked: number;
   /** With changes: given counts distinct contributors, changedCount counts edited records when supplied. Contributors may be located in a bucket, unlocated (no room or level), removed (not in the model now, told only with reads.all), notRead (not in a partial read) or outside the filter. */
   readonly changes?: { readonly label: string; readonly given: number; readonly changedCount?: number; readonly located: number; readonly unlocated: number; readonly removed: number; readonly notRead: number; readonly outside: number; readonly unlocatedIds: readonly string[]; readonly removedIds: readonly string[]; readonly notReadIds: readonly string[] };
+}
+export type RiskTrendDirection = "down" | "up" | "unchanged" | "new" | "resolved";
+export type RiskTrendBucketStatus = "kept" | "added" | "removed" | "transient";
+export interface RiskSpatialSnapshot {
+  readonly existingKeys: readonly string[];
+  readonly roomAreas: Readonly<Record<string, number>>;
+  readonly levelAreas: Readonly<Record<string, number>>;
+}
+export interface RiskTrendMilestoneInput {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly report: RiskReport;
+  readonly spatial?: RiskSpatialSnapshot;
+}
+export interface RiskTrendSpec {
+  /** Saved version ids or exact names from the Versions panel (2 to 10, earlier first), matching reads.riskTrend.versions. */
+  readonly versions?: readonly string[];
+  /** Explicit ordered milestone snapshots ({ label, versionId?, revision, report }) computed in-script. */
+  readonly snapshots?: readonly RiskTrendMilestoneInput[];
+  /** At most this many buckets (default 20, at most 200). */
+  readonly maxBuckets?: number;
+}
+export interface RiskTrendMilestone {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly totals: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly unlocatedTotal: number;
+}
+export interface RiskTrendPoint {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly present: boolean;
+  readonly area: number | null;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly density: Readonly<Record<string, number>> | null;
+  readonly deltaTotal: number | null;
+  readonly deltaBySource: Readonly<Record<string, number>> | null;
+  readonly deltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendBucket {
+  readonly key: string;
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly roomId?: string;
+  readonly roomName?: string;
+  readonly roomNumber?: string;
+  readonly status: RiskTrendBucketStatus;
+  readonly points: readonly RiskTrendPoint[];
+  readonly latestTotal: number;
+  readonly latestDensity: number | null;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly netDeltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendLevel {
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly points: readonly RiskTrendPoint[];
+  readonly latestTotal: number;
+  readonly latestDensity: number | null;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly netDeltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendUnlocatedPoint {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly deltaTotal: number | null;
+  readonly deltaBySource: Readonly<Record<string, number>> | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendUnlocated {
+  readonly points: readonly RiskTrendUnlocatedPoint[];
+  readonly latestTotal: number;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendReport {
+  readonly bucket: "room" | "level";
+  readonly units: "imperial" | "metric";
+  readonly areaUnit: "sf" | "m²";
+  readonly densityPer: "1,000 sf" | "100 m²";
+  readonly sources: readonly RiskSource[];
+  readonly milestones: readonly RiskTrendMilestone[];
+  /** Sorted by latest total descending, then peak total descending: a sort, not a score. */
+  readonly buckets: readonly RiskTrendBucket[];
+  readonly omittedBuckets: number;
+  readonly levels: readonly RiskTrendLevel[];
+  readonly unlocated: RiskTrendUnlocated;
+  readonly overall: {
+    readonly latestTotal: number;
+    readonly netDeltaTotal: number | null;
+    readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+    readonly direction: RiskTrendDirection | null;
+  };
 }
 export interface OpenEndDisposition {
   readonly status: ConnectorDispositionStatus;

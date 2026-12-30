@@ -77,7 +77,7 @@ import {
 import { activePackSet, installedFirstPartyPacks, modelPackSet, modelStatePackSet, withModelStatePacks, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 import type { ScanCloud } from "@permitzip/bim-kernel";
-import type { MergeProposalChecks } from "@permitzip/bim-lint";
+import type { MergeProposalChecks, RiskTrendReport } from "@permitzip/bim-lint";
 
 /**
  * The slice of a model a script reads (SCRIPTING-PROPOSAL §5.1): only what
@@ -270,6 +270,8 @@ export interface ModelSlice {
   readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: the construction stage of the named elements at saved revisions, read by the host, or why it couldn't be read (#2350). */
   readonly stageAt?: ScriptStageAt;
+  /** `reads.riskTrend`: the risk report trend across saved versions, read by the host, or why it couldn't be read (#2282). */
+  readonly riskTrend?: ScriptRiskTrend;
 }
 
 /** One element's construction stage at one saved revision (`schedule.stageAt`). */
@@ -326,6 +328,11 @@ export type ScriptVersionDelta =
       readonly lines: readonly QuantityDeltaEvidence[];
       readonly digest: string;
     }
+  | { readonly refused: string };
+
+/** What `reads.riskTrend` gives a run: the computed `RiskTrendReport` across saved versions, or the host's reason in words that it couldn't be read (#2282). */
+export type ScriptRiskTrend =
+  | { readonly modelId: string; readonly trend: RiskTrendReport }
   | { readonly refused: string };
 
 /** Most changesets a slice carries for `reads.undo` (the model server's own `undo_history` limit). */
@@ -390,6 +397,8 @@ export interface SliceModelOptions {
   readonly issuedAgain?: IssuedAgainRow[];
   /** `reads.stageAt`: what the host read of the named elements' stages at saved revisions (or why it couldn't). */
   readonly stageAt?: ScriptStageAt;
+  /** `reads.riskTrend`: what the host read across saved versions for `checks.riskTrend` (or why it couldn't). */
+  readonly riskTrend?: ScriptRiskTrend;
 }
 
 /** The calculation registry scripts run (pure: no files, no network). */
@@ -669,6 +678,17 @@ export const modelSliceSchema = z.object({
         rows: z.array(stageAtRowSchema).max(40),
       })).max(10),
       notAssessed: z.array(z.string().min(1).max(200)).max(1000),
+    }),
+    z.object({ refused: z.string().min(1).max(2000) }),
+  ]).optional(),
+  riskTrend: z.union([
+    z.object({
+      modelId: z.string().min(1).max(200),
+      trend: z.custom<RiskTrendReport>((v) =>
+        typeof v === "object" && v !== null
+        && Array.isArray((v as { milestones?: unknown }).milestones)
+        && Array.isArray((v as { buckets?: unknown }).buckets)
+        && Array.isArray((v as { levels?: unknown }).levels)),
     }),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
@@ -1267,6 +1287,7 @@ function sliceNow(
     ...(reads.issuedAgain && options.issuedAgain ? { issuedAgain: options.issuedAgain } : {}),
     ...(reads.versionDelta && options.versionDelta ? { versionDelta: options.versionDelta } : {}),
     ...(reads.stageAt && options.stageAt ? { stageAt: options.stageAt } : {}),
+    ...(reads.riskTrend && options.riskTrend ? { riskTrend: options.riskTrend } : {}),
   };
 }
 

@@ -849,6 +849,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["risk report", "where changes landed", "changes since last issue", "version delta by room", "saved version", "what changed", "design risk", "hot spots", "cost.versionDelta"],
   },
   {
+    name: "design-risk-trend",
+    title: "How clashes and open questions trend across saved versions",
+    builds: "Reads the risk report trend across the saved versions named Issue 1 and Issue 2 with checks.riskTrend: per room, per level, and for unlocated findings, with counts by source, density per 1,000 sf, signed deltas and direction (down, up, unchanged, new, resolved). When the host has no saved versions, explains why and runs a self-contained two-milestone comparison on an isolated sample level with explicit snapshots. Counts side by side, no score.",
+    topics: ["risk trend", "design risk trend", "risk report trend", "risk over versions", "saved versions", "clashes over time", "finding density", "resolved findings", "checks.riskTrend"],
+  },
+  {
     name: "finding-trace",
     title: "Trace a clash to its RFI and the determination answering it",
     builds: "A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.",

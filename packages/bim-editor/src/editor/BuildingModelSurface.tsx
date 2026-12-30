@@ -496,6 +496,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [renderExportOpen, setRenderExportOpen] = useState(false)
   const [siteContextOpen, setSiteContextOpen] = useState(false)
   const [decalPlacementOpen, setDecalPlacementOpen] = useState(false)
+  /** Opt-in interactive plan overlay of design risk buckets (#2282); off by default and never shown on sheets or prints. */
+  const [showRiskOverlay, setShowRiskOverlay] = useState(false)
   useEffect(() => {
     const q = viewer?.getRenderQuality?.()
     if (q) setRenderQualityState(q)
@@ -4180,6 +4182,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           }
         : null
     })(),
+    riskOverlay: {
+      open: showRiskOverlay,
+      available: open.kind === 'view' && openView?.viewType === 'floor_plan',
+      toggle: () => {
+        if (open.kind === 'view' && openView?.viewType === 'floor_plan' && viewDisplay !== 'drawing') {
+          setViewDisplay('drawing')
+        }
+        setShowRiskOverlay((on) => !on)
+      },
+    },
     showPressure: () => {
       if (!revealControl(surfaceRef.current, '[data-testid="run-pressure"], [data-testid="run-pressure-unavailable"]', { focus: false })) {
         toast.info("No pressure to show: this piece isn't on a duct system with a fan yet.")
@@ -5425,6 +5437,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 onPlanPointer={setSheetPlanPointer}
                 suppressHint={Boolean(toolHint || dragHint || blocker)}
                 scalarHeatmap={activeScalarHeatmap}
+                riskOverlay={open.kind === 'view' && openView?.viewType === 'floor_plan' ? { open: showRiskOverlay, onToggle: () => setShowRiskOverlay((on) => !on) } : null}
                 onOpenTagStyles={(styleId, sampleElementId) => setTagStylesOpen({ styleId, sampleElementId })}
                 viewportProperties={(viewId) => {
                   const liveEl = shownModel.elements[viewId]
