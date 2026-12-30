@@ -63,7 +63,7 @@ describe("plumbing.requiredFixtures (idea 52)", () => {
     expect(r.status).toBe("short");
     expect(r.row).toBe(16);
     expect(r.groups).toEqual([
-      { group: "wc", required: 2, modelled: 1, designators: ["WC-FT", "WC-FV"], status: "short" },
+      { group: "wc", required: 2, modelled: 1, designators: ["WC-FT", "WC-FT-PRIV", "WC-FV"], status: "short" },
       { group: "lavatory", required: 1, modelled: 1, designators: ["LAV", "HS"], status: "meets" },
     ]);
     expect(r.findings).toEqual(["2 wc required for an occupant load of 20 (table: Synthetic test table (not a code table)); 1 modelled, 1 short."]);

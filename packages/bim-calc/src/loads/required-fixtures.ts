@@ -15,7 +15,7 @@ export interface RequiredFixturesSpec {
   readonly occupantLoadSource?: string;
   /** The table to read, with where its numbers come from. The kit ships no code table: the person supplies it. */
   readonly table: { readonly source: string; readonly rows: readonly FixtureTableRow[] };
-  /** Which fixtures count in each group, by starter connection type. Defaults: wc = WC-FT, WC-FV; lavatory = LAV, HS. */
+  /** Which fixtures count in each group, by starter connection type. Defaults: wc = WC-FT, WC-FT-PRIV, WC-FV; lavatory = LAV, HS. */
   readonly groups?: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -45,7 +45,7 @@ export interface RequiredFixturesResult {
 }
 
 /** Which fixtures count in each group unless the person says otherwise, by starter connection type. */
-const DEFAULT_FIXTURE_GROUPS: Readonly<Record<string, readonly string[]>> = { wc: ["WC-FT", "WC-FV"], lavatory: ["LAV", "HS"] };
+const DEFAULT_FIXTURE_GROUPS: Readonly<Record<string, readonly string[]>> = { wc: ["WC-FT", "WC-FT-PRIV", "WC-FV"], lavatory: ["LAV", "HS"] };
 
 export function requiredFixturesOf(m: ModelState, spec: RequiredFixturesSpec): RequiredFixturesResult {
   if (!spec || typeof spec !== "object") throw new RangeError("plumbing.requiredFixtures needs { occupantLoad, table: { source, rows } }.");
@@ -109,7 +109,8 @@ export function requiredFixturesOf(m: ModelState, spec: RequiredFixturesSpec): R
     if (part.planned || !standing(part)) continue;
     const type = m.elements[part.typeId];
     if (type?.kind !== "part_type" || type.definition.category !== "plumbing_fixture") continue;
-    const d = type.definition.typeValues.default_connection_type;
+    const own = part.values.connection_type;
+    const d = typeof own === "string" && own.trim() !== "" ? own : type.definition.typeValues.default_connection_type;
     const code = typeof d === "string" ? catalogKey(d) : "";
     if (code) byDesignator.set(code, (byDesignator.get(code) ?? 0) + 1);
   }

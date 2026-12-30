@@ -6396,7 +6396,7 @@ export default defineScript({
   },
   {
     name: "building.loadTemplate",
-    summary: "Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live. Quantities add; connection sizes don't: the template keeps the largest written size of each kind among its items (`perInstance.sizes`). For a unit with a water closet, either name it (`{ connectionType: \"WC-FT\" }`, or a label that says water closet) or write its waste connection (`values: { dfu: 5, sizes: { w: '3\"' } }`): `plumbing.sizeSystem` then holds every drain below its load points at 3 in.",
+    summary: "Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live. Quantities add; connection sizes don't: the template keeps the largest written size of each kind among its items (`perInstance.sizes`). For a unit with a water closet, either name it (`{ connectionType: \"WC-FT-PRIV\" }` for a private 1.6 gpf flush tank at 3 DFU, `{ connectionType: \"WC-FT\" }` for public at 4 DFU per IPC Table 709.1, or a label that says water closet) or write its waste connection (`values: { dfu: 5, sizes: { w: '3\"' } }`): `plumbing.sizeSystem` then holds every drain below its load points at 3 in.",
     signature: "loadTemplate(ctx: ScriptContext, spec: LoadTemplateSpec): LoadTemplateSummary",
     example: layout(`    const tpl = building.loadTemplate(ctx, { key: "UNIT-1BR", name: "1-Bedroom Typical Unit", items: [{ connectionType: "WC-FT", count: 1 }, { connectionType: "LAV", count: 1 }, { service: "power", label: "Unit demand", values: { va: 12000 } }] });\n    ctx.report("Template", tpl);`),
     topics: ["typical unit", "load template", "multifamily", "wsfu", "dfu", "load point", "bath group", "bathroom group", "minimum drain size", "waste connection size", "includes a water closet"],
@@ -6473,14 +6473,14 @@ export default defineScript({
   },
   {
     name: "parts.starterTypes",
-    summary: "Check the reference legend, schedule and plan before selecting a symbol. Search the starter library before authoring a custom type. Find plumbing fixtures by family (water closet) or model (Kohler K-3999). A family, type, category or id substring keeps its original results. Otherwise all words must match, in any order, including hosting and text type values. Try \"wall switches\", \"lighting control\" or \"ceiling sensors\". Place a matching native switch or dimmer by id with equipment.place and onWall. Keep its plan symbol and connector, then use equipment.controlZone for switching.",
+    summary: "Check the reference legend, schedule and plan before selecting a symbol. Search the starter library before authoring a custom type. Find plumbing fixtures by family (water closet: `builtin:plumbing-wc-flush-tank@1` / `WC-FT` public 4 DFU, `builtin:plumbing-wc-flush-tank-private@1` / `WC-FT-PRIV` private 3 DFU per IPC Table 709.1) or model (Kohler K-3999). A family, type, category or id substring keeps its original results. Otherwise all words must match, in any order, including hosting and text type values. Try \"wall switches\", \"lighting control\" or \"ceiling sensors\". Place a matching native switch or dimmer by id with equipment.place and onWall. Keep its plan symbol and connector, then use equipment.controlZone for switching.",
     signature: "starterTypes(ctx: ScriptContext, words?: string): readonly StarterType[]",
     example: layout(`    const sw = parts.starterTypes(ctx, "wall switches").find((entry) => entry.id === "builtin:switch-single-pole@1");
     if (!sw) throw new Error("No single-pole wall switch");
     const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(10), y: units.ft(0) }, thickness: units.in(6), height: units.ft(9) });
     equipment.place(ctx, { level: "L1", type: sw.id, onWall: { wall, along: units.ft(3), side: 1 }, height: units.in(48), mark: "S-1" });`),
-    topics: ["starter library", "part types", "built-in parts", "catalogue", "panelboard", "receptacle type"],
-    searchPhrases: ["switch", "switches", "wall switch", "wall switches", "place wall switches", "lighting control", "lighting controls", "native switches", "single pole switch", "fixture catalog", "fixture catalogue", "plumbing fixture", "water closet", "Kohler K-3999"],
+    topics: ["starter library", "part types", "built-in parts", "catalogue", "panelboard", "receptacle type", "WC-FT", "WC-FT-PRIV", "private water closet", "public water closet", "flush tank water closet", "IPC Table 709.1"],
+    searchPhrases: ["switch", "switches", "wall switch", "wall switches", "place wall switches", "lighting control", "lighting controls", "native switches", "single pole switch", "fixture catalog", "fixture catalogue", "plumbing fixture", "water closet", "private water closet", "public water closet", "WC-FT-PRIV", "Kohler K-3999"],
   },
   {
     name: "parts.addConnectors",
