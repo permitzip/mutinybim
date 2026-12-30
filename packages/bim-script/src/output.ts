@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { jsonBytes } from "./json-bytes";
 import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests";
-import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, bcfFindingInputsSchema, type BcfFindingInput, MAX_METRICS, type MetricSet, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, INSERT_LIBRARY_VIEW_NOT_BUILT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { type SiteZoneFeature, SITE_ZONE_KINDS, MAX_SITE_ZONE_FEATURES, MAX_SITE_ZONE_VERTICES, MAX_BCF_TOPICS, bcfFindingInputsSchema, type BcfFindingInput, MAX_METRICS, type MetricSet, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, INSERT_LIBRARY_VIEW_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 import { MAX_EXPORT_RECORD_EVIDENCE_IDS } from "@permitzip/bim-kernel/formats";
@@ -294,6 +294,31 @@ export type ScriptBranchAction =
       readonly closeSource?: boolean;
     };
 
+/** A request to the authenticated host. No scene data or authority comes from the script. */
+export const showcaseRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("status") }),
+  z.strictObject({
+    action: z.literal("save"),
+    requestId: z.uuid(),
+    title: z.string().trim().min(1).max(100),
+    description: z.string().trim().max(400).optional(),
+    organization: z.uuid().optional(),
+    slug: z.string().max(120).regex(/^[a-z0-9-]*$/).optional(),
+    file: z.string().min(1).max(200).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("publish"),
+    id: z.uuid(),
+    listed: z.boolean(),
+    portfolio: z.boolean(),
+    consent: z.literal(true),
+  }),
+  z.strictObject({ action: z.literal("withdraw"), id: z.uuid(), link: z.uuid() }),
+]);
+
+export type ShowcaseRequest = z.infer<typeof showcaseRequestSchema>;
+export const SHOWCASE_ALONE = "Use rendering.showcaseRelease once, in a separate layout script without edits, renders, exports, analyses or branch actions.";
+
 export type ScriptOutput =
   | {
       readonly kind: "edits";
@@ -309,6 +334,8 @@ export type ScriptOutput =
       readonly publicNote?: string;
       /** Stage model edits with an exact reviewed-input receipt, without persisting any requested files. */
       readonly reviewActions?: true;
+      /** One host operation on a saved Main revision. The model itself stays unchanged. */
+      readonly showcase?: ShowcaseRequest;
     }
   | {
       readonly kind: "part_types";
@@ -630,9 +657,13 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     detailImpacts: detailImpactsSchema,
     publicNote: publicNoteSchema,
     reviewActions: z.literal(true).optional(),
-  }),
+    showcase: showcaseRequestSchema.optional(),
+  }).refine(o => !o.showcase || (o.steps === 0 && !o.batches.length && !o.renders?.length &&
+    !o.exports?.length && !o.analyses?.length && !o.reviewActions && !o.decisionImpacts?.length &&
+    !o.detailImpacts?.length), SHOWCASE_ALONE),
   z.object({
     kind: z.literal("part_types"),
+    showcase: z.never().optional(),
     types: z.array(z.object({ typeId: z.string().min(1).max(200), definition: z.unknown() })).min(1).max(200),
     report: reportSchema,
     renders: rendersSchema,
@@ -642,6 +673,7 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("branch_action"),
+    showcase: z.never().optional(),
     label: z.string().trim().min(1).max(160),
     branchAction: scriptBranchActionSchema,
     report: reportSchema,
@@ -662,8 +694,6 @@ const NESTED = new Set(["batch_edits", "batch_documents", "batch_service_links"]
 export function stepRefusal(step: { readonly type: string }): string | null {
   if (isServerOnlyCommand(step)) return `"${step.type}" is a command only the model server makes (a merge, an import or publishing a private note); a script can't produce it.`;
   if (NESTED.has(step.type)) return `"${step.type}" is a batch; a script's steps are single edits, and the kit makes the batches.`;
-  // The kernel refuses every sheet set command until sets are model data, so the kit doesn't offer them.
-  if (isSheetSetCommand(step)) return `${SHEET_SETS_NOT_BUILT}, so a script can't make one. Number the sheets in print order; a person picks the sheets when printing or issuing.`;
   return null;
 }
 
@@ -787,6 +817,7 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
   }
   const decisionImpacts = out.decisionImpacts && out.decisionImpacts.length > 0 ? { decisionImpacts: out.decisionImpacts } : {};
   const detailImpacts = out.detailImpacts && out.detailImpacts.length > 0 ? { detailImpacts: out.detailImpacts } : {};
+  const releasePart = out.showcase ? { showcase: out.showcase } : {};
   const actionPart = out.reviewActions ? { reviewActions: true as const } : {};
   let steps = 0;
   const batches = out.batches.map((b, bi): EditBatch => {
@@ -801,7 +832,7 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
     return { type: "batch_edits", label: b.label, commands: parsed.data.commands };
   });
   if (steps !== out.steps) throw new ScriptOutputError(`The output says ${out.steps} steps but its batches hold ${steps}.`);
-  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...analysesPart, ...decisionImpacts, ...detailImpacts, ...publicNote, ...actionPart };
+  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...analysesPart, ...decisionImpacts, ...detailImpacts, ...publicNote, ...actionPart, ...releasePart };
 }
 
 /** A runner's reports, held to the same size the kit keeps them to. */

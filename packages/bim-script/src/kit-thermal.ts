@@ -24,6 +24,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   BUILT_IN_WEATHER_STATIONS,
+  ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid,
   mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
   motorHeatBalance, type MotorHeatBalanceSpec, type MotorHeatBalanceResult,
@@ -49,6 +50,7 @@ import {
   STAGED_UNIT_CHART_ID,
   RunInputRefusal,
   UNIT_VENTILATION_CHART_ID,
+  allocateSeatingGains, type AllocateSeatingGainsSpec, type AllocateSeatingGainsResult,
   buildApplyScenarioCommands,
   compareScenarios, energyPerformance, type EnergyPerformance,
   compileModelToEpJson,
@@ -256,6 +258,29 @@ const MAX_REPORTED_SPLIT_ROOMS = 50;
 const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
+
+export interface RoomExchangeSpec {
+  readonly spaceId: string;
+  readonly caseId: string;
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type RoomExchangePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly spec: RoomExchangeSpec;
+  readonly revision: number;
+  readonly originM: readonly number[];
+  readonly dimensionsM: readonly number[];
+  readonly counts: readonly number[];
+  readonly cells: number;
+  readonly review: readonly string[];
+};
+
+const roomExchangeOptions = knownOptionKeys<RoomExchangeSpec>({
+  spaceId: true, caseId: true, maxCellM: true, start: true, intervals: true, substeps: true,
+});
 
 const roomMeshOptions = knownOptionKeys<RoomMeshSpec>({
   spaceId: true, maxCellM: true, maxCells: true,
@@ -617,6 +642,11 @@ const rankSupplyLayoutsKeys = {
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
 const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
+export type { AllocateSeatingGainsSpec, AllocateSeatingGainsResult };
+const allocateSeatingGainsKeys = knownOptionKeys<AllocateSeatingGainsSpec>({
+  spaceId: true, interval: true, source: true, people: true, totalWPerPerson: true, sensibleWPerPerson: true, lightingW: true, areas: true,
+});
+const seatingAreaKeys = knownOptionKeys<AllocateSeatingGainsSpec["areas"][number]>({ id: true, people: true, lightingW: true });
 const planSensorCoverageKeys = {
   input: knownOptionKeys<PlanSensorCoverageSpec>({
     maxPpmError: true, maxRhPointError: true, runIds: true, targets: true, sites: true,
@@ -980,6 +1010,35 @@ export const thermal = {
       const report = compareScenarios(model, options.scenario ? [options.scenario] : []);
       return energyPerformance(report, report.scenarios[0], options.meterCsv);
     });
+  },
+
+  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here. */
+  planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
+    assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
+    const { spaceId, caseId, maxCellM, start, intervals, substeps } = spec;
+    if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
+        !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
+        !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
+        !Number.isInteger(substeps) || substeps < 1 || substeps > 1000) {
+      return { refused: "Specify a room, thermal case, positive cell size, start index 0–1439, 1–48 intervals and 1–1000 substeps." };
+    }
+    if (ctx.model.find(spaceId)?.kind !== "space") {
+      return { refused: "Select a sealed rectangular space in this model and supply its space ID." };
+    }
+    const { mesh, refused } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
+    if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
+    const { originM, dimensionsM } = mesh;
+    // Report the largest grid in the host's 4-layer / 6-layer comparison.
+    const grid = roomExchangeGrid(dimensionsM, mesh.counts, 6);
+    if ("refused" in grid) return grid;
+    const { counts, cells } = grid;
+    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps },
+      revision: ctx.model.revision, originM, dimensionsM, counts, cells,
+      review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
+        "Match all six opaque faces and the zone clock to the selected thermal case.",
+        "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
+        "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
+    };
   },
 
   /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
@@ -1597,6 +1656,15 @@ export const thermal = {
    * descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`,
    * `longitudeDeg`).
    */
+  /** Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals. */
+  allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult {
+    assertKnownOptions(spec, allocateSeatingGainsKeys, "thermal.allocateSeatingGains");
+    if (Array.isArray(spec.areas) && spec.areas.length <= 256) {
+      for (const area of spec.areas) if (area) assertKnownOptions(area, seatingAreaKeys, "thermal.allocateSeatingGains.areas");
+    }
+    return allocateSeatingGains(spec);
+  },
+
   /**
    * The site's climate zone and where it came from: authored, the pinned
    * built-in weather station, the nearest built-in reference station to the

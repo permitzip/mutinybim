@@ -42,6 +42,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "envelope-compiler-notes", title: "Where the EnergyPlus input uses defaults", fixture: "showcase",
     builds: "Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.",
     topics: ["envelope", "energyplus", "compiler notes", "compilerWarnings", "default construction", "default U-factor", "default SHGC", "door", "window", "M-303"] },
+  { name: "room-exchange", title: "Review a coupled room study before running the solvers", fixture: "showcase",
+    builds: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling"] },
   { name: "room-mesh", title: "Generate a structured mesh for a rectangular room", fixture: "showcase",
     builds: "Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.",
     topics: ["room mesh", "blockMesh", "CFD domain"] },
@@ -445,6 +448,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "cast-in-cage", title: "A reinforcing cage cast into its pier",
     builds: "Two concrete piers with a cage in each and a pipe through the first. Before the cages name their piers (equipment.castIn) a clash check lists both cages against their own concrete. After, the cage that fits is quiet, the one 9 in. too long is a cast-in-host error that says so, and the pipe still hits the first pier and its cage.",
     topics: ["cast in", "equipment.castIn", "embedded", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
+  { name: "structural-part-clashes", title: "Tendons, tie rods and reinforcing against each other",
+    builds: "A tendon through one tie rod and past another, and a cage in the pier it names. The ordinary clash check lists nothing. types: ['structural_parts'] names the tendon and the first rod once, and nothing after the tendon moves 3 in.",
+    topics: ["structural part clash", "structural_parts", "rebar clash", "tendon", "post-tensioning", "tie rod", "cage", "structure against structure", "S-544", "checks.clashReport"] },
   { name: "footing-clash", title: "Check a pipe through a footing", fixture: "showcase",
     builds: "Preview one water pipe through S-101 pad F2B and one below it. Only the first pipe should clash. Discard the trial pipes.",
     topics: ["footing clash", "pipe through footing", "pipe below footing", "pad clash", "foundation clash", "S-101", "F2B", "checks.clashReport"] },
@@ -655,6 +661,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "painted-trampoline", title: "A detailed part with everything on it painted", builds: "A gym trampoline as closely modelled as its shop drawing: a bent tube frame, sleeves, bolts and feet, 72 coil springs, a stitched mat with a drawn badge, a vinyl pad with welded seams and a rating plate. Its finishes are its own, drawn as data in the script. A second one gets a red pad with parts.paint. Step onto the mat in a walk to bounce.", topics: ["texture", "paint", "painting", "material", "finish", "logo", "label", "detailed part", "high detail", "photorealistic", "game", "trampoline", "spring", "walk", "interaction", "parts.paint", "PartBuilder.material"] },
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
+  { name: "showcase-release", title: "Publish or withdraw a showcase release",
+    builds: "Inspect hosted releases as the model owner. Save a private walk with an optional drawing set, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
+    topics: ["rendering.showcaseRelease", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
@@ -1232,6 +1241,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
   },
   {
+    name: "route-proposals",
+    title: "Three ways past a column, compared before drawing",
+    builds: "Draws a 24 in. column and compares three ways to run one 3 in. drain past it with routes.reviewProposals: straight through it, round it at 1/4 in. per ft and round it at 1/8. Reports what stops each and what is still open. Draws no drain until a person gives the name of the way to use.",
+    topics: ["routes", "drain", "route proposals", "alternatives", "compare", "column", "fall", "slope", "clearance", "open checks", "routes.reviewProposals", "routes.useProposal", "P-149"],
+  },
+  {
     name: "round-clearance-range",
     title: "A round duct near the clearance, read as a range",
     builds: "Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.",
@@ -1359,6 +1374,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check an estimate's own arithmetic",
     builds: "Checks a synthetic bill of quantities before it is pinned: a transposed quantity × rate, a negative line not marked as a deduction, a subtotal passed as a line and a printed subtotal off by a typo. Reports only.",
     topics: ["estimate", "bill of quantities", "arithmetic", "subtotal", "deduction", "cost"],
+  },
+  {
+    name: "rate-table-pricing",
+    title: "Price with a pasted table of unit rates",
+    builds: "Reads an invented CSV table of unit rates into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, the table pinned by its digest. Then prices the model with it and lists the codes it has no rate for. Writes nothing.",
+    topics: ["cost", "unit rates", "price list", "rate table", "CSV", "spreadsheet", "import", "estimate", "price book"],
   },
   {
     name: "reconcile-check-report",
@@ -2409,6 +2430,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
   { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
+  { name: "road-points", title: "Plant street trees by station and check the corner", builds: "Two streets and a T-junction, a tree every 30 ft on the verge except where the junction opens it, and a clear-vision triangle whose trees are taken out.", topics: ["civil.roadPoints", "civil.clearVision", "road", "station and offset", "street trees", "verge", "junction", "sight triangle", "C-135"] },
   { name: "road-junction", title: "Join a side street to a through street", builds: "Two streets that share a curb and sidewalk, a T-junction with a different radius at each corner, and a sheet with its plan and live quantities. It reads the roads as nodes and edges, before and after.", topics: ["civil.junction", "civil.junctionReport", "civil.roadNetwork", "road", "junction", "intersection", "curb return", "street network", "live block", "C-129"] },
   {
     name: "site-yield-sheet",
@@ -2992,6 +3014,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["load_point", "saved load", "keep load", "overwrite", "replace EnergyPlus load", "typed load", "quick estimate", "design day", "EnergyPlus", "M-301", "mechanical.designDayLoads"],
   },
   {
+    name: "seating-gains", title: "Allocate one room load across occupied seating areas", fixture: "showcase",
+    builds: "Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.",
+    topics: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
+  },
+  {
     name: "load-assumptions",
     title: "Load assumptions, room by room",
     fixture: "showcase",
@@ -3052,6 +3079,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Print multiple sheets in one PDF",
     builds: "Save one ordered vector PDF of M-201 and M-101 on Showcase, or two saved sheets on another model.",
     topics: ["sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set"],
+  },
+  {
+    name: "sheet-sets",
+    title: "Save a named ordered sheet set and print it to PDF",
+    builds: "Saves a reusable native sheet_set element in authored print order with documents.sheetSet, updates its order with documents.updateSheetSet, reads saved sets with documents.sheetSets, and exports a combined PDF from that saved set.",
+    topics: ["sheet set", "saved sheet set", "named sheet set", "ordered sheet set", "permit set", "bid set", "documents.sheetSet", "documents.sheetSets", "documents.updateSheetSet", "documents.deleteSheetSet", "export sheet set PDF"],
   },
   {
     name: "export-sheet-pdf",

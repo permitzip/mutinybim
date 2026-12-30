@@ -166,6 +166,8 @@ function evaluateTimeline(ctx: CoreEvalContext): PvBatteryHeatPumpResult {
   const mPv = new Float64Array(12);
   const mBase = new Float64Array(12);
   const mHp = new Float64Array(12);
+  const mBackup = new Float64Array(12);
+  const mConventional = new Float64Array(12);
   const mDem = new Float64Array(12);
   const mFuel = new Float64Array(12);
   const mChg = new Float64Array(12);
@@ -182,7 +184,9 @@ function evaluateTimeline(ctx: CoreEvalContext): PvBatteryHeatPumpResult {
     const imp = dispatch.gridImportKw[t] ?? 0;
     mPv[mIdx] = (mPv[mIdx] ?? 0) + pv;
     mBase[mIdx] = (mBase[mIdx] ?? 0) + (loads.baseElectricKw[t] ?? 0);
-    mHp[mIdx] = (mHp[mIdx] ?? 0) + (hp.totalHvacElecKw[t] ?? 0);
+    mHp[mIdx] = (mHp[mIdx] ?? 0) + (hp.heatPumpElecKw[t] ?? 0);
+    mBackup[mIdx] = (mBackup[mIdx] ?? 0) + (hp.backupElecKw[t] ?? 0);
+    mConventional[mIdx] = (mConventional[mIdx] ?? 0) + (hp.conventionalCoolingElecKw[t] ?? 0);
     mDem[mIdx] = (mDem[mIdx] ?? 0) + (totalDemandKw[t] ?? 0);
     mFuel[mIdx] = (mFuel[mIdx] ?? 0) + (hp.fuelInputKw[t] ?? 0);
     mChg[mIdx] = (mChg[mIdx] ?? 0) + (dispatch.batteryChargeKw[t] ?? 0);
@@ -202,6 +206,8 @@ function evaluateTimeline(ctx: CoreEvalContext): PvBatteryHeatPumpResult {
       label,
       pvGenerationKwh: roundN(pvM, 2),
       baseElectricDemandKwh: roundN(mBase[m] ?? 0, 2),
+      backupHeatingElectricKwh: roundN(mBackup[m] ?? 0, 2),
+      conventionalCoolingElectricKwh: roundN(mConventional[m] ?? 0, 2),
       heatPumpElectricKwh: roundN(mHp[m] ?? 0, 2),
       totalElectricDemandKwh: roundN(mDem[m] ?? 0, 2),
       fuelInputKwh: roundN(mFuel[m] ?? 0, 2),
@@ -227,7 +233,7 @@ function evaluateTimeline(ctx: CoreEvalContext): PvBatteryHeatPumpResult {
       : 0;
   const selfSufficiencyPct =
     totalElectricDemandKwh > 0
-      ? clamp(((totalElectricDemandKwh - dispatch.totalGridImportKwh) / totalElectricDemandKwh) * 100, 0, 100)
+      ? clamp((dispatch.pvServedLoadKwh / totalElectricDemandKwh) * 100, 0, 100)
       : 0;
   const specificYieldKwhPerKwp =
     pvGen.totalDcKw > 0 ? pvGen.totalAcGenerationKwh / pvGen.totalDcKw : 0;
@@ -235,6 +241,10 @@ function evaluateTimeline(ctx: CoreEvalContext): PvBatteryHeatPumpResult {
   const warnings = [
     ...new Set([...weather.warnings, ...extractedPv.warnings, ...loads.warnings]),
   ];
+
+  if (hp.summary.enabled && hp.summary.mode !== "heating_only" && hp.summary.conventionalCoolingThermalKwh > 0) {
+    warnings.push(`Cooling exceeds the heat pump capacity. The estimate assumes conventional equipment supplies the remaining ${hp.summary.conventionalCoolingThermalKwh} kWh of cooling at the baseline COP. Verify backup availability.`);
+  }
 
   return {
     weather: {
@@ -261,6 +271,8 @@ function evaluateTimeline(ctx: CoreEvalContext): PvBatteryHeatPumpResult {
       inverterClippingKwh: roundN(pvGen.totalClippingKwh, 2),
       specificYieldKwhPerKwp: roundN(specificYieldKwhPerKwp, 1),
       baseElectricDemandKwh: roundN(baseElectricDemandKwh, 2),
+      backupHeatingElectricKwh: roundN(hp.summary.backupHeatingElecKwh, 2),
+      conventionalCoolingElectricKwh: roundN(hp.summary.conventionalCoolingElecKwh, 2),
       heatPumpElectricKwh: roundN(hp.summary.totalHeatPumpElecKwh, 2),
       totalElectricDemandKwh: roundN(totalElectricDemandKwh, 2),
       fuelInputKwh: roundN(hp.summary.fuelInputKwh, 2),
@@ -284,7 +296,8 @@ function evaluateTimeline(ctx: CoreEvalContext): PvBatteryHeatPumpResult {
           hourly: {
             pvAcKw: Array.from(pvGen.pvAcKw, (v) => roundN(v, 4)),
             baseElectricKw: Array.from(loads.baseElectricKw, (v) => roundN(v, 4)),
-            heatPumpElecKw: Array.from(hp.totalHvacElecKw, (v) => roundN(v, 4)),
+            conventionalCoolingElecKw: Array.from(hp.conventionalCoolingElecKw, (v) => roundN(v, 4)),
+            heatPumpElecKw: Array.from(hp.heatPumpElecKw, (v) => roundN(v, 4)),
             backupElecKw: Array.from(hp.backupElecKw, (v) => roundN(v, 4)),
             totalElectricDemandKw: Array.from(totalDemandKw, (v) => roundN(v, 4)),
             fuelInputKw: Array.from(hp.fuelInputKw, (v) => roundN(v, 4)),

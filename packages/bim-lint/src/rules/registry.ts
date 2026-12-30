@@ -174,8 +174,8 @@ export interface RuleDef {
   partialModelReadIssue?(model: ModelState, scope: PackReadScope): string | null;
   /** Check a partial script slice against a subject's named dependencies, when bringing every record of a kind is unnecessary. */
   partialReadIssue?(model: ModelState, subject: BimElement, scope: PackReadScope): string | null;
-  /** Specific owners to recheck when their named targets change, including deleted target ids. */
-  readersOf?(index: Pick<IndexState, "wallsAttachedTo" | "model">, changedIds: readonly string[]): Iterable<BimElement>;
+  /** Specific owners to recheck. Use the other side of an edit to identify added or deleted targets. */
+  readersOf?(index: Pick<IndexState, "wallsAttachedTo" | "model">, changedIds: readonly string[], otherElements?: ModelState["elements"]): Iterable<BimElement>;
   /**
    * Restrict the rule to pair subjects (see RuleContext.pairsFrom), except
    * for edits whose declared dependencies reach the whole edit scope.

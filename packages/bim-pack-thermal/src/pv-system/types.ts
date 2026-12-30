@@ -322,6 +322,8 @@ export interface MonthlyEnergyBalanceRow {
   readonly pvGenerationKwh: number;
   readonly baseElectricDemandKwh: number;
   readonly heatPumpElectricKwh: number;
+  readonly backupHeatingElectricKwh: number;
+  readonly conventionalCoolingElectricKwh: number;
   readonly totalElectricDemandKwh: number;
   readonly fuelInputKwh: number;
   readonly selfConsumedKwh: number;
@@ -343,6 +345,7 @@ export interface HourlyTimelineSeries {
   readonly pvAcKw: readonly number[];
   readonly baseElectricKw: readonly number[];
   readonly heatPumpElecKw: readonly number[];
+  readonly conventionalCoolingElecKw: readonly number[];
   readonly backupElecKw: readonly number[];
   readonly totalElectricDemandKw: readonly number[];
   readonly fuelInputKw: readonly number[];
@@ -364,6 +367,9 @@ export interface HeatPumpSummary {
   readonly heatingThermalServedKwh: number;
   readonly backupHeatingThermalKwh: number;
   readonly coolingThermalServedKwh: number;
+  /** Demand outside heat pump capacity, modeled at the conventional cooling COP. */
+  readonly conventionalCoolingThermalKwh: number;
+  readonly conventionalCoolingElecKwh: number;
   readonly dhwThermalServedKwh: number;
   readonly heatPumpHeatingElecKwh: number;
   readonly backupHeatingElecKwh: number;
@@ -400,6 +406,8 @@ export interface EnergyBalanceTotals {
   readonly specificYieldKwhPerKwp: number;
   readonly baseElectricDemandKwh: number;
   readonly heatPumpElectricKwh: number;
+  readonly backupHeatingElectricKwh: number;
+  readonly conventionalCoolingElectricKwh: number;
   readonly totalElectricDemandKwh: number;
   readonly fuelInputKwh: number;
   readonly directPvSelfConsumedKwh: number;

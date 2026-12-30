@@ -88,11 +88,16 @@ function splitCsvLine(line: string): string[] {
 
 function unitScaleToKw(header: string): number {
   const u = header.toLowerCase();
+  if (/\((?:daily|monthly|annual|runperiod|timestep|detailed)\)/.test(u)) {
+    throw new Error(`Use an hourly EnergyPlus column instead of ${header}.`);
+  }
+  if (u.includes("[wh]")) return 0.001;
   if (u.includes("[j]") || u.includes("joule")) return J_TO_KWH;
   if (u.includes("[gj]")) return 277.77777777777777;
   if (u.includes("[mj]")) return 1 / 3.6;
   if (u.includes("[w]")) return 0.001;
-  return 1; // kW or kWh per 1-hour interval
+  if (u.includes("[") && !/\[kwh?\]/.test(u)) throw new Error(`Unknown EnergyPlus units for ${header}.`);
+  return 1; // Explicit kW or kWh per 1-hour interval
 }
 
 function parseEnergyPlusHourlyCsv(csv: string, expectedHours: number): BuildingHourlyLoads {
@@ -103,21 +108,44 @@ function parseEnergyPlusHourlyCsv(csv: string, expectedHours: number): BuildingH
   const headers = splitCsvLine(lines[0] ?? "");
   const findCol = (re: RegExp): number => headers.findIndex((h) => re.test(h));
 
-  const elecCol = findCol(/^(?:electricity:facility|interiorlights:electricity|interiorequipment:electricity|base[ _-]?electric)/i);
-  const heatCol = findCol(/^(?:heating:energytransfer|districtheating:facility|heating:gas|heating:naturalgas|heating:electricity|heating[ _-]?thermal)/i);
-  const coolCol = findCol(/^(?:cooling:energytransfer|districtcooling:facility|cooling:electricity|cooling[ _-]?thermal)/i);
-  const dhwCol = findCol(/^(?:watersystems:|dhw[ _-]?thermal)/i);
-
-  if (elecCol < 0 && heatCol < 0 && coolCol < 0) {
-    throw new Error("EnergyPlus hourly CSV must contain at least one electricity, heating, or cooling column.");
+  // EnergyTransfer is delivered heat. Fuel and electricity meters are input
+  // energy, and the facility meter already includes electric end uses.
+  const baseCol = findCol(/^base[ _-]?electric/i);
+  const facilityCol = findCol(/^electricity:facility\b/i);
+  const heatCol = findCol(/^(?:heating:energytransfer|districtheating(?:water|steam)?:facility|heating[ _-]?thermal)/i);
+  const coolCol = findCol(/^(?:cooling:energytransfer|districtcooling:facility|cooling[ _-]?thermal)/i);
+  const dhwCol = findCol(/^(?:watersystems:energytransfer|dhw[ _-]?thermal)/i);
+  const channels = [
+    [heatCol, findCol(/^heating:electricity\b/i)],
+    [coolCol, findCol(/^cooling:electricity\b/i)],
+    [dhwCol, findCol(/^watersystems:electricity\b/i)],
+  ] as const;
+  const usesFacility = baseCol < 0 && facilityCol >= 0;
+  const powerCols = baseCol >= 0 ? [baseCol] : usesFacility ? [facilityCol] : [
+    findCol(/^interiorlights:electricity\b/i), findCol(/^interiorequipment:electricity\b/i),
+    ...channels.filter(([thermal]) => thermal < 0).map(([, electric]) => electric),
+  ].filter((c) => c >= 0);
+  if (!powerCols.length && channels.every(([thermal]) => thermal < 0)) {
+    throw new Error("Supply hourly electricity or delivered thermal loads. Fuel input alone cannot establish heat delivered.");
   }
+  const warnings: string[] = [];
+  if (usesFacility && channels.some(([thermal, electric]) => thermal >= 0 && electric < 0)) {
+    warnings.push("Facility electricity may include existing HVAC or water heating. Supply the matching electric end-use meters or an explicit non-HVAC base before using these totals.");
+  }
+  if (heatCol < 0 && findCol(/^heating:(?:gas|naturalgas)\b/i) >= 0) {
+    warnings.push("Heating fuel is input energy. Supply Heating:EnergyTransfer to model replacement heating.");
+  }
+  const subtract = usesFacility ? channels.filter(([thermal, electric]) => thermal >= 0 && electric >= 0)
+    .map(([, electric]) => electric) : [];
+  const series = (col: number) => ({ col, scale: unitScaleToKw(headers[col] ?? "") });
+  const addMeters = powerCols.map(series);
+  const removeMeters = subtract.map(series);
 
   const baseElectricKw = new Float64Array(expectedHours);
   const heatingThermalKw = new Float64Array(expectedHours);
   const coolingThermalKw = new Float64Array(expectedHours);
   const dhwThermalKw = new Float64Array(expectedHours);
 
-  const eScale = elecCol >= 0 ? unitScaleToKw(headers[elecCol] ?? "") : 1;
   const hScale = heatCol >= 0 ? unitScaleToKw(headers[heatCol] ?? "") : 1;
   const cScale = coolCol >= 0 ? unitScaleToKw(headers[coolCol] ?? "") : 1;
   const dScale = dhwCol >= 0 ? unitScaleToKw(headers[dhwCol] ?? "") : 1;
@@ -131,18 +159,22 @@ function parseEnergyPlusHourlyCsv(csv: string, expectedHours: number): BuildingH
     const cells = splitCsvLine(dataLines[start + i] ?? "");
     const readVal = (col: number, scale: number): number => {
       if (col < 0) return 0;
-      const n = Number(cells[col] ?? 0);
-      return Number.isFinite(n) && n > 0 ? n * scale : 0;
+      const raw = cells[col];
+      const n = raw ? Number(raw) : Number.NaN;
+      if (!Number.isFinite(n) || n < 0) throw new Error(`Invalid ${headers[col]} at hour ${i + 1}.`);
+      return n * scale;
     };
-    baseElectricKw[i] = readVal(elecCol, eScale);
+    const sum = (meters: typeof addMeters) => meters.reduce((total, meter) => total + readVal(meter.col, meter.scale), 0);
+    const net = sum(addMeters) - sum(removeMeters);
+    if (net < -1e-8) throw new Error(`End-use electricity exceeds facility electricity at hour ${i + 1}.`);
+    baseElectricKw[i] = Math.max(0, net);
     heatingThermalKw[i] = readVal(heatCol, hScale);
     coolingThermalKw[i] = readVal(coolCol, cScale);
     dhwThermalKw[i] = readVal(dhwCol, dScale);
   }
 
-  const warnings: string[] = [];
   if (dataLines.length < expectedHours) {
-    warnings.push(`EnergyPlus CSV provided ${dataLines.length} rows for a ${expectedHours}-hour timeline; remaining hours default to 0.`);
+    throw new Error(`EnergyPlus CSV provided ${dataLines.length} rows for a ${expectedHours}-hour timeline.`);
   }
   return {
     source: "energyplus_csv",
@@ -156,6 +188,7 @@ function parseEnergyPlusHourlyCsv(csv: string, expectedHours: number): BuildingH
 
 function parseEnergyPlusHourlyEso(esoText: string, expectedHours: number): BuildingHourlyLoads {
   const parsed = readEsoSeries(esoText);
+  const hourly = /!Hourly\b/i.test(esoText) ? readEsoSeries(esoText, "Hourly") : undefined;
   if ("problem" in parsed) {
     throw new Error(`Unable to read EnergyPlus ESO series: ${parsed.problem}`);
   }
@@ -166,13 +199,31 @@ function parseEnergyPlusHourlyEso(esoText: string, expectedHours: number): Build
 
   const tryRead = (keys: readonly [string, string, number][]): Float64Array | null => {
     for (const [obj, variable, scale] of keys) {
-      const got = parsed.get(obj, variable);
-      if ("values" in got) {
+      for (const series of [hourly, parsed]) {
+        if (!series || "problem" in series) continue;
+        const got = series.get(obj, variable);
+        if (!("values" in got)) continue;
         const out = new Float64Array(expectedHours);
-        const start = Math.max(0, got.values.length - expectedHours);
-        const count = Math.min(expectedHours, got.values.length);
-        for (let i = 0; i < count; i += 1) {
-          out[i] = Math.max(0, (got.values[start + i] ?? 0) * scale);
+        // Work backwards past sizing runs. Energy meters accumulate, rates
+        // average over each hour in proportion to their actual duration.
+        let end = series.timesteps.length;
+        for (let h = expectedHours - 1; h >= 0; h--) {
+          let duration = 0;
+          let energy = 0;
+          const last = series.timesteps[end - 1];
+          if (!last?.at.endsWith(":00")) throw new Error(`Incomplete hourly EnergyPlus series for ${variable}.`);
+          while (duration < 1 - 1e-8) {
+            const step = series.timesteps[--end];
+            const value = got.values[end];
+            if (!step || step.environment !== last.environment || step.at.slice(0, 5) !== last.at.slice(0, 5)
+              || value === undefined || value < 0 || (duration > 0 && step.at.endsWith(":00"))) {
+              throw new Error(`Missing or inconsistent EnergyPlus interval for ${variable}.`);
+            }
+            energy += value * scale * (scale === J_TO_KWH ? 1 : step.hours);
+            duration += step.hours;
+          }
+          if (duration > 1 + 1e-8) throw new Error(`Overlapping EnergyPlus intervals for ${variable}.`);
+          out[h] = energy;
         }
         return out;
       }
@@ -217,10 +268,12 @@ function parseEnergyPlusHourlyEso(esoText: string, expectedHours: number): Build
 function toFixedLength(src: readonly number[] | undefined, len: number): Float64Array {
   const out = new Float64Array(len);
   if (!src) return out;
-  const n = Math.min(len, src.length);
+  if (src.length !== len) throw new Error(`Provide one load value per weather hour (${len} expected).`);
+  const n = len;
   for (let i = 0; i < n; i += 1) {
-    const v = src[i] ?? 0;
-    out[i] = Number.isFinite(v) && v > 0 ? v : 0;
+    const v = src[i];
+    if (v === undefined || !Number.isFinite(v) || v < 0) throw new Error(`Invalid load at hour ${i + 1}.`);
+    out[i] = v;
   }
   return out;
 }
@@ -360,6 +413,7 @@ export interface HeatPumpCouplingResult {
   readonly summary: HeatPumpSummary;
   readonly heatPumpElecKw: Float64Array;
   readonly backupElecKw: Float64Array;
+  readonly conventionalCoolingElecKw: Float64Array;
   readonly coolingElecKw: Float64Array;
   readonly totalHvacElecKw: Float64Array;
   readonly fuelInputKw: Float64Array;
@@ -420,6 +474,8 @@ export function coupleHeatPumpLoads(
   const heatPumpElecKw = new Float64Array(n);
   const backupElecKw = new Float64Array(n);
   const coolingElecKw = new Float64Array(n);
+  const conventionalCoolingElecKw = new Float64Array(n);
+  let conventionalCoolingThermalKwh = 0;
   const totalHvacElecKw = new Float64Array(n);
   const fuelInputKw = new Float64Array(n);
 
@@ -443,18 +499,12 @@ export function coupleHeatPumpLoads(
 
     let hpElec = 0;
     let bkpElec = 0;
-    let coolElec = 0;
     let fuel = 0;
 
     if (!enabled) {
       // Baseline: fuel heating & DHW + conventional electric cooling
       if (qHeat > 0) {
         fuel += qHeat / baselineHeatEff;
-      }
-      if (qCool > 0) {
-        coolElec += qCool / baselineCoolCop;
-        coolingThermalServedKwh += qCool;
-        heatPumpCoolingElecKwh += coolElec;
       }
       if (qDhw > 0) {
         fuel += qDhw / baselineDhwEff;
@@ -500,26 +550,6 @@ export function coupleHeatPumpLoads(
         }
       }
 
-      // Space cooling
-      if (qCool > 0) {
-        if (mode === "heating_and_cooling" || mode === "heating_cooling_dhw") {
-          const copCool = clamp(
-            ratedCoolingCop * (1 + coolingCopSlope * (tOut - ratedCoolingTempC)),
-            minCop,
-            maxCop,
-          );
-          const eCool = qCool / copCool;
-          coolElec += eCool;
-          coolingThermalServedKwh += qCool;
-          heatPumpCoolingElecKwh += eCool;
-        } else {
-          const eCool = qCool / baselineCoolCop;
-          coolElec += eCool;
-          coolingThermalServedKwh += qCool;
-          heatPumpCoolingElecKwh += eCool;
-        }
-      }
-
       // Domestic hot water
       if (qDhw > 0) {
         if (mode === "heating_cooling_dhw") {
@@ -534,7 +564,20 @@ export function coupleHeatPumpLoads(
       }
     }
 
-    heatPumpElecKw[t] = hpElec;
+    // Retain the full cooling demand when the coil is unavailable or undersized.
+    // The balance is explicit conventional cooling, never heat pump output.
+    const canCool = enabled && mode !== "heating_only";
+    const pumpCooling = canCool ? Math.min(qCool, ratedCoolingCapacityKw) : 0;
+    const remainingCooling = qCool - pumpCooling;
+    const copCool = clamp(ratedCoolingCop * (1 + coolingCopSlope * (tOut - ratedCoolingTempC)), minCop, maxCop);
+    const pumpCoolingElectric = pumpCooling / copCool;
+    const conventionalElectric = remainingCooling / baselineCoolCop;
+    const coolElec = pumpCoolingElectric + conventionalElectric;
+    coolingThermalServedKwh += qCool;
+    conventionalCoolingThermalKwh += remainingCooling;
+    heatPumpCoolingElecKwh += pumpCoolingElectric;
+    conventionalCoolingElecKw[t] = conventionalElectric;
+    heatPumpElecKw[t] = hpElec + pumpCoolingElectric;
     backupElecKw[t] = bkpElec;
     coolingElecKw[t] = coolElec;
     totalHvacElecKw[t] = hpElec + bkpElec + coolElec;
@@ -542,10 +585,10 @@ export function coupleHeatPumpLoads(
     fuelInputKwh += fuel;
   }
 
-  const totalHeatingThermal = heatingThermalServedKwh + backupHeatingThermalKwh;
+  const totalHeatingThermal = heatingThermalServedKwh + (backupType === "electric_resistance" ? backupHeatingThermalKwh : 0);
   const totalHeatingElec = heatPumpHeatingElecKwh + backupHeatingElecKwh;
   const totalHeatPumpElecKwh =
-    heatPumpHeatingElecKwh + backupHeatingElecKwh + heatPumpCoolingElecKwh + heatPumpDhwElecKwh;
+    heatPumpHeatingElecKwh + heatPumpCoolingElecKwh + heatPumpDhwElecKwh;
 
   return {
     summary: {
@@ -555,6 +598,8 @@ export function coupleHeatPumpLoads(
       ratedCoolingCapacityKw: enabled ? roundN(ratedCoolingCapacityKw, 3) : 0,
       heatingThermalServedKwh: roundN(heatingThermalServedKwh, 3),
       backupHeatingThermalKwh: roundN(backupHeatingThermalKwh, 3),
+      conventionalCoolingThermalKwh: roundN(conventionalCoolingThermalKwh, 3),
+      conventionalCoolingElecKwh: roundN(conventionalCoolingThermalKwh / baselineCoolCop, 3),
       coolingThermalServedKwh: roundN(coolingThermalServedKwh, 3),
       dhwThermalServedKwh: roundN(dhwThermalServedKwh, 3),
       heatPumpHeatingElecKwh: roundN(heatPumpHeatingElecKwh, 3),
@@ -566,11 +611,12 @@ export function coupleHeatPumpLoads(
       seasonalHeatingCop:
         enabled && totalHeatingElec > 0 ? roundN(totalHeatingThermal / totalHeatingElec, 3) : null,
       seasonalCoolingCop:
-        heatPumpCoolingElecKwh > 0 ? roundN(coolingThermalServedKwh / heatPumpCoolingElecKwh, 3) : null,
+        heatPumpCoolingElecKwh > 0 ? roundN((coolingThermalServedKwh - conventionalCoolingThermalKwh) / heatPumpCoolingElecKwh, 3) : null,
       hoursBelowCutoff,
     },
     heatPumpElecKw,
     backupElecKw,
+    conventionalCoolingElecKw,
     coolingElecKw,
     totalHvacElecKw,
     fuelInputKw,

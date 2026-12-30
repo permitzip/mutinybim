@@ -503,3 +503,71 @@ describe("PV, battery storage, and heat pump hourly simulation (#4250)", () => {
     });
   });
 });
+
+describe("energy attribution at the equipment and meter boundaries", () => {
+  const benchmark = {
+    latitudeDeg: 40, longitudeDeg: -75, timeZoneOffsetHours: -5,
+    weather: makeClearSummerDayWeather(1, 35), arrays: [], electricLoadKw: [0], includeHourlySeries: true,
+  };
+
+  it("counts idle loss once and never credits untraced opening charge as solar", () => {
+    const idle = pvGenerationBenchmark({ ...benchmark,
+      battery: { capacityKwh: 10, initialSocFraction: 0.5, selfDischargePerHour: 0.01 },
+    });
+    expect(idle.battery.endSocKwh).toBeCloseTo(4.95, 6);
+    expect(idle.battery.totalLossesKwh).toBeCloseTo(0.05, 6);
+    const supplied = pvGenerationBenchmark({ ...benchmark, electricLoadKw: [2], battery: { capacityKwh: 10 } });
+    expect(supplied.annual.gridImportKwh).toBe(0);
+    expect(supplied.annual.selfSufficiencyPct).toBe(0);
+  });
+
+  it("keeps cooling above the heat pump rating on the conventional system and reconciles all four streams", () => {
+    const result = pvGenerationBenchmark({ ...benchmark, electricLoadKw: [1], coolingThermalKw: [10],
+      heatPump: { enabled: true, mode: "heating_and_cooling", ratedCoolingCapacityKw: 4, ratedCoolingCop: 4, baselineCoolingCop: 2 },
+    });
+    expect(result.heatPump).toMatchObject({ heatPumpCoolingElecKwh: 1, conventionalCoolingThermalKwh: 6, conventionalCoolingElecKwh: 3 });
+    expect(result.annual).toMatchObject({ heatPumpElectricKwh: 1, conventionalCoolingElectricKwh: 3, totalElectricDemandKwh: 5 });
+    expect(result.monthly[5]?.totalElectricDemandKwh).toBe(5);
+    expect(result.hourly?.heatPumpElecKw).toEqual([1]);
+    expect(result.hourly?.conventionalCoolingElecKw).toEqual([3]);
+    expect(result.warnings.join(" ")).toContain("conventional equipment");
+  });
+
+  it("does not credit the electric compressor with heat from a backup furnace", () => {
+    const result = pvGenerationBenchmark({ ...benchmark, heatingThermalKw: [10],
+      heatPump: { enabled: true, ratedHeatingCapacityKw: 4, ratedHeatingTempC: 35, ratedHeatingCop: 4, backupType: "fuel" },
+    });
+    expect(result.heatPump).toMatchObject({ seasonalHeatingCop: 4, backupHeatingThermalKwh: 6 });
+    expect(result.annual.heatPumpElectricKwh).toBe(1);
+  });
+
+  it("deducts existing HVAC inputs only when replacing their delivered thermal loads", () => {
+    const simulate = (meterCsv: string) => simulatePvBatteryHeatPump(buildTestBuildingModel(), {
+      weather: benchmark.weather, pv: { enabled: false }, energyPlus: { meterCsv },
+      heatPump: { enabled: true, mode: "heating_and_cooling", ratedCoolingCop: 4 },
+    });
+    const csv = "Cooling:Electricity [J](Hourly),Electricity:Facility [J](Hourly),Cooling:EnergyTransfer [J](Hourly)";
+    expect(simulate(csv + "\n3600000,10800000,14400000").annual)
+      .toMatchObject({ baseElectricDemandKwh: 2, heatPumpElectricKwh: 1, totalElectricDemandKwh: 3 });
+    expect(simulate("Heating:Electricity [kW],Electricity:Facility [kW]\n1,3").annual)
+      .toMatchObject({ baseElectricDemandKwh: 3, heatPumpElectricKwh: 0, totalElectricDemandKwh: 3 });
+    expect(() => simulate(csv + "\n3600000,,14400000")).toThrow(/Invalid/);
+    expect(() => simulate("Heating:NaturalGas [J](Hourly)\n3600000")).toThrow(/Fuel input/);
+    expect(() => pvGenerationBenchmark({ ...benchmark, electricLoadKw: [] })).toThrow(/per weather hour/);
+  });
+
+  it("integrates timestep rates and hourly meter energy over the same two clock hours", () => {
+    const esoText = [
+      "7,1,Whole Building,Facility Total Building Electricity Demand Rate [W] !TimeStep",
+      "8,1,Heating:EnergyTransfer [J] !Hourly", "End of Data Dictionary", "1,Day,0,0,0,0",
+      "2,1,6,21,0,1,0,30", "7,1000", "2,1,6,21,0,1,30,60", "7,3000", "8,3600000",
+      "2,1,6,21,0,2,0,30", "7,2000", "2,1,6,21,0,2,30,60", "7,4000", "8,7200000", "End of Data",
+    ].join("\n");
+    const result = simulatePvBatteryHeatPump(buildTestBuildingModel(), {
+      weather: makeClearSummerDayWeather(2), pv: { enabled: false }, energyPlus: { esoText },
+      heatPump: { enabled: true }, includeHourlySeries: true,
+    });
+    expect(result.hourly?.baseElectricKw).toEqual([2, 3]);
+    expect(result.heatPump.heatingThermalServedKwh).toBe(3);
+  });
+});

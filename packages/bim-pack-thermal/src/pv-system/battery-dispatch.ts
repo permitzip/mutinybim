@@ -34,6 +34,7 @@ export interface BatteryDispatchResult {
   readonly gridImportKw: Float64Array;
   readonly gridExportKw: Float64Array;
   readonly curtailmentKw: Float64Array;
+  readonly pvServedLoadKwh: number;
   readonly directPvSelfConsumedKwh: number;
   readonly totalSelfConsumedKwh: number;
   readonly totalGridImportKwh: number;
@@ -112,7 +113,10 @@ export function dispatchBatteryTimeline(
   let soc = startSocKwh;
   let totalChargedKwh = 0;
   let totalDischargedKwh = 0;
-  let totalSelfDischargeLossKwh = 0;
+  // Track only solar energy in the usable store. Starting charge has unknown
+  // provenance and grid-charged kWh do not establish solar self-sufficiency.
+  let storedSolarKwh = 0;
+  let dischargedSolarKwh = 0;
   let directPvSelfConsumedKwh = 0;
   let totalGridImportKwh = 0;
   let totalGridExportKwh = 0;
@@ -129,8 +133,8 @@ export function dispatchBatteryTimeline(
     // Apply hourly self-discharge before dispatch
     if (capacityKwh > 0 && selfDischarge > 0 && soc > minSocKwh) {
       const sdLoss = Math.min(soc - minSocKwh, soc * selfDischarge);
+      storedSolarKwh *= 1 - sdLoss / (soc - minSocKwh);
       soc -= sdLoss;
-      totalSelfDischargeLossKwh += sdLoss;
     }
 
     const directPv = Math.min(pv, load);
@@ -151,6 +155,7 @@ export function dispatchBatteryTimeline(
         const maxAcByRoom = roomDc / etaC;
         chargeAc = Math.min(surplusPv, maxChargeKw, maxAcByRoom);
         soc += chargeAc * etaC;
+        storedSolarKwh += chargeAc * etaC;
       }
       const remainingSurplus = surplusPv - chargeAc;
       exp = Math.min(remainingSurplus, exportLimitKw);
@@ -182,6 +187,9 @@ export function dispatchBatteryTimeline(
           }
         }
         if (dischargeAc > 0) {
+          const solarFraction = clamp(storedSolarKwh / availDc, 0, 1);
+          dischargedSolarKwh += dischargeAc * solarFraction;
+          storedSolarKwh = Math.max(0, storedSolarKwh - dischargeAc * solarFraction / etaD);
           soc -= dischargeAc / etaD;
         }
       }
@@ -268,7 +276,7 @@ export function dispatchBatteryTimeline(
 
   const totalSelfConsumedKwh = Math.max(0, totalPvKwh - totalGridExportKwh - totalCurtailmentKwh);
   const netSocDelta = soc - startSocKwh;
-  const totalLossesKwh = Math.max(0, totalChargedKwh - totalDischargedKwh - netSocDelta + totalSelfDischargeLossKwh);
+  const totalLossesKwh = Math.max(0, totalChargedKwh - totalDischargedKwh - netSocDelta);
   const equivalentFullCycles = usableCapacityKwh > 0 ? totalDischargedKwh / usableCapacityKwh : 0;
   const peakImportReductionKw = Math.max(0, unbufferedPeakImportKw - peakGridImportKw);
 
@@ -294,6 +302,7 @@ export function dispatchBatteryTimeline(
     gridImportKw,
     gridExportKw,
     curtailmentKw,
+    pvServedLoadKwh: directPvSelfConsumedKwh + dischargedSolarKwh,
     directPvSelfConsumedKwh: roundN(directPvSelfConsumedKwh, 3),
     totalSelfConsumedKwh: roundN(totalSelfConsumedKwh, 3),
     totalGridImportKwh: roundN(totalGridImportKwh, 3),
