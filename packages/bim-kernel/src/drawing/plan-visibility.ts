@@ -5,11 +5,11 @@ import { elementMarkText } from "../annotation/annotations";
 import { documentIndex } from "../commands/views";
 import { disciplineDraws, drawnDisciplinesOf, importedDisciplinesOf } from "../import/imported-disciplines";
 import { lengthText, unitSystemOf } from "../display-units";
-import { resolveViewElement } from "../documents";
+import { resolveViewElement, resolveViewProps } from "../documents";
 import { viewLevelNames } from "../levels";
 import { PART_CATEGORY_CLASSES } from "../registry/builtin";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type ViewElement } from "../types";
-import { organizationDisplay, planCutHeightMm, planHeightRangeExcludes, standsAboveCut } from "./view-visibility";
+import { elementHeightRange, organizationDisplay, planCutHeightMm, planHeightRangeExcludes, standsAboveCut, viewFloor } from "./view-visibility";
 import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planCutLeavesOut, planElements, planHeightRange, planReachRange, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
 
 /**
@@ -56,7 +56,7 @@ export interface PlanVisibilityTag {
 }
 
 export interface PlanVisibilityFinding {
-  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "overhead_parts_drawn" | "tags_on_hidden_elements";
+  readonly code: "view_range_unset" | "equipment_below_bottom" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "overhead_parts_drawn" | "tags_on_hidden_elements";
   readonly severity: "setting" | "info";
   readonly message: string;
   /** The view setting that changes it. */
@@ -139,6 +139,27 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       severity: "setting",
       message: `This plan sets no view range. It accepts every height on its level${reach ? ` and reaches other levels' work up to ${length(reach.highMm)} (${planAutoTopDescription(model, view) ?? "automatic top"})` : ""}.`,
       fix: `Set cutHeightMm, viewBottomMm and viewTopMm. A foundation plan might use a ${length(600)} cut, a bottom of ${length(-1500)} and a top of ${length(1200)}.`,
+    });
+  }
+  const bottom = view.viewType === "floor_plan" && range.lowMm !== null ? range.lowMm : null;
+  const floor = viewFloor(model, view);
+  const under = bottom === null ? [] : elements.flatMap((e) => {
+    const el = e.reason === "outside the view range" && e.kind === "part" ? model.elements[e.id] : undefined;
+    const z = el && elementHeightRange(model, el, floor);
+    return el && z && z[1] < floor + bottom && inCrop?.(el) !== false ? [{ name: e.mark ?? e.id, baseMm: z[0] - floor, topMm: z[1] - floor }] : [];
+  });
+  if (bottom !== null && under.length > 0) {
+    const one = under.length === 1;
+    const lowest = Math.min(...under.map((u) => u.baseMm));
+    const locked = resolveViewProps(model.elements, raw);
+    const where = locked.template && locked.lockedGroups.has("view_range") ? ` on its template ${locked.template.name}, which sets its view range` : "";
+    const height = (mm: number) => (Math.abs(mm) < 1 ? "at the level" : `${length(Math.abs(mm))} ${mm < 0 ? "below" : "above"} the level`);
+    const listed = under.slice(0, 5).map((u) => `${u.name} (top ${height(u.topMm)})`).join(", ");
+    findings.push({
+      code: "equipment_below_bottom",
+      severity: "setting",
+      message: `${under.length} piece${one ? "" : "s"} of equipment on this plan's level ${one ? "stands" : "stand"} wholly below its bottom, ${height(bottom)} with its depth: ${listed}${under.length > 5 ? ` and ${under.length - 5} more` : ""}.`,
+      fix: `Set equipmentBelowBottom${where}: it shows ${one ? "it" : "them"} and nothing from the floors below. To show everything down there, set viewDepthMm to ${Math.ceil((props.viewBottomMm ?? 0) - lowest)}.`,
     });
   }
   if (props.level && reach && elements.some((e) => e.drawn && e.fromOtherLevel)) {
