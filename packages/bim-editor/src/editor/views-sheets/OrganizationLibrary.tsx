@@ -131,16 +131,16 @@ export function OrganizationLibrary({ port, current, onUse }: Props) {
     setMessage('Published ' + saved + (saved === 1 ? ' revision.' : ' revisions.') + ' Existing sheets are unchanged.')
   }
   return <section className="flex min-w-0 flex-col gap-3 rounded-lg border p-3 text-sm" aria-label="Organization library">
-    <Button type="button" variant="outline" disabled={busy} onClick={() => groups ? close() : run(async () => {
+    <Button type="button" variant="outline" disabled={busy} onClick={() => groups ? close() : void run(async () => {
       setGroups(z.object({ groups: group.array() }).parse(await request(port, { action: 'organizations' })).groups)
     })}>{groups ? 'Close organization library' : 'Organization library'}</Button>
     {groups?.length === 0 && <p>Join or create an organization to use a private library.</p>}
-    {groups && groups.length > 0 && <Select value={team ?? ''} disabled={busy} onValueChange={id => run(() => browse(id))}>
+    {groups && groups.length > 0 && <Select value={team ?? ''} disabled={busy} onValueChange={id => void run(() => browse(id))}>
       <SelectTrigger aria-label="Organization"><SelectValue placeholder="Choose an organization" /></SelectTrigger>
       <SelectContent>{groups.map(g => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}</SelectContent>
     </Select>}
     <div role="status" className="empty:hidden">{busy ? 'Working…' : message}</div>
-    {!list && team && !busy && <Button type="button" variant="outline" onClick={() => run(() => browse(team))}>Reload library</Button>}
+    {!list && team && !busy && <Button type="button" variant="outline" onClick={() => void run(() => browse(team))}>Reload library</Button>}
     {list && selected && <>
       {list.canPublish && !plan && <Label className="flex flex-col items-start gap-2">Preview a .mutinylib.json file
         <Input type="file" accept=".json" disabled={busy} onChange={event => {
@@ -157,14 +157,14 @@ export function OrganizationLibrary({ port, current, onUse }: Props) {
           <Sample value={change.item} />
         </div>)}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" onClick={() => run(publish)}>Publish to {selected.name}</Button>
+          <Button type="button" onClick={() => void run(publish)}>Publish to {selected.name}</Button>
           <Button type="button" variant="outline" onClick={clear}>Discard preview</Button>
         </div>
       </> : <>
         <div className="max-h-44 space-y-1 overflow-auto">
           {!list.entries.length && <p>This library is empty.</p>}
           {list.entries.map(entry => <Button type="button" variant="outline" disabled={busy} key={entry.id + '/' + entry.revision}
-            className="h-auto w-full justify-start whitespace-normal text-left" onClick={() => run(async () => setChoice(await read(entry)))}>
+            className="h-auto w-full justify-start whitespace-normal text-left" onClick={() => void run(async () => setChoice(await read(entry)))}>
             <span className="min-w-0 break-words">{entry.name} · {entry.label} · Revision {entry.revision}
               <span className="block text-xs text-muted-foreground">{entry.id}</span>
             </span>
@@ -176,13 +176,13 @@ export function OrganizationLibrary({ port, current, onUse }: Props) {
           {choice.item.type === 'title_block' && <>
             {current?.id === choice.sheetId && <p>Selected on this sheet · Revision {current.revision}</p>}
             <p>Saving copies this layout into the model. Anyone with model access can see the copy.</p>
-            <Button type="button" onClick={() => run(async () => {
+            <Button type="button" onClick={() => void run(async () => {
               const entry = group.extend({ revision: z.number() }).parse(choice.item.body)
               onUse(sheetRow(await read(entry)))
               close()
             })}>Use revision {String(choice.item.body.revision)}</Button>
           </>}
-          <Button type="button" variant="outline" onClick={() => run(async () => {
+          <Button type="button" variant="outline" onClick={() => void run(async () => {
             const entry = group.extend({ revision: z.number() }).parse(choice.item.body)
             download(selected, (await read(entry)).item)
           })}>Download revision</Button>
