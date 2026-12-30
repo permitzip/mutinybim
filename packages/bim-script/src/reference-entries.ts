@@ -9378,6 +9378,13 @@ export default defineScript({
     topics: ["rendering", "realistic", "photorealistic", "hdri", "exr", "csm", "shadow", "shadows", "cascaded shadows", "sky", "sun", "3d view", "camera", "perspective", "presentation", "atmosphere", "lighting", "exposure"],
   },
   {
+    name: "rendering.showcaseRelease",
+    summary: "On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it. Use one request per layout script. Save with a fresh requestId UUID (reuse for retries), title and optional description, organization UUID, project slug and same-revision PDF file id. Publish with the release id and explicit consent. Set listed for the Mutiny homepage and portfolio for the credited company feed independently. Both false still makes a public embed. Withdraw with the release id and current public link UUID. Preview saves nothing. Apply only after checking the release, drawings and destinations. See the showcase-release example for each step.",
+    signature: "showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void",
+    example: layout(`    rendering.showcaseRelease(ctx, { action: "status" });`, "{}"),
+    topics: ["publish showcase", "unpublish showcase", "withdraw release", "embed code", "company portfolio", "save private snapshot", "make public", "release status", "walkthrough", "homepage", "iframe", "drawings", "public link"],
+  },
+  {
     name: "rendering.showcaseSnapshot",
     summary: "Prepare the read-only walk for a showcase release from the whole working model. The scene JSON is private. Report only counts and omissions. This never publishes. After saving Main, the owner can add a same-revision PDF and publish or withdraw under Share, Manage releases.",
     signature: "showcaseSnapshot(ctx: ScriptContext): { revision: number, startViewId: string | null, records: number, shapes: number, omitted: { kinds: Readonly<Record<string, number>>, fileParts: number, pictures: number, sounds: number, lamps: number }, sceneJson: string }",
@@ -10829,6 +10836,7 @@ const authoredRecipes = defineRecipes([
       "rendering.walkMap",
       "rendering.walkthroughPreset",
       "rendering.showcaseSnapshot",
+      "rendering.showcaseRelease",
       "rendering.exportGlbSummary",
     ],
     topics: ["rendering", "realistic", "photorealistic", "pbr", "material", "materials", "layer set", "assembly", "carpet", "fabric finish", "hdri", "exr", "csm", "shadow", "shadows", "cascaded shadows", "walkthrough", "glb", "gltf", "draco", "ktx2", "visual asset", "library", "solar", "atmosphere", "site", "massing", "trees", "scatter"],

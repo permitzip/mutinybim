@@ -90,6 +90,8 @@ import {
   pngExportOptionsSchema,
   type ScriptPngExportOptions,
   type ScriptAnalysisRequest,
+  SHOWCASE_ALONE,
+  type ShowcaseRequest,
   type ScriptBranchAction,
   type ScriptDecisionImpact,
   type ScriptDetailImpact,
@@ -588,6 +590,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const refreshCrops: (() => void)[] = [];
   const exportsList: ScriptExportRequest[] = [];
   const analysesList: ScriptAnalysisRequest[] = [];
+  const showcases: ShowcaseRequest[] = [];
   let reviewActions = false;
   let reportBytes = 2;
   let reportsCut = false;
@@ -603,7 +606,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let trial: { restore(): void; committedAt?: number } | undefined;
   const snapshot = () => {
     const model = working;
-    const queues = [steps, renders, refreshCrops, exportsList, analysesList].map(items => ({ items, length: items.length }));
+    const queues = [steps, renders, refreshCrops, exportsList, analysesList, showcases].map(items => ({ items, length: items.length }));
     // Overflow can replace earlier entries with a notice, so length alone cannot restore reports.
     const savedReports = reports.slice();
     const sets = [touched, modifiedOrDeleted, deletedModelIds, recordedInRun, reportKeys(ctx)].map(set => ({ set, saved: [...set] }));
@@ -1381,6 +1384,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (regionMm && queuedExport) exportsList[exportIndex] = { ...queuedExport, image: { ...queuedExport.image, regionMm } };
       });
     },
+    recordShowcase(request) {
+      readsOnly("rendering.showcaseRelease");
+      if (kind !== "layout" || trial || showcases.length) throw new ScriptBuildError(SHOWCASE_ALONE);
+      showcases.push(request);
+    },
     recordBranchAction(action) {
       readsOnly("Branch actions");
       if (trial || steps.length > 0 || types.length > 0) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
@@ -1421,6 +1429,13 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const analysesPart = analysesList.length > 0 ? { analyses: analysesList } : {};
   const actionPart = reviewActions ? { reviewActions: true as const } : {};
   const publicNotePart = publicNote ? { publicNote } : {};
+  const showcase = showcases[0];
+  if (showcase) {
+    if (steps.length || branchAction || renders.length || exportsList.length || analysesList.length || reviewActions) {
+      throw withReports(new ScriptBuildError(SHOWCASE_ALONE), reports);
+    }
+    return { kind: "edits", label: `Showcase release · ${showcase.action}`, steps: 0, batches: [], showcase, ...report, ...publicNotePart };
+  }
   const pendingBranch = branchAction as ScriptBranchAction | null;
   if (pendingBranch !== null) {
     if (steps.length > 0 || types.length > 0) throw withReports(new ScriptBuildError(BRANCH_MIXED_ERROR), reports);
