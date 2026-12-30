@@ -863,6 +863,8 @@ export class LintEngine {
       config: opts.config,
       readIssue: opts.readIssue,
       mayBeUnread: opts.partial ? (id) => !opts.readOrEdited?.(id) : undefined,
+      partial: opts.partial,
+      unreadBodies: state.unread,
       linked: this.linkedFor(opts.config),
       ...this.linkedReadFor(opts),
       previous: opts.previous ?? null,

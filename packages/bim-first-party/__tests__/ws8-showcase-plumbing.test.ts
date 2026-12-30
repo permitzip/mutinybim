@@ -37,6 +37,7 @@ import {
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
   analyzeVentLayout,
   gasNetwork,
+  missingCleanoutFindings,
   sizeGasSystem,
   waterReportOf,
 } from "@permitzip/bim-pack-plumbing";
@@ -110,6 +111,25 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
       const crossings = findings.filter(f => f.elementIds.includes(id) && f.elementIds.includes("w-l1-studio-div"));
       expect(crossings.map(f => f.rule)).toEqual(["penetration"]);
     }
+  });
+
+  it("serves the P-001 fixed-port bend with a cleanout on its own graded outlet", () => {
+    const outlet = model.elements["p001-dwv-join-s2"];
+    if (outlet?.kind !== "run_segment") throw new Error("Missing P-001 graded outlet");
+    expect(missingCleanoutFindings(model.elements, outlet.systemId)).toEqual([]);
+    const cleanout = "p001-dwv-co-join";
+    expect(model.elements[cleanout]).toMatchObject({
+      kind: "run_fitting", family: "dwv.cleanout_wye", groupId: "group-p001-dwv-rules",
+      host: { segmentId: outlet.id, s: 760 },
+    });
+    expect(outlet.branches).toContain(cleanout);
+    const removed = withUpgradePolicy(() => true, () =>
+      executeCommand(model, { type: "delete_elements", ids: [cleanout], policy: "disconnect" }),
+    );
+    if (!removed.ok) throw new Error(removed.error.message);
+    expect(missingCleanoutFindings(removed.model.elements, outlet.systemId)).toMatchObject([
+      { reason: "direction_change", elementId: "p001-dwv-join-f1" },
+    ]);
   });
 
   it("clears all WS-2 plumbing code-lint rules and all P-001..P-501 sheet viewport layout checks", () => {
