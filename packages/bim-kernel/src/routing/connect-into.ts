@@ -10,11 +10,12 @@ import { asElementId, type BimElement, type ElementId, type ModelState, type Vec
 import { workAxes, workingAngleOf } from "../work-frame";
 import { Chain } from "./command-chain";
 import { FLEX_DOMAIN, FLEX_LENGTH_WARNING_MM } from "./flex";
-import { connectorSize, isPlumbRiserSegment, isVertical, partConnector, portInfo, segmentAxisLengthMm } from "./geometry";
+import { connectorSize, hostHalfHeight, isPlumbRiserSegment, isVertical, partConnector, portInfo, segmentAxisLengthMm } from "./geometry";
 import { frameShiftMm } from "./levels-across";
 import { resolveSegmentFlowSign } from "./flow-direction";
 import { isGravity } from "./pipe/design";
 import { pipeBranchForAngle } from "./pipe/families";
+import { drawnWidth } from "./pipe/geometry";
 import { isPitchedOrLevel, isPumpedEndpoint, isPumpedSegment } from "./pipe/gravity";
 import { connectorDomainOf } from "./rules";
 import { planDistanceToRun, runsNear } from "./run-index";
@@ -379,7 +380,7 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
       if (sloped && !(trunkGravity && isPitchedOrLevel(trunk))) return [refused(`the ${runLabel(elements, trunk)} slopes, and an end drops only into the top of a level run or a sloped drain. Move ${end.label} off the run and connect it from the side`)];
       const face = d.z < 0 ? "top" : "bottom";
       if (face === "bottom" && gravity) return [refused("a gravity branch can't rise into the bottom of a drain")];
-      return [{ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [H], elevationMm: r3(zT + (face === "top" ? halfHeight(trunk) : -halfHeight(trunk))) }] }];
+      return [{ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [H], elevationMm: r3(zT + (face === "top" ? hostHalfHeight(trunk.size) : -hostHalfHeight(trunk.size))) }] }];
     }
     // A part's connector facing up or down, off a run that flex is made in: a short rigid branch, then flex into the connector.
     if (trunk.domain === FLEX_DOMAIN && end.part) {
@@ -404,8 +405,8 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     // A rigid vertical end below or above a level flex-capable trunk: tap the trunk's bottom or top face directly instead of jogging out to its side.
     const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
     if (trunk.domain === FLEX_DOMAIN && !sloped) {
-      const bottom = zT - halfHeight(trunk);
-      const top = zT + halfHeight(trunk);
+      const bottom = zT - hostHalfHeight(trunk.size);
+      const top = zT + hostHalfHeight(trunk.size);
       const [c1, c2] = orthoCorners(P, H);
       const distinct = (c: Vec2) => Math.hypot(c.x - P.x, c.y - P.y) > 1 && Math.hypot(c.x - H.x, c.y - H.y) > 1;
       const bends = [c1, c2].filter(distinct);
@@ -448,8 +449,8 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     const lastResort = slopedRises([H], straight.z, [mid(0.5), mid(0.75)]);
     const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
     if (!sloped) {
-      const top = straight.z + halfHeight(trunk);
-      const bottom = straight.z - halfHeight(trunk);
+      const top = straight.z + hostHalfHeight(trunk.size);
+      const bottom = straight.z - hostHalfHeight(trunk.size);
       if (P.z > top + minStraight) {
         out.push({ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face: "top" }, points: [H], elevationMm: r3(P.z) }] });
       } else if ((!gravity || pumped) && P.z < bottom - minStraight) {
@@ -458,7 +459,7 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     }
     return [...out, ...lastResort];
   }
-  if (facing > halfWidth(trunk) && across < 1 && Math.abs(P.z - straight.z) <= 1) {
+  if (facing > drawnWidth(trunk.size) / 2 && across < 1 && Math.abs(P.z - straight.z) <= 1) {
     // Facing the run at its own height and close to it: straight on. What fits is the router's to say, as for a longer leg.
     out.push(route([straight.at]));
     // Too short a leg for a straight piece: the end's own run gives up the difference, as dragging that end onto the run does.
@@ -503,8 +504,8 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
   const { at: H, z } = onTrunk(P1);
   if (off(P1, H) < clear) {
     // An end over (or below) the run, facing along it: out, then straight vertically into the run's top or bottom.
-    const top = z + halfHeight(trunk);
-    const bottom = z - halfHeight(trunk);
+    const top = z + hostHalfHeight(trunk.size);
+    const bottom = z - hostHalfHeight(trunk.size);
     const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
     if (sloped && !(trunkGravity && isPitchedOrLevel(trunk))) return [refused(`the ${runLabel(elements, trunk)} slopes, and an end drops only into the top of a level run or a sloped drain. Move ${end.label} off the run and connect it from the side`)];
     const [c1, c2] = orthoCorners(P1, H);
@@ -527,7 +528,7 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
       out.push(...faceAttempts("bottom", bottom));
       return out;
     }
-    if (facing > halfWidth(trunk) && across < 1) {
+    if (facing > drawnWidth(trunk.size) / 2 && across < 1) {
       // Beside the run, not over it. A drain may still arrive on its own fall; otherwise the height change has no room for its fittings.
       const rise = lengthText(Math.abs(P.z - straight.z), unitSystemOf(model));
       const why = `${end.label} faces the ${runLabel(elements, trunk)} from ${lengthText(facing, unitSystemOf(model))} away and ${rise} ${P.z > straight.z ? "above" : "below"} it, too close for the fittings that height change takes. Shorten that run so its end is further back, or bring it to the ${runLabel(elements, trunk)}'s height`;
@@ -537,17 +538,6 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
   }
   out.push(...levelWays([P1, H], z, [P1]));
   return out;
-}
-
-/** Half the run's height: the distance from its centreline to its top. */
-function halfHeight(trunk: RunSegment): number {
-  return trunk.size.shape === "rect" || trunk.size.shape === "oval" ? trunk.size.height / 2 : trunk.size.shape === "round" ? trunk.size.diameter / 2 : 0;
-}
-
-/** Half the run's width: the distance from its centreline to its side. */
-function halfWidth(trunk: RunSegment): number {
-  const { size } = trunk;
-  return size.shape === "rect" || size.shape === "oval" ? size.width / 2 : size.shape === "round" ? size.diameter / 2 : size.shape === "pipe" ? size.nominalMm / 2 : 0;
 }
 
 /** Why a drain can't join from lower down, whatever leg was tried: null when that isn't what stops it. */
