@@ -7,7 +7,7 @@ import { placeOfHit } from "./solid-batch";
 import type { HandHold } from "./walk-grip";
 import { clearAhead, findHold, findLeanBeyond, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Leans, type Ledge, type Standing } from "./walk-climb";
 import { KEY_TILT_RADPS, KEY_TURN_RADPS, onWalkFocusLost, WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
-import { arrowsBelongTo, GAME_WALK_ACTIONS, isTyping, lookKeyOf, walkKeyOf, type LookKey, type WalkKey } from "./walk-keys";
+import { arrowsBelongTo, dialogOwnsWalkKey, GAME_WALK_ACTIONS, isTyping, lookKeyOf, walkKeyOf, type LookKey, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
 import type { CameraModeClaim } from "./viewer";
 
@@ -1764,7 +1764,7 @@ export class GameWalkController {
       const onKeyDown = (e: KeyboardEvent) => {
         if (!this.active) return;
         if (isTyping(e.target)) return;
-        if (e.isComposing || (e.target instanceof Element && e.target.closest('dialog[open], [role="dialog"], [role="alertdialog"]'))) return;
+        if (dialogOwnsWalkKey(e)) return;
 
         if (e.code === "Escape") {
           if (e.defaultPrevented) return;
