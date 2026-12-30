@@ -151,17 +151,11 @@ function rotatePlan(dx: number, dy: number, deg: number): Vec2 {
 function orientedCorners(center: Vec3, lengthMm: number, widthMm: number, rotationDeg: number): readonly [Vec2, Vec2, Vec2, Vec2] {
   const hx = lengthMm / 2;
   const hy = widthMm / 2;
-  const offsets: readonly [number, number][] = [
-    [-hx, -hy],
-    [hx, -hy],
-    [hx, hy],
-    [-hx, hy],
-  ];
-  const corners = offsets.map(([ox, oy]) => {
+  const at = (ox: number, oy: number): Vec2 => {
     const r = rotatePlan(ox, oy, rotationDeg);
     return { x: center[0] + r.x, y: center[1] + r.y };
-  });
-  return [corners[0]!, corners[1]!, corners[2]!, corners[3]!];
+  };
+  return [at(-hx, -hy), at(hx, -hy), at(hx, hy), at(-hx, hy)];
 }
 
 function unionBoxes(a: SavedOperationBox, b: SavedOperationBox): SavedOperationBox {
@@ -273,7 +267,8 @@ export function resolveSavedOperationSteps(
   let totalBounds: SavedOperationBox | null = null;
 
   for (let i = 0; i < op.steps.length; i++) {
-    const step = op.steps[i]!;
+    const step = op.steps[i];
+    if (!step) continue;
     const frame = step.frame ?? "local";
     const worldXY = frame === "world"
       ? { x: step.deltaMm[0], y: step.deltaMm[1] }
@@ -319,6 +314,6 @@ export function resolveSavedOperationSteps(
     startCenterMm,
     endCenterMm: cursor,
     steps: resolvedSteps,
-    totalBounds: totalBounds!,
+    totalBounds: totalBounds ?? { min: startCenterMm, max: startCenterMm },
   };
 }

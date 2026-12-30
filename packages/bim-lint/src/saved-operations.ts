@@ -397,6 +397,7 @@ export function evaluateSavedOperation(
       try {
         pieces = body.pieces();
       } catch {
+        // not skipped: recorded as an explicit unchecked reason on both the step and operation report
         const msg = `Geometry for nearby element "${bodyLabel(ctx, body)}" is unavailable.`;
         stepUnchecked.push(msg);
         addUnchecked(msg);
