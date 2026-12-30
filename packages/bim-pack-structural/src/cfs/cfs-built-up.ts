@@ -4,7 +4,7 @@ import { availableStrength, CheckList, type CfsCheck } from "./cfs-check";
 import { cfsEditionOf, underEdition } from "./cfs-edition";
 import { cfsHoleSchema, cfsMemberSchema, shapeOf } from "./cfs-member";
 import { cfsGross, type CfsShape } from "./cfs-section";
-import { axialCompression, CFS_E, CFS_G, effectiveArea, effectiveBending, lateralStress, serviceInertia, shortColumnCaution, strongAxisBending, webCrippling, webShear, type CfsMaterial, type CfsStrength } from "./cfs-strength";
+import { axialCompression, CFS_E, CFS_G, clearSaid, effectiveArea, effectiveBending, lateralStress, pressesAcross, serviceInertia, shortColumnCaution, strongAxisBending, webCrippling, webShear, type CfsMaterial, type CfsStrength, type CripplingCase } from "./cfs-strength";
 
 /**
  * Two C-sections fastened into one member: studs back to back as a column, and
@@ -170,7 +170,11 @@ export const cfsHeaderSchema = z.strictObject({
   /** Length of bearing on the jacks at each end. */
   bearingIn: plus,
   /** The largest load arriving at one place, such as a cripple's, and its length along the header. */
-  concentrated: z.strictObject({ loadLb: plus, lengthIn: plus }).optional(),
+  concentrated: z.strictObject({
+    loadLb: plus, lengthIn: plus,
+    /** Clear along the header from the nearest such load to the edge of a jack. Under 1.5 webs the two press on one piece of web. Left out, it is taken as farther. */
+    clearIn: z.number().finite().min(-60).optional(),
+  }).optional(),
   /** Box: the track that load comes through, and which way its flanges point. Only flanges lapping the header's own webs help it. */
   topTrack: z.strictObject({ thicknessIn: plus, flangeIn: plus, flanges: z.enum(["down_over_header", "up"]) }).optional(),
   /** Back to back: rows of fasteners through both webs. */
@@ -207,8 +211,10 @@ function headerChecks(i: z.output<typeof cfsHeaderSchema>): CfsHeader | { refuse
   const ma = list.strength("bending", "Bending", "lbf.ft", M, bends, 2);
   const va = list.strength("shear", "Shear", "lbf", V, webShear(s, m), 2);
   if (ma !== null && va !== null) list.sum("bending_shear", "Bending with shear", Array.from({ length: 51 }, (_, n) => (n / 100) * L).reduce((big, x) => Math.max(big, Math.hypot((w * x * (L - x)) / 2 / ma, (w * (L / 2 - x)) / va)), 0), 1, "H2", "the worst place along the header");
-  const web = (at: "end-one-flange" | "interior-one-flange", N: number) => webCrippling(s, m, N, at, { builtUp: !box });
-  list.strength("end", "Reaction on the webs at each jack", "lbf", V, web("end-one-flange", i.bearingIn), 2);
+  const web = (at: CripplingCase, N: number) => webCrippling(s, m, N, at, { builtUp: !box });
+  const clear = i.concentrated?.clearIn;
+  const crossed = pressesAcross(s, clear);
+  list.strength("end", "Reaction on the webs at each jack", "lbf", V, clearSaid(web(crossed ? "end-two-flange" : "end-one-flange", i.bearingIn), clear, crossed), 2);
   if (i.concentrated) {
     const P = i.concentrated.loadLb / 1000 / 2;
     let crip = web("interior-one-flange", i.concentrated.lengthIn);
@@ -216,11 +222,18 @@ function headerChecks(i: z.output<typeof cfsHeaderSchema>): CfsHeader | { refuse
     // S240-15 B3.3.2.3, with the 0.0346 in it prints for the track whatever the track is.
     const laps = box && t?.flanges === "down_over_header" && t.thicknessIn >= 0.0346 - 1e-9 && t.flangeIn >= 1 && s.depthIn <= 12 && s.thicknessIn >= 0.0346 - 1e-9;
     if (crip.ok && laps) { const alpha = Math.max(1, (2.3 * 0.0346) / s.thicknessIn); crip = { ...crip, nominal: crip.nominal * alpha, safety: 1.8, phi: 0.85, clause: `S240-15 B3.3.2.3, S100 ${crip.clause}`, notes: [`alpha ${alpha.toFixed(3)} for the track over it`] }; }
-    list.strength("concentrated", "Load at one place on the webs", "lbf", P, crip, 2);
-    if (crip.ok) {
+    const near = crossed ? web("end-two-flange", i.concentrated.lengthIn) : null;
+    list.strength("concentrated", "Load at one place on the webs", "lbf", P, clearSaid(near ?? crip, clear, crossed), 2);
+    if (crip.ok && (!near || near.ok)) {
       const asd = i.method === "ASD";
       const [k, most, clause] = laps ? [1, asd ? 1.5 / 1.85 : 1.5 * 0.85, "S240-15 B3.3.2.5"] : box ? [0.91, asd ? 1.33 / 1.7 : 1.33 * 0.9, "H3(a)"] : [0.88, asd ? 1.46 / 1.7 : 1.46 * 0.9, "S240-15 B3.3.1.5, S100 H3(b)"];
-      list.sum("bending_crippling", "Bending with web crippling", (k * P) / crip.nominal + M / bends.nominal, most, clause, "the load taken at the place of largest moment");
+      const mid = (k * P) / crip.nominal + M / bends.nominal;
+      // The box header's own sum is for a load away from the jacks. Beside one, S100's stands.
+      const [kn, mostNear] = box ? [0.91, asd ? 1.33 / 1.7 : 1.33 * 0.9] : [k, most];
+      const x = Math.min(L / 2, i.bearingIn + Math.max(0, clear ?? 0) + i.concentrated.lengthIn / 2);
+      const beside = near?.ok ? (kn * P) / near.nominal + (w * x * (L - x)) / 2 / bends.nominal : 0;
+      if (beside / mostNear > mid / most) list.sum("bending_crippling", "Bending with web crippling", beside, mostNear, box ? "H3(a)" : clause, "the load nearest a jack, with the moment there");
+      else list.sum("bending_crippling", "Bending with web crippling", mid, most, clause, "the load taken at the place of largest moment");
     }
   }
   if (!box) {

@@ -132,7 +132,7 @@ describe("Showcase S-631", () => {
 
   it("names a section its verified roll former can't make, and one nobody verified", () => {
     const machine = { machine: "TEST", kinds: ["stud" as const, "track" as const, "channel" as const], depthsIn: [1.5, 6] as [number, number], flangesIn: [0.5, 1.25, 1.625], lipIn: 0.5, mils: [54], maxFyKsi: 50, source: "TEST sheet", status: "verified" as const };
-    expect(steel(change(model, (s) => ({ ...s, rollFormer: machine }))).findings.filter((f) => f.code === "cannot-roll").map((f) => f.subject)).toEqual(["800S162-54"]);
+    expect(steel(change(model, (s) => ({ ...s, rollFormer: machine }))).findings.filter((f) => f.code === "cannot-roll").map((f) => f.subject)).toEqual(["800S162-68"]);
     expect(steel(change(model, (s) => ({ ...s, rollFormer: { ...machine, status: "unverified" } }))).findings.some((f) => f.code === "cannot-roll")).toBe(false);
   });
 

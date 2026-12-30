@@ -110,6 +110,12 @@ const steelOf = (products: readonly CfsProduct[], d: CfsWallDesign, designation:
   };
 };
 
+/** Clear along a header from the cripple nearest a jack to the edge of that jack, inches. Under zero, the cripple stands over it. */
+export function clearOfJacks(header: CfsWallMember, cripples: readonly CfsWallMember[], openingMm: number): number {
+  const jack = (header.lengthMm - openingMm) / 2;
+  return Math.min(...cripples.map((c) => Math.min(c.u0 - (header.u0 + jack), header.u1 - jack - c.u1))) / IN;
+}
+
 export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
   const { settings: s, design: d, members, openings } = i;
   const [sys, l] = [s.systems, s.layout];
@@ -213,10 +219,10 @@ export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
       const target = `Header at ${nameOf(o)}, as assembled`;
       if (!plf) return [row(target, one.designation, on.map((m) => m.key), { refused: "State the load along the wall over this opening." })];
       const served = d.headerServicePlf[o.id] ?? d.headerServicePlf["*"];
-      const cripples = members.some((m) => m.openingId === o.id && m.key.includes("-cripple-t"));
+      const cripples = members.filter((m) => m.openingId === o.id && m.key.includes("-cripple-t"));
       const r = checkCfsHeader({
         ...steelOf(s.products, d, one.designation), ...said, assembly: h.assembly, detail: h.detail, spanFt: one.lengthMm / FT, uniformPlf: plf, bearingIn: (one.lengthMm - o.widthMm) / 2 / IN,
-        ...(cripples ? { concentrated: { loadLb: (plf * l.spacingMm) / FT, lengthIn: stud.shape.flangeIn } } : {}),
+        ...(cripples.length ? { concentrated: { loadLb: (plf * l.spacingMm) / FT, lengthIn: stud.shape.flangeIn, clearIn: clearOfJacks(one, cripples, o.widthMm) } } : {}),
         ...(h.topTrackFlanges ? { topTrack: { thicknessIn: track.shape.thicknessIn, flangeIn: track.shape.flangeIn, flanges: h.topTrackFlanges } } : {}), ...(h.fasteners ? { fasteners: h.fasteners } : {}),
         ...(served && d.spanOver ? { service: { uniformPlf: served, spanOver: d.spanOver, source: d.loadSource } } : {}),
       });

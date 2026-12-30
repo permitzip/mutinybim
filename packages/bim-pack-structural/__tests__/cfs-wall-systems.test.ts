@@ -9,6 +9,8 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type ScriptContext, type SteelWallInfo, type SteelWallSpec } from "@permitzip/bim-script";
+import { parseCfsDesignation } from "../src";
+import { webCrippling } from "../src/cfs/cfs-strength";
 
 installFirstPartyAddOns();
 const FEATURES: string[] = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, "graph:determinations"];
@@ -50,7 +52,7 @@ const spec = (wallId: string, systems?: Systems, design: object = {}, layout: ob
   wallId, ...(systems ? { systems } : {}),
   layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing", header: "800S162-54", jacks: 1, kings: 1, punchouts: { widthIn: 1.5, lengthIn: 4, spacingIn: 24, firstIn: 24, endClearIn: 10 }, bridging: { kind: "channel", designation: "150U050-54", maxSpacingMm: 48 * IN }, ...layout },
   design: {
-    method: "ASD", combination: S, loadSource: S, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: S, studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 450 }, headerServicePlf: { "*": 360 },
+    method: "ASD", combination: S, loadSource: S, fyKsi: 50, fuKsi: 65, trackFuKsi: 65, trackFyKsi: 50, materialSource: S, studAxialLb: 600, transversePsf: 18, servicePsf: 12, spanOver: 240, headerPlf: { "*": 400 }, headerServicePlf: { "*": 360 },
     seat: { gapIn: 0.125, source: S }, bracing: { perStudLb: 200, anchorLb: 1500, stiffnessLbPerIn: 2000, anchored: ["*"], source: S }, separately: { connections: S }, ...design,
   },
 });
@@ -88,6 +90,17 @@ it("closes every item it works out, and only those", async () => {
   expect(info.unresolved).toEqual([]);
   expect(info.engineering).toBe("complete");
   expect(new Set(items((await frame()).info) && Object.values(items((await frame()).info)))).toEqual(new Set(["stated", "open"]));
+});
+
+it("takes the cripple beside a jack as pressing the header's end from above", async () => {
+  // Cripples stand 16 in apart over a 48 in window, so one is within 1.5 webs of a jack.
+  const end = (i: SteelWallInfo) => row(i, "Header at").checks.find((c) => c.key === "end")!;
+  const near = end((await frame(full)).info);
+  expect(near.how).toMatch(/the load across from it is -?\d+\.\d in clear, under 1\.5 webs/);
+  const s = parseCfsDesignation("800S162-54", {});
+  if (!s.ok) throw new Error(s.reason);
+  const strength = webCrippling(s.shape, { fyKsi: 50, fuKsi: 65 }, 1.625, "end-two-flange");
+  expect(near.capacity).toBeCloseTo(strength.ok ? (2 * 1000 * strength.nominal) / 1.75 : 0, 0);
 });
 
 it("leaves an item open when any check behind it is not made or fails", async () => {

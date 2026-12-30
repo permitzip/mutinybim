@@ -2655,6 +2655,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "AISI S400", "AISI S230", "header", "uplift", "hold-down", "strap", "shear wall", "Type II", "built-up", "continuous", "torsion", "prescriptive"],
   },
   {
+    name: "steel-bracing-and-bearing",
+    title: "A steel girder's braces, bearings and joints",
+    builds: "Checks around one steel floor girder that its own bending leaves out, from SAMPLE loads: the web under each joist that sits on it and where one lands over a support, the same bearing with a stiffener, a joist's end with a clip angle to its rim track, the force each line of blocking has to hold with its connection and anchorage, and the same blocking when it is only drawn. Then a flat strap with close screws, told apart as screw, sheet and strap, and a hold-down to concrete with the result of its anchorage calculation.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "girder", "web crippling", "bearing stiffener", "clip angle", "bracing", "blocking", "bridging", "torsion", "anchorage", "screw", "strap", "hold-down"],
+  },
+  {
     name: "residential-foundation-layout",
     title: "House footings laid out from named bearing walls and posts",
     builds: "The foundation of a small house from the walls and posts named as bearing: strip footings that butt at corners and tees so concrete is counted once, 8 in stem walls, pads with pedestals under two posts, and a footing that steps down under a garden wall. Reads the concrete, checks soil pressure and footing strength from stated SAMPLE soil, bars and loads, shows a layout it refuses, and leaves an unnamed partition alone.",

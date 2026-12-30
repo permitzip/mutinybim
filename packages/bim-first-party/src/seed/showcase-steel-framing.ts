@@ -102,7 +102,7 @@ export function showcaseSteelFraming(): readonly Command[] {
     return component(elementId, "L1", CFS_WALL_CATEGORY, CFS_WALL_CLASS, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, ok(cfsWallValues({
       wallId,
       layout: {
-        stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing", header: "800S162-54", jacks: 1, kings: 1, coating: "G60",
+        stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing", header: "800S162-68", jacks: 1, kings: 1, coating: "G60",
         punchouts: { widthIn: 1.5, lengthIn: 4, spacingIn: 24, firstIn: 24, endClearIn: 10 }, bridging: { kind: "channel", designation: "150U050-54", maxSpacingMm: 48 * IN },
       },
       design: {

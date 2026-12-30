@@ -573,7 +573,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelSpans",
-    summary: "Check a lipped C-section joist, girt or stud over up to six spans, with overhangs, to AISI S100-16. patternPlf is placed on every combination of spans. Gives moments both ways, shear, the web at every support with the moment there, uplift at a support, deflection and each reaction. directStrength: {} uses the Direct Strength Method. The same check as calc struct.cfs_spans.",
+    summary: "Check a lipped C-section joist, girt or stud over up to six spans, with overhangs, to AISI S100-16. patternPlf is placed on every combination of spans. Gives moments both ways, shear, the web at every support with the moment there, uplift at a support, deflection and each reaction. Say how long each load at a place bears on the flange (bearingIn), or that it comes in through a connection to the web, and the web is checked under it, and as pressed from both sides where a support is within 1.5 webs. directStrength: {} uses the Direct Strength Method. The same check as calc struct.cfs_spans.",
     topics: ["direct strength method", "DSM", "structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential", "continuous", "cantilever", "joist", "girt"],
     signature: "steelSpans(input: SteelSpansInput): SteelSpansResult",
     example: kitExampleSource("steel-stud-systems"),
@@ -587,7 +587,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelHeader",
-    summary: "Check a box or back-to-back header to AISI S240 B3.3, the same rules in 2015 and 2020: bending, shear, webs under bearings and loads, the fasteners that join the pair, and deflection. detail names where the assembly is drawn as the standard shows it. The same check as calc struct.cfs_header.",
+    summary: "Check a box or back-to-back header to AISI S240 B3.3, the same rules in 2015 and 2020: bending, shear, webs under bearings and loads, the fasteners that join the pair, and deflection. concentrated.clearIn is how far the nearest such load is from a jack: under 1.5 webs the two press on the same web. detail names where the assembly is drawn as the standard shows it. The same check as calc struct.cfs_header.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential", "box header", "built-up"],
     signature: "steelHeader(input: SteelHeaderInput): SteelHeaderResult",
     example: kitExampleSource("steel-stud-systems"),
@@ -612,6 +612,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "CFS", "connector", "clip", "hanger", "strap", "bridging", "hold-down", "anchor", "connection", "product", "capacity", "allowable load", "screw", "embedment", "edge distance"],
     signature: "steelConnector(input: SteelConnectorInput): SteelConnectorResult",
     example: kitExampleSource("steel-stud-systems"),
+  },
+  {
+    name: "structural.steelBracing",
+    summary: "What a brace of a lipped C-section has to hold at each flange, by AISI S100-16 C2: from a load off the shear center, loads at places, load across the member and compression, with the stiffness compression asks for. rule far_flange is a joist or rafter that deck holds on its other flange (S240 B2.6 and B4.5), and wall is S240 B3.4.1. Each is compared with the piece's own strength, its connection, its stiffness and where a line of braces is anchored. What you leave out stays open: a piece that is only drawn braces nothing. The same check as calc struct.cfs_bracing.",
+    topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "CFS", "AISI S100", "AISI S240", "bracing", "bridging", "blocking", "torsion", "twist", "unbraced length", "anchorage", "stiffness"],
+    signature: "steelBracing(input: SteelBracingInput): SteelBracingResult",
+    example: kitExampleSource("steel-bracing-and-bearing"),
+  },
+  {
+    name: "structural.steelBearing",
+    summary: "Check a lipped C-section's web at one bearing. oppositeIn, the clear distance to the nearest load across from it, and endIn decide which of S100 G5's four cases it is. stiffener is a piece of stud or track fastened to the web (S100 F5.1 where it is thick enough, F5.2 where loads press on both flanges), and clipAngle a joist's end at its rim track (S240 B2.5.1). A stiffener no rule covers is said to be so and not counted. The same check as calc struct.cfs_bearing.",
+    topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "CFS", "AISI S100", "AISI S240", "web crippling", "bearing", "bearing stiffener", "web stiffener", "clip angle", "rim track", "joist"],
+    signature: "steelBearing(input: SteelBearingInput): SteelBearingResult",
+    example: kitExampleSource("steel-bracing-and-bearing"),
   },
   {
     name: "structural.steelShearWall",
@@ -4554,8 +4568,8 @@ export type SteelPanelSpec = {
   | { readonly kind: "sheathed"; readonly type?: "I" | "II"; readonly sheathing: SteelShearWallInput["sheathing"]; readonly collector?: SteelShearWallInput["collector"]; readonly anchorageUplift?: SteelShearWallInput["anchorageUplift"]; readonly measured?: SteelShearWallInput["measured"] });
 export type SteelEnd =
   /** seat: the largest gap allowed between the stud's end and the track, where it carries axial load. */
-  | { readonly kind: "track"; readonly thicknessIn: number; readonly fuKsi: number; readonly place?: "interior" | "opening_lips" | "opening_web"; /** The track's leg. S240-20 counts up to 2-3/8 in of it under one stud away from openings; 1-1/4 in where left out. */ readonly flangeIn?: number; /** Two studs have to say how they are put together, or their end isn't checked. A jamb is beside an opening: it needs track as thick as the studs and flangeIn 1.25. */ readonly pair?: "back_to_back" | "back_to_back_jamb" | "toe_to_toe"; readonly seat?: { readonly gapIn: number; readonly source: string } }
-  | { readonly kind: "slip_track"; readonly thicknessIn: number; readonly fyKsi: number; readonly legIn: number; readonly gapIn: number; readonly studSpacingIn: number }
+  | { readonly kind: "track"; readonly thicknessIn: number; readonly fuKsi: number; /** Yield strength, and the screws through its legs by number, against the tested range. */ readonly fyKsi?: number; readonly screwNo?: number; /** one_flange: not fastened to both of the track's legs. */ readonly fastened?: "both_flanges" | "one_flange"; readonly place?: "interior" | "opening_lips" | "opening_web"; /** The track's leg. S240-20 counts up to 2-3/8 in of it under one stud away from openings; 1-1/4 in where left out. */ readonly flangeIn?: number; /** Two studs have to say how they are put together, or their end isn't checked. A jamb is beside an opening: it needs track as thick as the studs and flangeIn 1.25. */ readonly pair?: "back_to_back" | "back_to_back_jamb" | "toe_to_toe"; readonly seat?: { readonly gapIn: number; readonly source: string } }
+  | { readonly kind: "slip_track"; readonly thicknessIn: number; readonly fyKsi: number; readonly legIn: number; readonly gapIn: number; readonly studSpacingIn: number; readonly screwNo?: number; /** From the stud's web to where the track ends. */ readonly endClearIn?: number }
   | { readonly kind: "bearing"; readonly lengthIn: number } | { readonly kind: "connector"; readonly source: string };
 export interface SteelRollFormer { readonly machine: string; readonly kinds: readonly ("stud" | "track" | "channel")[]; /** Webs as a range or a list; leave out what the maker doesn't say. */ readonly depthsIn?: readonly [number, number]; readonly websIn?: readonly number[]; readonly flangesIn?: readonly number[]; readonly flangeRangeIn?: readonly [number, number]; readonly lipIn?: number; readonly mils?: readonly number[]; readonly thicknessIn?: readonly [number, number]; readonly maxFyKsi?: number; readonly source: string; readonly revision?: string; readonly status: "verified" | "unverified"; readonly checked?: { readonly how: "document" | "measured"; readonly record: string; readonly on: string } }
 export type SteelProduct = NonNullable<SteelWallSpec["products"]>[number];
@@ -4650,7 +4664,9 @@ export interface SteelRoofLayout {
   readonly rafters?: Readonly<Record<string, { readonly double?: boolean; readonly skip?: boolean }>>; readonly coating?: string;
 }
 /** What holds each flange, and how far apart in inches, or "held" for something along all of it. */
-export interface SteelDeckBracing { readonly topIn?: number | "held"; readonly bottomIn?: number | "held"; /** The free end past the last support can't move sideways or twist. */ readonly freeEndHeld?: boolean; readonly source: string }
+export interface SteelDeckBracing { readonly topIn?: number | "held"; readonly bottomIn?: number | "held"; /** The free end past the last support can't move sideways or twist. */ readonly freeEndHeld?: boolean; readonly source: string;
+  /** What a brace between members is built to hold at each flange, its fastening, and where a line of them is anchored. The force each has to hold is then checked. Left out, a finding says the force and nothing is checked. */
+  readonly holds?: { readonly strengthLb: number; readonly connectionLb: number; readonly membersPerAnchor: number; readonly anchorLb: number; readonly source: string } }
 export type SteelDeckConnection = "seat" | "joist_beam" | "tail_header" | "header_trimmer" | "girder_seat" | "rafter_wall" | "rafter_ridge" | "rafter_hip" | "hip_wall" | "hip_ridge" | "rafter_valley" | "valley_wall" | "valley_ridge" | "valley_plate" | "ridge_ridge" | "tie_rafter" | "post_ends";
 export type SteelDeckItem = "truss_design" | "truss_bracing" | "edges" | "supports" | "diaphragm" | "built_up" | "uplift" | "other_loads" | "vibration" | "valley_plates" | "ties";
 export interface SteelDeckDesign {
@@ -4670,7 +4686,9 @@ export interface SteelDeckDesign {
   /** Available strength of one joint by the stated method, from its own calculation or its maker's document. As a product, only within that document's limits: the members' steel comes from the framing. */
   readonly connections?: Readonly<Partial<Record<SteelDeckConnection, { readonly availableLb: number; readonly upliftLb?: number; readonly source: string } | { readonly product: SteelConnectorProduct; readonly installed: Omit<SteelConnectorInstalled, "memberMils" | "memberFuKsi"> }>>>;
   /** Loads on one member besides the floor's or roof's own, by its beam key. */
-  readonly members?: Readonly<Record<string, { readonly uniformPlf?: number; readonly points?: readonly { readonly atMm: number; readonly loadLb: number }[]; readonly source: string }>>;
+  readonly members?: Readonly<Record<string, { readonly uniformPlf?: number; readonly points?: readonly { readonly atMm: number; readonly loadLb: number; /** How long it bears on the top flange, or "web" through a connection. */ readonly bearingIn?: number | "web" }[]; readonly source: string }>>;
+  /** A stiffener on a member's web, by its beam key, at every place it bears and under everything that sits on it. */
+  readonly stiffeners?: Readonly<Record<string, SteelStiffener>>;
   /** Loads on part of the floor or roof, placed on plan: equipment, a partition, a snow drift, a pond. */
   readonly placed?: readonly SteelPlacedLoad[];
   /** The same framing under other loads, each checked as well, and the worst of them kept for each check: snow on one side only. */
@@ -4785,7 +4803,7 @@ export interface CfsMemberInput {
   /** Strong-axis moment held along the whole length, as from an off-center load. */
   readonly momentLbFt?: number;
   /** A load at one place on the web, and how much of the length it bears on. */
-  readonly concentrated?: { readonly loadLb: number; readonly lengthIn: number };
+  readonly concentrated?: { readonly loadLb: number; readonly lengthIn: number; /** Clear from the nearest such load to an end bearing's edge. Under 1.5 webs the two press on one piece of web. */ readonly clearIn?: number; /** Clear to the nearest hole. */ readonly holeClearIn?: number };
   /** Both ends, or the bottom one where top is given. */
   readonly end?: SteelEnd; readonly top?: SteelEnd;
   /** Bending about the weak axis at the same time. fcrdKsi is the stress at which the lips buckle with their flanges, from an analysis; a lower bound stands in. */
@@ -4805,6 +4823,10 @@ export interface SteelScrewInput {
   readonly head: { readonly thicknessIn: number; readonly fyKsi?: number; readonly fuKsi: number }; readonly far: { readonly thicknessIn: number; readonly fyKsi?: number; readonly fuKsi: number };
   readonly screw: { readonly size: string; readonly diameterIn: number; readonly nominalShearLb: number; /** For tension: the head or washer across, and the screw's own strength. */ readonly headIn?: number; readonly nominalTensionLb?: number; readonly source: string };
   readonly count: number; readonly shearLb: number; readonly tensionLb?: number; readonly spacingIn?: number; readonly edgeIn?: number; /** To the end the shear pushes the screws toward, for tearing out. edgeIn where left out. */ readonly endIn?: number; readonly loadSource: string; readonly method: "ASD" | "LRFD";
+  /** framing: S240 B1.5.1.3, which counts 80% of screws 2 to 3 diameters apart and asks for 3 diameters toward the end the load pushes to. */
+  readonly spacingRule?: "s100" | "framing";
+  /** A flat strap the shear pulls: its yielding, and rupture where that many screws stand side by side (across). */
+  readonly strap?: { readonly of: "head" | "far"; readonly widthIn: number; readonly across: number; readonly staggered?: { readonly steps: number; readonly alongIn: number; readonly acrossIn: number } };
 }
 export interface SteelScrewResult extends SteelCheck { readonly joint: readonly SteelCheck[]; readonly complete: boolean; readonly passes: boolean }
 export interface SteelWallOptionInput { readonly name: string; readonly stud?: string; readonly track?: string; readonly spacingMm?: number; readonly header?: string; readonly jacks?: number; readonly kings?: number; readonly products?: readonly SteelProduct[] }
@@ -4843,7 +4865,9 @@ export interface SteelSpansInput extends SteelStated {
   readonly directStrength?: SteelDirectStrength;
   readonly count?: 1 | 2; readonly spansFt: readonly number[]; readonly leftOverhangFt?: number; readonly rightOverhangFt?: number; readonly bearingIn: number | readonly number[];
   /** Down is positive. patternPlf may sit on any spans. */
-  readonly steadyPlf: number; readonly patternPlf?: number; readonly points?: readonly { readonly atFt: number; readonly loadLb: number }[];
+  readonly steadyPlf: number; readonly patternPlf?: number; readonly points?: readonly { readonly atFt: number; readonly loadLb: number; /** How long it bears on the flange, or "web" through a connection. Left out, the web under it is not checked and the result is incomplete. */ readonly bearingIn?: number | "web"; readonly holeClearIn?: number }[];
+  /** Each at a support, counted from 1, or under a load at a place. */
+  readonly stiffeners?: readonly (SteelStiffener & { readonly support?: number; readonly atFt?: number })[];
   readonly service?: { readonly steadyPlf: number; readonly patternPlf?: number; readonly points?: readonly { readonly atFt: number; readonly loadLb: number }[]; readonly spanOver: number; readonly source: string };
   /** Between braces of each flange, or "held". */
   readonly braces: { readonly topIn: number | "held"; readonly bottomIn: number | "held"; readonly source: string }; readonly freeEndHeld?: boolean; readonly kPhi?: CfsMemberInput["kPhi"];
@@ -4860,7 +4884,7 @@ export interface SteelBuiltUpColumnInput extends SteelStated {
 export interface SteelBuiltUpColumnResult extends SteelChecked { readonly acts: "together" | "apart"; readonly why: readonly string[]; readonly slendernessTogether: number }
 export interface SteelHeaderInput extends SteelStated {
   /** The edition of S240 its rules are cited to. 2015 where left out. */ readonly edition?: "2015" | "2020";
-  readonly assembly: "back_to_back" | "box"; readonly detail: string; readonly spanFt: number; readonly uniformPlf: number; readonly bearingIn: number; readonly concentrated?: { readonly loadLb: number; readonly lengthIn: number };
+  readonly assembly: "back_to_back" | "box"; readonly detail: string; readonly spanFt: number; readonly uniformPlf: number; readonly bearingIn: number; readonly concentrated?: { readonly loadLb: number; readonly lengthIn: number; readonly clearIn?: number };
   readonly topTrack?: { readonly thicknessIn: number; readonly flangeIn: number; readonly flanges: "down_over_header" | "up" }; readonly fasteners?: { readonly spacingIn: number; readonly gaugeIn: number; readonly tensionLb: number; readonly source: string }; readonly service?: { readonly uniformPlf: number; readonly spanOver: number; readonly source: string };
 }
 export interface SteelHeaderResult extends SteelChecked { readonly endReactionLb: number }
@@ -4888,9 +4912,32 @@ export interface SteelConnectorInstalled { readonly substrate: SteelSubstrate; r
 export interface SteelConnectorInput {
   readonly product: SteelConnectorProduct; readonly installed: SteelConnectorInstalled; readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string;
   readonly demand: { readonly downLb?: number; readonly upLb?: number; readonly alongLb?: number; readonly outLb?: number };
+  /** What the calculation of the concrete, masonry or wood behind it came to. */
+  readonly substrateCheck?: { readonly calc: "struct.anchorage" | "struct.masonry_anchor" | "struct.wood_anchorage" | "other"; readonly ratio: number; readonly source: string };
 }
 /** applies: whether the document's strengths hold for what is installed. */
 export interface SteelConnectorResult extends SteelChecked { readonly applies: boolean; readonly external: readonly string[] }
+export interface SteelBracingInput {
+  /** The edition of S240. 2015 where left out. */ readonly edition?: "2015" | "2020";
+  readonly designation: string; readonly dimensions?: CfsMemberInput["dimensions"]; readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string;
+  readonly rule: "both_flanges" | "far_flange" | "wall"; readonly lengthFt: number; /** From the left end. The ends are held as well. */ readonly bracesFt: readonly number[];
+  readonly uniformPlf?: number; readonly points?: readonly { readonly atFt: number; readonly loadLb: number }[]; /** From the middle of the web to where the load lands, toward the lips. */ readonly offsetIn?: number;
+  /** Load across the flanges, on the top one. */ readonly acrossPlf?: number; readonly axialLb?: number;
+  readonly brace: { readonly kind: string; readonly strengthLb?: number; readonly connectionLb?: number; readonly stiffnessLbPerIn?: number; /** How many members a line gathers before it is anchored. */ readonly membersPerAnchor?: number; readonly anchorLb?: number; readonly angleDeg?: number; /** It holds both flanges, or for far_flange the one deck does not. */ readonly holds?: boolean; readonly source: string };
+  /** far_flange: deck that S240 B2.6(b) or B4.5 counts, and how far apart the members stand. */ readonly deck?: { readonly detail: string; readonly meets: true; readonly memberSpacingIn?: number };
+}
+export interface SteelBracingResult extends SteelChecked { readonly braces: readonly { readonly atFt: number; readonly topLb: number; readonly bottomLb: number }[]; readonly forceLb: number; readonly gatheredLb: number | null; readonly stiffnessLbPerIn: number }
+/** A piece of stud or track fastened to a web through its own. fullBearing: both its flanges stand on the bearing. fitted: cut to bear tightly on the flange, which S100 F5.1 needs. */
+export interface SteelStiffener { readonly designation: string; readonly fyKsi: number; readonly lengthIn: number; readonly fasteners: number; readonly firstFastenerIn: number; readonly fullBearing: boolean; readonly fitted?: boolean; readonly source: string }
+export interface SteelBearingInput extends SteelStated {
+  readonly edition?: "2015" | "2020"; readonly count?: 1 | 2; readonly loadLb: number; readonly bearingIn: number;
+  /** Clear from the bearing to the member's nearer end. */ readonly endIn: number; /** Clear to the nearest load across from it, 0 where it is straight across, or "none". */ readonly oppositeIn: number | "none";
+  readonly hole?: { readonly depthIn: number; readonly lengthIn: number; readonly spacingIn: number; readonly endClearIn: number }; readonly holeClearIn?: number; readonly stiffener?: SteelStiffener;
+  /** In place of stiffener: a clip angle between a joist's end and its rim track. */
+  readonly clipAngle?: { readonly legIn: number; readonly thicknessIn: number; readonly fyKsi: number; readonly lengthIn: number; readonly screwNo: number; readonly screwsPerLeg: number; readonly rim: { readonly designation: string; readonly fyKsi: number; readonly source: string }; readonly source: string };
+}
+/** bareLb: the web alone, nominal. */
+export interface SteelBearingResult extends SteelChecked { readonly at: "end-one-flange" | "interior-one-flange" | "end-two-flange" | "interior-two-flange"; readonly bareLb: number | null }
 export interface SteelUpliftInput {
   readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string; readonly materialSource: string; /** Net, on one stud. */ readonly upliftLb: number;
   readonly stud: Pick<SteelStated, "designation" | "dimensions" | "fyKsi" | "fuKsi">; readonly track: Pick<SteelStated, "designation" | "dimensions" | "fyKsi" | "fuKsi">;
