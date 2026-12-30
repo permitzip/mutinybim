@@ -1,5 +1,6 @@
 import { STARTER_WALL_BOX_GEOMETRY, STARTER_WALL_BOX_PARAMS } from "@permitzip/bim-kernel";
 import type { ClearanceZone, Dim, ParamDef, PartConnector, PartPrimitive, PartTypeDefinition, SymbolPrimitive, LibraryEntry } from "@permitzip/bim-kernel";
+import { sourcePortTypes } from "./source-ports";
 import { DISCONNECT_STOCK } from "./disconnect-stock";
 import { ELECTRICAL_MATERIAL } from "../materials";
 import { dedicatedSpaceZone } from "../calc/working-space";
@@ -185,6 +186,12 @@ function equipmentConnections(version: string, revision: 1 | 2): LibraryEntry[] 
 }
 
 export function electricalStarterTypes(version: string): LibraryEntry[] {
+  const starters = originalStarters(version);
+  const current = sourcePortTypes(starters);
+  return [...starters.filter(t => !current.replaced.has(t.id)), ...current.entries];
+}
+
+function originalStarters(version: string): LibraryEntry[] {
   const SWITCH: LibraryEntry = {
     id: "builtin:switch-single-pole@1",
     definition: {
@@ -420,7 +427,9 @@ function makeupAirUnit(version: string): LibraryEntry {
 export function supersededElectricalStarterTypes(version: string): LibraryEntry[] {
   const original = cabinetV1Types(version);
   const stacks = distributionTypes(version, 1).filter(t => t.id.startsWith("builtin:meter-stack-"));
-  return [makeupAirUnitV1(version), ...original, ...original.map((t) => mountedCabinet(t, 2)), ...equipmentConnections(version, 1), ...stacks];
+  const previous = originalStarters(version);
+  const { replaced } = sourcePortTypes(previous);
+  return [makeupAirUnitV1(version), ...original, ...original.map((t) => mountedCabinet(t, 2)), ...equipmentConnections(version, 1), ...stacks, ...previous.filter(t => replaced.has(t.id))];
 }
 
 const choice = (name: string, label: string, choices: string[]): ParamDef => ({ name, label, kind: "choice", choices });

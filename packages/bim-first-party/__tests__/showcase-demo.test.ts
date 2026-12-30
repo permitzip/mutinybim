@@ -1556,7 +1556,7 @@ describe("createShowcaseDemoModel", () => {
         .flatMap((p) => p.kind === "text" ? [p.text] : []).join(" ").replace(/\u00a0/g, " ");
       expect(text).toContain(`${outage.lost.length} loads lost, ${outage.rooms.length} rooms affected, ${outage.held.length} held`);
       expect(text).toContain(" / 1 declared / ");
-      expect(text).toContain("2 generators, 4 UPS");
+      expect(text).toContain("3 generators, 4 UPS");
       expect(text).toContain(`${lifeSafety.traced} traced, ${lifeSafety.onOwnBattery} on battery, ${lifeSafety.findings.length} untraced`);
       return { outage, lifeSafety };
     };
@@ -1771,6 +1771,7 @@ describe("createShowcaseDemoModel", () => {
       "E-153",
       "E-154",
       "E-155",
+      "E-162",
       "E-170",
       "E-201",
       "E-202",

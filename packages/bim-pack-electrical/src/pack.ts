@@ -56,7 +56,6 @@ import { ELECTRICAL_CALCS, PREVIEW_ELECTRICAL_CALCS } from "./calc/plugins";
 import { conduitBoxes } from "./library/conduit-boxes";
 import { deviceProducts, earlierDeviceProducts } from "./library/device-products";
 import { gearProducts } from "./library/gear-products";
-import { sourcePortTypes } from "./library/source-ports";
 import { fireAlarmProducts } from "./library/fire-alarm-products";
 import { electricalStarterTypes, supersededElectricalStarterTypes } from "./library/electrical";
 import { ELECTRICAL_LINT_RULES } from "./lint";
@@ -361,14 +360,12 @@ const earlierStarters = supersededElectricalStarterTypes(BUILTIN_LIBRARY_VERSION
 const productBases = [...BUILTIN_PART_TYPES, ...electricalStarters];
 // Manufacturer options reference a specific starter revision. Keep the
 // original pair readable when both the mounting and reference id change.
-const priorMounts = earlierStarters.filter(entry => /^builtin:(equipment-connection-|meter-stack-)/.test(entry.id));
+const priorMounts = earlierStarters.filter(entry => /^builtin:(equipment-connection-|meter-stack-|transformer-|generator-|ats-)/.test(entry.id));
 const priorProducts = [...deviceProducts(priorMounts), ...gearProducts(priorMounts)];
 const fireAlarmStarters = fireAlarmStarterTypes(BUILTIN_LIBRARY_VERSION);
-// The products above keep the version 1 they were made from. The library offers version 2 in its place.
-const withSourcePorts = sourcePortTypes(electricalStarters);
+
 const PART_TYPES: readonly BuiltinPartTypeRow[] = [
-  ...electricalStarters.map((entry) => (withSourcePorts.replaced.has(entry.id) ? { entry, superseded: true } : { entry })),
-  ...withSourcePorts.entries.map((entry) => ({ entry })),
+  ...electricalStarters.map((entry) => ({ entry })),
   ...deviceProducts(productBases).map((entry) => ({ entry })),
   ...gearProducts(productBases).map((entry) => ({ entry })),
   ...conduitBoxes(BUILTIN_LIBRARY_VERSION).map((entry) => ({ entry })),

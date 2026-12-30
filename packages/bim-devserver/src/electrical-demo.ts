@@ -180,7 +180,7 @@ export function createElectricalDemoModel(modelId = "electrical-plan-demo"): Mod
       linkId: "fdr-t1",
       sourceId: "pnl-mdp",
       positions: [7, 9, 11],
-      members: [{ elementId: "xfmr-t1" }],
+      members: [{ elementId: "xfmr-t1", connector: "primary" }],
       description: "75 kVA Step-Down Transformer T-1",
       electrical: { ratingA: 125, conductors: { sets: 1, phaseSize: "1", groundSize: "6", material: "cu" }, lengthFt: 15 },
     },
