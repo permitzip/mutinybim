@@ -1012,13 +1012,34 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       if (cli) return own;
       return {
         ...own,
-        async planProposal({ session }) {
+        async planProposal({ session, target }) {
           const branch = session.branch();
           if (!branch) return { status: "refused", message: "Cannot propose a merge from Main. Create or switch to a hosted branch first." };
           const store = await proposalStore(branch.modelId);
           if (!store) return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
+          let requestedTargetId: string | null | undefined;
+          let targetLabel: string | undefined;
+          if (target !== undefined) {
+            const trimmed = target.trim();
+            if (trimmed.toLowerCase() === "main") {
+              requestedTargetId = null;
+              targetLabel = "Main";
+            } else {
+              const visible = await listSessionBranches(session);
+              const byId = visible.find(b => b.branchId === trimmed);
+              const byName = !byId ? visible.filter(b => b.name === trimmed) : [];
+              const matched = byId ?? (byName.length === 1 ? byName[0] : undefined);
+              if (!matched) {
+                return { status: "refused", message: byName.length > 1
+                  ? `Multiple branches are named “${trimmed}”. Pass the destination branch id from branches.list(ctx).`
+                  : `No open sibling branch “${trimmed}” is available on this model. Check branches.list(ctx).` };
+              }
+              requestedTargetId = matched.branchId;
+              targetLabel = `“${matched.name}”`;
+            }
+          }
           try {
-            const { pin, targetName, parts, conflicts, checks, refreshes, left } = await store.merges.planForAgent(store.login, branch.branchId);
+            const { pin, targetName, parts, conflicts, checks, refreshes, left } = await store.merges.planForAgent(store.login, branch.branchId, requestedTargetId);
             return {
               status: "planned",
               // Expose the same bounded projection as pullRequests.get, without the full list of proofed sheets.
@@ -1033,6 +1054,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
               },
             };
           } catch (err) {
+            if (targetLabel) return refusedBy(branch.name, targetLabel)(err);
             // The list carries each visible copy's parent. A directly shared copy may be absent from it.
             const visible = await listSessionBranches(session);
             const source = visible.find(b => b.modelId === branch.modelId);

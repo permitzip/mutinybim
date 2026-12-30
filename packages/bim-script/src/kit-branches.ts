@@ -120,9 +120,11 @@ export interface BranchCheckoutSpec {
 
 export interface BranchProposeMergeSpec {
   readonly summary?: string;
+  /** Optional sibling open working branch sharing the same parent (id or exact name). Absent: the branch's parent (or Main). */
+  readonly target?: string;
 }
 
-const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true });
+const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true, target: true });
 
 export interface BranchApproveMergeSpec {
   /**
@@ -465,8 +467,13 @@ export const branches = {
     if (spec?.summary !== undefined) {
       summary = validateBranchText(spec.summary, "Merge summary", 400);
     }
+    let target: string | undefined;
+    if (spec?.target !== undefined) {
+      target = validateBranchText(spec.target, "Merge target", 80);
+    }
     recordBranchAction(ctx, "branches.proposeMerge", {
       action: "propose_merge",
+      ...(target !== undefined ? { target } : {}),
       ...(summary !== undefined ? { summary } : {}),
     });
   },
