@@ -52,6 +52,8 @@ export type { FiledInProject };
 
 /** Where a model's printed and issued sets live: write-once files, plus the issued PDF shown in the project's files. */
 export interface DrawingSetFiles {
+  /** Preserve individual page PDFs for a host that shares issued sheets, even without Verify codes. */
+  readonly keepIssuedSheets?: boolean;
   /** Write once; `existed` when the same path was already stored (a retry). */
   put(path: string, bytes: Uint8Array, contentType: string): Promise<StoredFile>;
   /** Files directly under a folder, newest first (at most `limit`). */

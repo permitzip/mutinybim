@@ -1875,7 +1875,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## set_element_linked_copy
 
-- stamps: { elementId: string; stamp: { linkId: string; globalId: string; version: string; fingerprint: string } | null }[]
+- stamps: { elementId: string; stamp: { linkId: string; globalId: string; version: string; fingerprint: string; snapshot?: {…} } | null }[]
 
 ## set_element_locks
 

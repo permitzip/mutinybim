@@ -6686,6 +6686,55 @@ export default defineScript({
 });
 ```
 
+## Convert linked IFC fixtures with delta tracking and halftone background
+
+Converts architectural fixtures from a linked IFC model 1-for-1 into native MEP parts with IFC GlobalId provenance and linked-wall hosting, reports revision deltas, and sets the view's linked IFC background to the background halftone preset.
+
+Run it: `npm run example -- linked-ifc-convert-fixtures`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-ifc-convert-fixtures.ts`](../../packages/bim-script/examples/linked-ifc-convert-fixtures.ts).
+
+```ts
+import { defineScript, documents, ifc, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part", "part_type", "view"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    const links = ctx.model.linkedModels();
+    if (!level || links.length === 0) {
+      ctx.report("Linked IFC conversion", "Attach a linked IFC model with architectural fixtures and walls on Level 1.");
+      return;
+    }
+
+    ctx.note({ publicNote: "Convert linked IFC fixtures 1-for-1 to native MEP parts with provenance and apply background halftone preset." });
+
+    const converted = ifc.convertLinkedParts(ctx, {
+      level: level.id,
+      rules: [
+        { ifcClass: "IfcSanitaryTerminal", match: "closet", partType: "builtin:water-closet-floor@1", markPrefix: "WC-", hostOnLinkedWall: { maxDistance: units.in(18) } },
+        { ifcClass: "IfcSanitaryTerminal", partType: "builtin:lavatory-wall@1", markPrefix: "LAV-", hostOnLinkedWall: { maxDistance: units.in(18) } },
+        { ifcClass: "IfcLightFixture", partType: "builtin:troffer-2x4-led-em@1", markPrefix: "LT-" },
+        { ifcClass: "IfcOutlet", partType: "builtin:duplex-receptacle@1", markPrefix: "R-", height: units.in(18), hostOnLinkedWall: { maxDistance: units.in(18) } },
+      ],
+    });
+
+    const deltas = ifc.linkedCopyDeltas(ctx, { onlyChanged: true });
+    const planView = ctx.model.ofKind("view").find((v) => v.viewType === "floor_plan");
+    const preset = planView
+      ? documents.setLinkedDisplay(ctx, { views: planView.id, preset: "background_halftone" })
+      : null;
+
+    ctx.report("Linked IFC conversion", {
+      counts: converted.counts,
+      converted: converted.converted.map((c) => ({ partId: c.partId, mark: c.mark, globalId: c.globalId, hostedOnLinkedWall: c.hostedOnLinkedWall })),
+      deltas: deltas.summary,
+      backgroundPreset: preset,
+    });
+  },
+});
+```
+
 ## AAV trap arm
 
 Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.
@@ -14266,6 +14315,7 @@ import { building, defineScript, equipment, parts, units, use } from "@permitzip
 export default defineScript({
   kind: "layout", reads: { all: true }, parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Place a demonstration tap on a separate floor to check the stream, splash and automatic shutoff in Walk." });
     const mm = units.mm;
     const b = parts.part("Tap demonstrator", { type: "Timed", category: "generic" });
     b.box({ length: mm(400), width: mm(350), height: mm(40) }, { base: mm(760) });
@@ -22516,7 +22566,7 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type", "organization"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase Door Schedule", default: false } },
   run(ctx, { showcase }) {
     let schedule = "Door Schedule";
@@ -31655,7 +31705,7 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type", "organization"] },
   parameters: { showcase: { type: "boolean", label: "Use the Showcase Door Schedule", default: false } },
   run(ctx, { showcase }) {
     const mark = showcase ? "D104" : "TRIM-1";
@@ -31693,7 +31743,7 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type", "organization"] },
   parameters: { showcase: { type: "boolean", label: "Use the Showcase Door Schedule", default: false } },
   run(ctx, { showcase }) {
     const mark = showcase ? "D102" : "DEMO-1";
@@ -54061,6 +54111,47 @@ export default defineScript({
     const c2 = building.column(ctx, { level, at: p(24, 10), topLevel: top, section: "W10X33", mark: "C2" });
     ctx.report("Pedestals", { footings: [f1, f2], pedestals: [pier, round], columns: [c1, c2] });
     ctx.label("Put pedestals on two pad footings under steel columns");
+  },
+});
+```
+
+## Replace a collector and keep its tags
+
+Tags a condensate collector, draws a larger one beside it, points the tags at the new one with documents.retargetTags, then deletes the old collector. The tag keeps its place, look and leader and prints the new size.
+
+Run it: `npm run example -- keep-tags-on-replacement`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/keep-tags-on-replacement.ts`](../../packages/bim-script/examples/keep-tags-on-replacement.ts).
+
+```ts
+/** Replace a collector and keep the tags people placed on it. See Showcase P-155. */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {
+    shiftFt: { type: "number", label: "New collector, feet south of the old one", default: 3, min: 1, max: 5 },
+  },
+  run(ctx, { shiftFt }) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const system = { id: ctx.id("cond"), kind: "condensate" } as const;
+    const at = (x: number, y: number) => ({ x: units.ft(x - 360), y: units.ft(y - 240) });
+    const collector = (name: string, size: number, south: number) => {
+      const y = units.ft(-240 - south);
+      return routes.along(ctx, { id: ctx.id(name), level, domain: "pipe", system, size: routes.pipe(units.in(size), "pvc"), height: units.ft(9), points: [{ x: units.ft(-360), y }, { x: units.ft(-330), y }] });
+    };
+
+    const old = collector("old", 3, 0);
+    const plan = documents.planView(ctx, { level, name: "Collector replaced", scale: 48, crop: { from: at(-4, -10), to: at(34, 10) } });
+    const tag = documents.tag(ctx, { view: plan, element: old.segment(1), at: at(12, 5), template: "pipe_size", leader: true, anchorT: 0.25 });
+
+    // Draw the replacement, move the tags to it, and only then remove the old pipe: a deleted pipe's tags go with it.
+    const next = collector("new", 4, shiftFt);
+    const moved = documents.retargetTags(ctx, { from: old.segment(1), to: next.segment(1) });
+    routes.deleteRun(ctx, { handle: old });
+
+    ctx.report("Tags moved", moved.map((t) => `${t.view}: ${t.printed.join(" ")} is now ${t.prints.join(" ")}`));
+    ctx.report("Same tag kept", moved.some((t) => t.tagId === tag));
+    ctx.note({ publicNote: "Replace a collector and keep its tags where people put them." });
   },
 });
 ```

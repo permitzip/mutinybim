@@ -210,6 +210,7 @@ export * from "./annotation/auto-dimension";
 export * from "./annotation/elbow-leader";
 export * from "./annotation/elbow-layout";
 export * from "./annotation/perpendicular-tag";
+export * from "./annotation/tag-retarget";
 export * from "./organization/typicals-totals";
 export * from "./organization/typical-copies";
 export * from "./annotation/tag-types";

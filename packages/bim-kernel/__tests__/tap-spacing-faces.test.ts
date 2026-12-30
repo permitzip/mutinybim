@@ -183,7 +183,27 @@ describe("duct takeoff spacing reads which face each takeoff leaves (#1247)", ()
     if (!d.ok) {
       expect(d.error.code).toBe("tap_spacing");
       expect(d.error.message).toMatch(/same face/);
+      expect(d.error.message).toContain(`1'-0" apart`);
+      expect(d.error.message).toContain(`1'-11 5/8"`);
+      expect(d.error.message).toContain(`at least 0'-11 5/8"`);
     }
+  });
+
+  it("rounds the extra separation up in model units and accepts that move", () => {
+    const model = riser();
+    const settings = { ...model.settings, unitSystem: "metric" as const, minTapSpacingMm: 450 };
+    const m = ok({ ...model, settings }, branch("N1", R4x4, { x: 0, y: 1 }));
+    const second = (gap: number) => branch("N2", R4x4, { x: 0, y: 1 }, H + gap);
+    const d = submit(m, second(300.75));
+    expect(d).toMatchObject({ ok: false, error: { code: "tap_spacing" } });
+    if (!d.ok) {
+      expect(d.error.message).toContain("301 mm apart");
+      expect(d.error.message).toContain("450 mm");
+      expect(d.error.message).toContain("at least 150 mm");
+    }
+    expect(submit(m, second(449.9))).toMatchObject({ ok: false, error: { message: expect.stringContaining("just under 450 mm apart") } });
+    expect(submit(m, second(300.75 + 149)).ok).toBe(false);
+    expect(submit(m, second(300.75 + 150)).ok).toBe(true);
   });
 
   it("accepts same-face branches at the spacing, with an opposed branch between them", () => {

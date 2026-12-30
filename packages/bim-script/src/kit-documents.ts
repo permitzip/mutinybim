@@ -164,6 +164,7 @@ import {
   boundSnapshots,
   ruleCitationLabel,
   perpendicularTagMove,
+  planTagRetarget,
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
@@ -362,7 +363,7 @@ export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffRe
   PhaseReadinessReport, PhaseReadinessRow, PhaseWaiverWindow, ReadinessPhase } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
-import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
+import { LINE_WEIGHTS, MAX_REFERENCE_HIDDEN_ELEMENTS, REFERENCE_DISPLAY_PRESETS, linkedGlobalIdSchema, referenceDisplaySchema, referencePresetDisplay, referenceSurfaceOf, withHiddenLinkedElements, withPens, withReferenceDisplay, type LineWeight, type ReferenceDisplay, type ReferenceDisplayPreset } from "@permitzip/bim-kernel";
 import { referenceRegionScaleText } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, setProof as kernelSetProof, type SetProofFinding, type SetProofKind, type SetProofSheet, sheetIndexCheck as kernelSheetIndexCheck, type SheetIndexCheckResult, type SheetIndexEntry, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
@@ -2623,6 +2624,110 @@ function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spe
   return viewId;
 }
 
+/** Named linked-model display presets for `documents.setLinkedDisplay`. `"architectural_halftone"` aliases `"background_halftone"` (halftone with thin muted cut/beyond pens). */
+export type LinkedDisplayPresetName = ReferenceDisplayPreset | "architectural_halftone";
+
+export interface SetLinkedDisplaySpec {
+  /** View id or name, or a list of views to configure (plans, sections, elevations, 3D views). */
+  readonly views: string | readonly string[];
+  /** Linked model placement id/modelId, list of ids, or `"all"` (every linked model attached to the run or already referenced by each view). Default `"all"`. */
+  readonly links?: string | readonly string[] | "all";
+  /** Preset name (`"background_halftone"`, `"architectural_halftone"`, `"halftone"`, `"underlay"`, `"transparent"`, `"normal"`, `"hidden"`). */
+  readonly preset: LinkedDisplayPresetName;
+  /** Optional cut-line pen override (`"thin" | "medium" | "wide" | "heavy"`). */
+  readonly cutPen?: LineWeight;
+  /** Optional beyond/projection-line pen override (`"thin" | "medium" | "wide" | "heavy"`). */
+  readonly beyondPen?: LineWeight;
+  /** Optional 3D transparency percentage override (0–90). */
+  readonly transparencyPct?: number;
+  /** Optional per-IFC-category visibility/halftone overrides (e.g. `{ IFCCOVERING: { visible: false } }`). */
+  readonly categories?: ReferenceDisplay["categories"];
+}
+
+export interface SetLinkedDisplayResult {
+  readonly preset: ReferenceDisplayPreset;
+  readonly views: readonly { readonly viewId: string; readonly viewName: string; readonly links: readonly string[] }[];
+  readonly updatedCount: number;
+}
+
+const SET_LINKED_DISPLAY_OPTIONS = knownOptionKeys<SetLinkedDisplaySpec>({
+  views: true, links: true, preset: true, cutPen: true, beyondPen: true, transparencyPct: true, categories: true,
+});
+
+function setLinkedDisplayImpl(ctx: ScriptContext, spec: SetLinkedDisplaySpec): SetLinkedDisplayResult {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+    throw new ScriptRunError('documents.setLinkedDisplay needs { views, preset, links? }, e.g. { views: "L1 Power", preset: "background_halftone" }.');
+  }
+  assertKnownOptions(spec, SET_LINKED_DISPLAY_OPTIONS, "documents.setLinkedDisplay");
+  const normalizedPreset: ReferenceDisplayPreset | undefined =
+    spec.preset === "architectural_halftone"
+      ? "background_halftone"
+      : (REFERENCE_DISPLAY_PRESETS as readonly string[]).includes(spec.preset)
+        ? (spec.preset as ReferenceDisplayPreset)
+        : undefined;
+  if (!normalizedPreset) {
+    throw new ScriptRunError(`documents.setLinkedDisplay: unknown preset "${String(spec.preset)}". Use one of ${[...REFERENCE_DISPLAY_PRESETS, "architectural_halftone"].join(", ")}.`);
+  }
+  if (spec.cutPen !== undefined && !(LINE_WEIGHTS as readonly string[]).includes(spec.cutPen)) {
+    throw new ScriptRunError(`documents.setLinkedDisplay: cutPen must be one of ${LINE_WEIGHTS.join(", ")}.`);
+  }
+  if (spec.beyondPen !== undefined && !(LINE_WEIGHTS as readonly string[]).includes(spec.beyondPen)) {
+    throw new ScriptRunError(`documents.setLinkedDisplay: beyondPen must be one of ${LINE_WEIGHTS.join(", ")}.`);
+  }
+  const viewRefs = typeof spec.views === "string" ? [spec.views] : [...spec.views];
+  if (viewRefs.length === 0) throw new ScriptRunError("documents.setLinkedDisplay needs at least one view id or name.");
+
+  const sources = sliceOf(ctx)?.linkedSources ?? [];
+  const attachedLinks = [...new Set(sources.map((s) => s.linkId ?? s.modelId))];
+  const linksArg = spec.links ?? "all";
+  const explicitLinks = linksArg === "all"
+    ? null
+    : (typeof linksArg === "string" ? [linksArg] : [...linksArg]).map((l) => linkedDisplayTarget(ctx, "documents.setLinkedDisplay", l).linkId);
+  if (explicitLinks && explicitLinks.length === 0) {
+    throw new ScriptRunError('documents.setLinkedDisplay: pass at least one link id or "all".');
+  }
+
+  const basePreset = referencePresetDisplay(normalizedPreset);
+  const viewsOut: { readonly viewId: string; readonly viewName: string; readonly links: readonly string[] }[] = [];
+  let updatedCount = 0;
+
+  for (const viewRef of viewRefs) {
+    const view = onWorking(ctx, "documents.setLinkedDisplay", (m) => viewIn(m, viewRef, "view"));
+    if (!LINKED_DISPLAY_VIEW_TYPES.has(view.viewType)) {
+      throw new ScriptRunError(`documents.setLinkedDisplay: "${view.name}" is a ${view.viewType.replace(/_/g, " ")} view; linked models draw only in plans, sections, elevations and 3D views.`);
+    }
+    const existingRefs = view.props?.references ?? {};
+    const targetLinks = explicitLinks ?? [...new Set([...attachedLinks, ...Object.keys(existingRefs)])];
+    if (targetLinks.length === 0) {
+      throw new ScriptRunError(`documents.setLinkedDisplay: no linked models found for "${view.name}". Set reads.linked: true or pass explicit link ids in \`links\`.`);
+    }
+    let nextRefs: Readonly<Record<string, ReferenceDisplay>> = existingRefs;
+    for (const linkId of targetLinks) {
+      const merged = withPens(basePreset, existingRefs[linkId]);
+      const candidate: ReferenceDisplay = {
+        ...merged,
+        ...(spec.cutPen !== undefined ? { cutPen: spec.cutPen } : {}),
+        ...(spec.beyondPen !== undefined ? { beyondPen: spec.beyondPen } : {}),
+        ...(spec.transparencyPct !== undefined ? { transparencyPct: spec.transparencyPct } : {}),
+        ...(spec.categories !== undefined ? { categories: spec.categories } : {}),
+      };
+      const parsed = referenceDisplaySchema.safeParse(candidate);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        throw new ScriptRunError(`documents.setLinkedDisplay: invalid display for "${linkId}": ${issue?.message ?? "invalid"}.`);
+      }
+      nextRefs = withReferenceDisplay(nextRefs, linkId, parsed.data as ReferenceDisplay);
+    }
+    if (canonicalJson(nextRefs) !== canonicalJson(existingRefs)) {
+      ctx.edit({ type: "set_view_properties", viewId: view.id, props: { references: nextRefs } });
+      updatedCount += 1;
+    }
+    viewsOut.push({ viewId: view.id, viewName: view.name, links: targetLinks });
+  }
+
+  return { preset: normalizedPreset, views: viewsOut, updatedCount };
+}
+
 /** Views a linked model draws in: plans, sections, elevations and 3D views. */
 const LINKED_DISPLAY_VIEW_TYPES: ReadonlySet<string> = new Set(["floor_plan", "ceiling_plan", "section", "elevation", "three_d"]);
 
@@ -3667,6 +3772,26 @@ function requireConflictQuestions(ctx: ScriptContext): void {
   if (!slice || !sliceHoldsAll(slice, QUESTION_KIND)) {
     throw new ScriptReadError('Include "question" in reads.kinds to list existing conflicts, detect duplicates and assign question numbers.');
   }
+}
+
+export interface RetargetTagsSpec {
+  /** The element or elements being replaced, still in the model. */
+  readonly from: string | readonly string[];
+  /** The element that replaces them. */
+  readonly to: string;
+  /** Only these tags. Absent: every tag on `from`. */
+  readonly tags?: readonly string[];
+}
+const RETARGET_TAGS_OPTIONS = knownOptionKeys<RetargetTagsSpec>({ from: true, to: true, tags: true });
+
+/** A tag `documents.retargetTags` moved, with the lines it printed before and prints now. */
+export interface RetargetedTagReport {
+  readonly tagId: string;
+  readonly viewId: string;
+  readonly view: string;
+  readonly from: string;
+  readonly printed: readonly string[];
+  readonly prints: readonly string[];
 }
 
 export const documents = {
@@ -4859,6 +4984,14 @@ export const documents = {
    */
   hideLinkedElements(ctx: ScriptContext, viewRef: string, spec: { readonly link: string; readonly globalIds: readonly string[] }): readonly string[] {
     return setLinkedElementsHidden(ctx, "documents.hideLinkedElements", viewRef, spec?.link, spec?.globalIds, true);
+  },
+  /**
+   * Applies a linked IFC background display preset (such as `"background_halftone"` / `"architectural_halftone"`,
+   * `"halftone"`, `"underlay"`, `"transparent"`, `"normal"`, or `"hidden"`) to one or more views across linked models,
+   * setting halftone tone and muted thin cut/beyond wall line weights in one call.
+   */
+  setLinkedDisplay(ctx: ScriptContext, spec: SetLinkedDisplaySpec): SetLinkedDisplayResult {
+    return setLinkedDisplayImpl(ctx, spec);
   },
   /** Shows linked elements a view hides one by one again (omit `globalIds` to show every one). Returns the GlobalIds the view still hides for that link. */
   showLinkedElements(ctx: ScriptContext, viewRef: string, spec: { readonly link: string; readonly globalIds?: readonly string[] }): readonly string[] {
@@ -7105,6 +7238,27 @@ export const documents = {
       documents.updateTag(ctx, id, { styleId });
     }
     return ids.length;
+  },
+  /**
+   * Keeps the tags on something you replace: points every tag on `from`, in every view, at `to`, and leaves the rest
+   * of each tag as it is (view, place, style, words set by hand, leader). Do it after drawing the replacement and
+   * before deleting the old element, because a deleted element's tags go with it. A leader dot placed along a run
+   * lands at the nearest place on the new one. Name the replacement: nothing is matched up for you. All or none:
+   * it refuses a replacement of another kind, or one that a tag's own view doesn't show. `tags` moves only those.
+   */
+  retargetTags(ctx: ScriptContext, spec: RetargetTagsSpec): readonly RetargetedTagReport[] {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptRunError("documents.retargetTags takes { from, to, tags? }.");
+    assertKnownOptions(spec, RETARGET_TAGS_OPTIONS, "documents.retargetTags");
+    const { from: source, to, tags } = spec;
+    const from = typeof source === "string" ? [source] : source;
+    const idGiven = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+    if (!Array.isArray(from) || from.length === 0 || !from.every(idGiven)) throw new ScriptRunError("documents.retargetTags needs the element being replaced in `from`.");
+    if (!idGiven(to)) throw new ScriptRunError("documents.retargetTags needs a replacement element id in `to`.");
+    if (tags !== undefined && (!Array.isArray(tags) || !tags.every(idGiven))) throw new ScriptRunError("documents.retargetTags takes a list of tag ids in `tags`. Leave it out to move all tags.");
+    const plan = onCompleteWorking(ctx, "documents.retargetTags", (m) => planTagRetarget(m, { from, to, ...(tags !== undefined ? { tagIds: tags } : {}) }), "documents.retargetTags moves the tags in every view, so it needs reads: { all: true }.");
+    if ("refusal" in plan) throw new ScriptRunError(`documents.retargetTags: ${plan.refusal}`);
+    for (const { id, tag } of plan.tags) ctx.edit({ type: "update_drawing_item", itemId: id, tag });
+    return plan.tags.map(({ id, ownerId, viewName, fromId, printed, prints }) => ({ tagId: id, viewId: ownerId, view: viewName, from: fromId, printed, prints }));
   },
   /** With perpendicular, move the head onto a rectangular part's face normal and draw a single straight leader. */
   moveTag(ctx: ScriptContext, tagId: string, at: { readonly x: Measure; readonly y: Measure }, opts?: { readonly leader?: boolean; readonly perpendicular?: boolean }): void {

@@ -492,7 +492,7 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   // Keep testing these public notes even if a sheet stops naming the example.
   // A script named by both lists only needs one preview.
-  const publicNotes = new Set(["resize-door", "schematic-sheet-fit", "demand-profile", "structural-load-path", "duct-through-wall-opening", "wall-top-structure-gap"]);
+  const publicNotes = new Set(["resize-door", "schematic-sheet-fit", "demand-profile", "structural-load-path", "duct-through-wall-opening", "wall-top-structure-gap", "walk-water"]);
   const previews = new Set([...NAMED_ON_SHOWCASE.filter((name) => !(name in SHOWCASE_SKIPS)), ...publicNotes]);
   it.each([...previews])("%s, named on a Showcase sheet, previews on the Showcase", async (name) => {
     const { checked, preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, apply: false });
@@ -4267,6 +4267,40 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(ofKind(model, "sheet")).toEqual(expect.arrayContaining([expect.objectContaining({ number: "A-103" })]));
     expect(label).toBe("Flip DEMO-1 and verify the Door Schedule handing");
   }, 120_000);
+
+  it("door-trim: rounds two 96 in jambs and a 42 in head to 20 feet", async () => {
+    const result = await run("door-trim");
+    expect(result.report).toEqual([{ label: "Door trim", value: { mark: "TRIM-1", trim: "20.00 ft" } }]);
+  }, 120_000);
+
+  describe("A-103 Door Schedule examples", () => {
+    // The Showcase schedule filters rows by group_id, which reads the model's organization.
+    let start: ModelState;
+    beforeAll(() => { start = freshShowcase(); });
+
+    it.each([
+      { name: "door-schedule-handing", status: "previewed", label: "Door handing", value: {
+        mark: "D102", before: "LHR", after: "RHR", glazedLeaf: true, glazingDividers: { horizontal: [0.4], vertical: [0.5] },
+      } },
+      { name: "door-trim", status: "reported", label: "Door trim", value: { mark: "D104", trim: "20.00 ft" } },
+      { name: "pocket-and-casing", status: "reported", label: "Opening operations", value: [
+        { mark: "CO201", operation: "No leaf" }, { mark: "D201", operation: "Pocket, sliding to right" },
+      ] },
+    ])("$name reads the filtered Showcase schedule", async ({ name, status, label, value }) => {
+      const revision = start.revision;
+      expect(start.elements["sheet-a103"]).toMatchObject({ number: "A-103" });
+      expect(start.elements["vp-sched-doors"]).toMatchObject({ sheetId: "sheet-a103", viewId: "view-sched-doors" });
+      const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES[name]!, {
+        repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true },
+      });
+      if (!result.ok) throw new Error(JSON.stringify(result.preview ?? result.checked));
+      expect(result.preview?.status).toBe(status);
+      expect(result.preview?.report).toEqual([{ label, value }]);
+      expect(result.applied).toBeNull();
+      expect(result.model.revision).toBe(revision);
+      expect(result.model.elements["d-102"]).toMatchObject({ values: { "architecture.door_handing": "LHR" } });
+    }, 120_000);
+  });
 
   it("zone-ceiling-evidence: reads exact native hosts and leaves the saved zone unchanged", async () => {
     const { model } = await run("zone-ceiling-evidence");

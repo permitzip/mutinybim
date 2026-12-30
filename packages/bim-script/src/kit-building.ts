@@ -151,6 +151,7 @@ import {
   starterTypeRecord,
   surfacesAt,
   unitSystemOf,
+  linkedWallFrame,
   wallFaceFrame,
   wallFaceSideToward,
   wallStationOf,
@@ -205,7 +206,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
-  DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
+  DOOR_HANDING_KEY, DOOR_OPERATION_KEY, DOOR_POCKET_KEY, DOOR_SWING_KEY, POCKET_OPERATIONS, flipDoorOperation, resolveDoorSide,
+  newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
   doorHandoverReview, type DoorHandoverRead, hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
@@ -1046,19 +1048,6 @@ const WINDOW_PARTITIONING_MAP: Readonly<Record<string, string>> = {
   triple_right: "TRIPLE_PANEL_RIGHT",
 };
 
-const HANDED_DOOR_FLIP: Readonly<Record<string, string>> = {
-  SINGLE_SWING_LEFT: "SINGLE_SWING_RIGHT",
-  SINGLE_SWING_RIGHT: "SINGLE_SWING_LEFT",
-  DOUBLE_SWING_LEFT: "DOUBLE_SWING_RIGHT",
-  DOUBLE_SWING_RIGHT: "DOUBLE_SWING_LEFT",
-  SWING_FIXED_LEFT: "SWING_FIXED_RIGHT",
-  SWING_FIXED_RIGHT: "SWING_FIXED_LEFT",
-  SLIDING_TO_LEFT: "SLIDING_TO_RIGHT",
-  SLIDING_TO_RIGHT: "SLIDING_TO_LEFT",
-  FOLDING_TO_LEFT: "FOLDING_TO_RIGHT",
-  FOLDING_TO_RIGHT: "FOLDING_TO_LEFT",
-};
-
 function normalizeDoorOperation(op: string): string {
   const mapped = DOOR_OPERATION_MAP[op] ?? DOOR_OPERATION_MAP[op.toUpperCase()] ?? DOOR_OPERATION_MAP[op.toLowerCase()];
   if (!mapped) throw new Error(`Unknown door operation "${op}". Use an IFC4 operation (e.g. SINGLE_SWING_LEFT, SINGLE_SWING_RIGHT, DOUBLE_DOOR_SINGLE_SWING, DOUBLE_SWING_LEFT, SLIDING_TO_LEFT, DOUBLE_DOOR_SLIDING, FOLDING_TO_LEFT, DOUBLE_DOOR_FOLDING, ROLLINGUP, REVOLVING, SWING_FIXED_LEFT) or alias (single_left, single_right, double, sliding_left, overhead, revolving).`);
@@ -1398,8 +1387,7 @@ function resolveDoorSpecValues(ctx: ScriptContext, spec: DoorSpec): { readonly v
   let op = spec.operation ? normalizeDoorOperation(spec.operation) : spec.pocket ? "SLIDING_TO_LEFT" : undefined;
   if (spec.hinge) {
     if (!op) op = spec.hinge === "right" ? "SINGLE_SWING_RIGHT" : "SINGLE_SWING_LEFT";
-    else if (spec.hinge === "right" && op.endsWith("_LEFT") && HANDED_DOOR_FLIP[op]) op = HANDED_DOOR_FLIP[op];
-    else if (spec.hinge === "left" && op.endsWith("_RIGHT") && HANDED_DOOR_FLIP[op]) op = HANDED_DOOR_FLIP[op];
+    else if (op.endsWith(spec.hinge === "right" ? "_LEFT" : "_RIGHT")) op = flipDoorOperation(op) ?? op;
   }
   const handing = spec.handing ? spec.handing.toUpperCase() as DoorHanding : undefined;
   if (handing) {
@@ -1934,7 +1922,7 @@ function placedPartIds(parts: SetPartHostSpec["parts"]): string[] {
 const SET_HOST_OPTIONS = knownOptionKeys<SetPartHostSpec>({ parts: true, onSlab: true, curb: true });
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, definition: true, at: true, height: true, rotationDeg: true, mark: true,
-  values: true, onSlab: true, curb: true, onWall: true, onBeam: true, onPart: true, onPointComponent: true, mount: true, zone: true, discipline: true, id: true,
+  values: true, onSlab: true, curb: true, onWall: true, onLinkedWall: true, onBeam: true, onPart: true, onPointComponent: true, mount: true, zone: true, discipline: true, id: true,
 });
 
 /** `equipment.setClass`: the parts (or the part type whose placed parts) take the class; null clears it. */
@@ -5011,41 +4999,29 @@ export const building = {
   flipDoor(ctx: ScriptContext, doorId: string, which: "hinge" | "swing" | "both" = "swing"): void {
     const el = ctx.model.get(doorId);
     if (el.kind !== "opening" || el.openingType !== "door") throw new Error(`${doorId} is not a door.`);
-    const vals = el.values ?? {};
-    const patch: Record<string, string | number | boolean | null> = {};
-    if (which === "swing" || which === "both") {
-      const curSide =
-        vals["host.side"] === -1
-          ? -1
-          : vals["host.side"] === 1
-            ? 1
-            : String(vals["architecture.door_swing"] ?? "").toUpperCase() === "OUTWARD"
-              ? -1
-              : String(vals["architecture.door_handing"] ?? "").toUpperCase().endsWith("R")
-                ? -1
-                : 1;
-      const nextSide: 1 | -1 = curSide === 1 ? -1 : 1;
-      patch["host.side"] = nextSide;
-      if (typeof vals["architecture.door_swing"] === "string") patch["architecture.door_swing"] = nextSide === -1 ? "OUTWARD" : "INWARD";
-      if (typeof vals["architecture.door_handing"] === "string") {
-        const h = vals["architecture.door_handing"].toUpperCase();
+    const patch = onWorking(ctx, "building.flipDoor", ({ elements }) => {
+      if (el.typeId && !elements[el.typeId]) throw new ScriptReadError(`The type of ${doorId} is missing. Include "element_type" in reads.kinds or ${el.typeId} in reads.ids.`);
+      const values: Record<string, string | number> = {};
+      const stated = elementTypeValue(elements, el, DOOR_HANDING_KEY);
+      let hand = typeof stated === "string" ? stated.trim().toUpperCase() : undefined;
+      if (which === "swing" || which === "both") {
+        const side = resolveDoorSide(el, elements) === 1 ? -1 : 1;
+        values["host.side"] = side;
+        if (typeof elementTypeValue(elements, el, DOOR_SWING_KEY) === "string") values[DOOR_SWING_KEY] = side === -1 ? "OUTWARD" : "INWARD";
         const flipSwing: Readonly<Record<string, string>> = { LH: "LHR", LHR: "LH", RH: "RHR", RHR: "RH" };
-        const flipped = flipSwing[h];
-        if (flipped) patch["architecture.door_handing"] = flipped;
+        if (hand) hand = flipSwing[hand];
       }
-    }
-    if (which === "hinge" || which === "both") {
-      const curOp = typeof vals["architecture.door_operation"] === "string" ? vals["architecture.door_operation"].toUpperCase() : "SINGLE_SWING_LEFT";
-      const nextOp = HANDED_DOOR_FLIP[curOp];
-      if (!nextOp) throw new Error(`Door ${doorId} (${curOp}) is symmetric and has no hinge side to flip.`);
-      patch["architecture.door_operation"] = nextOp;
-      const curH = typeof patch["architecture.door_handing"] === "string" ? patch["architecture.door_handing"] : typeof vals["architecture.door_handing"] === "string" ? vals["architecture.door_handing"].toUpperCase() : undefined;
-      if (curH) {
+      if (which === "hinge" || which === "both") {
+        const operation = resolveDoorOperation(el, elements);
+        const flipped = flipDoorOperation(operation);
+        if (!flipped) throw new Error(`Door ${doorId} (${operation}) is symmetric and has no hinge side to flip.`);
+        values[DOOR_OPERATION_KEY] = flipped;
         const flipHinge: Readonly<Record<string, string>> = { LH: "RH", RH: "LH", LHR: "RHR", RHR: "LHR" };
-        const flipped = flipHinge[curH];
-        if (flipped) patch["architecture.door_handing"] = flipped;
+        if (hand) hand = flipHinge[hand];
       }
-    }
+      if (hand) values[DOOR_HANDING_KEY] = hand;
+      return values;
+    });
     ctx.edit({ type: "set_element_values", elementIds: [doorId], values: patch });
   },
   /** A passage with two jambs and a head, without a leaf or hardware. It reaches the floor unless `sill` or its type says otherwise. */
@@ -6232,6 +6208,12 @@ export interface PlaceSpec {
    */
   readonly onWall?: WallMountSpec | "nearest";
   /**
+   * Mounts flush on a linked IFC wall finish face (`{ linkedModelId?, globalId?, toward?, maxDistance?, offset? }`
+   * or `"nearest"` to snap `at` to the closest linked IFC wall on this level). Orients the part perpendicular to
+   * the linked wall face (`+Y` into the room) and stores a `linked_wall_face` host.
+   */
+  readonly onLinkedWall?: LinkedWallPlaceSpec | "nearest";
+  /**
    * Mounts on another placed part (its id): a card reader on a bollard. `at`
    * is where on plan (default: the host's point), `height` is above the
    * host's base, `rotationDeg` its plan turn; it then moves, turns and rises
@@ -6350,6 +6332,75 @@ function resolveWallMount(
   });
 }
 
+export interface LinkedWallPlaceSpec {
+  /** Linked model placement id (or modelId) from `ctx.model.linkedModels()` / `ctx.model.linkedWalls()`. Omit to search all loaded linked models. */
+  readonly linkedModelId?: string;
+  /** Specific linked wall IFC GlobalId to host on; omit to snap to the nearest linked wall face. */
+  readonly globalId?: string;
+  /** Optional point on the room side to pick which finish face to mount on. */
+  readonly toward?: PlanPoint;
+  /** Maximum snap search distance (default 1500 mm). */
+  readonly maxDistance?: Measure;
+  /** Optional offset off the finish face toward the room side. */
+  readonly offset?: Measure;
+}
+
+const LINKED_WALL_PLACE_OPTIONS = knownOptionKeys<LinkedWallPlaceSpec>({
+  linkedModelId: true, globalId: true, toward: true, maxDistance: true, offset: true,
+});
+
+function checkLinkedWallMount(onLinkedWall: LinkedWallPlaceSpec | "nearest"): void {
+  if (onLinkedWall === "nearest") return;
+  if (typeof onLinkedWall !== "object" || onLinkedWall === null) {
+    throw new ScriptRunError(`onLinkedWall must be "nearest" or an object ({ linkedModelId?, globalId?, toward?, maxDistance?, offset? }); got ${JSON.stringify(onLinkedWall)}.`);
+  }
+  assertKnownOptions(onLinkedWall, LINKED_WALL_PLACE_OPTIONS, "onLinkedWall");
+  if (onLinkedWall.linkedModelId !== undefined && !onLinkedWall.linkedModelId.trim()) {
+    throw new ScriptRunError("onLinkedWall.linkedModelId must be a non-empty string from ctx.model.linkedModels().");
+  }
+  if (onLinkedWall.globalId !== undefined && !onLinkedWall.globalId.trim()) {
+    throw new ScriptRunError("onLinkedWall.globalId must be a non-empty wall IFC GlobalId from ctx.model.linkedWalls().");
+  }
+}
+
+function resolveLinkedWallMount(
+  ctx: ScriptContext,
+  levelId: string,
+  onLinkedWall: LinkedWallPlaceSpec | "nearest",
+  heightMm: number,
+  fallbackAt?: { x: number; y: number },
+): { readonly host: Extract<PartHost, { kind: "linked_wall_face" }>; readonly position: { x: number; y: number }; readonly rotationDeg: number } {
+  if (!fallbackAt) throw new ScriptRunError("equipment.place with `onLinkedWall` needs `at` to snap to a linked IFC wall face.");
+  const spec = onLinkedWall === "nearest" ? {} : onLinkedWall;
+  const maxDistanceMm = spec.maxDistance === undefined ? 1500 : mm(spec.maxDistance, "Max snap distance");
+  if (!Number.isFinite(maxDistanceMm) || maxDistanceMm < 0) throw new ScriptRunError("Max snap distance must be finite and non-negative.");
+  const faceOffsetMm = spec.offset !== undefined ? mm(spec.offset, "Wall face offset") : undefined;
+  const preferred = spec.toward ? planMm(spec.toward, "Room side") : undefined;
+  const level = ctx.model.find(levelId);
+  const levelElev = level?.kind === "level" ? level.elevationMm : 0;
+  const z = levelElev + heightMm;
+  const rawWalls = ctx.model.linkedWalls({ levelId, ...(spec.linkedModelId ? { modelId: spec.linkedModelId } : {}) });
+  const matching = rawWalls.filter((w) =>
+    (spec.linkedModelId === undefined || w.linkedModelId === spec.linkedModelId)
+    && (spec.globalId === undefined || w.globalId === spec.globalId),
+  );
+  const atHeight = matching.filter((w) => w.baseMm <= z && z < w.topMm);
+  const candidates = atHeight.length > 0 ? atHeight : matching;
+  const snap = snapToLinkedWallFace(fallbackAt, candidates, {
+    maxDistanceMm,
+    ...(preferred ? { preferRoomSidePoint: preferred } : {}),
+  });
+  if (!snap) {
+    const scope = spec.linkedModelId ? ` in "${spec.linkedModelId}"` : "";
+    throw new ScriptRunError(`No linked wall face${scope} within ${lengthText(maxDistanceMm, onWorkingIfAny(ctx, unitSystemOf))} of the placement point. Include linked: true in reads and check the level, wall, and maxDistance.`);
+  }
+  const host: Extract<PartHost, { kind: "linked_wall_face" }> = faceOffsetMm
+    ? { ...snap.host, faceOffsetMm }
+    : snap.host;
+  const frame = linkedWallFrame(host);
+  return { host, position: frame.position, rotationDeg: frame.rotationDeg };
+}
+
 interface LinkedMountOptions { readonly linkedModelId: string; readonly globalId?: string; readonly toward?: PlanPoint; readonly maxDistance?: Measure }
 const LINKED_MOUNT_OPTIONS = knownOptionKeys<LinkedMountOptions>({ linkedModelId: true, globalId: true, toward: true, maxDistance: true });
 
@@ -6391,17 +6442,20 @@ export const equipment = {
   place(ctx: ScriptContext, spec: PlaceSpec): PlacedPart {
     assertKnownOptions(spec, PLACE_OPTIONS, "equipment.place");
     const levelId = levelOf(ctx, spec.level);
-    if ([spec.onSlab, spec.onWall, spec.onBeam, spec.onPart, spec.onPointComponent].filter((h) => h !== undefined).length > 1) throw new ScriptRunError("equipment.place takes one of `onSlab`, `onWall`, `onBeam`, `onPart` or `onPointComponent`, not more.");
+    if ([spec.onSlab, spec.onWall, spec.onLinkedWall, spec.onBeam, spec.onPart, spec.onPointComponent].filter((h) => h !== undefined).length > 1) throw new ScriptRunError("equipment.place takes one of `onSlab`, `onWall`, `onLinkedWall`, `onBeam`, `onPart` or `onPointComponent`, not more.");
     if (spec.curb !== undefined && !spec.onSlab) throw new ScriptRunError("equipment.place: `curb` is the height above the slab or roof it stands on; pass `onSlab` too.");
     if (spec.curb !== undefined && spec.height) throw new ScriptRunError("equipment.place: `curb` seats the part on its slab or roof, so it takes no `height`. Use one or the other.");
     const rawAt = spec.at ? planMm(spec.at, "Position") : undefined;
     const heightMm = spec.height ? mm(spec.height, "Height") : 0;
     const onWall = spec.onWall;
     if (onWall) checkWallMount(onWall);
+    const onLinkedWall = spec.onLinkedWall;
+    if (onLinkedWall) checkLinkedWallMount(onLinkedWall);
     const wallMount = onWall ? resolveWallMount(ctx, levelId, onWall, heightMm, rawAt) : null;
+    const linkedWallMount = onLinkedWall ? resolveLinkedWallMount(ctx, levelId, onLinkedWall, heightMm, rawAt) : null;
     const carrierId = spec.onPart ?? spec.onPointComponent;
     const partMount = carrierId !== undefined ? resolvePartMount(ctx, levelId, carrierId, rawAt, heightMm, spec.rotationDeg, spec.onPart !== undefined ? "part" : "point_component") : null;
-    const position = wallMount ? wallMount.position : partMount ? partMount.position : rawAt;
+    const position = wallMount ? wallMount.position : linkedWallMount ? linkedWallMount.position : partMount ? partMount.position : rawAt;
     if (!position) throw new ScriptRunError("equipment.place needs `at` unless `onPart` or `onPointComponent` supplies the origin or `onWall` specifies a wall and station.");
     // The working model when the script has one (it sees types outside the script's reads), else the slice.
     const known = onWorkingIfAny(ctx, (model) => model.elements[spec.type] !== undefined) ?? ctx.model.find(spec.type) !== undefined;
@@ -6413,7 +6467,7 @@ export const equipment = {
       const why = def ? placeValueRefusal(def, spec.type, spec.values) : null;
       if (why) throw new ScriptRunError(why);
     }
-    let host: PartHost | undefined = wallMount?.host ?? partMount?.host;
+    let host: PartHost | undefined = wallMount?.host ?? linkedWallMount?.host ?? partMount?.host;
     if (spec.onSlab) host = { kind: "slab", elementId: spec.onSlab };
     if (spec.onBeam !== undefined) {
       assertKnownOptions(spec.onBeam, BEAM_MOUNT_OPTIONS, "equipment.place onBeam");
@@ -6422,7 +6476,7 @@ export const equipment = {
       if (followXY !== undefined && typeof followXY !== "boolean") throw new ScriptRunError("Set followXY to true or false.");
       host = { kind: "element", elementId: beam, stationMm: mm(station, "Beam station"), ...(followXY ? { followXY } : {}) };
     }
-    const rotationDeg = wallMount ? wallMount.rotationDeg : partMount ? partMount.rotationDeg : spec.rotationDeg;
+    const rotationDeg = wallMount ? wallMount.rotationDeg : linkedWallMount ? linkedWallMount.rotationDeg : partMount ? partMount.rotationDeg : spec.rotationDeg;
     const command: PlacePart = {
       type: "place_part",
       partId: spec.id ?? ctx.id("part"),

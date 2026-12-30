@@ -85,6 +85,37 @@ describe("drainage lint pack", () => {
     expect(findings(b.head)).toEqual([]);
   });
 
+  it("opens and clears a remote sewer warning when only the serving pump's valve changes", () => {
+    const b = new DrainageBuilding();
+    b.manhole({ invertFt: -8.5, rimFt: -2, confidence: "verified" });
+    const rated = { backwater_valve: true, pump_inflow_gpm: 40, pump_head_ft: 22, pump_rated_gpm: 50, pump_rated_head_ft: 25 };
+    b.pump("sgp", "SGP", rated);
+    b.pump("spare", "Spare", rated);
+    b.ok({ type: "create_load", loads: [{ id: "basement", service: "sanitary", servedBy: "sgp",
+      anchor: { kind: "point", levelId: "lvl-b", position: { x: 0, y: 0 } }, values: { dfu: 4 } }] });
+    const engine = new LintEngine(drainageRules);
+    engine.build(b.head, []);
+    const toggle = (id: string, enabled: boolean) => {
+      const before = b.head;
+      b.setValues(id, { backwater_valve: enabled });
+      return lintEdit(engine, {
+        before, after: b.head, changedIds: [id], budgetMs: Infinity,
+        options: { config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } },
+      });
+    };
+    expect(toggle("spare", false).new).toEqual([]);
+    expect(findings(b.head)).toEqual([]);
+    // The pump is 20 feet from the manhole, beyond the edit's neighborhood.
+    const opened = toggle("sgp", false);
+    const rule = "sewer-floor-needs-backwater";
+    const full = findings(b.head);
+    expect(full).toMatchObject([{ rule, elementIds: ["lvl-b", "mh-1"] }]);
+    expect(opened.new).toMatchObject([{ rule, ids: ["lvl-b", "mh-1"] }]);
+    expect(full[0]!.dependencyIds).toEqual(["basement", "sgp"]);
+    expect(toggle("sgp", true).resolved).toEqual([full[0]!.id]);
+    expect(findings(b.head)).toEqual([]);
+  });
+
   it("a floor above the cover that drains through a backwater valve is told it should not", () => {
     const b = new DrainageBuilding();
     b.manhole({ invertFt: -12, rimFt: -2, confidence: "verified" });

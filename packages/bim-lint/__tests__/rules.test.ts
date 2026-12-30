@@ -705,6 +705,7 @@ describe("availability", () => {
       "envelope-missing-thermal-data",
       "envelope-missing-thermal-zone",
       "level-name-mismatch",
+      "linked-copy-delta",
       "no-host",
       "off-linked-drawing",
       "stack-base-branch-too-close",
