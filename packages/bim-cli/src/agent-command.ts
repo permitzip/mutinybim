@@ -220,43 +220,34 @@ async function readRecordFile(io: MutinyIo, filePath: string): Promise<ParsedAge
 }
 
 interface IncrementalRecordWriter {
+  close(): Promise<void>;
   writeStart(who: { readonly runId: string; readonly agentName: string; readonly task: string; readonly modelId: string }): Promise<void>;
   onEntry(entry: AgentRecordEntry): Promise<void>;
   writeFinish(record: AgentRunRecord): Promise<void>;
 }
 
 async function openRecordWriter(io: MutinyIo, recordPath: string): Promise<IncrementalRecordWriter> {
-  if (await io.readFileIfExists(recordPath) !== null) {
-    throw new AgentRefusal(`Choose a new --record filename (${recordPath} already exists). Existing record files are never overwritten.`);
-  }
+  if (!io.openRecordFile) throw new AgentRefusal("This host cannot create a private run record.");
+  const createFile = io.openRecordFile.bind(io);
   const { encodeRecordEntry, encodeRecordFinish, encodeRecordStart } = await import("@permitzip/bim-agent");
+  let file: Awaited<ReturnType<typeof createFile>> = null;
   let writeChain: Promise<void> = Promise.resolve();
   const appendLine = (line: string): Promise<void> => {
-    const bytes = encoder.encode(line);
-    writeChain = writeChain.then(async () => {
-      if (io.appendFile) {
-        await io.appendFile(recordPath, bytes);
-        return;
-      }
-      const prev = (await io.readFileIfExists(recordPath)) ?? new Uint8Array(0);
-      const next = new Uint8Array(prev.length + bytes.length);
-      next.set(prev, 0);
-      next.set(bytes, prev.length);
-      await io.writeFile(recordPath, next);
-    });
+    const output = file;
+    if (!output) throw new AgentRefusal("Open the record before writing entries.");
+    writeChain = writeChain.then(() => output.append(encoder.encode(line)));
     return writeChain;
   };
   return {
     async writeStart(who) {
-      const startBytes = encoder.encode(encodeRecordStart(who));
-      if (io.writeNewFile) {
-        const created = await io.writeNewFile(recordPath, startBytes);
-        if (!created) {
-          throw new AgentRefusal(`Choose a new --record filename (${recordPath} already exists). Existing record files are never overwritten.`);
-        }
-      } else {
-        await io.writeFile(recordPath, startBytes);
+      file = await createFile(recordPath);
+      if (!file) {
+        throw new AgentRefusal(`Choose a new --record filename (${recordPath} already exists). Existing record files are never overwritten.`);
       }
+      await appendLine(encodeRecordStart(who));
+    },
+    async close() {
+      try { await writeChain; } finally { await file?.close(); }
     },
     onEntry: (entry) => appendLine(encodeRecordEntry(entry)),
     writeFinish: (record) => appendLine(encodeRecordFinish(record)),
@@ -326,11 +317,9 @@ async function runReplayCommand(rest: readonly string[], io: MutinyIo): Promise<
     },
   });
 
-  if (writer) {
-    await writer.writeStart({ runId: agent.state.runId, agentName: agent.state.agentName, task: parsed.record.task, modelId });
-  }
   let report;
   try {
+    if (writer) await writer.writeStart({ runId: agent.state.runId, agentName: agent.state.agentName, task: parsed.record.task, modelId });
     report = await replayAgentRecord(parsed, {
       modelId,
       tools: agent.tools,
@@ -341,7 +330,7 @@ async function runReplayCommand(rest: readonly string[], io: MutinyIo): Promise<
     });
     if (writer && report.result.record) await writer.writeFinish(report.result.record);
   } finally {
-    await agent.close();
+    try { await writer?.close(); } finally { await agent.close(); }
   }
   io.stdout(json ? JSON.stringify(report, null, 2) : terminalText(formatReplayReport(report)));
   return report.match ? 0 : 1;
@@ -410,11 +399,9 @@ export async function runAgentCommand(rest: readonly string[], io: MutinyIo): Pr
       };
     },
   });
-  if (writer) {
-    await writer.writeStart({ runId: agent.state.runId, agentName: agent.state.agentName, task, modelId });
-  }
   let result: AgentResult;
   try {
+    if (writer) await writer.writeStart({ runId: agent.state.runId, agentName: agent.state.agentName, task, modelId });
     const ai = agentAiClient(aiOptionsFor(file, env), agent.state);
     result = await runAgent({
       task, modelId, ai, tools: agent.tools, state: agent.state,
@@ -432,7 +419,7 @@ export async function runAgentCommand(rest: readonly string[], io: MutinyIo): Pr
     });
     if (writer && result.record) await writer.writeFinish(result.record);
   } finally {
-    await agent.close();
+    try { await writer?.close(); } finally { await agent.close(); }
   }
   io.stdout(json ? JSON.stringify(result, null, 2) : terminalText(agentSummary(result)));
   return result.status === "done" ? 0 : 1;

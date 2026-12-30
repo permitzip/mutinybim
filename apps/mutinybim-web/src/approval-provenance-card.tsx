@@ -25,7 +25,7 @@ export function ApprovalProvenanceCard({ provenance }: { readonly provenance: Ap
   const aiLine = agentRun ? formatAgentRunLine(agentRun) : null;
   const script = trail.script;
   const scriptHash = shortHash(script?.digest);
-  const previewHash = shortHash(script?.outputHash ?? trail.previews.outputHash);
+  const matchesPreview = !!script?.outputHash && script.outputHash === trail.previews.outputHash;
   const sections: { readonly key: string; readonly node: ReactNode }[] = [];
 
   if (script?.source || scriptHash) {
@@ -36,11 +36,12 @@ export function ApprovalProvenanceCard({ provenance }: { readonly provenance: Ap
           <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
             <span>Script</span>
             {scriptHash ? <Badge variant="outline">{scriptHash}</Badge> : null}
-            {previewHash ? <Badge variant="secondary">Matches preview</Badge> : null}
+            {matchesPreview ? <Badge variant="secondary">Matches preview</Badge> : null}
           </div>
           {script?.source ? (
             <details className="min-w-0 text-sm text-(--mutiny-muted)">
               <summary className="cursor-pointer py-1 font-medium text-(--mutiny-ink)">Show script source</summary>
+              <p>The digest covers the original script. This view may hide sensitive text or shorten long scripts.</p>
               <pre
                 className="mt-1.5 max-h-80 overflow-auto rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-canvas) p-3 text-xs/relaxed whitespace-pre-wrap text-(--mutiny-ink)"
                 aria-label="Script source"
@@ -49,7 +50,7 @@ export function ApprovalProvenanceCard({ provenance }: { readonly provenance: Ap
               </pre>
             </details>
           ) : (
-            <p className="text-xs/relaxed text-(--mutiny-muted)">Script source omitted; digest matches the previewed output.</p>
+            <p className="text-xs/relaxed text-(--mutiny-muted)">Script source omitted.</p>
           )}
         </section>
       ),

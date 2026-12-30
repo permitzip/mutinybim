@@ -140,10 +140,26 @@ function boundedSet<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
   }
 }
 
-interface ObservedPreviewScript {
-  readonly source: string;
-  readonly digest: string;
-  readonly declaredReads: readonly string[];
+/** Mutable observations stay isolated by target. A preview copies them before any async work. */
+class ModelObservations {
+  checksTotal = 0;
+  checksFailed = 0;
+  readonly failureReasons = new Set<string>();
+  previewsTotal = 0;
+  readonly queriedIds = new Set<string>();
+  readonly queriedLevels = new Set<string>();
+  readonly lookups = new Set<string>();
+
+  trail(outputHash: string | null, status: string | null, findings: number | null, declaredReads: readonly string[]): ApprovalTrail {
+    return {
+      checks: { total: this.checksTotal, failed: this.checksFailed, reasons: [...this.failureReasons] },
+      previews: { total: this.previewsTotal, lastStatus: status, lastFindings: findings, outputHash },
+      read: {
+        queriedCount: this.queriedIds.size, queriedLevels: [...this.queriedLevels],
+        lookups: [...this.lookups].slice(0, 6), declaredReads,
+      },
+    };
+  }
 }
 
 /**
@@ -152,18 +168,19 @@ interface ObservedPreviewScript {
  * created, a bounded snapshot is stored on that waiting approval only.
  */
 export class SessionProvenanceTracker {
-  private checksTotal = 0;
-  private checksFailed = 0;
-  private readonly failureReasons = new Set<string>();
-  private previewsTotal = 0;
-  private lastPreviewStatus: string | null = null;
-  private lastPreviewFindings: number | null = null;
-  private lastPreviewHash: string | null = null;
-  private readonly queriedIds = new Set<string>();
-  private readonly queriedLevels = new Set<string>();
-  private readonly lookups = new Set<string>();
   private readonly scriptsById = new Map<string, string>();
-  private readonly previewsByHash = new Map<string, ObservedPreviewScript>();
+  private readonly observations = new Map<string, ModelObservations>();
+  private current = new ModelObservations();
+  private readonly previewsByHash = new Map<string, { modelId: string; trail: ApprovalTrail }>();
+
+  private forModel(modelId: string | undefined): ModelObservations {
+    // Reference and source-check calls may precede the first model selection.
+    if (modelId !== undefined) {
+      this.current = this.observations.get(modelId) ?? (this.observations.size ? new ModelObservations() : this.current);
+      boundedSet(this.observations, modelId, this.current, MAX_PREVIEW_ENTRIES);
+    }
+    return this.current;
+  }
 
   private resolveSource(scriptArg: unknown): string | null {
     if (!isRecord(scriptArg)) return null;
@@ -190,8 +207,13 @@ export class SessionProvenanceTracker {
     const given = isRecord(args) ? args : null;
     const { body, isError } = parseToolBody(result);
 
+    const applyArgs = isRecord(body.apply_with) && isRecord(body.apply_with.args) ? body.apply_with.args : null;
+    const modelId = typeof applyArgs?.model_id === "string" ? applyArgs.model_id
+      : typeof given?.model_id === "string" ? given.model_id : undefined;
+    const observed = this.forModel(modelId);
+
     if (toolName === "bim_check_output") {
-      this.checksTotal++;
+      observed.checksTotal++;
       const source = this.resolveSource(given?.script);
       if (source && typeof body.script_id === "string") {
         boundedSet(this.scriptsById, body.script_id, source, MAX_REMEMBERED_SCRIPTS);
@@ -199,66 +221,58 @@ export class SessionProvenanceTracker {
       const findings: readonly unknown[] = Array.isArray(body.findings) ? body.findings : [];
       const ok = !isError && body.status === "ok" && findings.length === 0;
       if (!ok) {
-        this.checksFailed++;
+        observed.checksFailed++;
         const first: unknown = findings[0];
         const reason = isRecord(first) && typeof first.code === "string" ? first.code
           : isRecord(first) && typeof first.message === "string" ? first.message
           : typeof body.message === "string" ? body.message
           : typeof body.status === "string" ? body.status : "failed";
-        if (this.failureReasons.size < MAX_REASONS) {
-          this.failureReasons.add(cleanForRecord(reason, 80));
+        if (observed.failureReasons.size < MAX_REASONS) {
+          observed.failureReasons.add(cleanForRecord(reason, 80));
         }
       }
       return;
     }
 
     if (toolName === "bim_run_script") {
-      this.previewsTotal++;
+      observed.previewsTotal++;
       const source = this.resolveSource(given?.script);
       if (source && typeof body.script_id === "string") {
         boundedSet(this.scriptsById, body.script_id, source, MAX_REMEMBERED_SCRIPTS);
       }
       const status = typeof body.status === "string" ? cleanForRecord(body.status, 60) : (isError ? "error" : null);
       const findings = Array.isArray(body.findings) ? body.findings.length : null;
-      const applyArgs = isRecord(body.apply_with) && isRecord(body.apply_with.args) ? body.apply_with.args : null;
-      const outputHash = applyArgs && typeof applyArgs.output_hash === "string" ? applyArgs.output_hash : null;
-      this.lastPreviewStatus = status;
-      this.lastPreviewFindings = findings;
-      if (outputHash) this.lastPreviewHash = outputHash;
-      if (source && outputHash && !isError && body.status === "previewed") {
-        const explicitReads = isRecord(given?.script) ? given.script.reads : undefined;
-        const declaredReads = summarizeDeclaredReads(extractDeclaredReads(source, explicitReads ?? (isRecord(body.reads) ? body.reads : undefined)));
-        const digest = await sha384Of(source);
-        boundedSet(this.previewsByHash, outputHash, {
-          source: cleanForRecord(source, MAX_SCRIPT_CHARS),
-          digest,
-          declaredReads,
-        }, MAX_PREVIEW_ENTRIES);
+      const outputHash = typeof applyArgs?.output_hash === "string" ? applyArgs.output_hash : null;
+      if (modelId && outputHash && !isError && body.status === "previewed") {
+        const declaredReads = source ? summarizeDeclaredReads(extractDeclaredReads(source, isRecord(body.reads) ? body.reads : undefined)) : [];
+        const trail = observed.trail(outputHash, status, findings, declaredReads);
+        const script = source ? {
+          source: cleanForRecord(source, MAX_SCRIPT_CHARS), digest: await sha384Of(source), outputHash, declaredReads,
+        } : undefined;
+        boundedSet(this.previewsByHash, outputHash, { modelId, trail: script ? { ...trail, script } : trail }, MAX_PREVIEW_ENTRIES);
       }
       return;
     }
 
     if (toolName === "bim_query_elements" && !isError) {
-      const asked: readonly unknown[] = Array.isArray(given?.ids) ? given.ids : [];
       const rows: readonly unknown[] = Array.isArray(body.rows) ? body.rows : [];
-      for (const id of asked) if (typeof id === "string" && this.queriedIds.size < MAX_QUERIED_IDS) this.queriedIds.add(id);
       for (const row of rows) {
         if (!isRecord(row)) continue;
-        if (typeof row.id === "string" && this.queriedIds.size < MAX_QUERIED_IDS) this.queriedIds.add(row.id);
-        if (typeof row.level === "string" && row.level && this.queriedLevels.size < MAX_LEVELS) {
-          this.queriedLevels.add(cleanForRecord(row.level, 60));
+        if (typeof row.id === "string" && observed.queriedIds.size < MAX_QUERIED_IDS) observed.queriedIds.add(row.id);
+        if (typeof row.level === "string" && row.level && observed.queriedLevels.size < MAX_LEVELS) {
+          observed.queriedLevels.add(cleanForRecord(row.level, 60));
         }
       }
-      if (typeof given?.level === "string" && given.level && this.queriedLevels.size < MAX_LEVELS) {
-        this.queriedLevels.add(cleanForRecord(given.level, 60));
+      if (typeof given?.level === "string" && given.level && observed.queriedLevels.size < MAX_LEVELS) {
+        observed.queriedLevels.add(cleanForRecord(given.level, 60));
       }
       return;
     }
 
     if (toolName === "bim_script_reference" && given) {
       const parts = ["search", "namespace", "topic", "example", "name"].flatMap((k) => (typeof given[k] === "string" ? [`${k}: ${given[k]}`] : []));
-      if (parts.length && this.lookups.size < MAX_LOOKUPS) {
-        this.lookups.add(cleanForRecord(parts.join(", "), 120));
+      if (parts.length && observed.lookups.size < MAX_LOOKUPS) {
+        observed.lookups.add(cleanForRecord(parts.join(", "), 120));
       }
     }
   }
@@ -267,38 +281,13 @@ export class SessionProvenanceTracker {
    * Builds a bounded snapshot for a waiting approval. `extra` is read with `{ trusted: false }` because an outside
    * assistant's `_meta["mutinybim/agent-run"]` is a client self-report, never verified by this server.
    */
-  snapshot(outputHash: string | undefined, extra: unknown): ApprovalProvenance | undefined {
-    const matched = outputHash ? this.previewsByHash.get(outputHash) : undefined;
+  snapshot(outputHash: string | undefined, extra: unknown, modelId: string): ApprovalProvenance | undefined {
+    const preview = outputHash ? this.previewsByHash.get(outputHash) : undefined;
+    const matched = preview?.modelId === modelId ? preview.trail : undefined;
     const agentRun = agentRunOf(extra, { trusted: false });
-    const hasObserved = Boolean(matched) || this.checksTotal > 0 || this.previewsTotal > 0 || this.queriedIds.size > 0 || this.lookups.size > 0;
-    if (!hasObserved && !agentRun) return undefined;
-    const trail: ApprovalTrail = {
-      ...(matched ? {
-        script: {
-          source: matched.source,
-          digest: matched.digest,
-          outputHash: outputHash ?? null,
-          declaredReads: matched.declaredReads,
-        },
-      } : {}),
-      checks: {
-        total: this.checksTotal,
-        failed: this.checksFailed,
-        reasons: [...this.failureReasons],
-      },
-      previews: {
-        total: this.previewsTotal,
-        lastStatus: this.lastPreviewStatus,
-        lastFindings: this.lastPreviewFindings,
-        outputHash: outputHash ?? this.lastPreviewHash,
-      },
-      read: {
-        queriedCount: this.queriedIds.size,
-        queriedLevels: [...this.queriedLevels],
-        lookups: [...this.lookups].slice(0, 6),
-        declaredReads: matched?.declaredReads ?? [],
-      },
-    };
+    if (!matched && !agentRun) return undefined;
+    // Do not attach an unrelated model's reads to another model, a library save or an account approval.
+    const trail = matched ?? new ModelObservations().trail(null, null, null, []);
     return { format: PROVENANCE_FORMAT, trail, agentRun };
   }
 }

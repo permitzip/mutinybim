@@ -73,7 +73,7 @@ describe("SessionProvenanceTracker", () => {
       tokens: { input: 1200, output: 300, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 1500 },
       cost: { usd: null, source: "unknown", unpricedCalls: 4 }, verified: true,
     };
-    const snap = tracker.snapshot(outputHash, { _meta: { [AGENT_RUN_META_KEY]: claimed } });
+    const snap = tracker.snapshot(outputHash, { _meta: { [AGENT_RUN_META_KEY]: claimed } }, "m1");
     expect(snap).toBeDefined();
     expect(snap!.agentRun?.verified).toBe(false);
     expect(snap!.trail.checks).toEqual({ total: 2, failed: 1, reasons: ["wrong_kind"] });
@@ -87,6 +87,25 @@ describe("SessionProvenanceTracker", () => {
     expect(snap!.trail.script?.source).toContain("[path]");
     expect(snap!.trail.script?.source).not.toContain("zzzzzz");
     expect(snap!.trail.script?.source).not.toContain("alice");
+  });
+
+  it("keeps the exact preview evidence apart across models and account-only approvals", async () => {
+    const tracker = new SessionProvenanceTracker();
+    const answer = (body: object) => ({ content: [{ type: "text", text: JSON.stringify(body) }] });
+    const preview = async (model: string, hash: string, count: number) => tracker.observe("bim_run_script",
+      { model_id: model, script: { source: "export default {}" } },
+      answer({ status: "previewed", findings: Array(count).fill({}), apply_with: { args: { model_id: model, output_hash: hash } } }));
+    await tracker.observe("bim_query_elements", { model_id: "a", ids: ["read", "missing"] },
+      answer({ rows: [{ id: "read", level: "Private floor" }] }));
+    await preview("a", "first", 3);
+    await preview("a", "second", 0);
+    await preview("b", "third", 1);
+    const first = tracker.snapshot("first", {}, "a");
+    expect(first?.trail.previews).toMatchObject({ total: 1, lastFindings: 3 });
+    expect(first?.trail.read).toMatchObject({ queriedCount: 1, queriedLevels: ["Private floor"] });
+    expect(tracker.snapshot("third", {}, "b")?.trail.read.queriedLevels).toEqual([]);
+    expect(tracker.snapshot("first", {}, "b")).toBeUndefined();
+    expect(tracker.snapshot(undefined, {}, "")).toBeUndefined();
   });
 
   it("attaches cleanly onto script-plan/v1 without breaking plan evidence or work tracking", () => {
@@ -151,6 +170,7 @@ describe("ApprovalProvenanceCard on approvalPage", () => {
     expect(card).toContain("How the AI got here");
     expect(card).toContain("Show script source");
     expect(card).toContain("Matches preview");
+    expect(card).toContain("The digest covers the original script.");
     expect(card).toContain("sha384:2222222222222222…");
     expect(card).toContain("2 scripts checked, 1 failed (wrong_kind); 1 preview, the last one has 0 findings.");
     expect(card).toContain("Queried 5 elements on Level 2; looked up search: wall; the script reads levels.");

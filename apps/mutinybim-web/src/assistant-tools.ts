@@ -956,7 +956,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           } } : {}),
           ...(proposal.pullComment && proposal.pullPicture ? { landing: { format: "pull-picture/v1" as const, image: proposal.pullPicture } } : {}),
           ...(() => {
-            const prov = sessionProvenance?.snapshot(proposal.outputEvidence?.outputHash, extra);
+            const prov = sessionProvenance?.snapshot(proposal.outputEvidence?.outputHash, extra, modelId);
             return prov ? { provenance: prov } : {};
           })(),
           includeDetailsInPrompt: Boolean(proposal.previewBinding), browserOnly: !!cli || proposal.pullComment,

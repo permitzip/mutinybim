@@ -33,8 +33,8 @@ export interface MutinyIo {
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
   /** Publish complete bytes at a new path only. False if a file already occupies it. */
   writeNewFile?(path: string, bytes: Uint8Array): Promise<boolean>;
-  /** Append bytes to a file and flush (used by `mutiny agent --record` so partial runs survive interruption). */
-  appendFile?(path: string, bytes: Uint8Array): Promise<void>;
+  /** Exclusively create a private record. Keep its handle until close and flush each entry. */
+  openRecordFile?(path: string): Promise<{ append(bytes: Uint8Array): Promise<void>; close(): Promise<void> } | null>;
   stdout(text: string): void;
   stderr(text: string): void;
   /** The repository the local script runner runs scripts from (its kit and loader). */

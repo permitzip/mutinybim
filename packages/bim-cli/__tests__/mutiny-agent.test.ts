@@ -20,6 +20,7 @@ const ENDPOINT = {
 };
 
 function io(files: Record<string, string>, env: Record<string, string> = {}) {
+  const closed: string[] = [];
   const out: string[] = [];
   const err: string[] = [];
   const written: Record<string, string> = { ...files };
@@ -28,17 +29,19 @@ function io(files: Record<string, string>, env: Record<string, string> = {}) {
     readFile: async (f) => new TextEncoder().encode(written[f] ?? ""),
     readFileIfExists: async (f) => (f in written ? new TextEncoder().encode(written[f] ?? "") : null),
     writeFile: async (f, bytes) => { written[f] = new TextDecoder().decode(bytes); },
-    writeNewFile: async (f, bytes) => {
-      if (f in written) return false;
-      written[f] = new TextDecoder().decode(bytes);
-      return true;
+    openRecordFile: async (f) => {
+      if (f in written) return null;
+      written[f] = "";
+      return {
+        append: async bytes => { written[f] += new TextDecoder().decode(bytes); },
+        close: async () => { closed.push(f); },
+      };
     },
-    appendFile: async (f, bytes) => { written[f] = (written[f] ?? "") + new TextDecoder().decode(bytes); },
     stdout: (t) => out.push(t),
     stderr: (t) => err.push(t),
     env,
   };
-  return { io: value, out, err, written };
+  return { io: value, out, err, written, closed };
 }
 
 const base = ["agent", "Add a level", "--model-server", "ws://127.0.0.1:9/sync", "--model", "m1"];
@@ -251,6 +254,7 @@ describe("mutiny agent --record, show, and replay", () => {
         "--endpoint", "ep.json", "--max-steps", "1", "--record", "run.jsonl",
       ], t.io);
       expect(exit).toBe(0);
+      expect(t.closed).toEqual(["run.jsonl"]);
       const saved = t.written["run.jsonl"];
       expect(saved).toBeDefined();
       expect(saved).not.toContain(marker);
