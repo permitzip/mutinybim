@@ -6359,16 +6359,18 @@ export interface ReferenceMeasurementReading {
   readonly outlines: number; readonly deductions: number;
   readonly review: "pending" | "accepted" | "omitted"; readonly reviewNote: string | null;
   /** The named region it was measured in, at that region's scale. Null when the page's scale applied. */
-  readonly region: { readonly id: string; readonly name: string; readonly mmPerUnit: number } | null;
+  readonly region: { readonly id: string; readonly name: string; readonly mmPerUnit: number; readonly mmPerUnitY: number | null } | null;
 }
 /** One named region of a linked PDF page at its own scale (documents.referenceRegions). */
 export interface ReferenceRegionReading {
   readonly id: string; readonly name: string;
   /** Page units, y up. */
   readonly rect: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
-  /** Model mm per page unit inside it: pass it as expectedMmPerUnit to measure inside the region. */
+  /** Model mm per page unit along X inside it: pass it as expectedMmPerUnit to measure inside the region. */
   readonly mmPerUnit: number;
-  /** The paper scale it works out to, such as "1:20". */
+  /** Model mm per page unit along Y when calibrated for a stretched scan; null when uniform. Pass it as expectedMmPerUnitY. */
+  readonly mmPerUnitY: number | null;
+  /** The paper scale it works out to, such as "1:20" or "1:57 X / 1:60 Y". */
   readonly scale: string;
   readonly distanceMm: number;
 }
@@ -6890,9 +6892,11 @@ export interface DaylightStudy {
   readonly rooms: readonly DaylightRoom[]; readonly summary: { readonly checked: number; readonly notChecked: number } }
 /** A zone kept clear (occupied seats, a queue): its convex hull. */
 export interface PathOfTravelKeepOut { readonly outline: readonly PlanPoint[]; readonly label: string }
+/** How swinging door leaves are treated in the band: "closed" (default), "open" (90 degrees open), or a list of door ids/marks held open. */
+export type PathOfTravelDoorLeaves = "closed" | "open" | readonly string[];
 /** to: a door's id or mark (reached in its doorway) or a plan point. Band: floorClearance (default 50 mm) up to height (default 2000 mm). */
 export interface PathOfTravelSpec { readonly level: string; readonly from: readonly PathOfTravelFrom[]; readonly to: readonly (string | PathOfTravelPlace)[]; readonly width: Measure;
-  readonly doorWidth?: Measure; readonly height?: Measure; readonly floorClearance?: Measure; readonly keepOut?: readonly PathOfTravelKeepOut[];
+  readonly doorWidth?: Measure; readonly height?: Measure; readonly floorClearance?: Measure; readonly doorLeaves?: PathOfTravelDoorLeaves; readonly keepOut?: readonly PathOfTravelKeepOut[];
   readonly area?: { readonly min: PlanPoint; readonly max: PlanPoint }; readonly grid?: Measure; readonly limit?: Measure }
 /** The clear width square to the route, read outside doorways, and what bounds it left and right. A reading, not a proof. */
 export interface PathOfTravelNarrowest { readonly width: Measure; readonly at: PlanPoint; readonly between: readonly [string | null, string | null] }
@@ -6916,9 +6920,9 @@ export interface PathOfTravelPhaseCheck {
 export interface PathOfTravelInPhasesResult {
   readonly checkpoint: "after_demolition_with_temporary_work"; readonly allClear: boolean; readonly firstNonClear: PathOfTravelPhaseCheck | null;
   readonly phases: readonly PathOfTravelPhaseCheck[] }
-/** A route you give, measured as given: points in order (2 to 500), never moved. Band and doorWidth as for PathOfTravelSpec. */
+/** A route you give, measured as given: points in order (2 to 500), never moved. Band, doorWidth and doorLeaves as for PathOfTravelSpec. */
 export interface MeasurePathOfTravelSpec { readonly level: string; readonly points: readonly PlanPoint[]; readonly width: Measure;
-  readonly doorWidth?: Measure; readonly height?: Measure; readonly floorClearance?: Measure; readonly keepOut?: readonly PathOfTravelKeepOut[]; readonly limit?: Measure }
+  readonly doorWidth?: Measure; readonly height?: Measure; readonly floorClearance?: Measure; readonly doorLeaves?: PathOfTravelDoorLeaves; readonly keepOut?: readonly PathOfTravelKeepOut[]; readonly limit?: Measure }
 /** leg counts from 1 (points[0] to points[1]). distance 0: the route passes through it. exact false: only an outline read larger than the body is in the way. */
 export interface MeasurePathOfTravelBlock { readonly leg: number; readonly by: string; readonly distance: Measure; readonly exact: boolean }
 /** clear: exact, nothing unread. blocked: a leg comes too close to something read as its own shape. not_checked: something unread, or only larger-than-body outlines in the way. */
