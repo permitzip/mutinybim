@@ -87,6 +87,7 @@ export { egressRoutes, type EgressDoor, type EgressDoorOpens, type EgressLeg, ty
 export { EGRESS_ROUTE_SHEET, EGRESS_ROUTE_SHEET_ID, egressRouteSheetSpec, parseEgressRoutes } from "./egress-routes-sheet";
 export { wetAreas, type WetArea, type WetAreaReport, type WetAreaSpec, type WetAreaStatus, type WetFloor, type WetReviewItem, type WetReviewKind, type WetWall, type WetWallReason } from "./wet-areas";
 export { WET_AREA_SHEET, WET_AREA_SHEET_ID } from "./wet-areas-sheet";
+export { type FirestopComparison, type FirestopLimit, type FirestopListing, type FirestopMatch } from "./firestop-listing";
 export { ratedCrossings, type RatedCrossing, type RatedCrossingHost, type RatedCrossingOptions, type RatedCrossingReport, type RatedCrossingStatus, type RatedCrossingWay } from "./rated-crossings";
 export { RATED_CROSSING_SHEET, RATED_CROSSING_SHEET_ID, ratedCrossingSheetSpec } from "./rated-crossings-sheet";
 export { RATED_OPENINGS_SHEET, RATED_OPENINGS_SHEET_ID, ratedOpeningsSheetSpec } from "./rated-openings-sheet";

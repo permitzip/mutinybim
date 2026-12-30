@@ -123,8 +123,8 @@ export type { CompartmentReportSpec, CompartmentSpec } from "./kit-compartments"
 export type { Compartment, CompartmentBeyond, CompartmentIssue, CompartmentOpening, CompartmentProblemKind, CompartmentRating, CompartmentReport, CompartmentSide } from "@permitzip/bim-pack-architecture";
 export type { WetAreaInput, WetAreasSpec } from "./kit-wet-areas";
 export type { WetArea, WetAreaReport, WetAreaStatus, WetFloor, WetReviewItem, WetReviewKind, WetWall, WetWallReason } from "@permitzip/bim-pack-architecture";
-export type { RatedCrossingSpec } from "./kit-rated-crossings";
-export type { RatedCrossing, RatedCrossingHost, RatedCrossingReport, RatedCrossingStatus, RatedCrossingWay } from "@permitzip/bim-pack-architecture";
+export type { FirestopListingSpec, RatedCrossingSpec } from "./kit-rated-crossings";
+export type { FirestopComparison, FirestopLimit, FirestopMatch, RatedCrossing, RatedCrossingHost, RatedCrossingReport, RatedCrossingStatus, RatedCrossingWay } from "@permitzip/bim-pack-architecture";
 export type { RoomProgramComparison, RoomProgramNotCheckedReason, RoomProgramRow, RoomProgramSpaceEvidence, RoomProgramSpec, RoomProgramTarget, RoomProgramUse, SpaceAdjacencyAccess, SpaceAdjacencyPair, SpaceAdjacencyRelation, SpaceAdjacencyReport, SpaceAdjacencyResult } from "./kit-room-program";
 export type { FurnitureListLineSpec, FurnitureListResult, FurnitureListRow, FurnitureListSpec } from "./kit-furniture-list";
 export type { SunHoursPlace, SunHoursResult, SunHoursSpec, SunPlaceOptions } from "./kit-sun-hours";
