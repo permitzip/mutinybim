@@ -113,6 +113,7 @@ partsInteractions = parts:interactions_1
 partsInteractions2 = parts:interactions_2
 partsInteractions3 = parts:interactions_3
 partsLineHost = parts:line_host
+partsLinkedCopy = parts:linked_copy
 partsLinkedWallFace = parts:linked_wall_face
 partsLongTextValues = parts:long_text_values
 partsMaterials = parts:materials_1
@@ -120,6 +121,7 @@ partsPackValues = parts:pack_values
 partsPartHost = parts:part_host
 partsPointComponentHost = parts:point_component_host
 partsPositionValues = parts:position_values_1
+partsSavedOperations = parts:saved_operations
 partsSavedSlider = parts:saved_slider
 partsSchematic = parts:schematic_1
 partsSections = parts:sections_1
@@ -163,6 +165,7 @@ servicesRegistry = services:registry
 signoffsCheckingContext = signoffs:checking_context
 signoffsDispositions = signoffs:dispositions
 siteCrs = site:crs
+siteLargeMassing = site:large_massing
 siteLocation = site:location
 slabsEdgeThickening = slabs:edge_thickening
 spacesBounded = spaces:bounded
@@ -340,6 +343,7 @@ parts:interactions_1
 parts:interactions_2
 parts:interactions_3
 parts:line_host
+parts:linked_copy
 parts:linked_wall_face
 parts:long_text_values
 parts:materials_1
@@ -347,6 +351,7 @@ parts:pack_values
 parts:part_host
 parts:point_component_host
 parts:position_values_1
+parts:saved_operations
 parts:saved_slider
 parts:schematic_1
 parts:sections_1
@@ -392,6 +397,7 @@ services:registry
 signoffs:checking_context
 signoffs:dispositions
 site:crs
+site:large_massing
 site:location
 slabs:edge_thickening
 spaces:bounded
@@ -555,6 +561,7 @@ parts:interactions_1
 parts:interactions_2
 parts:interactions_3
 parts:line_host
+parts:linked_copy
 parts:linked_wall_face
 parts:long_text_values
 parts:materials_1
@@ -562,6 +569,7 @@ parts:pack_values
 parts:part_host
 parts:point_component_host
 parts:position_values_1
+parts:saved_operations
 parts:saved_slider
 parts:schematic_1
 parts:sections_1
@@ -607,6 +615,7 @@ services:registry
 signoffs:checking_context
 signoffs:dispositions
 site:crs
+site:large_massing
 site:location
 slabs:edge_thickening
 spaces:bounded

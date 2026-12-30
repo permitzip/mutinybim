@@ -123,6 +123,9 @@ export type { RiskBucket, RiskBucketKind, RiskChangeInput, RiskChanges, RiskLoca
 export { CONSTRUCTABILITY_CATEGORIES, CONSTRUCTABILITY_CATEGORY_WORDS } from "@permitzip/bim-lint";
 export type { ConstructabilityCategory, ConstructabilityFinding, ConstructabilityLevelRow, ConstructabilityNotChecked, ConstructabilityReview, ConstructabilityRuleRow } from "@permitzip/bim-lint";
 
+import { checkOperations, listOperations, removeOperation, saveOperation, type CheckOperationsSpec, type SaveOperationSpec, type SavedOperationEntry, type SavedOperationSummary, type SavedOperationsReport } from "./kit-saved-operations";
+export type { CheckOperationsSpec, SaveOperationDestinationSpec, SaveOperationPayloadSpec, SaveOperationSpec, SaveOperationStepSpec, SavedOperationEntry, SavedOperationSummary, SavedOperationsReport } from "./kit-saved-operations";
+
 export type { GutterCoverage, GutterCoverageSpec };
 export type { OpenSpaceBoundariesSpec, OpenSpaceBoundary, OpenSpaceBoundariesResult };
 export type { FloorFinishCoverage, FloorFinishCoverageSpec } from "./floor-finish-coverage";
@@ -2422,5 +2425,31 @@ export const checks = {
       if (error instanceof TypeError) throw new Error(`checks.compareRegisters: ${error.message}`);
       throw error;
     }
+  },
+  /**
+   * Save an ordered 3D straight-line move sequence on a placed part (what moves,
+   * optional payload dimensions, ordered 3D moves, elements temporarily removed
+   * per step, and optional destination). Later edits automatically recheck the
+   * swept volume via the `saved-operation-blocked` lint rule.
+   */
+  saveOperation(ctx: ScriptContext, spec: SaveOperationSpec): SavedOperationSummary {
+    return saveOperation(ctx, spec);
+  },
+  /** Remove a saved operation by id from a placed part. */
+  removeOperation(ctx: ScriptContext, partId: string, operationId: string): void {
+    removeOperation(ctx, partId, operationId);
+  },
+  /** List all saved operations stored in the model, or on one placed part. */
+  listOperations(ctx: ScriptContext, partId?: string): readonly SavedOperationEntry[] {
+    return listOperations(ctx, partId);
+  },
+  /**
+   * Evaluate saved operations against the current model using continuous 3D
+   * swept-volume collision checks along every step. Reports `clear`, `blocked`
+   * (with step number, blocking elements, and contact interval), or `unchecked`
+   * when any referenced element or required geometry is missing or unavailable.
+   */
+  checkOperations(ctx: ScriptContext, spec: CheckOperationsSpec = {}): SavedOperationsReport {
+    return checkOperations(ctx, spec);
   },
 };

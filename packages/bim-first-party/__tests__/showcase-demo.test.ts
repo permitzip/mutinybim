@@ -1556,7 +1556,7 @@ describe("createShowcaseDemoModel", () => {
         .flatMap((p) => p.kind === "text" ? [p.text] : []).join(" ").replace(/\u00a0/g, " ");
       expect(text).toContain(`${outage.lost.length} loads lost, ${outage.rooms.length} rooms affected, ${outage.held.length} held`);
       expect(text).toContain(" / 1 declared / ");
-      expect(text).toContain("2 generators, 4 UPS");
+      expect(text).toContain("3 generators, 4 UPS");
       expect(text).toContain(`${lifeSafety.traced} traced, ${lifeSafety.onOwnBattery} on battery, ${lifeSafety.findings.length} untraced`);
       return { outage, lifeSafety };
     };
@@ -1670,6 +1670,7 @@ describe("createShowcaseDemoModel", () => {
     const storefrontInWallSheet = "A-1114";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
+    const firestopSheet = "A-1179";
     const connectorSheet = "M-210";
     const hostReviewSheet = "A-1175";
     expect(sheets.map((s) => s.number).sort()).toEqual([
@@ -1794,6 +1795,7 @@ describe("createShowcaseDemoModel", () => {
       "E-153",
       "E-154",
       "E-155",
+      "E-162",
       "E-170",
       "E-201",
       "E-202",
@@ -1869,6 +1871,7 @@ describe("createShowcaseDemoModel", () => {
       "G-473",
       "G-474",
       "G-475",
+      "G-476",
       "G-477",
       "G-478",
       "G-479",
@@ -2019,6 +2022,7 @@ describe("createShowcaseDemoModel", () => {
       "M-407R",
       "M-408",
       "M-409",
+      "M-410",
       "M-501",
       "M-620",
       "M-621",
@@ -2060,6 +2064,7 @@ describe("createShowcaseDemoModel", () => {
       "P-147",
       "P-150",
       "P-151",
+      "P-155",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2183,6 +2188,7 @@ describe("createShowcaseDemoModel", () => {
       regionSheet,
       connectorSheet,
       hostReviewSheet,
+      firestopSheet,
     ].sort());
 
     // The building's lit rooms and spaces: G-916's imported rooms and G-940's risk-report rooms stand apart, off the site, with no fixtures.
@@ -2500,6 +2506,12 @@ describe("createShowcaseDemoModel", () => {
         // A dry run of a follow-up CSV on the G-467 markers. showcase-csv-dry-run.test.ts checks each line and that nothing was written.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["CSV DRY RUN", "A CSV DRY RUN BEFORE CHOOSING LINES", "READY TO APPLY", "NO ROW WITH THIS MARK"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-476") {
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+        expect(sheetProof(showcaseInUnits(model, "metric"), sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+        // The acoustic rating reviewed on the Group assignment review walls and Level 1; instance-field-review.test.ts covers each status.
+        const svg = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+        for (const text of ["BULK FIELD REVIEW", "1 OF 4 WOULD CHANGE", "ALREADY SET", "LOCKED", "NO SUCH FIELD", "NOT APPLIED."]) expect(svg.toUpperCase()).toContain(text);
       } else if (sh.number === "G-475") {
         // The G-467 schedule written as CSV and read back by mark. showcase-csv-export.test.ts checks the file.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -2569,6 +2581,12 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("LINE-OF-SIGHT STUDY");
         expect(text).toContain("PARTLY VISIBLE");
+      } else if (sh.number === firestopSheet) {
+        const printed = flat(sceneToSvg(scene));
+        expect(printed).toContain("EXAMPLE NOTE 1 INSIDE THE LIMITS TYPED");
+        expect(printed).toContain("EXAMPLE NOTE 2 OUTSIDE: TOO FEW HOURS");
+        expect(printed).toContain("THESE LIMITS ARE MADE UP AND STAND FOR NO PRODUCT.");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1099") {
         // Level 1 with each room's route to D101, D105 or D107 drawn on it, and the note of lengths, pinches and doorways.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -3004,6 +3022,10 @@ describe("createShowcaseDemoModel", () => {
         // Two collectors in section and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p150-keep-stacks")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-155") {
+        // Two short plans and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p155-keep-tags")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-116") {
         // Three short mains and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p116-open-ends")).toBe(true);
@@ -3038,6 +3060,10 @@ describe("createShowcaseDemoModel", () => {
         const fills = scene.primitives.flatMap((p) => (p.kind === "fill" ? [p] : []));
         expect(new Set(fills.map((p) => p.color)).size).toBeGreaterThan(5);
         expect(fills.some((p) => p.color === undefined)).toBe(true);
+      } else if (sh.number === "M-410") {
+        const printed = flat(sceneToSvg(scene)).toLowerCase();
+        for (const words of ["duct insulation takeoff", "180 sq ft against the duct", "1 insulated elbow", "no insulation"]) expect(printed).toContain(words);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "M-409") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(printed).toContain("WITHIN THE LIMIT");

@@ -64,7 +64,7 @@ import { ARC_GRID_OLDER_SERVER, checkedKindPlacement, checkSurfaceBindings, crea
 import { withLockChange } from "./lock";
 import { upgradeToElementCore } from "./upgrade";
 import { sectionParameterDetailedBy, sectionParameterFor } from "./section-parameter-point";
-import { ELEMENTS_LINKED_COPY_FEATURE } from "../reference-geometry/linked-copy-feature";
+import { ELEMENTS_LINKED_COPY_FEATURE, PARTS_LINKED_COPY_FEATURE } from "../reference-geometry/linked-copy-feature";
 import { storedField, storedFields } from "../stored-record";
 
 /**
@@ -305,7 +305,27 @@ export const elementCommandSchemas = strictCommands([
         z
           .object({
             elementId: idSchema,
-            stamp: z.object({ linkId: idSchema, globalId: z.string().min(1).max(100), version: z.string().min(1).max(300), fingerprint: z.string().min(1).max(64) }).strict().nullable(),
+            stamp: z
+              .object({
+                linkId: idSchema,
+                globalId: z.string().min(1).max(100),
+                version: z.string().min(1).max(300),
+                fingerprint: z.string().min(1).max(64),
+                snapshot: z
+                  .object({
+                    center: vec2Schema,
+                    baseMm: z.number().finite().min(-100_000).max(1_000_000),
+                    topMm: z.number().finite().min(-100_000).max(1_000_000),
+                    rotationDeg: z.number().finite().min(-360).max(360),
+                    ifcClass: z.string().min(1).max(80),
+                    typeName: z.string().max(255).optional(),
+                    name: z.string().max(255).optional(),
+                  })
+                  .strict()
+                  .optional(),
+              })
+              .strict()
+              .nullable(),
           })
           .strict(),
       )
@@ -1172,7 +1192,10 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
     if (command.type === "set_element_linked_copy") {
       if (!peerReads(ELEMENTS_LINKED_COPY_FEATURE)) refuse("invalid_value", "Copies of the linked model's elements can't be kept in step yet: the model server this model is open on is an older version. Try again once it is updated");
       for (const { elementId, stamp } of command.stamps) {
-        const el = coreTarget(reader, elementId);
+        const el = classTarget(reader, elementId);
+        if ((!isCoreElement(el) || stamp?.snapshot !== undefined) && !peerReads(PARTS_LINKED_COPY_FEATURE)) {
+          refuse("invalid_value", "Linked-copy provenance on parts and snapshots can't be saved yet: the model server this model is open on is an older version. Try again once it is updated", [el.id]);
+        }
         const base = current(el);
         const { linkedCopy: _drop, ...rest } = base.provenance ?? {};
         const provenance = stamp ? { ...rest, ifcGlobalId: stamp.globalId, linkedCopy: stamp } : rest;

@@ -2,6 +2,7 @@ import { organizationOf, phasesCoexist } from "./organization/model";
 import { z } from "zod";
 import { withInstallRecord } from "./construction/install-status";
 import { PARTS_SAVED_SLIDER_FEATURE, savedSliderStatus, sliderPlacementAt, straightSliderAttachmentSchema } from "./straight-slider";
+import { MAX_SAVED_OPERATIONS_PER_PART, PARTS_SAVED_OPERATIONS_FEATURE, savedOperationReferencedIds, savedOperationSchema } from "./saved-operations";
 import { discardBranchChanges, type BranchBase } from "./discard-branch-changes";
 import { packParameterByKey } from "./fields/pack-parameters";
 import { MATERIAL_ID_KEY, validateKernelMaterialValue } from "./materials/contract";
@@ -113,6 +114,16 @@ export const partCommandSchemas = [
     type:z.literal("park_straight_slider"),
     childId:idSchema,
     at:z.string().min(1).max(48).optional().describe("A named pose; omit to realign the already selected pose."),
+  }),
+  z.object({
+    type: z.literal("set_saved_operation"),
+    partId: idSchema,
+    operation: savedOperationSchema.describe("Ordered 3D move sequence saved on this part."),
+  }),
+  z.object({
+    type: z.literal("remove_saved_operation"),
+    partId: idSchema,
+    operationId: z.string().min(1).max(80).describe("Id of the saved operation to remove from this part."),
   }),
   z.object({
     type: z.literal("place_part"),
@@ -958,7 +969,7 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
       return;
     }
     if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts, beams, columns and components`, [id]);
-    const { links: _connected, served: _served, feeds: _feeds, supportedRunId: _support, straightSlider: _slider, castInId, ...unconnected } = src;
+    const { links: _connected, served: _served, feeds: _feeds, supportedRunId: _support, straightSlider: _slider, savedOperations: _ops, castInId, ...unconnected } = src;
     const values = unlinkedCopyValues(src.values);
     // A copied assembly keeps its local mount. A guest copied alone stays on the original carrier.
     const host = src.host;
@@ -1938,10 +1949,55 @@ function parkStraightSlider(model: ModelState, command: Extract<PartCommand,{typ
   return finish(reader,working,[child.id],authored,fieldIntents(authored));
 }
 
+function setSavedOperation(model: ModelState, command: Extract<PartCommand, { type: "set_saved_operation" }>): ExecuteResult {
+  const reader = new TrackedReader(model);
+  const part = requireKind(reader.get(asElementId(command.partId)), "part");
+  if (!peerReads(PARTS_SAVED_OPERATIONS_FEATURE)) {
+    refuse("invalid_value", "This model version cannot store saved operations. Update the server and connected peers.", [part.id]);
+  }
+  const op = command.operation;
+  const refs = savedOperationReferencedIds(op);
+  if (refs.includes(part.id)) {
+    refuse("invalid_value", "A saved operation cannot reference its own subject element as a removed or destination element.", [part.id]);
+  }
+  reader.find(part.typeId);
+  reader.find(part.levelId);
+  for (const refId of refs) reader.find(asElementId(refId));
+  const prior = part.savedOperations ?? [];
+  const idx = prior.findIndex((o) => o.id === op.id);
+  if (idx < 0 && prior.length >= MAX_SAVED_OPERATIONS_PER_PART) {
+    refuse("invalid_value", `A part can hold at most ${MAX_SAVED_OPERATIONS_PER_PART} saved operations.`, [part.id]);
+  }
+  const next = idx >= 0 ? prior.map((o, i) => (i === idx ? op : o)) : [...prior, op];
+  const working = draftElements(model.elements);
+  if (canonicalJson(prior) === canonicalJson(next)) return finish(reader, working, [], [], NO_INTENTS);
+  working[part.id] = { ...part, savedOperations: next };
+  const authored = [{ elementId: part.id, field: "savedOperations", value: canonicalJson(next) }];
+  return finish(reader, working, [part.id], authored, fieldIntents(authored));
+}
+
+function removeSavedOperation(model: ModelState, command: Extract<PartCommand, { type: "remove_saved_operation" }>): ExecuteResult {
+  const reader = new TrackedReader(model);
+  const part = requireKind(reader.get(asElementId(command.partId)), "part");
+  if (!peerReads(PARTS_SAVED_OPERATIONS_FEATURE)) {
+    refuse("invalid_value", "This model version cannot modify saved operations. Update the server and connected peers.", [part.id]);
+  }
+  const prior = part.savedOperations ?? [];
+  const next = prior.filter((o) => o.id !== command.operationId);
+  const working = draftElements(model.elements);
+  if (next.length === prior.length) return finish(reader, working, [], [], NO_INTENTS);
+  const { savedOperations: _prev, ...rest } = part;
+  working[part.id] = next.length > 0 ? { ...rest, savedOperations: next } : rest;
+  const authored = [{ elementId: part.id, field: "savedOperations", value: canonicalJson(next.length > 0 ? next : null) }];
+  return finish(reader, working, [part.id], authored, fieldIntents(authored));
+}
+
 export function executePartCommand(model: ModelState, command: PartCommand, context: CommandContext): ExecuteResult {
   switch (command.type) {
     case "set_straight_slider": return setStraightSlider(model,command);
     case "park_straight_slider": return parkStraightSlider(model,command);
+    case "set_saved_operation": return setSavedOperation(model, command);
+    case "remove_saved_operation": return removeSavedOperation(model, command);
     case "place_part":
       return placePart(model, command);
     case "set_part_type":
