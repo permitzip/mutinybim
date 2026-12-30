@@ -68,6 +68,8 @@ export interface WorkScheduleSink {
   /** Runs one stage's writer all or nothing; false when it threw and the stage was left out (and named). */
   readonly guarded: (el: ConstructionStageElement, write: (el: ConstructionStageElement) => void) => boolean;
   readonly tally: (entity: string) => void;
+  /** Optional notification for each written stage task (used to link safety zones following that stage). */
+  readonly onTask?: (stageId: string, task: { readonly ref: StepRef; readonly guid: string }) => void;
 }
 
 const DAY_MS = 86_400_000;
@@ -139,6 +141,7 @@ export function writeWorkSchedule(elements: Readonly<Record<string, BimElement>>
     const ref = g.add("IFCTASK", [str(guid), $, str255(name), $, $, str255(stage.id), $, $, $, bool(milestone), $, time, en("CONSTRUCTION")]);
     sink.tally("IfcTask");
     tasks.set(stage.id, { ref, guid });
+    sink.onTask?.(stage.id, { ref, guid });
     if (milestone) milestones++;
     if ("start" in window) {
       if (first === null || window.start < first) first = window.start;
