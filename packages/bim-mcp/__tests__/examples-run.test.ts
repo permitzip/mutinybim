@@ -368,6 +368,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
     expect(report["This core would cut"]).toEqual([expect.objectContaining({ kind: "duct", carries: "Supply air", depthFromFaceIn: 11 })]);
     expect((report["In the riser's opening"] as { carries: string }[]).every((i) => i.carries === "Domestic cold water")).toBe(true);
+    const cap = ofKind(result.model, "run_fitting").find(f => f.kind === "run_fitting" && f.fittingType === "cap" && f.systemId === "services-in-floor-dcw");
+    expect(cap).toBeDefined();
+    expect(report["Just above the riser end"]).toEqual([expect.objectContaining({ id: cap?.id, kind: "pipe" })]);
     const over = report["Over the ceiling under the core, from its underside"] as { kind: string; circuits: string[] }[];
     expect(over.map((i) => i.kind).sort()).toEqual(["duct", "lighting_fixture"]);
     expect(over.find((i) => i.kind === "lighting_fixture")?.circuits).toEqual(["LP-1-5"]);
@@ -711,7 +714,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const value = <T>(label: string) => report.find((r) => r.label === label)?.value as T;
     const sources = value<{ id: string; kind: string }[]>("Standby sources");
     expect(sources.find(s => s.id === "dc-ups-a1")).toMatchObject({ kind: "ups", declared: true });
-    expect(sources.filter((s) => s.kind === "generator").map((s) => s.id).sort()).toEqual(["dc-gen-a", "dc-gen-b"]);
+    expect(sources.filter((s) => s.kind === "generator").map((s) => s.id).sort()).toEqual(["dc-gen-a", "dc-gen-b", "e162-gen"]);
     expect(sources.filter((s) => s.kind === "ups").map((s) => s.id).sort()).toEqual([
       "dc-ups-a1", "dc-ups-a2", "dc-ups-b1", "dc-ups-b2",
     ]);

@@ -44,6 +44,8 @@ export interface WebModels extends Pick<ModelStore,
   revisionOf?: ModelStore["revisionOf"];
   /** Main's saved versions. Absent: a person can't keep a private review marker on this host. */
   savedVersions?: ModelStore["savedVersions"];
+  /** #2390: a read-only summary of one saved version. Absent: this host can't show saved versions to people it is shared with. */
+  savedVersionSummary?: ModelStore["savedVersionSummary"];
   hubFor(baseModelId: string, requested: string | null): Promise<WebModelHub | null>;
   /** Set when a model is kept in one file and that file has grown large. Absent: this host keeps models another way. */
   largeFile?: ModelStore["largeFile"];
