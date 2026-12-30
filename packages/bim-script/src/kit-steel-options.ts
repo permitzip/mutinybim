@@ -49,14 +49,17 @@ export const steelOptions = {
     const r = previewCfsFraming(elementsOf(ctx), el, searchOf(call, el, search), id, unitsOf(ctx));
     return "refused" in r ? fail(call, r.refused) : r;
   },
-  /** Put one combination that passes on the framing. Refused when the framing or the search is no longer what basis was compared from. Records no acceptance, and an earlier one goes stale. keep stores the search, for the schedule of choices. */
+  /** Put one combination that passes on the framing. Refused when the framing or the search is no longer what basis was compared from. Records no acceptance, and an earlier one goes stale. keep stores the search, for the schedule of choices. It is stored anyway where the choice stands on something stated for the framing before it, so that the reason stays with the framing. It never takes the place of another kept search without keep. */
   applySteelFraming(ctx: ScriptContext, idOrHost: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelFramingSearch; readonly keep?: boolean }): string {
     const call = "structural.applySteelFraming";
     assertKnownOptions(options, knownOptionKeys<typeof options>({ id: true, basis: true, search: true, keep: true }), call);
     const el = setOf(ctx, call, idOrHost);
     const r = cfsFramingChange(elementsOf(ctx), el, searchOf(call, el, options.search), options.id, options.basis, unitsOf(ctx));
     if ("refused" in r) return fail(call, r.refused);
-    const kept = options.keep ? cfsSearchValues(r.keep) : { values: {} };
+    // The reason a stated strength holds is in the search. Keeping that over another search is the caller's to ask for.
+    const other = options.search && !options.keep && r.carried.length ? cfsKeptSearch(el).kept : null;
+    if (other && JSON.stringify(other.search) !== JSON.stringify(r.keep.search)) return fail(call, `${el.id} keeps another search for its schedule, and this choice stands on carries, whose reasons have to stay with the framing. Give keep: true to keep this search in its place.`);
+    const kept = options.keep || r.carried.length ? cfsSearchValues(r.keep) : { values: {} };
     if ("refused" in kept) return fail(call, kept.refused);
     ctx.edit({ type: "set_element_values", elementIds: [el.id], values: { ...r.values, ...kept.values } });
     return el.id;

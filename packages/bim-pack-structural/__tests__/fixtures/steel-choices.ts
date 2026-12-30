@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ModelState } from "@permitzip/bim-kernel";
 import { building, structural, type ScriptContext, type SteelFloorSpec, type SteelFramingComparison, type SteelFramingSearch, type SteelWallSpec } from "@permitzip/bim-script";
+import { CFS_EVIDENCE } from "../../src/cfs/cfs-evidence";
 import { DESIGN, edit, empty, floor, ft, inch, run, withCodes } from "./steel-deck";
 
 /** Framing with everything stated that a check needs, so that what a comparison finds is the framing's own. All synthetic. */
 export const S = "Synthetic test source";
-export const CARRIES = { studLoad: S, separately: S, strengths: S, steel: S };
+/** Everything stated holds for every choice listed: said outright, and here only so that a test finds what it looks for. */
+export const HOLDS = [{ of: [...CFS_EVIDENCE], for: "listed" as const, why: S }];
+/** Thin sections in 50 ksi steel, each confirmed by itself. */
+export const inGrade50 = (...sections: string[]) => sections.map((section) => ({ section, fyKsi: 50, fuKsi: 65, source: "Synthetic supplier's quote 12" }));
+export const SUPPLY = inGrade50(...["600S137", "600S162", "600S200", "600S250", "600T125", "800S162", "800S200", "800S250", "1000S162", "1000S200", "1000S250", "1000T200"].flatMap((x) => [`${x}-33`, `${x}-43`]));
+export const CARRIES = { studLoad: S, steel: SUPPLY, evidence: HOLDS };
 const list = (...k: string[]) => Object.fromEntries(k.map((x) => [x, S]));
 export const strength = (availableLb: number, upliftLb = 5000) => ({ availableLb, upliftLb, source: S });
 export const connections = (over: Record<string, unknown> = {}) => ({ ...Object.fromEntries(["seat", "joist_beam", "tail_header", "header_trimmer", "girder_seat", "rafter_wall", "rafter_ridge", "post_ends"].map((k) => [k, strength(12_000)])), ...over });

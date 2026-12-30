@@ -13,6 +13,7 @@ import {
   AS_IT_IS, asItStands, candidateId, cfsAxes, cfsFramingSettings, choiceKey, choiceName, lower, combinations, designOfSet, readCfsSearch, resolved, settingsFor,
   type CfsChange, type CfsFramingInput, type CfsFramingKind, type CfsFramingSettings, type CfsKeptSearch, type CfsMade, type CfsSearch, type CfsSearchInput,
 } from "./cfs-search";
+import { steelOf, steelSupply, type CfsSupply } from "./cfs-supply";
 import { cfsWallOf, cfsWallTrial, cfsWallTrialLayout, type CfsWallRead } from "./cfs-wall-from-model";
 import { cfsWallValues } from "./cfs-wall-settings";
 import { cfsTakeoff, type CfsTakeoffRow } from "./cfs-wall-views";
@@ -165,22 +166,26 @@ export const ratioText = (ratio: number): string => (ratio >= MOST_RATIO ? "buck
 
 const machineOf = (s: CfsFramingSettings, q: CfsSearch): CfsRollFormer | null => q.require?.rollFormer ?? (s.kind === "wall" ? s.wall.rollFormer : s.deck.rollFormer);
 
-/** Which sections it is made of, and what is known of them. What rules one out comes back in `no`, and what nobody knows in `open`. */
-function sectionsOf(r: FramingRead, settings: CfsFramingInput | CfsFramingSettings, machine: CfsRollFormer | null, verified: boolean) {
+/** Which sections it is made of, and what is known of them, their supply included. What rules one out comes back in `no`, and what nobody knows in `open`. */
+function sectionsOf(r: FramingRead, settings: CfsFramingInput | CfsFramingSettings, machine: CfsRollFormer | null, verified: boolean, confirmed: readonly CfsSupply[]) {
   const stated = settings.kind === "wall" ? settings.wall : settings.deck;
   const products = (stated.products ?? []) as Parameters<typeof selectedProduct>[0];
-  const fy = stated.design?.fyKsi ?? 0;
+  const design = stated.design ?? { fyKsi: 0, fuKsi: 0 };
+  const steel = (designation: string) => steelOf(designation, design, products);
   const [no, open]: [string[], string[]] = [[], []];
   const list = [...new Set(r.members.filter((m) => m.role !== "strap").map((m) => m.designation))].sort().map((designation) => {
     const p = selectedProduct(products, designation);
     const evidence = !p ? "generic" as const : p.status === "verified" ? "verified product" as const : "unverified product" as const;
     if (verified && evidence !== "verified product") no.push(`${designation} is ${p ? "a product nobody checked against its maker's document" : "a generic section, with no product selected"}, and verified products are required`);
-    const rolling = machine ? canRoll(designation, fy, machine, products) : null;
+    const rolling = machine ? canRoll(designation, steel(designation).fyKsi, machine, products) : null;
     if (rolling?.answer === "cannot") no.push(`${machine?.machine} can't make ${designation}: ${rolling.reasons.join(", ")}`);
     else if (rolling && rolling.answer !== "can") open.push(`Whether ${machine?.machine} makes ${designation} is ${rolling.answer}: ${rolling.reasons.join(", ") || "its record is not verified"}`);
-    return { designation, fyKsi: p?.fyKsi ?? fy, evidence, machine: rolling?.answer ?? null };
+    return { designation, fyKsi: steel(designation).fyKsi, evidence, machine: rolling?.answer ?? null };
   });
-  return { list, no, open };
+  // Bridging and straps are counted for a strength somebody stated, never for their steel's.
+  const structural = [...new Set(r.members.filter((m) => m.role !== "strap" && m.role !== "bridging").map((m) => m.designation))].sort();
+  const supply = steelSupply(structural.map(steel), products, confirmed);
+  return { list, no, open: [...open, ...supply.open], carried: supply.carried };
 }
 
 /** A spacing as the trade says it: 16", not 1'-4". */
@@ -190,8 +195,8 @@ const reads = (key: string, v: CfsChange[string], units?: UnitSystem) => (key ==
 const labelOf = (change: CfsChange, units?: UnitSystem) => Object.entries(change).map(([k, v]) => reads(k, v, units)).join(", ");
 
 function judge(r: FramingRead, made: Pick<CfsMade, "unproven" | "carried"> & { readonly input: CfsFramingInput | CfsFramingSettings }, change: CfsChange, q: CfsSearch, s: CfsFramingSettings, units: UnitSystem | undefined, checked: boolean, asItIs = false): CfsFramingCandidate {
-  const used = sectionsOf(r, made.input, machineOf(s, q), !!q.require?.verifiedProducts);
-  const base = { id: asItIs ? "current" : candidateId(change), change, label: labelOf(change, units), amounts: amountsOf(r), waste: q.stockLengthsMm ? stockWaste(r.members, q.stockLengthsMm, units) : null, governs: governing(r), sections: used.list, carried: made.carried };
+  const used = sectionsOf(r, made.input, machineOf(s, q), !!q.require?.verifiedProducts, q.carries?.steel ?? []);
+  const base = { id: asItIs ? "current" : candidateId(change), change, label: labelOf(change, units), amounts: amountsOf(r), waste: q.stockLengthsMm ? stockWaste(r.members, q.stockLengthsMm, units) : null, governs: governing(r), sections: used.list, carried: [...used.carried, ...made.carried] };
   const as = (standing: CfsStanding, reasons: readonly string[]): CfsFramingCandidate => ({ ...base, standing, reasons: [...new Set(reasons)] });
   if (!r.complete) return as("unsupported", r.findings.filter((f) => f.severity === "error" || f.incomplete).map((f) => f.message).slice(0, 4));
   const over = checked ? r.rows.filter((x) => x.status === "over").map((x) => `${x.target}: ${x.why.replace(/ at Infinity\b/g, " past where it buckles")}`) : [];
@@ -208,6 +213,13 @@ function judge(r: FramingRead, made: Pick<CfsMade, "unproven" | "carried"> & { r
   if (!r.rows.length || !base.governs) open.push("No strength was checked");
   if (base.amounts.weightLb === null) open.push("The weight of a section isn't known");
   return as(open.length ? "incomplete" : "feasible", open);
+}
+
+/** One wall framing somebody listed by hand, made and judged as the search makes and judges its own. */
+export function judgeWallOption(elements: Elements, el: BimElement, s: CfsFramingSettings & { readonly kind: "wall" }, made: CfsMade, change: CfsChange, require: CfsSearch["require"], units?: UnitSystem): { readonly candidate: CfsFramingCandidate; readonly framed: boolean } | Refused {
+  const r = tried(elements, el, made.input, units);
+  if ("refused" in r) return r;
+  return { candidate: judge(r, made, change, { closePercent: 0, ...(require ? { require } : {}) }, s, units, true), framed: r.complete };
 }
 
 // ----------------------------------------------------------------- the search
@@ -308,7 +320,7 @@ function search(elements: Elements, el: BimElement, { settings: s, search: q, no
   const why = outcome === "none"
     ? `Nothing listed passes.${current.standing === "feasible" ? " The framing as it is does." : ""} ${candidates.filter((c) => c.standing === "failed").length} fail, ${candidates.filter((c) => c.standing === "incomplete").length} are incomplete and ${candidates.filter((c) => c.standing === "unsupported").length} can't be framed or checked here.`
     : outcome === "keep" ? `The framing as it is passes, and nothing listed that passes is lighter: ${pounds(at ?? 0)}, against ${pounds(w ?? 0)}.`
-      : `The lightest that passes: ${pounds(w ?? 0)}${lighter === null ? "" : lighter >= 0 ? `, ${pounds(lighter)} less than now` : `, ${pounds(-lighter)} more than now, which doesn't pass`}.`;
+      : `The lightest that passes: ${pounds(w ?? 0)}${lighter === null ? "" : lighter >= 0 ? `, ${pounds(lighter)} less than now` : `, ${pounds(-lighter)} more than now, which ${current.standing === "incomplete" ? "isn't settled" : "doesn't pass"}`}.`;
   const close = best ? candidates.filter((c) => c !== best && c.standing === "feasible" && (c.amounts.weightLb ?? Infinity) <= (w ?? 0) * (1 + q.closePercent / 100) + 0.01).map((c) => ({ id: c.id, heavierLb: (c.amounts.weightLb ?? 0) - (w ?? 0), differs: differences(best, c, units) })) : [];
   const d = designOfSet(s);
   return {
@@ -376,7 +388,7 @@ function pick(elements: Elements, el: BimElement, input: CfsSearchInput | Readon
 export function previewCfsFraming(elements: Elements, el: BimElement, input: CfsSearchInput | Readonly<Record<string, unknown>>, id: string, units?: UnitSystem, basis?: string): CfsFramingPreview | Refused {
   const p = pick(elements, el, input, id, basis, units);
   if ("refused" in p) return p;
-  const { got: { settings: s, search: q, now, basis: is }, change, after, judged, made } = p;
+  const { got: { settings: s, search: q, now, basis: is }, change, after, judged } = p;
   const first = asItStands(s, Object.keys(change));
   const before = judge(now, { unproven: [], carried: [], input: s }, first, q, s, units, true, true);
   const [old, next] = [new Map(now.members.map((m) => [m.key, m])), new Map(after.members.map((m) => [m.key, m]))];
@@ -393,7 +405,7 @@ export function previewCfsFraming(elements: Elements, el: BimElement, input: Cfs
   });
   const more = s.kind === "wall" ? [] : reactions.filter((r) => r.afterLb > r.beforeLb * 1.01 + 1 || r.upliftAfterLb > r.upliftBeforeLb * 1.01 + 1);
   const outstanding = [
-    ...judged.reasons, ...made.carried,
+    ...judged.reasons, ...judged.carried,
     ...after.items.filter((i) => i.status === "stated").map((i) => `${i.label}, settled elsewhere: ${i.why}`),
     ...(more.length ? [`More load at one place than now on ${more.map((r) => r.at).slice(0, 6).join(", ")}. What carries it is checked on its own, for the loads stated there, and not here`] : []),
     ...after.findings.filter((f) => f.code === "short-column" || f.code === "product-unverified" || f.code === "generic-section").map((f) => f.message),
@@ -421,7 +433,7 @@ function firstName(choices: readonly { readonly name: string }[]): string {
  * passes, and unless the framing is still what was compared. An acceptance
  * stays with the set and goes out of date by itself.
  */
-export function cfsFramingChange(elements: Elements, el: BimElement, input: CfsSearchInput | Readonly<Record<string, unknown>>, id: string, basis: string, units?: UnitSystem): { readonly values: Record<string, string | null>; readonly keep: CfsKeptSearch } | Refused {
+export function cfsFramingChange(elements: Elements, el: BimElement, input: CfsSearchInput | Readonly<Record<string, unknown>>, id: string, basis: string, units?: UnitSystem): { readonly values: Record<string, string | null>; readonly keep: CfsKeptSearch; readonly carried: readonly string[] } | Refused {
   if (!basis) return { refused: "Give the basis from the framing comparison before applying a choice." };
   const p = pick(elements, el, input, id, basis, units);
   if ("refused" in p) return p;
@@ -448,7 +460,7 @@ export function cfsFramingChange(elements: Elements, el: BimElement, input: CfsS
     if (q.bridgings.length === 8 || previous.name !== "as first drawn") prior.priorBridging = previous;
     else search.bridgings = [...q.bridgings, previous];
   }
-  return { values: encoded.values, keep: { search, first, ...prior } };
+  return { values: encoded.values, keep: { search, first, ...prior }, carried: p.judged.carried };
 }
 
 /** The combination a set had before one was put on, judged as the others are. */
