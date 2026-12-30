@@ -5850,4 +5850,32 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(after.some((t) => /CAGE-1/.test(t) && /P-1\b/.test(t) && !/pipe/i.test(t))).toBe(false);
     expect(Object.values(m.elements).filter((p) => p.kind === "part" && p.castInId !== undefined)).toHaveLength(2);
   }, 120_000);
+
+  it("assistant-plant-room-layout lays out plant equipment round room constraints and verifies technicalRoomFit, clashes and routes (#2289)", async () => {
+    const { model, report } = await run("assistant-plant-room-layout");
+    expect(ofKind(model, "part")).toHaveLength(2);
+    expect(report?.find((r) => r.label.startsWith("Technical room fit passes for PR-1:"))?.label).toBe("Technical room fit passes for PR-1: yes");
+    expect(report?.find((r) => r.label.startsWith("Every equipment clearance stays empty:"))?.label).toBe("Every equipment clearance stays empty: yes");
+    expect(report?.find((r) => r.label.startsWith("Every equipment service front has a 36 in. route to D-1:"))?.label).toBe("Every equipment service front has a 36 in. route to D-1: yes");
+    expect(report?.find((r) => r.label.startsWith("Level clash check clean:"))?.label).toBe("Level clash check clean: yes");
+  }, 120_000);
+
+  it("assistant-layout-compare evaluates standard vs generous layout parameter sets and checks.compareOptions with no blended score (#2289)", async () => {
+    const { model, report } = await run("assistant-layout-compare");
+    expect(ofKind(model, "component").length).toBeGreaterThan(0);
+    const paramReport = report?.find((r) => r.label === "Layout parameter sets compared (no blended score)")?.value as {
+      sets: { option: string; stations: number }[];
+      rankedBy: { mostStations: string[]; widestAisle: string[] };
+    };
+    expect(paramReport.rankedBy.mostStations[0]).toBe("standard");
+    expect(paramReport.rankedBy.widestAisle[0]).toBe("generous");
+    expect(report?.find((r) => r.label.startsWith("Placed layout (standard) verified:"))?.label).toBe("Placed layout (standard) verified: yes");
+    const optReport = report?.find((r) => r.label === "Design options compared via checks.compareOptions (no blended score)")?.value as {
+      rows: { option: string; firstCost: string }[];
+      areaBrief: { program: { status: string }[] };
+    };
+    expect(optReport.rows).toHaveLength(3);
+    expect(optReport.rows[2]?.firstCost).toBe("not compared");
+    expect(optReport.areaBrief.program[0]?.status).toBe("met");
+  }, 120_000);
 });
