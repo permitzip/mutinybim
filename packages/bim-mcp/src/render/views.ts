@@ -380,6 +380,15 @@ export class ViewRenderers implements SavedDrawings {
         this.memory.say("a branch's checks weren't started", { neededMb });
         throw new ShortOfMemoryError(SHORT_OF_MEMORY);
       };
+      // A warm renderer still counts against available memory. Only under
+      // pressure, retire this turn's idle workers and wait for actual exits
+      // before trying the same gate once. A renderer in use isn't in idle.
+      if (this.idle.length && this.shortOf(neededMb, opts.available)) {
+        await this.within(turn, () => Promise.all(this.idle.splice(0).map(renderer => {
+          this.end(renderer);
+          return new Promise<void>(resolve => afterExit(renderer.child, resolve));
+        })));
+      }
       refuseIfShort();
       // Its share can take a while to come, and by then the machine may have less.
       const [answered] = await this.drawAll<unknown>(model, { checks }, 1, { ...turn, beforeStart: refuseIfShort }, (answer) => "checks" in answer ? answer.checks : undefined).catch((err: unknown) => {
