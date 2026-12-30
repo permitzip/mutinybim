@@ -2647,6 +2647,11 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           write({ ...vp, deleted: true });
           authored.push({ elementId: vp.id, field: F.deleted, value: "true" });
         }
+        for (const item of docs().markupsBySheet.get(view.id) ?? []) {
+          reader.find(item.id);
+          write({ ...item, deleted: true });
+          authored.push({ elementId: item.id, field: F.deleted, value: "true" });
+        }
         unplace(view.id);
         write({ ...view, deleted: true });
         authored.push({ elementId: view.id, field: F.deleted, value: "true" });

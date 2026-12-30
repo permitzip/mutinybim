@@ -7863,6 +7863,12 @@ export const documents = {
       readonly around?: readonly string[];
       readonly padding?: Measure;
       readonly highlightIds?: readonly string[];
+      /** Draw review markups owned by this view on top of the rendered view (default false). */
+      readonly includeMarkups?: boolean;
+      /** Include resolved markups when `includeMarkups` is true (default false). */
+      readonly includeResolvedMarkups?: boolean;
+      /** Render view linework monochrome so coloured markups stand out (default false). */
+      readonly monochromeSheet?: boolean;
       /** Saved 3D views: draw linked models (the architect's IFC) as halftone context. Default true. */
       readonly linkedModels?: boolean;
       /** Dots per paper inch (default 150). */
@@ -7898,6 +7904,9 @@ export const documents = {
         ...(opts.modelRegion ? { modelRegionMm: renderBox(opts.modelRegion, "modelRegion", true) } : {}),
         ...(opts.around ? { aroundIds: [...opts.around], ...(opts.padding ? { aroundPadMm: mm(opts.padding, "padding") } : {}) } : {}),
         ...(opts.highlightIds && opts.highlightIds.length > 0 ? { highlightIds: [...opts.highlightIds] } : {}),
+        ...(opts.includeMarkups ? { includeMarkups: true } : {}),
+        ...(opts.includeResolvedMarkups ? { includeResolvedMarkups: true } : {}),
+        ...(opts.monochromeSheet ? { monochromeSheet: true } : {}),
         ...(opts.linkedModels === false ? { linkedModels: false } : {}),
         ...renderSize(opts),
       };

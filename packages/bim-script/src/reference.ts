@@ -11984,6 +11984,35 @@ export interface AddSheetMarkupSpec {
   readonly closed?: boolean; readonly smartShape?: MarkupSmartShape;
   readonly status?: MarkupStatus; readonly author?: string; readonly note?: string;
 }
+export interface MarkedViewSummary {
+  readonly viewId: string; readonly name: string; readonly viewType: string; readonly level?: string; readonly scale: number;
+  readonly openCount: number; readonly addressedCount: number; readonly resolvedCount: number; readonly totalCount: number;
+  readonly markupIds: readonly string[];
+  readonly modelBoundsFt: { readonly min: { readonly xFt: number; readonly yFt: number }; readonly max: { readonly xFt: number; readonly yFt: number } } | null;
+}
+export interface ViewMarkupSummary {
+  readonly id: string; readonly viewId: string; readonly viewName: string; readonly viewType: string; readonly level?: string; readonly scale: number;
+  readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;
+  readonly smartShape?: MarkupSmartShape; readonly author?: string; readonly createdAt?: string;
+  readonly addressedNote?: string; readonly addressedColor?: string; readonly note?: string;
+  readonly markupKind?: string; readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
+  readonly pointCount: number;
+  readonly modelBoundsFt: { readonly min: { readonly xFt: number; readonly yFt: number }; readonly max: { readonly xFt: number; readonly yFt: number } } | null;
+  readonly modelPointsFt: readonly { readonly xFt: number; readonly yFt: number }[];
+}
+export interface AddViewMarkupSpec {
+  readonly id?: string; readonly points: readonly PaperPointInput[];
+  readonly tool?: MarkupTool; readonly color?: string; readonly widthMm?: number; readonly opacity?: number;
+  readonly smartShape?: MarkupSmartShape; readonly status?: MarkupStatus; readonly author?: string;
+  readonly note?: string; readonly markupKind?: string;
+  readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
+}
+export interface RenderViewMarkupOptions {
+  readonly label?: string; readonly focusMarkupIds?: readonly string[]; readonly focusStatus?: MarkupStatus | "all";
+  readonly padModelMm?: number; readonly includeMarkups?: boolean; readonly includeResolvedMarkups?: boolean;
+  readonly monochromeSheet?: boolean; readonly highlightIds?: readonly string[];
+  readonly dpi?: number; readonly maxPx?: number; readonly longEdgePx?: number;
+}
 export type MarkupRevisionStatus = "proposed" | "accepted" | "dismissed";
 /** A change attached to a markup: what it does, and the script or commands that make it. */
 export interface MarkupRevisionSpec {
