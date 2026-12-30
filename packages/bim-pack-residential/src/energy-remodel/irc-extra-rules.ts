@@ -13,6 +13,7 @@ import {
   type Opening,
   type Room,
   type Slab,
+  type Vec2,
   type Wall,
 } from "@permitzip/bim-kernel";
 import { asRailing, asRoof, asStair, railingSpec } from "@permitzip/bim-pack-architecture";
