@@ -1640,6 +1640,26 @@ describe("createShowcaseDemoModel", () => {
     expect(noteText).not.toContain("Both schedules");
   });
 
+  it("places A-1263's wall opening from the DXF line on A-OPENING and refuses the wall face and the arc", () => {
+    const opening = model.elements["a1263-opening"];
+    if (opening?.kind !== "opening") throw new Error("Missing A-1263 opening");
+    // 1100 mm wide and centred 2950 mm along: the A-OPENING line from 2400 to 3500 mm, not a typed size.
+    expect(opening).toMatchObject({ openingType: "opening", hostId: "a1263-wall", mark: "OP-1", offset: 2950, width: 1100, height: 1100 });
+    expect(opening.values).toMatchObject({ "opening.cad_underlay": "a1263-arch-dxf", "opening.cad_layer": "A-OPENING",
+      "opening.cad_line": "2400,0 3500,0" });
+    expect(model.elements["a1263-not-placed"]).toBeUndefined();
+    const sheet = active.find((el) => el.kind === "sheet" && el.number === "A-1263");
+    if (!sheet) throw new Error("Missing A-1263");
+    const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain(drawingCaps("Placed: OP-1, 1100 mm wide"));
+    expect(svg).toContain(drawingCaps("which is not one of the named opening layers"));
+    // The rejection wraps across SVG text runs when the drawing prints in capitals.
+    const printed = flat(svg);
+    expect(printed).toContain(drawingCaps("as an arc or polyline does"));
+    expect(printed).toContain(drawingCaps("Not placed, one chord of the arc on A-OPENING: The line continues into another line on an opening layer, as an arc or polyline does. Only a single straight line places an opening."));
+    expect(sheetProof(model, sheet.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+  });
+
   it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     const sweepPrecisionSheet = "A-1187";
@@ -1705,6 +1725,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1172",
       "A-1173",
       "A-1260",
+      "A-1263",
       "A-151",
       "A-201",
       "A-202",
@@ -1917,6 +1938,7 @@ describe("createShowcaseDemoModel", () => {
       "G-957",
       "G-958",
       "G-959",
+      "G-960",
       "G-962",
       "G-963",
       "G-965",
@@ -2036,6 +2058,7 @@ describe("createShowcaseDemoModel", () => {
       "P-140",
       "P-146",
       "P-147",
+      "P-151",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2801,6 +2824,10 @@ describe("createShowcaseDemoModel", () => {
         // A plan of the imported ducts and an elevation of the supply trunk, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DUCT FITTINGS FROM AN IFC FILE THAT LEAVES THEIR KIND UNSAID (mm)");
+      } else if (sh.number === "G-960") {
+        expect(model.elements["vp-g960-ifc4-tray-busway"]).toMatchObject({ kind: "viewport", sheetId: sh.id });
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IFC4 HANDOFF   |   CABLE TRAY AND BUSWAY WITH THEIR BENDS");
       } else if (sh.number === "G-943") {
         // A text sheet: the IFC4 equipment witness read from its own small model, no views.
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IFC4 HANDOFF   |   EQUIPMENT ON A SUPPLY DUCT");
@@ -2955,6 +2982,10 @@ describe("createShowcaseDemoModel", () => {
         // A few runs, the parts on them and one note: a sparse sheet on purpose.
         const labels = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
         expect(labels).toEqual(expect.arrayContaining(["CW", "HW", "HWR", "BFP-9", "PB-9", "OS-1", "DN-1"]));
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-151") {
+        // Four short synthetic drains and one note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p151-angles")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-140") {
         // Native synthetic off-grid spokes: the plan labels are measured from saved segments.
@@ -3351,6 +3382,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "M-794") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const label of ["0 min after release stopped", "20 min after release stopped", "S = Sample release", "Room air speed (m/s)"]) expect(printed).toContain(drawingCaps(label));
+      } else if (sh.number === "A-1263") {
+        // A small plan of one wall over the linked DXF, and one note (the A-1263 test above checks the opening).
+        expect(scene.primitives.length).toBeGreaterThan(40);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "S-701") {
         // One live calculation block and its note, no views: the seismic base shear table (showcase-seismic-base-shear.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
