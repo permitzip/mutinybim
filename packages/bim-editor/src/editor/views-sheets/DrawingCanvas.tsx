@@ -9,7 +9,7 @@ import type { SheetTitle } from '../../contracts/building-model/sheet-title'
 import { toast } from 'sonner'
 import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { CircleHelp, Scan, ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
-import { noteHasRefs, noteIn2dView, geometryAt, gridArcOf, viewPlacement, DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, isMarkupViewType, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, projectMarkupToPaper, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints,  tagLines,
+import { MAX_NOTE_ABOUT_ELEMENTS, noteHasRefs, noteIn2dView, geometryAt, gridArcOf, viewPlacement, DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, isMarkupViewType, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, projectMarkupToPaper, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints, tagLines,
   tagLinkedDetail,
   formatSeeDetailRef, withDrawingCapitals, drawingCaps, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewScaleText, viewTitleLook, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, gridHeadKey, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
@@ -1627,6 +1627,40 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       commitNote(noteEdit.draft)
       return
     }
+    const pendingAbout = draft.pending?.kind === 'note_about' ? draft.pending : null
+    if (pendingAbout) {
+      if (!canEdit) {
+        toast.error(blockedReason)
+        return
+      }
+      if (active && !insideRect(active.rect, at)) {
+        toast(`Click elements inside ${active.view.name}'s frame, or press Esc to finish.`)
+        return
+      }
+      const note = items.find((it) => it.id === pendingAbout.noteId && it.shape === 'text')
+      if (!note) {
+        draft.setPending(null)
+        return
+      }
+      const hit = annotatedView ? tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25)) : null
+      if (!annotatedView || !hit) {
+        toast('Click an element on the plan to add or remove it from this note. Esc finishes.')
+        return
+      }
+      e.preventDefault()
+      const current = note.aboutElementIds ?? []
+      const has = current.includes(hit.elementId)
+      if (!has && current.length >= MAX_NOTE_ABOUT_ELEMENTS) {
+        toast.error(`A note can name at most ${MAX_NOTE_ABOUT_ELEMENTS} elements.`)
+        return
+      }
+      const next = has ? current.filter((id) => id !== hit.elementId) : [...current, hit.elementId]
+      send(
+        { type: 'update_drawing_item', itemId: note.id, aboutElementIds: next.length > 0 ? next : null },
+        has ? 'remove element from note' : 'add element to note',
+      )
+      return
+    }
     if (draftInput.active) {
       if (!canEdit) toast.error(blockedReason)
       else if (active && !insideRect(active.rect, at)) toast(`Draw inside ${active.view.name}'s frame, or press Esc to finish editing the view.`)
@@ -1791,7 +1825,16 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       const near = nearestSnap(snaps, at, snapReach)
       if (near?.ref.elementId !== hoverSnap?.ref.elementId || near?.ref.anchor !== hoverSnap?.ref.anchor) setHoverSnap(near)
     } else if (hoverSnap) setHoverSnap(null)
-    if (!drag && (tool === 'tag' || tool === 'keynote') && annotatedView && (!active || insideRect(active.rect, at))) {
+    const hoverAbout = draft.pending?.kind === 'note_about' ? draft.pending : null
+    if (!drag && hoverAbout && annotatedView && (!active || insideRect(active.rect, at))) {
+      const hit = tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25))
+      if (hit) {
+        const note = items.find((it) => it.id === hoverAbout.noteId)
+        const already = Boolean(note?.aboutElementIds?.includes(hit.elementId))
+        const info = aboutElementLabel(model, hit.elementId)
+        setTagHover({ hit, head: { x: hit.at.x + 6, y: hit.at.y - 4 }, label: `${already ? '−' : '+'} ${info.label}` })
+      } else if (tagHover) setTagHover(null)
+    } else if (!drag && (tool === 'tag' || tool === 'keynote') && annotatedView && (!active || insideRect(active.rect, at))) {
       const hit = tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25), { tagLike: tool === 'tag' ? tagLike : null })
       if (hit && !(tool === 'keynote' && hit.floor)) {
         const away = !hit.floor && Math.hypot(at.x - hit.at.x, at.y - hit.at.y) > 4
@@ -4089,11 +4132,14 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         ) : selectedItem ? (
           <ItemProperties
             item={selectedItem}
+            model={model}
             canEdit={canEdit}
             blockedReason={blockedReason}
             lockedBy={selectedLock ? lockMessage(selectedLock, selfActorId) : null}
             editing={noteEdit?.itemId === selectedItem.id}
             fonts={noteFonts}
+            canPickAbout={Boolean(annotatedView)}
+            pickingAbout={draft.pending?.kind === 'note_about' && draft.pending.noteId === selectedItem.id}
             onEditText={() => editNote(selectedItem)}
             onAutoHeight={() => {
               const resolved = resolveNote(selectedItem)
@@ -4107,6 +4153,20 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
             }}
             onDetachLeaders={() => send({ type: 'detach_drawing_item_references', itemIds: [selectedItem.id] }, 'detach the note leaders')}
             onLeaders={(leaders) => send({ type: 'move_text_note', itemId: selectedItem.id, leaders }, leaders.length === 0 ? 'remove the leaders' : 'change the leaders')}
+            onPickAbout={() => {
+              if (draft.pending?.kind === 'note_about' && draft.pending.noteId === selectedItem.id) {
+                draft.setPending(null)
+              } else {
+                setTool('select')
+                draft.setPending({ kind: 'note_about', noteId: selectedItem.id })
+              }
+            }}
+            onAboutElements={(ids) =>
+              send(
+                { type: 'update_drawing_item', itemId: selectedItem.id, aboutElementIds: ids.length > 0 ? ids : null },
+                ids.length === 0 ? 'clear note elements' : 'update note elements',
+              )
+            }
             onDelete={() => {
               if (send({ type: 'delete_drawing_item', itemId: selectedItem.id }, 'delete')) setSelection(null)
             }}
@@ -5006,11 +5066,14 @@ const ROTATIONS = [0, 90, -90, 45, -45, 180] as const
 
 function ItemProperties({
   item,
+  model,
   canEdit,
   blockedReason,
   lockedBy,
   editing,
   fonts,
+  canPickAbout,
+  pickingAbout,
   onEditText,
   onAutoHeight,
   onRotate,
@@ -5018,12 +5081,19 @@ function ItemProperties({
   onAddLeader,
   onLeaders,
   onDetachLeaders,
+  onPickAbout,
+  onAboutElements,
   onDelete,
 }: {
   item: DrawingItem
+  model: ModelState
   onAddLeader: (elbow: boolean) => void
   onDetachLeaders: () => void
   onLeaders: (leaders: NoteLeader[]) => void
+  canPickAbout: boolean
+  pickingAbout: boolean
+  onPickAbout: () => void
+  onAboutElements: (ids: string[]) => void
   canEdit: boolean
   blockedReason: string
   lockedBy: string | null
@@ -5097,6 +5167,15 @@ function ItemProperties({
             </Button>
           )}
           <NoteLeaders item={item} canEdit={canEdit} onAdd={onAddLeader} onChange={onLeaders} />
+          <NoteAboutElements
+            item={item}
+            model={model}
+            canEdit={canEdit}
+            canPick={canPickAbout}
+            picking={pickingAbout}
+            onPick={onPickAbout}
+            onChange={onAboutElements}
+          />
           {fonts === 'fallback' && <span className="text-xs text-warning-800">The note font didn&apos;t load, so the screen uses a look-alike with the same widths. The PDF embeds the real font.</span>}
         </>
       )}
@@ -5155,6 +5234,92 @@ function NoteLeaders({ item, canEdit, onAdd, onChange }: { item: DrawingItem; ca
         </Button>
       </div>
       <FieldDescription>{leaders.length >= 9 ? 'A note takes up to 9 leaders.' : 'Then click on the drawing. Drag a leader’s grips to move it.'}</FieldDescription>
+    </Field>
+  )
+}
+
+function aboutElementLabel(model: ModelState, id: string): { readonly label: string; readonly deleted: boolean } {
+  const el = model.elements[id]
+  if (!el || ('deleted' in el && el.deleted)) return { label: id, deleted: true }
+  if (el.kind === 'part' && el.mark) return { label: `${el.mark} (${el.id})`, deleted: false }
+  if ('name' in el && typeof el.name === 'string' && el.name) return { label: `${el.name} (${el.id})`, deleted: false }
+  return { label: `${el.kind}: ${el.id}`, deleted: false }
+}
+
+/** Elements a text note speaks for (`aboutElementIds`): pick them on the plan and see them here; draws nothing. */
+function NoteAboutElements({
+  item,
+  model,
+  canEdit,
+  canPick,
+  picking,
+  onPick,
+  onChange,
+}: {
+  item: DrawingItem
+  model: ModelState
+  canEdit: boolean
+  canPick: boolean
+  picking: boolean
+  onPick: () => void
+  onChange: (ids: string[]) => void
+}) {
+  const about = item.aboutElementIds ?? []
+  return (
+    <Field data-testid="note-about-elements">
+      <FieldLabel>About elements{about.length > 0 ? ` (${about.length})` : ''}</FieldLabel>
+      {about.length === 0 && <span className="text-xs text-muted-foreground">None named.</span>}
+      {about.map((id) => {
+        const info = aboutElementLabel(model, id)
+        return (
+          <div key={id} className="flex items-center justify-between gap-2 text-xs" data-testid={`note-about-${id}`}>
+            <span className="min-w-0 flex-1 truncate" title={info.label}>
+              {info.label}
+              {info.deleted && (
+                <span className="ml-1.5 rounded bg-warning-100 px-1 py-0.5 text-[10px] font-medium text-warning-800" data-testid={`note-about-deleted-${id}`}>
+                  deleted
+                </span>
+              )}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-1.5 text-xs"
+              disabled={!canEdit}
+              onClick={() => onChange(about.filter((x) => x !== id))}
+              aria-label={`Remove ${info.label}`}
+            >
+              Remove
+            </Button>
+          </div>
+        )
+      })}
+      <div className="flex gap-2">
+        {canPick && (
+          <Button
+            variant={picking ? 'default' : 'outline'}
+            size="sm"
+            className="flex-1"
+            disabled={!canEdit || (!picking && about.length >= MAX_NOTE_ABOUT_ELEMENTS)}
+            onClick={onPick}
+            data-testid="note-pick-about"
+          >
+            {picking ? 'Done picking' : 'Pick on plan'}
+          </Button>
+        )}
+        {about.length > 0 && (
+          <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => onChange([])} data-testid="note-clear-about">
+            Clear
+          </Button>
+        )}
+      </div>
+      <FieldDescription>
+        {about.length >= MAX_NOTE_ABOUT_ELEMENTS
+          ? `A note names up to ${MAX_NOTE_ABOUT_ELEMENTS} elements.`
+          : canPick
+            ? 'Draws nothing. Document checks warn if a named element is deleted.'
+            : 'Draws nothing. Open the plan or section view to pick elements on the drawing.'}
+      </FieldDescription>
     </Field>
   )
 }

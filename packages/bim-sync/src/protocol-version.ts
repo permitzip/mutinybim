@@ -29,7 +29,7 @@ import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_AREA_DEDUCTIONS_FEATURE, REFERENCE_MEASUREMENTS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
 import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
-import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE, LEADER_ROUTING_FEATURE, VIEW_LINK_SWEEP_FEATURE, NOTE_LEADER_REFS_FEATURE } from "@permitzip/bim-kernel";
+import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE, LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, VIEW_LINK_SWEEP_FEATURE, NOTE_LEADER_REFS_FEATURE } from "@permitzip/bim-kernel";
 
 /**
  * Wire protocol version and features (MIGRATION-PLAN §3, "Protocol").
@@ -467,6 +467,8 @@ export const PROTOCOL_FEATURES = {
   noteLeaderRefs: NOTE_LEADER_REFS_FEATURE,
   /** A 2D note leader whose path is chosen when drawn (`NoteLeader.route: "auto"`); a peer without it would drop the setting on its next edit of the note, so writers refuse first. Advertised by both peers. */
   leaderRouting: LEADER_ROUTING_FEATURE,
+  /** A text note's list of elements it speaks for (`DrawingItem.aboutElementIds`, up to 50). An older peer would drop the field, so writers refuse while one is connected. Advertised by both peers. */
+  noteAboutElements: NOTE_ABOUT_ELEMENTS_FEATURE,
   /** 3D plane placement (level, reference plane, section/elevation view plane, explicit 3D plane), layer toggles, and vector geometry on `DrawingUnderlay`. */
   underlaysCad3d: UNDERLAYS_CAD_3D_FEATURE,
   /** `asin`, `acos`, `atan` and `atan2` in part formulas. A peer from before them can't evaluate such a formula, so writers refuse to store one while it is connected, and a model server doesn't send one to it. Advertised by both peers. */
@@ -720,6 +722,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsPartHost,
   PROTOCOL_FEATURES.partsPointComponentHost,
   PROTOCOL_FEATURES.dimensionText,
+  PROTOCOL_FEATURES.noteAboutElements,
   PROTOCOL_FEATURES.documentsViewMarkups,
 ];
 
@@ -909,6 +912,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsPartHost,
   PROTOCOL_FEATURES.partsPointComponentHost,
   PROTOCOL_FEATURES.dimensionText,
+  PROTOCOL_FEATURES.noteAboutElements,
   PROTOCOL_FEATURES.documentsViewMarkups,
 ];
 
