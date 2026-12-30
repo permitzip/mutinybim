@@ -26854,6 +26854,66 @@ export default defineScript({
 });
 ```
 
+## Busway routes past a wall, compared before one is drawn
+
+Draws a wall across the straight line between a 200 x 120 mm busway's two ends and asks routes.comparePreview about four routes: straight through (blocked), a tight detour (too close to the wall's end), a wider detour (clear, ranked first) and a diagonal (refused: the busway bend is 90 degrees only). Reports each one's length, straight length and fitting count. The wall is staged in either mode. Set draw_best to also stage the first-ranked busway route.
+
+Run it: `npm run example -- route-options-compare`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/route-options-compare.ts`](../../packages/bim-script/examples/route-options-compare.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Compare four routes for a busway past a wall.
+ *
+ * Draws a synthetic wall across the straight line between a busway's two
+ * ends, then asks routes.comparePreview about four routes a person has in
+ * mind: straight through, a tight detour, a wider one and a diagonal. Each is
+ * built on a copy and measured against the wall. The example stages the wall
+ * in either mode. Set draw_best to also stage the first-ranked busway route.
+ */
+import { building, defineScript, routes, units, type RouteChoiceResult } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Draw a wall in a busway's way and compare four routes past it." },
+  reads: { all: true },
+  parameters: {
+    draw_best: { type: "boolean", label: "Draw the choice ranked first", default: false },
+  },
+  run(ctx, { draw_best }) {
+    if (ctx.model.find("example-compare-wall-1")) throw new Error("This model already has the example's wall. Use a fresh model.");
+    const at = (x: number, y: number) => ({ x: units.mm(-90_000 + x), y: units.mm(-90_000 + y) });
+    const detour = (y: number) => [at(1000, 0), at(1000, y), at(5000, y), at(5000, 0)];
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const wall = building.wall(ctx, { id: "example-compare-wall", level, from: at(3000, -1500), to: at(3000, 1500), height: units.mm(3600), thickness: units.mm(200) });
+
+    const compared = routes.comparePreview(ctx, {
+      level, system: { id: "example-compare-busway", kind: "electrical.busway_path", name: "Busway (compare example)" },
+      size: routes.rect(units.mm(200), units.mm(120)), elevation: units.mm(2800),
+      start: at(0, 0), end: at(6000, 0),
+      minimumClearance: units.mm(300), // The project's own figure goes here. The kit has no default.
+      obstacles: [wall],
+      choices: [
+        { id: "direct", via: [] },
+        { id: "shallow", via: detour(1700) },
+        { id: "north", via: detour(2500) },
+        { id: "diagonal", via: [at(1500, 0), at(3000, 2500), at(4500, 0)] },
+      ],
+    });
+    const row = (c: RouteChoiceResult) => ({
+      id: c.id, status: c.status, rank: c.rank, lengthM: c.length && Math.round(units.in_(c.length, "m") * 100) / 100,
+      straightM: c.straightLength && Math.round(units.in_(c.straightLength, "m") * 100) / 100, fittings: c.fittings, reasons: c.reasons,
+    });
+    ctx.report("Route options", { message: compared.message, best: compared.best, ranked: compared.ranked, choices: compared.choices.map(row), notChecked: compared.notChecked });
+
+    if (!draw_best) return;
+    const best = compared.choices.find((c) => c.id === compared.best);
+    if (!best) throw new Error("No single choice is ranked first, so nothing is drawn. Pick one and pass its route to routes.along.");
+    routes.along(ctx, { ...best.route, id: "example-compare-busway-run" });
+  },
+});
+```
+
 ## Three ways past a column, compared before drawing
 
 Draws a 24 in. column and compares three ways to run one 3 in. drain past it with routes.reviewProposals: straight through it, round it at 1/4 in. per ft and round it at 1/8. Reports what stops each and what is still open. Draws no drain until a person gives the name of the way to use.
@@ -27930,6 +27990,66 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "A-1155", name: "ROOM LAYOUT", discipline: "architecture" });
     documents.place(ctx, sheet, plan, { x: mm(90), y: mm(110) });
     documents.placeCalcBlock(ctx, sheet, "architecture.room_layout", { x: mm(182), y: mm(20) }, { title: "ROOM LAYOUT", options: { spaceId: placed.space } });
+  },
+});
+```
+
+## Find places for furniture in a room
+
+An office with a door and a column. Two desks, a cabinet and a table are placed where their clear floor stays open, and a count that can't fit is refused with why.
+
+Run it: `npm run example -- propose-room-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/propose-room-layout.ts`](../../packages/bim-script/examples/propose-room-layout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Find places for furniture in a room.
+ *
+ * Builds a 5 m by 4 m office with a door that opens in and a column, then asks
+ * for two desks, a cabinet and a table. Each gets a place where nothing stands
+ * in the floor it needs. Asking for twelve desks finds none and says what the
+ * places tried ran into. A second look, with the pieces placed, keeps them.
+ *
+ * Run: npm run example -- propose-room-layout
+ */
+import { building, defineScript, documents, units, type LayoutItemSpec, type LayoutProposalResult } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of anything else in the model.
+const X = 720_000, Y = 300_000;
+const at = (x: number, y: number) => ({ x: mm(X + x), y: mm(Y + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const brief = (r: LayoutProposalResult) => ({ status: r.status, pieces: r.pieces.map((p) => `${p.place.id}: ${p.state}`), items: r.items, problems: r.problems });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Find places for two desks, a cabinet and a table in an office, and place them." });
+    const level = building.level(ctx, { name: "Proposed layout sample", elevation: mm(0) });
+    const walls = building.walls(ctx, { level, points: rect(0, 0, 5200, 4200), closed: true, thickness: mm(200), height: mm(2700) });
+    building.door(ctx, { wall: walls.element(1), along: mm(1000), width: mm(900), height: mm(2100), mark: "D-1", swing: "inward" });
+    building.column(ctx, { level, at: at(3600, 2100), width: mm(300), depth: mm(300), height: mm(2700), mark: "C-1" });
+    building.space(ctx, { level, number: "PRO-1", name: "Office", outline: rect(100, 100, 5100, 4100), use: "office_space" });
+
+    // The sizes and clear distances are made up for this sample.
+    const desk: LayoutItemSpec = { key: "desk", label: "Desk", count: 2, width: mm(1400), depth: mm(700), height: mm(740), place: "wall", clearFront: mm(900) };
+    const items: LayoutItemSpec[] = [
+      desk,
+      { key: "cabinet", label: "Cabinet", count: 1, width: mm(900), depth: mm(450), height: mm(1200), place: "wall", clearFront: mm(600), category: "casework" },
+      { key: "table", label: "Table", count: 1, width: mm(700), depth: mm(700), height: mm(740), place: "open", clearSides: mm(300), clearFront: mm(300) },
+    ];
+    ctx.report("Twelve desks", brief(building.proposeLayout(ctx, { space: "PRO-1", name: "too-many", items: [{ ...desk, count: 12 }], step: mm(200) })));
+
+    const proposal = building.proposeLayout(ctx, { space: "PRO-1", name: "office-a", items });
+    ctx.report("Proposal", brief(proposal));
+    for (const piece of proposal.pieces) if (piece.state === "new") building.furniture(ctx, piece.place);
+
+    ctx.report("Run again", brief(building.proposeLayout(ctx, { space: "PRO-1", name: "office-a", items })));
+    const plan = documents.planView(ctx, { level, name: "Proposed layout sample plan", scale: 50, discipline: "architecture", crop: { from: at(-300, -300), to: at(5500, 4500) } });
+    const sheet = documents.sheet(ctx, { number: "A-1178", name: "PROPOSED LAYOUT", discipline: "architecture" });
+    documents.place(ctx, sheet, plan, { x: mm(120), y: mm(140) });
   },
 });
 ```
@@ -29691,6 +29811,93 @@ export default defineScript({
     ctx.report("Shaft S1 width from Detail 3", {
       region: row.region?.name ?? null, scale: detail.scale, mmPerPageUnit: detail.mmPerUnit,
       widthM: Math.round(units.in_(row.quantity, "m") * 1000) / 1000, review: row.review,
+    });
+  },
+});
+```
+
+## Stretched scan calibration with independent X and Y scales
+
+Links a synthetic scanned PDF stretched 4% vertically, calibrates X and Y axes separately with an independent diagonal check via documents.calibrateUnderlay, names a stretched detail inset via documents.calibrateReferenceRegion, and records a diagonal length and a floor area with a shaft deduction. Pending evidence only; model quantities are unchanged.
+
+Run it: `npm run example -- reference-stretched-scale`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reference-stretched-scale.ts`](../../packages/bim-script/examples/reference-stretched-scale.ts).
+
+```ts
+/**
+ * Calibrate a stretched PDF scan with independent X and Y scales and an independent diagonal check, then calibrate a
+ * stretched mixed-scale detail region on the same page and measure both a diagonal length and a multi-part area with a
+ * shaft deduction. Measurements stay pending until reviewed and never add to model quantities.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const digest = "sha256:" + "9a4c".repeat(16);
+    const pageSize = { x: 400, y: 300 };
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const underlayId = ctx.id("stretched-scan");
+
+    ctx.edit({
+      type: "place_underlay", underlayId, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "stretched-scan", name: "Stretched scan sheet", page: 1, sourceDigest: digest },
+    });
+
+    // Main plan: X = 100 mm/unit (10 m over 100 pt), Y = 104 mm/unit (10.4 m over 100 pt), verified on the diagonal.
+    documents.calibrateUnderlay(ctx, {
+      underlayId, expectedDigest: digest,
+      calibration: {
+        method: "two_points",
+        a: { x: 10, y: 10 }, b: { x: 110, y: 10 }, distanceMm: 10_000,
+        calibrationY: { a: { x: 10, y: 10 }, b: { x: 10, y: 110 }, distanceMm: 10_400 },
+        diagonal: { a: { x: 10, y: 10 }, b: { x: 110, y: 110 }, distanceMm: 14_428, toleranceMm: 1 },
+      },
+    });
+
+    // Inset detail on the same scanned sheet: 5x larger, also stretched 5% vertically (X = 20, Y = 21 mm/unit).
+    documents.calibrateReferenceRegion(ctx, {
+      underlayId, regionId: "detail-inset", name: "Detail 4", expectedDigest: digest, pageSize,
+      rect: { min: { x: 220, y: 120 }, max: { x: 380, y: 280 } },
+      a: { x: 230, y: 130 }, b: { x: 280, y: 130 }, distanceMm: 1000,
+      calibrationY: { a: { x: 230, y: 130 }, b: { x: 230, y: 180 }, distanceMm: 1050 },
+      diagonal: { a: { x: 230, y: 130 }, b: { x: 280, y: 180 }, distanceMm: 1450, toleranceMm: 1 },
+    });
+
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [
+      { x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 },
+    ];
+    ctx.label("Calibrate a stretched scan and record corrected takeoff measurements");
+    ctx.note({ publicNote: "Calibrated X and Y scales with a diagonal check and recorded corrected PDF takeoff measurements for review." });
+
+    // On the main plan: 100 x 50 pt slab minus a 20 x 10 pt shaft -> (52 - 2.08) = 49.92 m2.
+    const slabId = documents.recordReferenceMeasurement(ctx, {
+      underlayId, expectedDigest: digest, expectedMmPerUnit: 100, expectedMmPerUnitY: 104, pageSize,
+      kind: "area", label: "Stretched slab less shaft",
+      outlines: [rect(10, 20, 110, 70)], deductions: [rect(20, 30, 40, 40)],
+    });
+
+    // Inside Detail 4: 30 x 40 pt diagonal -> hypot(30*20, 40*21) = hypot(600, 840) = 1.032 m.
+    const detail = documents.referenceRegions(ctx, underlayId).find((r) => r.name === "Detail 4");
+    if (!detail || detail.mmPerUnitY === null) throw new Error("Detail 4 stretched region is missing.");
+    const braceId = documents.recordReferenceMeasurement(ctx, {
+      underlayId, expectedDigest: digest, expectedMmPerUnit: detail.mmPerUnit, expectedMmPerUnitY: detail.mmPerUnitY, pageSize,
+      kind: "length", label: "Detail 4 diagonal brace",
+      points: [{ x: 240, y: 160 }, { x: 270, y: 200 }],
+    });
+
+    const slab = documents.referenceMeasurement(ctx, underlayId, slabId);
+    const brace = documents.referenceMeasurement(ctx, underlayId, braceId);
+    if (!slab || !brace) throw new Error("Measurements were not recorded.");
+    ctx.report("Stretched scan takeoff", {
+      slabNetM2: Math.round(units.in_(slab.quantity, "m2") * 100) / 100,
+      slabGrossM2: slab.gross ? Math.round(units.in_(slab.gross, "m2") * 100) / 100 : null,
+      slabDeductedM2: slab.deducted ? Math.round(units.in_(slab.deducted, "m2") * 100) / 100 : null,
+      detailRegion: brace.region?.name ?? null,
+      detailScale: detail.scale,
+      detailBraceM: Math.round(units.in_(brace.quantity, "m") * 1000) / 1000,
+      review: slab.review,
     });
   },
 });
@@ -32608,6 +32815,9 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * owner can configure them in Pull requests under Branch rules. The flags
  * describe the rule only. Check the current approvals and access in the editor.
  *
+ * In the discussion step, read again later if checksRunning is true.
+ * If checks.complete is false, look for checks.checks to see which checks ran.
+ *
  * Step "conflicts" (with one id in reads, as for the discussion step)
  * answers a request whose blocker says "Resolve the merge conflicts on the
  * branch": it reports each conflicting element (id, record
@@ -32650,7 +32860,10 @@ export default defineScript({
     }
     const pull = pullRequests.get(ctx);
     if (step === "discussion") {
-      ctx.report("Review", pull ? { title: pull.title, version: pull.version, checks: pull.checks, commits: pull.commits?.slice(-5), threads: pull.threads.slice(-5) } : "No model review service.");
+      ctx.report("Review", pull ? {
+        title: pull.title, version: pull.version, checksRunning: pull.checksRunning ?? null,
+        checks: pull.checks, commits: pull.commits?.slice(-5), threads: pull.threads.slice(-5),
+      } : "No model review service.");
       return;
     }
     if (step === "conflicts") {
@@ -39019,6 +39232,60 @@ export default defineScript({
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "PLANT LIST", discipline: "civil" });
     documents.placeCalcBlock(ctx, sheet, "civil.plant_list", { x: mm(20), y: mm(20) }, { title: "SAMPLE BED: PLANTS", options: { beds: bed, expected: "MC=18, FP=1" } });
+  },
+});
+```
+
+## Review a network of walks
+
+A main walk with a branch over ground that isn't level, paved with slabs. The review finds the join, the loose ends, the length that is too steep for the limits given and the part with no paving, then the paving is widened and its quantity changes.
+
+Run it: `npm run example -- path-network`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/path-network.ts`](../../packages/bim-script/examples/path-network.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- path-network
+ * Reviews a main walk and its branch over uneven ground, then changes the paving and reads its quantity again.
+ * The slope and width limits are made up for the example. Give your project's own, with where they come from.
+ */
+import { building, civil, defineScript, units, type CivilPathReviewSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Review two joined sample walks over uneven ground: slopes, joins, missing paving and quantities." });
+    const level = building.level(ctx, { name: "Path network level", elevation: ft(0), buildingStory: false });
+    // Flat to x = 40 ft, then it rises 4 ft in the next 40 ft.
+    const spots = [[-10, -40, 0], [40, -40, 0], [80, -40, 4], [80, 40, 4], [40, 40, 0], [-10, 40, 0]].map(([x = 0, y = 0, z = 0], i) =>
+      civil.spotElevation(ctx, { id: ctx.id(`spot-${i}`), role: "grade", basis: "design", level, x: ft(x), y: ft(y), elevation: ft(z) }));
+    const ground = civil.buildGradingSurface(ctx, { name: "Path network ground", role: "proposed", level, featureLineIds: [], spotElevationIds: spots });
+
+    const pave = (mark: string, x0: number, y0: number, x1: number, y1: number): string =>
+      building.floor(ctx, { level, id: ctx.id(mark), mark, classId: "civil.site_surface", points: [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)], thickness: inch(4), baseOffset: inch(4) });
+    const main = pave("PATH-MAIN", 0, -3, 70, 3);
+    // Stops 6 ft short of the branch's far end.
+    const branch = pave("PATH-BRANCH", 17.5, 3, 22.5, 24);
+
+    const network: CivilPathReviewSpec = {
+      surface: ground, paving: [main, branch],
+      paths: [{ id: "Main", line: [at(0, 0), at(40, 0), at(70, 0)], width: ft(6) }, { id: "Branch", line: [at(20, 0), at(20, 30)], width: ft(5) }],
+      limits: { runningPct: 5, crossPct: 2, width: ft(5), source: "Made up for this example" },
+    };
+    const before = civil.pathReview(ctx, network);
+    ctx.report("Lengths", before.legs.map((l) => `${l.path} ${l.leg}: ${l.status}${l.problems.length ? ` (${l.problems.join(", ")})` : ""}`));
+    ctx.report("Loose ends", before.ends.filter((e) => e.joins.length === 0).map((e) => `${e.path} ${e.end}`));
+
+    const rest = pave("PATH-BRANCH-END", 17.5, 24, 22.5, 30);
+    const after = civil.pathReview(ctx, { ...network, paving: [main, branch, rest] });
+    const cubicYards = (r: typeof before) => Number((r.paving.reduce((sum, p) => sum + p.volumeMm3, 0) / 764_554_857.984).toFixed(2));
+    ctx.report("Paving, cubic yards", { before: cubicYards(before), after: cubicYards(after) });
+    ctx.label("Walks reviewed against the ground and their paving");
   },
 });
 ```
@@ -64657,7 +64924,7 @@ export default defineScript({
     ctx.label("Path of travel from every seat of a full dining room");
     ctx.note({ publicNote: "Lay out a 32-seat dining room and route every seat to the nearest exit, empty and full." });
 
-    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
     // Walls in order from the south-west corner: the south wall first, then the east.
     const walls = building.walls(ctx, { level, points: rect(0, 0, 12000, 8000), closed: true, thickness: mm(150), height: mm(3000) });
     building.door(ctx, { wall: walls.element(1), along: mm(6400), width: units.in(36), height: units.in(84), mark: "X-1" });
@@ -64687,16 +64954,18 @@ export default defineScript({
       }
     }
 
-    const check = (keepOut: readonly PathOfTravelKeepOut[]) => building.pathOfTravel(ctx, {
+    const check = (keepOut: readonly PathOfTravelKeepOut[], doorLeaves: "closed" | "open" = "closed") => building.pathOfTravel(ctx, {
       level,
       from: seats.map((s) => ({ at: at(s.stand.x, s.stand.y), label: s.label })),
       to: ["X-1", "X-2"],
       width: units.in(36),
       doorWidth: units.in(32),
+      doorLeaves,
       keepOut,
       limit: units.ft(75),
     });
     const empty = check([]);
+    const emptyOpenDoors = check([], "open");
     const full = check(seats.map((s) => ({ label: `Seated ${s.label}`, outline: rect(...s.zone) })));
     // Empty, every seat gets out. Full, the side seats facing an aisle between tables are shut in, and so are the
     // back row's north seats: the aisles and the strips along the side walls are all narrower than 36 in. then.
@@ -64723,7 +64992,7 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: mm(220), y: mm(150) });
 
     const text = (m: { value: number } | null | undefined) => (m ? `${m.value.toFixed(2)} m` : "-");
-    ctx.report("Empty and full", { empty: empty.summary, full: full.summary, unread: full.unread, approximate: full.approximate, grid: full.grid });
+    ctx.report("Empty and full", { empty: empty.summary, emptyOpenDoors: emptyOpenDoors.summary, full: full.summary, unread: full.unread, approximate: full.approximate, grid: full.grid });
     ctx.report("Seats with no route when full", full.routes.filter((r) => r.status !== "reached").map((r) => ({ seat: r.from, status: r.status, why: r.message })));
     ctx.report("Routes when full", full.routes.filter((r) => r.status === "reached").map((r) => ({
       seat: r.from, exit: r.to, length: text(r.length), within75ft: r.withinLimit,
