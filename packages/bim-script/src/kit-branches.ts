@@ -148,6 +148,8 @@ export interface BranchReopenSpec {
   readonly target: string;
 }
 
+const REOPEN_OPTIONS = knownOptionKeys<BranchReopenSpec>({ target: true });
+
 export interface BranchCloseSpec {
   /** Branch id, composite `<model>~<branch id>`, or exact branch name. Never `"main"`. */
   readonly target: string;
@@ -609,6 +611,7 @@ export const branches = {
 
   /** Reopen the original closed branch from Main, preserving its base and history. */
   reopen(ctx: ScriptContext, spec: BranchReopenSpec): void {
+    assertKnownOptions(spec, REOPEN_OPTIONS, "branches.reopen");
     const target = validateBranchText(spec?.target, "Closed branch id", 64);
     if (target.toLowerCase() === "main" || !/^[A-Za-z0-9_-]+$/.test(target)) {
       throw new ScriptBuildError("Use the exact closed branch id from branches.list(ctx).");
