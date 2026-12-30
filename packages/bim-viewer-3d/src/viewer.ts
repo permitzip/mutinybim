@@ -6438,34 +6438,36 @@ export class ModelViewer3D {
   private syncDepthProfile(): void {
     const prev = this.depthProfile;
     const sceneRadiusM = Math.max(
-      this.nativeExtentRadiusM,
-      this.siteContextExtentRadiusM,
-      this.referenceExtentRadiusM,
+      this.nativeExtentRadiusM ?? 0,
+      this.siteContextExtentRadiusM ?? 0,
+      this.referenceExtentRadiusM ?? 0,
     );
     const next = resolveDepthProfile({
       sceneRadiusM,
-      supportsReversedDepth: supportsReversedDepthBuffer(this.renderer),
+      supportsReversedDepth: this.renderer ? supportsReversedDepthBuffer(this.renderer) : false,
       baseFarM: DEFAULT_FAR_M,
     });
     this.depthProfile = next;
 
-    if (this.perspective.far !== next.farM) {
+    if (this.perspective && this.perspective.far !== next.farM) {
       this.perspective.far = next.farM;
       this.perspective.updateProjectionMatrix();
     }
     const orthoHalfDepth = Math.max(5000, next.farM);
-    if (this.orthoView.far !== orthoHalfDepth || this.orthoView.near !== -orthoHalfDepth) {
+    if (this.orthoView && (this.orthoView.far !== orthoHalfDepth || this.orthoView.near !== -orthoHalfDepth)) {
       this.orthoView.near = -orthoHalfDepth;
       this.orthoView.far = orthoHalfDepth;
       this.orthoView.updateProjectionMatrix();
     }
 
-    const reversedChanged = applyReversedDepthMode(
-      this.renderer,
-      [this.perspective, this.ortho, this.orthoView],
-      next.reversedDepth,
+    const cameras = [this.perspective, this.ortho, this.orthoView].filter(
+      (cam): cam is THREE.PerspectiveCamera | THREE.OrthographicCamera => Boolean(cam),
     );
-    const modeChanged = prev.mode !== next.mode || Math.abs(prev.farM - next.farM) > 1e-6;
+    const reversedChanged = this.renderer
+      ? applyReversedDepthMode(this.renderer, cameras, next.reversedDepth)
+      : false;
+    const modeChanged =
+      prev !== undefined && (prev.mode !== next.mode || Math.abs(prev.farM - next.farM) > 1e-6);
 
     if (reversedChanged) {
       // Three.js sets shadow.map.depthTexture.compareFunction only when allocating a shadow map.
