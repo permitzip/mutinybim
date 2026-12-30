@@ -5,13 +5,14 @@ import Camera from 'lucide-react/icons/camera'
 import Ruler from 'lucide-react/icons/ruler'
 import X from 'lucide-react/icons/x'
 import { toast } from 'sonner'
-import { clipSegment, walkDistanceMm, measurePoints, lengthText, type Point3, type UnitSystem } from '@permitzip/bim-kernel'
+import { walkDistanceMm, measurePoints, lengthText, type Point3, type UnitSystem } from '@permitzip/bim-kernel'
 import { WALK_MEASURE_KEY, WALK_PHOTO_KEY } from '@permitzip/bim-kernel/walk-keys'
 import { to } from '@permitzip/bim-units'
 import { Button } from '@permitzip/bim-ui'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { triggerBlobDownload } from '../download'
 import { typingInField } from '../input/typing-in-field'
+import { walkMeasureLabel, walkPhotoSummary } from './walk-measure-layout'
 import { useWalkControlsHidden } from '../walk-controls-hidden'
 
 type Viewer = Pick<ModelViewer3D, 'walkMeasurePoint' | 'canvasPointOf' | 'onWalkFrame' | 'captureWalkPhoto'>
@@ -45,18 +46,9 @@ function drawLength(ctx: CanvasRenderingContext2D, start: Pixel | null, end: Pix
   }
   if (!start || !end) return
   ctx.font = `600 14px ${style.fontFamily}`
-  // The camera can pan past either end. Center the full reading on the
-  // visible part of the line in CSS pixels, including on a high-DPI PNG.
-  const transform = ctx.getTransform()
-  const width = ctx.canvas.width / transform.a, height = ctx.canvas.height / transform.d
-  const visible = clipSegment(start, end, { x: 0, y: 0 }, { x: width, y: height })
-  if (!visible) return
-  const [a, b] = visible
-  const half = ctx.measureText(label).width / 2 + 9
-  if (width < 2 * half || height < 28) return
-  const x = Math.max(half, Math.min(width - half, (a.x + b.x) / 2))
-  const y = (a.y + b.y) / 2
-  const top = Math.max(0, Math.min(height - 28, y < 42 ? y + 12 : y - 40))
+  const placement = walkMeasureLabel(ctx, start, end, label)
+  if (!placement) return
+  const { x, top, half } = placement
   ctx.fillStyle = ink
   ctx.beginPath()
   ctx.roundRect(x - half, top, 2 * half, 28, 6)
@@ -65,6 +57,7 @@ function drawLength(ctx: CanvasRenderingContext2D, start: Pixel | null, end: Pix
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(label, x, top + 14)
+  return placement
 }
 
 /** The first press fixes the start in model space. The walker can move before picking the end. */
@@ -83,26 +76,26 @@ export function WalkInspection({ viewer, units }: { viewer: Viewer; units: UnitS
   const draw = useCallback((ctx: CanvasRenderingContext2D) => {
     if (!span || !canvas.current) return
     const project = (p: Point3) => viewer.canvasPointOf(p.x, p.y, p.z)
-    drawLength(ctx, project(span.start), span.end ? project(span.end) : null, length ?? '', getComputedStyle(canvas.current))
+    return drawLength(ctx, project(span.start), span.end ? project(span.end) : null, length ?? '', getComputedStyle(canvas.current))
   }, [span, length, viewer])
 
   // Include the readings even when the walker has turned away from the first point.
   const annotate = useCallback((ctx: CanvasRenderingContext2D) => {
     if (!canvas.current || !length) return
-    draw(ctx)
+    const label = draw(ctx)
     const style = getComputedStyle(canvas.current)
     const lines = [`Length  ${length}`, `Horizontal  ${horizontal}`, `Height  ${height}`]
     ctx.font = `600 14px ${style.fontFamily}`
     const width = Math.max(...lines.map(line => ctx.measureText(line).width)) + 24
-    const y = ctx.canvas.height / ctx.getTransform().d - 96
+    const { x, y } = walkPhotoSummary(ctx, width, label)
     ctx.fillStyle = style.getPropertyValue('--mutiny-paper-text')
     ctx.beginPath()
-    ctx.roundRect(16, y, width, 80, 6)
+    ctx.roundRect(x, y, width, 80, 6)
     ctx.fill()
     ctx.fillStyle = style.getPropertyValue('--mutiny-paper')
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    lines.forEach((line, i) => ctx.fillText(line, 28, y + 18 + i * 22))
+    lines.forEach((line, i) => ctx.fillText(line, x + 12, y + 18 + i * 22))
   }, [draw, length, horizontal, height])
 
   useEffect(() => {
