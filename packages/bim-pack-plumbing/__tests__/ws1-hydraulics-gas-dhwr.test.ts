@@ -30,6 +30,7 @@ import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import {
   builtinIfgcGasTable,
   cleanoutSpacingForSizeFt,
+  evaluateDevicePressureDrop,
   evaluateGasSizingSheet,
   evaluatePerformanceCurve,
   evaluatePumpCurve,
@@ -767,6 +768,21 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     expect(check(2, 4).report.pass).toBe(true);
   });
 
+  it("requires pump curves to map gpm to feet of head when the axes are declared", () => {
+    const curve = (independentVar: string, dependentVar: string) => JSON.stringify({
+      kind: "table_lookup", independentVar, dependentVar, independent: [0, 5], dependent: [80, 60],
+    });
+    for (const pump_curve of [curve("flow_gpm", "power_w"), curve("flow_lps", "head_ft")]) {
+      const { report, sizing } = ratedLoop({ pump_curve });
+      expect(report.pass).toBeNull();
+      expect(report.dhwr?.pump?.availableHeadAtDutyFt).toBeNull();
+      expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+      expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "pump_duty_unknown" }));
+      expect(ratedLoop({ pump_curve, rated_gpm: 1, rated_head_ft: 50 }).report.pass).toBe(false);
+    }
+    expect(ratedLoop({ pump_curve: curve("flow_gpm", "head_ft") }).report.dhwr?.pump?.availableHeadAtDutyFt).toBe(72);
+  });
+
   it("withholds a pass for a connected pump with no curve or complete duty rating", () => {
     const incomplete: Record<string, number>[] = [{}, { rated_gpm: 5 }, { rated_head_ft: 30 }];
     for (const rating of incomplete) {
@@ -993,7 +1009,7 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
     expect(ev.meetsDuty).toBe(true);
   });
 
-  it("applies inline device fixed ΔP (RPZ) and manufacturer curve (water meter), flow-test supply, and exposes main vs. branch Hunter notes", () => {
+  function meteredSupply(curve?: string) {
     const INLINE_RPZ: PartTypeDefinition = {
       familyName: "RPZ Backflow Preventer",
       typeName: "1 in",
@@ -1016,7 +1032,7 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
       category: "pipe_accessory",
       typeParams: [{ name: "pressure_drop_curve", label: "ΔP Curve", kind: "text" }],
       typeValues: {
-        pressure_drop_curve: JSON.stringify({
+        pressure_drop_curve: curve ?? JSON.stringify({
           kind: "table_lookup",
           independentVar: "flow_gpm",
           dependentVar: "pressure_drop_psi",
@@ -1039,7 +1055,7 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
       source: BUILTIN,
     };
 
-    const m = apply(emptyModel("ws1-dev-dp"), [
+    return apply(emptyModel("ws1-dev-dp"), [
       { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
       { type: "place_part", partId: "src", typeId: "t:src", partType: WATER_SOURCE, levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 0, mark: "MAIN" },
       { type: "place_part", partId: "mtr", typeId: "t:mtr", partType: INLINE_METER, levelId: "L1", position: { x: 5 * FT, y: 0 }, offsetMm: 0, mark: "WM-1" },
@@ -1117,7 +1133,23 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
         },
       },
     ]);
+  }
 
+  it("withholds a pressure pass when a meter supplies head instead of pressure loss and has no fixed loss", () => {
+    const m = meteredSupply(JSON.stringify({ kind: "quadratic", dependentVar: "head_ft", coefficients: [1, 0, 0] }));
+    const meter = m.elements.mtr as PartInstance;
+    expect(evaluateDevicePressureDrop(m.elements, meter, 3)).toBeNull();
+    const report = pipeSystemReportOf(m.elements, "sys-cw");
+    if (report?.kind !== "water") throw Error("Expected a supply pressure report");
+    expect(report.pass).toBeNull();
+    expect(report.unverified).toContainEqual(expect.stringMatching(/pressure.drop curve/i));
+    expect(runSizeSystem(m, "sys-cw").findings).toContainEqual(expect.objectContaining({ elementId: "mtr", code: "missing_device_loss" }));
+    expect(evaluateDevicePressureDrop(m.elements, { ...meter, values: { pressure_drop_psi: 2 } }, 3))
+      .toMatchObject({ basis: "fixed", lossPsi: 2 });
+  });
+
+  it("applies inline device fixed ΔP (RPZ) and manufacturer curve (water meter), flow-test supply, and exposes main vs. branch Hunter notes", () => {
+    const m = meteredSupply();
     const rep = pipeSystemReportOf(m.elements, "sys-cw");
     expect(rep?.kind).toBe("water");
     if (rep?.kind !== "water") return;

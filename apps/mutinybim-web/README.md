@@ -1544,6 +1544,30 @@ build twice changes nothing. Updating three Fly apps at the same moment is
 not something this repository can do, so a short difference during a release
 is expected.
 
+## Answers cut off by a restart
+
+An assistant's tool call can still be waiting when the app stops for a release
+or its session is closed. The app answers it in words instead of letting the
+connection end empty:
+
+- Calls about to end get two seconds to answer for themselves.
+- The rest are told the server restarted, what to do for that tool, and a
+  reference. Retry a read or a preview. Check the branch first if a script
+  proposed, merged or commented. For an ordinary model edit, sending the same
+  `bim_apply_output` arguments checks available history first and may try
+  to save again. Check the model before retrying after a delay or a change
+  of sign-in or branch. Check requested files or analyses separately, since
+  the model history cannot confirm those. A call the app hadn't started is
+  told so and won't start later.
+- `fly logs --app mutinybim-web --no-tail | grep "ended before its answer"` shows
+  the reference, the reason and the tool names, never arguments or model data.
+
+A process that is killed, runs out of memory or loses its network can't answer
+anything. The script machine's client says which it saw: no connection, an
+empty reply, one cut off partway, or one without the machine's signature.
+A dropped connection before the first response header can still follow a
+complete request. In that case the client says the outcome is unknown.
+
 ## Embedded storage backends
 
 An embedded host can also supply `records: (config) => WebStore` independently

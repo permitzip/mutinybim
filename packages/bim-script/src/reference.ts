@@ -7816,6 +7816,35 @@ export type PhaseFieldReview =
       readonly command: Extract<EditCommand, { type: "set_element_phases" }> | null;
     }
   | { readonly ok: false; readonly message: string };
+/** How one selected record fares in a field review: changed by the command, or left out and why. */
+export type FieldReviewStatus = "eligible" | "already_set" | "locked" | "unavailable" | "incompatible" | "refused";
+/** One selected record in a field review; reason says in words why it is left out. */
+export interface FieldReviewRow { readonly id: string; readonly status: FieldReviewStatus; readonly reason?: string }
+/** The value a field review sets: text or a choice, yes or no, a measure for a quantity, or null to clear the record's own value. */
+export type FieldReviewValue = string | boolean | Measure | null;
+/** Read-only review of one registered instance field on a mixed selection. */
+export type InstanceFieldReview =
+  | {
+      readonly ok: true;
+      readonly total: number;
+      /** The field's key, as set_element_values stores it. */
+      readonly field: string;
+      /** Its label on the first record that has it, else the key. */
+      readonly label: string;
+      readonly eligible: number;
+      readonly unchanged: number;
+      readonly locked: number;
+      readonly unavailable: number;
+      /** The field isn't registered for the record's class, or the value doesn't fit it there. */
+      readonly incompatible: number;
+      /** The model refused the change on this record, or it would change more than this field. */
+      readonly refused: number;
+      /** Each selected record once, in selection order. */
+      readonly rows: readonly FieldReviewRow[];
+      /** Sets only this field on the eligible records; null when none can change. */
+      readonly command: Extract<EditCommand, { type: "set_element_values" }> | null;
+    }
+  | { readonly ok: false; readonly message: string };
 export interface StarterType { readonly id: string; readonly definition: PartTypeDefinition }
 export interface RegisteredSystemKind { readonly id: string; readonly label: string; readonly domain: string; readonly discipline: string; readonly lineCode: string | null }
 /** A linked reference-model element involved in a coordination finding (read-only). */
@@ -17435,6 +17464,10 @@ export interface RatedCrossingSpec {
   readonly hostIds?: readonly string[];
   /** The parameter that holds each crossing's firestop note, on the opening or on the run. */
   readonly evidenceKey?: string;
+  /** Limits typed from the listings the notes name, to compare each crossing with. Needs evidenceKey. */
+  readonly listings?: readonly FirestopListingSpec[];
+  /** Only the rated walls round these fire compartments, by id. Not with hostIds. */
+  readonly compartmentIds?: readonly string[];
 }
 
 /** documented: a note is given. missing: none is. not_assessed: no evidenceKey was given, so none was looked for. */
@@ -17465,6 +17498,8 @@ export interface RatedCrossing {
   readonly evidence: string | null;
   /** The element the note is on. */
   readonly evidenceOn: string | null;
+  /** Set when listings were given and this crossing has a note. */
+  readonly listing?: FirestopComparison;
 }
 
 export interface RatedCrossingHost {
@@ -17473,6 +17508,8 @@ export interface RatedCrossingHost {
   readonly kind: "wall" | "slab";
   readonly hours: number;
   readonly crossings: readonly RatedCrossing[];
+  /** The compartments asked about that it bounds. */
+  readonly bounds?: readonly { readonly id: string; readonly name: string }[];
 }
 
 export interface RatedCrossingReport {
@@ -20148,7 +20185,7 @@ export interface ImportSiteBuildingsGeoJsonOptions {
 }
 export interface ImportSiteDemGridOptions {
   readonly origin?: SiteGeoOrigin; readonly id?: string; readonly name?: string;
-  readonly role?: "existing" | "proposed"; readonly maxGridDim?: number;
+  readonly role?: "existing" | "proposed"; readonly maxGridDim?: number; readonly maxTotalPoints?: number;
 }
 export interface SiteImageryCreditSpec {
   /** Printed on plans: "USDA NAIP 2019 via USGS US Topo, public domain". */
@@ -20437,7 +20474,37 @@ export interface DuctSizingBasis {
   readonly altitude: DuctSizingSource;
 }
 /** Where a sizing input came from: this call, the system's own design, another system of the same kind (a lookup by \`systemKind\`), or a general value nobody chose for this project. */
-export type DuctSizingSource = "given" | "system" | "same_kind_system" | "typical";`;
+export type DuctSizingSource = "given" | "system" | "same_kind_system" | "typical";
+/** Limits you typed from one firestop listing. Leave out a limit you didn't read. */
+export interface FirestopListingSpec {
+  /** The text the note holds to name it. */
+  readonly id: string;
+  /** Where you read the limits: the document and its date or edition. */
+  readonly source: string;
+  /** The hours it is listed for. */
+  readonly hours: number;
+  readonly hosts: readonly ("wall" | "slab")[];
+  /** The least thickness of the wall or floor. */
+  readonly minHostThickness?: Measure;
+  readonly runs: readonly ("pipe" | "duct" | "conduit" | "profile")[];
+  /** Materials as the run stores them, such as "copper". */
+  readonly materials?: readonly string[];
+  /** The largest outside diameter or longer side, insulation left out. */
+  readonly maxSize?: Measure;
+  readonly insulated?: "yes" | "no" | "either";
+  /** The least space round the run in its hole, insulation included. */
+  readonly minSpace?: Measure;
+}
+export interface FirestopComparison {
+  readonly match: FirestopMatch;
+  readonly listingId: string | null;
+  /** Limits it is past, then limits that couldn't be read. */
+  readonly outside: readonly FirestopLimit[];
+  readonly notKnown: readonly FirestopLimit[];
+}
+/** \`within\`: inside every limit typed. \`outside\`: past at least one. \`not_known\`: past none, and at least one couldn't be read. \`no_listing\`: no listing given has that name. */
+export type FirestopMatch = "within" | "outside" | "not_known" | "no_listing";
+export type FirestopLimit = "hours" | "host_kind" | "host_thickness" | "run_kind" | "material" | "size" | "insulation" | "space" | "way";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
