@@ -16,9 +16,12 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   ingestDemGridToGradingSurface,
+  ingestDemTilesToGradingSurface,
   ingestSiteContextBundle,
   previewSiteContextBundle,
 } from "../src/site-context-dem";
+import { gradingSurfaceQuery, gradingSurfaceRecord } from "../src/surfaces";
+import { asElementId } from "@permitzip/bim-kernel";
 
 function squareRingWgs84(
   centerXMm: number,
@@ -455,4 +458,57 @@ it("keeps every tagged live height, preserves provenance and refuses holes befor
   expect(tin.sourceNotice).toBe("Fixture credit");
   expect(ingestDemGridToLocalPoints(grid, origin).points.at(-1)?.elevationMm).toBe(440000);
   expect(() => ingestDemGridToGradingSurface({ ...grid, nodataValue: 330 }, origin)).toThrow(/complete grid/);
+});
+
+it("builds a seamless Civil grading surface TIN from a 2x2 tiled DEM mosaic spanning 2 km", () => {
+  const origin = { latitudeDeg: 43, longitudeDeg: -80, elevationMm: 0 };
+  const fullBox = siteBoundingBoxWgs84(origin, 1_000);
+  const midLat = (fullBox.south + fullBox.north) / 2;
+  const midLon = (fullBox.west + fullBox.east) / 2;
+  // Planar slope z(lat, lon) = 100 + 2000 * (lat - south) + 1500 * (lon - west)
+  const zAt = (lat: number, lon: number) => 100 + 2000 * (lat - fullBox.south) + 1500 * (lon - fullBox.west);
+  const makeTile = (boundsWgs84: DemElevationGrid["boundsWgs84"], cols: number, rows: number): DemElevationGrid => {
+    const elevationsM: number[] = [];
+    for (let r = 0; r < rows; r++) {
+      const lat = boundsWgs84.north - (r / (rows - 1)) * (boundsWgs84.north - boundsWgs84.south);
+      for (let c = 0; c < cols; c++) {
+        const lon = boundsWgs84.west + (c / (cols - 1)) * (boundsWgs84.east - boundsWgs84.west);
+        elevationsM.push(zAt(lat, lon));
+      }
+    }
+    return {
+      cols,
+      rows,
+      boundsWgs84,
+      elevationsM,
+      demSource: {
+        kind: "live",
+        provider: "Copernicus GLO-30",
+        resolutionM: 30,
+        spacingM: 200,
+        surface: "DSM",
+        notice: "Copernicus mosaic credit",
+      },
+    };
+  };
+
+  const tiles = [
+    makeTile({ south: midLat, west: fullBox.west, north: fullBox.north, east: midLon }, 6, 6),
+    makeTile({ south: midLat, west: midLon, north: fullBox.north, east: fullBox.east }, 6, 6),
+    makeTile({ south: fullBox.south, west: fullBox.west, north: midLat, east: midLon }, 6, 6),
+    makeTile({ south: fullBox.south, west: midLon, north: midLat, east: fullBox.east }, 6, 6),
+  ];
+
+  const tin = ingestDemTilesToGradingSurface(tiles, origin, { id: "dem-tiled-2km" })!;
+  expect(tin).not.toBeNull();
+  // 2x2 grid of 6x6 tiles -> 11x11 unique vertices = 121 (23 seam vertices deduplicated)
+  expect(tin.points).toHaveLength(121);
+  expect(tin.faces).toHaveLength(200);
+  expect(tin.role).toBe("existing");
+  expect(tin.name).toContain("Live DEM (4 tiles) · Copernicus GLO-30");
+  expect(tin.sourceNotice).toBe("Copernicus mosaic credit");
+
+  // Query elevation right at the centre intersection (0, 0) where all 4 tiles meet.
+  const query = gradingSurfaceQuery(gradingSurfaceRecord(asElementId(tin.id), tin));
+  expect(query?.elevationAt(0, 0)).toBeCloseTo(zAt(midLat, midLon) * 1000, 0);
 });

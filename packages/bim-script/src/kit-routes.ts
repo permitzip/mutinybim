@@ -704,6 +704,9 @@ export const routes = {
   },
   /** Fold the visible surface of a level flat oval duct. Null restores the smooth shell. */
   setSpiralSeam(ctx: ScriptContext, segmentId: string, spec: SpiralSeamSpec | null): void {
+    if (spec !== null && (typeof spec !== "object" || Array.isArray(spec))) {
+      throw new ScriptRunError("routes.setSpiralSeam: give the lock dimensions or pass null to clear.");
+    }
     if (spec !== null) assertKnownOptions(spec, SPIRAL_KEYS, "routes.setSpiralSeam");
     const run = ctx.model.get(segmentId);
     if (run.kind !== "run_segment" || run.domain !== "duct") throw new ScriptRunError("routes.setSpiralSeam: choose one duct segment.");
