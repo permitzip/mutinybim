@@ -173,6 +173,51 @@ describe("issue #834: linked IFC fixture converter, delta tracking, linked-wall 
     installFirstPartyAddOns();
   });
 
+  it("selects the same placements by model id during conversion, delta review and sync", async () => {
+    const sources = [
+      { ...ARCH_V1, linkId: "east" },
+      { ...ARCH_V1, linkId: "west" },
+      { ...ARCH_V1, linkId: "other", modelId: "other-file" },
+    ];
+    const convert = defineScript({
+      kind: "layout", reads: { levels: true, linked: true, kinds: ["part", "part_type"] }, parameters: {},
+      run(ctx) {
+        const rules = [{ ifcClass: "IfcSanitaryTerminal", match: "lavatory", partType: "builtin:lavatory-wall@1" }];
+        ifc.convertLinkedParts(ctx, { linkedModelId: "arch-v1", rules });
+        ifc.convertLinkedParts(ctx, { linkedModelId: "other", rules });
+      },
+    });
+    const initial = baseModel();
+    const slice = sliceModel(initial, convert.manifest.reads, [], LINKED_FEATURES, {}, { linkedSources: sources });
+    const model = applyOutput(initial, await runScript(convert, { slice: modelSliceSchema.parse(slice), values: {}, scriptHash: "placements" }));
+    const revised = sources.slice(0, 2).map(s => ({ ...s, revision: "v2", elements: s.elements.filter(e => e.globalId !== "fix-lav-1") }));
+    const review = defineScript({
+      kind: "layout", reads: { levels: true, linked: true, kinds: ["part", "part_type"] }, parameters: {},
+      run(ctx) {
+        for (const linkedModelId of ["east", "other", "missing", "arch-v1"]) {
+          const deltas = ifc.linkedCopyDeltas(ctx, { linkedModelId });
+          const sync = ifc.syncLinkedParts(ctx, { linkedModelId });
+          ctx.report(linkedModelId, {
+            total: deltas.summary.total,
+            links: deltas.rows.map(r => r.linkedModelId).sort(),
+            removed: sync.removed.length,
+          });
+        }
+      },
+    });
+    const out = await runScript(review, {
+      slice: modelSliceSchema.parse(sliceModel(model, review.manifest.reads, [], LINKED_FEATURES, {}, { linkedSources: revised })),
+      values: {}, scriptHash: "review-placements",
+    });
+    if (out.kind !== "edits") throw new Error("expected edits");
+    expect(out.report?.map(r => r.value)).toEqual([
+      { total: 1, links: ["east"], removed: 1 },
+      { total: 1, links: [], removed: 0 }, // The other file was not loaded.
+      { total: 0, links: [], removed: 0 },
+      { total: 2, links: ["east", "west"], removed: 2 },
+    ]);
+  });
+
   it("1-for-1 converts linked IFC fixtures with provenance, idempotency, linked-wall hosting, and view hiding", async () => {
     const script = defineScript({
       kind: "layout",

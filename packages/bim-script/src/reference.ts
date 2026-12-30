@@ -1311,6 +1311,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });\n    ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod, openingFits: compiled.summary.openingFits, zones: compiled.summary.counts.zones, splitRooms: compiled.summary.splitRooms });\n  },\n});\n`,
   },
   {
+    name: "thermal.planRoomExchange",
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling"],
+    signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
+    example: kitExampleSource("room-exchange"),
+  },
+  {
     name: "thermal.roomMesh",
     summary: "Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.",
     topics: ["room mesh", "blockMesh", "CFD domain"],
@@ -8567,6 +8575,29 @@ export interface DetachViewTemplateOptions {
   /** When true, discard the bound template's locked settings and revert to the view's prior local values instead of baking them in. */
   readonly reset?: boolean;
 }
+export interface SheetSetSpec {
+  id?: string;
+  name: string;
+  sheets: readonly string[];
+  purpose?: string | null;
+}
+export interface UpdateSheetSetSpec {
+  name?: string;
+  sheets?: readonly string[];
+  purpose?: string | null;
+}
+export interface SheetSetMemberSummary {
+  readonly id: string;
+  readonly number: string | null;
+  readonly title: string | null;
+}
+export interface SheetSetSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly purpose: string | null;
+  readonly sheetIds: readonly string[];
+  readonly sheets: readonly SheetSetMemberSummary[];
+}
 export interface ViewTemplateSpec {
   hideUnplacedMarks?: boolean;
   id?: string; name: string; description?: string;
@@ -9446,7 +9477,7 @@ export interface ConstructabilityReview { readonly ruleset: "constructability"; 
 export interface DisciplineInUseRow { readonly discipline: string; readonly label: string; readonly elements: number; }
 /** checks.disciplinesInUse: disciplines in registry order; unclassified: elements no class recognizes, by kind, most first; elements: every element read (removed records left out). */
 export interface DisciplinesInUseReport { readonly disciplines: readonly DisciplineInUseRow[]; readonly unclassified: { readonly elements: number; readonly kinds: readonly { readonly kind: string; readonly elements: number }[] }; readonly elements: number; }
-export type ClashType = "hard" | "self" | "soft" | "penetrations" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions" | "structure" | "door_clearance" | "drawings" | "duplicates" | "nearby_family";
+export type ClashType = "hard" | "self" | "soft" | "penetrations" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions" | "structure" | "door_clearance" | "drawings" | "duplicates" | "nearby_family" | "structural_parts";
 /** routes.hostedOn: one fitting hosted on a straight piece. A double fitting (two branches from opposite sides at one station) has openings \`branch\` and \`branch_2\`. */
 export interface HostedFittingInfo { readonly id: string; readonly family: string | null; readonly label: string; readonly stationMm: number; readonly double: boolean; readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[]; }
 /** routes.measureEnds: straight 3D distance, plan length and height between two run ends, each at its own level's height. angle: between the directions from each end into its run, two straight runs only; noAngle says why it is absent. */
@@ -11735,9 +11766,9 @@ export interface LayoutPointSet {
 export interface ExportModelSpec {
   /** Format-specific settings passed to the file writer. */
   readonly options?: Readonly<Record<string, unknown>>;
-  /** Use format "pdf" with scope { sheet: "M-101" } for one review sheet, { sheets: ["M-101", "A-101"] } for one ordered PDF, or { view: "Floor Plan - Level 1" } for one standalone view review PDF. Use format "png" with scope { sheet } or { view } to save a sheet or view PNG to Files (or pass save: true to documents.renderSheet / documents.renderView / markups.renderSheet / markups.renderView). Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
+  /** Use format "pdf" with scope { sheet: "M-101" } for one review sheet, { sheets: ["M-101", "A-101"] } for an ordered list of sheets, { sheetSet: "Permit Set" } for a saved native sheet set in its authored print order, or { view: "Floor Plan - Level 1" } for one standalone view review PDF. Use format "png" with scope { sheet } or { view } to save a sheet or view PNG to Files (or pass save: true to documents.renderSheet / documents.renderView / markups.renderSheet / markups.renderView). Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
   readonly format?: string;
-  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] } | { readonly sheetSet: string };
   readonly label?: string;
   readonly fileName?: string;
   readonly detail?: "fine" | "medium" | "coarse";
@@ -19299,6 +19330,25 @@ export interface ScriptAnalysisRequest {
 export type BuildingTerrain = "Country" | "Suburbs" | "City" | "Ocean" | "Urban";
 export type ThermalMassMode = "layered_mass" | "material_mass" | "composite_mass" | "no_mass" | "default";
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
+export interface RoomExchangeSpec {
+  readonly spaceId: string;
+  readonly caseId: string;
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type RoomExchangePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly spec: RoomExchangeSpec;
+  readonly revision: number;
+  readonly originM: readonly number[];
+  readonly dimensionsM: readonly number[];
+  readonly counts: readonly number[];
+  readonly cells: number;
+  readonly review: readonly string[];
+};
+
 export interface RoomMeshSpec {
   readonly spaceId: string;
   readonly maxCellM: number;
@@ -21397,6 +21447,68 @@ export type FinishAssemblyDriver =
   | { readonly kind: "opening_edges"; readonly edges: readonly ("head" | "jambs" | "sill")[] }
   | { readonly kind: "outline" }
   | { readonly kind: "each" };
+export type RouteSubject = "fall" | "vent" | "pressure" | "airflow" | "electrical" | "support" | "access" | "insulation" | "linked_models";
+export type RouteCheckOutcome = "meets" | "fails" | "unknown";
+/** What one proposal drew, for a check to read. */
+export interface DrawnProposal {
+  readonly name: string;
+  /** Straight pieces and fittings it added or changed. */
+  readonly pieces: readonly string[];
+  readonly removed: readonly string[];
+}
+export interface RouteCheckAnswer {
+  readonly outcome: RouteCheckOutcome;
+  /** The figure and what it was held to, in words. */
+  readonly detail: string;
+}
+export interface RouteProposal {
+  readonly name: string;
+  /** Draws this way with the usual calls (\`routes.along\`, \`routes.branch\`, \`structural.useServiceRoute\`). It is run on a copy and taken off again. */
+  readonly draw: () => void;
+}
+export interface RouteReviewSpec {
+  /** 1 to 12 ways, each with its own name. */
+  readonly proposals: readonly RouteProposal[];
+  /** Clear space to keep to other services and to the building. No default: it is the project's to set. */
+  readonly clearance: Measure;
+  /** Your trade checks. Each runs with that proposal drawn, so it can call any kit read or calculation. One it leaves out stays open. */
+  readonly checks?: Readonly<Partial<Record<RouteSubject, (drawn: DrawnProposal) => RouteCheckAnswer>>>;
+}
+export interface RouteSubjectResult {
+  readonly subject: RouteSubject;
+  readonly outcome: RouteCheckOutcome | "not_checked";
+  readonly detail: string;
+}
+export interface RouteProposalFinding {
+  readonly rule: string;
+  readonly severity: "error" | "warning";
+  readonly message: string;
+  /** What it meets that was already in the model. */
+  readonly with: readonly string[];
+}
+/**
+ * refused: it can't be drawn. fails: something is in the way, or a check fails. open: nothing fails, and at least one
+ * subject is unknown or not checked. checked: nothing fails and every subject this service needs was answered.
+ */
+export type RouteProposalStatus = "refused" | "fails" | "open" | "checked";
+export interface RouteProposalResult {
+  readonly name: string;
+  readonly status: RouteProposalStatus;
+  /** 1 is the one with the fewest open subjects, then the fewest warnings, the shortest, then the fewest bends. Null when it is refused or fails. */
+  readonly rank: number | null;
+  /** Straight pipe, duct or conduit it adds, less what it takes away. */
+  readonly length: Measure;
+  readonly bends: number;
+  readonly findings: readonly RouteProposalFinding[];
+  readonly subjects: readonly RouteSubjectResult[];
+  readonly reasons: readonly string[];
+  /** Identifies this result. \`useProposal\` refuses when drawing it again gives another. */
+  readonly basis: string;
+}
+export interface RouteProposalReview {
+  readonly proposals: readonly RouteProposalResult[];
+  readonly notChecked: readonly string[];
+}
 export interface HostReviewSpec {
   /** Only these placed parts. Left out: every placed part that names a host. */
   readonly parts?: readonly string[];
@@ -21563,7 +21675,31 @@ export interface FfeScheduleRow {
  * How an item's source compares with the revisions the caller says are current. \`not_checked\`: the caller gave no current
  * revision for this source, or the item records none. \`no_source\`: the item doesn't say where its values came from.
  */
-export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";`;
+export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";
+/** Give \`at\`, or \`along\`: one of the two. Offsets are from the centreline, + left of travel. */
+export interface RoadPointsSpec {
+  readonly road: string;
+  readonly at?: readonly { readonly station: Measure; readonly offset: Measure }[];
+  /** A point every so far, from the road's start to its end unless \`from\` and \`to\` say otherwise. */
+  readonly along?: { readonly offset: Measure; readonly every: Measure; readonly from?: Measure; readonly to?: Measure };
+}
+export interface RoadPoints { readonly roadId: string; readonly name: string; readonly points: readonly RoadPoint[] }
+export interface RoadPoint {
+  readonly stationMm: number;
+  readonly station: string;
+  readonly offsetMm: number;
+  /** \`in_junction\`: a junction has opened the strip here. \`off_strips\`: past the last strip, or in a gap. \`off_road\`: the road doesn't reach this station. */
+  readonly status: "on_strip" | "in_junction" | "off_strips" | "off_road";
+  /** Plan position, mm. Null off the road. */
+  readonly x: number | null;
+  readonly y: number | null;
+  /** The way the road runs, in degrees counterclockwise from plan +x. */
+  readonly headingDeg: number | null;
+  readonly stripId: string | null;
+  readonly use: RoadStripUse | null;
+  /** The strip's surface, in the model's elevations. Null unless on a strip. */
+  readonly elevationMm: number | null;
+}`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

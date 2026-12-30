@@ -28,6 +28,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.replay_bucket_cuts` | Rebuild proposed terrain from the original uncut surface and its saved cuts |
 | `civil.road_ground` | Compare a road with the ground: cut and fill at each station and in all |
 | `civil.road_network` | Read how roads join: junctions, the stretches between them, and roads that meet with no junction |
+| `civil.road_points` | Plan points beside a road at stations and offsets, with the strip and height there |
 | `civil.road_report` | Read a road's strips, quantities, cross-sections and what is missing |
 | `civil.site_compliance` | Live commercial site compliance summary (zoning/FAR/open-space/parking/ADA/ITE trips, phased E&SC takeoffs, and landscaping) |
 | `civil.site_constraints` | Compare exact site evidence to authored criteria without approving a design |

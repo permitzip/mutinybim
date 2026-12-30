@@ -273,6 +273,7 @@ documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
+documents:sheet_sets
 documents:title_block_borders
 documents:view_markups
 documents:viewport_north_arrow_offset
@@ -489,6 +490,7 @@ documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
+documents:sheet_sets
 documents:title_block_borders
 documents:view_markups
 documents:viewport_north_arrow_offset
