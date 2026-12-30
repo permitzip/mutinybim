@@ -116,7 +116,7 @@ import { sheetAnnotationReferenceProblems } from "./annotation-ref-check";
 import { graphicsProfileOf, profiledPrimitive, sheetGraphicsProfileProblems, type GraphicsProfile } from "./graphics-profile";
 import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments, inkDrawingLines } from "../annotation/detailing";
 import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
-import type { SheetRevision } from "../documents";
+import type { RoomLabelFormat, SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
 import { paddedLabelBox, PageExtent, resolvePartPlan } from "./part-outline";
 import { PartLabelIndex, autoPartMark, drawPartClearancesBatch, drawPartSymbol, drawRiseDropSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type RiseDropSymbolOptions, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
@@ -1075,7 +1075,7 @@ function seedPartLabelObstacles(
     const c = spaceLabelAnchorInView(model, view, el);
     if (!c || !inside(p, c)) return;
     // One box per printed line: the name and the number stack.
-    for (const { text, at: modelAt, sizeMm } of spaceLabelLines(model, el, c, frame.scale, page.turnDeg)) {
+    for (const { text, at: modelAt, sizeMm } of spaceLabelLines(model, el, c, frame.scale, page.turnDeg, view.props?.roomLabelFormat)) {
       const at = page.to(modelAt);
       const halfW = (paperTextWidth(text, sizeMm) / 2 + 0.5) * frame.scale;
       takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + (sizeMm + 0.5) * frame.scale }, words: true });
@@ -1122,8 +1122,7 @@ function seedPartLabelObstacles(
     } else if (el.kind === "room" && roomsVisible) {
       if (!shownAs(el).visible || el.outline.length < 3) continue;
       const rs = resolveTextStyle(model, "space_label");
-      const raw = `${el.name} ${el.number}`;
-      const label = rs ? (rs.uppercase ? drawingCaps(raw) : raw) : `${drawingCaps(el.name)} ${el.number}`;
+      const label = roomLabelText(model, view, el);
       const sizeMm = rs?.textSizeMm ?? 2.5;
       const halfW = (label.length * sizeMm * 0.34 + 1.0) * frame.scale;
       const halfH = (sizeMm * 0.72 + 0.8) * frame.scale;
@@ -1731,7 +1730,7 @@ function drawPlan(
           const styleObj = rs
             ? { bold: rs.bold, italic: rs.italic, fontFamily: rs.fontFamily, mask: rs.mask ?? true, color: rs.color }
             : { mask: true };
-          for (const line of spaceLabelLines(model, el, centroidOf(el.outline), p.scale, p.page.turnDeg)) textIn(p, line.at, line.text, line.sizeMm, "middle", tone, styleObj);
+          for (const line of spaceLabelLines(model, el, centroidOf(el.outline), p.scale, p.page.turnDeg, view.props?.roomLabelFormat)) textIn(p, line.at, line.text, line.sizeMm, "middle", tone, styleObj);
         }
         break;
       }
@@ -2789,7 +2788,7 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
           const anchor = spaceLabelAnchorInView(model, view, space);
           if (!anchor) continue;
           names ??= new PartLabelIndex(paperScale, page.turnDeg);
-          for (const { text, at: modelAt, sizeMm } of spaceLabelLines(model, space, anchor, paperScale, page.turnDeg)) {
+          for (const { text, at: modelAt, sizeMm } of spaceLabelLines(model, space, anchor, paperScale, page.turnDeg, view.props?.roomLabelFormat)) {
             const at = page.to(modelAt);
             const halfW = (paperTextWidth(text, sizeMm) / 2) * paperScale;
             names.add({ min: { x: at.x - halfW, y: at.y }, max: { x: at.x + halfW, y: at.y + sizeMm * paperScale } });
@@ -2828,7 +2827,7 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
       }
       const size = resolveTextStyle(model, "space_label")?.textSizeMm ?? 2.5;
       for (const el of rooms) {
-        const half = halfInModel(page, (paperTextWidth(drawingCaps(el.name), size) / 2 + 0.5) * paperScale, (size + 1.2) * paperScale);
+        const half = halfInModel(page, (paperTextWidth(view.props?.roomLabelFormat ? roomLabelText(model, view, el) : drawingCaps(el.name), size) / 2 + 0.5) * paperScale, (size + 1.2) * paperScale);
         const box = around(centroidOf(el.outline), half.x, half.y);
         if (boxesMeet(box, room) && shows(el)) boxes.push(box);
       }
@@ -2866,7 +2865,7 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
   if (!center) return null;
   const paperScale = viewScale(view);
   const page = pageAxes(viewRotationDeg(siteOf(model), view));
-  const lines = spaceLabelLines(model, space, center, paperScale, page.turnDeg);
+  const lines = spaceLabelLines(model, space, center, paperScale, page.turnDeg, view.props?.roomLabelFormat);
   const [firstLine] = lines;
   if (!firstLine) return center;
   const size = firstLine.sizeMm;
@@ -2941,18 +2940,34 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
   return visible ?? hiding ?? least?.at ?? squeezed.at;
 }
 
-/** Printed lines and model-space anchor points for a room's or space's default label, one under the other on a plan turned by `turnDeg`; shared by drawing and Print Proof. */
+/** A room's label as one string, for the space it takes up and for picking it. */
+function roomLabelText(model: ModelState, view: ViewElement, room: { readonly name: string; readonly number: string }): string {
+  const format = view.props?.roomLabelFormat;
+  if (format) return spaceLabelLines(model, room, { x: 0, y: 0 }, 1, 0, format).map((l) => l.text).join(" ");
+  const rs = resolveTextStyle(model, "space_label");
+  const raw = `${room.name} ${room.number}`;
+  return rs ? (rs.uppercase ? drawingCaps(raw) : raw) : `${drawingCaps(room.name)} ${room.number}`;
+}
+
+/** What a format prints of a name and a number, a blank one left out. A format asking for one of them never prints the other in its place. */
+function roomLabelParts({ name, number }: { readonly name: string; readonly number: string }, format: RoomLabelFormat): readonly string[] {
+  const parts = [...(format === "number_only" ? [] : [name.trim()]), ...(format === "name_only" ? [] : [number.trim()])].filter((x) => x !== "");
+  return format === "one_line" && parts.length > 0 ? [parts.join(" ")] : parts;
+}
+
+/** Printed lines and model-space anchor points for a room's or space's default label, in the view's `format`, on a plan turned by `turnDeg`; shared by drawing and Print Proof. */
 export function spaceLabelLines(
   model: ModelState,
   space: { readonly name: string; readonly number: string },
   center: Vec2,
   scale: number,
   turnDeg = 0,
+  format: RoomLabelFormat = "two_lines",
 ): ReadonlyArray<{ readonly text: string; readonly at: Vec2; readonly sizeMm: number }> {
   const rs = resolveTextStyle(model, "space_label");
   const sz = rs?.textSizeMm ?? 2.5;
   const fmt = (s: string) => (rs ? (rs.uppercase ? drawingCaps(s) : s) : drawingCaps(s));
-  const lines = [space.name.trim(), space.number.trim()].filter((x) => x !== "").map(fmt);
+  const lines = roomLabelParts(space, format).map(fmt);
   const stepWorld = (sz + 1.2) * scale;
   const page = pageAxes(turnDeg);
   return lines.map((text, i) => ({ text, at: add(center, page.from({ x: 0, y: ((lines.length - 1) / 2 - i) * stepWorld })), sizeMm: sz }));
@@ -2970,7 +2985,7 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
     const anchor = spaceLabelAnchorInView(model, view, space);
     if (!anchor) continue;
     const rs = resolveTextStyle(model, "space_label");
-    const positioned = spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg);
+    const positioned = spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg, view.props?.roomLabelFormat);
     if (positioned.length === 0) continue;
     const spaceTone = planElementTone(model, view, space, look, shown.halftone);
     const styleObj = rs
@@ -6650,7 +6665,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
       // Project each visible baseline separately, including in a rotated view.
       const text: string[] = [];
       let box: ReturnType<typeof baselineBox> | undefined;
-      for (const line of spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg)) {
+      for (const line of spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg, view.props?.roomLabelFormat)) {
         if (!textFits(p, line.at, line.text, line.sizeMm, "middle")) continue;
         text.push(line.text);
         const bounds = baselineBox(toPaper(line.at), line.text, line.sizeMm, 0.7, 0.45);
@@ -6673,9 +6688,8 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
     if (!look.visible || !shownAs(el).visible) continue;
     if (el.kind === "room") {
       const rs = resolveTextStyle(model, "space_label");
-      const raw = `${el.name} ${el.number}`;
-      const text = rs ? (rs.uppercase ? drawingCaps(raw) : raw) : `${drawingCaps(el.name)} ${el.number}`;
-      pushHit(el.id, text, centroidOf(el.outline), rs?.textSizeMm ?? 2.5, "auto", false);
+      const text = roomLabelText(model, view, el);
+      if (text !== "") pushHit(el.id, text, centroidOf(el.outline), rs?.textSizeMm ?? 2.5, "auto", false);
     } else if (el.kind === "ceiling" && ceilingView && el.outline.length >= 3) {
       const mid = centroidOf(el.outline);
       pushHit(el.id, ceilingHeightText(el, unitSystemOf(model)), mid, 2.5, "mark", false);

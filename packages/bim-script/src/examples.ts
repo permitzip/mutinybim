@@ -1809,6 +1809,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "mark-one-trade", title: "Mark only one trade's parts on a plan",
     builds: "Two plans of a small room with a floor drain, a lavatory and a panel. The plumbing plan sets partMarkFilter: { disciplines: [\"plumbing\"] }, so the panel still draws but prints no mark. The second plan has no filter and marks all three.",
     topics: ["partMarkFilter", "part marks", "filter marks", "marks by trade", "marks by discipline", "marks by category", "hide background marks", "equipment marks", "documents.setView", "plumbing plan"] },
+  {
+    name: "room-labels-on-one-line",
+    title: "Room names and numbers on one line",
+    builds: "Two rooms on four plans of one sheet, labelled the usual way with the number under the name, on one line, by name only and by number only. The rooms' own names and numbers never change.",
+    topics: ["roomLabelFormat", "room label", "room name and number on one line", "single line room label", "room number only", "space label", "documents.planView", "documents.setView"],
+  },
   { name: "leave-blank-marks", title: "Leave a blank mark blank instead of printing the type mark",
     builds: "Two unit heaters of one type marked UH: one is UH-1, the other has no mark of its own. One plan sets typeMarkFallback: false and prints only UH-1. A second plan keeps the default and prints UH on the unmarked heater.",
     topics: ["typeMarkFallback", "blank mark", "type mark", "suppress mark", "empty mark", "hide type mark", "part marks", "documents.setView"] },

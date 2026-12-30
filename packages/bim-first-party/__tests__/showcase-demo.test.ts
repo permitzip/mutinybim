@@ -1725,6 +1725,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1171",
       "A-1172",
       "A-1173",
+      "A-1191",
       "A-1260",
       "A-1263",
       "A-151",
@@ -2830,6 +2831,11 @@ describe("createShowcaseDemoModel", () => {
         // Six pieces of furniture and the live list, with a note.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain(drawingCaps("The list has 4 of C-1"));
+      } else if (sh.number === "A-1191") {
+        const printed = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+        const count = (word: string) => printed.filter((t) => t === word).length;
+        expect(["CONFERENCE", "201", "CONFERENCE 201", "RESTROOM", "202", "RESTROOM 202"].map(count)).toEqual([2, 2, 1, 2, 2, 1]);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1160") {
         // One room, three marked points and the live count, with a note.
         expect(scene.primitives.length).toBeGreaterThan(100);
