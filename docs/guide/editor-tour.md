@@ -383,6 +383,24 @@ The **Sheets** tab has:
 
 **Print set…** and **Issue set…** are also under **Sheets** in the sidebar.
 
+### Share title block values across sheets
+
+Open **Sheets › Sheet › Project info** after adding a title block that asks
+for project fields. Enter a value such as **Drawing package** once. Each
+sheet using that field shows the same value unless it has its own override.
+Clear the override to use the shared value again.
+
+[Project information in light mode](images/project-fields-light.png) · [Dark mode](images/project-fields-dark.png)
+
+A title block can show different content in the same panel on different
+sheets. The assigned discipline controls the panel. If the discipline is
+empty, the template can use a sheet number prefix such as **A** in **A-101**.
+An assigned discipline with no matching panel keeps the base artwork.
+
+A sheet keeps its saved copy of the layout. To adopt a newer copy of the
+same library item, open the sheet properties, choose **Use library revision**
+with the new number, check the revision table and save.
+
 ## Download a linked IFC
 
 When your host offers the original IFC, open **Linked models**, choose
