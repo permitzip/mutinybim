@@ -881,11 +881,16 @@ function* scopedClashSteps(
   if (reuse) reuse.last = engine;
   // A level or zone read can be complete for that area alone. A rule that reads the whole model must not take it for the whole.
   const coverage = { partial: !!options.partialModel || (!!slice && (!slice.complete || slice.areaOnly === true)) };
+  let edited: Set<string> | undefined;
   const raw = yield* engine.checkSteps({
     config, ...coverage,
     linkedGap: options.includeLinked === false && resolvedLinked.length > 0 ? "left_out" : slice?.linkedIncomplete || options.linkedUnread?.length ? "not_read" : null,
     linkedUnread: options.linkedUnread ?? slice?.linkedUnread ?? [],
-    ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
+    ...(slice ? {
+      readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el),
+      // A script may have created and then deleted a note target in the same run.
+      readOrEdited: (id: string) => Object.hasOwn(slice.elements, id) || (edited ??= new Set(scoped)).has(id),
+    } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(running ? { onlyRules: running } : {}),
   });

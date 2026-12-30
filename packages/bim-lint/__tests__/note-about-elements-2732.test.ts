@@ -4,6 +4,7 @@
 import {
   DEFAULT_SETTINGS,
   builtinPartType,
+  documentIndex,
   executeCommand,
   noteContentFingerprint,
   withUpgradePolicy,
@@ -81,6 +82,11 @@ describe("note-about-missing-element lint rule (#2732)", () => {
     model = must(model, { type: "delete_elements", ids: ["rec-2"], policy: "refuse" });
     const afterDelete = noteAboutIssues(model);
     expect(afterDelete).toHaveLength(2);
+    const scoped = new LintEngine();
+    scoped.build(model);
+    const check = { config: effectiveLintConfig(model, DEFAULT_LINT_CONFIG), onlyRules: ["note-about-missing-element"], ids: ["rec-2"] };
+    expect(scoped.check(check)).toEqual(afterDelete);
+    expect(documentIndex(model).noteIdsByElement.get("rec-2")).toEqual(new Set(["note-plan", "note-sheet"]));
     expect(afterDelete.every((i) => i.severity === "warning")).toBe(true);
     const planIssue = afterDelete.find((i) => i.elementIds.includes("note-plan"));
     expect(planIssue?.message).toContain("Power Plan");
@@ -100,6 +106,9 @@ describe("note-about-missing-element lint rule (#2732)", () => {
     });
     const remaining = noteAboutIssues(model);
     expect(remaining).toHaveLength(1);
+    scoped.advance(model, ["note-plan"]);
+    expect(scoped.check(check)).toEqual(remaining);
+    expect(documentIndex(model).noteIdsByElement.get("rec-2")).toEqual(new Set(["note-sheet"]));
     expect(remaining[0]?.elementIds).toContain("note-sheet");
   });
 });

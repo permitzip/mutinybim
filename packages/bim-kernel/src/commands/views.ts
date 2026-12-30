@@ -1085,6 +1085,8 @@ export interface DocumentIndex {
   readonly itemsByOwner: ReadonlyMap<string, readonly DrawingItem[]>;
   /** Tag annotations (`shape === "tag"`) indexed by their target `tag.elementId`, for O(1) delete cleanup. */
   readonly tagsByElement: ReadonlyMap<string, readonly DrawingItem[]>;
+  /** Notes are readers, not owned tags: deleting a target leaves its notes in place. */
+  readonly noteIdsByElement: ReadonlyMap<string, ReadonlySet<string>>;
   /** Non-printing review markups (`shape === "markup"`) grouped by sheet id, separate from CAD drawing items. */
   readonly markupsBySheet: ReadonlyMap<string, readonly DrawingItem[]>;
 }
@@ -1106,6 +1108,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
   const placementsByView = new Map<string, Viewport[]>();
   const itemsByOwner = new Map<string, DrawingItem[]>();
   const tagsByElement = new Map<string, DrawingItem[]>();
+  const noteIdsByElement = new Map<string, Set<string>>();
   const markupsBySheet = new Map<string, DrawingItem[]>();
   for (const el of partitionMembers(model, (p) => p.zone === DOCUMENT_ZONE)) {
     switch (el.kind) {
@@ -1129,6 +1132,11 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
           else {
             pushTo(itemsByOwner, el.ownerId, el);
             if (el.shape === "tag" && el.tag?.elementId) pushTo(tagsByElement, el.tag.elementId, el);
+            if (el.shape === "text" && el.aboutElementIds) for (const target of el.aboutElementIds) {
+              const notes = noteIdsByElement.get(target) ?? new Set<string>();
+              notes.add(el.id);
+              noteIdsByElement.set(target, notes);
+            }
           }
         }
         break;
@@ -1136,7 +1144,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
         break;
     }
   }
-  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, markupsBySheet };
+  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, noteIdsByElement, markupsBySheet };
   indexes.set(model.elements, built);
   return built;
 }
@@ -1236,6 +1244,7 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
   const placementsByView = new Map(prev.placementsByView);
   const itemsByOwner = new Map(prev.itemsByOwner);
   const tagsByElement = new Map(prev.tagsByElement);
+  const noteIdsByElement = new Map(prev.noteIdsByElement);
   const markupsBySheet = new Map(prev.markupsBySheet);
   for (const elementId of changedIds) {
     const before = from[elementId];
@@ -1322,6 +1331,17 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       if (b) return;
       bucket.set(ownerId, [...list, a]);
     }
+    const oldTargets = beforeLive && b?.shape === "text" ? b.aboutElementIds : undefined;
+    const newTargets = afterLive && a?.shape === "text" ? a.aboutElementIds : undefined;
+    if (oldTargets !== newTargets) {
+      for (const target of oldTargets ?? []) {
+        const notes = new Set(noteIdsByElement.get(target));
+        notes.delete(elementId);
+        if (notes.size) noteIdsByElement.set(target, notes);
+        else noteIdsByElement.delete(target);
+      }
+      for (const target of newTargets ?? []) noteIdsByElement.set(target, new Set(noteIdsByElement.get(target)).add(elementId));
+    }
     const bTarget = beforeLive && b?.shape === "tag" ? b.tag?.elementId : undefined;
     const aTarget = afterLive && a?.shape === "tag" ? a.tag?.elementId : undefined;
     if (bTarget && bTarget !== aTarget) setOrDrop(tagsByElement, bTarget, withoutId(tagsByElement.get(bTarget) ?? [], elementId));
@@ -1336,7 +1356,7 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       }
     }
   }
-  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, markupsBySheet });
+  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, noteIdsByElement, markupsBySheet });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

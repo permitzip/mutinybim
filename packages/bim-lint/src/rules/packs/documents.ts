@@ -442,6 +442,7 @@ export const documentRules: readonly RuleDef[] = [
         const missing: string[] = [];
         for (const targetId of item.aboutElementIds) {
           const target = ctx.model.elements[targetId];
+          if (!target && ctx.mayBeUnread?.(targetId)) continue;
           if (!target || ("deleted" in target && target.deleted === true)) {
             missing.push(targetId);
           }
@@ -460,6 +461,7 @@ export const documentRules: readonly RuleDef[] = [
           rule: "note-about-missing-element",
           severity: "warning",
           elementIds: [item.id, el.id],
+          dependencyIds: missing,
           at: noAt(),
           message: clip(`${noteDesc} on ${ownerLabel} is about ${missing.length === 1 ? "an element that was deleted" : `${missing.length} elements that were deleted`}: ${names}. Check whether the note's text still matches the drawing.`),
           fix: { tool: "bim_run_script", hint: "update the note's text and about list with drafting.editNote, or delete the note" },
