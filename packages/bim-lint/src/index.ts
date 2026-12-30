@@ -91,3 +91,16 @@ export {
   type SavedOperationStepResult,
 } from "./saved-operations";
 export { STRUCTURAL_PART_RULE } from "./rules/packs/structural-parts";
+export {
+  SERVICES_IN_DEFAULT_MARGIN_MM,
+  SERVICES_IN_NOTE,
+  ServicesInZoneError,
+  servicesInZone,
+  type ServiceCircuitInfo,
+  type ServiceInZoneItem,
+  type ServicesInZoneOptions,
+  type ServicesInZonePlanRegionMm,
+  type ServicesInZoneRegionMm,
+  type ServicesInZoneResult,
+  type ServicesInZoneSpec,
+} from "./services-in";
