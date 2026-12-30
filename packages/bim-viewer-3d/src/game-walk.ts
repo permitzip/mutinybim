@@ -990,6 +990,7 @@ export class GameWalkController {
     this.stopKeyLook();
     this.velocity.set(0, 0, 0);
     this.sprintPace = 0;
+    this.widenView(camera, 0);
     this.eyeSpeed = 0;
     this.currentEyeHeight = this.config.eyeHeightM;
 

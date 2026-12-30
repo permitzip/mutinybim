@@ -71,6 +71,20 @@ it("opens the view for a sprint without touching the chosen field of view, and p
   expect(camera.projectionMatrix.equals(chosen)).toBe(true);
 });
 
+it("restores the original projection at the instant a sprinting walker teleports", () => {
+  const { camera, walk, run } = rig();
+  try {
+    const original = camera.projectionMatrix.clone();
+    press("KeyW");
+    press("ShiftLeft");
+    run(1);
+    expect(camera.zoom).toBeLessThan(1);
+    walk.standAt({ x: 4, y: 0, z: 3 }, null);
+    expect(camera.projectionMatrix.equals(original)).toBe(true);
+    expect(walk.isSteering()).toBe(false);
+  } finally { walk.stop(); }
+});
+
 it("keeps the view as it is when running into a wall, or when the person asked for less motion", () => {
   const blocked = rig([block(20, 3, 0.2, 0, 1.5, -1)]);
   try {
