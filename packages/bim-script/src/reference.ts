@@ -8559,6 +8559,8 @@ export interface PlanViewSpec {
   stackedRunSpacingMm?: number;
   stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[];
+  /** Which other disciplines' members print their automatic labels. */
+  referenceLabels?: readonly string[];
   symbolScale?: number;
   hide?: string[];
   /** A loadPointId from documents.planLabels hides its circle and name in this plan, preserving demand. Supply the whole hidden list. */
@@ -8611,6 +8613,7 @@ export interface ViewChanges {
   stackedRunSpacingMm?: number;
   stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[];
+  referenceLabels?: readonly string[] | null;
   symbolScale?: number;
   hide?: string[];
   /** A loadPointId from documents.planLabels hides its circle and name in this plan, preserving demand. Supply the whole hidden list. */
@@ -8712,7 +8715,7 @@ export interface ViewTemplateSpec {
   cutPattern?: "cross" | "solid" | "hatch"; cutFill?: "solid" | "material"; embeddedBeyond?: boolean;
   lineWeights?: Readonly<Record<string, { readonly cut?: SystemLineWeight; readonly projection?: SystemLineWeight }>>;
   showLineCodes?: boolean; offsetStackedRuns?: boolean; stackedRunSpacingMm?: number; stackedRunCallout?: boolean;
-  showReferenceDisciplines?: readonly string[]; symbolScale?: number;
+  showReferenceDisciplines?: readonly string[]; referenceLabels?: readonly string[] | null; symbolScale?: number;
   hide?: string[]; showClearanceOutlines?: boolean; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
   /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. null marks every part again. */
   partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] } | null;
@@ -13148,7 +13151,7 @@ export interface ViewTemplateSummary {
 }
 /** A view's settings after its view template. null: not set. Heights in mm. */
 export interface ViewSettingsReport {
-  readonly hideUnplacedMarks: boolean; readonly showInDisciplines: readonly string[] | null;
+  readonly hideUnplacedMarks: boolean; readonly showReferenceDisciplines: readonly string[] | null; readonly referenceLabels: readonly string[] | null; readonly showInDisciplines: readonly string[] | null;
   readonly id: string; readonly name: string; readonly viewType: ViewKind;
   readonly viewTemplateId: string | null; readonly viewTemplateName: string | null; readonly lockedGroups: readonly ViewTemplateLockKey[];
   readonly level: string | null; readonly discipline: string | null; readonly scale: number | null;
