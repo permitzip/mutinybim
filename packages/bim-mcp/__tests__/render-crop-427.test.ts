@@ -9,6 +9,7 @@ import { asElementId, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type 
 import { extractExportScene } from "@permitzip/bim-kernel/formats";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import type { ScriptExportRequest } from "@permitzip/bim-script";
+import { retainedBoundary } from "../src/render/triangle-slots";
 import { renderPresentation } from "../src/render/job";
 import { decodePng } from "../testing/render-files";
 
@@ -97,4 +98,16 @@ describe("a still of a cropped 3D view", () => {
     const model = withView({ ...ROOM_2, center: { x: 0, y: 90_000, z: 1500 } });
     expect((await renderPresentation(model, still(), overLimit(model))).warnings).toContainEqual(expect.stringMatching(/^Nothing in the model reaches the view's 3D crop box/));
   }, 60_000);
+});
+
+it("maps finish ranges to retained triangles even when a finish disappears inside a gap", () => {
+  const kept = new Uint32Array([1, 2, 7, 10, 11]);
+  const ranges = [[0, 2], [2, 3], [3, 7], [7, 11], [11, 13]] as const;
+  for (const [from, to] of ranges) {
+    expect(kept.slice(retainedBoundary(kept, from), retainedBoundary(kept, to))).toEqual(
+      kept.filter(slot => slot >= from && slot < to),
+    );
+  }
+  expect(retainedBoundary(null, 7)).toBe(7);
+  expect(retainedBoundary(new Uint32Array(), 7)).toBe(0);
 });

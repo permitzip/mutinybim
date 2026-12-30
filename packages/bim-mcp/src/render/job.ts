@@ -29,6 +29,7 @@ import {
   type ScriptExportRequest,
 } from "@permitzip/bim-script";
 import type { TraceCamera, TraceCropBox, TraceLighting, TraceMesh } from "./path-tracer";
+import { retainedBoundary } from "./triangle-slots";
 import { finishSamples } from "./finish-atlas";
 import { solidEngineFor } from "./solid-engine";
 import { startRenderThread } from "./thread";
@@ -334,8 +335,7 @@ function traceMeshOf(model: ModelState, view: ViewElement | null, shared: boolea
     // Surfaces of one element with their own finishes (a light's lens and its housing).
     for (const group of node.materialGroups ?? []) {
       const from = group.indexStart / 3, to = (group.indexStart + group.indexCount) / 3;
-      if (!keptSlots) triMaterials.fill(group.materialIndex, t + from, t + to);
-      else keptSlots.forEach((slot, i) => { if (slot >= from && slot < to) triMaterials[t + i] = group.materialIndex; });
+      triMaterials.fill(group.materialIndex, t + retainedBoundary(keptSlots, from), t + retainedBoundary(keptSlots, to));
     }
     v += node.positions.length / 3;
     t += tris;
