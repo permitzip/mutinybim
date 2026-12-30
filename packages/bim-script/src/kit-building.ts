@@ -5035,7 +5035,8 @@ export const building = {
    * from the wall's start to its end; `from` and `to` are along the wall, `bottom` and `top` above its foot, `depth` in from the
    * face. Leave out `from` or `to` and it runs to that end of the wall, wherever that end goes. Say the same `id` again to
    * replace it; without an `id` every run adds another. Refused, with what to do: past the edge of the wall, almost no wall left behind it,
-   * over a door, a window or another recess on that face, or where another wall meets it. The wall's line, thickness and doors don't change. Returns its id.
+   * across a door's or window's jamb or head, over another recess on that face, or where another wall meets it. One that takes a
+   * door in whole lands: the door stays in the wall behind it. The wall's line, thickness and doors don't change. Returns its id.
    */
   wallRecess(ctx: ScriptContext, spec: WallRecessSpec): string {
     return wallRecessImpl(ctx, spec);
@@ -6189,7 +6190,7 @@ export interface PlaceSpec {
   readonly onPointComponent?: string;
   /** Keep the supplied plan point and level height. Opt in to moving with a straight beam in plan. */
   readonly onBeam?: BeamMountSpec;
-  /** Registered discipline for this instance. Omit to use the part category’s discipline. */
+  /** Registered discipline for this instance. Omit to use the part category’s discipline. `"general"` names none: a part whose type came from IFC is then drawn in ink by the disciplines its IFC class belongs to, and any other part only by a view set to `general` or to no discipline. */
   readonly discipline?: PlacePart["discipline"];
   readonly zone?: string;
   readonly id?: string;
@@ -6580,6 +6581,9 @@ export const equipment = {
    * Say which one element parts are cast into: a reinforcing cage in its pier, an embedded plate in its wall. Clash
    * checks then leave out the overlap with that element, for as long as the part stands inside it. What comes out of it
    * is `cast-in-host`, and every other clash of the part stays. Nothing moves. Null takes the statement off.
+   *
+   * A sleeve, hollow right through, has to come out at both faces of its wall or slab instead. What is wholly in its
+   * bore there, a pipe or a damper, meets no wall and is listed as a penetration to seal.
    */
   castIn(ctx: ScriptContext, partIds: string | readonly string[], host: string | null): void {
     ctx.edit({ type: "set_cast_in", partIds: typeof partIds === "string" ? [partIds] : [...partIds], hostId: host });

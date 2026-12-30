@@ -295,7 +295,7 @@ import type { ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
-import { noticeWithUndo } from './undo-notice'
+import { noticeTitle, noticeWithUndo, UNDO_REFUSED, undoOrSay } from './undo-notice'
 import { typingInField } from './input/typing-in-field'
 import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
@@ -844,6 +844,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       onBranchState: () => sessionChromeStore.notify(),
       onPresence: setPeople,
       onActivity: (message) => toast(message),
+      onEditNote: (edit, label) => noticeWithUndo(noticeTitle(label), edit, () => sessionRef.current),
+      onEditNoteOver: (key) => void toast.dismiss(key),
       onProblem: (next) => {
         setProblem(next)
         sessionChromeStore.notify()
@@ -1523,7 +1525,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** Undo your newest edit, whether a part, ductwork, view or sheet change (Ctrl+Z does the same). */
   const undo = useCallback(() => {
     const refused = sessionRef.current?.undo() ?? null
-    if (refused) toast.error(refused)
+    if (refused) toast.error(refused, UNDO_REFUSED)
   }, [])
 
   const openItem = useCallback(
@@ -1796,7 +1798,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     (command, label = 'change') => {
       const refusal = submit(command, label)
       if (refusal) return refusal
-      const title = `${label.charAt(0).toUpperCase()}${label.slice(1)}`
+      const title = noticeTitle(label)
       const edit = sessionRef.current?.sentEdit()
       if (edit) noticeWithUndo(title, edit, () => sessionRef.current)
       else toast(title)
@@ -2940,7 +2942,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     const session = sessionRef.current
     if (!session) return
     const refused = direction === 'undo' ? session.undo() : session.redo()
-    if (refused) toast.error(refused)
+    // One message, however often it is pressed.
+    if (refused) toast.error(refused, UNDO_REFUSED)
   }, [])
 
   /** Keys whose press began as a nudge: only those go on nudging while held. */
@@ -4330,7 +4333,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           onSeparationLine: separationLine,
           onSelectSpace: selectSpace,
           onSelectElements: (ids: readonly ElementId[]) => selectFromBreakdown(ids, ids.length === 1 ? 'that' : 'those'),
-          onUndo: undo,
+          undoOpened: (spaceId: ElementId) => {
+            const edit = sessionRef.current?.roomOpenedBy(spaceId)
+            return edit ? () => undoOrSay(edit, sessionRef.current) : undefined
+          },
           loads: spaceLoads,
           onClose: () => {
             spacesTool.stop()
