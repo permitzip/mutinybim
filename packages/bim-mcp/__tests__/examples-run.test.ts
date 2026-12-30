@@ -2338,11 +2338,47 @@ describe("examples: every showcase script runs through the core tools", () => {
     const start = freshShowcase();
     const demo = await runExample(KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", { repoRoot: REPO_ROOT, start });
     expect(demo.steps).toBe(0);
-    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; perPhase: { phase: string; simultaneousVa: number; simultaneousA: number }[] | null; unresolved: string[] }[];
     expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    expect(rows.every((r) => (r.perPhase?.length ?? 0) > 0)).toBe(true);
     const words = buildSheetSceneFor(start, "sheet-e170-load-scenarios", { projectName: "Showcase" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
     for (const r of rows) expect(words).toContain(Math.round(r.simultaneousVa ?? NaN).toLocaleString("en-US"));
     expect(demo.report?.[1]?.value).toBe("Receptacles with EF-1 starting");
+  }, 120_000);
+
+  it("panel-load-scenarios does not draft the first row when the comparison circuit was renumbered", async () => {
+    // Its id still resolves in the first scenario, but LP-1-3 no longer resolves in the second.
+    const moved = withUpgradePolicy(() => true, () => executeCommand(freshShowcase(), {
+      type: "edit_service_link", linkId: "ckt-lp-rec", positions: [19],
+    }));
+    if (!moved.ok) throw new Error(moved.error.message);
+    const source = KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "";
+    const comparison = await runScriptThroughCoreTools(moved.model, source, { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
+    expect(comparison.preview).toMatchObject({ status: "reported", report: [
+      { value: [{ name: "Receptacles with EF-1 starting", unresolved: [] }, { simultaneousVa: null, perPhase: null }] },
+      { label: "Largest", value: "none named" },
+    ] });
+    const draft = await runScriptThroughCoreTools(moved.model, source, { repoRoot: REPO_ROOT, apply: false, values: { recordDraft: true } });
+    expect(draft.preview?.status).toBe("stopped");
+    expect(draft.preview?.message).toMatch(/no unique largest/i);
+    expect(draft.preview?.apply_with).toBeUndefined();
+    expect(draft.applied).toBeNull();
+  }, 120_000);
+
+  it("panel-load-scenarios with recordDraft: true saves the largest scenario as a draft decision on LP-1", async () => {
+    const start = freshShowcase();
+    const demo = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", {
+      repoRoot: REPO_ROOT, apply: true, values: { recordDraft: true },
+    });
+    expect(demo.ok).toBe(true);
+    const report = demo.preview?.report as { label: string; value: unknown }[] | undefined;
+    const draftReport = report?.find((r) => r.label === "Draft decision")?.value as { determinationId: string; status: string; panelId: string; scenario: string } | undefined;
+    expect(draftReport).toMatchObject({ status: "draft", panelId: "lp-1", scenario: "Receptacles with EF-1 starting" });
+    const det = demo.model.elements[draftReport!.determinationId];
+    expect(det?.kind).toBe("determination");
+    if (det?.kind === "determination") {
+      expect(det.determination).toMatchObject({ subject: { kind: "element", id: "lp-1" }, key: "electrical.load_scenario", status: "draft", unit: "VA" });
+    }
   }, 120_000);
 
   it("bollard-reader moves the device with its post", async () => {

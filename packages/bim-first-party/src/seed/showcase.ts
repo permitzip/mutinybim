@@ -380,6 +380,7 @@ import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape"
 import { showcaseCatalogMatch } from "./showcase-catalog-match";
 import { showcaseLayerPackages } from "./showcase-layer-packages";
 import { showcaseHostReview, showcaseHostReviewSheet } from "./showcase-host-review";
+import { showcaseFinishAssembly } from "./showcase-finish-assembly";
 import { RUN_INSULATION_SYSTEM, showcaseRunInsulationRuns, showcaseRunInsulationSheet } from "./showcase-run-insulation";
 import { showcaseEgressRoutes } from "./showcase-egress-routes";
 import { showcaseRoomLayout } from "./showcase-room-layout";
@@ -537,6 +538,7 @@ import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTa
 import { showcaseTurnedPlan } from "./showcase-turned-plan";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
 import { OPEN_ENDS_SYSTEM, showcaseDeleteOpenEnds, showcaseDeleteOpenEndsRuns, showcaseDeleteOpenEndsSheet } from "./showcase-delete-open-ends";
+import { KEEP_STACKS_AFTER, keepStacksDelete, showcaseKeepStacksRuns, showcaseKeepStacksSheet } from "./showcase-keep-stacks";
 import { showcaseKeepTagsRuns, showcaseKeepTagsSheet } from "./showcase-keep-tags";
 import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
@@ -9706,6 +9708,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLayerPackages());
   // A-1150: ways out of the main building, named stop by stop.
   m = runCmds(m, showcaseEgressRoutes());
+  m = runCmds(m, showcaseFinishAssembly(m));
   // A-1152: which catalog record each of those materials is.
   m = runCmds(m, showcaseCatalogMatch());
   // A-1154: does the design studio's furniture fit?
@@ -10016,6 +10019,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDeleteOpenEndsRuns());
   m = runCmds(m, showcaseDeleteOpenEnds(m));
   m = runCmds(m, showcaseDeleteOpenEndsSheet(m));
+  // P-150 (#377): a collector taken out with its three stacks kept, beside one left as drawn.
+  m = runCmds(m, showcaseKeepStacksRuns());
+  m = runCmds(m, [keepStacksDelete(m, KEEP_STACKS_AFTER)]);
+  m = runCmds(m, showcaseKeepStacksSheet(m));
   // P-155 (#378): a collector replaced with its tag kept, beside one left as drawn.
   m = runCmds(m, showcaseKeepTagsRuns());
   m = runCmds(m, showcaseKeepTagsSheet(m));
@@ -10210,7 +10217,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDesignValueSheet());
   // S-701 (#2318): ASCE 7-22 equivalent lateral force base shear, a live block whose site and table values carry their sources.
   m = runCmds(m, showcaseSeismicBaseShearSheet());
-  // M-330: two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
+  // M-330: live annual energy performance and two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
   m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.
   m = runCmds(m, showcaseOptionVsBaseSheet());
@@ -10231,7 +10238,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "STAIR 1   /   LOW BODY", bold: true }] },
         { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Follow Scout, a robot, to both checkpoints with W. The body rolls at 1.5 m/s, can't jump, climb or fly, and stops before the first riser. The walk starts from behind, so you see the body that has to fit, in work clothes unless you chose an avatar. Press 2 for its eyes and Escape to leave." }] },
         { runs: [{ text: "WALK TOGETHER", bold: true }] },
-        { runs: [{ text: "On the same branch, everyone in Walk sees each other. Start a few steps apart. Walk together below the speed slider turns this off. Esc ends sharing." }] },
+        { runs: [{ text: "The corner map shows your floor and facing arrow. Initials mark others sharing the walk on this branch. Arrows by initials mean upstairs or downstairs. Walk together toggles sharing outside meetings. Esc exits." }] },
         { runs: [{ text: "GUESTS", bold: true }] },
         { runs: [{ text: "In the hosted editor, choose Meet, then Invite guests, and send the link. Guests type a name and need no account. They walk, open doors, drive, play and talk with everyone else." }] },
         { runs: [{ text: "TRY A TAP", bold: true }] },

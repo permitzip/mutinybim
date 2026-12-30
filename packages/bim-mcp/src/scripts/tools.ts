@@ -2582,7 +2582,7 @@ function sliceSummary(slice: ModelSlice) {
 }
 
 const indexRules = (compact: boolean) => compact
-  ? { provenance: SCRIPT_RULES.rules.provenance, topic: SCRIPT_RULES.name }
+  ? { provenance: SCRIPT_RULES.rules.provenance, native_first: "Search native features first. Explain gaps before fallback.", topic: SCRIPT_RULES.name }
   : SCRIPT_RULES.rules;
 
 type ReferenceLookup = Partial<Record<"example" | "command" | "topic" | "search" | "namespace", string | undefined>> & { offset?: number | undefined };

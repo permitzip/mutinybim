@@ -467,6 +467,7 @@ cost.coatingQuantities :: coatingQuantities(products: readonly CoatingProduct[])
 cost.compareBids :: compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison
 cost.compareGates :: compareGates(ctx: ScriptContext, spec: CompareGatesSpec): GateRecordComparison
 cost.convertCurrency :: convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView
+cost.finishAssembly :: finishAssembly(ctx: ScriptContext, spec: FinishAssemblySpec): FinishAssemblyTakeoff
 cost.fromPricedDelta :: fromPricedDelta(priced: PricedDelta, input: PricedDeltaReportInput): PricedDeltaReport
 cost.fromPricedTakeoff :: fromPricedTakeoff(priced: PricedTakeoff, input: PricedTakeoffReportInput): PinnedCostReport
 cost.fundingBasis :: fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }
@@ -854,6 +855,7 @@ electrical.placeConduitBox :: placeConduitBox(ctx: ScriptContext, spec: { segmen
 electrical.placeLoadScenarios :: placeLoadScenarios(ctx: ScriptContext, sheet: string, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[], at: { x: Measure; y: Measure }, opts?: { id?: string; title?: string; textSize?: Measure }): string
 electrical.powerScenario :: powerScenario(ctx: ScriptContext, input: PowerScenarioSpec): PowerScenarioReport
 electrical.racewayProduct :: racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition
+electrical.recordLoadScenarioDraft :: recordLoadScenarioDraft(ctx: ScriptContext, panel: string | PlacedPart, scenario: LoadScenarioSpec, opts: RecordLoadScenarioDraftOptions): string
 electrical.removeDisconnect :: removeDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string): { removedDisconnectId: string; restoredLinkId: string | null }
 electrical.reviewBranchWires :: reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[]
 electrical.reviewEquipmentSupply :: reviewEquipmentSupply(ctx: ScriptContext, spec: EquipmentSupplySpec): EquipmentSupplyReview
@@ -947,6 +949,7 @@ markups.updatePdf :: updatePdf(ctx: ScriptContext, id: string, changes: Partial<
 markups.viewsWithMarkups :: viewsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }): readonly MarkedViewSummary[]
 mechanical.airBalance :: airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): AirBalanceResult
 mechanical.compareDuctRoutes :: compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison
+mechanical.compareDuctSize :: compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison
 mechanical.compareNativeDesignDayRuns :: compareNativeDesignDayRuns(baseline: SavedNativeDesignDayRun, candidate: SavedNativeDesignDayRun): DesignDayComparison
 mechanical.connectDiffusers :: connectDiffusers(ctx: ScriptContext, spec: ConnectDiffusersSpec): ConnectDiffusersResult
 mechanical.createSchematicView :: createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult
@@ -969,6 +972,7 @@ mechanical.outdoorAirDelivery :: outdoorAirDelivery(ctx: ScriptContext, spec: Ou
 mechanical.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlaceMechanicalAccessorySpec): PlaceMechanicalAccessoryResult
 mechanical.placeDamper :: placeDamper(ctx: ScriptContext, spec: PlaceDamperSpec): PlaceMechanicalAccessoryResult
 mechanical.placeLoadReport :: placeLoadReport(ctx: ScriptContext, sheetRef: string, options: PlaceLoadReportOptions): string
+mechanical.previewAirflowChange :: previewAirflowChange(ctx: ScriptContext, spec: AirflowChangeSpec): AirflowChangeImpact
 mechanical.psychrometrics :: psychrometrics(ctx: ScriptContext, spec: PsychrometricsSpec): PsychrometricsResult
 mechanical.roomCrosstalk :: roomCrosstalk(ctx: ScriptContext, spec: RoomCrosstalkSpec): RoomCrosstalkResult
 mechanical.saveDuctCutList :: saveDuctCutList(ctx: ScriptContext, name: string, list: DuctCutListSettings): SavedDuctCutList
@@ -1091,6 +1095,7 @@ rendering.solarPosition :: solarPosition(ctx: ScriptContext, spec: SolarPosition
 rendering.stillSpec :: stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec
 rendering.visualAsset :: visualAsset(ctx: ScriptContext, id: string): RenderingVisualAssetDetail | null
 rendering.visualAssets :: visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[]
+rendering.walkMap :: walkMap(ctx: ScriptContext, elevation: Measure): RenderingWalkMap | null
 rendering.walkthroughPreset :: walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string
 routes.align :: align(ctx: ScriptContext, opts: AlignElementsOptions): void
 routes.along :: along(ctx: ScriptContext, spec: RouteSpec): RouteHandle
@@ -1124,6 +1129,7 @@ routes.pipe :: pipe(nominal: Measure, material: PipeMaterial): RunSize
 routes.placeAnchorPoints :: placeAnchorPoints(ctx: ScriptContext, spec: PlaceAnchorPointsSpec): string
 routes.placeHanger :: placeHanger(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; type?: string; rods: Measure | "to_structure"; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly rodLengthMm: number }
 routes.planLRoute :: planLRoute(from: { x: Measure; y: Measure }, to: { x: Measure; y: Measure }, opts?: { startDir?: { x: number; y: number }; endDir?: { x: number; y: number }; workFrameDeg?: number; minLeg?: Measure }): readonly { x: Measure; y: Measure }[] | null
+routes.previewDelete :: previewDelete(ctx: ScriptContext, spec: DeleteRunSpec): RunDeletePreview
 routes.proposeSpools :: proposeSpools(ctx: ScriptContext, segmentIds: readonly string[], options?: ProposeSpoolsOptions): SpoolProposal
 routes.reachableFrom :: reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability
 routes.rect :: rect(width: Measure, height: Measure): RunSize
@@ -1362,6 +1368,7 @@ thermal.compareMeasured :: compareMeasured(ctx: ScriptContext, spec: CompareMeas
 thermal.compareScenarios :: compareScenarios(ctx: ScriptContext, scenarios: readonly ScenarioOverlay[], opts?: CompareScenariosOptions): ScenarioComparisonReport
 thermal.compileEpJson :: compileEpJson(ctx: ScriptContext, spec?: CompileEpJsonSpec): CompileEpJsonResult
 thermal.encodeTracerRuns :: encodeTracerRuns(values: readonly number[]): string
+thermal.energyPerformance :: energyPerformance(ctx: ScriptContext, options?: EnergyPerformanceOptions): EnergyPerformance
 thermal.envelopeCodeLimits :: envelopeCodeLimits(spec: { readonly codeBasis: EnvelopeCodeBasis; readonly climateZone: string; readonly occupancy?: EnvelopeOccupancy }): EnvelopeCodeLimitSet
 thermal.exportEpJson :: exportEpJson(ctx: ScriptContext, spec?: ExportEpJsonSpec): ScriptExportRequest
 thermal.importDesignDay :: importDesignDay(ctx: ScriptContext, spec: { equipmentId: string, controllerId?: string, sequenceId: string, seriesId: string, engineVersion: string, runId: string, ranAt: string, csv: string }): ChartDataSpec

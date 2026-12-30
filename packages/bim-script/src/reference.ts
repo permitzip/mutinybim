@@ -2826,8 +2826,19 @@ export function searchReference(query: string, requestedLimit?: number): readonl
     const s = score(q, phrase, [{ text: r.topics.join(" "), weight: 4 }, { text: r.task, weight: 4 }, { text: r.name, weight: 3 }, { text: r.summary, weight: 1 }]);
     if (s > 0) hits.push({ hit: { kind: "recipe", name: r.name, task: r.task, summary: r.summary, steps: r.steps, uses: r.uses, example: r.example }, score: s + 1 });
   }
+  // A name like "branch-close" also spells a namespace action. Keep that
+  // action first and the exact example immediately after it.
+  const dash = phrase.indexOf("-");
+  const namedExample = !nsPrefix && dash > 0 ? phrase : null;
+  let matchedAction: string | null = null;
   for (const x of KIT_EXAMPLES) {
-    const s = score(q, phrase, [{ text: x.topics.join(" "), weight: 2 }, { text: x.title, weight: 2 }]);
+    const exact = x.name === namedExample;
+    if (exact) {
+      const prefix = KIT_NAMESPACE_SEARCH_PREFIXES.get(phrase.slice(0, dash));
+      if (prefix) matchedAction = prefix + phrase.slice(dash + 1);
+    }
+    const s = exact ? Number.MAX_SAFE_INTEGER
+      : score(q, phrase, [{ text: x.topics.join(" "), weight: 2 }, { text: x.title, weight: 2 }]);
     if (s > 0) hits.push({ hit: { kind: "example", name: x.name, title: x.title, builds: x.builds, read: `bim_script_reference({ example: "${x.name}" })` }, score: s });
   }
   let nsMatches = 0;
@@ -2836,7 +2847,8 @@ export function searchReference(query: string, requestedLimit?: number): readonl
     const options = kitOptions(e);
     const baseScore = score(q, phrase, [{ text: searchTopics(e, phrase), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
     const directTopic = recipeUses.has(e.name) && e.topics.some((topic) => words(topic).join(" ") === recipeName);
-    const s = baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);
+    const s = matchedAction && e.name.toLowerCase() === matchedAction ? Number.POSITIVE_INFINITY
+      : baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
     if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s });
@@ -12705,6 +12717,14 @@ export interface LoadScenarioSpec {
   /** Where the assumptions come from. */
   readonly basis: string;
 }
+/** Per-phase circuit totals for one declared scenario (excludes unassigned starting load). */
+export interface LoadScenarioPhaseTotalResult {
+  readonly phase: "A" | "B" | "C";
+  readonly connectedVa: number;
+  readonly simultaneousVa: number;
+  /** Equivalent amps from the VA allocated to this phase, excluding unassigned starting load. Not a conductor current or rating. */
+  readonly simultaneousA: number;
+}
 /** One scenario's totals: null totals and the reasons when it is unresolved. */
 export interface LoadScenarioRowResult {
   readonly name: string; readonly basis: string;
@@ -12713,6 +12733,8 @@ export interface LoadScenarioRowResult {
   readonly simultaneousVa: number | null;
   /** Equivalent line current at the panel's voltage: not a phase current or a rating. */
   readonly simultaneousA: number | null;
+  /** Per-phase totals from each named circuit's panel phase assignments at coincidence (excludes unassigned inrushVa); null when unresolved. */
+  readonly perPhase: readonly LoadScenarioPhaseTotalResult[] | null;
   readonly unresolved: readonly string[];
 }
 /** electrical.loadScenarios: totals of declared assumptions, not a code demand calculation. */
@@ -12726,6 +12748,13 @@ export interface LoadScenariosResult {
   readonly reviewedModel: { readonly id: string; readonly revision: number };
 }
 export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
+export interface RecordLoadScenarioDraftOptions {
+  readonly decidedBy: string;
+  readonly determinationId?: string;
+  readonly publicNote?: string;
+  readonly privateNote?: string;
+  readonly confidence?: "high" | "medium" | "low";
+}
 /** Chapter 9 fill is separate from the current-carrying screen. Neither verifies final ampacity. */
 /** One currency. Per-metre material rates include no waste. Labor is on installed length. */
 export interface RacewayCostSpec {
@@ -12995,6 +13024,22 @@ export interface PipeGradeChainEnd {
   readonly segmentId: string; readonly end: "start" | "end";
   readonly centreline: { readonly before: Measure; readonly after: Measure };
   readonly invert: { readonly before: Measure; readonly after: Measure } | null;
+}
+/** routes.deleteRun and routes.previewDelete: the run by one of prefix, handle, segment or ids. */
+export interface DeleteRunSpec {
+  readonly prefix?: string; readonly handle?: RouteHandle; readonly segment?: string; readonly ids?: readonly string[];
+  /** Default true. false keeps the branches and stacks that join the run. */
+  readonly includeSubBranches?: boolean;
+  readonly policy?: "disconnect" | "cascade"; readonly openEnds?: "refuse" | "cap" | "leave";
+}
+export interface RunDeletePiece { readonly id: string; readonly kind: string; readonly label: string }
+export interface RunDeletePreview {
+  readonly refused: string | null;
+  readonly selected: readonly RunDeletePiece[]; readonly alsoRemoved: readonly RunDeletePiece[];
+  readonly kept: readonly { readonly id: string; readonly label: string; readonly runIds: readonly string[] }[];
+  readonly opens: readonly { readonly elementId: string; readonly port: string; readonly label: string }[];
+  readonly capIds: readonly string[];
+  readonly tags: readonly { readonly id: string; readonly ownerId: string; readonly targetId: string }[];
 }
 export type PipeGradePreview =
   | { readonly status: "refused" | "not_checked"; readonly reason: string; readonly elementIds: readonly string[] }
@@ -13850,6 +13895,28 @@ export interface RtuReview {
   readonly csv: string;
   readonly proof: "pass" | "pending" | "mismatch" | "inconclusive";
 }
+export interface DuctSizeCheck {
+  readonly size: RunSize;
+  readonly airway: RunSize;
+  readonly areaFt2: number;
+  readonly velocityFpm: number;
+  readonly frictionInPer100Ft: number;
+  /** Limit minus actual. A negative margin exceeds the limit. */
+  readonly margin: { readonly velocityFpm: number; readonly frictionInPer100Ft: number; readonly aspectRatio: number | null };
+  readonly withinCriteria: boolean;
+}
+
+export interface DuctSizeComparison {
+  readonly segmentId: string;
+  readonly systemId: string;
+  readonly cfm: number;
+  readonly criteria: DuctSizeProposal["criteria"];
+  readonly basis: Omit<DuctSizingBasis, "material"> & { readonly material: DuctSizingSource | "segment"; readonly notCovered: readonly string[] };
+  readonly method: string;
+  readonly drawn: DuctSizeCheck;
+  readonly alternative: DuctSizeCheck;
+}
+
 export interface SizeDuctsSpec {
   readonly system?: string; readonly segments?: readonly string[]; readonly cfm?: number; readonly shape?: "rect" | "round";
   readonly systemKind?: string; readonly holdHeight?: Measure | number;
@@ -13952,6 +14019,20 @@ export interface ConnectDiffusersResult {
   readonly idPrefix: string; readonly connectedCount: number;
   readonly terminals: readonly { readonly elementId: string; readonly port: string; readonly cfm?: number }[];
 }
+export interface AirflowChangeSpec extends SetTerminalAirflowSpec {
+  readonly system: string;
+}
+
+export interface AirflowChangeImpact {
+  readonly systemId: string;
+  readonly terminals: SetTerminalAirflowResult["terminals"];
+  readonly changed: readonly { readonly segmentId: string; readonly beforeCfm: number; readonly afterCfm: number }[];
+  readonly sizing: SizeDuctsResult | null;
+  readonly before: NonNullable<AirBalanceResult["pressure"]>;
+  readonly after: NonNullable<AirBalanceResult["pressure"]>;
+  readonly limits: readonly string[];
+}
+
 export interface SetTerminalAirflowSpec {
   /** Design airflow in CFM, zero or more. The duct port defaults to "neck". */
   readonly terminals: readonly { readonly id: string; readonly cfm: number; readonly port?: string }[];
@@ -19327,6 +19408,26 @@ export interface CompareScenariosOptions {
   readonly defaultHeatingEfficiency?: number;
   readonly occupiedHoursPerYear?: number;
 }
+export interface EnergyPerformanceOptions {
+  readonly scenario?: ScenarioOverlay;
+  readonly meterCsv?: string;
+}
+export interface EnergyPerformance {
+  readonly source: "energyplus_csv" | "energyplus_json" | "analytical_estimate";
+  readonly climateZone: string;
+  readonly conditionedAreaM2: number;
+  readonly totalSiteKwh: number;
+  readonly annualCostUsd: number;
+  readonly siteEuiKbtuPerFt2Yr: number;
+  readonly siteEuiKwhPerM2Yr: number;
+  readonly peakDemandKw: number | null;
+  readonly months: readonly { month: string; totalKwh: number; electricityKwh: number; gasKwh: number }[];
+  readonly endUses: readonly { name: string; kwh: number; percent: number }[];
+  readonly peakMonths: readonly string[];
+  readonly energyChangeKwh: number | null;
+  readonly savingsUsd: number | null;
+  readonly warnings: readonly string[];
+}
 export interface ScenarioEvaluationEntry extends Readonly<Record<string, unknown>> {
   readonly id: string;
   readonly label: string;
@@ -20300,6 +20401,15 @@ export interface WalkerBodySpec {
   /** Set one to false to stop it. */
   readonly abilities?: { readonly fly?: boolean; readonly sprint?: boolean; readonly jump?: boolean; readonly climb?: boolean; readonly changeSpeed?: boolean };
 }
+export interface WalkMapPoint { readonly x: number; readonly y: number }
+export interface RenderingWalkMap {
+  readonly name: string;
+  readonly elevationMm: number;
+  readonly bounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+  readonly floors: readonly (readonly WalkMapPoint[])[];
+  readonly rooms: readonly (readonly WalkMapPoint[])[];
+  readonly walls: readonly (readonly [WalkMapPoint, WalkMapPoint])[];
+}
 export interface RenderingWalkthroughPresetSpec {
   /** Reach checkpoints in order. Offsets are east and north from the same interior point as startOffset.
    * Check paths for obstructions. The optional guide moves in straight lines, independently of live participants. */
@@ -20561,6 +20671,76 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
+export interface FinishAssemblySpec { readonly recipes: readonly FinishAssemblyRecipe[] }
+export interface FinishAssemblyTakeoff {
+  readonly lines: readonly FinishLineQuantity[];
+  readonly purchases: readonly FinishPurchase[];
+  readonly notMeasured: readonly { readonly recipeId: string; readonly component: string; readonly elementId: string; readonly reason: FinishNotMeasuredReason }[];
+  readonly basis: readonly string[];
+}
+export interface FinishAssemblyRecipe {
+  readonly id: string;
+  /** Change it when you change the recipe. Every quantity carries it. */
+  readonly revision: string;
+  readonly lines: readonly FinishAssemblyLine[];
+  /** The walls, floors or ceilings it goes on. */
+  readonly elementIds: readonly string[];
+}
+/** One recipe line on the elements it was given. */
+export interface FinishLineQuantity {
+  readonly recipeId: string;
+  readonly revision: string;
+  readonly component: string;
+  readonly unit: FinishUnit;
+  readonly installed: number;
+  readonly elements: readonly { readonly elementId: string; readonly quantity: number }[];
+}
+/** What to buy of one component, over every recipe that uses it. */
+export interface FinishPurchase {
+  readonly component: string;
+  readonly name: string;
+  readonly unit: FinishUnit;
+  readonly installed: number;
+  readonly waste: number;
+  /** Null: nobody stated what a package covers. */
+  readonly packages: number | null;
+  readonly packageName: string | null;
+  readonly coversPerPackage: number | null;
+  /** What the whole packages cover beyond the installed quantity and its waste. */
+  readonly spare: number | null;
+  readonly sources: readonly string[];
+  /** Every recipe and revision behind it. */
+  readonly recipes: readonly { readonly id: string; readonly revision: string }[];
+}
+export type FinishNotMeasuredReason = "not_found" | "wrong_kind" | "no_area" | "no_such_layer" | "sloped" | "opening_shape" | "stepped_wall";
+export interface FinishAssemblyLine {
+  /** Your id for what is bought. Lines and recipes with the same component are bought together, rounded up once. */
+  readonly component: string;
+  readonly name: string;
+  readonly driver: FinishAssemblyDriver;
+  /** How many times over: two coats, six screws for each. Default 1. */
+  readonly times?: number;
+  /** What one package covers: an area for a face or layer, a length for edges and outlines, a number for each. Left out, no packages are counted. */
+  readonly covers?: Measure | number;
+  /** What one package is, such as "50 lb bag". */
+  readonly package?: string;
+  /** Added to the installed quantity, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+  /** Where the coverage and waste come from: a data sheet and its revision. Printed back, not looked up. */
+  readonly source: string;
+}
+export type FinishUnit = "m2" | "m" | "ea";
+/**
+ * What the quantity comes from. \`face\`: a wall's net face (faces: 2 for both sides), or a floor's or ceiling's surface.
+ * \`layer\`: the element's own layers of one material. \`opening_edges\`: lengths of the edges of a wall's openings, one
+ * side. \`outline\`: a flat floor's or ceiling's edges, holes included. \`each\`: one for each element.
+ */
+export type FinishAssemblyDriver =
+  | { readonly kind: "face"; readonly faces?: 1 | 2 }
+  | { readonly kind: "layer"; readonly materialId: string; readonly thickness?: Measure }
+  | { readonly kind: "opening_edges"; readonly edges: readonly ("head" | "jambs" | "sill")[] }
+  | { readonly kind: "outline" }
+  | { readonly kind: "each" };
 export interface HostReviewSpec {
   /** Only these placed parts. Left out: every placed part that names a host. */
   readonly parts?: readonly string[];

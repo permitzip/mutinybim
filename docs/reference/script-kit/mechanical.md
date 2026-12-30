@@ -7,6 +7,7 @@ Pack-decoupled HVAC & mechanical design, duct/hydronic sizing, dampers, diffuser
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`mechanical.setSystemDesign`](#mechanicalsetsystemdesign): Configures design parameters on a duct system via `set_system_design`: altitude, air temperature, duct material, friction method, wrap/liner insulation, and equal-friction/velocity/aspect-ratio sizing criteria. `insulation` goes on every duct and fitting of the system already drawn (one `set_run_insulation`, scope system) and on new runs; `existing: "keep"` sets only the default for new runs.
+- [`mechanical.compareDuctSize`](#mechanicalcompareductsize): Compare the drawn duct with an exact alternative at the same carried airflow.
 - [`mechanical.sizeDucts`](#mechanicalsizeducts): Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`.
 - [`mechanical.airBalance`](#mechanicalairbalance): Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system.
 - [`mechanical.compareDuctRoutes`](#mechanicalcompareductroutes): Rank the existing service route planner’s clear duct detours by estimated installed cost or pressure loss at a stated airflow.
@@ -15,6 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.placeDamper`](#mechanicalplacedamper): Inserts an inline volume, fire, smoke, combination fire/smoke, or backdraft damper on a straight duct segment (`at`, `fromEnd`, or `fraction`), matched to the duct size and air service (see mixed-system-dampers) and tagged with `damper_kind` for rated-wall checks.
 - [`mechanical.placeAccessory`](#mechanicalplaceaccessory): Inserts an inline mechanical accessory part (`typeId`, e.g. inline fan, VAV box, silencer) on a straight duct/pipe run via `insertPartOnRun`, or a hosted pipe accessory (`family`) via `place_run_accessory`.
 - [`mechanical.connectDiffusers`](#mechanicalconnectdiffusers): Connects library air terminal parts (supply diffusers and return/exhaust grilles) into a duct trunk (`connect_into`), optionally setting design `cfm` only on new connections.
+- [`mechanical.previewAirflowChange`](#mechanicalpreviewairflowchange): Try new terminal flows on one routed system.
 - [`mechanical.setTerminalAirflow`](#mechanicalsetterminalairflow): Set or change design airflow on already connected air terminals without reconnecting.
 - [`mechanical.unitFlows`](#mechanicalunitflows): Each unit's connected terminal flow beside its scheduled flow: walks the runs joined to each unit's source connector (the engine's joins), sums design flows from terminals and load points (counting an attached point only once) and compares with `scheduled` (by part id or mark), else the unit connector's flow, else a part value.
 - [`mechanical.psychrometrics`](#mechanicalpsychrometrics): Evaluates ASHRAE Fundamentals Ch. 1 moist-air properties and HVAC processes (`state`, `siteCondition`, `mix`, `coil`, `erv`) using the model's site barometric pressure by default, including cold-climate ice branch (`-100 °C` to `200 °C`) and multi-design-day DOAS/RTU lookups.
@@ -68,6 +70,42 @@ export default defineScript({
   run(ctx) {
     routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });
     mechanical.setSystemDesign(ctx, "sa-1", { material: "galvanized", temperatureF: 55, sizing: { frictionInPer100Ft: 0.08, maxVelocityFpm: 1200, maxAspectRatio: 4 }, insulation: { kind: "wrap", thickness: units.in(2), rValue: 6 } });
+  },
+});
+```
+
+</details>
+
+## mechanical.compareDuctSize
+
+Compare the drawn duct with an exact alternative at the same carried airflow. Signed margins show which design limits each misses, including the liner effect. Read only. M-404 uses the future outlet.
+
+```ts
+compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison
+```
+
+Topics: compare duct size, smaller duct, duct size tradeoff, velocity margin, friction margin, explain duct size, M-404
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "part_type", "load_point"] },
+  parameters: {
+    elementId: { type: "text", label: "Duct segment ID", default: "m404-future-s1", maxLength: 200 },
+    diameter: { type: "number", label: "Alternative diameter in inches", default: 8, min: 2, max: 96 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the duct segment ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // M-404, future S-3. Keep the drawn 10 inch duct in place.
+    ctx.report("Check the proposed diameter", mechanical.compareDuctSize(ctx, values.elementId, routes.round(units.in(values.diameter))));
   },
 });
 ```
@@ -479,6 +517,52 @@ export default defineScript({
       notCovered: sized.notCovered,
     });
     ctx.label(`${grilles.length} bath exhaust grilles at ${BATH_CFM} CFM each on the ERV exhaust run`);
+  },
+});
+```
+
+</details>
+
+## mechanical.previewAirflowChange
+
+Try new terminal flows on one routed system. Report changed duct flows, size advice and fan pressure before and after. Restore the working model even on refusal. Call setTerminalAirflow separately to stage the chosen change.
+
+```ts
+previewAirflowChange(ctx: ScriptContext, spec: AirflowChangeSpec): AirflowChangeImpact
+```
+
+Topics: airflow change impact, preview airflow change, terminal flow change, fan pressure impact, what if airflow, affected ducts, M-404
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true, calc: ["mech.pressurization", "mech.duct_system_pressure"] },
+  parameters: {
+    elementId: { type: "text", label: "Air terminal ID", default: "m404-s-101", maxLength: 200 },
+    systemId: { type: "text", label: "Duct system ID", default: "sys-m404-sa", maxLength: 200 },
+    airflow: { type: "number", label: "Trial CFM", default: 750, min: 1, max: 200000 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the air terminal ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // M-404, S-101. SF-1 also serves S-102, whose demand stays at 200 CFM.
+    const result = mechanical.previewAirflowChange(ctx, {
+      system: values.systemId, terminals: [{ id: values.elementId, cfm: values.airflow }],
+    });
+    ctx.report("Trial airflow", {
+      terminals: result.terminals,
+      ducts: result.changed, beforeEspInWc: result.before.requiredEspInWc, afterEspInWc: result.after.requiredEspInWc,
+      criticalEnd: result.after.criticalEnd, missingDrops: result.after.partsWithoutDrop,
+      reviewSizes: result.sizing?.segments.filter((s) => s.changed).map((s) => s.segmentId),
+      skipped: result.sizing?.skipped, limits: result.limits,
+    });
   },
 });
 ```

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ViewElement } from '@permitzip/bim-kernel'
-import type { ModelViewer3D, WalkDriving } from '@permitzip/bim-viewer-3d'
+import type { ModelViewer3D, WalkDriving, WalkMapFrame } from '@permitzip/bim-viewer-3d'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { useWalk, type Walk, type WalkInput } from '../src/editor/walk/use-walk'
 import { CameraPlacement } from '../src/editor/views-sheets/view-camera-memory'
@@ -333,4 +333,43 @@ test('on a touch screen the keyboard hints make way for the buttons, on foot as 
   act(() => set(true))
   expect(screen.getByTestId('walk-controls-hud')).toHaveClass('pointer-coarse:hidden')
   expect(screen.getByRole('button', { name: 'Forward' })).toBeTruthy()
+})
+
+test.each([true, false])('the map follows the walk in the guest and editor shell (alone %s)', (alone) => {
+  const { viewer, as3d, set } = viewerWith()
+  let update: (frame: WalkMapFrame) => void = nothing
+  const stop = jest.fn()
+  Object.assign(viewer, { onWalkMap: (listen: typeof update) => { update = listen; return stop } })
+  const { rerender } = render(<Page viewer={as3d} alone={alone} />)
+  const plan = { name: 'Main', elevationMm: 0, bounds: { minX: 0, minY: 0, maxX: 20400, maxY: 12000 }, rooms: [], floors: [], walls: [] }
+  const at = { x: 10200, y: 6000, z: 0 }
+  const peer = { connection: 'b', name: 'Bo Li', at: { ...at, z: 3000 }, floor: { ...plan, name: 'Upper', elevationMm: 3000 } }
+  expect(screen.queryByTestId('walk-map')).toBeNull()
+  act(() => set(true))
+  act(() => update({ at, plan, heading: 45, others: [peer] }))
+  expect(screen.getByTestId('walk-map-you')).toHaveAttribute('transform', 'translate(0 0) rotate(45)')
+  expect(screen.getByTestId('walk-map-peer')).toHaveTextContent('BL↑')
+  expect(screen.getByTestId('walk-map-peer').querySelector('line')).not.toHaveAttribute('x2', '0')
+  const transform = () => screen.getByTestId('walk-map-plan').getAttribute('transform')
+  const start = transform()
+  act(() => update({ at: { x: 8000, y: 9000, z: 0 }, plan, heading: 0, others: [] }))
+  expect(screen.getByTestId('walk-map-you')).toHaveAttribute('transform', 'translate(0 0) rotate(0)')
+  expect(screen.queryByTestId('walk-map-peer')).toBeNull()
+  const moved = transform()
+  expect(moved).not.toBe(start)
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const scale = () => Number(transform()?.split('scale(')[1]?.split(' ')[0])
+  const original = scale()
+  click('Zoom in')
+  expect(scale()).toBeGreaterThan(original)
+  click('Zoom out')
+  expect(scale()).toBeCloseTo(original, 8)
+  click('Fit building')
+  expect(screen.getByTestId('walk-map-you')).not.toHaveAttribute('transform', 'translate(0 0) rotate(0)')
+  expect(screen.getByRole('button', { name: 'Zoom out' })).toBeDisabled()
+  click('Follow my position')
+  expect(transform()).toBe(moved)
+  rerender(<Page viewer={as3d} alone={alone} shown={false} />)
+  expect(screen.queryByTestId('walk-map')).toBeNull()
+  expect(stop).toHaveBeenCalledTimes(1)
 })
