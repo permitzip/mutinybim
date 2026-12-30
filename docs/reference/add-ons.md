@@ -202,7 +202,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 4 |
-| Calculation sheets | 20 |
+| Calculation sheets | 21 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 20 |
@@ -220,6 +220,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Parameter sets | 3 |
 | Plan graphics by class | 4 |
 | Starter element types | 7 |
+| Surface coverage finish slab classes | 1 |
 | Surface faces | 1 |
 | Tag style presets | 5 |
 | Things people use while walking | 1 |

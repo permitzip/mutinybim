@@ -239,6 +239,7 @@ import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
 import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
 import { showcaseFireEvidencePlate } from "./showcase-fire-evidence";
+import { showcasePdfGanttPlate } from "./showcase-pdf-gantt";
 import { showcaseReferenceAreaPlate } from "./showcase-reference-area";
 import { showcaseReferenceRegionsPlate } from "./showcase-reference-regions";
 import { showcaseLoadBasisTable } from "./showcase-load-basis";
@@ -393,6 +394,7 @@ import { showcaseCompartments } from "./showcase-compartments";
 import { showcaseFirestopListings } from "./showcase-firestop-listings";
 import { showcaseRatedCrossings } from "./showcase-rated-crossings";
 import { showcaseFurnitureList } from "./showcase-furniture-list";
+import { showcaseWetAreas } from "./showcase-wet-areas";
 import { showcaseSunHours } from "./showcase-sun-hours";
 import { showcaseFfeNote, showcaseFfeSchedule } from "./showcase-ffe-schedule";
 import { showcaseRoomProgramSheet } from "./showcase-room-program";
@@ -532,7 +534,7 @@ import { showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet 
 import { EXCLUDE_PAD_STUDIES, showcasePadFootingDesign, showcasePadFootingMembers, showcasePadFootingSheet } from "./showcase-pad-footing";
 import { showcaseSurfaceColors, showcaseSurfaceColorsSheet } from "./showcase-surface-colors";
 import { showcaseShadedOrder, showcaseShadedOrderSheet } from "./showcase-shaded-order";
-import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
+import { PARTS_ON_SIDE_SYSTEM, showcaseImportedRafter, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
 import { landIfcLayers, showcaseIfcLayersSheet } from "./showcase-ifc-layers";
@@ -9206,6 +9208,8 @@ function buildShowcase(modelId: string): ModelState {
 
   m = showcaseAssetBasisPlate(m, runCmds);
   m = showcaseFireEvidencePlate(m, runCmds);
+  // G-949: a programme read from a linked PDF Gantt by dates a person confirmed on the page.
+  m = showcasePdfGanttPlate(m, runCmds);
   // G-929: an area recorded on a linked PDF page as two outlines less a shaft (#2344).
   m = showcaseReferenceAreaPlate(m, runCmds);
   // G-956: one PDF page with a plan and a detail at its own scale, each measured at its scale (#2344).
@@ -9925,6 +9929,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFurnitureList());
   // A-1160: direct sun in and around the A-1104 room.
   m = runCmds(m, showcaseSunHours());
+  // A-1183: the membrane in two sample showers, with a tiled wall that has none and a window that cuts one.
+  m = runCmds(m, showcaseWetAreas());
   // A-1159: an FF&E schedule from furniture types in rooms 219A and 219B.
   m = runCmds(m, showcaseFfeSchedule());
   m = runCmds(m, showcaseFfeNote(m));
@@ -9958,7 +9964,7 @@ function buildShowcase(modelId: string): ModelState {
   m = appendShowcaseFootingStep(m);
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
-  m = runCmds(m, showcasePartsOnSide());
+  m = showcaseImportedRafter(runCmds(m, showcasePartsOnSide()));
   m = runCmds(m, showcasePartsOnSideSheet(m));
   // G-920: shaded 3D views fill their faces in the right order.
   m = runCmds(m, showcaseShadedOrder());

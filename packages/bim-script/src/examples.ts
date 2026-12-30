@@ -1223,6 +1223,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["schedule", "baseline", "weekly", "monthly", "nested", "rebase", "implementation", "anchor"],
   },
   {
+    name: "pdf-gantt-anchors",
+    title: "Programme from a PDF Gantt by confirmed dates",
+    fixture: "showcase",
+    builds: "Reads three bands from the synthetic programme page linked on G-949: two with both dates confirmed and one whose end is still pending. Reads no pixels and edits nothing.",
+    topics: ["pdf", "gantt", "programme", "schedule", "construction schedule", "confirm dates", "Showcase"],
+  },
+  {
     name: "styled-gantt-review",
     title: "Review styled Excel schedule evidence",
     builds: "Two planned bands from a synthetic XLSX, separated by an unknown month, with exact cell citations. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for a read-only report. Neither mode edits a model schedule.",
@@ -1344,6 +1351,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
   { name: "rated-crossings", title: "List what goes through a fire-rated wall", builds: "A sample 2-hour wall with a pipe in a round hole and a duct with no hole, a report of both before and after a firestop note is typed, the pipe compared with typed listing limits, and a live block that lists them on a new sheet.", topics: ["firestop", "rated penetration", "through penetration", "fire wall", "pipe through wall", "duct through wall", "live block", "A-1147"] },
   { name: "service-penetrations", title: "Coordinate pipe and riser penetrations through walls and floor slabs", builds: "One room with a door and a Level 2 slab, three 1 in. copper pipes (through the wall, through the door, and a riser through the slab), a penetration schedule before and after cutting wall and floor openings with building.penetration, and clash checks showing the wall and floor clear while the door crossing remains a hard clash.", topics: ["service penetration", "penetration schedule", "pipe through wall", "riser through floor", "pipe through door", "building.penetration", "building.penetrations", "wall opening", "floor opening", "clash-hard", "coordination"] },
+  { name: "wet-areas", title: "Find where a shower has no membrane", builds: "A sample shower with a tiled wall that has no membrane, a report before and after one is added, the joints, open edges and pipe to look at, and a live block on a new sheet.", topics: ["wet area", "waterproofing", "shower", "membrane", "tub surround", "bathroom", "live block", "A-1183"] },
   { name: "sun-hours", title: "Count the direct sun on a terrace before and after a wall goes up", builds: "A terrace with a bench. Direct sun is counted in June and December, then again with a 3 m wall to the south, and a live block on a new sheet lists the hours.", topics: ["sun hours", "shadow study", "shade", "solar access", "terrace", "live block", "A-1158"] },
   {
     name: "layer-takeoff",
@@ -3850,6 +3858,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rafter insulation", "roof insulation", "batt insulation", "rafter bay", "parallel rafters"],
   },
   {
+    name: "rafter-insulation-bays",
+    title: "Detect candidate insulation bays on a roof face",
+    builds: "Projects three unequally spaced parallel rafters onto a pitched roof face, reports the actual inner-face clear widths (520 mm and 700 mm) as a read-only preview, and passes an accepted candidate straight to building.rafterInsulation.",
+    topics: ["detect insulation bays", "candidate insulation bays", "roof insulation bays", "rafter clear width", "rafter bays", "parallel rafters"],
+  },
+  {
     name: "precast-bearing-check",
     title: "Precast bearing and a beam-column clash",
     builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Filters the trial steel tube’s short seat by finding subject (steel_connection:start), removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
@@ -4217,6 +4231,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Edit list schedule footer notes",
     builds: "Creates a list schedule on sheet P-601, then replaces, patches, and removes its footer notes in one edit_schedule undo step using set_footer_notes, patch_footer_note, and remove_footer_note without resending the full schedule definition.",
     topics: ["schedule", "footer notes", "footnote", "editSchedule", "set_footer_notes", "patch_footer_note", "remove_footer_note", "condensate", "list schedule"],
+  },
+  {
+    name: "scoped-sheet-packages",
+    title: "Independent sheet numbering scopes for separate drawing packages",
+    builds: "Creates two drawing packages (Sample East and Sample West) in one model that each use printed sheet numbers X1 and X2 via numberingScope while keeping unique internal IDs, independent display groups, unambiguous viewport placements, and scoped sheet listing.",
+    topics: ["numbering scope", "sheet numbering scope", "numberingScope", "same sheet number", "duplicate sheet number", "independent packages", "drawing packages", "documents.sheet", "documents.sheets"],
   },
 ];
 
