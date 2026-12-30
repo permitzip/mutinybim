@@ -19,10 +19,15 @@ export const OCCUPANCY_SCOPES = [
 export type OccupancyScope = (typeof OCCUPANCY_SCOPES)[number];
 
 export const GARAGE_DOOR_MATERIALS = ["solid_wood", "solid_steel", "honeycomb_core_steel"] as const;
+export const WALL_THERMAL_TYPES = ["wood_frame", "mass", "basement", "crawlspace"] as const;
+export type WallThermalType = (typeof WALL_THERMAL_TYPES)[number];
 
 export const ENERGY_REMODEL_PARAM = {
   climateZone: "residential.climate_zone",
+  wallThermalType: "residential.wall_thermal_type",
   slabEdgeRValue: "residential.slab_edge_r_value",
+  slabInsulationDepthFt: "residential.slab_insulation_depth_ft",
+  slabFFactor: "residential.slab_f_factor",
   slabHeated: "residential.slab_heated",
   occupancyScope: "residential.occupancy_scope",
 
@@ -44,6 +49,7 @@ export const ENERGY_REMODEL_PARAM = {
 
 export const ENERGY_REMODEL_CALC_ID = "residential.energy_ua_tradeoff" as const;
 export const ENERGY_REMODEL_READ_ID = "residential.remodel_scope" as const;
+export const ENERGY_UA_AUDIT_READ_ID = "residential.energy_ua_audit" as const;
 
 export const ENERGY_REMODEL_LINT = {
   envelopeThermalCheck: "residential.envelope_thermal_check",
@@ -53,14 +59,14 @@ export const ENERGY_REMODEL_LINT = {
   remodelBearingCutIn: "residential.remodel_bearing_cut_in",
 } as const;
 
-const ENVELOPE_CLASSES = ["arch.wall", "arch.window", "arch.door", "arch.slab", "arch.roof"] as const;
-const INSULATED_CLASSES = ["arch.wall", "arch.slab", "arch.roof"] as const;
-const SCOPE_CLASSES = ["arch.room", "arch.wall", "arch.stair", "arch.railing", "arch.slab", "arch.roof"] as const;
+const ENVELOPE_CLASSES = ["arch.wall", "arch.window", "arch.door", "arch.slab", "arch.roof", "arch.ceiling"] as const;
+const INSULATED_CLASSES = ["arch.wall", "arch.slab", "arch.roof", "arch.ceiling"] as const;
+const SCOPE_CLASSES = ["arch.room", "arch.wall", "arch.stair", "arch.railing", "arch.slab", "arch.roof", "arch.ceiling"] as const;
 const WALL_CLASSES = ["arch.wall"] as const;
 const OPENING_DOOR_CLASSES = ["arch.door"] as const;
 const SLAB_CLASSES = ["arch.slab"] as const;
 const STAIR_CLASSES = ["arch.stair"] as const;
-const REMODEL_YEAR_CLASSES = ["arch.room", "arch.wall", "arch.slab", "arch.roof", "arch.window", "arch.door"] as const;
+const REMODEL_YEAR_CLASSES = ["arch.room", "arch.wall", "arch.slab", "arch.roof", "arch.ceiling", "arch.window", "arch.door"] as const;
 const SHORING_CLASSES = ["arch.wall", "arch.window", "arch.door", "arch.plain_opening"] as const;
 
 /**
@@ -82,6 +88,15 @@ export const ENERGY_REMODEL_PARAMETER_SETS: readonly PackParameterSet[] = [
         description: "Project climate zone identifier (for example 4C or 5B) for screening notes.",
       },
       {
+        key: ENERGY_REMODEL_PARAM.wallThermalType,
+        label: "Wall thermal assembly category",
+        classes: WALL_CLASSES,
+        valueType: "choice",
+        choices: [...WALL_THERMAL_TYPES],
+        group: "Residential energy",
+        description: "Thermal wall category (above-grade wood frame, mass wall, below-grade basement wall, or conditioned crawlspace wall).",
+      },
+      {
         key: ENERGY_REMODEL_PARAM.slabEdgeRValue,
         label: "Slab-edge insulation R-value",
         classes: SLAB_CLASSES,
@@ -90,6 +105,26 @@ export const ENERGY_REMODEL_PARAMETER_SETS: readonly PackParameterSet[] = [
         unit: "h.ft2.degF/Btu",
         group: "Residential energy",
         description: "Stated slab-on-grade perimeter insulation R-value for screening checks.",
+      },
+      {
+        key: ENERGY_REMODEL_PARAM.slabInsulationDepthFt,
+        label: "Slab-edge insulation depth",
+        classes: SLAB_CLASSES,
+        valueType: "quantity",
+        kind: "length",
+        unit: "ft",
+        group: "Residential energy",
+        description: "Slab-on-grade perimeter insulation depth/extent (ft) for IECC R402 screening.",
+      },
+      {
+        key: ENERGY_REMODEL_PARAM.slabFFactor,
+        label: "Slab perimeter heat-loss F-factor",
+        classes: SLAB_CLASSES,
+        valueType: "quantity",
+        kind: "thermal_conductivity",
+        unit: "Btu/h.ft.degF",
+        group: "Residential energy",
+        description: "Stated slab-on-grade perimeter F-factor (Btu/h·ft·°F) for Total UA tradeoff screening.",
       },
       {
         key: ENERGY_REMODEL_PARAM.slabHeated,

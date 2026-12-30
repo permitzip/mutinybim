@@ -51,6 +51,14 @@ const SHOWCASE_PROPOSAL = z.looseObject({
   commands: z.array(z.string()),
 });
 const FINDING_LIST = z.array(z.looseObject({ rule: z.string() }));
+const UA_LIFECYCLE_REPORT = z.looseObject({
+  uaStatus: z.string(),
+  uaPassed: z.boolean(),
+  provisionSetId: z.string(),
+  envelopeFingerprint: z.string().nullable(),
+  thermalFindingCount: z.number(),
+  thermalFindings: z.array(z.looseObject({ elementIds: z.array(z.string()), message: z.string() })),
+});
 type Body = z.infer<typeof BODY>;
 
 const READ_SCRIPT = `import { defineScript } from "@permitzip/bim-script";
@@ -122,6 +130,7 @@ describe("a tool server started with MUTINYBIM_OPT_IN_ADDONS=bim-pack-residentia
     );
     expect(await ready).toEqual({ ok: true });
     await models.seed(level("pinned", [PIN]));
+    await models.seed(createAddOnPreviewModel("ua-cottage", { optIn: [addOnPack] }));
     await models.seed(level("unpinned", []));
     await models.seed(createShowcaseDemoModel(MODEL_SHOWCASE, { optIn: [addOnPack] }));
   }, 120_000);
@@ -178,6 +187,7 @@ describe("a tool server started with MUTINYBIM_OPT_IN_ADDONS=bim-pack-residentia
       ["envelope takeoff", "residential.envelope_takeoff"],
       ["master residential takeoff", "residential.master_takeoff"],
       ["remodel", "residential.remodel_scope"],
+      ["ua envelope fingerprint audit", "residential.energy_ua_audit"],
     ] as const) {
       const { hits } = await reference({ search, target_add_ons: ["residential"] });
       if (!Array.isArray(hits)) throw new Error("Expected reference search results");
@@ -277,6 +287,39 @@ export default defineScript({
         "residential.deck_ledger_flashing",
       ]),
     );
+
+    const uaExample = OPT_IN_EXAMPLE_SOURCES["residential-energy-ua-audit"] ?? "";
+    expect(uaExample.length).toBeGreaterThan(0);
+    expect(await reference({ target_add_ons: ["residential"], topic: "residential.energy_ua_audit" })).toMatchObject({
+      example: uaExample,
+    });
+    const uaPreview = await call("bim_run_script", {
+      model_id: "ua-cottage",
+      script: { reads: declaredReads(uaExample), source: uaExample },
+    });
+    expect(uaPreview.status).toBe("previewed");
+    const validLifecycle = UA_LIFECYCLE_REPORT.parse(uaPreview.report?.[0]?.value);
+    expect(validLifecycle.uaStatus).toBe("pass");
+    expect(validLifecycle.uaPassed).toBe(true);
+    expect(validLifecycle.envelopeFingerprint).toMatch(/^sha384:[0-9a-f]{96}$/);
+    expect(validLifecycle.thermalFindingCount).toBe(0);
+    expect(await call("bim_apply_output", uaPreview.apply_with?.args ?? {})).toMatchObject({ status: "saved" });
+
+    const stalePreview = await call("bim_run_script", {
+      model_id: "ua-cottage",
+      script: {
+        reads: declaredReads(uaExample),
+        source: uaExample,
+      },
+      values: { worsen_south_wall_without_refresh: true },
+    });
+    expect(stalePreview.status).toBe("previewed");
+    const staleLifecycle = UA_LIFECYCLE_REPORT.parse(stalePreview.report?.[0]?.value);
+    expect(staleLifecycle.uaPassed).toBe(false);
+    expect(staleLifecycle.envelopeFingerprint).not.toBe(validLifecycle.envelopeFingerprint);
+    expect(staleLifecycle.thermalFindingCount).toBeGreaterThanOrEqual(3);
+    const flaggedIds = staleLifecycle.thermalFindings.flatMap((f) => f.elementIds);
+    expect(flaggedIds).toEqual(expect.arrayContaining(["res-wall-s", "res-win-2", "res-ua-tradeoff"]));
   }, 120_000);
 });
 

@@ -169,6 +169,8 @@ export { FT_MM as MM_PER_FT, IN_MM as MM_PER_IN, MM2_PER_FT2 } from "./shared";
 
 // Slice 5b: Energy screening, IRC separation/stairs & remodel/phasing scope.
 export {
+  auditRecordedUaTradeoff,
+  computeEnergyEnvelopeFingerprint,
   computeRemodelScope,
   ENERGY_ENVELOPE_VOCABULARY_ID,
   ENERGY_REMODEL_CALC_ID,
@@ -183,10 +185,18 @@ export {
   ENERGY_REMODEL_RULES,
   ENERGY_SCREENING_NOTICE,
   ENERGY_SCREENING_PROVISION_SET_ID,
+  ENERGY_UA_AUDIT_READ,
+  ENERGY_UA_AUDIT_READ_ID,
+  ENERGY_UA_CLIMATE_ZONE_KEY,
+  ENERGY_UA_FINGERPRINT_KEY,
+  ENERGY_UA_PASS_DETERMINATION_KEY,
+  ENERGY_UA_PROVISION_SET_KEY,
   ENERGY_UA_TRADEOFF_CALC,
   ENERGY_UA_TRADEOFF_EXAMPLE,
+  energyUaDeterminationInputs,
   energyUaTradeoffInput,
   ENVELOPE_THERMAL_CHECK_RULE,
+  extractModelEnergyUaInput,
   GARAGE_DWELLING_SEPARATION_RULE,
   IRC_EXTRA_LINT_RULES,
   IRC_STAIR_AND_GUARD_RULE,
@@ -196,9 +206,11 @@ export {
   REMODEL_SCOPE_READ,
   RESIDENTIAL_ENERGY_PROVISION_SET,
   resolveEnergyThresholds,
+  WALL_THERMAL_TYPES,
   type CutInTieIn,
   type DemolitionScopeSummary,
   type EnergyThresholds,
+  type EnergyUaAuditReadResult,
   type EnergyUaTradeoffDetail,
   type EnergyUaTradeoffInput,
   type HazmatScreeningSummary,
@@ -207,7 +219,9 @@ export {
   type RoofTieIn,
   type TieInsScopeSummary,
   type UaLineBreakdown,
+  type UaTradeoffAudit,
   type WallAbutmentTieIn,
+  type WallThermalType,
 } from "./energy-remodel";
 
 // Slice 6: Project starters, modeling scope advisor & master takeoff manifest.

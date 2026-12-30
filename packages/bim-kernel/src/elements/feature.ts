@@ -36,7 +36,7 @@ export function isCoreElement(el: BimElement | undefined): el is CoreElement {
 
 /** Elements that can name a shared element type: the building kinds and add-on kinds (a roof). An add-on record keeps `typeId` and `values` as stored fields. */
 export function hasElementTypeFields(el: BimElement): el is BimElement & { readonly typeId?: string; readonly values?: Readonly<Record<string, ParamValue>> } {
-  return isCoreElement(el) || el.kind.includes(".");
+  return isCoreElement(el) || el.kind === "ceiling" || el.kind.includes(".");
 }
 
 /** Kinds that carry `classId` and `provenance` (and, but for parts, `values`) without the rest of element core. */

@@ -39,6 +39,7 @@ export const ARCH_SHARED_PARAM = {
   loadBearing: "architecture.load_bearing",
   thermalTransmittance: "architecture.thermal_transmittance",
   rValue: "architecture.r_value",
+  shgc: "architecture.shgc",
   isExternal: "architecture.is_external",
   glazedLeaf: GLAZED_LEAF_KEY,
   glazingAreaFraction: "architecture.glazing_area_fraction",

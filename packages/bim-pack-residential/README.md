@@ -4,10 +4,10 @@ Residential is an opt-in MutinyBIM add-on. Install it alongside Architecture,
 or start a host with `MUTINYBIM_OPT_IN_ADDONS=bim-pack-residential`.
 The package exports `RESIDENTIAL_PACK` and the loader alias `addOnPack`.
 Only models that pin `residential` (`Manage › Model settings › Add-ons` or
-`settings.packs`) load its eight reads, seven calculations and 18 screening
+`settings.packs`) load its nine reads, seven calculations and 18 screening
 rules; pass `target_add_ons: ["residential"]` to `bim_script_reference` to
 browse them, and declare `reads: { all: true }` in scripts calling its
-model-wide takeoff or remodel reads.
+model-wide takeoff, remodel or Total UA audit reads.
 
 ## Takeoff and model inputs
 
@@ -24,6 +24,7 @@ The remodel read reports demolition separately. The master manifest keeps
 | `residential.interior_takeoff` | Flooring, casework, drywall, vaulted ceilings, wet backer and paint |
 | `residential.roofing_and_foundation_takeoff` | Roofing, underlayment, edge accessories, crawlspaces, foundation hardware and flatwork |
 | `residential.remodel_scope` | Demolition, tie-ins, bearing cut-ins and age-based material notices |
+| `residential.energy_ua_audit` | Whole-envelope SHA-384 fingerprint, Total UA totals and recorded UA determination audit |
 | `residential.project_starters` | Scope and assumptions for 11 residential project types |
 | `residential.master_takeoff` | Sorted material, demo, and tie-in rows in `residential.master-takeoff/v1` |
 | `residential.showcase_commands` | Raw kernel commands that add the synthetic `RES-101` cottage and deck Showcase sheet on a level |
@@ -35,8 +36,9 @@ The remodel read reports demolition separately. The master manifest keeps
   and `arch.fire_rating` text such as `20 min` on the instance or its type.
 - Store assembly U in `architecture.thermal_transmittance` (W/m²·K) and
   assembly R in `architecture.r_value` (m²·K/W). Screening converts them to
-  the imperial provision units. The separate perimeter insulation input
-  `residential.slab_edge_r_value` uses h·ft²·°F/Btu.
+  the imperial provision units. The separate perimeter insulation inputs
+  `residential.slab_edge_r_value` and `residential.slab_f_factor` use
+  h·ft²·°F/Btu and Btu/(h·ft·°F).
 - A `struct.floor_framing` component links to its slab through
   `struct.floor_framing_floor_id`. A matching deck reports
   `framingOwnedByStructural: true`. Structural supplies its joists, perimeter
@@ -104,7 +106,13 @@ The UA calculation compares Σ(U × area) plus
 Σ(F × perimeter) with the reference envelope. Its detail reports UA
 in Btu/(h·°F). The calc unit registry has no single conductance code.
 The numeric outputs therefore pair heat flow in `Btu/h` with
-`ua_temperature_difference` of 1 `delta_degF`.
+`ua_temperature_difference` of 1 `delta_degF`. When run against a complete
+conditioned envelope model, `residential.energy_ua_tradeoff` also emits a
+SHA-384 `envelope_fingerprint` covering the sorted envelope assemblies and
+resolved energy provision set; `residential.envelope_thermal_check` suppresses
+prescriptive component U/R warnings only while a recorded UA tradeoff
+determination carries that current fingerprint, and flags unfingerprinted or
+outdated determinations as stale.
 
 Escape, natural light and ventilation require an exterior host or opening.
 An explicit interior designation on either disqualifies the opening.

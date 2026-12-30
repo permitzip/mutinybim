@@ -1,8 +1,11 @@
 /** @jest-environment node */
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import {
   CALC_POINT,
   contribute,
   definePack,
+  ELEMENT_KIND_POINT,
+  HOST_VOID_POINT,
   installedFirstPartyPacks,
   LINT_RULE_POINT,
   PACK_READ_POINT,
@@ -21,8 +24,14 @@ import {
   asElementId,
   asRevision,
   DEFAULT_SETTINGS,
+  executeCommand,
+  readModelSnapshot,
+  SITE_ID,
+  withUpgradePolicy,
   type BimElement,
+  type Command,
   type DeterminationElement,
+  type InputRef,
   type Level,
   type ModelState,
   type Opening,
@@ -31,7 +40,10 @@ import {
   type StoredAddOnElement,
   type Wall,
 } from "@permitzip/bim-kernel";
+import { ARCH_ROOF_KIND } from "../src/ids";
 import {
+  auditRecordedUaTradeoff,
+  computeEnergyEnvelopeFingerprint,
   computeRemodelScope,
   ENERGY_ENVELOPE_VOCABULARY_ID,
   ENERGY_REMODEL_CALC_ID,
@@ -44,7 +56,13 @@ import {
   ENERGY_REMODEL_READS,
   ENERGY_REMODEL_RULES,
   ENERGY_SCREENING_PROVISION_SET_ID,
+  ENERGY_UA_AUDIT_READ_ID,
+  ENERGY_UA_FINGERPRINT_KEY,
+  ENERGY_UA_PASS_DETERMINATION_KEY,
+  ENERGY_UA_PROVISION_SET_KEY,
   ENERGY_UA_TRADEOFF_EXAMPLE,
+  energyUaDeterminationInputs,
+  extractModelEnergyUaInput,
   resolveEnergyThresholds,
 } from "../src/energy-remodel";
 
@@ -342,6 +360,7 @@ function determination(
   key: string,
   value: string | number | boolean,
   edition?: string,
+  inputs: readonly InputRef[] = [],
 ): DeterminationElement {
   return {
     id: asElementId(id),
@@ -352,7 +371,7 @@ function determination(
       key,
       subject: { kind: "model" },
       value,
-      inputs: [],
+      inputs,
       reasoning: "Test code record",
       decidedBy: "Test Reviewer",
       confidence: "high",
@@ -498,20 +517,49 @@ describe("Slice 5: residential energy, IRC extra rules, and kernel-phase-native 
       expect(degradedWall.run.issues.some((i) => i.severity === "error")).toBe(true);
     }
 
-    // Envelope lint check honors recorded UA pass determination and skips commercial/garage scopes.
+    // Envelope lint check honors a current fingerprinted UA pass determination and skips commercial/garage scopes.
     const wHighU = wall("w_u", 0, 0, 12 * FT, 0, {
-      values: { "architecture.is_external": true, "architecture.thermal_transmittance": 0.341 },
+      values: { "architecture.is_external": true, "architecture.thermal_transmittance": 0.31 },
+    });
+    const rHighInsul = roof("rf_attic", 0, 0, 20, 20, {
+      values: { "architecture.r_value": 10.57 },
     });
     const wComm = wall("w_comm", 20 * FT, 0, 32 * FT, 0, {
       values: { "architecture.is_external": true, [ENERGY_REMODEL_PARAM.occupancyScope]: "commercial" },
     });
-    const failLint = withPackSet(packSet, () => runPackLint(modelOf([LV1, wHighU, wComm]), packSet)).filter(
+    const baseEnvelopeModel = modelOf([LV1, LV2, wHighU, rHighInsul, wComm]);
+    const failLint = withPackSet(packSet, () => runPackLint(baseEnvelopeModel, packSet)).filter(
       (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
     );
     expect(failLint.map((f) => f.elementIds)).toEqual([["w_u"]]);
 
+    const extractedUa = withPackSet(packSet, () => extractModelEnergyUaInput(baseEnvelopeModel));
+    const modelUaRun = runPackCalc(packSet, {
+      calc: ENERGY_REMODEL_CALC_ID,
+      model: baseEnvelopeModel,
+      inputs: extractedUa,
+    });
+    if (!modelUaRun.ok) throw new Error("Expected model Total UA calculation to succeed");
+    const uaDetail = modelUaRun.run.detail as {
+      readonly passes: boolean;
+      readonly envelopeFingerprint: string | null;
+      readonly determinationInputs: readonly InputRef[] | null;
+    };
+    expect(uaDetail.passes).toBe(true);
+    expect(uaDetail.envelopeFingerprint).toMatch(/^sha384:[0-9a-f]{96}$/);
+
     const uaPassedLint = withPackSet(packSet, () =>
-      runPackLint(modelOf([LV1, wHighU, wComm, determination("det_ua", ENERGY_REMODEL_CALC_ID, "pass")]), packSet),
+      runPackLint(
+        modelOf([
+          LV1,
+          LV2,
+          wHighU,
+          rHighInsul,
+          wComm,
+          determination("det_ua", ENERGY_REMODEL_CALC_ID, "pass", undefined, uaDetail.determinationInputs ?? []),
+        ]),
+        packSet,
+      ),
     ).filter((f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck);
     expect(uaPassedLint).toEqual([]);
   });
@@ -972,4 +1020,961 @@ it("distinguishes a flight guard, a landing guard and a guard used as a stair ha
   expect(check("level", 34)).toHaveLength(1);
   expect(check("open_stair_handrail", 38)).toEqual([]);
   expect(check("open_stair_handrail", 39)).toHaveLength(1);
+});
+
+describe("Total UA tradeoff determination fingerprint & edit/reopen lifecycle", () => {
+  const applyCmd = (model: ModelState, cmd: Command): ModelState => {
+    const res = withUpgradePolicy(() => true, () => executeCommand(model, cmd));
+    if (!res.ok) throw new Error(res.error.message);
+    return res.model;
+  };
+
+  // Conditioned cottage: exterior wall U ≈ 0.0528 Btu/(h·ft²·°F) (> 0.045 target) and window U ≈ 0.317 (> 0.30 target),
+  // offset by R-60 attic roof (10.567 m²·K/W → U ≈ 0.0167 < 0.026 target) and R-38 floor slab (6.692 m²·K/W → U ≈ 0.0263 < 0.033).
+  function buildTradeoffEnvelopeModel(): ModelState {
+    const extWall = wall("w_ext", 0, 0, 20 * FT, 0, {
+      values: {
+        "architecture.is_external": true,
+        "architecture.thermal_transmittance": 0.3, // ~0.0528 Btu/(h·ft²·°F) > 0.045 prescriptive
+      },
+    });
+    const extWin = opening("win_ext", extWall, "window", 10 * FT, 36 * IN, 48 * IN, {
+      values: {
+        "architecture.thermal_transmittance": 1.8, // ~0.3170 Btu/(h·ft²·°F) > 0.30 prescriptive
+      },
+    });
+    const attic = roof("rf_attic", 0, 0, 24, 24, {
+      values: {
+        "architecture.r_value": 10.567, // ~R-60
+      },
+    });
+    const crawlFloor = slab("sl_floor", 0, 0, 24, 24, {
+      values: {
+        "architecture.r_value": 6.692, // ~R-38
+      },
+    });
+    return modelOf([LV1, LV2, extWall, extWin, attic, crawlFloor]);
+  }
+
+  it("Test 1: suppresses prescriptive U/R warnings when a valid fingerprinted UA pass is recorded, and stays valid across unrelated interior edits", () => {
+    const model0 = buildTradeoffEnvelopeModel();
+    const beforeFindings = withPackSet(packSet, () => runPackLint(model0, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(beforeFindings)).toEqual(["w_ext", "w_ext,win_ext"]);
+
+    const uaInputs = withPackSet(packSet, () => extractModelEnergyUaInput(model0, { climateZone: "4C" }));
+    const calcRes = runPackCalc(packSet, {
+      calc: ENERGY_REMODEL_CALC_ID,
+      model: model0,
+      inputs: uaInputs,
+    });
+    if (!calcRes.ok) throw new Error("Expected Total UA calculation to succeed");
+    const detail = calcRes.run.detail as {
+      readonly status: string;
+      readonly passes: boolean;
+      readonly totalUaProposed: number;
+      readonly totalUaReference: number;
+      readonly envelopeFingerprint: string | null;
+      readonly determinationInputs: readonly InputRef[] | null;
+    };
+    expect(detail.status).toBe("pass");
+    expect(detail.passes).toBe(true);
+    expect(detail.totalUaProposed).toBeLessThan(detail.totalUaReference);
+    expect(detail.envelopeFingerprint).toBe(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(model0, { climateZone: "4C" })));
+    expect(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(model0, { climateZone: "2B" }))).not.toBe(detail.envelopeFingerprint);
+    expect(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(model0, { climateZone: "6B" }))).not.toBe(detail.envelopeFingerprint);
+
+    const detInputs = withPackSet(packSet, () => energyUaDeterminationInputs(model0, detail));
+    const modelRecorded = applyCmd(model0, {
+      type: "record_determination",
+      determinationId: "det_ua_v1",
+      subject: { kind: "model" },
+      key: ENERGY_REMODEL_CALC_ID,
+      value: "pass",
+      inputs: [...detInputs],
+      reasoning: "High-R attic and floor insulation offset slightly higher wall and window U-factors.",
+      decidedBy: "Energy Modeler",
+      confidence: "high",
+    });
+
+    const afterRecordFindings = withPackSet(packSet, () => runPackLint(modelRecorded, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(afterRecordFindings).toEqual([]);
+
+    // Unrelated interior partition, commercial wall, and wood deck edits do not invalidate the envelope fingerprint.
+    const interiorWall = wall("w_int", 4 * FT, 2 * FT, 16 * FT, 2 * FT, {
+      values: { "architecture.is_external": false },
+    });
+    const woodDeck = slab("sl_deck", 0, -10, 12, 0, {
+      values: { "residential.is_wood_deck": true },
+    });
+    const modelWithInteriorEdit: ModelState = {
+      ...modelRecorded,
+      revision: asRevision(modelRecorded.revision + 1),
+      elements: {
+        ...modelRecorded.elements,
+        [interiorWall.id]: interiorWall,
+        [woodDeck.id]: woodDeck,
+      },
+    };
+    expect(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelWithInteriorEdit, { climateZone: "4C" }))).toBe(detail.envelopeFingerprint);
+    const afterInteriorEditFindings = withPackSet(packSet, () => runPackLint(modelWithInteriorEdit, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(afterInteriorEditFindings).toEqual([]);
+  });
+
+  it("Test 2 (Envelope edit / reopen without refresh): worsening wall U or changing envelope geometry re-exposes deficiencies and flags the recorded UA study as stale until superseded", () => {
+    const model0 = buildTradeoffEnvelopeModel();
+    const detInputs = withPackSet(packSet, () =>
+      energyUaDeterminationInputs(model0, { climateZone: "4C" }),
+    );
+    const modelRecorded = applyCmd(model0, {
+      type: "record_determination",
+      determinationId: "det_ua_v1",
+      subject: { kind: "model" },
+      key: ENERGY_REMODEL_CALC_ID,
+      value: "pass",
+      inputs: [...detInputs],
+      reasoning: "Recorded Total UA pass on initial envelope.",
+      decidedBy: "Energy Modeler",
+      confidence: "high",
+    });
+
+    // Incremental lint engine starts clean on the valid recorded model.
+    const engine = withPackSet(packSet, () => {
+      const e = new LintEngine();
+      e.build(modelRecorded);
+      return e;
+    });
+    expect(
+      withPackSet(packSet, () => engine.check({ config: DEFAULT_LINT_CONFIG })).filter(
+        (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+      ),
+    ).toEqual([]);
+
+    // Edit & reopen without refreshing determination: worsen exterior wall U-factor, serialize, and reopen.
+    const worsenedRaw = applyCmd(modelRecorded, {
+      type: "set_element_values",
+      elementIds: ["w_ext"],
+      values: { "architecture.thermal_transmittance": 0.65 }, // ~0.1145 Btu/(h·ft²·°F)
+    });
+    const modelWorsenedWall = readModelSnapshot(JSON.stringify(worsenedRaw), "reopened-wall.json");
+
+    const coldFindings = withPackSet(packSet, () => runPackLint(modelWorsenedWall, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(coldFindings)).toEqual(["det_ua_v1", "w_ext", "w_ext,win_ext"]);
+    expect(coldFindings.find((f) => f.elementIds.includes("w_ext") && f.elementIds.length === 1)?.message).toContain(
+      "exceeds screening target 0.045",
+    );
+    expect(coldFindings.find((f) => f.elementIds.includes("det_ua_v1"))?.message).toContain("stale");
+
+    // True scoped incremental LintEngine advance + check({ ids: ["w_ext"] }) must re-evaluate both envelope and det_ua_v1.
+    const incrementalFindings = withPackSet(packSet, () => {
+      engine.advance(modelWorsenedWall, ["w_ext"]);
+      return engine.check({ config: DEFAULT_LINT_CONFIG, ids: ["w_ext"] });
+    }).filter((f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck);
+    expect(named(incrementalFindings)).toEqual(["det_ua_v1", "w_ext", "w_ext,win_ext"]);
+
+    // Geometry edit without refresh: restoring U but adding a second uncompensated exterior wall also invalidates fingerprint.
+    const extraWall = wall("w_ext_east", 20 * FT, 0, 20 * FT, 14 * FT, {
+      values: { "architecture.is_external": true, "architecture.thermal_transmittance": 0.31 },
+    });
+    const modelAddedWall: ModelState = {
+      ...modelRecorded,
+      revision: asRevision(modelRecorded.revision + 1),
+      elements: { ...modelRecorded.elements, [extraWall.id]: extraWall },
+    };
+    const addedWallFindings = withPackSet(packSet, () => runPackLint(modelAddedWall, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(addedWallFindings)).toEqual(["det_ua_v1", "w_ext", "w_ext,win_ext", "w_ext_east"]);
+
+    // Refreshing via supersede_determination with an updated passing envelope clears both component and stale warnings.
+    const refreshedCalc = runPackCalc(packSet, {
+      calc: ENERGY_REMODEL_CALC_ID,
+      model: modelAddedWall,
+      inputs: withPackSet(packSet, () => extractModelEnergyUaInput(modelAddedWall, { climateZone: "4C" })),
+    });
+    if (!refreshedCalc.ok) throw new Error("Expected refreshed UA calculation to succeed");
+    const refreshedDetail = refreshedCalc.run.detail as {
+      readonly passes: boolean;
+      readonly determinationInputs: readonly InputRef[] | null;
+    };
+    expect(refreshedDetail.passes).toBe(true);
+
+    const modelSuperseded = applyCmd(modelAddedWall, {
+      type: "supersede_determination",
+      determinationId: "det_ua_v1",
+      newDeterminationId: "det_ua_v2",
+      value: "pass",
+      inputs: [...(refreshedDetail.determinationInputs ?? [])],
+      reasoning: "Refreshed Total UA tradeoff after adding east exterior wall.",
+      decidedBy: "Energy Modeler",
+      confidence: "high",
+    });
+    const refreshedFindings = withPackSet(packSet, () => runPackLint(modelSuperseded, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(refreshedFindings).toEqual([]);
+  });
+
+  it("Test 3 (Provision-set / climate-zone switch without refresh): switching climate-zone energy provisions invalidates the recorded UA determination and unsuppresses deficiencies", () => {
+    const colderCzProvisionSet: ProvisionSetInput = {
+      schema: 1,
+      id: "iecc_2021_cz6_cold_screening",
+      base: ENERGY_SCREENING_PROVISION_SET_ID,
+      label: "IECC 2021 Cold Climate Zone 6 Screening Override",
+      instrument: "IECC",
+      edition: "2021",
+      jurisdiction: "US-MT",
+      changes: [
+        { change: "parameter", name: "ref_window_u_factor", value: 0.27, unit: "Btu/h.ft2.degF", reason: "Colder zone window U target" },
+        { change: "parameter", name: "ref_wall_u_factor", value: 0.04, unit: "Btu/h.ft2.degF", reason: "Colder zone wall U target" },
+        { change: "parameter", name: "ref_ceiling_u_factor", value: 0.021, unit: "Btu/h.ft2.degF", reason: "Colder zone ceiling U target" },
+      ],
+    };
+    const czSet = withEnergySets(colderCzProvisionSet);
+
+    // Initially in US-WA (uses base residential_energy_screening), record a valid passing UA tradeoff.
+    const baseModel = buildTradeoffEnvelopeModel();
+    const waModel = applyCmd(
+      applyCmd(baseModel, {
+        type: "record_determination",
+        determinationId: "det_jur",
+        subject: { kind: "model" },
+        key: "jurisdiction",
+        value: "US-WA",
+        reasoning: "Initial site jurisdiction",
+        decidedBy: "Project Lead",
+        confidence: "high",
+      }),
+      {
+        type: "record_determination",
+        determinationId: "det_cor_energy",
+        subject: { kind: "model" },
+        key: "code_of_record.energy",
+        value: "IECC",
+        edition: "2021",
+        reasoning: "Adopted energy code",
+        decidedBy: "Project Lead",
+        confidence: "high",
+      },
+    );
+
+    const waCalc = runPackCalc(czSet, {
+      calc: ENERGY_REMODEL_CALC_ID,
+      model: waModel,
+      inputs: withPackSet(czSet, () => extractModelEnergyUaInput(waModel, { climateZone: "4C" })),
+    });
+    if (!waCalc.ok) throw new Error("Expected WA UA calculation to run");
+    const waDetail = waCalc.run.detail as {
+      readonly passes: boolean;
+      readonly provisionSetId: string;
+      readonly determinationInputs: readonly InputRef[] | null;
+    };
+    expect(waDetail.passes).toBe(true);
+    expect(waDetail.provisionSetId).toBe(ENERGY_SCREENING_PROVISION_SET_ID);
+
+    const waRecorded = applyCmd(waModel, {
+      type: "record_determination",
+      determinationId: "det_ua_cz",
+      subject: { kind: "model" },
+      key: ENERGY_UA_PASS_DETERMINATION_KEY,
+      value: true,
+      inputs: [...(waDetail.determinationInputs ?? [])],
+      reasoning: "Passing Total UA study under base screening provisions.",
+      decidedBy: "Energy Modeler",
+      confidence: "high",
+    });
+    expect(findingsOf(ENERGY_REMODEL_LINT.envelopeThermalCheck, Object.values(waRecorded.elements), czSet)).toEqual([]);
+
+    // Switch jurisdiction to US-MT (activating iecc_2021_cz6_cold_screening) without refreshing det_ua_cz.
+    const mtSwitched = applyCmd(waRecorded, {
+      type: "supersede_determination",
+      determinationId: "det_jur",
+      newDeterminationId: "det_jur_mt",
+      value: "US-MT",
+      reasoning: "Moved project to colder climate jurisdiction US-MT.",
+      decidedBy: "Project Lead",
+      confidence: "high",
+    });
+    const mtFindings = withPackSet(czSet, () => runPackLint(mtSwitched, czSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(mtFindings)).toEqual(["det_ua_cz", "w_ext", "w_ext,win_ext"]);
+    const staleProvisionMsg = mtFindings.find((f) => f.elementIds.includes("det_ua_cz"))?.message ?? "";
+    expect(staleProvisionMsg).toContain("stale");
+    expect(staleProvisionMsg).toContain(ENERGY_SCREENING_PROVISION_SET_ID);
+    expect(staleProvisionMsg).toContain("iecc_2021_cz6_cold_screening");
+
+    // Changing residential.climate_zone on the model without refreshing also marks the recorded UA study stale.
+    const czParamChanged = applyCmd(waRecorded, {
+      type: "set_element_values",
+      elementIds: ["w_ext"],
+      values: { [ENERGY_REMODEL_PARAM.climateZone]: "6B" },
+    });
+    const czParamFindings = withPackSet(czSet, () => runPackLint(czParamChanged, czSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(czParamFindings)).toEqual(["det_ua_cz", "w_ext", "w_ext,win_ext"]);
+    expect(czParamFindings.find((f) => f.elementIds.includes("det_ua_cz"))?.message).toContain("climate zone");
+
+    // Changing site.climate.climateZone via set_site_location + JSON serialize/reopen invalidates in both full and scoped lint.
+    const siteInitial = applyCmd(baseModel, {
+      type: "set_site_location",
+      climate: { climateZone: "4C" },
+    });
+    const siteRecorded = applyCmd(siteInitial, {
+      type: "record_determination",
+      determinationId: "det_ua_site",
+      subject: { kind: "model" },
+      key: ENERGY_REMODEL_CALC_ID,
+      value: "pass",
+      inputs: [...withPackSet(czSet, () => energyUaDeterminationInputs(siteInitial))],
+      reasoning: "Recorded under site climate 4C.",
+      decidedBy: "Energy Modeler",
+      confidence: "high",
+    });
+    expect(withPackSet(czSet, () => runPackLint(siteRecorded, czSet)).filter((f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck)).toEqual([]);
+
+    const siteEdited = applyCmd(siteRecorded, {
+      type: "set_site_location",
+      climate: { climateZone: "6B" },
+    });
+    const siteReloaded = readModelSnapshot(JSON.stringify(siteEdited), "reopened-site.json");
+    const siteFullFindings = withPackSet(czSet, () => runPackLint(siteReloaded, czSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    const siteScopedFindings = withPackSet(czSet, () => runPackLint(siteReloaded, czSet, { ids: [SITE_ID] })).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(siteFullFindings)).toEqual(["det_ua_site", "w_ext", "w_ext,win_ext"]);
+    expect(named(siteScopedFindings)).toEqual(["det_ua_site", "w_ext", "w_ext,win_ext"]);
+
+    // Switching jurisdiction between two jurisdictions sharing the same fallback base provision set still invalidates fingerprint.
+    const sameFallbackSwitched = applyCmd(waRecorded, {
+      type: "supersede_determination",
+      determinationId: "det_jur",
+      newDeterminationId: "det_jur_idaho",
+      value: "US-ID",
+      reasoning: "Moved site to US-ID (same fallback screening set, different governing jurisdiction record).",
+      decidedBy: "Project Lead",
+      confidence: "high",
+    });
+    const sameFallbackFindings = withPackSet(czSet, () => runPackLint(sameFallbackSwitched, czSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(sameFallbackFindings)).toEqual(["det_ua_cz", "w_ext", "w_ext,win_ext"]);
+    expect(sameFallbackFindings.find((f) => f.elementIds.includes("det_ua_cz"))?.message).toContain("stale");
+  });
+
+  it("Test 4 (Unfingerprinted / bare determination & partial slice): rejects bare true/'pass' determinations without envelope_fingerprint and partial model slices", () => {
+    const model0 = buildTradeoffEnvelopeModel();
+
+    for (const [detKey, detVal] of [
+      [ENERGY_REMODEL_CALC_ID, "pass"],
+      [ENERGY_UA_PASS_DETERMINATION_KEY, true],
+    ] as const) {
+      const withBare = modelOf([...Object.values(model0.elements), determination("det_bare", detKey, detVal)]);
+      const bareFindings = withPackSet(packSet, () => runPackLint(withBare, packSet)).filter(
+        (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+      );
+      expect(named(bareFindings)).toEqual(["det_bare", "w_ext", "w_ext,win_ext"]);
+      expect(bareFindings.find((f) => f.elementIds.includes("det_bare"))?.message).toContain(
+        `missing ${ENERGY_UA_FINGERPRINT_KEY}`,
+      );
+      expect(bareFindings.find((f) => f.elementIds.includes("w_ext") && f.elementIds.length === 1)?.message).toContain(
+        "stale or unverified",
+      );
+    }
+
+    // Partial slice audit refuses to suppress component checks even when a valid fingerprint is present.
+    const validInputs = withPackSet(packSet, () => energyUaDeterminationInputs(model0));
+    const withValid = modelOf([
+      ...Object.values(model0.elements),
+      determination("det_valid", ENERGY_REMODEL_CALC_ID, "pass", undefined, validInputs),
+    ]);
+    const fullAudit = withPackSet(packSet, () => auditRecordedUaTradeoff(withValid, false));
+    expect(fullAudit.uaPassed).toBe(true);
+    expect(fullAudit.invalidByRecordId.size).toBe(0);
+
+    const partialAudit = withPackSet(packSet, () => auditRecordedUaTradeoff(withValid, true));
+    expect(partialAudit.uaPassed).toBe(false);
+    expect(partialAudit.invalidByRecordId.get("det_valid")).toContain("partial model slice");
+    expect(validInputs.some((i) => i.key === ENERGY_UA_PROVISION_SET_KEY)).toBe(true);
+
+    // Mismatched tabletop calc inputs against a failing model withhold envelope_fingerprint and determinationInputs.
+    const failingOnlyWall = modelOf([
+      LV1,
+      wall("w_bad", 0, 0, 20 * FT, 0, {
+        values: { "architecture.is_external": true, "architecture.thermal_transmittance": 0.9 },
+      }),
+    ]);
+    const mismatchedCalc = runPackCalc(packSet, {
+      calc: ENERGY_REMODEL_CALC_ID,
+      model: failingOnlyWall,
+      inputs: ENERGY_UA_TRADEOFF_EXAMPLE,
+    });
+    if (!mismatchedCalc.ok) throw new Error("Expected tabletop calc to run");
+    expect(mismatchedCalc.run.detail).toMatchObject({
+      status: "pass",
+      envelopeFingerprint: null,
+      determinationInputs: null,
+    });
+    expect(() => withPackSet(packSet, () => energyUaDeterminationInputs(failingOnlyWall))).toThrow(/fails Total UA/);
+
+    // Element-scoped determination instead of model-scoped determination is rejected and reported.
+    const elementScoped = applyCmd(model0, {
+      type: "record_determination",
+      determinationId: "det_wrong_scope",
+      subject: { kind: "element", id: "w_ext" },
+      key: ENERGY_REMODEL_CALC_ID,
+      value: "pass",
+      inputs: [...validInputs],
+      reasoning: "Mis-scoped to one wall instead of model.",
+      decidedBy: "Energy Modeler",
+      confidence: "high",
+    });
+    const wrongScopeFindings = withPackSet(packSet, () => runPackLint(elementScoped, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(wrongScopeFindings)).toEqual(["det_wrong_scope", "w_ext", "w_ext,win_ext"]);
+
+    // Forged pass determination injecting current fingerprint or overridden reference_u_factor on a failing model is rejected.
+    const failingFp = withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(failingOnlyWall));
+    const overrideRefCalc = runPackCalc(packSet, {
+      calc: ENERGY_REMODEL_CALC_ID,
+      model: failingOnlyWall,
+      inputs: {
+        components: [{ id: "w_bad", category: "wall", area_ft2: 180, u_factor: 0.1585, reference_u_factor: 0.2 }],
+      },
+    });
+    if (!overrideRefCalc.ok) throw new Error("Expected tabletop calc with reference override to run");
+    expect(overrideRefCalc.run.detail).toMatchObject({
+      status: "pass",
+      envelopeFingerprint: null,
+      determinationInputs: null,
+    });
+
+    for (const forgedInputs of [
+      [{ key: ENERGY_UA_FINGERPRINT_KEY, value: failingFp }],
+      [
+        { key: ENERGY_UA_FINGERPRINT_KEY, value: failingFp },
+        { key: "total_ua_proposed", value: 5, unit: "Btu/h" },
+        { key: "total_ua_reference", value: 10, unit: "Btu/h" },
+      ],
+      [{ key: ENERGY_UA_FINGERPRINT_KEY, value: `sha256:${"a".repeat(64)}` }],
+    ]) {
+      const withForged = modelOf([
+        ...Object.values(failingOnlyWall.elements),
+        determination("det_forged", ENERGY_REMODEL_CALC_ID, "pass", undefined, forgedInputs),
+      ]);
+      const forgedFindings = withPackSet(packSet, () => runPackLint(withForged, packSet)).filter(
+        (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+      );
+      expect(named(forgedFindings)).toEqual(["det_forged", "w_bad"]);
+    }
+  });
+
+  it("Test 5: covers hosted void cutters (slab shaft, filled roof skylight, custom wall void), slab F-factor requirements, overlapping openings, and unrounded fingerprint precision", () => {
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ];
+    const voidProbePack = definePack({ id: "probe", name: "Test envelope voids", version: "1.0.0", kernel: "^1.45.0" }, [
+      contribute(ELEMENT_KIND_POINT, [
+        { kind: "probe.shaft", label: "Shaft", nature: "physical" },
+        { kind: "probe.skylight", label: "Skylight", nature: "physical" },
+        { kind: "probe.wall_void", label: "Wall Void", nature: "physical" },
+      ]),
+      contribute(HOST_VOID_POINT, [
+        {
+          kind: "probe.shaft",
+          label: "Shaft",
+          hostKinds: ["slab"],
+          voidOf: (el, host) => ({
+            elementId: el.id,
+            hostId: host.id,
+            role: "open",
+            profile: rect(FT, FT, (el.version === 1 ? 4 : 10) * FT, 10 * FT),
+          }),
+        },
+        {
+          kind: "probe.skylight",
+          label: "Skylight",
+          hostKinds: [ARCH_ROOF_KIND],
+          voidOf: (el, host) => ({
+            elementId: el.id,
+            hostId: host.id,
+            role: "fill",
+            profile: rect(2 * FT, 2 * FT, (el.version === 1 ? 4 : 8) * FT, 6 * FT),
+          }),
+        },
+        {
+          kind: "probe.wall_void",
+          label: "Wall Void",
+          hostKinds: ["wall"],
+          voidOf: (el, host) => ({
+            elementId: el.id,
+            hostId: host.id,
+            role: "open",
+            profile: rect(FT, FT, (el.version === 1 ? 3 : 6) * FT, 5 * FT),
+          }),
+        },
+      ]),
+    ]);
+    const voidSet = PackSet.create([...installedFirstPartyPacks(), testEnergyRemodelPack, voidProbePack]);
+
+    const base = buildTradeoffEnvelopeModel();
+    const customCutter = (
+      kind: string,
+      id: string,
+      hostId: string,
+      version: number,
+      values?: Record<string, number>,
+    ): BimElement => {
+      const rec = {
+        kind,
+        id: asElementId(id),
+        version,
+        authoredRev: {},
+        hostId: asElementId(hostId),
+        ...(values ? { values } : {}),
+      };
+      return rec as BimElement;
+    };
+    const shaft1 = customCutter("probe.shaft", "cut_shaft", "sl_floor", 1);
+    const sky1 = customCutter("probe.skylight", "cut_sky", "rf_attic", 1, {
+      "architecture.thermal_transmittance": 3.4, // ~0.5988 > 0.55 skylightMaxU
+    });
+    const wvoid1 = customCutter("probe.wall_void", "cut_wall", "w_ext", 1);
+
+    const voidModel1 = modelOf([...Object.values(base.elements), shaft1, sky1, wvoid1]);
+    const voidDetInputs = withPackSet(voidSet, () => energyUaDeterminationInputs(voidModel1));
+    const voidRecorded = modelOf([
+      ...Object.values(voidModel1.elements),
+      determination("det_voids", ENERGY_REMODEL_CALC_ID, "pass", undefined, voidDetInputs),
+    ]);
+    expect(withPackSet(voidSet, () => runPackLint(voidRecorded, voidSet)).filter((f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck)).toEqual([]);
+
+    // Resizing each hosted cutter invalidates the UA determination in BOTH full lint and scoped lint ({ ids: [cutterId] }).
+    for (const [cutterId, updated] of [
+      ["cut_shaft", { ...shaft1, version: 2 }],
+      ["cut_sky", { ...sky1, version: 2 }],
+      ["cut_wall", { ...wvoid1, version: 2 }],
+    ] as const) {
+      const edited: ModelState = {
+        ...voidRecorded,
+        revision: asRevision(voidRecorded.revision + 1),
+        elements: { ...voidRecorded.elements, [cutterId]: updated },
+      };
+      const full = withPackSet(voidSet, () => runPackLint(edited, voidSet)).filter(
+        (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+      );
+      const scoped = withPackSet(voidSet, () => runPackLint(edited, voidSet, { ids: [cutterId] })).filter(
+        (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+      );
+      expect(named(full)).toEqual(["cut_sky,rf_attic", "det_voids", "w_ext", "w_ext,win_ext"]);
+      expect(named(scoped)).toEqual(named(full));
+    }
+
+    // Slab-edge R-0 without residential.slab_f_factor refuses UA suppression; stating residential.slab_f_factor enables tradeoff.
+    const r0SlabNoF = slab("sl_r0", 0, 0, 20, 20, { values: { [ENERGY_REMODEL_PARAM.slabEdgeRValue]: 0 } });
+    const highAttic = roof("rf_hi", 0, 0, 24, 24, { values: { "architecture.r_value": 14 } });
+    const uncheckedSlabModel = modelOf([LV1, LV2, r0SlabNoF, highAttic]);
+    expect(() => withPackSet(packSet, () => energyUaDeterminationInputs(uncheckedSlabModel))).toThrow(
+      new RegExp(ENERGY_REMODEL_PARAM.slabFFactor),
+    );
+    const r0SlabWithF = slab("sl_r0", 0, 0, 20, 20, {
+      values: { [ENERGY_REMODEL_PARAM.slabEdgeRValue]: 0, [ENERGY_REMODEL_PARAM.slabFFactor]: 0.76 },
+    });
+    const checkedSlabModel = modelOf([LV1, LV2, r0SlabWithF, highAttic]);
+    const checkedSlabInputs = withPackSet(packSet, () => energyUaDeterminationInputs(checkedSlabModel));
+    const checkedSlabRecorded = modelOf([
+      ...Object.values(checkedSlabModel.elements),
+      determination("det_slab_f", ENERGY_REMODEL_CALC_ID, "pass", undefined, checkedSlabInputs),
+    ]);
+    expect(
+      withPackSet(packSet, () => runPackLint(checkedSlabRecorded, packSet)).filter(
+        (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+      ),
+    ).toEqual([]);
+
+    // Overlapping openings on an exterior wall are flagged and refused by UA extraction/audit.
+    const hostOverlap = wall("w_ov", 0, 0, 20 * FT, 0, {
+      values: { "architecture.is_external": true, "architecture.thermal_transmittance": 0.24 },
+    });
+    const winA = opening("win_a", hostOverlap, "window", 10 * FT, 36 * IN, 48 * IN, {
+      values: { "architecture.thermal_transmittance": 1.5 },
+    });
+    const winB = opening("win_b", hostOverlap, "window", 10 * FT, 36 * IN, 48 * IN, {
+      values: { "architecture.thermal_transmittance": 1.5 },
+    });
+    const overlapModel = modelOf([LV1, LV2, hostOverlap, winA, winB, highAttic]);
+    expect(() => withPackSet(packSet, () => extractModelEnergyUaInput(overlapModel))).toThrow(/overlap/);
+    const overlapFindings = withPackSet(packSet, () => runPackLint(overlapModel, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(overlapFindings.some((f) => f.elementIds.includes("w_ov") && f.message.includes("overlapping"))).toBe(true);
+
+    // Sub-rounding boundary U-factor edit, window move, and typeId change all alter computeEnergyEnvelopeFingerprint.
+    const boundaryWallA = wall("w_b", 0, 0, 20 * FT, 0, {
+      values: { "architecture.is_external": true, "architecture.thermal_transmittance": 0.2555360360084597 },
+    });
+    const boundaryWallB = wall("w_b", 0, 0, 20 * FT, 0, {
+      values: { "architecture.is_external": true, "architecture.thermal_transmittance": 0.2555360560084597 },
+    });
+    const fpA = withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelOf([LV1, boundaryWallA])));
+    const fpB = withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelOf([LV1, boundaryWallB])));
+    expect(fpA).not.toBe(fpB);
+
+    const movedWin = opening("win_ext", wall("w_ext", 0, 0, 20 * FT, 0, { values: { "architecture.is_external": true, "architecture.thermal_transmittance": 0.3 } }), "window", 12 * FT, 36 * IN, 48 * IN, {
+      values: { "architecture.thermal_transmittance": 1.8 },
+    });
+    const movedModel: ModelState = { ...base, elements: { ...base.elements, win_ext: movedWin } };
+    expect(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(movedModel))).not.toBe(
+      withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(base)),
+    );
+  });
+
+  it("Test 6: covers SHGC & mandatory IECC R402.5 caps, native ceilings, mass/basement/crawlspace walls, slab depth & F-factor precedence, slab-only UA extraction, per-source climate-zone superseding, full provision parameter hashing, and ENERGY_UA_AUDIT_READ partial-slice refusal", () => {
+    const base = buildTradeoffEnvelopeModel();
+
+    // 1. SHGC edit invalidates fingerprint, and mandatory IECC R402.5 window_u_cap & window_shgc_cap are NEVER waived by uaPassed.
+    const validBaseInputs = withPackSet(packSet, () => energyUaDeterminationInputs(base, { climateZone: "4C" }));
+    const baseWithUa = modelOf([
+      ...Object.values(base.elements),
+      determination("det_ua_caps", ENERGY_REMODEL_CALC_ID, "pass", undefined, validBaseInputs),
+    ]);
+    const shgcEdited = applyCmd(baseWithUa, {
+      type: "set_element_values",
+      elementIds: ["win_ext"],
+      values: { "architecture.shgc": 0.35 },
+    });
+    expect(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(shgcEdited))).not.toBe(
+      withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(baseWithUa)),
+    );
+    const shgcStaleFindings = withPackSet(packSet, () => runPackLint(shgcEdited, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(shgcStaleFindings.some((f) => f.elementIds.includes("det_ua_caps"))).toBe(true);
+
+    // Even when a compensating R-80 attic envelope meets Total UA sum,
+    // a window exceeding area-weighted IECC R402.5 window_u_cap (0.48) or Table R402.1.2 SHGC cap (0.40 in 4A)
+    // is rejected for passing UA determination inputs and flagged even if a forged determination is recorded.
+    const capWall = wall("w_cap", 0, 0, 20 * FT, 0, {
+      values: { "architecture.is_external": true, "architecture.r_value": 5.3 },
+    });
+    const capWin = opening("win_cap", capWall, "window", 10 * FT, 24 * IN, 24 * IN, {
+      values: {
+        "architecture.thermal_transmittance": 3.0, // ~0.5283 Btu/(h·ft²·°F) > 0.48 window_u_cap
+        "architecture.shgc": 0.52, // > 0.40 shgc_cap_zones_4_5 in 4A
+      },
+    });
+    const r80Roof = roof("rf_r80", 0, 0, 24, 24, { values: { "architecture.r_value": 14.1 } });
+    const capModel0 = applyCmd(modelOf([LV1, LV2, capWall, capWin, r80Roof]), {
+      type: "set_site_location",
+      climate: { climateZone: "4A" },
+    });
+    expect(() => withPackSet(packSet, () => energyUaDeterminationInputs(capModel0))).toThrow(/mandatory/);
+    const capModelRecorded = modelOf([
+      ...Object.values(capModel0.elements),
+      determination("det_cap_pass", ENERGY_REMODEL_CALC_ID, "pass", undefined, [
+        { key: ENERGY_UA_FINGERPRINT_KEY, value: withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(capModel0)) },
+        { key: ENERGY_UA_PROVISION_SET_KEY, value: ENERGY_SCREENING_PROVISION_SET_ID },
+        { key: "climate_zone", value: "4A" },
+      ]),
+    ]);
+    const capFindings = withPackSet(packSet, () => runPackLint(capModelRecorded, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(capFindings.some((f) => f.elementIds.includes("win_cap") && f.message.includes("mandatory Total UA cap 0.48"))).toBe(true);
+    expect(capFindings.some((f) => f.elementIds.includes("win_cap") && f.message.includes("above screening cap 0.4"))).toBe(true);
+
+    // Area-weighted R402.5: a small 4 ft² U-0.50 transom paired with 100 ft² of U-0.28 windows averages ~0.288 <= 0.48 (no false R402.5 cap warning),
+    // and Zone 2A imposes no R402.5 mandatory U-factor cap while still enforcing 0.25 SHGC (with 0.30 skylight Footnote d exclusion).
+    const areaWeightWall = wall("w_aw", 0, 0, 30 * FT, 0, {
+      values: { "architecture.is_external": true, "architecture.r_value": 5.3 },
+    });
+    const smallTransom = opening("win_tr", areaWeightWall, "window", 4 * FT, 24 * IN, 24 * IN, {
+      values: { "architecture.thermal_transmittance": 2.84, "architecture.shgc": 0.24 }, // ~0.50 U, 4 ft²
+    });
+    const largeWin = opening("win_lg", areaWeightWall, "window", 16 * FT, 10 * FT, 10 * FT, {
+      values: { "architecture.thermal_transmittance": 1.59, "architecture.shgc": 0.24 }, // ~0.28 U, 100 ft²
+    });
+    const awModel = applyCmd(modelOf([LV1, LV2, areaWeightWall, smallTransom, largeWin, r80Roof]), {
+      type: "set_site_location",
+      climate: { climateZone: "4A" },
+    });
+    const awDetInputs = withPackSet(packSet, () => energyUaDeterminationInputs(awModel));
+    const awRecorded = modelOf([
+      ...Object.values(awModel.elements),
+      determination("det_aw", ENERGY_REMODEL_CALC_ID, "pass", undefined, awDetInputs),
+    ]);
+    expect(
+      withPackSet(packSet, () => runPackLint(awRecorded, packSet)).filter(
+        (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+      ),
+    ).toEqual([]);
+
+    // Calc-only Zone 2B without site climate still rejects missing SHGC and withholds fingerprint;
+    // amending only ref_window_u_factor does NOT relax Zone 2B's 0.25 SHGC cap!
+    const calcOnly2B = runPackCalc(withEnergySets(energyAmendment("orsc_win_only", 0.27)), {
+      calc: ENERGY_REMODEL_CALC_ID,
+      model: modelOf([...Object.values(base.elements), OREGON]),
+      inputs: { climate_zone: "2B" },
+    });
+    if (!calcOnly2B.ok) throw new Error("Expected calc to return failure report");
+    expect(calcOnly2B.run.detail).toMatchObject({ status: "fail", envelopeFingerprint: null });
+
+    // Glazed door (>50% glazing) vs opaque door (<=50% glazing), wall SHGC, equivalent sloped roof vs sloped ceiling,
+    // coincident insulated ceiling + roof (no double counting), missing slab insulation depth, and duplicate determination inputs.
+    const doorHost = wall("w_dh", 0, 0, 20 * FT, 0, {
+      values: { "architecture.is_external": true, "architecture.r_value": 6, "architecture.shgc": 0.2 },
+    });
+    const doorHost2 = wall("w_dh", 0, 0, 20 * FT, 0, {
+      values: { "architecture.is_external": true, "architecture.r_value": 6, "architecture.shgc": 0.63 },
+    });
+    expect(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelOf([LV1, doorHost])))).not.toBe(
+      withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelOf([LV1, doorHost2]))),
+    );
+    const glazedDoor = opening("d_glz", doorHost, "door", 6 * FT, 36 * IN, 80 * IN, {
+      values: { "architecture.thermal_transmittance": 0.9, "architecture.glazed_leaf": true, "architecture.glazing_area_fraction": 0.85 },
+    });
+    const opaqueDoor = opening("d_glz", doorHost, "door", 6 * FT, 36 * IN, 80 * IN, {
+      values: { "architecture.thermal_transmittance": 0.9, "architecture.glazed_leaf": false, "architecture.glazing_area_fraction": 0.1 },
+    });
+    expect(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelOf([LV1, doorHost, glazedDoor])))).not.toBe(
+      withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelOf([LV1, doorHost, opaqueDoor]))),
+    );
+
+    const shedRoof20 = { ...roof("attic_s", 0, 0, 20, 20, { values: { "architecture.r_value": 14 } }), form: "shed" as const, slope: { rise: 0.75, directionDeg: 0 } };
+    const slopedCeil20: Extract<BimElement, { kind: "ceiling" }> = {
+      id: asElementId("ceil_s"),
+      kind: "ceiling",
+      classId: "arch.ceiling",
+      version: 1,
+      authoredRev: {},
+      levelId: LV1.id,
+      outline: shedRoof20.outline,
+      form: "sloped",
+      slope: { pitch: 0.75, directionDeg: 0 },
+      heightMm: 2400,
+      values: { "architecture.r_value": 14 },
+    };
+    const shedExtracted = withPackSet(packSet, () => extractModelEnergyUaInput(modelOf([LV1, LV2, shedRoof20])));
+    const ceilExtracted = withPackSet(packSet, () => extractModelEnergyUaInput(modelOf([LV1, LV2, slopedCeil20])));
+    expect(shedExtracted.components?.[0]?.area_ft2).toBeCloseTo(500, 4);
+    expect(ceilExtracted.components?.[0]?.area_ft2).toBeCloseTo(500, 4);
+    const bothExtracted = withPackSet(packSet, () => extractModelEnergyUaInput(modelOf([LV1, LV2, shedRoof20, slopedCeil20])));
+    expect(bothExtracted.components).toHaveLength(1);
+    expect(bothExtracted.components?.[0]?.id).toBe("ceil_s");
+
+    // R-10 slab without insulation depth or slab_f_factor does not silently pass.
+    const slabNoDepth = slab("sl_nodepth", 0, 0, 20, 20, { values: { [ENERGY_REMODEL_PARAM.slabEdgeRValue]: 10 } });
+    expect(() => withPackSet(packSet, () => extractModelEnergyUaInput(modelOf([LV1, slabNoDepth])))).toThrow(/sl_nodepth/);
+    expect(
+      withPackSet(packSet, () => runPackLint(modelOf([LV1, slabNoDepth]), packSet))
+        .filter((f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck)
+        .some((f) => f.message.includes(ENERGY_REMODEL_PARAM.slabInsulationDepthFt)),
+    ).toBe(true);
+
+    // Explicit study climate_zone matching the model's governing site climate zone produces the IDENTICAL fingerprint and passes audit.
+    const site4c = applyCmd(base, { type: "set_site_location", climate: { climateZone: "4C" } });
+    expect(withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(site4c, { climateZone: "4C" }))).toBe(
+      withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(site4c)),
+    );
+    const site4cExplicitInputs = withPackSet(packSet, () => energyUaDeterminationInputs(site4c, { climateZone: "4C" }));
+    const site4cAudit = withPackSet(packSet, () =>
+      auditRecordedUaTradeoff(
+        modelOf([...Object.values(site4c.elements), determination("det_site4c", ENERGY_REMODEL_CALC_ID, "pass", undefined, site4cExplicitInputs)]),
+      ),
+    );
+    expect(site4cAudit.uaPassed).toBe(true);
+
+    // An opaque door (glazing_area_fraction <= 0.5) with a vision-lite SHGC is NOT treated as glazed fenestration,
+    // and ceiling holes + lower-storey ceilings do NOT subtract roof thermal area above them.
+    const opaqueVisionDoor = opening("d_vis", doorHost, "door", 6 * FT, 36 * IN, 80 * IN, {
+      values: { "architecture.thermal_transmittance": 0.9, "architecture.glazing_area_fraction": 0.1, "architecture.shgc": 0.55 },
+    });
+    const visionDoor2B = applyCmd(modelOf([LV1, { ...doorHost, values: { "architecture.is_external": true, "architecture.r_value": 6 } }, opaqueVisionDoor]), {
+      type: "set_site_location",
+      climate: { climateZone: "2B" },
+    });
+    expect(
+      withPackSet(packSet, () => runPackLint(visionDoor2B, packSet)).filter((f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck),
+    ).toEqual([]);
+
+    const ceilWithHole: Extract<BimElement, { kind: "ceiling" }> = {
+      ...slopedCeil20,
+      form: "flat",
+      holes: [
+        [
+          { x: 5 * FT, y: 5 * FT },
+          { x: 15 * FT, y: 5 * FT },
+          { x: 15 * FT, y: 15 * FT },
+          { x: 5 * FT, y: 15 * FT },
+        ],
+      ],
+    };
+    const flatRoof20 = roof("attic_flat", 0, 0, 20, 20, { values: { "architecture.r_value": 14 } });
+    const holeExtracted = withPackSet(packSet, () => extractModelEnergyUaInput(modelOf([LV1, LV2, flatRoof20, ceilWithHole])));
+    expect(holeExtracted.components?.find((c) => c.id === "ceil_s")?.area_ft2).toBeCloseTo(300, 4);
+    expect(holeExtracted.components?.find((c) => c.id === "attic_flat")?.area_ft2).toBeCloseTo(100, 4);
+
+    // An unrelated mezzanine slab elsewhere at z=2550 mm does not defeat ceiling precedence at (0,0)-(20,20).
+    const mezzLevel: Level = { ...LV2, id: asElementId("lv_mezz"), name: "Mezz", elevationMm: 2550 };
+    const remoteSlab = slab("sl_remote", 40, 40, 50, 50, { level: mezzLevel, values: { "architecture.r_value": 6 } });
+    const withRemoteSlab = withPackSet(packSet, () =>
+      extractModelEnergyUaInput(modelOf([LV1, LV2, mezzLevel, shedRoof20, slopedCeil20, remoteSlab])),
+    );
+    expect(withRemoteSlab.components?.some((c) => c.id === "attic_s")).toBe(false);
+    expect(withRemoteSlab.components?.find((c) => c.id === "ceil_s")?.area_ft2).toBeCloseTo(500, 4);
+
+    // Contradictory duplicate determination inputs are rejected.
+    const dupDet = determination("det_dup", ENERGY_REMODEL_CALC_ID, "pass", undefined, [
+      ...validBaseInputs,
+      { key: ENERGY_UA_FINGERPRINT_KEY, value: `sha384:${"b".repeat(96)}` },
+    ]);
+    const dupAudit = withPackSet(packSet, () => auditRecordedUaTradeoff(modelOf([...Object.values(base.elements), dupDet])));
+    expect(dupAudit.uaPassed).toBe(false);
+    expect(dupAudit.invalidByRecordId.get("det_dup")).toContain("contradictory");
+
+    // Cooling Zone 2B requires architecture.shgc and enforces 0.25 SHGC cap.
+    const zone2Model = applyCmd(base, { type: "set_site_location", climate: { climateZone: "2B" } });
+    expect(() => withPackSet(packSet, () => extractModelEnergyUaInput(zone2Model))).toThrow(/win_ext/);
+    const zone2Lint = withPackSet(packSet, () => runPackLint(zone2Model, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(zone2Lint.some((f) => f.elementIds.includes("win_ext") && f.message.includes("missing architecture.shgc in climate zone 2B"))).toBe(true);
+
+    // 2. Native ceiling element + mass / basement / crawlspace wall categories + slab insulation depth.
+    const nativeCeiling: Extract<BimElement, { kind: "ceiling" }> = {
+      id: asElementId("clg_attic"),
+      kind: "ceiling",
+      classId: "arch.ceiling",
+      version: 1,
+      authoredRev: {},
+      levelId: LV1.id,
+      outline: [
+        { x: 0, y: 0 },
+        { x: 20 * FT, y: 0 },
+        { x: 20 * FT, y: 20 * FT },
+        { x: 0, y: 20 * FT },
+      ],
+      form: "flat",
+      heightMm: 9 * FT,
+      values: { [ENERGY_REMODEL_PARAM.occupancyScope]: "irc_dwelling", "architecture.r_value": 10.6 },
+    };
+    const bsmtWall = wall("w_bsmt", 0, 0, 20 * FT, 0, {
+      values: { [ENERGY_REMODEL_PARAM.wallThermalType]: "basement", "architecture.thermal_transmittance": 0.31 }, // ~0.0546 > 0.050 basementMaxU
+    });
+    const massWall = wall("w_mass", 0, 20 * FT, 20 * FT, 20 * FT, {
+      values: {
+        "architecture.is_external": true,
+        [ENERGY_REMODEL_PARAM.wallThermalType]: "mass",
+        "architecture.thermal_transmittance": 0.44, // ~0.0775 <= 0.082 massWallMaxU
+      },
+    });
+    const crawlWall = wall("w_crawl", 20 * FT, 0, 20 * FT, 20 * FT, {
+      values: { [ENERGY_REMODEL_PARAM.wallThermalType]: "crawlspace", "architecture.thermal_transmittance": 0.28 }, // ~0.0493 <= 0.055 crawlspaceWallMaxU
+    });
+    const wallAndCeilingModel = modelOf([LV1, nativeCeiling, bsmtWall, massWall, crawlWall]);
+    const extractedCats = withPackSet(packSet, () => extractModelEnergyUaInput(wallAndCeilingModel));
+    expect(extractedCats.components?.map((c) => c.category).sort()).toEqual([
+      "basement_wall",
+      "ceiling",
+      "crawlspace_wall",
+      "mass_wall",
+    ]);
+    const unrecordedCatLint = withPackSet(packSet, () => runPackLint(wallAndCeilingModel, packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(named(unrecordedCatLint)).toEqual(["w_bsmt"]);
+
+    // Slab insulation depth shallower than 2 ft (unheated) without slab_f_factor is flagged and refused.
+    const shallowSlab = slab("sl_shallow", 0, 0, 20, 20, {
+      values: {
+        [ENERGY_REMODEL_PARAM.slabEdgeRValue]: 10,
+        [ENERGY_REMODEL_PARAM.slabInsulationDepthFt]: 1,
+      },
+    });
+    expect(() => withPackSet(packSet, () => extractModelEnergyUaInput(modelOf([LV1, shallowSlab])))).toThrow(/sl_shallow/);
+    const shallowLint = withPackSet(packSet, () => runPackLint(modelOf([LV1, shallowSlab]), packSet)).filter(
+      (f) => f.rule === ENERGY_REMODEL_LINT.envelopeThermalCheck,
+    );
+    expect(shallowLint[0]?.message).toContain("insulation depth 1 ft is below screening target 2 ft");
+
+    // 3 & 4. Slab F-factor precedence even when assembly r_value is present + slab-only extractModelEnergyUaInput.
+    const slabWithBoth = slab("sl_both", 0, 0, 20, 20, {
+      values: {
+        "architecture.r_value": 1.5,
+        [ENERGY_REMODEL_PARAM.slabFFactor]: 0.52, // <= 0.73 unheated slabFFactor
+      },
+    });
+    const slabOnlyModel = modelOf([LV1, slabWithBoth]);
+    const slabOnlyInput = withPackSet(packSet, () => extractModelEnergyUaInput(slabOnlyModel));
+    expect(slabOnlyInput.components).toEqual([]);
+    expect(slabOnlyInput.slabs).toHaveLength(1);
+    expect(slabOnlyInput.slabs[0]?.f_factor).toBeCloseTo(0.52, 4);
+    const slabOnlyDet = withPackSet(packSet, () => energyUaDeterminationInputs(slabOnlyModel));
+    expect(slabOnlyDet.some((i) => i.key === ENERGY_UA_FINGERPRINT_KEY)).toBe(true);
+
+    // 5. Climate-zone determination superseding invalidates fingerprint even if rooms carry multiple zones,
+    // and conflicting zones refuse UA suppression.
+    const rmA = room("rm_a", "Zone A", 0, 0, 10, 10, { values: { [ENERGY_REMODEL_PARAM.climateZone]: "4C" } });
+    const rmB = room("rm_b", "Zone B", 10, 0, 20, 10, { values: { [ENERGY_REMODEL_PARAM.climateZone]: "6B" } });
+    const czDet4 = determination("det_cz_1", ENERGY_REMODEL_PARAM.climateZone, "4C");
+    const czDet6 = determination("det_cz_1", ENERGY_REMODEL_PARAM.climateZone, "6B");
+    const fpDet4 = withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelOf([...Object.values(base.elements), rmA, rmB, czDet4])));
+    const fpDet6 = withPackSet(packSet, () => computeEnergyEnvelopeFingerprint(modelOf([...Object.values(base.elements), rmA, rmB, czDet6])));
+    expect(fpDet4).not.toBe(fpDet6);
+    expect(() =>
+      withPackSet(packSet, () => extractModelEnergyUaInput(modelOf([...Object.values(base.elements), rmA, rmB, czDet4]))),
+    ).toThrow(/conflicting climate zones/);
+
+    // 6. Amending window_u_cap under the SAME provision ID and version still changes the resolved parameter hash & fingerprint.
+    const capAmendA: ProvisionSetInput = {
+      schema: 1,
+      id: "orsc_same_ver",
+      version: "1",
+      base: ENERGY_SCREENING_PROVISION_SET_ID,
+      label: "ORSC Cap A",
+      instrument: "ORSC",
+      edition: "2023",
+      jurisdiction: "US-OR",
+      changes: [{ change: "parameter", name: "window_u_cap", value: 0.45, unit: "Btu/h.ft2.degF", reason: "Cap 0.45" }],
+    };
+    const capAmendB: ProvisionSetInput = {
+      ...capAmendA,
+      changes: [{ change: "parameter", name: "window_u_cap", value: 0.38, unit: "Btu/h.ft2.degF", reason: "Cap 0.38" }],
+    };
+    const orBaseModel = modelOf([...Object.values(base.elements), OREGON]);
+    const fpCapA = withPackSet(withEnergySets(capAmendA), () => computeEnergyEnvelopeFingerprint(orBaseModel));
+    const fpCapB = withPackSet(withEnergySets(capAmendB), () => computeEnergyEnvelopeFingerprint(orBaseModel));
+    expect(fpCapA).not.toBe(fpCapB);
+
+    // 7. ENERGY_UA_AUDIT_READ refuses partial slices and bad input, and reports valid/stale lifecycle on complete models.
+    const auditRead = packSet.items(PACK_READ_POINT).find((r) => r.id === ENERGY_UA_AUDIT_READ_ID);
+    expect(auditRead).toBeDefined();
+    expect(auditRead?.run(baseWithUa, { unexpected: true })).toMatchObject({
+      refused: expect.stringContaining("unexpected"),
+    });
+    expect(auditRead?.run(baseWithUa, {}, { complete: false, holdsAll: () => false })).toMatchObject({
+      refused: expect.stringContaining("Set reads: { all: true }"),
+    });
+    expect(withPackSet(packSet, () => auditRead?.run(baseWithUa, {}))).toMatchObject({
+      format: "residential.energy-ua-audit/v1",
+      uaPassed: true,
+      hasInvalidPassRecord: false,
+      complete: true,
+      envelopePassesUa: true,
+    });
+  });
 });

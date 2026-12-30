@@ -264,7 +264,7 @@ describe("bim-pack-residential Slice 6 (integrated pack, starters, scope advisor
 
     expect(paramSets).toHaveLength(10);
     expect(provisions).toHaveLength(2);
-    expect(reads).toHaveLength(8);
+    expect(reads).toHaveLength(9);
     expect(calcs).toHaveLength(7);
     expect(rules).toHaveLength(18);
 

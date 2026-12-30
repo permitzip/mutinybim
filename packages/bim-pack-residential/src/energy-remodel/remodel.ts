@@ -19,6 +19,7 @@ import { asRoof } from "@permitzip/bim-pack-architecture";
 import type { PackReadDef, RuleDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { DECK_PARAM } from "../decks/parameters";
+import { ENERGY_UA_AUDIT_READ } from "./energy";
 import {
   levelKeyOf,
   liveOpeningWorldPoint,
@@ -457,4 +458,4 @@ export const REMODEL_BEARING_CUT_IN_RULE: RuleDef = {
   },
 };
 
-export const ENERGY_REMODEL_READS: readonly PackReadDef[] = [REMODEL_SCOPE_READ];
+export const ENERGY_REMODEL_READS: readonly PackReadDef[] = [REMODEL_SCOPE_READ, ENERGY_UA_AUDIT_READ];
