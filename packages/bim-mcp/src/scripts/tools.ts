@@ -5911,7 +5911,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               verifyForAttempt,
               exportsAfterSave(helpers, extra, normArgs, runForAttempt.head, exportsForAttempt, () => drawingEngine(helpers)),
               analysesAfterSave(helpers, server, extra, normArgs, runForAttempt.head, analysesForAttempt),
-              runForAttempt.branchesAvailable
+              runForAttempt.branchesAvailable && (coordActions.length > 0 || (runForAttempt.coordinationState?.dependencies.length ?? 0) > 0)
                 ? async () => {
                     try {
                       return await helpers.withModel(
