@@ -8,17 +8,19 @@ import { printStep, SAME_MM, type ShearPlateRequest } from "./request";
  * Checks on the finished files. The expected sizes are worked out here from the model and the request, never taken from
  * the copied drawing code, and the PDFs and NC1 files are read back from their own bytes. One failure stops the package.
  */
+/** A hole with no diameter of its own has the piece's. */
+export type PieceHole = Vec2 & { readonly diameter?: number };
 export interface ExpectedPiece {
   readonly lengthMm: number; readonly heightMm: number; readonly flangeMm: number; readonly flangeThicknessMm: number; readonly thicknessMm: number;
   readonly profile: "I" | "B"; readonly grade: string; readonly quantity: number; readonly holeMm: number;
   /** Along the piece and up its face, from the lower left corner. */
-  readonly holes: readonly Vec2[];
+  readonly holes: readonly PieceHole[];
 }
 type Vec3 = readonly [number, number, number];
 export interface Expected { readonly beam: ExpectedPiece; readonly plate: ExpectedPiece; readonly beamHolesInModel: readonly Vec3[]; readonly plateHolesInModel: readonly Vec3[]; readonly weldLengthMm: number; readonly gripMm: number }
 export interface Check { readonly check: string; readonly problems: readonly string[] }
 
-const near = (a: number, b: number, t = SAME_MM): boolean => Math.abs(a - b) <= t + 1e-9;
+export const near = (a: number, b: number, t = SAME_MM): boolean => Math.abs(a - b) <= t + 1e-9;
 const n3 = (v: number): string => String(Number(v.toFixed(3)));
 
 /** Where everything has to be, by hand arithmetic. Also what cannot be built as asked. */
@@ -57,7 +59,7 @@ export function expectedPieces(m: FabricationMembers, r: ShearPlateRequest): { r
 }
 
 /** Pairs every point with one of the others, each used once. */
-function samePoints(got: readonly (readonly number[])[], want: readonly (readonly number[])[], tolerance = SAME_MM): boolean {
+export function samePoints(got: readonly (readonly number[])[], want: readonly (readonly number[])[], tolerance = SAME_MM): boolean {
   const left = [...want];
   return got.length === want.length && got.every((p) => {
     const i = left.findIndex((q) => q.length === p.length && q.every((v, k) => near(v, p[k] ?? Number.NaN, tolerance)));
@@ -103,7 +105,7 @@ export function checkBuilt(core: CoreResult, e: Expected, m: FabricationMembers,
 }
 
 /** A plate turned over or end for end is the same plate. */
-function sameUpToTurns(holes: readonly Vec2[], p: ExpectedPiece): boolean {
+export function sameUpToTurns(holes: readonly Vec2[], p: ExpectedPiece): boolean {
   return [[0, 0], [1, 0], [0, 1], [1, 1]].some(([fx, fy]) => samePoints(holes.map((h) => [fx ? p.lengthMm - h.x : h.x, fy ? p.heightMm - h.y : h.y]), p.holes.map((h) => [h.x, h.y])));
 }
 
@@ -156,8 +158,8 @@ export function checkNc1(source: string, e: ExpectedPiece, mark: string, label: 
   const faces: Readonly<Record<string, number>> = e.profile === "I" ? { v: e.heightMm, o: e.flangeMm, u: e.flangeMm } : { v: e.heightMm };
   no(Object.keys(f.contours).sort().join() !== Object.keys(faces).sort().join(), "has outlines on the wrong faces");
   for (const [face, high] of Object.entries(faces)) no(!f.contours[face]?.every((v, i) => near(v, [0, e.lengthMm, 0, high][i] ?? Number.NaN)), `has the wrong outline on face ${face}`);
-  no(f.holes.some((h) => h.face !== "v" || !near(h.diameter, e.holeMm)), "has a hole of the wrong size or on the wrong face");
-  no(e.profile === "I" ? !samePoints(f.holes.map((h) => [h.x, h.y]), e.holes.map((h) => [h.x, h.y])) : !sameUpToTurns(f.holes, e), "has a hole missing or out of place");
+  no(f.holes.some((h) => h.face !== "v" || !e.holes.some((w) => near(h.diameter, w.diameter ?? e.holeMm))), "has a hole of the wrong size or on the wrong face");
+  no(e.profile === "I" ? !samePoints(f.holes.map((h) => [h.x, h.y, h.diameter]), e.holes.map((h) => [h.x, h.y, h.diameter ?? e.holeMm])) : !sameUpToTurns(f.holes, e), "has a hole missing or out of place");
   return { check: `NC1 file ${mark}: format, sizes, outlines and every hole, read back from the file, within 0.01 mm`, problems };
 }
 
@@ -233,4 +235,17 @@ export function checkSheet(pdf: Uint8Array, nc1: string, e: ExpectedPiece, words
     if (!spans.some((v) => near(total, v, whole(v) ? 0.005 : step))) problems.push(`prints ${text}, which is no distance on the piece`);
   }
   return { check: `${name}: labels, marks, sizes and every hole dimension, read back from the PDF`, problems };
+}
+
+/** An exact number of sixteenths, as the sheets write it. The request was refused earlier if it was not one. */
+export function inchText(mm: number): string {
+  const n = Math.round((mm / 25.4) * 16), rest = n % 16, whole = Math.floor(n / 16);
+  let top = rest, under = 16;
+  while (top && top % 2 === 0) { top /= 2; under /= 2; }
+  return `${[whole || !rest ? String(whole) : "", rest ? `${top}/${under}` : ""].filter(Boolean).join(" ")}"`;
+}
+
+/** A CSV's rows and cells. */
+export function csvRows(csv: string): readonly (readonly string[])[] {
+  return csv.split("\r\n").map((l) => [...l.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,"]*))(?=,|$)/g)].map((m) => (m[1] ?? m[2] ?? "").replaceAll("\"\"", "\"")));
 }

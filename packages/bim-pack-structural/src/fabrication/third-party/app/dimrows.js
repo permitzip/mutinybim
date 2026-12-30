@@ -88,6 +88,9 @@ const record = (draw, s) => { for (let i = 0; i < s.n; i++) draw.rec(s.n > 1 ? M
 /** Where a figure's middle goes along the line; null = no room for it. */
 const place = (s) => (s.fits ? (s.p + s.q) / 2 : s.out || s.beside ? ((s.out || s.beside) < 0 ? s.p - s.tw / 2 - 1.2 : s.q + s.tw / 2 + 1.2) : null);
 
+// MutinyBIM change: with `clear` set, a station's line stops short of a figure it would run through, and goes on past it.
+const struck = (segs, p) => dimStyle().clear && segs.some((s) => { const c = place(s); return c !== null && Math.abs(p - c) < s.tw / 2 + 0.5; });
+
 /** A row under a view: `line` and `from` are paper y, line below from. A draw with begin/end (dim-adjust.js) is told where it starts and ends. */
 export function rowH(draw, o) { return tracked(draw, 'h', o, rowH0); }
 /** A row beside a view: `line` and `from` are paper x; it grows away from the view, to either side. */
@@ -99,7 +102,7 @@ function tracked(draw, dir, o, fn) {
 
 function rowH0(draw, o) {
   const { vals, at, line: y, from, lo, hi } = o, { P, T } = draw, { segs, running, H } = plan(o);
-  for (const v of vals) { P([[at(v), from], [at(v), y - 1.5]], THIN); P([[at(v) - 0.9, y - 0.9], [at(v) + 0.9, y + 0.9]], TICK); }
+  for (const v of vals) { for (const [a, b] of struck(segs, at(v)) ? [[from, y + 1.3 + H], [y + 0.6, y - 1.5]] : [[from, y - 1.5]]) P([[at(v), a], [at(v), b]], THIN); P([[at(v) - 0.9, y - 0.9], [at(v) + 0.9, y + 0.9]], TICK); }
   P([[at(vals[0]), y], [at(vals[vals.length - 1]), y]], THIN);
   for (const s of segs) {
     record(draw, s);
@@ -116,7 +119,7 @@ function rowH0(draw, o) {
 
 function rowV0(draw, o) {
   const { vals, at, line: x, from, lo, hi } = o, { P, T } = draw, { segs, running, H } = plan(o), sg = x < from ? -1 : 1;
-  for (const v of vals) { P([[from, at(v)], [x + sg * 1.5, at(v)]], THIN); P([[x - 0.9, at(v) - 0.9], [x + 0.9, at(v) + 0.9]], TICK); }
+  for (const v of vals) { for (const [a, b] of !struck(segs, at(v)) ? [[from, x + sg * 1.5]] : sg < 0 ? [[from, x - 0.6]] : [[from, x - 1.3 - H], [x - 0.6, x + 1.5]]) P([[a, at(v)], [b, at(v)]], THIN); P([[x - 0.9, at(v) - 0.9], [x + 0.9, at(v) + 0.9]], TICK); }
   P([[x, at(vals[0])], [x, at(vals[vals.length - 1])]], THIN);
   for (const s of segs) {
     record(draw, s);

@@ -486,6 +486,17 @@
       "changed": ""
     },
     {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/clash.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/clash.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "6f1ed7e80f62c2a5c601dc2dadf795932c2ff885071bef00b58eda1cec8b5ad06fdcc641b26e8dab4ad866d786623ba9",
+      "changed": "Reports no running time, so it reads no clock."
+    },
+    {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/connections.js",
       "source": "detailcraft",
       "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
@@ -493,8 +504,8 @@
         "app/connections.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "b76cb9b8b8ee956167b49c66ed4b0f71d31863c8652f8029f9c9edeee41904b54f0e9c464992ddf77824a4ca9bc714a9",
-      "changed": ""
+      "sha384": "ea258824028980f6136f9cd1ceb073af62989d9ceba099511394b037a86416fc9fb0f507ffe578814dd46823e7ca9810",
+      "changed": "A tab plate at a web keeps the width it was given instead of a rounded one, and its weld says when it is on both sides."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/cope.js",
@@ -559,8 +570,8 @@
         "app/dim-style.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "1cda5d1caafb11a4017c02dcd6a5670fc916ef12229e74b16fa53de2a4dafdf405e90393e52a15af460693cd3d5381b1",
-      "changed": ""
+      "sha384": "242e3ca13028ac52298a99e14a98a7a14909f54522ed5232575c6902d5b8d86d672a64471d09ec48b98a2602677d1bc1",
+      "changed": "A setting, off by default, for figures kept clear of lines."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/dimrows.js",
@@ -570,8 +581,19 @@
         "app/dimrows.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "e128c39dbad694acdc119bbbe820e1a7217502d6a204a604a76770e2f8aca13b8a1accf42a8d0ecf2507be72df4db506",
-      "changed": "Dimension positions are rounded in the printed unit instead of to whole millimeters first."
+      "sha384": "6d8107fe1b6e76eb21b6c3ae8ae61a7a9b4c62f62bd2c4cf345c662385f394633683bd2aff66463378621b6434c064bc",
+      "changed": "Dimension positions are rounded in the printed unit instead of to whole millimeters first. With the clear setting, extension lines break around figures."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/drawings.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/drawings.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "17e8e2fe4e54c2639a9d7a271fcde329798a39c22b09c94c863f6b9cd78545fb0866ed6c91cb1c71bcad54eff43ea6c8",
+      "changed": "Can draw one named assembly alone. Marks, leaders and weld symbols keep off lines already drawn, and a plan label takes a longer leader before a line runs through it. Like plates on both sides of a web share one label and weld symbol. The paint area column is left out, and the top view and its title moved."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/dwgout.js",
@@ -582,6 +604,28 @@
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
       "sha384": "f627830a456691d12416f6072a4629e3cb66eff496d28b2a1b2d1bd39cb0ab25f2cd23eaa0e2641e6aea9f6ec16cf4df",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/edge-weld.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/edge-weld.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "2045c856d3436920ac03f4a1b741181286ab52a61119474139fde503ca8dd1c00bd06605201f121ffbb427b31891db88",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/elevdepth.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/elevdepth.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "2456b502e508acb2dfc2666e622603bcfe669b4eae85394fa5d56688ef4f7cd6fca7accb5d0ff3656a5e171f8634d6d3",
       "changed": ""
     },
     {
@@ -596,6 +640,17 @@
       "changed": ""
     },
     {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/field-details.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/field-details.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "7de97e177dbffb2f9fb41944e10bf51c26b0b618b37cec895dba49d1bd6d5867e5b394c04e5cc496e8a5098f62053561",
+      "changed": ""
+    },
+    {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/font.js",
       "source": "detailcraft",
       "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
@@ -607,6 +662,28 @@
       "changed": ""
     },
     {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/freeroom.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/freeroom.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "8587c1fabc7dbe4cc89383854f28e4adf3b6f8890fe3074d837d396bb885bb3cbb426acbb854d353b40f2050d056ddff",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/geom-vec.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/geom-vec.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "1a3e1fb8ea629dc68b9e94eb2e1401e5870d980f7bf9b914de2fe0585d777fa964ae3897d833f62402eaf9115fffdc13",
+      "changed": ""
+    },
+    {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/geom.js",
       "source": "detailcraft",
       "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
@@ -615,6 +692,17 @@
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
       "sha384": "821b8c7cdf5c9038dc535739f4e3aa91091dc268954d29c0d3c41d922dbd4651a307b2b0e5366c1c7e1280e5f9267b63",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/geom2d.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/geom2d.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "05195e92820de4d68927c6e17152a1e8809d6c120ec22ae9a53b1252c698c9ad93cecde176da6689dd90c552a8820479",
       "changed": ""
     },
     {
@@ -669,8 +757,19 @@
         "app/lang/en.json"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "8f92c6f9b737ebddb832bfa45609743ecfbc78f975fc22e23fed2741e497f38b0f41dab52d9914eb681342f077890fad",
-      "changed": "The 798 English strings these files can ask for, values unchanged, as a module. The rest of the catalog is left out."
+      "sha384": "f368c3e749bac5fb5141bfad8eb7ffa1ad5f21b2a6441d45aa5c3761cea6fcb19a1b2fe30dc9b4066f5356cb9e1c1839",
+      "changed": "The 972 English strings these files can ask for, values unchanged, as a module. The rest of the catalog is left out."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/loose-joints.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/loose-joints.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "124cf59d1405e169a7a4ef71902727aa458901dd8cfdc1362e24bb3e3623b3461529bd94c4e157b705cf0f7bfc9ee102",
+      "changed": ""
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/marks.js",
@@ -966,8 +1065,8 @@
         "app/shop.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "13f74981d16fdab8514cea0f0fcc978f5ca323a114837b9fc39f3eb6ef70b24f8539bbfd6597fc74e1683c94d63970be",
-      "changed": ""
+      "sha384": "2215922c2b11f1ac9bfb2274e152ef59b22f1fe8e3cc00cb6bbaf1faddc3e1f3692de19d4bd738c7698d9fea7e8ad964",
+      "changed": "With the clear setting, a column of vertical dimensions stands further from the piece."
     },
     {
       "path": "packages/bim-pack-structural/src/fabrication/third-party/app/sideblock.js",
@@ -989,6 +1088,17 @@
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
       "sha384": "ce23f373b0ccbe94664d1fde6ad38578ed37602e22b96275cadd2d16c6f5818db2a7567eb517da88008a332f503e4d3f",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/solidview.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/solidview.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "27c9471c48acf967339bfaee84cddbae50089caa6c4bde112e59d87279aa98f6b7abaee2124a9eaf468017e2adea928c",
       "changed": ""
     },
     {

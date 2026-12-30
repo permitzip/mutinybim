@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+import type { ModelState, Vec2 } from "@permitzip/bim-kernel/types";
+import type { PackReadScope } from "@permitzip/bim-pack/runtime";
+import { frameOf, type FrameBeam, type FrameColumn } from "../frame";
+import { beamEndSupports } from "../load-path";
+import { MEMBER_KINDS, offLine, readBeamTop, readColumnTurn, readCommon, type MemberSectionMm } from "./members";
+import { jointKey, type BeamEnd, type FrameJob, type JointPosition } from "./frame-request";
+import { SAME_MM } from "./request";
+
+/**
+ * The members of a job and every beam end that meets one of them, each with what it still needs. The model decides what
+ * a beam rests on. A meeting the model does not state is reported as a question, never assumed.
+ */
+export type Readiness = "ready" | "missing_input" | "unsupported";
+export type Vec3 = readonly [number, number, number];
+export interface JobMember {
+  readonly id: string; readonly name: string; readonly kind: "beam" | "column"; readonly section: MemberSectionMm; readonly grade: string;
+  /** The middle of its section at its start: a beam's start, a column's foot. */
+  readonly origin: Vec3;
+  /** Along the member, across its flanges and up through its depth. */
+  readonly axes: { readonly x: Vec3; readonly u: Vec3; readonly v: Vec3 };
+  /** Between its points in the model, before any end is cut back. */
+  readonly modelLength: number;
+}
+export interface MemberState { readonly id: string; readonly name: string; readonly status: Readiness; readonly reasons: readonly string[]; readonly member: JobMember | null }
+export interface JointState {
+  readonly key: string; readonly beam: string; readonly end: BeamEnd;
+  readonly support: string | null; readonly position: JointPosition | null; readonly specification: string | null;
+  readonly status: Readiness; readonly reasons: readonly string[];
+  /** Where the beam's line meets its support, at the top of the beam, and the way the beam leaves it. */
+  readonly at: Vec3; readonly away: Vec3;
+  /** Members of the job whose steel this joint would change. */
+  readonly touches: readonly string[];
+}
+
+/** The worse of two: what cannot be done outranks what is not known yet. */
+export const worse = (a: Readiness, b: Readiness): Readiness => (a === "unsupported" || b === "unsupported" ? "unsupported" : a === "missing_input" || b === "missing_input" ? "missing_input" : "ready");
+const near = (a: Vec2, b: Vec2): boolean => Math.abs(a.x - b.x) <= SAME_MM && Math.abs(a.y - b.y) <= SAME_MM;
+const ENDS = ["start", "end"] as const;
+
+export function readFrame(model: ModelState, job: FrameJob, scope?: PackReadScope): { readonly members: readonly MemberState[]; readonly joints: readonly JointState[]; readonly notes: readonly string[] } | { readonly problems: readonly string[] } {
+  const missing = scope ? MEMBER_KINDS.filter((k) => !scope.holdsAll(k)) : [];
+  if (missing.length) return { problems: [`this looks for every beam that meets the job's members, so it needs every ${missing.join(", ")}. Add ${missing.map((k) => `"${k}"`).join(", ")} to the script's reads.kinds`] };
+  const elements = model.elements, frame = frameOf(model), beams = new Map(frame.beams.map((b) => [b.id, b])), columns = new Map(frame.columns.map((c) => [c.id, c]));
+  const wrong = job.members.filter((id) => { const kind = Object.hasOwn(elements, id) ? elements[id]?.kind : undefined; return kind !== "beam" && kind !== "column"; });
+  if (wrong.length) return { problems: wrong.map((id) => `${id} is not a beam or column in the model`) };
+
+  const notes: string[] = [], inJob = new Set(job.members);
+  const members = new Map(job.members.map((id): [string, MemberState] => {
+    const kind = elements[id]?.kind === "column" ? "column" : "beam", reasons: string[] = [];
+    const m = readCommon(elements, id, kind, kind === "beam" ? job.beamGrade : job.columnGrade, reasons, notes), ungraded = reasons.length > 0 && reasons.every((r) => r.includes("has no grade in the model"));
+    const beam = beams.get(id), column = columns.get(id), el = elements[id];
+    let member: JobMember | null = null;
+    if (m && kind === "beam" && el) {
+      const top = readBeamTop(elements, el, beam, reasons), length = beam ? Math.hypot(beam.end.x - beam.start.x, beam.end.y - beam.start.y) : 0;
+      if (beam && top !== null && length < 1) reasons.push(`${id} has no length`);
+      else if (beam && top !== null) {
+        const x: Vec3 = [(beam.end.x - beam.start.x) / length, (beam.end.y - beam.start.y) / length, 0];
+        member = { id, name: m.name, kind, section: m.section, grade: m.grade, origin: [beam.start.x, beam.start.y, top - m.section.depth / 2], axes: { x, u: [-x[1], x[0], 0], v: [0, 0, 1] }, modelLength: length };
+      }
+    } else if (m && el) {
+      const degrees = readColumnTurn(elements, el, column, reasons);
+      if (column && degrees !== null) {
+        // At 0 degrees a column's depth runs along y.
+        const turn = (degrees * Math.PI) / 180, v: Vec3 = [-Math.sin(turn), Math.cos(turn), 0];
+        member = { id, name: m.name, kind: "column", section: m.section, grade: m.grade, origin: [column.position.x, column.position.y, column.baseZMm], axes: { x: [0, 0, 1], u: [Math.cos(turn), Math.sin(turn), 0], v }, modelLength: column.topZMm - column.baseZMm };
+      }
+    }
+    return [id, { id, name: m?.name ?? id, status: reasons.length === 0 ? "ready" : ungraded ? "missing_input" : "unsupported", reasons, member: reasons.length ? null : member }];
+  }));
+  const refuse = (id: string, why: string) => { const m = members.get(id); if (m) members.set(id, { ...m, status: "unsupported", reasons: [...m.reasons, why], member: null }); };
+  for (const c of frame.columns) {
+    if (elements[c.id]?.phaseDemolished !== undefined) continue;
+    for (const id of job.members) {
+      const under = columns.get(id), beam = beams.get(id), section = members.get(id)?.member?.section, top = members.get(id)?.member;
+      if (under && c.id !== id && Math.abs(c.baseZMm - under.topZMm) <= 50 && Math.hypot(c.position.x - under.position.x, c.position.y - under.position.y) <= under.radiusMm) refuse(id, `${c.id} stands on ${id}. Column splices are not covered`);
+      if (beam && section && top && Math.abs(c.baseZMm - (top.origin[2] + section.depth / 2)) <= 50 && offLine(beam, c.position).off <= section.flangeWidth / 2 + c.radiusMm) refuse(id, `${c.id} stands on ${id}. Its connection is not covered`);
+    }
+  }
+
+  const joints: JointState[] = [];
+  for (const beam of frame.beams) {
+    if (elements[beam.id]?.phaseDemolished !== undefined) continue;
+    for (const end of ENDS) {
+      const touching = inJob.has(beam.id) ? null : job.members.filter((id) => meets(beam, end, id, beams, columns));
+      if (touching && !touching.length) continue;
+      const supports = beamEndSupports(model, beam.id, end);
+      // A beam outside the job matters only where it rests on the job's own steel.
+      if (touching && supports.length === 1 && !inJob.has(supports[0] ?? "")) continue;
+      joints.push(jointAt(beam, end, supports, touching));
+    }
+  }
+  return { members: [...members.values()], joints, notes };
+
+  function jointAt(beam: FrameBeam, end: BeamEnd, supports: readonly string[], touching: readonly string[] | null): JointState {
+    const key = jointKey(beam.id, end), reasons: string[] = [], own = members.get(beam.id), tip = beam[end], far = beam[end === "start" ? "end" : "start"], length = Math.hypot(far.x - tip.x, far.y - tip.y) || 1;
+    let status: Readiness = "ready", position: JointPosition | null = null, seen: readonly string[] = [];
+    const say = (how: Exclude<Readiness, "ready">, words: string) => { status = worse(status, how); reasons.push(words); };
+    const away: Vec3 = [(far.x - tip.x) / length, (far.y - tip.y) / length, 0], top = own?.member ? own.member.origin[2] + own.member.section.depth / 2 : beam[end === "start" ? "startZMm" : "endZMm"];
+    const support = supports.length === 1 ? supports[0] ?? null : null, spec = job.assigned.get(key), held = support === null ? undefined : members.get(support);
+    if (touching) say("missing_input", `${beam.id} meets ${touching.join(" and ")} but is not in members, so its connection would be left off ${touching.length > 1 ? "them" : "it"}. Add it`);
+    else if (supports.length > 1) say("unsupported", `the model gives ${supports.join(" and ")} as supports here. Only one support is covered`);
+    else if (support === null) {
+      seen = [...beams.keys(), ...columns.keys()].filter((id) => id !== beam.id && elements[id]?.phaseDemolished === undefined && meets(beam, end, id, beams, columns));
+      say("missing_input", seen.length ? `it looks as if ${beam.id} meets ${seen.join(" and ")} here, but the model does not say so. Set struct.${end}_support on ${beam.id}, with its line ending on ${seen.length > 1 ? "that member's" : `${seen[0]}'s`} line` : `the model shows nothing holding ${beam.id} here`);
+    } else if (!held) say("missing_input", `it rests on ${support}, which is not in members. Add it`);
+    else if (held.member && own?.member) {
+      const s = held.member, b = own.member, across = Math.abs(away[0] * s.axes.u[0] + away[1] * s.axes.u[1]), through = Math.abs(away[0] * s.axes.v[0] + away[1] * s.axes.v[1]);
+      if (s.kind === "beam") position = across >= 0.999999 ? "girder_web" : null; else position = through >= 0.999999 ? "column_flange" : across >= 0.999999 ? "column_web" : null;
+      if (!position) say("unsupported", `${beam.id} does not meet ${support} squarely. Only a square connection is covered`);
+      if (s.kind === "column" && !near(tip, { x: s.origin[0], y: s.origin[1] })) say("unsupported", `${beam.id}'s line does not run to ${support}'s center`);
+      if (s.kind === "column" && (s.origin[2] > b.origin[2] - b.section.depth / 2 || s.origin[2] + s.modelLength < top)) say("unsupported", `${support} does not reach the full depth of ${beam.id}`);
+      const girder = beams.get(support), on = girder && offLine(girder, tip);
+      if (on && (on.off > SAME_MM || on.along <= SAME_MM || on.along >= on.length - SAME_MM)) say("unsupported", `${beam.id}'s line does not end on ${support}'s line`);
+    }
+    for (const m of touching ? [] : [own, held]) if (m && m.status !== "ready") say(m.status, `${m.id} is not ready: ${m.reasons.join(". ")}`);
+    const given = spec === undefined ? undefined : job.specifications.get(spec);
+    if (!touching && support !== null) {
+      if (!given) say("missing_input", `no connection design is assigned here${position ? `. It needs a single_plate specification for a ${position}` : ""}`);
+      else if (given.status === "unsupported") say("unsupported", given.reason);
+      else if (given.status === "missing_input") say("missing_input", `${given.name} does not state ${given.missing.join(", ")}`);
+    }
+    return { key, beam: beam.id, end, support, position, specification: spec ?? null, status, reasons, at: [tip.x, tip.y, top], away, touches: [...new Set([beam.id, ...supports, ...seen, ...(touching ?? [])])].filter((id) => inJob.has(id)) };
+  }
+}
+
+/** True when the end of a beam comes within reach of a member: near a column's line, or between a girder's ends and within its depth. */
+function meets(beam: FrameBeam, end: BeamEnd, id: string, beams: ReadonlyMap<string, FrameBeam>, columns: ReadonlyMap<string, FrameColumn>): boolean {
+  if (id === beam.id) return false;
+  if ((end === "start" ? beam.startSupportId : beam.endSupportId) === id) return true;
+  const tip = beam[end], under = (end === "start" ? beam.startZMm : beam.endZMm) - (beam.dropMm ?? 0), over = under + (beam.verticalDepthMm ?? 0), column = columns.get(id), girder = beams.get(id);
+  if (column) return Math.hypot(tip.x - column.position.x, tip.y - column.position.y) <= column.radiusMm + 25.4 && over >= column.baseZMm - 25.4 && under <= column.topZMm + 25.4;
+  if (!girder) return false;
+  const at = offLine(girder, tip), low = Math.min(girder.startZMm, girder.endZMm) - (girder.dropMm ?? 0), high = Math.max(girder.startZMm, girder.endZMm) - (girder.dropMm ?? 0) + (girder.verticalDepthMm ?? 0);
+  return at.off <= (girder.widthMm ?? 0) / 2 + 25.4 && at.along > SAME_MM && at.along < at.length - SAME_MM && over >= low - 25.4 && under <= high + 25.4;
+}

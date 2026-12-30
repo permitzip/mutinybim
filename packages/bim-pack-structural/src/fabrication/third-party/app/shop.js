@@ -199,7 +199,8 @@ function drawPart(part, info) {
   let right = ex(L) + far(18), after = ex(L) + 1;
   if (ys.length && !part.outline) {
     track.using(holeConns(seenHoles, 'y'));
-    const end = rowV(draw('v'), { vals: [-h2, ...ys, h2], at: ey, line: ex(L) + far(10), from: ex(L) + 1, ord: 'need' });
+    // MutinyBIM change: with `clear` set, past a figure that stands outside the row under the view
+    const end = rowV(draw('v'), { vals: [-h2, ...ys, h2], at: ey, line: ex(L) + far(DS.clear ? 16 : 10), from: ex(L) + 1, ord: 'need' });
     right = Math.max(right, end + far(4)); after = end + 0.5;
     track.using(own);
   }

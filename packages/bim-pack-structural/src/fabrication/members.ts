@@ -2,7 +2,7 @@
 import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { elementPlacementOf, elementTypeValue, type PackReadScope } from "@permitzip/bim-pack/runtime";
 import { STANDARD_GRAVITY, to } from "@permitzip/bim-units";
-import { frameOf, steelSectionOf, type FrameBeam } from "../frame";
+import { frameOf, steelSectionOf, type FrameBeam, type FrameColumn } from "../frame";
 import { SAME_MM } from "./request";
 
 /**
@@ -30,6 +30,62 @@ const COLUMN_PLACE = new Set(["kind", "levelId", "position", "offsetMm", "rotati
 const near = (a: number, b: number, t = SAME_MM): boolean => Math.abs(a - b) <= t;
 const extra = (o: object, known: ReadonlySet<string>): string[] => Object.entries(o).filter(([k, v]) => v !== undefined && !known.has(k)).map(([k]) => k);
 
+export interface MemberRecord { readonly el: BimElement; readonly name: string; readonly section: MemberSectionMm; readonly grade: string }
+/** One member's own record: its section, grade and name, with everything about it that cannot be drawn added to `problems`. */
+export function readCommon(elements: ModelState["elements"], id: string, kind: "beam" | "column", given: string | undefined, problems: string[], notes: string[]): MemberRecord | null {
+  const no = (words: string): null => { problems.push(words); return null; };
+  const el = Object.hasOwn(elements, id) ? elements[id] : undefined;
+  if (el?.kind !== kind) return no(`${id} is not a ${kind} in the model`);
+  const before = problems.length;
+  if (el.classId !== `struct.${kind}_steel`) no(`${id} is not a steel ${kind}`);
+  if (el.phaseDemolished !== undefined) no(`${id} is to be demolished`);
+  const type = el.typeId === undefined ? undefined : elements[el.typeId];
+  if (el.typeId !== undefined && type?.kind !== "element_type") no(`${id}'s type ${el.typeId} is not in the model`);
+  const values = { ...(type?.kind === "element_type" ? type.values : {}), ...el.values };
+  const unknown = [...extra(el, FIELDS[kind]), ...extra(values, VALUES)];
+  if (unknown.length) no(`${id} has ${unknown.join(", ")}, which this package cannot put on a drawing`);
+  const s = steelSectionOf(elements, el);
+  if (!s) no(`${id}'s section is not a wide flange in Mutiny's catalog`);
+  else if ("stated" in s) no(`${id}'s section ${s.id} has its own typed dimensions. Only catalog sections are covered`);
+  const inModel = elementTypeValue(elements, el, "struct.grade");
+  const modelGrade = typeof inModel === "string" && inModel.trim() ? inModel.trim() : undefined;
+  if (inModel !== undefined && modelGrade === undefined) no(`${id}'s grade in the model is not a text`);
+  if (modelGrade !== undefined && !/^[\x20-\x7e]{1,40}$/.test(modelGrade)) no(`${id}'s grade "${modelGrade}" has characters a machine file cannot hold`);
+  if (modelGrade !== undefined && given !== undefined && modelGrade !== given) no(`${id}'s grade is ${modelGrade} in the model and ${given} in the request`);
+  const grade = modelGrade ?? given;
+  if (grade === undefined) no(`${id} has no grade in the model. Set struct.grade on it or give ${kind}Grade`);
+  const mark = elementTypeValue(elements, el, "mark");
+  const name = typeof mark === "string" && mark.trim() ? mark.trim() : id;
+  if (name === id) notes.push(`${id} has no mark in the model, so the sheets name it by its ID`);
+  if (!s || grade === undefined || problems.length > before) return null;
+  return { el, name, grade, section: {
+    name: s.id, depth: to(s.depth, "mm"), flangeWidth: to(s.flangeWidth, "mm"), webThickness: to(s.webThickness, "mm"), flangeThickness: to(s.flangeThickness, "mm"), massKgPerM: to(s.weight, "N/m") / STANDARD_GRAVITY,
+  } };
+}
+
+/** The top of a level, upright beam centered on its line, mm, or null. */
+export function readBeamTop(elements: ModelState["elements"], el: BimElement, beam: FrameBeam | undefined, problems: string[]): number | null {
+  const id = el.id, no = (words: string): void => { problems.push(words); };
+  const place = elementPlacementOf(elements, el)?.placement;
+  if (!beam || place?.kind !== "line" || beam.dropMm === null || beam.verticalDepthMm === null) { no(`${id} has no place on a level`); return null; }
+  const odd = extra(place, BEAM_PLACE);
+  if (odd.length) no(`${id}'s placement has ${odd.join(", ")}, which is not covered`);
+  if (place.rollDeg !== undefined && place.rollDeg !== 0) no(`${id} is rolled ${place.rollDeg} degrees. Only an upright beam is covered`);
+  if (place.lateral !== "center") no(`${id} is placed by its ${place.lateral}. Only a beam centered on its line is covered`);
+  if (!near(beam.startZMm, beam.endZMm)) no(`${id} slopes. Only a level beam is covered`);
+  if (beam.invalidStartSupport || beam.invalidEndSupport) no(`${id} names a support that is not an ID`);
+  return beam.startZMm - beam.dropMm + beam.verticalDepthMm;
+}
+
+/** An upright column's turn in plan, degrees, or null. */
+export function readColumnTurn(elements: ModelState["elements"], el: BimElement, column: FrameColumn | undefined, problems: string[]): number | null {
+  const p = elementPlacementOf(elements, el)?.placement;
+  if (!column || p?.kind !== "point") { problems.push(`${el.id} is not an upright column placed at a point on a level`); return null; }
+  const more = extra(p, COLUMN_PLACE);
+  if (more.length) problems.push(`${column.id}'s placement has ${more.join(", ")}, which is not covered`);
+  return p.rotationDeg;
+}
+
 /** `scope` says how much of the model a script holds. Leave it out only for the whole model. */
 export function readMembers(model: Pick<ModelState, "elements">, refs: MemberRefs, scope?: PackReadScope): { readonly members: FabricationMembers } | { readonly problems: readonly string[] } {
   const elements = model.elements, problems: string[] = [], notes: string[] = [];
@@ -37,59 +93,22 @@ export function readMembers(model: Pick<ModelState, "elements">, refs: MemberRef
   const missing = scope ? MEMBER_KINDS.filter((k) => !scope.holdsAll(k)) : [];
   if (missing.length) return { problems: [`this looks for other members on the beam, so it needs every ${missing.join(", ")}. Add ${missing.map((k) => `"${k}"`).join(", ")} to the script's reads.kinds`] };
 
-  const common = (id: string, kind: "beam" | "column"): { readonly el: BimElement; readonly name: string; readonly section: MemberSectionMm; readonly grade: string } | null => {
-    const el = Object.hasOwn(elements, id) ? elements[id] : undefined;
-    if (el?.kind !== kind) return no(`${id} is not a ${kind} in the model`);
-    const before = problems.length;
-    if (el.classId !== `struct.${kind}_steel`) no(`${id} is not a steel ${kind}`);
-    if (el.phaseDemolished !== undefined) no(`${id} is to be demolished`);
-    const type = el.typeId === undefined ? undefined : elements[el.typeId];
-    if (el.typeId !== undefined && type?.kind !== "element_type") no(`${id}'s type ${el.typeId} is not in the model`);
-    const values = { ...(type?.kind === "element_type" ? type.values : {}), ...el.values };
-    const unknown = [...extra(el, FIELDS[kind]), ...extra(values, VALUES)];
-    if (unknown.length) no(`${id} has ${unknown.join(", ")}, which this package cannot put on a drawing`);
-    const s = steelSectionOf(elements, el);
-    if (!s) no(`${id}'s section is not a wide flange in Mutiny's catalog`);
-    else if ("stated" in s) no(`${id}'s section ${s.id} has its own typed dimensions. Only catalog sections are covered`);
-    const inModel = elementTypeValue(elements, el, "struct.grade"), given = kind === "beam" ? refs.beamGrade : refs.columnGrade;
-    const modelGrade = typeof inModel === "string" && inModel.trim() ? inModel.trim() : undefined;
-    if (inModel !== undefined && modelGrade === undefined) no(`${id}'s grade in the model is not a text`);
-    if (modelGrade !== undefined && !/^[\x20-\x7e]{1,40}$/.test(modelGrade)) no(`${id}'s grade "${modelGrade}" has characters a machine file cannot hold`);
-    if (modelGrade !== undefined && given !== undefined && modelGrade !== given) no(`${id}'s grade is ${modelGrade} in the model and ${given} in the request`);
-    const grade = modelGrade ?? given;
-    if (grade === undefined) no(`${id} has no grade in the model. Set struct.grade on it or give ${kind}Grade`);
-    const mark = elementTypeValue(elements, el, "mark");
-    const name = typeof mark === "string" && mark.trim() ? mark.trim() : id;
-    if (name === id) notes.push(`${id} has no mark in the model, so the sheets name it by its ID`);
-    if (!s || grade === undefined || problems.length > before) return null;
-    return { el, name, grade, section: {
-      name: s.id, depth: to(s.depth, "mm"), flangeWidth: to(s.flangeWidth, "mm"), webThickness: to(s.webThickness, "mm"), flangeThickness: to(s.flangeThickness, "mm"), massKgPerM: to(s.weight, "N/m") / STANDARD_GRAVITY,
-    } };
-  };
+  const common = (id: string, kind: "beam" | "column") => readCommon(elements, id, kind, kind === "beam" ? refs.beamGrade : refs.columnGrade, problems, notes);
   const b = common(refs.beam, "beam"), a = common(refs.startColumn, "column"), z = common(refs.endColumn, "column");
   if (!b || !a || !z) return { problems };
 
   const frame = frameOf(model), beam = frame.beams.find((x) => x.id === refs.beam);
-  const place = elementPlacementOf(elements, b.el)?.placement;
-  if (!beam || place?.kind !== "line" || beam.dropMm === null || beam.verticalDepthMm === null) return { problems: [`${refs.beam} has no place on a level`] };
-  const odd = extra(place, BEAM_PLACE);
-  if (odd.length) no(`${refs.beam}'s placement has ${odd.join(", ")}, which is not covered`);
-  if (place.rollDeg !== undefined && place.rollDeg !== 0) no(`${refs.beam} is rolled ${place.rollDeg} degrees. Only an upright beam is covered`);
-  if (place.lateral !== "center") no(`${refs.beam} is placed by its ${place.lateral}. Only a beam centered on its line is covered`);
-  if (!near(beam.startZMm, beam.endZMm)) no(`${refs.beam} slopes. Only a level beam is covered`);
-  const topZ = beam.startZMm - beam.dropMm + beam.verticalDepthMm;
-  if (beam.invalidStartSupport || beam.invalidEndSupport) no(`${refs.beam} names a support that is not an ID`);
+  const topZ = readBeamTop(elements, b.el, beam, problems);
+  if (!beam || topZ === null) return { problems };
 
-  const column = (m: NonNullable<ReturnType<typeof common>>, end: "start" | "end"): FabricationColumn | null => {
-    const c = frame.columns.find((x) => x.id === m.el.id), p = elementPlacementOf(elements, m.el)?.placement, tip = beam[end];
-    if (!c || p?.kind !== "point") return no(`${m.el.id} is not an upright column placed at a point on a level`);
-    const more = extra(p, COLUMN_PLACE);
-    if (more.length) no(`${c.id}'s placement has ${more.join(", ")}, which is not covered`);
+  const column = (m: MemberRecord, end: "start" | "end"): FabricationColumn | null => {
+    const c = frame.columns.find((x) => x.id === m.el.id), rotationDeg = readColumnTurn(elements, m.el, c, problems), tip = beam[end];
+    if (!c || rotationDeg === null) return null;
     const named = end === "start" ? beam.startSupportId : beam.endSupportId;
     if (named !== null && named !== c.id) no(`the model says ${beam.id}'s ${end} rests on ${named}, not ${c.id}`);
     if (!near(c.position.x, tip.x) || !near(c.position.y, tip.y)) return no(`${c.id} is not at ${beam.id}'s ${end}. The beam's line must run to the column's center`);
     if (c.baseZMm > topZ - b.section.depth || c.topZMm < topZ) no(`${c.id} does not reach the full depth of ${beam.id}`);
-    return { id: c.id, name: m.name, section: m.section, grade: m.grade, at: c.position, baseZ: c.baseZMm, topZ: c.topZMm, rotationDeg: p.rotationDeg };
+    return { id: c.id, name: m.name, section: m.section, grade: m.grade, at: c.position, baseZ: c.baseZMm, topZ: c.topZMm, rotationDeg };
   };
   const first = column(a, "start"), last = column(z, "end");
   for (const words of othersOnBeam(frame.beams, beam, b.section, topZ, [a.section.depth / 2, z.section.depth / 2])) no(words);
@@ -102,7 +121,7 @@ export function readMembers(model: Pick<ModelState, "elements">, refs: MemberRef
 }
 
 /** How far a point is from the beam's line in plan, and how far along it. */
-function offLine(beam: Pick<FrameBeam, "start" | "end">, p: Vec2): { readonly off: number; readonly along: number; readonly length: number } {
+export function offLine(beam: Pick<FrameBeam, "start" | "end">, p: Vec2): { readonly off: number; readonly along: number; readonly length: number } {
   const dx = beam.end.x - beam.start.x, dy = beam.end.y - beam.start.y, length = Math.hypot(dx, dy) || 1;
   const along = ((p.x - beam.start.x) * dx + (p.y - beam.start.y) * dy) / length, held = Math.min(length, Math.max(0, along));
   return { off: Math.hypot(p.x - beam.start.x - (dx / length) * held, p.y - beam.start.y - (dy / length) * held), along, length };

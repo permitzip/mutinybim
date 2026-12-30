@@ -8436,6 +8436,22 @@ export default defineScript({
     topics: ["structural", "steel", "fabrication", "shop drawing", "shear tab", "single plate", "NC1", "DSTV", "CNC", "bolt list", "bill of materials", "export", "ZIP", "PDF"],
   },
   {
+    name: "structural.checkSteelFrameFabrication",
+    summary: "Experimental. The to-do list before fabrication files for a small steel frame of beams and columns, 60 members at most. Finds every beam end that meets a member of the job, its support and position (`column_flange`, `column_web` or `girder_web`), and says whether it is `ready`, a `missing_input` or `unsupported`, and why. Leave out `joints` to see what each one needs. It never refuses for a missing input and never assumes one. Wrong or contradictory values, unknown members and a design for another position are refused. A girder counts as a support only where the beam names it with `struct.start_support` or `struct.end_support`; one it only seems to meet is reported as a question. The design is taken as its document states it and is not checked. Nothing is released.",
+    signature: "checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJob): SteelFrameFabricationReport",
+    example: kitExampleSource("steel-frame-fabrication"),
+    searchPhrases: ["which connections are missing a design", "steel joints ready for shop drawings", "check a steel frame before fabrication"],
+    topics: ["structural", "steel", "fabrication", "connection", "single plate", "shear tab", "joint", "missing information", "readiness"],
+  },
+  {
+    name: "structural.exportSteelFrameFabrication",
+    summary: "Experimental, NOT FOR FABRICATION. Queues one ZIP for a small steel frame joined by single plates at column flanges, column webs and girder webs: a drawing (PDF) and an NC1 file for each kind of piece, a drawing of each kind of welded assembly, a plan with provisional marks, the material, assembly, bolt and weld lists (CSV) and `job-manifest.json`, which ties every joint, piece, hole, bolt, weld and file together. The model gives the members. You give the connection designs, which one goes at each beam end, and the shop's preferences. `complete_job` writes nothing until every joint is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. A failed check stops the whole job in both. Copes, slopes, skews, base plates, braces and splices are not covered. `TEMP-` marks are provisional, never piece marks. No strength is checked. Read `notCovered` to the person.",
+    signature: "exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFrameFabricationReport",
+    example: kitExampleSource("steel-frame-fabrication"),
+    searchPhrases: ["shop drawings for a whole steel frame", "NC1 files for every beam and column", "assembly drawings with welded plates", "field bolt list for a steel frame"],
+    topics: ["structural", "steel", "fabrication", "shop drawing", "assembly drawing", "erection plan", "single plate", "shear tab", "NC1", "DSTV", "bolt list", "weld list", "bill of materials", "export", "ZIP", "PDF"],
+  },
+  {
     name: "mechanical.fabricDuct",
     summary: "Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow. Works for any round duct with outlets along it. Gives the static pressure needed at the inlet, how uneven the outlets are, throw to `terminalVelocity` and the air speed at `speedAtHeight`; `conditions` adds cool and warm air for outlets pointing straight down or up, one outlet on its own. With `part`, a placed air terminal takes the airflow (so its duct run, `sizeDucts` and the unit carry it), the inlet static pressure (so the fan's external static counts it) and the results its schedule prints: `mechanical:schedule_template:fabric_duct_schedule`. No coefficient is built in: each is `{ value, source }` or `{ value, assumed: true }`, and the result and schedule name the assumed ones. Refuses in words what can't work. An estimate from ASHRAE Handbook methods: check it against the manufacturer's data. Not covered: throw from micro-perforation or cloth, angled or merged warm and cool jets, noise.",
     signature: "fabricDuct(ctx: ScriptContext, spec: FabricDuctSpec): FabricDuctResult",
