@@ -51,6 +51,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.changeLevel`](#routeschangelevel): Puts existing duct, pipe or conduit runs on another level in one undo step (`set_run_level`).
 - [`routes.removeBranch`](#routesremovebranch): Cleanly removes a routed branch — its segments, elbows/transitions/caps, and its hosted trunk takeoff (`tap`, `tee`, or `wye`) — while leaving the trunk intact and freeing connected part connectors. `keepTakeoff: true` keeps the tee, wye or tap on the trunk instead. `openPorts` lists only ports this call leaves open, excluding caps.
 - [`routes.deleteRun`](#routesdeleterun): Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings. `prefix` is a run's id, the part before -s1 and -f1: for cd-1a-dis-s1 and cd-1a-dis-f1 pass `{ prefix: "cd-1a-dis" }` (a trailing hyphen is fine); when nothing matches, the refusal names the runs whose pieces start that way.
+- [`routes.previewDelete`](#routespreviewdelete): What `routes.deleteRun` would do with the same options, read from the same command, with nothing changed. `selected`: the pieces named. `alsoRemoved`: what goes with them. `kept`: each run that stays, from the piece that is cut loose (`id`), with every piece still joined to it (`runIds`). `opens`: the ends and part connectors left open, ready for `routes.connectInto`. `capIds`: caps placed. `tags`: tags that go because their target does, with the view or sheet they are on. `refused`: why nothing would be deleted, else null.
 - [`routes.drop`](#routesdrop): The route, then straight down (or up) at its last point to a height above another level; the kernel cuts the riser at each floor.
 - [`routes.setBranchSystem`](#routessetbranchsystem): Puts everything past a takeoff on a system of its own (`set_branch_system`; `takeoff` is what `routes.branch` returned, or the fitting's id), still joined to its trunk: a hot water return drawn as part of the supply gets its own code (HWR), line style and sizing.
 - [`routes.placeHanger`](#routesplacehanger): Puts a hanger with its rods on a straight pipe, duct or conduit: the library clevis that fits a pipe its size, or a named trapeze (18, 24, 36 in.) or strut. `rods` is a length, or `"to_structure"`: up to the slab, deck or beam above (reads.all).
@@ -2788,13 +2789,13 @@ export default defineScript({
 
 ## routes.deleteRun
 
-Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings. `prefix` is a run's id, the part before -s1 and -f1: for cd-1a-dis-s1 and cd-1a-dis-f1 pass `{ prefix: "cd-1a-dis" }` (a trailing hyphen is fine); when nothing matches, the refusal names the runs whose pieces start that way. With `ids` (some pieces of a run), a fitting the delete leaves with one side or none joined (the elbow between a deleted piece and a kept stack piece) goes too, and the kept piece's end is open, so `routes.along({ from: routes.atRunEnd(<kept piece>, …) })` can route to it again. The apply summary's "N run ends are left open" counts ends the way `checks.openEnds` does, after the script's last step: an end a later step routes to again isn't counted.
+Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings. `prefix` is a run's id, the part before -s1 and -f1: for cd-1a-dis-s1 and cd-1a-dis-f1 pass `{ prefix: "cd-1a-dis" }` (a trailing hyphen is fine); when nothing matches, the refusal names the runs whose pieces start that way. With `ids` (some pieces of a run), a fitting the delete leaves with one side or none joined (the elbow between a deleted piece and a kept stack piece) goes too, and the kept piece's end is open, so `routes.along({ from: routes.atRunEnd(<kept piece>, …) })` can route to it again. `includeSubBranches: false` takes a collector out and keeps the stacks and branches that join it: only the takeoffs and accessories on it go, and each kept branch ends open there. With `segment`, a stack joined in line at the end counts as the run, so name the pieces by `prefix` or `ids`. Read what goes, stays and opens first with `routes.previewDelete`. See `keep-stacks`. The apply summary's "N run ends are left open" counts ends the way `checks.openEnds` does, after the script's last step: an end a later step routes to again isn't counted.
 
 ```ts
 deleteRun(ctx: ScriptContext, spec: { prefix?: string; handle?: RouteHandle; segment?: string; ids?: readonly string[]; includeSubBranches?: boolean; policy?: "disconnect" | "cascade"; openEnds?: "refuse" | "cap" | "leave" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }
 ```
 
-Topics: delete run, remove run, teardown, reroute, orphan fitting, one-sided fitting, elbow left behind, already connected, open end, left open, clean delete, prefix, run id, delete segments
+Topics: delete collector, keep stacks, keep branches, includeSubBranches, delete run, remove run, teardown, reroute, orphan fitting, one-sided fitting, elbow left behind, already connected, open end, left open, clean delete, prefix, run id, delete segments
 
 <details><summary>Example script</summary>
 
@@ -2807,6 +2808,35 @@ export default defineScript({
   run(ctx) {
     const run = routes.along(ctx, { id: "temp-cw", level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "cw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }, { x: units.ft(15), y: units.ft(8) }] });
     routes.deleteRun(ctx, { handle: run });
+  },
+});
+```
+
+</details>
+
+## routes.previewDelete
+
+What `routes.deleteRun` would do with the same options, read from the same command, with nothing changed. `selected`: the pieces named. `alsoRemoved`: what goes with them. `kept`: each run that stays, from the piece that is cut loose (`id`), with every piece still joined to it (`runIds`). `opens`: the ends and part connectors left open, ready for `routes.connectInto`. `capIds`: caps placed. `tags`: tags that go because their target does, with the view or sheet they are on. `refused`: why nothing would be deleted, else null. Needs `reads: { all: true }`. See `keep-stacks`.
+
+```ts
+previewDelete(ctx: ScriptContext, spec: DeleteRunSpec): RunDeletePreview
+```
+
+Topics: preview delete, what goes, dependents, keep stacks, delete collector, tags deleted, open ends, dry run
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const cw = { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "cw-1", kind: "domestic_cold_water" }, height: units.ft(9) } as const;
+    const main = routes.along(ctx, { ...cw, id: "main", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+    routes.branch(ctx, { ...cw, id: "arm", trunk: main.segment(1), points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(6) }] });
+    ctx.report("Without its branches", routes.previewDelete(ctx, { handle: main, includeSubBranches: false }));
   },
 });
 ```
