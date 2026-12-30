@@ -483,23 +483,20 @@ export function compareEnergySystemScenarios(
   } | undefined;
 
   for (const [idx, sc] of scenarios.entries()) {
-    const scPvConfig = sc.pv ?? basePvConfig;
-    const scExtracted =
-      scPvConfig.enabled === false
-        ? { roofAreaM2: extractedPv.roofAreaM2, arrays: [], warnings: extractedPv.warnings }
-        : scPvConfig.arrays && scPvConfig.arrays.length > 0
-          ? extractModelPvArrays(model, weather, scPvConfig)
-          : scPvConfig.scaleRatedDcKw !== undefined
-            ? scaleExtractedArrays(extractedPv, scPvConfig.scaleRatedDcKw)
-            : extractedPv;
+    // Keep the shared extraction for default comparisons. A custom scenario
+    // can change the actual roof coverage, module properties or ray casting.
+    const scPvConfig = sc.pv && sc.pv !== basePvConfig ? { ...basePvConfig, ...sc.pv } : basePvConfig;
+    const scExtracted = scPvConfig.enabled === false
+      ? { roofAreaM2: extractedPv.roofAreaM2, arrays: [], warnings: extractedPv.warnings }
+      : scPvConfig === basePvConfig ? extractedPv : extractModelPvArrays(model, weather, scPvConfig);
 
     const result = evaluateTimeline({
       weather,
       loads,
       extractedPv: scExtracted,
       pvConfig: scPvConfig,
-      ...(sc.heatPump ? { heatPumpConfig: sc.heatPump } : {}),
-      ...(sc.battery ? { batteryConfig: sc.battery } : {}),
+      heatPumpConfig: { ...options.heatPump, ...sc.heatPump },
+      ...(sc.battery ? { batteryConfig: { ...options.battery, ...sc.battery } } : {}),
       ...(options.tariff ? { tariffConfig: options.tariff } : {}),
       ...(sc.economics || options.economics
         ? { economicsConfig: { ...(options.economics ?? {}), ...(sc.economics ?? {}) } }
