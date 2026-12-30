@@ -3316,13 +3316,13 @@ export default defineScript({
 
 ## building.footing
 
-A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: "struct.pile_cap"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). The pad, continuous footing and pile cap schedules list types. Set `struct.fnd_mark` in `values` to choose a matching schedule design including its bars. A missing, ambiguous or incompatible mark falls back to matching the stated design without adding reinforcement. For loads on individual supports use the Footing and Pile Cap Schedule (`struct:schedule_template:footing_schedule`). Its loads stay blank until a modeled column bears on the footing. Check bearing before using the reactions. `outline` (instead of width and depth) is a simple polygon footprint, concave allowed (an L, a notch): 3 or more corners relative to `at` in the footing's frame; crossing, repeated or zero-area outlines are refused in words. Area and volume use the exact polygon. Returns its id.
+A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: "struct.pile_cap"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). For a continuous strip footing, give `classId: "struct.footing"` and a thickness. One plan dimension can reach 1 km, the other 100 m. The pad, continuous footing and pile cap schedules list types. Set `struct.fnd_mark` in `values` to choose a matching schedule design including its bars. A missing, ambiguous or incompatible mark falls back to matching the stated design without adding reinforcement. For loads on individual supports use the Footing and Pile Cap Schedule (`struct:schedule_template:footing_schedule`). Its loads stay blank until a modeled column bears on the footing. Check bearing before using the reactions. `outline` (instead of width and depth) is a simple polygon footprint, concave allowed (an L, a notch): 3 or more corners relative to `at` in the footing's frame; crossing, repeated or zero-area outlines are refused in words. Area and volume use the exact polygon. Returns its id.
 
 ```ts
 footing(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width?: Measure; readonly depth?: Measure; readonly outline?: readonly PlanPoint[]; readonly thickness?: Measure; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string
 ```
 
-Topics: footing, foundation, pad footing, pile cap, footing loads, footing schedule, concrete, structure
+Topics: footing, foundation, pad footing, strip footing, continuous footing, long footing, pile cap, footing loads, footing schedule, concrete, structure
 
 <details><summary>Example script</summary>
 
@@ -6928,13 +6928,15 @@ export default defineScript({
 
 ## building.sectionalDoor
 
-Create a sectional door and return its id. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.
+Create a sectional door and return its id. For a manual dock door use liftType: "vertical_lift", operator: "manual" and trackSize: units.in(3). Side selects the inside face. The leaf rises straight up without a horizontal return, trolley or bend. Only standard and high lift require trackRadiusIn. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.
 
 ```ts
 sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string
 ```
 
-Topics: sectional door, overhead door, garage door, high lift, headroom, backroom, sideroom, operator service
+Topics: sectional door, vertical lift, manual, dock door, overhead door, garage door, high lift, headroom, backroom, sideroom, operator service
+
+Search phrases: manual dock door, vertical lift sectional door, manual overhead door, straight vertical tracks
 
 <details><summary>Example script</summary>
 

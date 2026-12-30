@@ -1,6 +1,6 @@
 'use client'
 
-import { editableLinePlacement, hostVoidsOf, openingRunsPastTop, OPENING_SILL_KEY, sillFromLevel, unitSystemOf, wallBaseAtMm, type BimElement, type ModelState } from '@permitzip/bim-kernel'
+import { editableLinePlacement, openingSillMm as storedSillMm, openingRunsPastTop, OPENING_SILL_KEY, sillFromLevel, unitSystemOf, wallBaseAtMm, type BimElement, type ModelState } from '@permitzip/bim-kernel'
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
@@ -19,11 +19,9 @@ type Props = {
   readonly notify: (message: string, kind?: 'info' | 'error') => void
 }
 
-/** The sill a door or window has now: the bottom of its cut in the wall, mm; null when it cuts nothing. */
+/** The opening's sill, not the lower edge of a rough cut that may extend below the frame. */
 export function openingSillMm(model: ModelState, el: BimElement): number | null {
-  if (el.kind !== 'opening') return null
-  const cut = hostVoidsOf(model.elements, el.hostId).find((v) => v.elementId === el.id)
-  return cut && cut.profile.length > 0 ? Math.min(...cut.profile.map((p) => p.y)) : null
+  return el.kind === 'opening' ? storedSillMm(el, model.elements) : null
 }
 
 /** How far a wall's base stands above its level where an opening is, mm; 0 on most walls, negative for one that starts below. */

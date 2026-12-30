@@ -34,15 +34,21 @@ type Step = Extract<Command, { type: 'batch_edits' }>['commands'][number]
 
 const OPENING_KINDS = ['opening']
 
-function wallStep(item: ReferenceItem, line: ReturnType<typeof linkedCopyLine>, levelId: string, elementId: string): Step {
-  return {
+/** Measure the copy and its openings from the same base, including when the wall is rebuilt on refresh. */
+function copiedWall(model: ModelState, item: ReferenceItem, line: ReturnType<typeof linkedCopyLine>, levelId: string, id: string): { step: Step; host: Host } | null {
+  const elevation = levelZ(model, levelId)
+  if (elevation === null) return null
+  const baseOffsetMm = Math.round(item.minZ - elevation)
+  const step: Step = {
     type: 'create_element',
-    elementId,
+    elementId: id,
     kind: 'wall',
     levelId,
+    ...(baseOffsetMm !== 0 ? { baseOffsetMm } : {}),
     placement: { kind: 'line', ...line.axis },
     size: { thicknessMm: line.widthMm, heightMm: Math.max(1, Math.round(item.maxZ - item.minZ)) },
   }
+  return { step, host: { id, ...line.axis, baseZ: () => elevation + baseOffsetMm } }
 }
 
 function centreOf(item: ReferenceItem): Vec2 {
@@ -80,6 +86,7 @@ function openingStep(item: ReferenceItem, host: Host, elementId: string): Step |
   const s = stationAlong(host.start, host.end, centreOf(item), width)
   if (s === null) return null
   const baseZ = host.baseZ(s)
+  if (baseZ === null || item.minZ < baseZ - 0.5) return null
   return {
     type: 'create_hosted',
     elementId,
@@ -90,7 +97,7 @@ function openingStep(item: ReferenceItem, host: Host, elementId: string): Step |
     side: 1,
     size: { widthMm: width, heightMm: Math.max(1, Math.round(item.maxZ - item.minZ)) },
     // The link's sill, measured from the base of the wall it is copied into.
-    ...(baseZ !== null ? { values: { [OPENING_SILL_KEY]: Math.max(0, Math.round(item.minZ - baseZ)) } } : {}),
+    values: { [OPENING_SILL_KEY]: Math.max(0, Math.round(item.minZ - baseZ)) },
   }
 }
 
@@ -115,9 +122,11 @@ export function copyEnvelopeForLoads(model: ModelState, index: LinkedReferenceIn
     }
     const id = newId('wall')
     const line = linkedCopyLine(item.line)
-    steps.push(wallStep(item, line, levelId, id))
+    const wall = copiedWall(model, item, line, levelId, id)
+    if (!wall) return { kind: 'nothing', message: 'Choose an existing level for these walls.' }
+    steps.push(wall.step)
     stamps.push({ elementId: id, stamp: linkedCopyStampOf(index, item) })
-    hosts.set(linkedElementKey(w.wall), { id, ...line.axis, baseZ: () => levelZ(model, levelId) })
+    hosts.set(linkedElementKey(w.wall), wall.host)
     walls += 1
   }
   for (const o of envelope.openings) {
@@ -127,7 +136,7 @@ export function copyEnvelopeForLoads(model: ModelState, index: LinkedReferenceIn
     if (!item || !host) continue
     const id = newId('opening')
     const step = openingStep(item, host, id)
-    if (!step) continue
+    if (!step) return { kind: 'nothing', message: 'The linked opening does not fit its host wall. Check the wall base and opening position before copying.' }
     steps.push(step)
     stamps.push({ elementId: id, stamp: linkedCopyStampOf(index, item) })
     openings += 1
@@ -163,17 +172,19 @@ export function updateFromLinkCommand(model: ModelState, index: LinkedReferenceI
     if (!levelId || !row.source.line) return "The linked wall is no longer a straight wall; delete the copy and copy it again."
     const id = newId('wall')
     const line = linkedCopyLine(row.source.line)
-    steps.push(wallStep(row.source, line, levelId, id))
+    const wall = copiedWall(model, row.source, line, levelId, id)
+    if (!wall) return 'Choose an existing level for this wall.'
+    steps.push(wall.step)
     stamps.push({ elementId: id, stamp: linkedCopyStampOf(index, row.source) })
-    const host: Host = { id, ...line.axis, baseZ: () => levelZ(model, levelId) }
+    const { host } = wall
     // The windows copied into it come back from the link too, where they are now.
     for (const copyId of copies) {
       const stamp = linkedCopyStamp(model.elements[copyId])
       const item = stamp ? index.byKey.get(linkedElementKey({ sourceId: stamp.linkId, globalId: stamp.globalId })) : undefined
-      if (!item) continue
+      if (!item) return 'A copied opening is missing from the link. Review it before replacing its wall.'
       const oid = newId('opening')
       const os = openingStep(item, host, oid)
-      if (!os) continue
+      if (!os) return 'The linked opening would no longer fit this wall. Check the wall base and opening position before updating.'
       steps.push(os)
       stamps.push({ elementId: oid, stamp: linkedCopyStampOf(index, item) })
     }

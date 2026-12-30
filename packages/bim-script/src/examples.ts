@@ -726,7 +726,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "storefront-panels", title: "Schedule a storefront's panes", builds: "A storefront with a door, its panes listed by size with the glass to order for a 12 mm bite, and the same list as a live block on a new sheet beside the elevation. It then moves a mullion and lists the panes again.", topics: ["storefront", "curtain wall", "glass schedule", "panel schedule", "pane", "glazing", "mullion", "glass bite", "live block", "A-1132"] },
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "window-glass", title: "Glass materials", builds: "Three windows and a glazed door: the usual glass, clear glass from the window type, a tinted glass saved in the model, and clear glass in the door. Each frame keeps its own finish.", topics: ["window", "glass material", "glazing", "clear glass", "tinted glass", "door", "materials"] },
-  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A manual vertical-lift dock door with straight 3 in tracks and a 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.", topics: ["sectional door", "manual dock door", "vertical lift", "overhead door", "clearance", "headroom", "duct", "coordination"] },
   { name: "the-garage", fixture: "showcase", title: "The Garage · moving door panels", builds: "Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.", topics: ["Moves", "Garage", "sectional door", "OH-1", "duct", "A-109"] },
   {
     name: "cross-sheet-keynotes",
@@ -1685,7 +1685,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "branch-approval-rule",
     title: "Branch approval rule",
-    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
+    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
     topics: ["branch", "branches", "approval", "approvals", "protected branch", "branch protection", "no approval on branch", "owner", "settings"],
   },
   {
@@ -1733,7 +1733,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-pull-requests",
     title: "Review a hosted model pull request",
-    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
+    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. Check lands_without_approval on the review’s own branch. The host records the assistant alongside the account holder.",
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {

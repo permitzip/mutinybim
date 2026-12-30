@@ -21350,7 +21350,7 @@ export default defineScript({
 
 ## High-lift sectional door clearance
 
-A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
+A manual vertical-lift dock door with straight 3 in tracks and a 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
 
 Run it: `npm run example -- sectional-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sectional-door.ts`](../../packages/bim-script/examples/sectional-door.ts).
 
@@ -21392,6 +21392,13 @@ export default defineScript({
       operator: "jackshaft",
       operatorSide: "right",
     });
+    // The inside face is the left side of the wall from start to end.
+    const manual = building.sectionalDoor(ctx, {
+      id: "dock-door-vertical", wall, along: units.mm(2000), side: 1,
+      width: units.mm(2400), height: units.mm(2100), sections: 5, mark: "OH-3",
+      liftType: "vertical_lift", trackSize: units.in(3), operator: "manual",
+    });
+    ctx.report("Manual vertical lift", manual);
     const duct = routes.rect(units.mm(600), units.mm(400));
     routes.along(ctx, {
       id: "duct-overhead-door",
@@ -21408,7 +21415,7 @@ export default defineScript({
     });
     ctx.report("High-lift headroom check", checks.clashReport(ctx, { ids: [door], types: ["clearance"], scope: "touched", detail: "full" }));
     ctx.note({ publicNote: `Sectional door ${door} carries fixed high-lift clearance zones for lint review.` });
-    ctx.label("High-lift sectional door clearances");
+    ctx.label("High-lift and manual vertical-lift doors");
   },
 });
 ```
@@ -31517,7 +31524,7 @@ export default defineScript({
 
 ## Branch approval rule
 
-Reports whether agent work on this model's branches asks a person at each step (step "inspect"), or, for the model's owner on Main, sets it (step "set"): "none" lets ordinary edits, branch-to-branch merges and rebases on a branch land without a per-step approval; "each_step" asks, as on Main. Main always asks.
+Reports whether agent work on this model's branches asks a person at each step (step "inspect"), or, for the model's owner on Main, sets it (step "set"): "none" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; "each_step" asks, as on Main. Main always asks.
 
 Run it: `npm run example -- branch-approval-rule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-approval-rule.ts`](../../packages/bim-script/examples/branch-approval-rule.ts).
 
@@ -32132,7 +32139,7 @@ export default defineScript({
 
 ## Review a hosted model pull request
 
-List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.
+List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. Check lands_without_approval on the review’s own branch. The host records the assistant alongside the account holder.
 
 Run it: `npm run example -- model-pull-requests`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-pull-requests.ts`](../../packages/bim-script/examples/model-pull-requests.ts).
 
@@ -32141,7 +32148,10 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * Inspect model pull requests on a hosted model. The first run lists visible
  * requests. Replace true in reads with one returned id (in quotes) to open
  * its discussion with the discussion step. Choose one optional publication step after reading it.
- * A person confirms the exact post in MutinyBIM. No step approves a review,
+ * Run on the review’s own branch for unattended work. Check lands_without_approval
+ * before applying. Main and requests for review still ask. For a screenshot, pass
+ * image with alt text and a PNG or JPEG dataUrl alongside body in the comment,
+ * reply or finding below. No step approves a review,
  * changes the reviewers, edits the model or merges a branch.
  *
  * The inspect step includes destination merge roles when available. An

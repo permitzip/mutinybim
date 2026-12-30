@@ -3,10 +3,10 @@
  * The sill field says what it measures from (#411): a wall that starts below its level, one at its level, and a window
  * copied from a link into each. Commands go through the real kernel.
  */
-import { asRevision, DEFAULT_SETTINGS, executeCommand, OPENING_SILL_KEY, linkedElementKey, openingBottomOffsetMm, openingSillMm as storedSillMm, type Command, type LinkedReferenceIndex, type ModelState, type SpaceEnvelope, withUpgradePolicy } from '@permitzip/bim-kernel'
+import { asRevision, DEFAULT_SETTINGS, executeCommand, OPENING_CUT_KEYS, OPENING_SILL_KEY, linkedElementKey, openingBottomOffsetMm, openingSillMm as storedSillMm, type Command, type LinkedCopyRow, type LinkedReferenceIndex, type ModelState, type SpaceEnvelope, withUpgradePolicy } from '@permitzip/bim-kernel'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { OpeningSillField } from '../src/editor/architecture/OpeningSillField'
-import { copyEnvelopeForLoads } from '../src/editor/linked-reference/linked-copies-for-loads'
+import { copyEnvelopeForLoads, updateFromLinkCommand } from '../src/editor/linked-reference/linked-copies-for-loads'
 
 const run = (m: ModelState, ...commands: Command[]) => commands.reduce((at, c) => {
   const r = withUpgradePolicy(() => true, () => executeCommand(at, c))
@@ -69,6 +69,15 @@ it('reads and sets the sill from the level on a wall that starts below it', () =
   expect(f.stored()).toEqual([400, -200])
 })
 
+it('measures the window itself even when the rough cut reaches below its sill', () => {
+  const start = run(model(-600), { type: 'set_element_values', elementIds: ['o'], values: { [OPENING_CUT_KEYS.below]: 50 } } as Command)
+  const f = field(start)
+  expect(f.input().value.replace(/[\u00a0\u202f]/g, ' ')).toBe('300 mm')
+  f.type('450')
+  expect(f.stored()).toEqual([1050, 450])
+  expect(f.input().value.replace(/[\u00a0\u202f]/g, ' ')).toBe('450 mm')
+})
+
 it('reads it in feet, and above a wall that starts over its level', () => {
   const f = field(model(304.8, 'imperial'))
   expect(f.input().value).toMatch(/^3'-11/)
@@ -96,9 +105,30 @@ it('copies a linked window at its own height into a wall that starts below its l
     row('O', { rule: { envelope: 'window' }, line: { axis: { start: { x: 2550, y: 0 }, end: { x: 3450, y: 0 } }, widthMm: 200 } }),
   ]
   const index = { byKey: new Map(items.map((i) => [linkedElementKey(i.ref), i])), items, sources: [] } as unknown as LinkedReferenceIndex
+  const fresh = copyEnvelopeForLoads(start, index, envelope, 'l1' as never, (p) => `${p}-new`)
+  if (fresh.kind !== 'command') throw new Error('no wall and window')
+  const copied = run(start, fresh.command)
+  const copiedWindow = copied.elements['opening-new']
+  if (copiedWindow?.kind !== 'opening') throw new Error('no copied opening')
+  expect(storedSillMm(copiedWindow, copied.elements)).toBe(1500)
+  expect(openingBottomOffsetMm(copiedWindow, copied.elements)).toBe(900)
+  const changed = { elementId: 'wall-new', kind: 'wall', status: 'changed', source: index.byKey.get(linkedElementKey(ref('W'))) } as LinkedCopyRow
+  const renew = (p: string) => `${p}-updated`
+  const refresh = updateFromLinkCommand(copied, index, changed, renew)
+  if (typeof refresh === 'string') throw new Error(refresh)
+  const updated = run(copied, refresh)
+  const restored = updated.elements['opening-updated']
+  if (restored?.kind !== 'opening') throw new Error('no refreshed opening')
+  expect(storedSillMm(restored, updated.elements)).toBe(1500)
+  expect(openingBottomOffsetMm(restored, updated.elements)).toBe(900)
+  expect(updateFromLinkCommand(copied, { ...index, byKey: new Map() }, changed, renew)).toMatch(/missing from the link/)
   const wall = start.elements.w
   if (!wall) throw new Error('no wall')
   const held = { ...start, elements: { ...start.elements, w: { ...wall, provenance: { ...('provenance' in wall ? wall.provenance : {}), linkedCopy: { linkId: 'src', globalId: 'W', version: 'v', fingerprint: 'f' } } } } } as unknown as ModelState
+  const tooHigh = run(held, { type: 'set_element_placement', elementId: 'w', placement: {
+    kind: 'line', levelId: 'l1', start: { x: 0, y: 0 }, end: { x: 6000, y: 0 }, startOffsetMm: 1200, endOffsetMm: 1200,
+  } } as Command)
+  expect(copyEnvelopeForLoads(tooHigh, index, envelope, 'l1' as never, (p) => `${p}-new`)).toMatchObject({ kind: 'nothing' })
   const made = copyEnvelopeForLoads(held, index, envelope, 'l1' as never, (p) => `${p}-new`)
   if (made.kind !== 'command' || made.command.type !== 'batch_edits') throw new Error('no copy')
   const step = made.command.commands.find((c) => c.type === 'create_hosted')
