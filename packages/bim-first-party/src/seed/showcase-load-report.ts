@@ -29,6 +29,8 @@ export function showcaseLoadReportSheet(): readonly Command[] {
     { type: "create_sheet", sheetId: LOAD_REPORT_SHEET, number: "M-310", name: "LOAD CALCULATION REPORT", discipline: "mechanical", group: "Mechanical", sortOrder: 410 },
     table("summary", { x: 45, y: 45 }),
     table("rooms", { x: 422, y: 45 }),
+    { type: "create_text_note", itemId: "note-m310-seating-gains", ownerId: LOAD_REPORT_SHEET, at: { x: 559, y: 25 }, width: 244, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Seating    seating-gains divides one room allowance and retains the unassigned load." }] }] },
     table("assumptions", { x: 422, y: 230 }),
   ];
 }

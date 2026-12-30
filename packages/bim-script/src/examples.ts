@@ -2960,6 +2960,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["load_point", "saved load", "keep load", "overwrite", "replace EnergyPlus load", "typed load", "quick estimate", "design day", "EnergyPlus", "M-301", "mechanical.designDayLoads"],
   },
   {
+    name: "seating-gains", title: "Allocate one room load across occupied seating areas", fixture: "showcase",
+    builds: "Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.",
+    topics: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
+  },
+  {
     name: "load-assumptions",
     title: "Load assumptions, room by room",
     fixture: "showcase",

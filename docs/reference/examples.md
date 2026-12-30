@@ -50018,6 +50018,43 @@ export default defineScript({
 });
 ```
 
+## Allocate one room load across occupied seating areas
+
+Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.
+
+Run it: `npm run example -- seating-gains --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/seating-gains.ts`](../../packages/bim-script/examples/seating-gains.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, thermal } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const spaceId = "sp-201";
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a room with known occupancy and heat gains or use Showcase conference room 201.");
+      return;
+    }
+    const row = mechanical.envelopeSchedule(ctx, { spaceIds: [spaceId] }).spaceAssumptions.find(r => r.spaceId === spaceId);
+    if (!row || !Number.isSafeInteger(row.occupants)) {
+      ctx.report("Input", "Confirm a whole occupied count and the heat gain assumptions before allocating seating.");
+      return;
+    }
+    // Design occupancy at full load. The seating split and lighting watts are illustrative.
+    const gains = row.gains.people;
+    ctx.report("Review occupancy and schedule", { people: row.occupants, basis: row.occupantSource, hours: gains.hours });
+    ctx.report("Conference room at full occupancy", thermal.allocateSeatingGains({
+      spaceId, source: "Room assumptions with sample seating and lights", interval: "Full occupancy",
+      people: row.occupants, totalWPerPerson: gains.heatW.value, sensibleWPerPerson: gains.sensibleW, lightingW: 400,
+      areas: [{ id: "front", people: Math.floor(row.occupants / 2), lightingW: 200 }],
+    }));
+  },
+});
+```
+
 ## Load assumptions, room by room
 
 Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, its suite or the serving unit. Flags unusable schedules and missing cooling day rules that default to full gains all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Also gives the watts per person, the splits of the heat and the defaults to confirm (spaceAssumptions.gains). Showcase sheet M-303 prints the same rows.

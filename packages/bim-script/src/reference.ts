@@ -1468,6 +1468,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const stations = thermal.listWeatherStations();\n    ctx.report("Built-in EPW stations", { count: stations.length, zones: stations.map((s) => s.climateZone) });\n  },\n});\n`,
   },
   {
+    name: "thermal.allocateSeatingGains",
+    summary: "Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.",
+    topics: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
+    searchPhrases: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
+    signature: "allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult",
+    example: kitExampleSource("seating-gains"),
+  },
+  {
     name: "thermal.siteClimate",
     summary: "The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning). Show `warning` beside any number that uses the zone.",
     topics: ["thermal", "climate zone", "climate", "latitude", "longitude", "weather", "station", "assumed", "warning", "ashrae 169", "iecc"],
@@ -19222,6 +19230,26 @@ export interface CompileEpJsonSpec {
 /** What a space's load numbers cover: the coil (room plus outdoor air, sensible and latent) or the room's sensible load alone. */
 export type ThermalLoadBasis = "coil_with_ventilation" | "zone";
 export type DesignOutdoorAirSource = "authored" | "space_use" | "load_point" | "ashrae_default" | "ventilation_calc";
+export interface AllocateSeatingGainsSpec {
+  readonly spaceId: string;
+  readonly interval: string;
+  readonly source: string;
+  readonly people: number;
+  readonly totalWPerPerson: number;
+  readonly sensibleWPerPerson: number;
+  readonly lightingW: number;
+  readonly areas: readonly { readonly id: string; readonly people: number; readonly lightingW: number }[];
+}
+
+export interface AllocateSeatingGainsResult {
+  readonly spaceId: string;
+  readonly interval: string;
+  readonly source: string;
+  readonly areas: readonly { readonly id: string; readonly people: number; readonly sensibleW: number; readonly latentW: number; readonly lightingW: number }[];
+  readonly remaining: { readonly people: number; readonly sensibleW: number; readonly latentW: number; readonly lightingW: number };
+  readonly totalW: number;
+}
+
 export interface CompiledDesignOutdoorAir {
   readonly spaceId: string;
   readonly zoneName: string;
