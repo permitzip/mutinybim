@@ -3758,7 +3758,7 @@ export default defineScript({
 
 ## documents.sheetSet
 
-Create or update a saved, named, ordered sheet set (`kind: "sheet_set"`) storing stable live sheet IDs in authored print order (`sheets` accepts saved sheet IDs or numbers, each at most once, plus optional `purpose`). Supply `id` to target only that ID, or omit it to match by name. Pass the saved set's ID or name to `documents.exportModel(ctx, { format: "pdf", scope: { sheetSet } })` to print its pages in saved order. Deleting a set never deletes source sheets; deleting a member sheet removes it cleanly from every set that lists it. See sheet-sets.
+Create or update a saved, named, ordered sheet set (`kind: "sheet_set"`) storing stable live sheet IDs in authored print order (`sheets` accepts saved sheet IDs or numbers, each at most once, plus optional `purpose`). Supply `id` to target only that ID, or omit it to match by name. To reuse a printed number in separate packages, set a distinct `numberingScope` per package on `documents.sheet` and pass the returned sheet IDs to each set. See scoped-sheet-packages. Pass the saved set's ID or name to `documents.exportModel(ctx, { format: "pdf", scope: { sheetSet } })` to print its pages in saved order. Deleting a set never deletes source sheets; deleting a member sheet removes it cleanly from every set that lists it. See sheet-sets.
 
 ```ts
 sheetSet(ctx: ScriptContext, spec: SheetSetSpec): string
