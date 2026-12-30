@@ -293,7 +293,7 @@ export interface SectionCut {
   readonly referencingViewId?: string;
   /** Show the mark only on its named source plan. Other visibility rules still apply. */
   readonly markOnSourceOnly?: boolean;
-  /** Optional discipline ids of plans on which this section/elevation mark should appear, a parent covering its children (absent, empty or `"all"`: all matching-level plans). */
+  /** Optional discipline ids of plans on which this section/elevation mark should appear, a parent covering its children (absent or `"all"`: all matching-level plans; empty: none). */
   readonly showInDisciplines?: readonly string[];
 }
 
@@ -323,6 +323,8 @@ export const VIEW_CUT_FILL_FEATURE = "views:cut_fill";
 export const VIEW_PART_MARK_FILTER_FEATURE = "views:part_mark_filter";
 /** Peers that store whether a plan prints a type mark on a part with no mark of its own (`ViewProps.typeMarkFallback`). */
 export const VIEW_TYPE_MARK_FALLBACK_FEATURE = "views:type_mark_fallback";
+/** Peers that store whether a plan hides section and elevation marks of views not placed on any sheet (`ViewProps.hideUnplacedMarks`). */
+export const VIEW_HIDE_UNPLACED_MARKS_FEATURE = "views:hide_unplaced_marks";
 /** Peers that store and draw what runs on past a section's cut inside the bodies it cuts (`ViewProps.embeddedBeyond`). */
 export const VIEW_EMBEDDED_BEYOND_FEATURE = "views:embedded_beyond";
 
@@ -375,7 +377,7 @@ export interface PartMarkFilter {
  * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `stackedRunSpacingMm`, `stackedRunCallout`, `cutPattern`, `cutFill`, `embeddedBeyond`, `graphicStyleSetId`, `graphicsProfile`
  * - `visual_style`: `visualStyle`, `surfaceColors`, `showHiddenLines`, `hiddenLineCategories`, `atmosphere`, `siteImagery`
  * - `discipline`: `discipline`, `browserGroup`, `showReferenceDisciplines`
- * - `annotations`: `hideDeviceMarks`, `partMarkFilter`, `typeMarkFallback`, `showClearanceOutlines`, `showClearanceLabels`
+ * - `annotations`: `hideDeviceMarks`, `partMarkFilter`, `typeMarkFallback`, `hideUnplacedMarks`, `showClearanceOutlines`, `showClearanceLabels`
  * - `pack_props`: any add-on `ViewGraphicsHints` records stored on the template
  */
 export const VIEW_TEMPLATE_LOCK_KEYS = [
@@ -396,7 +398,7 @@ export const VIEW_TEMPLATE_LOCK_GROUP_KEYS: Readonly<Record<ViewTemplateLockKey,
   detail_level: ["detailLevel", "scale", "symbolScale", "showLineCodes", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "cutPattern", "cutFill", "embeddedBeyond", "graphicStyleSetId", "graphicsProfile"],
   visual_style: ["visualStyle", "surfaceColors", "showHiddenLines", "hiddenLineCategories", "atmosphere", "siteImagery"],
   discipline: ["discipline", "browserGroup", "showReferenceDisciplines"],
-  annotations: ["hideDeviceMarks", "partMarkFilter", "typeMarkFallback", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
+  annotations: ["hideDeviceMarks", "partMarkFilter", "typeMarkFallback", "hideUnplacedMarks", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
   pack_props: [],
 };
 
@@ -468,6 +470,7 @@ const KERNEL_VIEW_KEYS = [
   "hideDeviceMarks",
   "partMarkFilter",
   "typeMarkFallback",
+  "hideUnplacedMarks",
   "gridHeads",
   "hiddenDraftingCategories",
   "references",
@@ -800,6 +803,8 @@ export interface ViewProps extends ViewGraphicsHints {
    * A floor plan also shows a listed discipline's framing above its cut, which it otherwise leaves out (`planCutLeavesOut`).
    */
   readonly showReferenceDisciplines?: readonly string[];
+  /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Absent: false (show all eligible marks). */
+  readonly hideUnplacedMarks?: boolean;
   /** Per-plan paper offsets keyed by grid ID. Positive is right looking from start to end. */
   readonly gridHeadOffsetsMm?: Readonly<Record<string, number>>;
   /** Plans: where a run's own labels print in this view when not where the drawing puts them, by run ID. The run stays put. */

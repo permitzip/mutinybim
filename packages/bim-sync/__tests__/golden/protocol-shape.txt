@@ -204,6 +204,7 @@ viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
 viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
+viewsHideUnplacedMarks = views:hide_unplaced_marks
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
@@ -412,6 +413,7 @@ views:halftone_elements
 views:hash_marks
 views:hatched_elements
 views:hidden_elements
+views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
@@ -622,6 +624,7 @@ views:halftone_elements
 views:hash_marks
 views:hatched_elements
 views:hidden_elements
+views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
