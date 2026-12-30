@@ -10,7 +10,6 @@ import type { Vec2, WalkMapFloor } from '@permitzip/bim-kernel'
 import type { ModelViewer3D, WalkMapFrame } from '@permitzip/bim-viewer-3d'
 import { Button } from '@permitzip/bim-ui'
 import { mapIndex, mapWindow, type MapZoom } from './map-window'
-import { useWalkControlsHidden } from '../walk-controls-hidden'
 
 const INK = 'var(--mutiny-paper-text)', LIGHT = 'var(--mutiny-paper)', ACCENT = 'var(--mutiny-accent)'
 const path = (points: readonly Vec2[]) => 'M' + points.map(({ x, y }) => x + ' ' + y).join('L')
@@ -126,17 +125,12 @@ function MapDrawing({ frame, view, room }: {
 }
 
 export function WalkMap({ viewer }: { viewer: ModelViewer3D }) {
-  const hidden = useWalkControlsHidden()
-  return hidden ? null : <LiveMap viewer={viewer} />
-}
-
-function LiveMap({ viewer }: { viewer: ModelViewer3D }) {
   const [zoom, setZoom] = useState<MapZoom>('nearby')
   const [frame, setFrame] = useState<WalkMapFrame | null>(null)
   useEffect(() => viewer.onWalkMap?.(setFrame), [viewer])
   const plan = frame?.plan ?? null
   const locate = useMemo(() => mapIndex(plan), [plan])
-  if (!frame || (!plan && !frame.others.length)) return null
+  if (!frame) return null
   const { room, building } = locate(frame.at)
   const view = mapWindow(frame.at, building, plan?.bounds, zoom)
   const overview = zoom === 'building' || zoom === 'floor'
