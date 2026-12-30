@@ -15852,6 +15852,33 @@ export default defineScript({
 });
 ```
 
+## Floor plan on the Walk minimap
+
+Reports the floor, bounds and number of outlines and wall runs at a chosen height in the building.
+
+Run it: `npm run example -- walk-map`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-map.ts`](../../packages/bim-script/examples/walk-map.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Inspect the floor plan shown in the corner during Walk. Run with npm run example -- walk-map --showcase. */
+import { defineScript, rendering, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {
+    height: { type: "number", default: 0, label: "Feet above project zero (m)" },
+  },
+  run(ctx, { height }) {
+    const plan = rendering.walkMap(ctx, units.m(height));
+    ctx.report("Walk map", plan ? {
+      floor: plan.name, elevationMm: plan.elevationMm, boundsMm: plan.bounds,
+      slabs: plan.floors.length, rooms: plan.rooms.length, wallRuns: plan.walls.length,
+    } : "No floor plan in this model.");
+  },
+});
+```
+
 ## Look of a place: time of day, dark, fog, lamps, flashlight
 
 One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.

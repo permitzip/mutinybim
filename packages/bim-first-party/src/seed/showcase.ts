@@ -10231,7 +10231,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "STAIR 1   /   LOW BODY", bold: true }] },
         { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Follow Scout, a robot, to both checkpoints with W. The body rolls at 1.5 m/s, can't jump, climb or fly, and stops before the first riser. The walk starts from behind, so you see the body that has to fit, in work clothes unless you chose an avatar. Press 2 for its eyes and Escape to leave." }] },
         { runs: [{ text: "WALK TOGETHER", bold: true }] },
-        { runs: [{ text: "On the same branch, everyone in Walk sees each other. Start a few steps apart. Walk together below the speed slider turns this off. Esc ends sharing." }] },
+        { runs: [{ text: "The corner map shows your floor and facing arrow. Initials mark others sharing the walk on this branch. Arrows by initials mean upstairs or downstairs. Walk together toggles sharing outside meetings. Esc exits." }] },
         { runs: [{ text: "GUESTS", bold: true }] },
         { runs: [{ text: "In the hosted editor, choose Meet, then Invite guests, and send the link. Guests type a name and need no account. They walk, open doors, drive, play and talk with everyone else." }] },
         { runs: [{ text: "TRY A TAP", bold: true }] },

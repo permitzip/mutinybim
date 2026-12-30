@@ -143,6 +143,7 @@ import { WalkCourseRun } from "./walk-course";
 import { WalkGameRun, type WalkGameControls, type WalkGameView } from "./walk-game";
 import { walkerAccent } from "./walk-colors";
 import { WalkMarks } from "./walk-marks";
+import { followWalkMap, type WalkMapFrame } from "./walk-map";
 import { WalkTogether, type Walker, type WalkPose } from "./walk-together";
 import { WalkCompany, type FollowEnd } from "./walk-company";
 import { lookKeyOf, walkKeyOf } from "./walk-keys";
@@ -604,6 +605,7 @@ export class ModelViewer3D {
   /** Grounded first-person walkthrough controller (gravity, stair-stepping, wall collision, pointer lock). */
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
+  private mapStep?: ReturnType<typeof followWalkMap> | undefined;
   private together: WalkTogether | null = null;
   /** What this walker's hands hold to climb. Null while they climb nothing, or their hands are busy. */
   private climbHeld: Held | null = null;
@@ -1468,6 +1470,7 @@ export class ModelViewer3D {
       if (this.gameRun?.step(this.gameWalk.pose(), this.perspective, delta, true, elapsed)) this.renderDirty = true;
       if (this.together?.ordersHistory() && !this.walkPlay.play.orderingAvailable()) this.together.stopOrderedHistory();
       if (this.together?.step(this.gameWalk, this.perspective, delta, undefined, "defer")) this.renderDirty = true;
+      this.mapStep?.(delta, this.lastAuthored?.view, this.gameWalk, this.together);
       if (this.walkLighting?.step(delta)) this.renderDirty = true;
       if (this.lightingController?.openEyes(delta)) this.renderDirty = true;
       if (this.lightingController) this.avatars.wardrobe.shadows.setEvenLight(this.lightingController.evenLight());
@@ -5986,6 +5989,13 @@ export class ModelViewer3D {
     return this.behind.onAim(listener);
   }
 
+  /** Follow the local walker and only the people already sharing this walk. */
+  onWalkMap(listener: (frame: WalkMapFrame) => void): () => void {
+    const step = followWalkMap(listener);
+    this.mapStep = step;
+    return () => { if (this.mapStep === step) this.mapStep = undefined; };
+  }
+
   /** Whose walk this is, so they see themselves in the colour and with the face others do. */
   nameWalker(self: WalkSelf): void {
     this.behind.name(self);
@@ -7509,7 +7519,7 @@ export const READS: ReadonlySet<string> = new Set([
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getDepthProfile", "syncDepthProfile", "litBy", "walkLight", "onWalkLightChange", "onWalkInside", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "isCameraAerial", "floorBelow",
+  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "onWalkMap", "isCameraAerial", "floorBelow",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",

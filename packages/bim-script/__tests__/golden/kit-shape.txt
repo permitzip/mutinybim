@@ -1086,6 +1086,7 @@ rendering.solarPosition :: solarPosition(ctx: ScriptContext, spec: SolarPosition
 rendering.stillSpec :: stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec
 rendering.visualAsset :: visualAsset(ctx: ScriptContext, id: string): RenderingVisualAssetDetail | null
 rendering.visualAssets :: visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[]
+rendering.walkMap :: walkMap(ctx: ScriptContext, elevation: Measure): RenderingWalkMap | null
 rendering.walkthroughPreset :: walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string
 routes.align :: align(ctx: ScriptContext, opts: AlignElementsOptions): void
 routes.along :: along(ctx: ScriptContext, spec: RouteSpec): RouteHandle

@@ -20161,6 +20161,15 @@ export interface WalkerBodySpec {
   /** Set one to false to stop it. */
   readonly abilities?: { readonly fly?: boolean; readonly sprint?: boolean; readonly jump?: boolean; readonly climb?: boolean; readonly changeSpeed?: boolean };
 }
+export interface WalkMapPoint { readonly x: number; readonly y: number }
+export interface RenderingWalkMap {
+  readonly name: string;
+  readonly elevationMm: number;
+  readonly bounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+  readonly floors: readonly (readonly WalkMapPoint[])[];
+  readonly rooms: readonly (readonly WalkMapPoint[])[];
+  readonly walls: readonly (readonly [WalkMapPoint, WalkMapPoint])[];
+}
 export interface RenderingWalkthroughPresetSpec {
   /** Reach checkpoints in order. Offsets are east and north from the same interior point as startOffset.
    * Check paths for obstructions. The optional guide moves in straight lines, independently of live participants. */
