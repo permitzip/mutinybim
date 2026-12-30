@@ -2887,6 +2887,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
             )}
             <svg
               ref={overlayRef}
+              data-testid="drawing-input-layer"
               className={`absolute inset-0 h-full w-full select-none overflow-visible ${tool === 'select' ? 'cursor-default' : 'cursor-crosshair'}`}
               viewBox={`0 0 ${paper.x} ${paper.y}`}
               onPointerDown={onPointerDown}
