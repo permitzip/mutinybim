@@ -3800,7 +3800,7 @@ test("hosted model access starts with an empty account, requires approval and ne
     await client.close();
     client = await connect(token, async () => {
       await db.organizations.change(owner.id, { action: "share", model: modelId, team: organization, previous: null, grant: "edit" });
-      return "accept";
+      return "accept" as const;
     });
     expect(await apply(stale)).toMatchObject({ status: "refused" });
     expect(await run(modelId)).toMatchObject({ modelAccess: { organizations: [{ grant: "edit" }] } });
