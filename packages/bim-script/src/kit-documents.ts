@@ -5238,7 +5238,9 @@ export const documents = {
    * level) whether it is drawn, in ink or as halftone reference, or the reason it isn't; each placed tag and whether its
    * element is drawn; and findings that name the view setting responsible (no view range, no discipline, another
    * discipline's reference, other levels reaching in). The script must read the plan's elements and the views and
-   * placed tags: `reads.kinds` with `view`, `drawing_item` and the kinds in the plan.
+   * placed tags: `reads.kinds` with `view`, `drawing_item` and the kinds in the plan, and `view_template` when the plan
+   * uses a template (it may set the discipline). `drawnFor` lists the disciplines whose plans draw an element in ink;
+   * one stored under "general" takes them from the IFC class its type names.
    */
   planVisibility(ctx: ScriptContext, plan: string): PlanVisibilityReport {
     return onWorking(ctx, "documents.planVisibility", (model) => {
@@ -7909,8 +7911,9 @@ export const documents = {
    * Queues a 3D mesh, BIM, CAD or sheet export (`glb`, `obj`, `stl`, `ifc`, `dwg`,
    * `dxf`, `pdf`, or an add-on export target) to be written by the host and returned
    * with a download URL or file path in `bim_run_script`'s answer.
-   * IFC writes the whole model, or only chosen rooms, ceilings, slabs, walls (with the doors, windows and openings cut in them), parts,
-   * run segments and fittings with `scope: { elements }`.
+   * IFC writes the whole model, one level (`scope: { level }`), one model view (`scope: { view }`),
+   * or chosen rooms, ceilings, slabs, walls (with the doors, windows and openings cut in them),
+   * parts, run segments and fittings with `scope: { elements }`.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
     assertKnownOptions(spec, EXPORT_MODEL_OPTIONS, "documents.exportModel");
