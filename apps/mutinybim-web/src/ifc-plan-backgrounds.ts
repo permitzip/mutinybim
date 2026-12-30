@@ -16,7 +16,8 @@ import type { IfcReference } from "@permitzip/bim-script/model-files";
 import { packagePlanWorker } from "./ifc-plan-package";
 import { CHILD_SHARES, execNodeWithin, ShortOfMemoryError } from "@permitzip/bim-mcp";
 import { matchesRegistration } from "@permitzip/bim-mcp/linked-ifc";
-import type { HostedUploads } from "./uploads";
+import type { StoredObject } from "@permitzip/bim-object-store";
+import type { Upload } from "./uploads";
 
 /** `lasting`: trying again gives the same answer until the file, its placement or the view changes. */
 type Skipped = { referenceId: string; label: string; reason: string; lasting?: boolean; levelChoice?: { linkId: string; level: string; options: string[] } };
@@ -84,7 +85,7 @@ const imageWorker = fileURLToPath(new URL("./ifc-plan-worker.mjs", import.meta.u
 
 /** Cut the current source, never a caller-selected object or a box from the clash index. */
 export function hostedPlans(list: (model: string) => Promise<readonly IfcReference[]>,
-  uploads: Pick<HostedUploads, "find" | "open">, placement: (a: IfcReference["adjustment"]) => number[][] | null, { workerMs = 45_000 } = {}) {
+  uploads: { find(model: string, id: string): Promise<Upload | null>; open(item: Upload): Promise<StoredObject | null> }, placement: (a: IfcReference["adjustment"]) => number[][] | null, { workerMs = 45_000 } = {}) {
   let active = 0;
   return async (model: string, input: unknown, allowed: Allowed, expected?: readonly string[]) => {
     const cut = planRequest.parse(input);
