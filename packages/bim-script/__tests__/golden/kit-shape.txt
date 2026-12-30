@@ -811,7 +811,7 @@ drafting.path :: path(ctx: ScriptContext, spec: DraftPathSpec): DraftPlaced
 drafting.polygon :: polygon(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; center: PlanPoint; radius: Measure; sides: number; inscribed?: boolean; rotationDeg?: number; id?: string }): string[]
 drafting.rect :: rect(ctx: ScriptContext, spec: DraftStyleSpec & DraftRectGeometry & { view: string; id?: string }): string[]
 drafting.refreshStructuralSymbol :: refreshStructuralSymbol(ctx: ScriptContext, itemId: string): void
-drafting.region :: region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; grey?: number; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string
+drafting.region :: region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; fillColour?: string; grey?: number; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string
 drafting.regionBelow :: regionBelow(ctx: ScriptContext, spec: DraftRegionBelowSpec): DraftPlaced
 drafting.repeat :: repeat(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; symbol: string; from: PlanPoint; to: PlanPoint; spacing?: Measure; width?: Measure; height?: Measure; id?: string }): string
 drafting.spline :: spline(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points: readonly PlanPoint[]; closed?: boolean; id?: string }): string

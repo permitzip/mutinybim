@@ -1,4 +1,4 @@
-import { displayContextOf, elementInCrop, elementValues, hostIdOf, hostVoidsOf, isOpenToStructure, phaseStandingOf, resolveViewProps, roomFloorPlacement, typicalOfGroup, view3dShownElements, visibleViewLevelElements, type BimElement, type ModelState, type PhaseStanding, type ViewElement, type ViewType } from "@permitzip/bim-kernel";
+import { displayContextOf, elementInCrop, elementValues, hostIdOf, hostVoidsOf, isLiveElement, isOpenToStructure, phaseStandingOf, resolveViewProps, roomFloorPlacement, typicalOfGroup, view3dShownElements, visibleViewLevelElements, type BimElement, type ModelState, type PhaseStanding, type ViewElement, type ViewType } from "@permitzip/bim-kernel";
 import { ExportTargetError, exportRecordEvidenceIds, registerBuiltinExportTarget, registerBuiltinImportSource, type ExportApproximation, type ExportScope, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput, type ImportSourceDef } from "@permitzip/bim-kernel/formats";
 import { IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal } from "./schema-ifc4-architecture";
 import { IFC_SCHEMA, exportIfc4Architecture, IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, reportIfc, exportIfcSelection, ifcSelectionIdentityClash, partitionLevels, skippedKinds, type IfcExportReport } from "./export";
@@ -65,7 +65,7 @@ function buildScopedRecords(model: ModelState, candidates: readonly BimElement[]
     if (!isScopeEligible(model, el)) return false;
     const levelId = elementLevelId(el, getPartitionLevel);
     const level = levelId ? model.elements[levelId] : undefined;
-    if (level?.kind !== "level" || !Number.isFinite(level.elevationMm)) return false;
+    if (!isLiveElement(level) || level.kind !== "level" || !Number.isFinite(level.elevationMm)) return false;
     chosen.set(el.id, el);
     return true;
   };
@@ -122,7 +122,7 @@ function selectedRecords({ model, scope }: Pick<ExportTargetInput, "model" | "sc
 
   if (scope.kind === "level") {
     const level = model.elements[scope.levelId];
-    if (level?.kind !== "level" || !Number.isFinite(level.elevationMm)) {
+    if (!isLiveElement(level) || level.kind !== "level" || !Number.isFinite(level.elevationMm)) {
       throw new ExportTargetError(`Level "${scope.levelId}" was not found in the model. Nothing was written.`);
     }
     const onLevel = elementValues(model.elements).filter(
@@ -156,7 +156,7 @@ function selectedRecords({ model, scope }: Pick<ExportTargetInput, "model" | "sc
   const records = new Map<string, BimElement>();
   for (const id of scope.ids) {
     const el = model.elements[id];
-    if (!el || el.id !== id || !SELECTABLE_KINDS.has(el.kind)) {
+    if (!isLiveElement(el) || el.id !== id || !SELECTABLE_KINDS.has(el.kind)) {
       throw new ExportTargetError(`IFC can write chosen slabs, walls and what is cut in them, rooms, ceilings, parts, run segments and fittings only, for now. "${id}" is not one. Nothing was written.`);
     }
     if (typicalOfGroup(model.elements, el.groupId)) {
@@ -171,7 +171,7 @@ function selectedRecords({ model, scope }: Pick<ExportTargetInput, "model" | "sc
     // An explicit but stale placement must still fail, even if the partition names a valid floor.
     const levelId = elementLevelId(el, getPartitionLevel);
     const level = levelId ? model.elements[levelId] : undefined;
-    if (level?.kind !== "level" || !Number.isFinite(level.elevationMm)) {
+    if (!isLiveElement(level) || level.kind !== "level" || !Number.isFinite(level.elevationMm)) {
       throw new ExportTargetError(`"${id}" has no valid level. Put it on a level, then export again. Nothing was written.`);
     }
     records.set(level.id, level);

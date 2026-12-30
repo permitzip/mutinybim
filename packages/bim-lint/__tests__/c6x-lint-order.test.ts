@@ -185,7 +185,7 @@ const LOST_ANCHOR: Row = [
   "A dimension that stopped following its element, a tag in a section or elevation that shows none of it, a note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a note standing outside its view's crop",
 ];
 const PARALLEL_SUPPLY: Row = [
-  "parallel-supply-flow", "warning", "systems", 1, undefined,
+  "parallel-supply-flow", "warning", "systems", 2, undefined,
   "Stored pipe flow counts from one source on a shared supply header",
 ];
 const WATER_DROP: Row = [
