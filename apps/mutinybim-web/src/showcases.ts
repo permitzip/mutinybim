@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { WebStore } from "./db";
 import type { ModelFile } from "./model-files";
 import { namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
+import { can } from "./organization-permissions";
 import type { Organization } from "./organizations";
 
 const compress = promisify(gzip);
@@ -38,7 +39,7 @@ function read(value: unknown) {
 }
 export type Release = ReturnType<typeof read>;
 export const canRepresent = (group: Organization) =>
-  Boolean(group.grant) && (group.role === "owner" || group.role === "manager");
+  Boolean(group.grant) && can(group, "publish");
 
 export function showcaseEmbed(url: string): string {
   return `<iframe src="${url}" title="3D walkthrough" width="100%" height="600" loading="lazy" allowfullscreen referrerpolicy="no-referrer"></iframe>`;
