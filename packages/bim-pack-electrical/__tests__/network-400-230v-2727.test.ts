@@ -80,6 +80,10 @@ describe("400/230 V three-phase networks (#2727)", () => {
   it("never infers an IEC neutral from incompatible voltage or conductor counts", () => {
     expect(parseVoltageSystem("400Y/120V 3PH 4W", "iec_400_230")).toBeNull();
     expect(parseVoltageSystem("400V 3PH 2W", "iec_400_230")).toBeNull();
+    for (const label of ["400V 3PH 5W", "400V 3PH 14W", "400Y/24V", "24/400Y", "400Y/400V"]) {
+      expect(parseVoltageSystem(label, "iec_400_230")).toBeNull();
+    }
+    expect(parseVoltageSystem("230/400Y 3PH 4W", "iec_400_230")).toEqual(voltageSystemFrom(400, 3, 4, "iec_400_230"));
     const delta = parseVoltageSystem("400V 3PH 3W", "iec_400_230");
     if (!delta) throw new Error("Missing three-wire system");
     expect(loadRefusal("Socket", { connector: "power", voltage: 230, poles: 1 }, "DB", delta)).toMatch(/no neutral/);

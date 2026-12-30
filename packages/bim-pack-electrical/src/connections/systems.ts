@@ -175,10 +175,18 @@ export function parseVoltageSystem(text: string, standard: SupplyStandard = DEFA
     lowest = Math.min(lowest, Number(token));
   }
   if (!ll) return null;
-  // Never silently turn an incompatible explicit neutral (400Y/120) into a 230 V supply.
-  if (standard === "iec_400_230" && lowest !== ll && nominalVoltage(lowest, standard) !== 230) return null;
+  if (standard === "iec_400_230") {
+    // The three-digit scan alone loses a short neutral (400Y/24) and treats 400Y/400 as one voltage.
+    const pair = /(\d+)\s*Y?\s*\/\s*(\d+)/.exec(t);
+    if (pair) {
+      const a = Number(pair[1]), b = Number(pair[2]);
+      if (nominalVoltage(Math.min(a, b), standard) !== 230 || nominalVoltage(Math.max(a, b), standard) !== 400) return null;
+    }
+    if (lowest !== ll && nominalVoltage(lowest, standard) !== 230) return null;
+  }
   const phases = /(^|[^0-9])1\s*(PH|Ø|PHASE)/.test(t) ? 1 : /(^|[^0-9])3\s*(PH|Ø|PHASE)|Y/.test(t) ? 3 : null;
-  const wires = /([234])\s*W/.exec(t)?.[1];
+  // Pass explicit IEC wire counts through to voltageSystemFrom, including unsupported ones.
+  const wires = (standard === "iec_400_230" ? /(\d+)\s*W/ : /([234])\s*W/).exec(t)?.[1];
   if (phases === null) return null;
   return voltageSystemFrom(ll, phases, wires === undefined ? undefined : Number(wires), standard);
 }
