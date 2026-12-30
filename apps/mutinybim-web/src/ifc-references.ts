@@ -80,9 +80,10 @@ export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: Ma
     const { data } = await db.request("/rest/v1/web_ifc_references?" + new URLSearchParams({ model_id: "eq." + model, order: "id" }));
     return row.array().parse(data).map(r => ({ ...r.data, referenceRevision: r.revision }));
   }
-  async function convert(model: string, fileId: string, allowed: () => Promise<boolean>) {
-    const item = await uploads.find(model, fileId);
+  async function convert(model: string, fileId: string, allowed: () => Promise<boolean>, confirmSharedModel?: boolean) {
+    const item = await uploads.find(model, fileId, "edit");
     if (busy || !item || item.category !== "ifc" || item.size_bytes > 150 * 1024 ** 2) return null;
+    if (item.audience === "editors" && confirmSharedModel !== true) return null;
     busy = true;
     try {
       const folder = await mkdtemp(join(tmpdir(), "mutiny-ifc-"));
@@ -123,15 +124,19 @@ export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: Ma
     plans: hostedPlans(list, uploads, placement),
     surfaces: hostedSurfaces(everyLink, fragmentReader(fragments)),
     async panel(model: string, canEdit: boolean) {
-      return { canEdit, revitModel: null, autodeskExport: null, docsImports: [],
-        references: (await list(model)).map(r => ({
-          ...r, ...sourceDownload(model, r), discipline: r.disciplines[0], source: "ifc_upload", isProjectModel: false, docsItem: null,
+      const refs = await list(model);
+      const references = await Promise.all(refs.map(async r => {
+        const version = r.versions.find(v => v.id === r.currentVersionId);
+        const allowDownload = canEdit || (version ? !!(await uploads.find(model, version.fileId, "view")) : false);
+        return {
+          ...r, ...(allowDownload ? sourceDownload(model, r) : {}), discipline: r.disciplines[0], source: "ifc_upload", isProjectModel: false, docsItem: null,
           versions: r.versions.map(v => ({
             ...v, status: "ready", source: "ifc_upload", error: null, placementBasis: "file_origin", reviewState: "accepted",
             alignment: "automatic", alignmentNote: null, alignmentRemedy: null, readyAt: v.createdAt,
           })),
-        })),
-      };
+        };
+      }));
+      return { canEdit, revitModel: null, autodeskExport: null, docsImports: [], references };
     },
     async isCurrentSource(model: string, item: Upload, query: URLSearchParams) {
       const reference = z.tuple([z.uuid()]).safeParse(query.getAll("referenceId"));
@@ -176,7 +181,7 @@ export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: Ma
       if (input.action === "link") {
         const versions = previous?.data.versions ?? [];
         if (versions.length >= 50) return null;
-        const file = await convert(model, input.fileId, allowed);
+        const file = await convert(model, input.fileId, allowed, input.confirmSharedModel);
         if (!file) return null;
         version = file.id;
         const suppliedBy = { name, organization: input.suppliedByName || null };
