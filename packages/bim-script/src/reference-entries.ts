@@ -1653,10 +1653,10 @@ export default defineScript({
   },
   {
     name: "routes.connectInto",
-    summary: "Join open ends to a run with its fittings and slope. For a drawn path, give one end, a named run and up to 100 points. Heights are above the run's level. The last leg meets it squarely (duct-dogleg). Name a riser to cross levels (riser-datum-taps). Nearest stays on the source level. Automatic routing can tap a level trunk above or below. Pump discharges and pumped runs skip gravity slope automatically, or set pumped: true.",
+    summary: "Join open ends to a run with its fittings and slope. For a drawn path, give one end, a named run and up to 100 points. Heights are above the run's level. The last leg meets it squarely (duct-dogleg). Name a riser to cross levels (riser-datum-taps). Nearest stays on the source level. An end at the trunk’s height goes straight into its side. One above or below changes height first, with square elbows or, on pressure pipe with no room for them, at 45° (horizontal-branches). A gravity branch from below is refused. Pump discharges and pumped runs skip gravity slope automatically, or set pumped: true.",
     signature: "connectInto(ctx: ScriptContext, spec: { from: readonly { elementId: string; port: string }[]; into: string; id?: string; pumped?: boolean; points?: readonly { x: Measure; y: Measure; height?: Measure }[] }): string",
     example: route(`    routes.connectInto(ctx, { from: [{ elementId: "vav-1", port: "inlet" }], into: "sa-trunk-s1", points: [{ x: units.mm(2950), y: units.mm(802.4) }, { x: units.mm(2550), y: units.mm(402.4) }] });`, '{ ids: ["vav-1", "sa-trunk-s1"] }'),
-    topics: ["connect fixtures", "connect to riser", "vertical riser", "another level", "level to level", "open end", "drain", "into", "auto connect", "many fixtures", "bottom tap", "top tap", "rooftop duct", "pumped", "force main", "sump pump", "lifted discharge", "drawn path", "dog-leg"],
+    topics: ["connect fixtures", "connect to riser", "vertical riser", "another level", "level to level", "open end", "drain", "into", "auto connect", "many fixtures", "bottom tap", "top tap", "rooftop duct", "pumped", "force main", "sump pump", "lifted discharge", "drawn path", "dog-leg", "horizontal branch", "same height", "from below"],
   },
   {
     name: "routes.legalAngles",

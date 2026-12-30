@@ -378,6 +378,7 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
       const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
       if (sloped && !(trunkGravity && isPitchedOrLevel(trunk))) return [refused(`the ${runLabel(elements, trunk)} slopes, and an end drops only into the top of a level run or a sloped drain. Move ${end.label} off the run and connect it from the side`)];
       const face = d.z < 0 ? "top" : "bottom";
+      if (face === "bottom" && gravity) return [refused("a gravity branch can't rise into the bottom of a drain")];
       return [{ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [H], elevationMm: r3(zT + (face === "top" ? halfHeight(trunk) : -halfHeight(trunk))) }] }];
     }
     // A part's connector facing up or down, off a run that flex is made in: a short rigid branch, then flex into the connector.
@@ -428,6 +429,12 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     return out;
   }
 
+  /** The last thing tried where square turns have no room: the same height change on a 45° slope. A drain's fall is its own rule. */
+  const slopedRises = (points: readonly Vec2[], zT: number, riseAt: readonly Vec2[]): Attempt[] =>
+    trunk.domain !== "pipe" || gravity || Math.abs(P.z - zT) <= 1 ? [] : riseAt.map((q) => ({
+      commands: () => [{ ...base, riseStyle: "45" as const, points: [{ ...q, elevationMm: r3(zT) }, ...points] }],
+    }));
+
   // Sideways: straight out of the end, then square into the run's side at its height there.
   const P1 = { x: r3(P.x + d.x * clear), y: r3(P.y + d.y * clear) };
   const straight = onTrunk(P);
@@ -438,6 +445,7 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     const H = straight.at;
     const mid = (k: number) => ({ x: r3(P.x + (H.x - P.x) * k), y: r3(P.y + (H.y - P.y) * k) });
     out.push(...levelWays([H], straight.z, [mid(0.5), mid(0.25), mid(0.75)]));
+    const lastResort = slopedRises([H], straight.z, [mid(0.5), mid(0.75)]);
     const sloped = Math.abs(trunk.end.z - trunk.start.z) > 1;
     if (!sloped) {
       const top = straight.z + halfHeight(trunk);
@@ -448,6 +456,14 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
         out.push({ commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face: "bottom" }, points: [H], elevationMm: r3(P.z) }] });
       }
     }
+    return [...out, ...lastResort];
+  }
+  if (facing > halfWidth(trunk) && across < 1 && Math.abs(P.z - straight.z) <= 1) {
+    // Facing the run at its own height and close to it: straight on. What fits is the router's to say, as for a longer leg.
+    out.push(route([straight.at]));
+    // Too short a leg for a straight piece: the end's own run gives up the difference, as dragging that end onto the run does.
+    const own = end.source;
+    if (!end.part && !gravity && routeSystem === system && !pumped) out.push({ commands: () => [{ type: "stretch_to_side", from: own, onto: trunk.id, idPrefix: prefix }] });
     return out;
   }
   // Approaching a horizontal pipe trunk at 45° in the downstream direction: direct 45° lateral wye join.
@@ -511,6 +527,12 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
       out.push(...faceAttempts("bottom", bottom));
       return out;
     }
+    if (facing > halfWidth(trunk) && across < 1) {
+      // Beside the run, not over it. A drain may still arrive on its own fall; otherwise the height change has no room for its fittings.
+      const rise = lengthText(Math.abs(P.z - straight.z), unitSystemOf(model));
+      const why = `${end.label} faces the ${runLabel(elements, trunk)} from ${lengthText(facing, unitSystemOf(model))} away and ${rise} ${P.z > straight.z ? "above" : "below"} it, too close for the fittings that height change takes. Shorten that run so its end is further back, or bring it to the ${runLabel(elements, trunk)}'s height`;
+      return [refused(why), ...(gravity ? [route([straight.at])] : [])];
+    }
     return [refused(`${end.label} sits over the ${runLabel(elements, trunk)} at its height, with no room to drop into it. Place it higher, or route the run below it`)];
   }
   out.push(...levelWays([P1, H], z, [P1]));
@@ -520,6 +542,25 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
 /** Half the run's height: the distance from its centreline to its top. */
 function halfHeight(trunk: RunSegment): number {
   return trunk.size.shape === "rect" || trunk.size.shape === "oval" ? trunk.size.height / 2 : trunk.size.shape === "round" ? trunk.size.diameter / 2 : 0;
+}
+
+/** Half the run's width: the distance from its centreline to its side. */
+function halfWidth(trunk: RunSegment): number {
+  const { size } = trunk;
+  return size.shape === "rect" || size.shape === "oval" ? size.width / 2 : size.shape === "round" ? size.diameter / 2 : size.shape === "pipe" ? size.nominalMm / 2 : 0;
+}
+
+/** Why a drain can't join from lower down, whatever leg was tried: null when that isn't what stops it. */
+function uphillRefusal(model: ModelState, end: SourceEnd, trunk: RunSegment, pumped: boolean | undefined): string | null {
+  const system = model.elements[trunk.systemId];
+  if (trunk.domain !== "pipe" || system?.kind !== "mep_system" || !isGravity(system.systemKind)) return null;
+  const L = planLength(trunk);
+  const from = end.part ? ({ kind: "part", partId: end.part.partId, connectorId: end.part.connectorId } as const) : ({ kind: "run_end", elementId: end.source.elementId, port: end.source.port } as const);
+  if (L < 1 || (pumped ?? isPumpedEndpoint(model.elements, from))) return null;
+  const s = Math.max(0, Math.min(1, ((end.position.x - trunk.start.x) * (trunk.end.x - trunk.start.x) + (end.position.y - trunk.start.y) * (trunk.end.y - trunk.start.y)) / (L * L)));
+  const under = trunk.start.z + (trunk.end.z - trunk.start.z) * s - end.position.z;
+  if (under <= 1) return null;
+  return `it is ${lengthText(under, unitSystemOf(model))} below the drain there, and a gravity branch can't run uphill. Bring the branch in at the drain's height or above, join the drain further downstream where it is lower, or give pumped: true for a lifted connection`;
 }
 
 /** A way that can't work, said in words (the planner reports the first one). */
@@ -651,7 +692,8 @@ function planWith(model: ModelState, request: ConnectInto, exec: Execute): { rea
       }
     }
     const first = runs[0];
-    const reason = why ?? (request.points ? "the drawn path doesn't reach it. Draw the points from the end towards the run" : "no way in fits where it sits (square into its side, with a drop, or into its top). Route the branch from the run by hand");
+    const uphill = first && !request.points ? uphillRefusal(chain.current, end, first, request.pumped) : null;
+    const reason = uphill ?? why ?? (request.points ? "the drawn path doesn't reach it. Draw the points from the end towards the run" : "no way in fits where it sits (square into its side, with a drop, or into its top). Route the branch from the run by hand");
     sources.push({ source, refused: `${end.label} can't join ${first ? `the ${runLabel(chain.current.elements, first)}` : "a run"}: ${reason}` });
   });
   return { plan: { sources, commands: steps.length > 0 ? [batchOf(steps)] : [] }, chain };
