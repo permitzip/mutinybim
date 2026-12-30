@@ -287,10 +287,11 @@ export function convertLinkedPartsImpl(ctx: ScriptContext, spec: ConvertLinkedPa
     throw new ScriptRunError("ifc.convertLinkedParts needs a spec object with `rules`.");
   }
   assertKnownOptions(spec, CONVERT_OPTIONS, "ifc.convertLinkedParts");
-  if (!Array.isArray(spec.rules) || spec.rules.length === 0) {
+  if (!Array.isArray(spec.rules as unknown) || spec.rules.length === 0) {
     throw new ScriptRunError("ifc.convertLinkedParts needs at least one mapping rule in `rules`.");
   }
-  for (const [i, rule] of spec.rules.entries()) {
+  const rules: readonly LinkedPartRule[] = spec.rules;
+  for (const [i, rule] of rules.entries()) {
     assertKnownOptions(rule, RULE_OPTIONS, `ifc.convertLinkedParts rules[${i}]`);
     if (typeof rule.partType !== "string" || !rule.partType.trim()) {
       throw new ScriptRunError(`ifc.convertLinkedParts rules[${i}] needs a non-empty partType.`);
@@ -360,7 +361,7 @@ export function convertLinkedPartsImpl(ctx: ScriptContext, spec: ConvertLinkedPa
       if (globalFilter && !globalFilter.has(el.globalId)) continue;
       if (targetLevel && !inStoreyBand(el, targetLevel.elevationMm, targetUpperMm)) continue;
 
-      const rule = spec.rules.find((r) => ruleMatches(r, el));
+      const rule = rules.find((r) => ruleMatches(r, el));
       if (!rule) {
         if (globalFilter) {
           unmatched.push({ linkedModelId: linkId, globalId: el.globalId, ifcClass: el.ifcClass, typeName: el.typeName ?? null, name: el.name || el.ifcClass });
