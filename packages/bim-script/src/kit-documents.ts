@@ -386,7 +386,7 @@ export interface TechnicalRoomFitInput extends Omit<TechnicalRoomFitSpec, "varia
   readonly variants: readonly { readonly name: string; readonly regionId: string; readonly removal?: TechnicalRoomRemovalSpec }[];
 }
 import { ScriptRunError, type ScriptContext } from "./context";
-import { editElementValues, MAX_SCRIPT_PDF_SHEETS, RENDER_ONE_SIZE, type ScriptExportRequest, type ScriptRenderRequest, type ScriptSiteZone } from "./output";
+import { editElementValues, MAX_SCRIPT_PDF_SHEETS, pngExportOptionsOf, RENDER_ONE_SIZE, type ScriptExportRequest, type ScriptRenderRequest, type ScriptSiteZone } from "./output";
 import {
   formatStandardNoteSet,
   listStandardNoteSets,
@@ -3406,9 +3406,9 @@ export interface BcfFindingLike {
 }
 
 export interface ExportModelSpec {
-  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model or selected elements; `metadata.skipped` lists what it left out and why), `"dwg"` (DWG), `"dxf"` (DXF), `"pdf"` (sheet review), `"csv"` (one schedule's rows, with `scope: { view }`), or `"<pack>.<name>"`. */
+  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model or selected elements; `metadata.skipped` lists what it left out and why), `"dwg"` (DWG), `"dxf"` (DXF), `"pdf"` (single sheet, ordered sheet set, or single view review PDF), `"png"` (saved sheet or view PNG), `"csv"` (one schedule's rows, with `scope: { view }`), or `"<pack>.<name>"`. */
   readonly format?: string;
-  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (DWG/DXF at full size in model space), or `{ sheet: "<id or number>" }` (DWG/DXF as a layout with a viewport to scale for each view, or a review PDF), or an ordered list of sheet ids or numbers in `{ sheets }` (one review PDF). */
+  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (DWG/DXF at full size in model space, review PDF, saved PNG, or schedule CSV), or `{ sheet: "<id or number>" }` (DWG/DXF as a layout with a viewport to scale for each view, review PDF, or saved PNG), or an ordered list of sheet ids or numbers in `{ sheets }` (one review PDF). */
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   /** Human-readable label shown in the tool response. */
   readonly label?: string;
@@ -7887,7 +7887,7 @@ export const documents = {
       };
     });
   },
-  /** Queues a sheet PNG image to be rasterized by the host and attached to `bim_run_script`'s answer (with review markups included by default). */
+  /** Queues a sheet PNG image to be rasterized by the host and attached to `bim_run_script`'s answer (with review markups included by default). Set `save: true` to also persist the PNG to the model's Files page (default false: transient preview only). */
   renderSheet(
     ctx: ScriptContext,
     sheetRef: string,
@@ -7907,8 +7907,15 @@ export const documents = {
       readonly maxPx?: number;
       /** Pixels wanted on the longest side, instead of `dpi` (up to 400 dpi). */
       readonly longEdgePx?: number;
+      /** Save the rendered PNG to the model or copy's Files page and return an authenticated download link (default false: transient preview only). */
+      readonly save?: boolean;
+      /** Optional file name when `save: true` (e.g. `"M-101-review.png"`). */
+      readonly fileName?: string;
     } = {},
   ): ScriptRenderRequest {
+    if (opts.fileName !== undefined && opts.save !== true) {
+      throw new ScriptRunError("documents.renderSheet: fileName requires save: true.");
+    }
     const req = onWorking(ctx, "documents.renderSheet", (model): ScriptRenderRequest => {
       const sheet = resolveSheetElement(ctx, model, sheetRef);
       return {
@@ -7925,12 +7932,22 @@ export const documents = {
       };
     });
     ctx.render(req);
+    if (opts.save === true) {
+      ctx.export({
+        target: "png",
+        scope: { kind: "sheet", sheetId: req.targetId },
+        label: req.label,
+        ...(opts.fileName?.trim() ? { fileName: opts.fileName.trim() } : {}),
+        image: pngExportOptionsOf(req),
+      });
+    }
     return req;
   },
   /**
    * Queues a view PNG image to be rasterized by the host and attached to `bim_run_script`'s answer.
    * `regionMm` is in PAPER mm of the view's printed frame (not model mm). A saved 3D view prints
    * from its camera, clipped to its 3D crop box, with linked models as halftone context.
+   * Set `save: true` to also persist the PNG to the model's Files page (default false: transient preview only).
    */
   renderView(
     ctx: ScriptContext,
@@ -7957,8 +7974,15 @@ export const documents = {
       readonly maxPx?: number;
       /** Pixels wanted on the longest side, instead of `dpi` (up to 400 dpi). */
       readonly longEdgePx?: number;
+      /** Save the rendered PNG to the model or copy's Files page and return an authenticated download link (default false: transient preview only). */
+      readonly save?: boolean;
+      /** Optional file name when `save: true` (e.g. `"Level-1-Plan.png"`). */
+      readonly fileName?: string;
     } = {},
   ): ScriptRenderRequest {
+    if (opts.fileName !== undefined && opts.save !== true) {
+      throw new ScriptRunError("documents.renderView: fileName requires save: true.");
+    }
     const crops = [opts.regionMm, opts.modelRegion, opts.around].filter((c) => c !== undefined).length;
     if (crops > 1) throw new ScriptRunError("documents.renderView takes one crop: regionMm (paper millimetres), modelRegion (model coordinates) or around (element ids).");
     if (opts.around !== undefined && (!Array.isArray(opts.around) || opts.around.length === 0)) throw new ScriptRunError("documents.renderView around is a list of element ids.");
@@ -7992,6 +8016,15 @@ export const documents = {
       };
     });
     ctx.render(req);
+    if (opts.save === true) {
+      ctx.export({
+        target: "png",
+        scope: { kind: "view", viewId: req.targetId },
+        label: req.label,
+        ...(opts.fileName?.trim() ? { fileName: opts.fileName.trim() } : {}),
+        image: pngExportOptionsOf(req),
+      });
+    }
     return req;
   },
   /**
@@ -8006,8 +8039,11 @@ export const documents = {
     assertKnownOptions(spec, EXPORT_MODEL_OPTIONS, "documents.exportModel");
     const target = (spec.format ?? "glb").trim().toLowerCase();
     if (!target) throw new ScriptRunError('documents.exportModel requires a non-empty format such as "glb", "obj", "stl", "ifc", "dwg", or "dxf".');
-    if (target === "pdf" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("sheets" in spec.scope)))) {
-      throw new ScriptRunError('PDF requires scope: { sheet: "M-101" } or scope: { sheets: ["M-101", "A-101"] }.');
+    if (target === "pdf" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("sheets" in spec.scope) && !("view" in spec.scope)))) {
+      throw new ScriptRunError('PDF requires scope: { sheet: "M-101" }, scope: { sheets: ["M-101", "A-101"] }, or scope: { view: "Floor Plan - Level 1" }.');
+    }
+    if (target === "png" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("view" in spec.scope)))) {
+      throw new ScriptRunError('PNG requires scope: { sheet: "M-101" } or scope: { view: "Floor Plan - Level 1" }.');
     }
     const isPointFile = target === "layout-points-csv";
     if (isPointFile && spec.points === undefined) throw new ScriptRunError('A layout point file needs its points: documents.exportModel(ctx, { format: "layout-points-csv", points: documents.layoutPoints(ctx, { level, include }) }).');

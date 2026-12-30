@@ -98,6 +98,15 @@ export function scriptSiteZoneCopy(z: ScriptSiteZone): ScriptSiteZone {
   };
 }
 
+/** Raster options for a saved sheet or view PNG export (`target: "png"`). */
+export type ScriptPngExportOptions = Omit<ScriptRenderRequest, "kind" | "targetId" | "label">;
+
+/** Extract the raster options of a `ScriptRenderRequest` for a paired saved PNG export. */
+export function pngExportOptionsOf(req: ScriptRenderRequest): ScriptPngExportOptions {
+  const { kind: _k, targetId: _t, label: _l, ...rest } = req;
+  return rest;
+}
+
 /** One 3D, CAD, or file export a script asks the host to run through `EXPORT_TARGET_POINT` (`ctx.export` / `documents.exportModel`). */
 export interface ScriptExportRequest {
   /** Registered export target id (for example `"glb"`, `"obj"`, `"stl"`, `"ifc"`, `"dwg"`, `"dxf"`, or `"<pack>.<name>"`). */
@@ -153,6 +162,8 @@ export interface ScriptExportRequest {
    * `rendering.renderFlythrough`). Scope is the model or a saved 3D view.
    */
   readonly render?: PresentationRenderJob;
+  /** Raster options for a saved sheet or view PNG export (`target: "png"`). */
+  readonly image?: ScriptPngExportOptions;
 }
 
 /** At most this many reports per run. */
@@ -196,7 +207,7 @@ export function pdfExportIssue(requests: readonly Pick<ScriptExportRequest, "tar
       }
       if (new Set(ids).size !== ids.length) return "Choose each sheet only once in a PDF set.";
       total += ids.length;
-    } else if (target === "pdf" && scope.kind === "sheet") total++;
+    } else if (target === "pdf" && (scope.kind === "sheet" || scope.kind === "view")) total++;
   }
   return printLimitIssue(total)?.message ?? null;
 }
@@ -322,11 +333,8 @@ export const RENDER_DPI_LIMIT = 400;
 export const RENDER_MAX_LONG_EDGE_PX = 2400;
 export const RENDER_ONE_SIZE = "Give dpi or longEdgePx, not both: longEdgePx works the dpi out.";
 
-const renderRequestSchema = z
+const renderImageFieldsSchema = z
   .object({
-    kind: z.enum(["sheet", "view"]),
-    targetId: z.string().min(1).max(200),
-    label: z.string().trim().min(1).max(160),
     regionMm: z.object({ min: ptSchema, max: ptSchema }).strict().optional(),
     modelRegionMm: z.object({ min: pt3Schema, max: pt3Schema }).strict().optional(),
     aroundIds: z.array(z.string().min(1).max(200)).min(1).max(200).optional(),
@@ -343,6 +351,19 @@ const renderRequestSchema = z
     dpi: z.number().min(20).max(RENDER_DPI_LIMIT).optional(),
     maxPx: z.number().int().min(200).max(RENDER_MAX_LONG_EDGE_PX).optional(),
     longEdgePx: z.number().int().min(200).max(RENDER_MAX_LONG_EDGE_PX).optional(),
+  })
+  .strict();
+
+export const pngExportOptionsSchema = renderImageFieldsSchema.refine(
+  (r) => r.dpi === undefined || r.longEdgePx === undefined,
+  { message: RENDER_ONE_SIZE },
+);
+
+const renderRequestSchema = renderImageFieldsSchema
+  .extend({
+    kind: z.enum(["sheet", "view"]),
+    targetId: z.string().min(1).max(200),
+    label: z.string().trim().min(1).max(160),
   })
   .strict()
   .refine((r) => r.dpi === undefined || r.longEdgePx === undefined, { message: RENDER_ONE_SIZE });
@@ -424,6 +445,7 @@ const exportRequestSchema = z
     metrics: z.custom<MetricSet>((v) => metricSetShape.safeParse(v).success, "Give the metric set as { id, metrics: [{ id, read, ... }] }").optional(),
     options: exportOptionsSchema.optional(),
     render: presentationRenderSchema.optional(),
+    image: pngExportOptionsSchema.optional(),
   })
   .strict()
   .refine((r) => r.schema === undefined || (r.target === "ifc" && (r.schema !== "IFC4" || r.scope.kind === "model")), {
@@ -434,6 +456,9 @@ const exportRequestSchema = z
   })
   .refine((r) => r.include4d !== true || acceptsWorkSchedule(r.target, r.scope.kind, r.schema), {
     message: WORK_SCHEDULE_SCOPE_ERROR, path: ["include4d"],
+  })
+  .refine((r) => r.image === undefined || (r.target === "png" && !r.render && (r.scope.kind === "sheet" || r.scope.kind === "view")), {
+    message: 'image options are for target "png" with a sheet or view scope only.', path: ["image"],
   });
 const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).superRefine((requests, ctx) => {
   const issue = pdfExportIssue(requests);

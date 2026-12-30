@@ -1714,19 +1714,20 @@ prints Showcase M-101. For another sheet, set its number explicitly in the scrip
 
 ```ts
 documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } });
+documents.exportModel(ctx, { format: "pdf", scope: { view: "Floor Plan - Level 1" } });
+documents.renderSheet(ctx, "M-101", { includeMarkups: true, save: true, fileName: "M-101-review.png" });
+documents.renderView(ctx, "Floor Plan - Level 1", { save: true, fileName: "level-1-plan.png" });
 ```
 
-This writes one review PDF per request in **Files → Sheet PDFs**. Download it
-while signed in to the model. No revision or issue mark is added. For a script
-that edits the model, the export follows the approved save.
+This writes one review file per request in **Files → Sheet PDFs**, **Files → View PDFs**, or **Files → Drawing PNGs** (previews without `save: true` remain transient and create no Files entry). Download it while signed in to the model. No revision or issue mark is added. For a script that edits the model, the export follows the approved save.
 
-For a saved sheet on an open proposal, run `branch-ifc-revisions` on Main
+For a saved sheet or view on an open proposal, run `branch-ifc-revisions` on Main
 first. With edit access to the proposal, use the complete revision array as
 `reads.linkedRevisions` on the branch. The proposal may be made from Main or
 from another open proposal. A read-only script can call
-`documents.renderSheet` or export a sheet PDF. The web assistant reads the
-saved proposal views, cuts Main's current IFC and keeps the PDF with the
-proposal. A pinned script may edit the model instead. Export the sheet in a
+`documents.renderSheet`, `documents.renderView`, or export a sheet/view PDF or PNG. The web assistant reads the
+saved proposal views, cuts Main's current IFC and keeps the exported file with the
+proposal. A pinned script may edit the model instead. Export the sheet or view in a
 separate script after the edit is saved. Other exports also require a
 separate script. Refresh the revisions if a file or placement changes: the
 refusal names the current ones.
@@ -1735,8 +1736,9 @@ Plan and reflected ceiling plan viewports use the same authorized IFC cuts as
 the web plan renderer. A missing or ambiguous storey must be resolved before
 printing. Check the returned linked plan count and print notes. Section and 3D
 viewports print native geometry only. Keep the original sheet and linked
-sources for coordination. The legacy single-sheet pack tool stores a local
-file and does not use this route.
+sources for coordination. Hosted legacy single-sheet/view PDF prints and kept PNGs
+(`bim_print_sheet_pdf`, `bim_print_view_pdf`, `bim_render_sheet_image` / `bim_render_view_image`
+with `keep_copy: true`) reuse this same hosted export storage (disk or S3) and Files access checks.
 
 ## Guests
 

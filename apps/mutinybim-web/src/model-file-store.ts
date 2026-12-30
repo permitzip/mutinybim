@@ -93,6 +93,7 @@ export interface SaveModelExportInput {
   readonly personId: string;
   readonly modelId: string;
   readonly target: string;
+  readonly scopeKind?: string;
   readonly label?: string;
   readonly fileName: string;
   readonly mime: string;
@@ -310,7 +311,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       const storageKey = `${safePerson}/exports/${safeModel}/${stamp}-${input.sha256.slice(0, 8)}-${safeFile}`;
       if (!isObjectKey(storageKey)) throw new Error("The export's file name can't be stored.");
       valueOrThrow(await store.put(storageKey, input.bytes, { contentType: input.mime }));
-      const kind: ModelFileKind = modelExportKind(input.target);
+      const kind: ModelFileKind = modelExportKind(input.target, input.scopeKind);
       const fileId = modelFileId(storageKey);
       const recorded = await options.files.record({
         modelId: baseModelId,

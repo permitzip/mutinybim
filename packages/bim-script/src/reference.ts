@@ -11326,6 +11326,7 @@ export interface ScriptRenderRequest {
   /** Pixels wanted on the longest side, instead of dpi. */
   readonly longEdgePx?: number;
 }
+export type ScriptPngExportOptions = Omit<ScriptRenderRequest, "kind" | "targetId" | "label">;
 export interface ScriptExportRequest {
   /** Format-specific settings passed to the file writer. */
   readonly options?: Readonly<Record<string, unknown>>;
@@ -11362,6 +11363,8 @@ export interface ScriptExportRequest {
   readonly findings?: readonly { readonly id: string; readonly rule: string; readonly severity: string; readonly message: string; readonly elementIds: readonly string[]; readonly linked?: readonly { readonly modelId: string; readonly globalId: string; readonly name: string; readonly ifcClass: string }[]; readonly level?: string; readonly point?: { readonly x: number; readonly y: number; readonly z: number }; readonly fixHint?: string }[];
   /** The metric set a \`metrics-json\` file computes on the saved revision. */
   readonly metrics?: MetricSet;
+  /** Raster options for a saved sheet or view PNG export (\`target: "png"\`). */
+  readonly image?: ScriptPngExportOptions;
 }
 /** One point of a layout point file, model millimetres. */
 export interface ScriptLayoutPoint { readonly name: string; readonly code: string; readonly x: number; readonly y: number; readonly z: number }
@@ -11430,7 +11433,7 @@ export interface LayoutPointSet {
 export interface ExportModelSpec {
   /** Format-specific settings passed to the file writer. */
   readonly options?: Readonly<Record<string, unknown>>;
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
+  /** Use format "pdf" with scope { sheet: "M-101" } for one review sheet, { sheets: ["M-101", "A-101"] } for one ordered PDF, or { view: "Floor Plan - Level 1" } for one standalone view review PDF. Use format "png" with scope { sheet } or { view } to save a sheet or view PNG to Files (or pass save: true to documents.renderSheet / documents.renderView / markups.renderSheet / markups.renderView). Format "ifc" writes the whole model as IFC 4.3, one level (scope { level: "Level 1" }), one model view (scope { view: "Floor Plan - Level 1" }), or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;
@@ -12105,10 +12108,14 @@ export interface RenderSheetMarkupOptions {
   readonly regionIn?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
   readonly includeMarkups?: boolean; readonly includeResolvedMarkups?: boolean; readonly monochromeSheet?: boolean;
   readonly highlightIds?: readonly string[]; readonly dpi?: number; readonly maxPx?: number; readonly longEdgePx?: number;
+  /** Save the rendered PNG to the model or copy's Files page (default false: transient preview only). */
+  readonly save?: boolean; readonly fileName?: string;
 }
 export interface RenderAllMarkedSheetsOptions {
   readonly status?: MarkupStatus | "all"; readonly mode?: "full" | "crop" | "both"; readonly maxImages?: number;
   readonly padMm?: number; readonly monochromeSheet?: boolean; readonly dpi?: number; readonly maxPx?: number; readonly longEdgePx?: number;
+  /** Save each rendered PNG to the model or copy's Files page (default false: transient previews only). */
+  readonly save?: boolean;
 }
 export interface AddSheetMarkupSpec {
   readonly id?: string; readonly points: readonly PaperPointInput[];
@@ -12144,6 +12151,8 @@ export interface RenderViewMarkupOptions {
   readonly padModelMm?: number; readonly includeMarkups?: boolean; readonly includeResolvedMarkups?: boolean;
   readonly monochromeSheet?: boolean; readonly highlightIds?: readonly string[];
   readonly dpi?: number; readonly maxPx?: number; readonly longEdgePx?: number;
+  /** Save the rendered PNG to the model or copy's Files page (default false: transient preview only). */
+  readonly save?: boolean; readonly fileName?: string;
 }
 export type MarkupRevisionStatus = "proposed" | "accepted" | "dismissed";
 /** A change attached to a markup: what it does, and the script or commands that make it. */

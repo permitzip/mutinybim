@@ -46,7 +46,9 @@ import { approvalIoFromRequest, proposalLines, branchRuleApplies, createActiveBr
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
-import { localDrawingSetToolsHost } from "@permitzip/bim-mcp-packs/drawings/local";
+import { localDrawingSetToolsHost, localRenderToolsHost } from "@permitzip/bim-mcp-packs/drawings/local";
+import type { StoredDrawingMeta } from "@permitzip/bim-mcp-packs/views/capabilities";
+import { localViewToolsHost } from "@permitzip/bim-mcp-packs/views/local";
 import type { OfferedFigures } from "@permitzip/bim-script/offered-figures";
 import { CONSEQUENCES_HEADING, consequenceLines, scriptPullRequestSchema, type MergeProposalChecks } from "@permitzip/bim-script";
 import type { ModelStore } from "./models";
@@ -1176,6 +1178,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 previewStill,
                 // In a process of its own, as pictures are: a long sheet set must never hold up everyone else on this server.
                 pdfPrinter: printPdfsApart,
+                imageRenderer: renderViewsApart,
+                ...(context?.linkedSources?.length ? { linked3d: context.linkedSources } : {}),
                 ...(context?.signal ? { signal: context.signal } : {}),
                 ...(requests.some(r => r.target === "pdf" || r.target === "dwg" || r.target === "dxf") ? { project: { id: modelId, name: modelName } } : {}),
                 ...(options.renderer ? { renderer: options.renderer } : {}),
@@ -1188,11 +1192,13 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 },
                 async persist(artifact) {
                   await authorizeDownload();
-                  if (artifact.request.target === "pdf" && !await allowed()) throw new Error(NOT_YOURS);
+                  const isDrawing = artifact.request.target === "pdf" || artifact.request.target === "png";
+                  if (isDrawing && !await allowed()) throw new Error(NOT_YOURS);
                   const saved = await saveExport({
                     personId: person.id,
                     modelId,
                     target: artifact.request.target,
+                    scopeKind: artifact.request.scope.kind,
                     label: artifact.request.label,
                     fileName: artifact.fileName,
                     mime: artifact.mime,
@@ -1200,10 +1206,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                     sha256: artifact.sha256,
                     revision: artifact.revision,
                     approvedWrite: context?.approvedWrite === true,
-                    ...(artifact.request.target === "pdf" && verifySource ? { verifySource } : {}),
+                    ...(isDrawing && verifySource ? { verifySource } : {}),
                   });
                   const acceptsBearer = options.bearerExportDownloads && (!cli || cli.target === modelId)
-                    && isBearerExport(modelExportKind(artifact.request.target), artifact.mime);
+                    && isBearerExport(modelExportKind(artifact.request.target, artifact.request.scope.kind), artifact.mime);
                   return { downloadUrl: saved.downloadUrl, ...(acceptsBearer ? { downloadAuth: DOWNLOAD_AUTH } : {}) };
                 },
               });
@@ -1415,17 +1421,65 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       return (args: unknown, extra: unknown) => track(run(args, extra));
     };
     const filesDir = path.join(options.dataDir, "assistant-files", person.id);
-    // Sets go through the app's own store, which lists them on the model's Files page; everything else stays as local files.
-    const packsHost = options.setFiles ? { drawingSet: localDrawingSetToolsHost(filesDir, {
-      setFiles: options.setFiles(person.id),
-      setFilesRefusal: async (_extra, _projectId, modelId) => {
-        if (!await accessToCopy(person.id, modelId)) return NOT_YOURS;
-        if (options.canPublishFilesFrom && !await options.canPublishFilesFrom(modelId)) {
-          return "This copy does not publish to the model's shared Files page. Use an approved shared copy to publish files.";
-        }
-        return null;
-      },
-    }) } : {};
+    const hostedDrawingLinkSeconds = 24 * 60 * 60;
+    const safeDrawingFileName = (raw: string, ext: string): string => {
+      const cleaned = raw.normalize("NFKD").replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "").slice(0, 100);
+      const base = cleaned || `drawing${ext}`;
+      return base.toLowerCase().endsWith(ext) ? base : `${base}${ext}`;
+    };
+    const hostedStoreDrawing = async (bytes: Uint8Array, mime: string, meta: StoredDrawingMeta | undefined) => {
+      if (!options.saveExport || !meta?.modelId) {
+        throw new Error("This hosted server cannot save a drawing without its model ID.");
+      }
+      const issue = hostedExportDestinationIssue(meta.modelId);
+      if (issue) throw new Error(issue);
+      const found = await accessToCopy(person.id, meta.modelId, cli?.kind === "branch");
+      if (!found || !await db.assistantGrantExists(grant.grantId)) throw new Error(NOT_YOURS);
+      if (parseBranchModelId(meta.modelId) && !await options.keepCopyExportBasis?.(meta.modelId, meta.revision)) {
+        throw new Error("The copy's exact saved revision is no longer available. Try again.");
+      }
+      const ext = mime === "image/png" ? ".png" : ".pdf";
+      const fileName = safeDrawingFileName(meta.fileName, ext);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const saved = await options.saveExport({
+        personId: person.id,
+        modelId: meta.modelId,
+        target: meta.target,
+        label: meta.label,
+        fileName,
+        mime,
+        bytes,
+        sha256,
+        revision: meta.revision,
+        approvedWrite: false,
+      });
+      return { existed: false, downloadUrl: saved.downloadUrl, expiresInSeconds: hostedDrawingLinkSeconds };
+    };
+    // Sets and legacy single-sheet/view prints & kept PNGs go through the app's own export store (disk or S3),
+    // which lists them on the exact model or copy's Files page with authenticated downloads.
+    const packsHost = {
+      ...(options.setFiles ? {
+        drawingSet: localDrawingSetToolsHost(filesDir, {
+          setFiles: options.setFiles(person.id),
+          setFilesRefusal: async (_extra, _projectId, modelId) => {
+            if (!await accessToCopy(person.id, modelId)) return NOT_YOURS;
+            if (options.canPublishFilesFrom && !await options.canPublishFilesFrom(modelId)) {
+              return "This copy does not publish to the model's shared Files page. Use an approved shared copy to publish files.";
+            }
+            return null;
+          },
+        }),
+      } : {}),
+      ...(options.saveExport ? {
+        views: localViewToolsHost(filesDir, {
+          storeSheetPdf: (_extra, _projectId, _path, bytes, meta) => hostedStoreDrawing(bytes, "application/pdf", meta),
+        }),
+        render: localRenderToolsHost(filesDir, {
+          storeSheetPdf: (_extra, _projectId, _path, bytes, meta) => hostedStoreDrawing(bytes, "application/pdf", meta),
+          storeProjectFile: (_extra, _projectId, _path, bytes, contentType, meta) => hostedStoreDrawing(bytes, contentType, meta),
+        }),
+      } : {}),
+    };
     made = createBimToolServer({
       host,
       schemas: hostedHelp ? { ...HOSTED_SCHEMAS, scripts: { project_id: LOCAL_SCHEMAS.scripts.project_id.describe(hostedHelp) } } : HOSTED_SCHEMAS,

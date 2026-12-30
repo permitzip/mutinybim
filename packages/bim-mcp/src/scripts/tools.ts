@@ -93,6 +93,7 @@ import {
   type ScriptBranchAction,
   type ScriptImpactReport,
   type ScriptExportRequest,
+  type ScriptRenderRequest,
   type ScriptOutput,
   type ScriptRunResult,
   type ScriptUndoHistory,
@@ -1518,9 +1519,9 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
       const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
       const edits = output.kind === "edits" && (output.steps > 0 || output.batches.length > 0);
       if (output.kind !== "edits" || output.analyses?.length || output.reviewActions ||
-          output.renders?.some(r => r.kind !== "sheet") ||
-          output.exports?.some(r => edits || r.target !== "pdf" || (r.scope.kind !== "sheet" && r.scope.kind !== "sheets"))) {
-        throw new ScriptToolRefusal("reads.linkedRevisions supports model edits and reports, including sheet proofs and sheet PDFs. Run other exports, analyses and review actions separately, and export after the edit is saved.");
+          output.renders?.some(r => r.kind !== "sheet" && r.kind !== "view") ||
+          output.exports?.some(r => edits || (r.target !== "pdf" && r.target !== "png") || (r.scope.kind !== "sheet" && r.scope.kind !== "sheets" && r.scope.kind !== "view"))) {
+        throw new ScriptToolRefusal("reads.linkedRevisions supports model edits and reports, including sheet/view proofs, PDFs, and saved PNGs. Run other exports, analyses and review actions separately, and export after the edit is saved.");
       }
     }
   }
@@ -4044,20 +4045,38 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           try {
             if (!args.model_id) throw new Error("Give model_id to export a saved model.");
             const target = { project_id: args.project_id, model_id: args.model_id };
-            // Re-resolve the model and sheet ids on every call, including inline scripts. A different
+            // Re-resolve the model and sheet/view ids on every call, including inline scripts. A different
             // checkout cannot match the receipt: checkedRender keys the actual branch and revision.
-            const sheetPrint = !pin && !args.request && !args.selection &&
-              exportRequests.every(r => r.target === "pdf" && !r.zip && !r.render && (r.scope.kind === "sheet" || r.scope.kind === "sheets"));
+            const drawingExport = !pin && !args.request && !args.selection &&
+              exportRequests.every(r => (r.target === "pdf" || r.target === "png") && !r.zip && !r.render && (r.scope.kind === "sheet" || r.scope.kind === "sheets" || r.scope.kind === "view"));
             const resumable = !analysisRequests.length && !renderRequests.length &&
-              (sheetPrint || (explicit && exportRequests.every(r => r.render && !r.zip)));
+              (drawingExport || (explicit && exportRequests.every(r => r.render && !r.zip)));
             const result = await checkedRender(helpers, extra, { ...target, ...(effectiveBranch ? { branch: effectiveBranch } : {}) }, run, lib.callerId,
               resumable ? { args, requests: exportRequests, startedAt } : null, async () => {
                 const model = await confirmedExportModel(helpers, extra, target, run.head);
+                const pngRequests = exportRequests.flatMap((r): ScriptRenderRequest[] =>
+                  r.target === "png" && (r.scope.kind === "sheet" || r.scope.kind === "view")
+                    ? [{ kind: r.scope.kind, targetId: r.scope.kind === "sheet" ? r.scope.sheetId : r.scope.viewId, label: r.label, ...(r.image ?? {}) }]
+                    : []);
+                let linkedSources: readonly LinkedSurfaceSource[] | undefined;
+                if (pngRequests.length > 0 && renderNeedsLinked3d(model, pngRequests)) {
+                  if (run.hostLinkedSources !== undefined) {
+                    linkedSources = run.hostLinkedSources;
+                  } else if (helpers.linkedSurfaces) {
+                    try {
+                      const fetched = await readLinked(helpers, extra, args.project_id, model.modelId);
+                      linkedSources = fetched.sources;
+                    } catch {
+                      // Non-fatal: 3D PNG renders native geometry without linked halftone context.
+                    }
+                  }
+                }
                 return writeScriptExports(helpers, extra, target, model, exportRequests, false, {
                   ...(pinnedSheet ? { pinnedSheet } : {}),
+                  ...(linkedSources?.length ? { linkedSources } : {}),
                   // A presentation render lives beyond one call. Its presence
-                  // must not make an unapproved PDF in the batch uncancellable.
-                  ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf" || r.zip) ? { signal: extra.signal } : {}),
+                  // must not make an unapproved PDF/PNG in the batch uncancellable.
+                  ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf" || r.target === "png" || r.zip) ? { signal: extra.signal } : {}),
                 });
               });
             if ("answer" in result) return result.answer;
