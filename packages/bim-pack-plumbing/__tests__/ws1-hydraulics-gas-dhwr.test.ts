@@ -903,6 +903,37 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     expect(prop!.velocityFps!).toBeLessThanOrEqual(3 + 1e-6);
   });
 
+  it("reports the same return velocity limit that the segment check and pipe sizing use", () => {
+    const settings = {
+      type: "plumbing_settings", name: PLUMBING_SETTINGS_NAME, sizingMode: "check",
+      codeRules: { water: { maxDhwrVelocityFps: 1 } },
+    } as const;
+    const project = apply(buildDhwr(25, {}), [
+      { type: "save_catalog_entry", entry: { ...settings, dhwrBySystem: { "sys-dhwr": { designFlowGpm: 2 } } } },
+    ]);
+    // 2 gpm in the drawn half-inch copper line is above 1 ft/s but below 4 ft/s.
+    const check = (model: ModelState, limit: number, over: boolean) => {
+      const report = pipeSystemReportOf(model.elements, "sys-dhwr");
+      if (report?.kind !== "water") throw Error("Expected a return pressure report");
+      expect(report.segments.map(s => s.overVelocity)).toEqual([over]);
+      expect(runSizeSystem(model, "sys-dhwr").dhwr?.maxVelocityFps).toBe(limit);
+      expect(report.dhwr?.maxVelocityFps).toBe(limit);
+      if (over) {
+        const warning = report.warnings.find(w => w.message.includes(`${limit} ft/s limit`));
+        expect(warning).toBeDefined();
+        expect(warning?.message).not.toContain("typical");
+      }
+    };
+    check(project, 1, true);
+    const system = apply(project, [
+      { type: "set_system_design", systemId: "sys-dhwr", design: { pipe: { maxVelocityFps: 4 } } },
+    ]);
+    check(system, 4, false);
+    check(apply(system, [
+      { type: "save_catalog_entry", entry: { ...settings, dhwrBySystem: { "sys-dhwr": { designFlowGpm: 2, maxVelocityFps: 2 } } } },
+    ]), 2, true);
+  });
+
   it("charges a return shutoff for its pressure loss without adding another loop of flow", () => {
     const base = buildDhwr(25, { designFlowGpm: 2 });
     const valved = apply(base, [
