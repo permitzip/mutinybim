@@ -198,6 +198,7 @@ describe("vents above a larger horizontal building drain", () => {
     expect(stacksOf(model.elements).stacks.filter(s => s.systemId === SAN.id)).toHaveLength(0);
     expect(proposal(size(model, SAN.id), "main-s1")?.role).toBe("building_drain");
     const vent = size(model, VENT.id);
+    expect(proposal(vent, "vb-s1")).toMatchObject({ ventKind: "individual_vent", carries: expect.stringMatching(/serving the 2" drain$/) });
     expect(proposal(vent, "va-s1")).toMatchObject({ ventKind: "branch_vent", dfu: 2, proposedIn: 1.25 });
     expect(vent.totalLoad).toBe(2);
   });

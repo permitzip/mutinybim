@@ -483,7 +483,7 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
     // 906.1 vents: a vent pipe that a stack's own pipe vents through (a stack vent or vent stack, and a 904.5 header where
     // several join), a vertical vent where the drains it serves come together in a stack, a vent stack in the stack catalog
     // serving a stack, and every pipe that carries one of those on to the open air.
-    const drainOf = new Map<Node, ReturnType<typeof drainServed>>();
+    const drainOf = new Map<Node, { readonly inches: number; readonly isStack: boolean }>();
     const stackClass = new Set<Node>();
     for (let i = tree.order.length - 1; i >= 0; i--) {
       const n = tree.order[i];
@@ -499,12 +499,12 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
         continue;
       }
       const drain = drainServed(model, b.served);
-      drainOf.set(n, drain);
       const ventStackRun = vertical(seg) && b.served.some((s) => s.stack !== null) && stacks.own(n) !== null;
       // 710 uses the stack column for vertical drain sizing even on a
-      // short fixture drop. Require a drainage stack for 906.1.
-      const commonStack = vertical(seg) && drain?.role === "stack" && stacks.own(drain.segment.id) !== null;
-      if (carriesStackVent || onStack || commonStack || ventStackRun) stackClass.add(n);
+      // short fixture drop. Check the catalog for both 906.1 and the label.
+      const isStack = drain?.role === "stack" && stacks.own(drain.segment.id) !== null;
+      if (drain) drainOf.set(n, { inches: drain.inches, isStack });
+      if (carriesStackVent || onStack || (vertical(seg) && isStack) || ventStackRun) stackClass.add(n);
     }
     // 906.1 note a: a stack vent or vent stack's developed length runs from its vent connection to the open air.
     const classFar = new Map<Node, number>();
@@ -592,7 +592,7 @@ export function sizeVentSystem(model: ModelState, system: MepSystem, ipc: IpcEdi
         developed = Math.max(b.farFt, farEnd(n)) - (joinsAt.get(n) ?? 0);
         const relief = b.served.some((s) => s.onDrain);
         ventKind = relief ? "relief_vent" : b.served.length === 1 ? "individual_vent" : "branch_vent";
-        carries = `${round(dfu, 2)} DFU vented, ${round(developed, 1)} ft developed length${drain ? `, serving the ${nominalLabel(drain.inches)}" ${drain.role === "stack" ? "stack" : "drain"}` : ""}`;
+        carries = `${round(dfu, 2)} DFU vented, ${round(developed, 1)} ft developed length${drain ? `, serving the ${nominalLabel(drain.inches)}" ${drain.isStack ? "stack" : "drain"}` : ""}`;
         const byTable = TABLE_710_1_2.find((r) => r.branch >= dfu - 1e-9)?.nominalIn ?? null;
         if (byTable === null && !(relief && drain)) {
           findings.push({ code: "no_size_fits", severity: "error", elementId: seg.id, message: `The ${label}: ${round(dfu, 2)} DFU is beyond Table 710.1(2), so 906.2 has no drain to halve` });
