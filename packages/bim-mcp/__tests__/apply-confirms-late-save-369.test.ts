@@ -8,6 +8,7 @@
  */
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { LOCAL_SCHEMAS, createBimToolServer, type BimToolHost, type ToolResult } from "../src";
@@ -41,18 +42,23 @@ describe("an apply whose save wasn't confirmed in time", () => {
     await models.close();
   });
 
-  async function connect(edit: (save: () => Promise<ToolResult>, turn: number) => Promise<ToolResult>) {
+  async function connect(edit: (save: () => Promise<ToolResult>, turn: number) => Promise<ToolResult>, source = SOURCE) {
     const turns = { value: 0 };
-    const slow: BimToolHost = { ...host, edit: (...asked) => edit(() => host.edit(...asked), ++turns.value) };
-    const connected = new Client({ name: "late-save", version: "1.0.0" });
+    const keyed: boolean[] = [];
+    const slow: BimToolHost = { ...host, edit: (...asked) => {
+      keyed.push(asked[2].save_key !== undefined);
+      return edit(() => host.edit(...asked), ++turns.value);
+    } };
+    const connected = new Client({ name: "late-save", version: "1.0.0" }, { capabilities: { elicitation: {} } });
+    connected.setRequestHandler(ElicitRequestSchema, async () => ({ action: "accept", content: { approve: true } }));
     client = connected;
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([createBimToolServer({ schemas: LOCAL_SCHEMAS, host: slow }).connect(b), connected.connect(a)]);
     const call = async (name: string, args: Body) => bodyOf(await connected.callTool({ name, arguments: args }) as ToolResult);
-    const preview = await call("bim_run_script", { model_id: "late", script: { source: SOURCE } });
+    const preview = await call("bim_run_script", { model_id: "late", script: { source } });
     expect(preview).toMatchObject({ status: "previewed" });
     const { args } = preview.apply_with as { args: Body };
-    return { turns, apply: () => call("bim_apply_output", args) };
+    return { turns, keyed, args, apply: () => call("bim_apply_output", args) };
   }
   const revision = async () => Number((await models.head("late"))?.revision);
 
@@ -69,6 +75,39 @@ describe("an apply whose save wasn't confirmed in time", () => {
     // Sent twice more, at once: the one save, read back.
     for (const again of await Promise.all([apply(), apply()])) expect(again).toMatchObject({ status: "saved", revision: before + 1 });
     expect(turns.value).toBe(1);
+    expect(await revision()).toBe(before + 1);
+  });
+
+  it("asks for inspection before retrying an unconfirmed edit with an export and no history key", async () => {
+    const source = SOURCE.replace("9000 });", '9000 }); ctx.export({ target: "glb", scope: { kind: "model" }, label: "After edit", fileName: "after-edit.glb" });');
+    const before = await revision();
+    const { apply, keyed } = await connect(async () => LATE, source);
+    const answer = await apply();
+    expect(keyed).toEqual([false]);
+    expect(answer).toMatchObject({ status: "not_saved_yet", save_confirmed: false });
+    expect(answer.next).toMatch(/check the model.*files.*analyses/i);
+    expect(answer.next).not.toMatch(/same apply_with.args|never saves it twice/i);
+    expect(answer).not.toHaveProperty("revision");
+    expect(await revision()).toBe(before);
+  }, 40_000);
+
+  it("recovers a delayed edit after a tool server restart without a second write", async () => {
+    const before = await revision();
+    const { apply, keyed, args } = await connect(async (save) => {
+      expect(bodyOf(await save()).status).toBe("saved");
+      return LATE;
+    });
+    expect(await apply()).toMatchObject({ status: "saved", already_saved: true, revision: before + 1 });
+    expect(keyed).toEqual([true]);
+    await client?.close();
+    const restarted = new Client({ name: "late-save", version: "1.0.0" });
+    client = restarted;
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const edit = jest.fn(host.edit);
+    await Promise.all([createBimToolServer({ schemas: LOCAL_SCHEMAS, host: { ...host, edit } }).connect(b), restarted.connect(a)]);
+    const again = bodyOf(await restarted.callTool({ name: "bim_apply_output", arguments: args }) as ToolResult);
+    expect(again).toMatchObject({ status: "saved", already_saved: true, revision: before + 1, changedIds: ["level-late"] });
+    expect(edit).not.toHaveBeenCalled();
     expect(await revision()).toBe(before + 1);
   });
 
@@ -94,6 +133,19 @@ describe("the last look for a save", () => {
     const look = jest.fn<Promise<ToolResult | null>, []>().mockResolvedValueOnce(null).mockResolvedValueOnce(saved);
     expect(await confirmSave(LATE, look, [0, 1, 1, 1])).toBe(saved);
     expect(look).toHaveBeenCalledTimes(2);
+  });
+
+  it("includes time reading history in the confirmation deadline", async () => {
+    jest.useFakeTimers();
+    try {
+      const look = jest.fn(() => new Promise<ToolResult>((resolve) => { setTimeout(() => resolve(saved), 16_000); }));
+      const pending = confirmSave(LATE, look);
+      await jest.advanceTimersByTimeAsync(16_000);
+      expect(bodyOf(await pending)).toMatchObject({ status: "not_saved_yet", save_confirmed: false });
+      expect(look).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("gives a refusal back as it is after one look", async () => {

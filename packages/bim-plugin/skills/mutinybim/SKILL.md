@@ -262,11 +262,12 @@ These hold here and in every family.
     it, suggest a valid alternative; do not try random variations. "doesn't
     take <key>" lists the keys and units it does take: resend with those,
     never drop the value silently.
-  - `not_saved_yet` → the server could not confirm the save, even after
-    looking for it in the model's history. Send `bim_apply_output` again with
-    exactly the same `apply_with.args`: it answers `saved` with the revision
-    if the edit landed, and never saves it twice. Do not send a different
-    change to compensate.
+  - `not_saved_yet` → the server could not confirm the save. Follow the
+    answer's `next` step. If it offers a history check, use the same sign-in,
+    project, model and branch and send exactly the same `apply_with.args`.
+    If it does not, or after a sign-in change or a long delay, inspect the
+    model and any files or analyses before deciding whether to retry.
+    Do not send a different change to compensate.
 - Never say a change was made because you called the tool, or because it was
   approved.
 - **Look at what you drew inside `bim_run_script` first.** After anything that

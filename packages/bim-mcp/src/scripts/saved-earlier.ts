@@ -34,10 +34,12 @@ export async function savedEarlier(session: AgentSession, saveKey: string, baseR
   }) }] } };
 }
 
-/** How long to wait before each look for a save nobody confirmed: 15.5 s in all. A long apply has answered pending by then, and the same call reads what this finds. */
-const LOOKS_MS = [0, 500, 1_000, 2_000, 4_000, 8_000] as const;
+/** Include the history reads in the deadline. Leave half a second for the last read. */
+const CONFIRM_MS = 15_500;
+const LOOKS_MS = [0, 500, 1_000, 2_000, 4_000, 7_500] as const;
 
-const CONFIRM_NEXT = "Call bim_apply_output again with exactly the same apply_with.args. It looks for this save first and never saves it twice: it answers saved with the revision if it landed, and otherwise tries again. Don't preview again or send the change another way until it answers.";
+const CONFIRM_NEXT = "With the same sign-in, project, model and branch, call bim_apply_output again with exactly the same apply_with.args. It checks available history first and may try to save again. If access or the branch changed, or after a long delay, check the model before retrying.";
+const INSPECT_NEXT = "Check the model and any requested files or analyses before retrying. Model history alone cannot confirm this whole operation. Do not send a replacement change.";
 
 const answerBody = z.record(z.string(), z.unknown());
 
@@ -62,10 +64,24 @@ function unconfirmed(result: ToolResult): Record<string, unknown> | null {
 export async function confirmSave(result: ToolResult, look: () => Promise<ToolResult | null>, looksMs: readonly number[] = LOOKS_MS): Promise<ToolResult> {
   const body = unconfirmed(result);
   if (!body) return await look() ?? result;
-  for (const waitMs of looksMs) {
-    if (waitMs > 0) await new Promise((done) => setTimeout(done, waitMs));
-    const saved = await look();
-    if (saved) return saved;
+  // An empty schedule means no history key was sent (for example, an edit with exports).
+  if (looksMs.length) {
+    const end = Date.now() + CONFIRM_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<null>((done) => { timer = setTimeout(() => done(null), CONFIRM_MS); });
+    try {
+      for (const waitMs of looksMs) {
+        const delay = Math.min(waitMs, end - Date.now() - 500);
+        if (delay > 0) await new Promise((done) => setTimeout(done, delay));
+        if (Date.now() >= end) break;
+        const saved = await Promise.race([look(), expired]);
+        if (saved) return saved;
+        if (Date.now() >= end - 500) break;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
-  return { ...result, content: [{ type: "text", text: stringifyToolJson({ ...body, save_confirmed: false, next: CONFIRM_NEXT }) }, ...result.content.slice(1)] };
+  const next = looksMs.length ? CONFIRM_NEXT : INSPECT_NEXT;
+  return { ...result, content: [{ type: "text", text: stringifyToolJson({ ...body, save_confirmed: false, next }) }, ...result.content.slice(1)] };
 }
