@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.comparePowerVariants`](#electricalcomparepowervariants): Compare two declared port graphs on one saved revision.
 - [`electrical.powerScenario`](#electricalpowerscenario): Review declared PV, inverter, storage, generator, transfer, grid and load interfaces with saved source pins.
 - [`electrical.loadBasis`](#electricalloadbasis): An electrical load basis for an engineering handoff, one row per listed consumer: a part and its electrical connector in the model, a source that declares its facts, or both.
+- [`electrical.utilityBoundary`](#electricalutilityboundary): A utility service boundary for an engineering handoff.
 - [`electrical.officeReceptacleMinimum2020`](#electricalofficereceptacleminimum2020): Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K).
 - [`electrical.schoolLightingMinimum2020`](#electricalschoollightingminimum2020): Check the NEC 2020 Table 220.12 general lighting minimum for a school or university.
 - [`electrical.racewayProduct`](#electricalracewayproduct): Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing.
@@ -43,6 +44,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.insertDisconnect`](#electricalinsertdisconnect): Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch.
 - [`electrical.removeDisconnect`](#electricalremovedisconnect): Removes a dedicated inline disconnect and restores the equipment connector to the existing panel circuit.
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
+- [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
+- [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
 
 ## electrical.placeConduitBox
 
@@ -222,6 +225,65 @@ export default defineScript({
     ctx.report("Load basis by consumer", report.rows.map((r) => ({ id: r.id, state: r.state, counted: r.counted, missing: r.missing })));
     ctx.report("Connected subtotals", report.connectedSubtotals);
     ctx.report("Full load basis report", report);
+  },
+});
+```
+
+</details>
+
+## electrical.utilityBoundary
+
+A utility service boundary for an engineering handoff. Names the service point as a part and its electrical connector, with its level, insertion point, base elevation, voltage and poles as modeled (not a surveyed point). Keeps what the utility side and the customer side each provide as stated text, reads the receiving equipment (it can be the service point's own connector), and checks that a named feeder runs from the service point's part to the receiving connector. A feeder never proves a utility connection. The project's estimate and the utility's charge are two separate amounts in minor units with their own currency, reference and pin: never converted, added or compared. An amount is evidenced only while its pin matches the digest saved on a drawing underlay (sha256, sha384 or sha512). Lists up to 20 outstanding inputs, each supplied only by a matching pin. Runs on a saved revision and edits nothing. Anything missing keeps the report unverified and is listed; it is not a service size, an availability answer or a cost. Include the parts, their part types, the feeder and the source underlays in reads.
+
+```ts
+utilityBoundary(ctx: ScriptContext, spec: UtilityBoundarySpec): UtilityBoundaryReport
+```
+
+Topics: utility boundary, service point, point of demarcation, service entrance, utility side, customer side, receiving equipment, utility charge, estimate, engineering handoff, source pin, outstanding inputs
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * A utility service boundary for a handoff to an electrical engineer (Showcase sheet G-942, third table). Read-only:
+ * nothing is edited, so there is nothing to approve. The service point is a part and its electrical connector in the
+ * model. What each side provides is kept as stated. The project's estimate and the utility's charge stay two separate
+ * amounts with their own pins: never converted or added. Not a service size, an availability answer or a cost.
+ */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["mdp", "underlay-g942-utility-letter", "underlay-g942-service-estimate"], levels: true },
+  parameters: {},
+  run(ctx) {
+    // Neither page is linked in the Showcase, so both pins read as missing and the estimate isn't evidenced.
+    const letter = (locator: string) => ({ underlayId: "underlay-g942-utility-letter", digest: "sha256:" + "5e81".repeat(16), locator });
+    const report = electrical.utilityBoundary(ctx, {
+      servicePoint: {
+        identifier: "Main service at switchboard MDP",
+        endpoint: { partId: "mdp", connectorId: "feeder" },
+        utilitySide: "Pad transformer and service conductors up to the MDP line terminals",
+        customerSide: "MDP from its line terminals, and everything downstream",
+        source: letter("Service letter, point of delivery"),
+      },
+      // The service lands on MDP's own line terminals, so no feeder is needed between the two.
+      receiving: { partId: "mdp", connectorId: "feeder" },
+      estimate: {
+        reference: "Service estimate EST-04",
+        amount: { minor: 1_850_000, currency: "USD" },
+        source: { underlayId: "underlay-g942-service-estimate", digest: "sha256:" + "c07a".repeat(16), locator: "Estimate EST-04, service line" },
+      },
+      requiredInputs: [
+        { id: "fault-current", description: "Available fault current at the service point, from the utility" },
+        { id: "metering", description: "Meter location and type" },
+        { id: "letter", description: "Signed service letter", source: letter("Service letter, signature block") },
+      ],
+    });
+    ctx.report("Service point", { ...report.servicePoint, receiving: report.receiving, sameEquipment: report.sameEquipment });
+    ctx.report("Estimate and utility charge, kept apart", { estimate: report.estimate, utilityCharge: report.utilityCharge });
+    ctx.report("Still missing", report.missing);
+    ctx.report("Full utility boundary report", report);
   },
 });
 ```
@@ -602,7 +664,7 @@ export default defineScript({
 
 ## electrical.setLuminaireIes
 
-Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type. For a checked result, supply emergencyMode, emergencyLumens or emergencyBallastFactor, emergencyRuntimeMin at connected load and emergencyEndFactor (minimum fraction maintained). Inferred sources and typical output are previews only.
+Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type. Use emergencyMode: "self_powered" for portable light towers or self-contained units that bring their own power (full output, no 90-minute derate, no building service link required, and controlled only by their own switch). For a checked result, supply emergencyMode, emergencyLumens or emergencyBallastFactor, emergencyRuntimeMin at connected load and emergencyEndFactor (minimum fraction maintained). Inferred sources and typical output are previews only.
 
 ```ts
 setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void
@@ -1188,7 +1250,7 @@ Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal
 conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
 ```
 
-Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
+Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, short EMT, nipple, ordinaryScreen, ordinary fill, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
 
 <details><summary>Example script</summary>
 
@@ -1199,7 +1261,7 @@ import { defineScript, electrical } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "service_link", "service_catalog", "determination"] },
+  reads: { calc: ["nec.conduit_fill"], kinds: ["run_segment", "run_fitting", "part", "service_link", "service_catalog", "determination"] },
   parameters: {
     segmentId: { type: "text", label: "Conduit segment id", default: "hp1-raceway-s1", maxLength: 200 },
   },
@@ -1211,6 +1273,11 @@ export default defineScript({
     const review = electrical.conduitReview(ctx, segmentId);
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
+    // Short EMT can still show the ordinary comparison. Confirm full length
+    // and nipple eligibility separately before deciding fill or adjustment.
+    if (review.status === "unverified" && review.ordinaryScreen) {
+      ctx.report("Ordinary fill and adjustment without exceptions", review.ordinaryScreen);
+    }
   },
 });
 ```
@@ -1514,6 +1581,59 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const ef = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(12), y: units.ft(8) }, mark: "EF-1" });
     electrical.setDisconnectRequirement(ctx, ef, false, "Factory integral disconnect");
+  },
+});
+```
+
+</details>
+
+## electrical.supplyStandard
+
+Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V). Include `"service_catalog"` in `reads.kinds`.
+
+```ts
+supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
+```
+
+Topics: supply standard, voltage standard, 400/230 V, 400Y/230, IEC, European, electrical_supply_standard, three-phase 400V
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const standard = electrical.supplyStandard(ctx);
+    ctx.report("Supply standard", { standard });
+  },
+});
+```
+
+</details>
+
+## electrical.setSupplyStandard
+
+Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record. Under `"iec_400_230"`, 400 V line-to-line and 230 V line-to-neutral (including 380/220 and 415/240 V nameplates) are the standard voltages: 230 V single-pole loads go on one phase and neutral, 400 V three-pole loads go on three phases, service layout and planned panels offer `400Y/230`, and `builtin:panelboard-250-400-mcb@1` provides a starter 400Y/230 V panelboard. See the network-400-230v example.
+
+```ts
+setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
+```
+
+Topics: supply standard, set supply standard, voltage standard, 400/230 V, 400Y/230, 230V single-pole, 400V three-phase, IEC, European, network-400-230v
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    electrical.setSupplyStandard(ctx, "iec_400_230");
   },
 });
 ```

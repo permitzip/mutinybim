@@ -1,6 +1,7 @@
 import { paramValue, type BimElement, type PartInstance, type MemberCandidate, type SourceInfo, type TradeAdapter, type ServiceRole } from "@permitzip/bim-kernel";
 import { bestBalancedGroup, membersVa } from "./balance";
 import { equipmentNameplate } from "./equipment";
+import { supplyStandardOf } from "../catalog/supply-standard";
 import { hasPositions, distributionOf, electricalConnectorIds, electricalConnectorOf, electricalName, feederRefusal, hotConductors, loadRefusal, phaseOfSlot, PHASE_NAMES, type DistributionInfo } from "./systems";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -109,7 +110,7 @@ export function branchRefusal(elements: Elements, src: DistributionInfo, positio
   const poles = positions.length > 0 ? positions.length : null;
   const demand = electricalConnectorOf(elements, member.part, member.connector);
   if (!demand) return `${who} has no voltage on its ${member.connector} connector; set it before circuiting it`;
-  const why = loadRefusal(who, demand, src.name, src.system);
+  const why = loadRefusal(who, demand, src.name, src.system, supplyStandardOf(elements));
   if (why) return why;
   if (poles !== null && poles !== demand.poles) return `${who} needs a ${demand.poles}-pole circuit; this circuit has ${poles} pole${poles === 1 ? "" : "s"}`;
   return null;

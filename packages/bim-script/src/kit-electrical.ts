@@ -1,4 +1,5 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { SUPPLY_STANDARD_NAME, supplyStandardOf, type SupplyStandard } from "@permitzip/bim-pack-electrical";
 import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
@@ -16,23 +17,27 @@ export type { PlacedConduitBox, PlaceConduitBoxSpec } from "./kit-run-parts";
 import { powerScenario } from "./kit-power-scenario";
 import { comparePowerVariants } from "./kit-power-variants";
 import { loadBasis } from "./kit-load-basis";
+import { utilityBoundary } from "./kit-utility-boundary";
 import { documents } from "./kit-documents";
+
+export type ElectricalSupplyStandard = SupplyStandard;
 
 export type { DeclaredPowerTransfer, DeclaredPowerVariant, PowerVariantComparisonSpec, PowerVariantComparison } from "./kit-power-variants";
 export type { PowerScenarioDevice, PowerScenarioConnection, PowerScenarioSpec, PowerScenarioReport } from "./kit-power-scenario";
 export type { LoadBasisSpec, LoadBasisConsumerInput, LoadBasisFacts, LoadBasisReport, LoadBasisRow } from "./kit-load-basis";
+export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, UtilityEndpoint } from "./kit-utility-boundary";
 
 /**
  * `electrical`: photometric & emergency egress lighting helpers for scripts.
  *
- * Keeps `@permitzip/bim-script` strictly free of direct pack imports by issuing
+ * Uses the working model for reads and issues
  * ordinary kernel edits (`save_catalog_entry`, `set_element_values`,
- * `set_view_properties`) and invoking the Electrical pack's registered
+ * `set_view_properties`) and invokes the Electrical pack's registered
  * `CALC_POINT` calculations (`electrical.photometrics_normal`,
  * `electrical.photometrics_egress`) on the script's live working model.
  */
 
-export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
+export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter" | "self_powered";
 export type LuminaireEmergencyRole = "luminaire" | "emergency_heads" | "exit_sign";
 export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
 
@@ -568,6 +573,24 @@ export interface ExtraConductor {
   readonly currentCarrying: number;
 }
 
+export type ConduitAdjustment = {
+  readonly cite: { readonly text: string };
+  readonly assumptions: string;
+  readonly review: string;
+} & ({
+  readonly status: "screen";
+  readonly currentCarrying: number;
+  readonly factor: number;
+} | {
+  readonly status: "neutral_review";
+  readonly reason: string;
+  readonly currentCarrying: null;
+  readonly factor: null;
+  readonly unresolvedNeutralLinkIds: readonly string[];
+  readonly minimumCount: { readonly currentCarrying: number; readonly factor: number };
+  readonly maximumCount: { readonly currentCarrying: number; readonly factor: number };
+});
+
 export type ConduitReview = {
   readonly segmentId: string;
   readonly linkIds: readonly string[];
@@ -575,6 +598,22 @@ export type ConduitReview = {
 } & ({
   readonly status: "unverified";
   readonly reason: string;
+  /** Conditional evidence for short EMT only. Eligibility remains unverified. */
+  readonly ordinaryScreen?: {
+    readonly exceptionApplied: false;
+    readonly comparison: "within_ordinary_limit" | "above_ordinary_limit";
+    readonly conductors: number;
+    readonly inventory: readonly {
+      readonly role: string; readonly size: string; readonly insulation: string; readonly count: number;
+    }[];
+    readonly phaseOnlyLinkIds: readonly string[];
+    readonly extraConductors: readonly (ExtraConductor & { readonly linkId: string })[];
+    readonly areaIn2: number;
+    readonly allowedIn2: number;
+    readonly fillPercent: number;
+    readonly usedPct: number;
+    readonly adjustment: ConduitAdjustment;
+  };
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
@@ -586,23 +625,7 @@ export type ConduitReview = {
   readonly areaIn2: number;
   readonly allowedIn2: number;
   readonly usedPct: number;
-  readonly adjustment: {
-    readonly cite: { readonly text: string };
-    readonly assumptions: string;
-    readonly review: string;
-  } & ({
-    readonly status: "screen";
-    readonly currentCarrying: number;
-    readonly factor: number;
-  } | {
-    readonly status: "neutral_review";
-    readonly reason: string;
-    readonly currentCarrying: null;
-    readonly factor: null;
-    readonly unresolvedNeutralLinkIds: readonly string[];
-    readonly minimumCount: { readonly currentCarrying: number; readonly factor: number };
-    readonly maximumCount: { readonly currentCarrying: number; readonly factor: number };
-  });
+  readonly adjustment: ConduitAdjustment;
 });
 
 /** Project copper wire sizes in AWG by breaker rating in amps, and branch voltage drop target in percent. */
@@ -800,6 +823,7 @@ export const electrical = {
   reviewEquipmentSupply,
   comparePowerVariants,
   loadBasis,
+  utilityBoundary,
   /** Review the selected saved fixture distributions and aiming, without exporting any IES text. */
   luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { readonly refused: string } {
     const slice = sliceOf(ctx);
@@ -1290,5 +1314,34 @@ export const electrical = {
       },
     });
     return { equipmentId: partId, disconnectRequired: required };
+  },
+
+  /**
+   * Returns the project's electrical supply voltage standard (`"north_american"` default,
+   * or `"iec_400_230"` for 400Y/230 V three-phase four-wire networks).
+   */
+  supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard {
+    return onWorking(ctx, "electrical.supplyStandard", (m) => supplyStandardOf(m.elements));
+  },
+
+  /**
+   * Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`).
+   * Under `"iec_400_230"`, 400/230 V (including 380/220 and 415/240 V nameplates) are the standard
+   * supply voltages: 230 V single-pole loads sit on one phase and neutral, 400 V three-pole loads
+   * sit on three phases, and service layout / planned panels offer `400Y/230`.
+   */
+  setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard {
+    if (standard !== "north_american" && standard !== "iec_400_230") {
+      throw new ScriptRunError(`electrical.setSupplyStandard: unknown supply standard "${String(standard)}". Pass "north_american" or "iec_400_230".`);
+    }
+    ctx.edit({
+      type: "save_catalog_entry",
+      entry: {
+        type: "electrical_supply_standard",
+        name: SUPPLY_STANDARD_NAME,
+        standard,
+      },
+    });
+    return standard;
   },
 };

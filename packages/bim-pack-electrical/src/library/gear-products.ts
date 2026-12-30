@@ -168,6 +168,7 @@ export function gearProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
     });
     const def = option.definition;
     if (slug.startsWith("disconnect-") && def.typeValues.voltage === 208) def.typeName += " · 208Y/120 V system";
+    if (slug.startsWith("disconnect-") && def.typeValues.voltage === 400) def.typeName += " · 400Y/230 V system";
     if (slug.startsWith("switchboard") || slug.startsWith("ct-cabinet")) def.hosting = "floor";
     const manual = product.model.startsWith("RS150") ? "https://norwall.com/content/norwall-pim-app/assets/documents/63ade399-0918-4c34-bc3a-f51be2d1f88d_RS125RS150InstallationA056K3962019.pdf"
       : product.model.startsWith("C150D6D A061T474") ? c150d6dSubmittal
