@@ -7667,6 +7667,16 @@ export interface StyledGanttReview {
   readonly layout: StyledGanttLayout;
   readonly rows: readonly { readonly row: number; readonly label: string | null; readonly labelCell: string; readonly stageId?: string; readonly periods: readonly GanttCellReview[]; readonly bands: readonly { readonly label: string; readonly rgb: string; readonly confidence: "explicit_fill_and_period" | "explicit_fill_and_confirmed_period"; readonly start: string; readonly endExclusive: string; readonly sourceCells: readonly string[] }[] }[];
 }
+export interface PdfGanttPageRegion { readonly kind: "pdf_page"; readonly page: number; readonly region: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } }
+export type PdfGanttEndpoint = { readonly state: "confirmed"; readonly locator: PdfGanttPageRegion; readonly date: string } | { readonly state: "pending"; readonly locator: PdfGanttPageRegion };
+export interface PdfGanttReview {
+  readonly source: { readonly underlayId: string; readonly name: string; readonly page: number; readonly sourceDigest: string | null };
+  readonly confirmedCount: number; readonly pendingCount: number; readonly invalidCount: number;
+  /** One per layout row, in order. A confirmed row has both dates; a pending row names the endpoints still waiting; an invalid row says why. */
+  readonly rows: readonly { readonly index: number; readonly id: string | null; readonly label: string | null; readonly status: "confirmed" | "pending" | "invalid"; readonly start?: string; readonly endExclusive?: string; readonly pending?: readonly ("start" | "endExclusive")[]; readonly reason?: string; readonly startAt?: PdfGanttPageRegion; readonly endExclusiveAt?: PdfGanttPageRegion }[];
+  readonly summary: string;
+  readonly scope: "person_confirmed_dates_only";
+}
 export type ActivityArtifactPin = SourceDocumentPin;
 export type ActivitySourceLocator = { readonly kind: "cells"; readonly sheet: string; readonly range: string } | { readonly kind: "page"; readonly page: number; readonly section: string } | { readonly kind: "record"; readonly key: string };
 export interface ActivityQuantityRef { readonly key: string; readonly group: string; readonly groupLabel: string; readonly measure: string; readonly amount: { readonly value: number; readonly kind: string; readonly unit: string }; readonly elementCount: number; readonly measuredFrom: string }
@@ -18776,6 +18786,84 @@ export interface LayerTakeoffOptions {
   readonly functions?: readonly string[];
 }
 /** One roof edge. Null kind: see reason. Lengths are mm, along the slope unless named plan. At a step, lengthMm and openingsMm are null: its two faces can slope differently, so only its plan length is given. */
+export interface RafterInsulationBaysSpec {
+  readonly roof: string;
+  readonly facetIndex?: number;
+  readonly rafters?: readonly string[];
+  readonly startEdge?: readonly [PlanPoint, PlanPoint];
+  readonly endEdge?: readonly [PlanPoint, PlanPoint];
+}
+export type RafterBayStatus = "candidate" | "needs_review";
+export type RafterBayBoundarySource = "explicit" | "framing_boundary" | "roof_edge" | "missing";
+export type RafterBayReviewCode =
+  | "insufficient_rafters"
+  | "ambiguous_rafter_direction"
+  | "non_parallel_rafters"
+  | "invalid_rafter"
+  | "no_clear_gap"
+  | "mismatched_underside"
+  | "no_vertical_clearance"
+  | "no_rafter_overlap"
+  | "missing_start_boundary"
+  | "missing_end_boundary"
+  | "unclear_start_boundary"
+  | "unclear_end_boundary"
+  | "boundary_outside_rafters"
+  | "outside_roof_face"
+  | "empty_span"
+  | "roof_opening"
+  | "framing_obstruction"
+  | "existing_insulation"
+  | "obstruction";
+export interface RafterBayReviewReason {
+  readonly code: RafterBayReviewCode;
+  readonly message: string;
+  readonly elementIds?: readonly string[];
+}
+export interface RafterBayPlanPoint {
+  readonly x: Measure;
+  readonly y: Measure;
+}
+export interface RafterBayPlacementInput {
+  readonly roof: string;
+  readonly facetIndex?: number;
+  readonly rafters: readonly [string, string];
+  readonly startEdge: readonly [RafterBayPlanPoint, RafterBayPlanPoint];
+  readonly endEdge: readonly [RafterBayPlanPoint, RafterBayPlanPoint];
+}
+export interface RafterBayBoundary {
+  readonly source: RafterBayBoundarySource;
+  readonly elementId?: string;
+  readonly edge?: readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }];
+}
+export interface DetectedRafterBay {
+  readonly index: number;
+  readonly status: RafterBayStatus;
+  readonly rafters: readonly [string, string];
+  readonly clearWidthMm: number | null;
+  readonly clearLengthMm: number | null;
+  readonly availableDepthMm: number | null;
+  readonly startBoundary: RafterBayBoundary;
+  readonly endBoundary: RafterBayBoundary;
+  readonly outline?: readonly { readonly x: number; readonly y: number }[];
+  readonly reasons: readonly RafterBayReviewReason[];
+  readonly placement?: RafterBayPlacementInput;
+}
+export interface ExcludedRafterNote {
+  readonly id: string;
+  readonly code: "missing_element" | "not_a_beam" | "invalid_rafter" | "non_parallel_rafter" | "outside_roof_face";
+  readonly message: string;
+}
+export interface RafterInsulationBaysPreview {
+  readonly roof: string;
+  readonly facetIndex: number | null;
+  readonly rafters: readonly string[];
+  readonly bays: readonly DetectedRafterBay[];
+  readonly candidates: readonly DetectedRafterBay[];
+  readonly needsReview: readonly DetectedRafterBay[];
+  readonly excludedRafters: readonly ExcludedRafterNote[];
+  readonly notes: readonly RafterBayReviewReason[];
+}
 export interface RoofEdge {
   readonly kind: "ridge" | "hip" | "valley" | "eave" | "rake" | "high_edge" | "flat_edge" | null;
   readonly reason?: "pitch_change" | "step" | "skew_edge";
