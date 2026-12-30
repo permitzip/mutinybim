@@ -23,7 +23,7 @@ export type TagRetargetPlan = { readonly refusal: string } | { readonly tags: re
 const words = (value: string) => value.replaceAll("_", " ");
 /** Two elements a tag can stand in for one another on: the same kind, and the same tag category. */
 function mismatch(model: ModelState, from: BimElement, to: BimElement): string | null {
-  // A shared style is not a shared run domain. Conduit can use the same tag style as duct.
+  // Different run domains can share a tag style, so compare domains directly.
   const name = (el: BimElement) => el.kind === "run_segment" || el.kind === "run_fitting" ? el.domain : words(tagStyleCategoryOf(model, el) ?? el.kind);
   const what = (el: BimElement) => (name(el) === words(el.kind) ? name(el) : `${name(el)} (${words(el.kind)})`);
   return from.kind === to.kind && name(from) === name(to) ? null : `${from.id} is a ${what(from)} and ${to.id} is a ${what(to)}`;
