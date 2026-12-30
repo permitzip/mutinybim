@@ -6,15 +6,6 @@ import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { checks, defineScript, parseScriptOutput, runScript, sliceModel, units, type FloorFinishCoverage, type FloorFinishCoverageSpec, type FloorFinishCoverageValidation, type ModelSlice } from "../src";
 
-it("reports missing options from untyped scripts before accessing the working model", () => {
-  const ctx = {} as Parameters<typeof checks.validateFloorFinishCoverage>[0];
-  for (const missing of [null, undefined]) {
-    expect(checks.validateFloorFinishCoverage(ctx, missing as never)).toMatchObject({ status: "not_verified" });
-    expect(() => checks.configureFloorFinishCoverage(ctx, missing as never)).toThrow(/checks.configureFloorFinishCoverage accepts/);
-    expect(() => checks.confirmFloorFinishExclusion(ctx, missing as never)).toThrow(/checks.confirmFloorFinishExclusion accepts/);
-  }
-});
-
 const rect = (left: number, right: number, bottom = 0, top = 3000) => [
   { x: left, y: bottom }, { x: right, y: bottom }, { x: right, y: top }, { x: left, y: top },
 ];
@@ -328,6 +319,24 @@ it("keeps the inclusive limit for a fine exclusion on a translated zone", async 
 });
 
 describe("floor-finish coverage validation, guard configuration, and confirmation (#1834)", () => {
+  it("reports missing options from untyped scripts without staging changes", async () => {
+    const script = defineScript({
+      kind: "layout",
+      reads: { all: true },
+      parameters: {},
+      run(ctx) {
+        for (const missing of [null, undefined]) {
+          ctx.report(String(missing), checks.validateFloorFinishCoverage(ctx, missing as never));
+          expect(() => checks.configureFloorFinishCoverage(ctx, missing as never)).toThrow(/checks.configureFloorFinishCoverage accepts/);
+          expect(() => checks.confirmFloorFinishExclusion(ctx, missing as never)).toThrow(/checks.confirmFloorFinishExclusion accepts/);
+        }
+      },
+    });
+    const slice = sliceModel(saved, script.manifest.reads, [], SERVER_FEATURES);
+    const out = await runScript(script, { slice, values: {}, scriptHash: "missing-coverage-options" });
+    expect(out.report?.map(row => row.value)).toMatchObject([{ status: "not_verified" }, { status: "not_verified" }]);
+  });
+
   it("returns needs_target when no confirmed target or targetId is supplied", async () => {
     const script = defineScript({
       kind: "layout",
