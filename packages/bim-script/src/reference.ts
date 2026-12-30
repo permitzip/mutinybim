@@ -8550,6 +8550,7 @@ export interface SheetSummary {
   readonly title: string;
   readonly discipline: string | null;
   readonly group: string | null;
+  readonly numberingScope: string | null;
   readonly sortOrder: number | null;
   /** The title block the sheet prints with: a library or custom title block's name, else the built-in id. */
   readonly titleBlock: string | null;
@@ -18740,6 +18741,84 @@ export interface LayerTakeoffOptions {
   readonly functions?: readonly string[];
 }
 /** One roof edge. Null kind: see reason. Lengths are mm, along the slope unless named plan. At a step, lengthMm and openingsMm are null: its two faces can slope differently, so only its plan length is given. */
+export interface RafterInsulationBaysSpec {
+  readonly roof: string;
+  readonly facetIndex?: number;
+  readonly rafters?: readonly string[];
+  readonly startEdge?: readonly [PlanPoint, PlanPoint];
+  readonly endEdge?: readonly [PlanPoint, PlanPoint];
+}
+export type RafterBayStatus = "candidate" | "needs_review";
+export type RafterBayBoundarySource = "explicit" | "framing_boundary" | "roof_edge" | "missing";
+export type RafterBayReviewCode =
+  | "insufficient_rafters"
+  | "ambiguous_rafter_direction"
+  | "non_parallel_rafters"
+  | "invalid_rafter"
+  | "no_clear_gap"
+  | "mismatched_underside"
+  | "no_vertical_clearance"
+  | "no_rafter_overlap"
+  | "missing_start_boundary"
+  | "missing_end_boundary"
+  | "unclear_start_boundary"
+  | "unclear_end_boundary"
+  | "boundary_outside_rafters"
+  | "outside_roof_face"
+  | "empty_span"
+  | "roof_opening"
+  | "framing_obstruction"
+  | "existing_insulation"
+  | "obstruction";
+export interface RafterBayReviewReason {
+  readonly code: RafterBayReviewCode;
+  readonly message: string;
+  readonly elementIds?: readonly string[];
+}
+export interface RafterBayPlanPoint {
+  readonly x: Measure;
+  readonly y: Measure;
+}
+export interface RafterBayPlacementInput {
+  readonly roof: string;
+  readonly facetIndex?: number;
+  readonly rafters: readonly [string, string];
+  readonly startEdge: readonly [RafterBayPlanPoint, RafterBayPlanPoint];
+  readonly endEdge: readonly [RafterBayPlanPoint, RafterBayPlanPoint];
+}
+export interface RafterBayBoundary {
+  readonly source: RafterBayBoundarySource;
+  readonly elementId?: string;
+  readonly edge?: readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }];
+}
+export interface DetectedRafterBay {
+  readonly index: number;
+  readonly status: RafterBayStatus;
+  readonly rafters: readonly [string, string];
+  readonly clearWidthMm: number | null;
+  readonly clearLengthMm: number | null;
+  readonly availableDepthMm: number | null;
+  readonly startBoundary: RafterBayBoundary;
+  readonly endBoundary: RafterBayBoundary;
+  readonly outline?: readonly { readonly x: number; readonly y: number }[];
+  readonly reasons: readonly RafterBayReviewReason[];
+  readonly placement?: RafterBayPlacementInput;
+}
+export interface ExcludedRafterNote {
+  readonly id: string;
+  readonly code: "missing_element" | "not_a_beam" | "invalid_rafter" | "non_parallel_rafter" | "outside_roof_face";
+  readonly message: string;
+}
+export interface RafterInsulationBaysPreview {
+  readonly roof: string;
+  readonly facetIndex: number | null;
+  readonly rafters: readonly string[];
+  readonly bays: readonly DetectedRafterBay[];
+  readonly candidates: readonly DetectedRafterBay[];
+  readonly needsReview: readonly DetectedRafterBay[];
+  readonly excludedRafters: readonly ExcludedRafterNote[];
+  readonly notes: readonly RafterBayReviewReason[];
+}
 export interface RoofEdge {
   readonly kind: "ridge" | "hip" | "valley" | "eave" | "rake" | "high_edge" | "flat_edge" | null;
   readonly reason?: "pitch_change" | "step" | "skew_edge";
