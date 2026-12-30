@@ -1810,6 +1810,8 @@ describe("createShowcaseDemoModel", () => {
       "A-301",
       "A-302",
       "A-501",
+      "A-601",
+      "A-602",
       "BA-101",
       "BA-102",
       "BA-103",
@@ -2431,7 +2433,7 @@ describe("createShowcaseDemoModel", () => {
         expect(proof.findings).toEqual([]);
         expect(proof.counts).toEqual({
           collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0,
-          title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0, faces_unordered: 0,
+          title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, schedule_overflow: 0, note_overhang: 0, faces_unordered: 0,
         });
         const arm = model.elements["showcase-skins-arm-up"];
         const type = arm?.kind === "part" ? model.elements[arm.typeId] : undefined;
@@ -3595,6 +3597,12 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["MATCHES", "DIFFERS", "NEW POINT", "NOT COMPARABLE", "BM-4"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "c134-review")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "A-602") {
+        // Only the rows left over from A-601's two columns, so the sheet is sparse (split-schedule.test.ts).
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed).toContain(drawingCaps("MARK"));
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-a602")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-148") {
         // One live block of fixture units and their sources, no views (showcase-fixture-unit-sources.test.ts).

@@ -36,7 +36,7 @@ const openings: ScheduleDefinitionV2 = {
 export function showcaseSplitSchedule(): readonly Command[] {
   const column = (id: string, sheetId: string, x: number): Command => ({ type: "add_schedule_section", viewportId: `vp-a601-${id}`, viewId: VIEW, sheetId, topLeft: { x, y: TOP } });
   return [
-    { type: "create_view", viewId: VIEW, name: "Door, window and opening schedule", viewType: "schedule", props: { scheduleV2: openings } },
+    { type: "create_view", viewId: VIEW, name: "Door, window and opening schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: openings } },
     { type: "create_sheet", sheetId: FIRST, number: "A-601", name: "DOOR, WINDOW AND OPENING SCHEDULE", discipline: "architecture", group: "Architectural", sortOrder: 601 },
     { type: "create_sheet", sheetId: SECOND, number: "A-602", name: "DOOR, WINDOW AND OPENING SCHEDULE, CONTINUED", discipline: "architecture", group: "Architectural", sortOrder: 602 },
     column("1", FIRST, 25),
