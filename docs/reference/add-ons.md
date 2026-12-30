@@ -246,7 +246,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Commands | 6 |
 | Derived-zone rules | 1 |
 | Detailed part models | 83 |
-| Element classes | 52 |
+| Element classes | 54 |
 | Element completion on drawing | 1 |
 | Element kinds | 3 |
 | Field providers | 4 |
@@ -257,7 +257,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Linked model elements as reference geometry | 2 |
 | Lint rules | 59 |
 | Materials | 12 |
-| Measure rules | 8 |
+| Measure rules | 9 |
 | Network adapters | 1 |
 | Pack reads | 2 |
 | Parameter sets | 1 |

@@ -141,16 +141,17 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       fix: `Set cutHeightMm, viewBottomMm and viewTopMm. A foundation plan might use a ${length(600)} cut, a bottom of ${length(-1500)} and a top of ${length(1200)}.`,
     });
   }
-  const bottom = view.viewType === "floor_plan" && range.lowMm !== null ? range.lowMm : null;
+  const shownAs = organizationDisplay(model, view);
+  const bottom = props.level && view.viewType === "floor_plan" ? range.lowMm : null;
   const floor = viewFloor(model, view);
   const under = bottom === null ? [] : elements.flatMap((e) => {
     const el = e.reason === "outside the view range" && e.kind === "part" ? model.elements[e.id] : undefined;
     const z = el && elementHeightRange(model, el, floor);
-    return el && z && z[1] < floor + bottom && inCrop?.(el) !== false ? [{ name: e.mark ?? e.id, baseMm: z[0] - floor, topMm: z[1] - floor }] : [];
+    return el && z && z[1] < floor + bottom && inCrop?.(el) !== false && shownAs(el).visible ? [{ name: e.mark ?? e.id, baseMm: z[0] - floor, topMm: z[1] - floor }] : [];
   });
   if (bottom !== null && under.length > 0) {
     const one = under.length === 1;
-    const lowest = Math.min(...under.map((u) => u.baseMm));
+    const lowest = under.reduce((low, u) => Math.min(low, u.baseMm), Infinity);
     const locked = resolveViewProps(model.elements, raw);
     const where = locked.template && locked.lockedGroups.has("view_range") ? ` on its template ${locked.template.name}, which sets its view range` : "";
     const height = (mm: number) => (Math.abs(mm) < 1 ? "at the level" : `${length(Math.abs(mm))} ${mm < 0 ? "below" : "above"} the level`);
@@ -186,7 +187,6 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
     });
   }
   // Only what the setting would bring back: not framing off the crop, or hidden by a group or phase as well.
-  const shownAs = organizationDisplay(model, view);
   const overhead = elements.flatMap((e) => {
     const found = e.reason === "above the cut plane" ? model.elements[e.id] : undefined;
     const el = found && inCrop?.(found) !== false && shownAs(found).visible ? found : undefined;

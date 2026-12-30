@@ -2770,6 +2770,13 @@ export default defineScript({
     topics: ["metal deck", "steel deck", "bare deck", "roof deck", "canopy", "1.5B", "3PLN", "Vulcraft", "gauge", "span direction", "load path", "struct.metal_deck", "structure"],
   },
   {
+    name: "structural.steelJoist",
+    summary: "Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.joist_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.",
+    topics: ["open web steel joist", "joist girder", "SJI", "bar joist", "OWSJ", "steel roof joist", "joist loads", "panel point load", "coordination envelope", "steel joists"],
+    signature: "steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string",
+    example: kitExampleSource("open-web-steel-joists"),
+  },
+  {
     name: "structural.metalDeckChecks",
     summary: "Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span. Each result is `ok`, `over` or `not_checked` with the reason; a missing value or source is `not_checked`, never a pass. Wind uplift and diaphragm shear are never checked. Include beams and slabs in the script's reads.",
     signature: "metalDeckChecks(ctx: ScriptContext, deckIds?: string | readonly string[]): MetalDeckCheck[]",
@@ -9687,6 +9694,13 @@ export default defineScript({
     topics: ["showcase", "snapshot", "public walkthrough", "embed", "portfolio", "release", "guest-start", "publish", "drawings"],
   },
   {
+    name: "rendering.walkStart",
+    summary: "Preview where Walk starts and which way it faces in the whole building. Place 0 is the central spot. Try 0 through 15 for the usual entry positions. Returns the room or floor id, elevation and plan points at and toward in millimetres, or null without a room or slab. Checks the standard body width against the outline. Furniture, view crops and saved cameras are outside this preview. Needs reads: { all: true }.",
+    signature: "walkStart(ctx: ScriptContext, place?: number): RenderingWalkStart | null",
+    example: kitExampleSource("walk-map"),
+    topics: ["walk start", "starting position", "walk direction", "walk heading", "walk entry", "walk together", "walkthrough"],
+  },
+  {
     name: "rendering.walkMap",
     summary: "Read the floor plan on the Walk minimap at a foot elevation above project zero. Returns slab and room outlines, wall segments with door gaps and bounds in project millimetres (x east, y north), or null without plan geometry. Needs reads: { all: true }. Only the live viewer adds your heading and other walkers’ initials during a meeting.",
     signature: "walkMap(ctx: ScriptContext, elevation: Measure): RenderingWalkMap | null",
@@ -11167,6 +11181,7 @@ const authoredRecipes = defineRecipes([
       "rendering.setSiteContext",
       "rendering.realisticView",
       "rendering.walkMap",
+      "rendering.walkStart",
       "rendering.walkthroughPreset",
       "rendering.showcaseSnapshot",
       "rendering.showcaseRelease",

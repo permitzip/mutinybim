@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "open-web-steel-joists", title: "Open-web steel joists and joist girders",
+    builds: "Places a 40 ft open-web joist and a 30 ft joist girder. Schedules the specified total and live loads per foot and per panel point. The rectangular envelopes reserve space for coordination.",
+    topics: ["structural.steelJoist", "open web steel joist", "joist girder", "SJI", "bar joist", "joist loads", "OWSJ"] },
   { name: "timber-joint-bevel", title: "Define, verify, and bevel a post head under a sloped rafter",
     builds: "Builds an 80 × 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise sloped rafter, explicitly defines a flush bearing joint, verifies the 47.4 mm overlap and 47.4 mm gap before cutting, previews the bevel geometry, applies the head bevel, and confirms zero gap/overlap in Coordination.",
     topics: ["timber joint", "post to rafter", "bevel post head", "flush bearing", "memberJoint", "verifyMemberJoint", "previewMemberJoint", "applyMemberJoint", "setColumnHeadCut", "sloped rafter", "gable framing", "notch"] },
@@ -679,7 +682,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
-  { name: "walk-map", title: "Floor plan on the Walk minimap", fixture: "showcase", builds: "Reports the floor, bounds and number of outlines and wall runs at a chosen height in the building.", topics: ["walk map", "minimap", "floor plan", "walk together", "wayfinding", "meeting map"] },
+  { name: "walk-map", title: "Floor plan on the Walk minimap", fixture: "showcase", builds: "Reports two default Walk starts and headings, plus the floor, bounds and number of outlines and wall runs at a chosen height.", topics: ["walk map", "minimap", "floor plan", "walk together", "wayfinding", "meeting map"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
   { name: "check-articulated-yard", title: "Replay a changing-articulation yard vehicle beside two posts", fixture: "showcase", builds: "G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.", topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "turning circle", "checks.articulatedYard", "G-473"] },
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },

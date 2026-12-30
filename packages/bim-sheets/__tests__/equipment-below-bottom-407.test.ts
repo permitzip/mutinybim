@@ -139,6 +139,15 @@ describe("why equipment is missing", () => {
     });
   });
 
+  it("does not suggest a range change for equipment that would stay hidden by a group", () => {
+    const m = withPlan({ viewBottomMm: 0 }, "floor_plan", [
+      { type: "create_group", groupId: "omit", name: "Separate study", defaultVisibility: "hide" },
+      { type: "assign_elements_to_group", ids: ["under", "deep"], groupId: "omit" },
+    ]);
+    expect(finding(m)).toBeUndefined();
+    expect(shown(run(m, { type: "set_view_properties", viewId: "v", props: { equipmentBelowBottom: true } }))).toEqual(["on"]);
+  });
+
   it("isn't said when nothing is hidden that way", () => {
     expect(finding(withPlan({}))).toBeUndefined();
     expect(finding(withPlan({ viewBottomMm: -9 * FT }))).toBeUndefined();
