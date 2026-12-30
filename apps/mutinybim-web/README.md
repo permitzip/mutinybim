@@ -1112,8 +1112,9 @@ go, once its file holds every change, and read again when next asked for. Above
 has used for 90 seconds go at once, the one used longest ago first. When a large
 model is waiting for room, or the heap is 90 % full, the 90 seconds don't count.
 Files over 8 MB are read one
-after another. A large one that doesn't fit waits up to 20 seconds, and then the
-page or assistant hears that the server is full. No file is taken to need more
+after another. A large one that doesn't fit waits about 20 seconds, up to 28 while
+memory is still being collected, and then the page or assistant hears that the
+server is full. That memory is collected in steps beside other work. No file is taken to need more
 than half the heap before it is read, so a very large one can still open; if it
 turns out not to fit, reading stops with the same message. The log says when a model is
 let go, when memory fills up and when a model is refused, with sizes and counts

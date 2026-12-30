@@ -529,7 +529,7 @@ export function pipeFamilyFit(family: FittingFamily, f: FittingFitContext): stri
       if (Math.abs(branchAngle - 90) <= 1) {
         return `A ${family.name.toLowerCase()} takes its branch at ${info.branch.angleDeg}°; this branch leaves square to the run, so use a combination wye & 1/8 bend`;
       }
-      return `A ${family.name.toLowerCase()} takes its branch at ${info.branch.angleDeg}°; this branch leaves at ${Math.round(branchAngle)}°, so use a wye (${Math.round(branchAngle)}°)`;
+      return `A ${family.name.toLowerCase()} takes its branch at ${info.branch.angleDeg}°; this branch leaves at ${Math.round(branchAngle * 10) / 10}°${Math.abs(branchAngle - 45) <= 1 ? ", so use a wye" : ""}`;
     }
   }
   return null;

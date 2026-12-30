@@ -417,6 +417,7 @@ export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from ".
 import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
 import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+import { asMeasure, planOpeningFromCad, type OpeningFromCadResult, type OpeningFromCadSpec } from "./underlay-opening";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
@@ -2763,6 +2764,9 @@ const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true, options: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
+const CAD_OPENING_OPTIONS = knownOptionKeys<OpeningFromCadSpec>({
+  underlay: true, line: true, wall: true, openingLayers: true, height: true, sill: true, tolerance: true, id: true, mark: true,
+});
 const BCF_IMPORT_PREVIEW_OPTIONS = knownOptionKeys<Pick<BcfImportScriptOptions, "projectId">>({ projectId: true });
 const BCF_IMPORT_APPLY_OPTIONS = knownOptionKeys<BcfImportScriptOptions>({ projectId: true, topics: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
@@ -8573,6 +8577,25 @@ export const documents = {
     const slice = sliceOf(ctx);
     if (!slice) throw new ScriptRunError("Read the saved opening, host wall, level and both underlays before checking revision impacts.");
     return reviewUnderlayOpeningImpacts(sliceAsModel(slice), beforeId, afterId, opts.openingIds, mm(opts.grid, "Comparison grid"));
+  },
+  /**
+   * Places one unfilled opening in a wall from one line of a linked DXF or DWG. Give the line by its two ends in
+   * drawing units, exactly as the drawing has them, and name the opening layers: the line must be a stored line on
+   * one of them, not part of an arc or polyline. Both ends, mapped through the drawing's saved scale and placement,
+   * must lie on the wall's centreline within `tolerance` (default 5 mm); the line gives the width and centre, `height`
+   * and `sill` the rest. Otherwise it returns `not_placed` with the reason and stages nothing. The opening keeps the
+   * drawing, layer and line ends in its values, and the usual preview and approval apply.
+   */
+  openingFromCad(ctx: ScriptContext, spec: OpeningFromCadSpec): OpeningFromCadResult {
+    assertKnownOptions(spec, CAD_OPENING_OPTIONS, "documents.openingFromCad");
+    const id = spec.id ?? ctx.id("cad-opening");
+    const planned = onWorking(ctx, "documents.openingFromCad", (model) => {
+      try { return planOpeningFromCad(model, spec, id); }
+      catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+    });
+    if (!planned.ok) return { status: "not_placed", reason: planned.reason };
+    ctx.edit(planned.command);
+    return { status: "staged", openingId: id, wall: planned.command.hostId, layer: planned.layer, along: asMeasure(planned.alongMm), width: asMeasure(planned.widthMm) };
   },
   /** Checks points on a saved underlay against exact native site benchmarks, without editing the model. */
   reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview {
