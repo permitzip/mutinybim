@@ -60916,6 +60916,35 @@ export default defineScript({
 });
 ```
 
+## Compare diffuser layouts across occupied seats
+
+Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves.
+
+Run it: `npm run example -- supply-layouts --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/supply-layouts.ts`](../../packages/bim-script/examples/supply-layouts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Supply options", thermal.rankSupplyLayouts({
+      maxSpeedMps: 0.25, toleranceK: 2, probes: [{ id: "desk", caseId: "peak", targetC: 24 }],
+      layouts: [
+        { id: "base", blockers: [], diffusers: [{ id: "S1", xyzMm: [2100,3000,2700] }],
+          observations: { desk: { runId: "base-hot", speedMps: 0.31, operativeC: 24 } } },
+        { id: "east", blockers: [], diffusers: [{ id: "S1", xyzMm: [3600,3000,2700] }],
+          observations: { desk: { runId: "east-hot", speedMps: 0.15, operativeC: 24.5 } } },
+      ],
+    }));
+  },
+});
+```
+
 ## A velocity heatmap from an external CFD slice
 
 Draw a synthetic 40 by 32 speed grid with null masks and a fixed m/s scale. Replace the run on the same M-792 floor plan.

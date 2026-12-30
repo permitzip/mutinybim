@@ -26,6 +26,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.setTracerPassages`](#thermalsettracerpassages): Attach OpenFOAM duct cells or other solver samples inside round ducts, pipes or hoses to a timed tracer volume.
 - [`thermal.setTracerVolume`](#thermalsettracervolume): Run OpenFOAM separately or use another external CFD solver.
 - [`thermal.setVelocitySlice`](#thermalsetvelocityslice): Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets.
+- [`thermal.rankSupplyLayouts`](#thermalranksupplylayouts): Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases.
 - [`thermal.verifyEquipmentCutSheet`](#thermalverifyequipmentcutsheet): Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).
 - [`thermal.listWeatherStations`](#thermallistweatherstations): Return the 8 built-in offline ASHRAE 169 climate-zone EPW starter weather station descriptors (`ref`, `climateZone`, `city`, `region`, `wmoStation`, `latitudeDeg`, `longitudeDeg`).
 - [`thermal.siteClimate`](#thermalsiteclimate): The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning).
@@ -1743,6 +1744,45 @@ export default defineScript({
     thermal.setVelocitySlice(ctx, plan, { ...basis, replacesRunId: "sample-A", runId: "sample-B", ranAt: "2026-01-02T00:00:00Z", rows: samples(0.62) });
     ctx.report("Synthetic velocity field", { spaceId, plan, sheet, runId: "sample-B" });
     ctx.label("Refresh synthetic speed overlay on M-792");
+  },
+});
+```
+
+</details>
+
+## thermal.rankSupplyLayouts
+
+Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves.
+
+```ts
+rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult
+```
+
+Topics: diffuser placement, rank supply layouts, drafts at desks
+
+Search phrases: diffuser placement, rank supply layouts, drafts at desks
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Supply options", thermal.rankSupplyLayouts({
+      maxSpeedMps: 0.25, toleranceK: 2, probes: [{ id: "desk", caseId: "peak", targetC: 24 }],
+      layouts: [
+        { id: "base", blockers: [], diffusers: [{ id: "S1", xyzMm: [2100,3000,2700] }],
+          observations: { desk: { runId: "base-hot", speedMps: 0.31, operativeC: 24 } } },
+        { id: "east", blockers: [], diffusers: [{ id: "S1", xyzMm: [3600,3000,2700] }],
+          observations: { desk: { runId: "east-hot", speedMps: 0.15, operativeC: 24.5 } } },
+      ],
+    }));
   },
 });
 ```

@@ -1438,6 +1438,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("velocity-slice"),
   },
   {
+    name: "thermal.rankSupplyLayouts",
+    summary: "Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves.",
+    topics: ["diffuser placement", "rank supply layouts", "drafts at desks"],
+    searchPhrases: ["diffuser placement", "rank supply layouts", "drafts at desks"],
+    signature: "rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult",
+    example: kitExampleSource("supply-layouts"),
+  },
+  {
     name: "thermal.verifyEquipmentCutSheet",
     summary: "Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).",
     topics: ["thermal", "energyplus", "cut sheet", "verify", "curve", "performance curve", "chiller", "fan", "coil", "monotonic", "part_type", "sections"],
@@ -19212,6 +19220,23 @@ export interface EnergyPlusRunPeriodSpec {
   readonly endMonth: number;
   readonly endDay: number;
 }
+export interface RankSupplyLayoutsSpec {
+  readonly maxSpeedMps: number;
+  readonly toleranceK: number;
+  readonly probes: readonly { readonly id: string; readonly caseId: string; readonly targetC: number }[];
+  readonly layouts: readonly {
+    readonly id: string; readonly blockers: readonly string[];
+    readonly diffusers: readonly { readonly id: string; readonly xyzMm: readonly [number, number, number] }[];
+    readonly observations: Readonly<Record<string, { readonly runId: string; readonly speedMps: number; readonly operativeC: number }>>;
+  }[];
+}
+export interface RankSupplyLayoutsResult {
+  readonly proposal: string | null;
+  readonly ranked: readonly { readonly id: string; readonly worst: number; readonly controllingProbe: string;
+    readonly squared: number; readonly runs: readonly string[]; readonly diffusers: RankSupplyLayoutsSpec["layouts"][number]["diffusers"] }[];
+  readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
+}
+
 export interface RunEnergyPlusSpec {
   readonly label?: string;
   readonly weatherId?: string;

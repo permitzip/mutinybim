@@ -39,6 +39,7 @@ import {
   SPACE_THERMAL_PARAM,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
+  rankSupplyLayouts, type RankSupplyLayoutsSpec, type RankSupplyLayoutsResult,
   STAGED_UNIT_CHART_ID,
   RunInputRefusal,
   UNIT_VENTILATION_CHART_ID,
@@ -461,6 +462,8 @@ export interface RunEnergyPlusSpec {
 }
 
 /** What `placeVentilationChart` draws. */
+export type { RankSupplyLayoutsSpec, RankSupplyLayoutsResult };
+
 export interface VentilationChartSpec {
   readonly unit: string | { readonly id: string };
   /** `co2`: the unit's sensor against its most crowded room. `outdoor_air`: the airflow against what the rooms need. */
@@ -1182,6 +1185,11 @@ export const thermal = {
       }
     });
     ctx.edit(cmd);
+  },
+
+  /** Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves. */
+  rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult {
+    return rankSupplyLayouts(spec);
   },
 
   /**
