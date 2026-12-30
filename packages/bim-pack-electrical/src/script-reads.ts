@@ -31,7 +31,7 @@ import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
 import { exportRadianceScene } from "./photometrics/radiance-export";
 import { DaylightStudyError, evaluateDaylightStudy } from "./photometrics/daylight-study";
 import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
-import { loadScenarioScopeProblem, loadScenarios, loadScenariosSchema, scenarioPanelId } from "./load-scenarios";
+import { LOAD_SCENARIO_KINDS, loadScenarioScopeProblem, loadScenarios, loadScenariosSchema, scenarioPanelId } from "./load-scenarios";
 import { readRacewayProduct } from "./conduit/manufactured";
 import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitInternalAreas, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
 
@@ -505,13 +505,18 @@ const TRANSFORMER_INPUT = z.object({
 }).strict();
 
 /** `electrical.transformer_candidates`: the types compared with one board's need, or why they can't be. */
-export function transformerCandidatesRead(model: ModelState, input: unknown) {
+export function transformerCandidatesRead(model: ModelState, input: unknown, scope?: PackReadScope) {
   const parsed = TRANSFORMER_INPUT.safeParse(input);
   if (!parsed.success) return issuesIn(parsed.error);
-  const { data } = parsed, panelId = findPanelId(model.elements, data.panel);
-  if (!panelId) return noPanel(model.elements, data.panel);
-  const sourceId = data.source === undefined ? undefined : findPanelId(model.elements, data.source);
-  if (data.source !== undefined && !sourceId) return noPanel(model.elements, data.source);
+  const { data } = parsed;
+  const needed = [...LOAD_SCENARIO_KINDS, "level", "room", "space", "zone", "determination", "view"] as const;
+  const missing = scope ? needed.filter(kind => !scope.holdsAll(kind)) : [];
+  if (missing.length) return { refused: `A transformer comparison needs the complete load inventory and code record. Include all ${missing.join(", ")} records in the read.` };
+  const target = scenarioPanelId(model, data.panel, "the comparison");
+  if ("refused" in target) return target;
+  const source = data.source === undefined ? undefined : scenarioPanelId(model, data.source, "the comparison");
+  if (source && "refused" in source) return source;
+  const panelId = target.id, sourceId = source?.id;
   const r = resolveModelElectricalRules(model, data.nec_edition, demandChoice(data));
   if ("refused" in r) return r;
   // The demand has to rest on a named edition: connected load alone would be a different question.

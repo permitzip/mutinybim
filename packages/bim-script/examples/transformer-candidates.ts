@@ -12,7 +12,7 @@ import { defineScript, electrical } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "level", "room"] },
+  reads: { kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "level", "room", "space", "zone", "determination", "view"] },
   parameters: {},
   run(ctx) {
     if (ctx.model.find("lp-1")?.kind !== "part") {

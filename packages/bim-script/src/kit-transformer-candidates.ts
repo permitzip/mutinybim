@@ -60,8 +60,15 @@ function boardKey(value: string | PlacedPart, what: string): string {
 export function transformerCandidates(ctx: ScriptContext, spec: TransformerCandidatesSpec): TransformerCandidatesResult {
   assertKnownOptions(spec, OPTIONS, "electrical.transformerCandidates");
   const { panel, source, types, necEdition, ...demand } = spec;
-  return ctx.read<TransformerCandidatesResult>("electrical.transformer_candidates", {
-    ...demand, panel: boardKey(panel, "board"),
-    ...(source === undefined ? {} : { source: boardKey(source, "source") }), ...(types === undefined ? {} : { type_ids: [...types] }), ...(necEdition ? { nec_edition: necEdition } : {}),
-  });
+  const target = boardKey(panel, "board"), primary = source === undefined ? undefined : boardKey(source, "source");
+  // The kit advertises a refusal that scripts can report. ctx.read raises these.
+  try {
+    return ctx.read<TransformerCandidatesResult>("electrical.transformer_candidates", {
+      ...demand, panel: target,
+      ...(primary === undefined ? {} : { source: primary }), ...(types === undefined ? {} : { type_ids: [...types] }), ...(necEdition ? { nec_edition: necEdition } : {}),
+    });
+  } catch (error) {
+    if (!(error instanceof ScriptRunError)) throw error;
+    return { refused: error.message };
+  }
 }

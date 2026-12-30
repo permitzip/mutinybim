@@ -173,3 +173,23 @@ describe("electrical.transformer_candidates", () => {
     expect(compare(m, { type_ids: ["type-panel208"] }).candidates[0]).toMatchObject({ result: "not_known", reasons: [expect.stringMatching(/doesn't read as a transformer/)] });
   });
 });
+
+it("does not compare a partial load inventory as complete", () => {
+  const read = ELECTRICAL_SCRIPT_READS.find(r => r.id === "electrical.transformer_candidates");
+  const model = board().head, spec = { panel: "L1", nec_edition: "2023", type_ids: [K45] };
+  expect(read?.run(model, spec, { complete: false, holdsAll: kind => kind !== "load_point" })).toMatchObject({ refused: expect.stringMatching(/load_point/) });
+  expect(read?.run(model, spec, { complete: false, holdsAll: () => true })).toMatchObject({ basis: { demandVa: 60_000 } });
+});
+
+it("requires an exact id for either of two identically named boards", () => {
+  const model = board().head, panel = model.elements.l1, source = model.elements.mdp;
+  if (panel?.kind !== "part" || source?.kind !== "part") throw new Error("Missing distribution equipment");
+  const duplicate: ModelState = { ...model, elements: {
+    ...model.elements,
+    spare: { ...panel, id: asElementId("spare") },
+    incoming: { ...source, id: asElementId("incoming") },
+  } };
+  expect(refusal(duplicate)).toMatch(/More than one.*L1/);
+  expect(refusal(duplicate, { panel: "l1", source: "MDP" })).toMatch(/More than one.*MDP/);
+  expect(compare(duplicate, { panel: "l1", source: "mdp" }).basis.demandVa).toBe(60_000);
+});

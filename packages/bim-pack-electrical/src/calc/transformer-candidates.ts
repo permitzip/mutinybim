@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { asElementId, builtinPartType, elementsOfKind, isLiveElement, livePartType, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { supplyStandardRecordId } from "../catalog/supply-standard";
 import { hasIncompleteLoad, vaPerAmp, type ElectricalNodeReport } from "../connections/engine";
 import { distributionOf, voltageSystemLabel, type DistributionInfo, type VoltageSystem } from "../connections/systems";
 import { faultCurrentAt, transformerFaultStep, transformerImpedance } from "./fault-current";
@@ -108,7 +109,13 @@ export function transformerCandidates(model: Pick<ModelState, "elements">, board
     const entry = builtinPartType(typeId);
     return entry ? { [typeId]: { id: asElementId(typeId), kind: "part_type", version: 0, authoredRev: board.authoredRev, definition: entry.definition } } : {};
   };
-  const read = (types: ReturnType<typeof typesOf>, typeId: string): DistributionInfo | null => { const d = distributionOf(types, asPart(typeId)); return d?.kind === "transformer" ? d : null; };
+  // Read a candidate under the same supply standard as the board, including a library type not yet placed.
+  const recordId = supplyStandardRecordId();
+  const standard = recordId ? elements[recordId] : undefined;
+  const read = (types: ReturnType<typeof typesOf>, typeId: string): DistributionInfo | null => {
+    const d = distributionOf(standard ? { ...types, [standard.id]: standard } : types, asPart(typeId));
+    return d?.kind === "transformer" ? d : null;
+  };
   let typeIds: readonly string[];
   if (options.typeIds === undefined) {
     typeIds = elementsOfKind(elements, "part_type").filter((t) => read(typesOf(t.id), t.id) !== null).map((t) => t.id);
