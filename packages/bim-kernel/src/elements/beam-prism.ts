@@ -5,7 +5,7 @@ import type { Beam, BimElement, Vec2 } from "../types";
 import { rolledLineSection } from "../placement/geometric-math";
 import { beamVerticalDepthMm } from "./beam-depth";
 import { catalogueSectionOf } from "./member-catalogue";
-import { beamDimensions } from "./read";
+import { beamDimensions, statedBeamDimensions } from "./read";
 
 type PrismBlock = Extract<KindSolidShape, { form: "prisms" }>["blocks"][number];
 
@@ -33,7 +33,7 @@ export function hasBeamEndCuts(beam: Pick<Beam, "startCutDeg" | "endCutDeg">): b
  * Returns null when valid, or a clear message when refused.
  */
 export function beamEndCutProblem(
-  beam: Pick<Beam, "start" | "end" | "widthMm" | "depthMm" | "sectionName" | "sectionOutline" | "placement" | "typeId" | "values" | "classId">,
+  beam: Beam,
   elements: Readonly<Record<string, BimElement>>,
   startCutDeg: number | undefined,
   endCutDeg: number | undefined,
@@ -54,53 +54,42 @@ export function beamEndCutProblem(
   if (beam.placement?.kind === "line" && beam.placement.rollDeg !== undefined && beam.placement.rollDeg % 360 !== 0) {
     return "Plan end cuts cannot be combined with a rolled beam placement.";
   }
-  if (catalogueSectionOf(beam as Beam, elements)) {
+  if (catalogueSectionOf(beam, elements)) {
     return "Plan end cuts apply to rectangular beams, not catalogue sections.";
   }
   const d = sub(beam.end, beam.start);
   const len = Math.hypot(d.x, d.y);
   if (len < 1e-6) return "The beam has no plan length to cut.";
-  const { widthMm } = beamDimensions(elements, beam as Beam);
-  const halfW = widthMm / 2;
-  const startShift = s !== undefined ? -halfW * Math.tan((s * Math.PI) / 180) : 0;
-  const endShift = e !== undefined ? -halfW * Math.tan((e * Math.PI) / 180) : 0;
-  const leftLen = len + endShift - startShift;
-  const rightLen = len - endShift + startShift;
-  if (leftLen < BEAM_END_CUT_MIN_SIDE_MM - 1e-6 || rightLen < BEAM_END_CUT_MIN_SIDE_MM - 1e-6) {
+  const size = statedBeamDimensions(elements, beam);
+  if (!size) return "Specify the beam width and depth before cutting its ends.";
+  if (!endShifts(len, size.widthMm, s, e)) {
     return "The end cuts overlap or leave less than 1 mm along one side of the beam.";
   }
   return null;
 }
 
+function endShifts(length: number, width: number, start?: number, end?: number) {
+  if (Math.abs(start ?? 0) > BEAM_END_CUT_MAX_DEG || Math.abs(end ?? 0) > BEAM_END_CUT_MAX_DEG) return null;
+  const shift = (cut: number | undefined) => cut ? -width / 2 * Math.tan((cut * Math.PI) / 180) : 0;
+  const startShift = shift(start);
+  const endShift = shift(end);
+  return length - Math.abs(endShift - startShift) < BEAM_END_CUT_MIN_SIDE_MM - 1e-6 ? null : { startShift, endShift };
+}
+
 /**
- * Plan 4-corner outline `[startLeft, endLeft, endRight, startRight]` of a rectangular beam,
- * applying `beam.startCutDeg` / `beam.endCutDeg` when valid. Falls back to square ends if a
- * stored cut no longer fits (e.g. after shortening or widening the beam).
+ * Plan corners [startLeft, endLeft, endRight, startRight]. A bearing check
+ * supplies its resolved section width. Only a drawing may use a default.
  */
-export function beamPlanOutline(beam: Beam, elements: Readonly<Record<string, BimElement>>): readonly Vec2[] | null {
+export function beamPlanOutline(beam: Beam, elements: Readonly<Record<string, BimElement>>, widthMm = beamDimensions(elements, beam).widthMm): readonly Vec2[] | null {
   const d = sub(beam.end, beam.start);
   const len = Math.hypot(d.x, d.y);
   if (len < 1e-6) return null;
   const u = { x: d.x / len, y: d.y / len };
   const n = perp(u);
-  const { widthMm } = beamDimensions(elements, beam);
   const halfW = widthMm / 2;
-  const rawStart = roundBeamEndCutDeg(beam.startCutDeg);
-  const rawEnd = roundBeamEndCutDeg(beam.endCutDeg);
-  let startShift = 0;
-  let endShift = 0;
-  if (
-    (rawStart !== undefined || rawEnd !== undefined) &&
-    (rawStart === undefined || Math.abs(rawStart) <= BEAM_END_CUT_MAX_DEG + 1e-9) &&
-    (rawEnd === undefined || Math.abs(rawEnd) <= BEAM_END_CUT_MAX_DEG + 1e-9)
-  ) {
-    const s = rawStart !== undefined ? -halfW * Math.tan((rawStart * Math.PI) / 180) : 0;
-    const e = rawEnd !== undefined ? -halfW * Math.tan((rawEnd * Math.PI) / 180) : 0;
-    if (len + e - s >= BEAM_END_CUT_MIN_SIDE_MM - 1e-6 && len - e + s >= BEAM_END_CUT_MIN_SIDE_MM - 1e-6) {
-      startShift = s;
-      endShift = e;
-    }
-  }
+  const cuts = hasBeamEndCuts(beam) ? endShifts(len, widthMm, roundBeamEndCutDeg(beam.startCutDeg), roundBeamEndCutDeg(beam.endCutDeg)) : { startShift: 0, endShift: 0 };
+  if (!cuts) return null;
+  const { startShift, endShift } = cuts;
   return [
     { x: beam.start.x + n.x * halfW + u.x * startShift, y: beam.start.y + n.y * halfW + u.y * startShift },
     { x: beam.end.x + n.x * halfW + u.x * endShift, y: beam.end.y + n.y * halfW + u.y * endShift },

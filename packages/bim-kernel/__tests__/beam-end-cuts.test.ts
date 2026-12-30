@@ -74,6 +74,21 @@ describe("beam plan end cuts (startCutDeg / endCutDeg)", () => {
     expect(beamOf(m).endCutDeg).toBeUndefined();
   });
 
+  it("refuses an edit that would silently square or roll a mitred beam", () => {
+    const m = twoLevels("beam-end-placement");
+    const line = { kind: "line" as const, start: { x: 0, y: 0 }, end: { x: 3000, y: 0 } };
+    expect(m.refused({ type: "create_element", levelId: "L1", elementId: "unknown", kind: "beam", placement: line, endCutDeg: 45 })).toMatch(/width and depth/i);
+    m.ok({
+      type: "create_element", levelId: "L1", elementId: "b", kind: "beam", placement: line,
+      size: { widthMm: 400, depthMm: 500 }, endCutDeg: 45,
+    });
+    const before = beamOf(m);
+    const placement = { ...line, levelId: "L1", startOffsetMm: 0, endOffsetMm: 0, lateral: "center" as const, vertical: "top" as const };
+    expect(m.refused({ type: "set_element_placement", elementId: "b", placement: { ...placement, end: { x: 150, y: 0 } } })).toMatch(/overlap/);
+    expect(m.refused({ type: "set_element_placement", elementId: "b", placement: { ...placement, rollDeg: 20 } })).toMatch(/rolled/);
+    expect(beamOf(m)).toEqual(before);
+  });
+
   it("refuses invalid angles, overlapping cuts, custom sections, non-beams, and older peers", () => {
     const m = twoLevels("beam-end-cuts-refusals");
     m.ok({
