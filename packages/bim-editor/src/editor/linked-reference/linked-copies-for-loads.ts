@@ -7,6 +7,7 @@ import {
   linkedCopyStampOf,
   linkedElementKey,
   OPENING_SILL_KEY,
+  wallBaseAtMm,
   stationAlong,
   type Command,
   type ElementId,
@@ -58,18 +59,25 @@ function levelZ(model: ModelState, levelId: string | null): number | null {
   return l?.kind === 'level' ? l.elevationMm : null
 }
 
-/** The base height of a wall in our model (its level), for measuring a copied window's sill from. */
-function hostBaseZ(model: ModelState, hostId: string): number | null {
-  const host = model.elements[hostId]
-  return host ? levelZ(model, linkedCopyLevelId(model.elements, host)) : null
+type Host = {
+  readonly id: string
+  readonly start: Vec2
+  readonly end: Vec2
+  /** The height of the wall's base at a distance along it, for measuring a copied window's sill from: not its level's, where it starts above or below it. */
+  readonly baseZ: (s: number) => number | null
 }
 
-type Host = { readonly id: string; readonly start: Vec2; readonly end: Vec2; readonly baseZ: number | null }
+function hostBaseZ(model: ModelState, hostId: string): Host['baseZ'] {
+  const host = model.elements[hostId]
+  const level = host ? levelZ(model, linkedCopyLevelId(model.elements, host)) : null
+  return (s) => (host && level !== null ? level + wallBaseAtMm(host, s) : null)
+}
 
 function openingStep(item: ReferenceItem, host: Host, elementId: string): Step | null {
   const width = Math.round(item.line ? Math.hypot(item.line.axis.end.x - item.line.axis.start.x, item.line.axis.end.y - item.line.axis.start.y) : 900)
   const s = stationAlong(host.start, host.end, centreOf(item), width)
   if (s === null) return null
+  const baseZ = host.baseZ(s)
   return {
     type: 'create_hosted',
     elementId,
@@ -80,7 +88,7 @@ function openingStep(item: ReferenceItem, host: Host, elementId: string): Step |
     side: 1,
     size: { widthMm: width, heightMm: Math.max(1, Math.round(item.maxZ - item.minZ)) },
     // The link's sill, measured from the base of the wall it is copied into.
-    ...(host.baseZ !== null ? { values: { [OPENING_SILL_KEY]: Math.max(0, Math.round(item.minZ - host.baseZ)) } } : {}),
+    ...(baseZ !== null ? { values: { [OPENING_SILL_KEY]: Math.max(0, Math.round(item.minZ - baseZ)) } } : {}),
   }
 }
 
@@ -107,7 +115,7 @@ export function copyEnvelopeForLoads(model: ModelState, index: LinkedReferenceIn
     const line = linkedCopyLine(item.line)
     steps.push(wallStep(item, line, levelId, id))
     stamps.push({ elementId: id, stamp: linkedCopyStampOf(index, item) })
-    hosts.set(linkedElementKey(w.wall), { id, ...line.axis, baseZ: levelZ(model, levelId) })
+    hosts.set(linkedElementKey(w.wall), { id, ...line.axis, baseZ: () => levelZ(model, levelId) })
     walls += 1
   }
   for (const o of envelope.openings) {
@@ -155,7 +163,7 @@ export function updateFromLinkCommand(model: ModelState, index: LinkedReferenceI
     const line = linkedCopyLine(row.source.line)
     steps.push(wallStep(row.source, line, levelId, id))
     stamps.push({ elementId: id, stamp: linkedCopyStampOf(index, row.source) })
-    const host: Host = { id, ...line.axis, baseZ: levelZ(model, levelId) }
+    const host: Host = { id, ...line.axis, baseZ: () => levelZ(model, levelId) }
     // The windows copied into it come back from the link too, where they are now.
     for (const copyId of copies) {
       const stamp = linkedCopyStamp(model.elements[copyId])

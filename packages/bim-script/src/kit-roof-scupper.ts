@@ -74,8 +74,8 @@ export function placeRoofScupper(ctx: ScriptContext, spec: PlaceRoofScupperSpec)
     // Room for the scupper's 3 mm lining, or a small gap round the nozzle's pipe.
     const at = measureIn(spec.height, "mm");
     opening = hole.height === null
-      ? building.wallOpening(ctx, { wall: spec.wall, along: spec.along, diameter: length(hole.width + 6), sill: length(at - hole.width / 2 - 3), id: `${part.id}-opening` })
-      : building.wallOpening(ctx, { wall: spec.wall, along: spec.along, width: length(hole.width + 6), height: length(hole.height + 6), sill: length(at - 3), id: `${part.id}-opening` });
+      ? building.wallOpening(ctx, { wall: spec.wall, along: spec.along, diameter: length(hole.width + 6), sillFrom: "level", sill: length(at - hole.width / 2 - 3), id: `${part.id}-opening` })
+      : building.wallOpening(ctx, { wall: spec.wall, along: spec.along, width: length(hole.width + 6), height: length(hole.height + 6), sillFrom: "level", sill: length(at - 3), id: `${part.id}-opening` });
   }
   return { ...part, leader: part.connector(port), opening };
 }

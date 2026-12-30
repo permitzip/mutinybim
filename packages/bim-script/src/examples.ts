@@ -3303,6 +3303,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["window", "hosted opening", "sill height", "type inheritance", "wall fit", "rough opening", "door hole", "opening.sill_mm", "building.openingSill", "building.setOpeningSill"],
   },
   {
+    name: "opening-sill-from-level",
+    title: "Window sill above the level",
+    builds: "In the Showcase, reads the existing A-1161 windows without edits. In an empty model, places two windows on a wall whose base is 600 mm below its level: one with its 900 mm sill above the level (`sillFrom: \"level\"`, kept as 1500 mm above the wall's base) and one with it above the base, and reads both heights back.",
+    topics: ["window", "sill height", "sill from the level", "wall below its level", "wall base offset", "sillFrom", "building.openingSill", "building.setOpeningSill"],
+  },
+  {
     name: "piles-and-pile-caps",
     title: "Pile cap on piles",
     builds: "A steel column on a 7 ft square, 3 ft deep concrete pile cap over four 16 in. piles, 40 ft long. The cap exports as an IfcFooting PILE_CAP and each pile as an IfcPile with its length.",
