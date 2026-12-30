@@ -325,6 +325,37 @@ describe("#918 IfcBuildingElementPart whole attribution and geometry handling", 
     ]);
   });
 
+  it.each([false, true])("never duplicates a skin with conflicting drawn and undrawn parents, reversed=%s", (reversed) => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const wall = t.product("Level 1", "IFCWALL", "Wall", [0, 0, 0], t.body([t.extrude(t.rect(4000, 250), 1200)]), ".STANDARD.");
+    const bare = t.product("Level 1", "IFCCOVERING", "Cap", [0, 0, 0], null, "$");
+    const skin = addPart(t, "", [0, 0, 0], t.body([t.extrude(t.rect(4000, 50), 1200)]), "IFC4");
+    for (const owner of reversed ? [bare, wall] : [wall, bare]) {
+      t.add("IFCRELAGGREGATES", `${t.guid()},$,$,$,#${owner},(#${skin})`);
+    }
+    const text = t.text();
+    const part = readIfcSource(text, opts).products.find((p) => p.entity === "IfcBuildingElementPart")!;
+    expect(part.partOf).toBeUndefined();
+    const plan = importIfc(text, opts);
+    expect(ofKind(plan.records, "wall")).toHaveLength(1);
+    expect(ofKind(plan.records, "part")).toHaveLength(0);
+    expect(plan.converted.has(part.sourceId)).toBe(false);
+    // The empty covering stays linked too.
+    expect(plan.report.stayLinked).toBe(2);
+  });
+
+  it("does not treat a spatial container as the physical whole of a part", () => {
+    const t = IfcText.start();
+    t.storey("Level 1", 0);
+    const space = t.product("Level 1", "IFCSPACE", "Room 101", [0, 0, 0], null, ".ELEMENT.,.INTERNAL.,$");
+    const skin = addPart(t, "", [0, 0, 0], t.body([t.extrude(t.rect(4000, 50), 1200)]), "IFC4");
+    t.add("IFCRELAGGREGATES", `${t.guid()},$,$,$,#${space},(#${skin})`);
+    const part = readIfcSource(t.text(), opts).products.find((p) => p.entity === "IfcBuildingElementPart")!;
+    expect(part.partOf).toBeUndefined();
+    expect(part.physical).toBe(true);
+  });
+
   it("control cases: standalone part, named part, unnamed whole, conflicting parents, cycle, and duplicate whole GlobalId", () => {
     // 1. Standalone IfcBuildingElementPart with no whole: no partOf, plain reason when unconvertible.
     const standalone = IfcText.start();
