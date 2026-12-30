@@ -26,7 +26,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.gridHeads`](#documentsgridheads): Controls how a plan prints its grid heads (the bubbles).
 - [`documents.componentFootprints`](#documentscomponentfootprints): Shows or hides the outlines of furniture and casework (`building.furniture`) in one floor plan.
 - [`documents.structuralAnnotation`](#documentsstructuralannotation): Sets a plan view's structural annotation: `notation` (`"compact"` prints each steel beam and column with the compact key; `"legacy"` keeps the earlier labels) and `references`, the engineer's reference tops of steel.
-- [`documents.ffeSchedule`](#documentsffeschedule): Creates a live FF&E schedule view: furniture grouped by tag, item, item code and room (by location), with vendor, finish, fabric, the vendor's width, depth and height, and a count with a total. rooms narrows it to furniture standing in those rooms, by space id or number.
+- [`documents.ffeSchedule`](#documentsffeschedule): Creates a live FF&E schedule view: furniture grouped by tag, item, item code and room (by location), with vendor, finish, fabric, the vendor's width, depth and height, and a count with a total. procurement: true adds the lead time, its source and the source's revision. rooms narrows it to furniture standing in those rooms, by space id or number.
 - [`documents.previewPublicationMetadata`](#documentspreviewpublicationmetadata): Review client correspondence address, physical site location, official contact, contract ID and drawing code as separate sourced facts.
 - [`documents.stagePublicationMetadata`](#documentsstagepublicationmetadata): Stage the exact reviewed registry and an optional fresh native paper draft for ordinary model approval.
 - [`documents.reviewAudienceDates`](#documentsreviewaudiencedates): Preview dates explicitly scoped for one receiving audience.
@@ -1987,10 +1987,10 @@ export default defineScript({
 
 ## documents.ffeSchedule
 
-Creates a live FF&E schedule view: furniture grouped by tag, item, item code and room (by location), with vendor, finish, fabric, the vendor's width, depth and height, and a count with a total. rooms narrows it to furniture standing in those rooms, by space id or number. It reads the model each time it draws; a blank prints blank. Place it on a sheet with documents.place. Returns the view id.
+Creates a live FF&E schedule view: furniture grouped by tag, item, item code and room (by location), with vendor, finish, fabric, the vendor's width, depth and height, and a count with a total. procurement: true adds the lead time, its source and the source's revision. rooms narrows it to furniture standing in those rooms, by space id or number. It reads the model each time it draws; a blank prints blank. Place it on a sheet with documents.place. Returns the view id.
 
 ```ts
-ffeSchedule(ctx: ScriptContext, input?: { name?: string; id?: string; rooms?: readonly string[] }): string
+ffeSchedule(ctx: ScriptContext, input?: { name?: string; id?: string; rooms?: readonly string[]; procurement?: boolean }): string
 ```
 
 Topics: FF&E, furniture schedule, schedule, sheet, interiors, A-1159
@@ -2012,6 +2012,10 @@ Search phrases: print an FF&E schedule on a sheet, furniture schedule view
  * and the rooms it stands in, worked out from where each piece stands. A live
  * schedule prints the same items on sheet A-1161.
  *
+ * The chair and the desk give a lead time with the quote it came from. The desk
+ * quotes an older revision than the one listed as current, so it reads stale.
+ * The table gives no lead time, so it is counted as missing.
+ *
  * Vendor names and codes are invented and only illustrate the fields. No
  * prices are stored in the model.
  *
@@ -2022,6 +2026,7 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 const { mm } = units;
 // Clear of anything else in the model.
 const X = 720_000, Y = 340_000;
+const weeks = (n: number) => units.of("time", n, "wk");
 const at = (x: number, y: number) => ({ x: mm(X + x), y: mm(Y + y) });
 const box = (x0: number, x1: number) => [at(x0, 0), at(x1, 0), at(x1, 5000), at(x0, 5000)];
 
@@ -2038,8 +2043,8 @@ export default defineScript({
     // Illustrative values, invented for the example.
     const type = (typeId: string, name: string, values: Parameters<typeof building.ffeValues>[0]) =>
       ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["component"], values: building.ffeValues(values) });
-    type("ffe-chair", "Task chair", { tag: "CH-1", vendor: "Example Seating Co.", itemCode: "TC-200", finish: "Graphite mesh", fabric: "Charcoal knit", vendorSize: { width: units.in(26), depth: units.in(25), height: units.in(40) } });
-    type("ffe-desk", "Workstation desk", { tag: "DK-1", vendor: "Example Office Works", itemCode: "WD-1560", finish: "White laminate", vendorSize: { width: units.in(60), depth: units.in(30), height: units.in(29) } });
+    type("ffe-chair", "Task chair", { tag: "CH-1", vendor: "Example Seating Co.", itemCode: "TC-200", finish: "Graphite mesh", fabric: "Charcoal knit", vendorSize: { width: units.in(26), depth: units.in(25), height: units.in(40) }, leadTime: weeks(6), source: "Example quote Q-118", sourceRevision: "B" });
+    type("ffe-desk", "Workstation desk", { tag: "DK-1", vendor: "Example Office Works", itemCode: "WD-1560", finish: "White laminate", vendorSize: { width: units.in(60), depth: units.in(30), height: units.in(29) }, leadTime: weeks(10), source: "Example quote Q-204", sourceRevision: "A" });
     type("ffe-table", "Meeting table", { tag: "TB-1", vendor: "Example Tables Ltd.", finish: "White oak" });
 
     const piece = (typeId: string, label: string, x: number, y: number, w: number, d: number, h: number) =>
@@ -2052,14 +2057,15 @@ export default defineScript({
     for (const [x, y] of [[8800, 1600], [10200, 1600], [8800, 3400], [10200, 3400]] as const) piece("ffe-chair", "Task chair", x, y, 650, 650, 1000);
 
     // Only the two sample rooms: a real model would leave rooms out to read every piece.
-    const ffe = building.ffeSchedule(ctx, { rooms: [office, meeting] });
+    const ffe = building.ffeSchedule(ctx, { rooms: [office, meeting], current: [{ source: "Example quote Q-118", revision: "B" }, { source: "Example quote Q-204", revision: "B" }] });
     ctx.report("FF&E schedule", ffe.rows.map((r) => ({
       tag: r.tag, item: r.name, vendor: r.vendor, itemCode: r.itemCode, finish: r.finish, quantity: r.quantity,
       rooms: r.rooms.map((x) => `${x.number} ${x.name} x${x.quantity} (${x.basis})`),
     })));
     ctx.report("Blank values, counted by item", ffe.missing);
+    ctx.report("Lead times and their sources", ffe.rows.map((r) => ({ tag: r.tag, leadTime: r.procurement.leadTime, source: r.procurement.source, sourceStatus: r.procurement.sourceStatus, missing: r.procurement.missing })));
 
-    const schedule = documents.ffeSchedule(ctx, { name: "FF&E schedule (sample)", rooms: [office, meeting] });
+    const schedule = documents.ffeSchedule(ctx, { name: "FF&E schedule (sample)", rooms: [office, meeting], procurement: true });
     const sheet = documents.sheet(ctx, { number: "A-1161", name: "FF&E SCHEDULE (SAMPLE)", discipline: "architecture" });
     documents.place(ctx, sheet, schedule, { x: mm(200), y: mm(150) });
     ctx.label("FF&E schedule from furniture types");
@@ -6045,7 +6051,7 @@ exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
 
 Topics: export, pdf, print pdf, view pdf, export view pdf, print view, plan view pdf, review pdf, png, save png, sheet png, view png, save to files, sheet set PDF, combined PDF, multiple sheets, multipage PDF, merge sheets, print set, vector PDF, one PDF, print sheet, sheet pdf, export pdf, export 3d, glb, gltf, obj, stl, ifc, dwg, dxf, DWG sheet, DXF sheet, CAD export, CAD ZIP, paper space, editable dimensions, DWG viewport, DXF layout, sketchup, blender, rhino, cad, mesh, part, download, pdf time limit, export_note, export ifc, ifc 4.3, skipped, left out, bcf, bcf 3.0, questions, metrics-json, metrics package, record evidence, globalid, recordEvidenceIds, ifc-record-evidence, include4d, 4d export, IFC work schedule, IfcTask, ifc-work-schedule, IFC manhole, storm structures, ifc-storm-parts
 
-Search phrases: files page, export a view as PDF, save a plan view PDF to Files, print one view to PDF, export a GLB, export equipment by mark, export object by mark, DWG with images, DXF with images, DWG with PDF, DXF with PDF, CAD with attachments, export CAD layers, drawing zip, package a drawing, send a DXF, sheet with pictures, DWG references, IFC handoff, save an air handler to IFC
+Search phrases: print sheets, files page, export a view as PDF, save a plan view PDF to Files, print one view to PDF, export a GLB, export equipment by mark, export object by mark, DWG with images, DXF with images, DWG with PDF, DXF with PDF, CAD with attachments, export CAD layers, drawing zip, package a drawing, send a DXF, sheet with pictures, DWG references, IFC handoff, save an air handler to IFC
 
 <details><summary>Example script</summary>
 
@@ -7306,13 +7312,13 @@ export default defineScript({
 
 ## documents.proofSheet
 
-Print Proof: check one sheet against the model that printed it. Needs reads: { all: true } (bim_check_output warns before the run when the reads are partial). `printHash` is a sha384 of the native drawing as it prints. It leaves out reference-model backgrounds, stored picture bytes and the finished PDF. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), omitted automatic marks (part_mark_omitted, at the part), space labels printed outside their outline, printed values that disagree with the model (each schedule value is read in its own row and column, so two rows printing each other's values are both reported, with the row and its elements), lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), sheet notes, detail notes inside fitting frames, keynote lists, tables and blocks that print across a border or into the title block (note_overhang), viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets), viewports whose printed frames overlap (viewport_overlap; a schedule's frame includes its totals and footer notes), and shaded 3D views with too many surfaces passing through each other to put in order (faces_unordered: some may print over nearer ones). Use kinds to select details before maxFindings limits the list. Counts and totalFindings stay complete. Read-only.
+Print Proof: check one sheet against the model that printed it. Needs reads: { all: true } (bim_check_output warns before the run when the reads are partial). `printHash` is a sha384 of the native drawing as it prints. It leaves out reference-model backgrounds, stored picture bytes and the finished PDF. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), solid horizontal sheet lines crossing at least 1 mm of a schedule word (collision), omitted automatic marks (part_mark_omitted, at the part), space labels printed outside their outline, printed values that disagree with the model (each schedule value is read in its own row and column, so two rows printing each other's values are both reported, with the row and its elements), lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), sheet notes, detail notes inside fitting frames, keynote lists, tables and blocks that print across a border or into the title block (note_overhang), viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets), viewports whose printed frames overlap (viewport_overlap; a schedule's frame includes its totals and footer notes), and shaded 3D views with too many surfaces passing through each other to put in order (faces_unordered: some may print over nearer ones). Use kinds to select details before maxFindings limits the list. Counts and totalFindings stay complete. Read-only.
 
 ```ts
 proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; kinds?: readonly SheetProofKind[]; maxFindings?: number }): ProofSheetReport
 ```
 
-Topics: sheets, print proof, labels, collisions, missing part marks, review label overlap, markup covers text, hidden schedule values, swapped schedule values, schedule row mismatch, units, checks, title block overflow, long project name, text fit, sheet note margin, note overhang, detail note past border, keynote list past the border, table runs off the sheet, viewport overhang, viewport overlap, schedule footer notes, drawing area, issuable, print hash, reissue, shaded 3d order
+Topics: sheets, print proof, labels, collisions, missing part marks, review label overlap, markup covers text, line through schedule text, schedule word, hidden schedule values, swapped schedule values, schedule row mismatch, units, checks, title block overflow, long project name, text fit, sheet note margin, note overhang, detail note past border, keynote list past the border, table runs off the sheet, viewport overhang, viewport overlap, schedule footer notes, drawing area, issuable, print hash, reissue, shaded 3d order
 
 <details><summary>Example script</summary>
 

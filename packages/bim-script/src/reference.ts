@@ -15844,6 +15844,29 @@ export interface CivilBucketCutSpec {
   /** Your site's figures: loose volume per in-place volume (1 to 2), density in place, and what one truck carries. */
   readonly haul: { readonly swellLow: number; readonly swellHigh: number; readonly bankKgPerM3: number; readonly payloadKg: number; readonly bodyM3: number };
 }
+export interface CivilAreaGroundSpec {
+  /** The flat area's id: what \`civil.groundcover\` returned, or any slab. */
+  readonly area: string;
+  /** The grading surface's id. */
+  readonly surface: string;
+}
+export interface CivilAreaGroundReview {
+  readonly areaId: string;
+  readonly surfaceId: string;
+  readonly status: "covered" | "partly_covered" | "no_ground";
+  /** The area in plan, less its openings, mm². */
+  readonly planMm2: number;
+  /** The ground found under it, in plan and measured on the slope, mm². */
+  readonly ground: { readonly planMm2: number; readonly slopeMm2: number };
+  /** The part with no ground under it. The first 200 pieces are listed with their outline. */
+  readonly missing: { readonly planMm2: number; readonly pieceCount: number; readonly pieces: readonly (readonly { readonly x: number; readonly y: number }[])[] };
+  /** Null with no ground. */
+  readonly top: CivilAreaFaceHeights | null;
+  readonly underside: CivilAreaFaceHeights | null;
+}
+/** Heights above the ground, mm. Below zero is under it. */
+export interface CivilAreaFaceHeights { readonly lowestMm: number; readonly highestMm: number }
+
 export interface CivilBuildGradingSurfaceSpec {
   readonly id?: string; readonly name: string; readonly role?: "existing" | "proposed" | "unassigned";
   readonly linearUnit?: "ft" | "m" | "mm" | "in"; readonly featureLineIds?: readonly string[];
@@ -18040,27 +18063,38 @@ export interface SunHoursResult {
   /** What casts no shade in this count, in words. */
   readonly notCounted: readonly string[];
 }
-/** FF&E values for a furniture type (building.ffeValues). Every field optional; give at least one. vendorSize is the vendor's stated size, kept apart from the modelled box. No prices. */
+/** FF&E values for a furniture type. Every field is optional; give at least one. Sizes are the vendor's, kept apart from the modelled box. */
 export interface FfeValuesSpec {
-  readonly tag?: string; readonly vendor?: string; readonly itemCode?: string; readonly finish?: string; readonly fabric?: string;
+  readonly tag?: string;
+  readonly vendor?: string;
+  readonly itemCode?: string;
+  readonly finish?: string;
+  readonly fabric?: string;
   readonly vendorSize?: { readonly width?: Measure; readonly depth?: Measure; readonly height?: Measure };
+  /** Order to delivery, like units.of("time", 8, "wk"). Needs \`source\`: no lead time is guessed. */
+  readonly leadTime?: Measure;
+  /** Where the vendor's values came from: a quote number, a catalogue page. */
+  readonly source?: string;
+  /** The revision or date of that source. Needs \`source\`. */
+  readonly sourceRevision?: string;
 }
-/** building.ffeSchedule options. rooms: space ids or numbers; absent, every piece of furniture. */
-export interface FfeScheduleSpec { readonly rooms?: readonly string[] }
-/** A field an FF&E row counts when blank. */
-export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
-/** One FF&E item: a furniture type with the same values and modelled size. rooms are inferred from where each piece stands. missing: the fields it has no value for. */
-export interface FfeScheduleRow {
-  readonly tag: string | null; readonly name: string; readonly typeId: string | null;
-  readonly vendor: string | null; readonly itemCode: string | null; readonly finish: string | null; readonly fabric: string | null;
-  readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
-  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
-  readonly quantity: number; readonly ids: readonly string[];
-  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
-  readonly inNoRoom: number; readonly missing: readonly FfeField[];
+export interface FfeScheduleSpec {
+  /** Only pieces standing in these rooms, by space id or number. Absent: every piece of furniture. */
+  readonly rooms?: readonly string[];
+  /** The revision each source is at now, as you know it. An item quoting an older one reads "stale"; a source you leave out reads "not_checked". */
+  readonly current?: readonly { readonly source: string; readonly revision: string }[];
 }
 /** rows sorted by tag (untagged last). missing: how many rows have no value for each field; a blank is counted, never filled. */
-export interface FfeScheduleResult { readonly rows: readonly FfeScheduleRow[]; readonly quantity: number; readonly missing: Readonly<Record<FfeField, number>> }
+export interface FfeScheduleResult {
+  readonly rows: readonly FfeScheduleRow[];
+  readonly quantity: number;
+  /** How many rows have no value for each field: tag, vendor, itemCode, finish, fabric, vendorSize. */
+  readonly missing: Readonly<Record<FfeField, number>>;
+  /** Tags more than one item carries. */
+  readonly sharedTags: readonly { readonly tag: string; readonly items: number }[];
+  /** How many rows lack each procurement value, and how many quote a source that is no longer current. */
+  readonly procurement: { readonly missing: Readonly<Record<FfeProcurementField, number>>; readonly stale: number };
+}
 
 export type SpaceAdjacencyRelation =
   | "required"
@@ -21414,28 +21448,44 @@ export interface FirestopComparison {
 /** \`within\`: inside every limit typed. \`outside\`: past at least one. \`not_known\`: past none, and at least one couldn't be read. \`no_listing\`: no listing given has that name. */
 export type FirestopMatch = "within" | "outside" | "not_known" | "no_listing";
 export type FirestopLimit = "hours" | "host_kind" | "host_thickness" | "run_kind" | "material" | "size" | "insulation" | "space" | "way";
-export interface CivilAreaGroundSpec {
-  /** The flat area's id: what \`civil.groundcover\` returned, or any slab. */
-  readonly area: string;
-  /** The grading surface's id. */
-  readonly surface: string;
+/** The fields a row counts when blank. */
+export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
+export type FfeProcurementField = "leadTime" | "source" | "sourceRevision";
+export interface FfeScheduleRow {
+  readonly tag: string | null;
+  /** The element type's name, else the piece's own type name. */
+  readonly name: string;
+  readonly typeId: string | null;
+  readonly vendor: string | null;
+  readonly itemCode: string | null;
+  readonly finish: string | null;
+  readonly fabric: string | null;
+  /** As the vendor states it. Each is null when not given. */
+  readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
+  /** The modelled box as placed. The vendor's size never changes it. */
+  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
+  readonly quantity: number;
+  readonly ids: readonly string[];
+  /** The rooms they stand in, worked out from where each stands (basis "inferred"). */
+  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
+  readonly inNoRoom: number;
+  /** The fields this item has no value for. */
+  readonly missing: readonly FfeField[];
+  /** What the vendor states about supply. \`leadTime\` is null when none is given or it has no source (then \`unsourcedLeadTime\` holds it). */
+  readonly procurement: {
+    readonly leadTime: Measure | null;
+    readonly unsourcedLeadTime: Measure | null;
+    readonly source: string | null;
+    readonly sourceRevision: string | null;
+    readonly sourceStatus: FfeSourceStatus;
+    readonly missing: readonly FfeProcurementField[];
+  };
 }
-export interface CivilAreaGroundReview {
-  readonly areaId: string;
-  readonly surfaceId: string;
-  readonly status: "covered" | "partly_covered" | "no_ground";
-  /** The area in plan, less its openings, mm². */
-  readonly planMm2: number;
-  /** The ground found under it, in plan and measured on the slope, mm². */
-  readonly ground: { readonly planMm2: number; readonly slopeMm2: number };
-  /** The part with no ground under it. The first 200 pieces are listed with their outline. */
-  readonly missing: { readonly planMm2: number; readonly pieceCount: number; readonly pieces: readonly (readonly { readonly x: number; readonly y: number }[])[] };
-  /** Null with no ground. */
-  readonly top: CivilAreaFaceHeights | null;
-  readonly underside: CivilAreaFaceHeights | null;
-}
-/** Heights above the ground, mm. Below zero is under it. */
-export interface CivilAreaFaceHeights { readonly lowestMm: number; readonly highestMm: number }`;
+/**
+ * How an item's source compares with the revisions the caller says are current. \`not_checked\`: the caller gave no current
+ * revision for this source, or the item records none. \`no_source\`: the item doesn't say where its values came from.
+ */
+export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

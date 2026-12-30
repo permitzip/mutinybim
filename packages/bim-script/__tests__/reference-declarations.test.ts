@@ -76,6 +76,22 @@ describe("kit reference declarations and examples", () => {
     expect(() => dynamic("wall")).toThrow(kit.ScriptReadError);
   });
 
+  it("declares shared FF&E tags and procurement totals alongside the row status", () => {
+    const files = new Map<string, string>([
+      ["/kit/bim-script.d.ts", kitDeclarations()],
+      ["/ex/ffe-vendor.ts", `
+        import { building, type ScriptContext, type FfeSourceStatus } from "@permitzip/bim-script";
+        declare const ctx: ScriptContext;
+        const schedule = building.ffeSchedule(ctx, { current: [{ source: "Quote", revision: "B" }] });
+        const items: number | undefined = schedule.sharedTags[0]?.items;
+        const stale: number = schedule.procurement.stale;
+        const missingLead: number = schedule.procurement.missing.leadTime;
+        const status: FfeSourceStatus | undefined = schedule.rows[0]?.procurement.sourceStatus;
+      `],
+    ]);
+    expect(typeCheck(files)).toEqual([]);
+  }, 120_000);
+
   it("declares bid comparison by phase with either a package definition or a previous split", () => {
     const files = new Map<string, string>([
       ["/kit/bim-script.d.ts", kitDeclarations()],
