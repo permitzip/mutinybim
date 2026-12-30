@@ -4,11 +4,13 @@ import { defineScript, mechanical, thermal } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: {},
-  run(ctx) {
-    const spaceId = "sp-201";
-    if (!ctx.model.find(spaceId)) {
-      ctx.report("Input", "Select a room with known occupancy and heat gains or use Showcase conference room 201.");
+  parameters: {
+    spaceId: { type: "text", label: "Project space ID (default is Showcase room 201)", default: "sp-201" },
+    lightingW: { type: "number", label: "Room lighting in watts (sample default)", default: 400 },
+  },
+  run(ctx, { spaceId, lightingW }) {
+    if (ctx.model.find(spaceId)?.kind !== "space") {
+      ctx.report("Input", "Pass the project space ID of a room with known occupancy and heat gains.");
       return;
     }
     const row = mechanical.envelopeSchedule(ctx, { spaceIds: [spaceId] }).spaceAssumptions.find(r => r.spaceId === spaceId);
@@ -19,10 +21,10 @@ export default defineScript({
     // Design occupancy at full load. The seating split and lighting watts are illustrative.
     const gains = row.gains.people;
     ctx.report("Review occupancy and schedule", { people: row.occupants, basis: row.occupantSource, hours: gains.hours });
-    ctx.report("Conference room at full occupancy", thermal.allocateSeatingGains({
-      spaceId, source: "Room assumptions with sample seating and lights", interval: "Full occupancy",
-      people: row.occupants, totalWPerPerson: gains.heatW.value, sensibleWPerPerson: gains.sensibleW, lightingW: 400,
-      areas: [{ id: "front", people: Math.floor(row.occupants / 2), lightingW: 200 }],
+    ctx.report("Room at full occupancy", thermal.allocateSeatingGains({
+      spaceId, source: "Room assumptions with an illustrative seating split and supplied lighting", interval: "Full occupancy",
+      people: row.occupants, totalWPerPerson: gains.heatW.value, sensibleWPerPerson: gains.sensibleW, lightingW,
+      areas: [{ id: "front", people: Math.floor(row.occupants / 2), lightingW: lightingW / 2 }],
     }));
   },
 });
