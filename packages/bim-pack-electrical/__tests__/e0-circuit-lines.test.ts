@@ -10,10 +10,11 @@
  * another instead of on top of it, and keep the home-run tag clear of text.
  */
 import { lightingControlsDiagramGraph } from "../src/diagrams/controls-diagram";
-import { ELECTRICAL_EFFECTS } from "../src/connections/effects";
-import { builtinFormTemplate, diagramHintsSchema, evaluateFormSchedule, builtinPartType, drawPartSymbol, EffectGraph, effectReads, EffectRun, type PartLabelBox, visiblePlanParts, withUpgradePolicy, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { builtinFormTemplate, diagramHintsSchema, evaluateFormSchedule, builtinPartType, drawPartSymbol, type PartLabelBox, visiblePlanParts, withUpgradePolicy, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { circuitGraphicsSchema, circuitJoinNear, circuitJoinsOnPaper, circuitSwitchLegLabelsOnPaper, layoutCircuitGraphics, deriveCircuitGraphics, drawCircuitGraphics, type CircuitGraphic, type CircuitGraphicsProps } from "../src/annotation/circuit-graphics";
 import { Building, TYPES } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { EffectGraph, effectReads, EffectRun } from "@permitzip/bim-kernel";
+import { ELECTRICAL_EFFECTS } from "../src/connections/effects";
 
 const SCALE = 48;
 /** Runs closer than this side by side (paper mm) read as one line on the print. */
