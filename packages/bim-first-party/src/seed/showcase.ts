@@ -9498,7 +9498,7 @@ function buildShowcase(modelId: string): ModelState {
   // A-1187: small trims keep the size they were given (#363).
   m = runCmds(m, showcaseSweepPrecision());
   m = runCmds(m, showcaseSweepPrecisionSheet(m));
-  // C-141: two flat planting beds against a sloping bank (#256).
+  // C-143: two flat planting beds against a sloping bank (#256).
   m = runCmds(m, showcaseAreaGround());
   m = runCmds(m, [showcaseAreaGroundNote(m)]);
   m = runCmds(m, airRing());

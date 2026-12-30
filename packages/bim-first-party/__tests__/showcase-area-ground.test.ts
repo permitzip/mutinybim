@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-/** C-141 (#256) prints two beds against a bank, as the read gives them. */
+/** C-143 (#256) prints two beds against a bank, as the read gives them. */
 import { areaText, buildSheetSceneFor, sceneToSvg, sheetProof, unitSystemOf } from "@permitzip/bim-kernel";
 import { reviewAreaGround } from "@permitzip/bim-pack-civil";
 import { installFirstPartyAddOns } from "../src";
@@ -10,7 +10,7 @@ import { withShowcaseFixture } from "../testing/showcase";
 installFirstPartyAddOns();
 const showcase = withShowcaseFixture();
 
-it("C-141 prints what the read gives", () => {
+it("C-143 prints what the read gives", () => {
   const model = showcase();
   const slope = Math.sqrt(1 + 0.25 ** 2);
   const a = reviewAreaGround(model, { areaId: AREA_GROUND_BEDS.inside, surfaceId: AREA_GROUND_SURFACE });

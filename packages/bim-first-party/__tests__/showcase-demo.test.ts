@@ -1796,8 +1796,8 @@ describe("createShowcaseDemoModel", () => {
       "C-136",
       "C-138",
       "C-140",
-      "C-141",
       "C-142",
+      "C-143",
       "C-301",
       "C-302",
       "C-303",
@@ -3504,13 +3504,13 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS CS", "403.696", "METHOD 2, EQ. 12.8-4 SETS IT: CS =", "0.0672827"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s701-seismic-base-shear")).toBe(true);
-      } else if (sh.number === "C-141") {
+      } else if (sh.number === "C-143") {
         // Check both surveyed beds and the uncovered area on this single-view sheet.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
         for (const label of ["BED A, ON THE LEFT", "BED B, ON THE RIGHT", areaText(8e6, unitSystemOf(model)) + " HAS NO GROUND"]) {
           expect(printed).toContain(label);
         }
-        expect(scene.textBlocks?.some((block) => block.itemId === "note-c141")).toBe(true);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c143")).toBe(true);
       } else if (sh.number === "C-142") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
         for (const label of ["PLANTS AT A SET SPACING", "LEFT EMPTY WHERE THE BEND", "1.33 cu yd"]) {
