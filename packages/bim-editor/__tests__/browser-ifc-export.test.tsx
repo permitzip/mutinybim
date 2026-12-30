@@ -301,6 +301,29 @@ describe('IfcExportDialog on a host that writes in the browser', () => {
     clicked.mockRestore()
   })
 
+  it('blocks an export when the selected view is removed and lets the user choose a new scope', async () => {
+    let model = savedModel()
+    const host = createLocalEditorHost({ authorityUrl: AUTHORITY, ifcExport: createBrowserIfcExport() })
+    const bound = () => (
+      <EditorHostProvider host={host}>
+        <TooltipProvider>
+          <IfcExportDialog projectId="p" modelId="ifc-browser" pendingEdits={0} readSavedModel={() => model} projectName="Clinic" onClose={jest.fn()} />
+        </TooltipProvider>
+      </EditorHostProvider>
+    )
+    const { rerender } = render(bound())
+    await screen.findByText('No IFC exports yet')
+    fireEvent.keyDown(screen.getByTestId('ifc-export-scope'), { key: 'ArrowDown' })
+    fireEvent.click(await screen.findByRole('option', { name: 'One view' }))
+    expect(await screen.findByTestId('ifc-export-view')).toHaveTextContent('Level 1 Plan')
+    model = run(model, { type: 'delete_view', viewId: 'v-plan' })
+    rerender(bound())
+    expect(screen.getByTestId('ifc-export-start')).toBeDisabled()
+    fireEvent.keyDown(screen.getByTestId('ifc-export-scope'), { key: 'ArrowDown' })
+    fireEvent.click(await screen.findByRole('option', { name: 'Whole model' }))
+    expect(screen.getByTestId('ifc-export-start')).toBeEnabled()
+  })
+
   it('offers only the reviewed download and drops evicted files without reopening the dialog', async () => {
     let model = savedModel()
     dialog(() => model)

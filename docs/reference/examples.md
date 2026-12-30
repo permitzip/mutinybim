@@ -33650,7 +33650,7 @@ export default defineScript({
   },
   run(ctx, { level, write_files }) {
     const levels = ctx.model.levels();
-    const chosenLevel = levels.find((l) => l.name === level || l.id === level) ?? levels[0];
+    const chosenLevel = levels.find((l) => l.id === level) ?? levels.find((l) => l.name === level);
     const views = ctx.model.ofKind("view");
     const planView = views.find((v) => v.viewType === "floor_plan") ?? views.find((v) => v.viewType === "three_d");
 
@@ -33662,7 +33662,7 @@ export default defineScript({
     });
 
     if (write_files) {
-      if (!chosenLevel) throw new Error("This model has no levels to export.");
+      if (!chosenLevel) throw new Error(`Level "${level}" was not found. Nothing was written.`);
       if (!planView) throw new Error("This model has no floor plan or 3D view to export.");
       documents.exportModel(ctx, {
         format: "ifc",

@@ -184,11 +184,14 @@ function ModelExports({ projectId, modelId, pendingEdits, readSavedModel, projec
     () => (currentSaved ? elementsOfKind(currentSaved.elements, 'view').filter((v) => !v.deleted && IFC_MODEL_VIEW_TYPES.has(v.viewType)).sort((a, b) => a.name.localeCompare(b.name)) : []),
     [currentSaved],
   )
-  const [scopeKind, setScopeKind] = useState<'model' | 'level' | 'view'>('model')
-  const [selectedLevelId, setSelectedLevelId] = useState<string>(() => levelOptions[0]?.id ?? '')
-  const [selectedViewId, setSelectedViewId] = useState<string>(() => viewOptions[0]?.id ?? '')
-  const effectiveLevelId = levelOptions.some((l) => l.id === selectedLevelId) ? selectedLevelId : (levelOptions[0]?.id ?? '')
-  const effectiveViewId = viewOptions.some((v) => v.id === selectedViewId) ? selectedViewId : (viewOptions[0]?.id ?? '')
+  const [scope, setScope] = useState<EditorIfcExportScope>({ kind: 'model' })
+  const scopeMissing = scope.kind === 'level' ? !levelOptions.some((l) => l.id === scope.levelId)
+    : scope.kind === 'view' && !viewOptions.some((v) => v.id === scope.viewId)
+  const chooseScope = (kind: string) => {
+    if (kind === 'model') setScope({ kind })
+    if (kind === 'level' && levelOptions[0]) setScope({ kind, levelId: levelOptions[0].id })
+    if (kind === 'view' && viewOptions[0]) setScope({ kind, viewId: viewOptions[0].id })
+  }
   // Where the host has no IFC export the ribbon shows Export IFC disabled; a request that still arrives says why and asks nothing.
   const unavailable = ifcExportUnavailableReason(host.data, host.capabilities)
   const [exports, setExports] = useState<IfcExportView[] | null>(null)
@@ -230,7 +233,7 @@ function ModelExports({ projectId, modelId, pendingEdits, readSavedModel, projec
   }, [fetchList, unavailable])
 
   const run = async () => {
-    if (!modelId || job.current) return
+    if (!modelId || job.current || scopeMissing) return
     const saved = inBrowser ? (readSavedModel?.() ?? null) : null
     if (inBrowser && !saved) {
       toast.error("The saved model isn't loaded in this editor yet. Wait for it to open or reconnect, then export again.")
@@ -241,16 +244,12 @@ function ModelExports({ projectId, modelId, pendingEdits, readSavedModel, projec
     setRunning(true)
     try {
       const project = projectName?.trim() ? { name: projectName.trim(), ...(projectNumber?.trim() ? { number: projectNumber.trim() } : {}) } : undefined
-      const scope: EditorIfcExportScope | undefined = !saved ? undefined
-        : scopeKind === 'level' && effectiveLevelId ? { kind: 'level', levelId: effectiveLevelId }
-        : scopeKind === 'view' && effectiveViewId ? { kind: 'view', viewId: effectiveViewId }
-        : undefined
       const done = await startIfcExportFrom(ifcExport, projectId, modelId, saved ? {
         model: saved,
         signal: controller.signal,
         isCurrent: () => active.current && readSavedModel?.() === saved,
         ...(project ? { project } : {}),
-        ...(scope ? { scope } : {}),
+        ...(scope.kind === 'model' ? {} : { scope }),
       } : undefined)
       if (!active.current || controller.signal.aborted) return
       // The browser evicts old blobs. Only offer files that it still keeps.
@@ -286,7 +285,7 @@ function ModelExports({ projectId, modelId, pendingEdits, readSavedModel, projec
     }
   }
 
-  const exportDisabled = unavailable ?? (!modelId ? "This project's model server isn't connected, so there is no saved model to export. Reload, or ask an admin to connect it." : running ? 'An export is running.' : null)
+  const exportDisabled = unavailable ?? (!modelId ? "This project's model server isn't connected, so there is no saved model to export. Reload, or ask an admin to connect it." : running ? 'An export is running.' : scopeMissing ? 'The selected scope is no longer available. Choose a new scope.' : null)
   const anyRunning = running || (exports ?? []).some((e) => e.status === 'exporting')
   // The export just made, or else the newest one with a review: what its download holds and leaves out.
   const shownReview = reviewed
@@ -304,27 +303,27 @@ function ModelExports({ projectId, modelId, pendingEdits, readSavedModel, projec
           </DialogDescription>
         </DialogHeader>
         {pendingEdits > 0 && <p className="text-xs text-muted-foreground">{pendingEdits} of your changes {pendingEdits === 1 ? "isn't" : "aren't"} saved yet; the export writes the model as last saved.</p>}
-        {inBrowser && hasSource && !unavailable && (levelOptions.length > 0 || viewOptions.length > 0) && (
+        {inBrowser && hasSource && !unavailable && (scope.kind !== 'model' || levelOptions.length > 0 || viewOptions.length > 0) && (
           <div className="grid grid-cols-1 gap-2 rounded-md border p-3 sm:grid-cols-2" data-testid="ifc-export-scope-section">
             <div className="flex flex-col gap-1">
               <Label htmlFor="ifc-export-scope">Scope</Label>
-              <Select value={scopeKind} onValueChange={(v) => setScopeKind(v as 'model' | 'level' | 'view')}>
+              <Select value={scope.kind} onValueChange={chooseScope}>
                 <SelectTrigger id="ifc-export-scope" data-testid="ifc-export-scope">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="model">Whole model</SelectItem>
-                  {levelOptions.length > 0 && <SelectItem value="level">One level</SelectItem>}
-                  {viewOptions.length > 0 && <SelectItem value="view">One view</SelectItem>}
+                  {(levelOptions.length > 0 || scope.kind === 'level') && <SelectItem disabled={levelOptions.length === 0} value="level">One level</SelectItem>}
+                  {(viewOptions.length > 0 || scope.kind === 'view') && <SelectItem disabled={viewOptions.length === 0} value="view">One view</SelectItem>}
                 </SelectContent>
               </Select>
             </div>
-            {scopeKind === 'level' && levelOptions.length > 0 && (
+            {scope.kind === 'level' && levelOptions.length > 0 && (
               <div className="flex flex-col gap-1">
                 <Label htmlFor="ifc-export-level">Level</Label>
-                <Select value={effectiveLevelId} onValueChange={setSelectedLevelId}>
+                <Select value={scopeMissing ? '' : scope.levelId} onValueChange={(levelId) => setScope({ kind: 'level', levelId })}>
                   <SelectTrigger id="ifc-export-level" data-testid="ifc-export-level">
-                    <SelectValue />
+                    <SelectValue placeholder="Choose a level" />
                   </SelectTrigger>
                   <SelectContent>
                     {levelOptions.map((lv) => (
@@ -334,12 +333,12 @@ function ModelExports({ projectId, modelId, pendingEdits, readSavedModel, projec
                 </Select>
               </div>
             )}
-            {scopeKind === 'view' && viewOptions.length > 0 && (
+            {scope.kind === 'view' && viewOptions.length > 0 && (
               <div className="flex flex-col gap-1">
                 <Label htmlFor="ifc-export-view">View</Label>
-                <Select value={effectiveViewId} onValueChange={setSelectedViewId}>
+                <Select value={scopeMissing ? '' : scope.viewId} onValueChange={(viewId) => setScope({ kind: 'view', viewId })}>
                   <SelectTrigger id="ifc-export-view" data-testid="ifc-export-view">
-                    <SelectValue />
+                    <SelectValue placeholder="Choose a view" />
                   </SelectTrigger>
                   <SelectContent>
                     {viewOptions.map((v) => (

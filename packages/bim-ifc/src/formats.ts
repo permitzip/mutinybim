@@ -1,4 +1,4 @@
-import { elementInCrop, elementValues, hostIdOf, hostVoidsOf, isOpenToStructure, roomFloorPlacement, typicalOfGroup, view3dShownElements, visibleViewLevelElements, type BimElement, type ModelState, type ViewElement, type ViewType } from "@permitzip/bim-kernel";
+import { displayContextOf, elementInCrop, elementValues, hostIdOf, hostVoidsOf, isOpenToStructure, phaseStandingOf, resolveViewProps, roomFloorPlacement, typicalOfGroup, view3dShownElements, visibleViewLevelElements, type BimElement, type ModelState, type PhaseStanding, type ViewElement, type ViewType } from "@permitzip/bim-kernel";
 import { ExportTargetError, exportRecordEvidenceIds, registerBuiltinExportTarget, registerBuiltinImportSource, type ExportApproximation, type ExportScope, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput, type ImportSourceDef } from "@permitzip/bim-kernel/formats";
 import { IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal } from "./schema-ifc4-architecture";
 import { IFC_SCHEMA, exportIfc4Architecture, IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, reportIfc, exportIfcSelection, ifcSelectionIdentityClash, partitionLevels, skippedKinds, type IfcExportReport } from "./export";
@@ -59,7 +59,7 @@ function isScopeEligible(model: ModelState, el: BimElement): boolean {
 }
 
 /** Close a scoped candidate list so hosts always include their cut openings and openings always include their host. */
-function buildScopedRecords(model: ModelState, candidates: readonly BimElement[], getPartitionLevel: () => ReturnType<typeof partitionLevels>): BimElement[] {
+function buildScopedRecords(model: ModelState, candidates: readonly BimElement[], getPartitionLevel: () => ReturnType<typeof partitionLevels>, standing?: PhaseStanding): BimElement[] {
   const chosen = new Map<string, BimElement>();
   const addWithLevel = (el: BimElement): boolean => {
     if (!isScopeEligible(model, el)) return false;
@@ -70,14 +70,15 @@ function buildScopedRecords(model: ModelState, candidates: readonly BimElement[]
     return true;
   };
   for (const el of candidates) addWithLevel(el);
-  // Keep walls and their cut openings paired so no wall is written uncut and no opening is orphaned.
-  for (const el of [...chosen.values()]) {
-    for (const v of hostVoidsOf(model.elements, el.id)) {
+  // Visit added hosts too: a visible door can pull in a hidden wall with other cuts.
+  // Pair only the openings that physically cut the host in this view's phase.
+  for (const el of chosen.values()) {
+    for (const v of hostVoidsOf(model.elements, el.id, standing)) {
       const cut = model.elements[v.elementId];
       if (cut && !chosen.has(cut.id)) addWithLevel(cut);
     }
     const hostId = hostIdOf(el);
-    if (hostId && !chosen.has(hostId) && hostVoidsOf(model.elements, hostId).some((v) => v.elementId === el.id)) {
+    if (hostId && !chosen.has(hostId) && hostVoidsOf(model.elements, hostId, standing).some((v) => v.elementId === el.id)) {
       const host = model.elements[hostId];
       if (host) addWithLevel(host);
     }
@@ -142,7 +143,9 @@ function selectedRecords({ model, scope }: Pick<ExportTargetInput, "model" | "sc
     if (!MODEL_VIEW_TYPES.has(view.viewType)) {
       throw new ExportTargetError(`View "${view.name}" is a ${view.viewType.replace(/_/g, " ")} view and has no model elements to write to IFC. Choose a floor plan, ceiling plan, section, elevation or 3D view. Nothing was written.`);
     }
-    const records = buildScopedRecords(model, viewCandidates(model, view), getPartitionLevel);
+    const resolved = view.props?.viewTemplateId ? { ...view, props: resolveViewProps(model.elements, view).props } : view;
+    const standing = phaseStandingOf(model, displayContextOf(resolved));
+    const records = buildScopedRecords(model, viewCandidates(model, resolved), getPartitionLevel, standing);
     if (records.every((el) => el.kind === "level")) {
       throw new ExportTargetError(`View "${view.name}" shows no exportable elements for IFC. Nothing was written.`);
     }
