@@ -7,6 +7,7 @@
  * Coverage, waste and product names are the caller's, with a source and a revision. A line with no coverage still gives
  * its installed quantity and no package count. Whatever can't be measured is listed, never counted as zero.
  */
+import { isLiveElement } from "../store";
 import { slabIsSloped } from "../placement/slab-top";
 import { measuredPlanRings } from "../placement/plan-rings";
 import { ceilingSlope } from "../ceilings/read";
@@ -144,8 +145,8 @@ function openingEdgesMm(elements: Elements, el: BimElement, edges: readonly Fini
 }
 
 function quantityOf(elements: Elements, elementId: string, driver: FinishDriver): number | FinishNotMeasuredReason {
-  const el = elements[elementId];
-  if (!el) return "not_found";
+  const el = Object.hasOwn(elements, elementId) ? elements[elementId] : undefined;
+  if (!isLiveElement(el)) return "not_found";
   switch (driver.kind) {
     case "each":
       return 1;
@@ -230,8 +231,13 @@ export function finishAssemblyTakeoff(elements: Elements, assignments: readonly 
       lines.push({ recipeId: recipe.id, revision: recipe.revision, component: line.component, unit: UNIT[line.driver.kind], installed: each.reduce((sum, e) => sum + e.quantity, 0), elements: each, line });
     }
   }
-  const purchases = [...new Set(lines.map((l) => l.component))].flatMap((component): FinishPurchase[] => {
-    const mine = lines.filter((l) => l.component === component);
+  const byComponent = new Map<string, typeof lines>();
+  for (const line of lines) {
+    const group = byComponent.get(line.component);
+    if (group) group.push(line);
+    else byComponent.set(line.component, [line]);
+  }
+  const purchases = [...byComponent].flatMap(([component, mine]): FinishPurchase[] => {
     const [first] = mine;
     if (!first) return [];
     const installed = mine.reduce((sum, l) => sum + l.installed, 0);
