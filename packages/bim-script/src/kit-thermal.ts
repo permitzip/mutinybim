@@ -87,6 +87,7 @@ import {
   type EpJsonSplitRoom,
   type EnvelopeCodeBasis,
   type EnvelopeCodeLimitSet,
+  rankReturnSites, type RankReturnSitesSpec, type RankReturnSitesResult,
   type EnvelopeOccupancy,
   type HvacTopologyOptions,
   type ResolvedSiteClimate,
@@ -201,6 +202,27 @@ const MAX_REPORTED_SPLIT_ROOMS = 50;
 const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
+
+const roomMeshOptions = knownOptionKeys<RoomMeshSpec>({
+  spaceId: true, maxCellM: true, maxCells: true,
+});
+
+export interface RoomMeshSpec {
+  readonly spaceId: string;
+  readonly maxCellM: number;
+  readonly maxCells: number;
+}
+export interface RoomMeshResult {
+  readonly refused?: string;
+  readonly mesh?: {
+    readonly spaceId: string;
+    readonly originM: readonly number[];
+    readonly dimensionsM: readonly number[];
+    readonly counts: readonly number[];
+    readonly cells: number;
+    readonly blockMeshDict: string;
+  };
+}
 
 export interface CompileEpJsonAnnualSpec {
   /** Built-in weather station ref, WMO id, ASHRAE climate zone (e.g. `"4A"`), or city name (defaults to site's climate zone or `"4A"`). */
@@ -484,9 +506,6 @@ const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
 const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
-const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
-const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
-const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
 const rankSupplyLayoutsKeys = {
   input: knownOptionKeys<RankSupplyLayoutsSpec>({ maxSpeedMps: true, toleranceK: true, probes: true, layouts: true }),
   probes: knownOptionKeys<RankSupplyLayoutsSpec["probes"][number]>({ id: true, caseId: true, targetC: true }),
@@ -497,6 +516,17 @@ const rankSupplyLayoutsKeys = {
   observations: knownOptionKeys<RankSupplyLayoutsSpec["layouts"][number]["observations"][string]>({
     runId: true, speedMps: true, operativeC: true,
   }),
+};
+const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
+const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
+const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
+const rankReturnSitesKeys = {
+  input: knownOptionKeys<RankReturnSitesSpec>({ caseIds: true, maxImbalanceFraction: true, minimumEffectiveness: true, sites: true }),
+  sites: knownOptionKeys<RankReturnSitesSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, cases: true }),
+  cases: knownOptionKeys<RankReturnSitesSpec["sites"][number]["cases"][string]>({
+    runId: true, supplyM3s: true, supplyPpm: true, occupiedPpm: true, outlets: true,
+  }),
+  outlets: knownOptionKeys<RankReturnSitesSpec["sites"][number]["cases"][string]["outlets"][number]>({ flowM3s: true, ppm: true }),
 };
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
@@ -544,6 +574,8 @@ export interface WeatherStationDescriptor {
   readonly latitudeDeg: number;
   readonly longitudeDeg: number;
 }
+
+export type { RankReturnSitesSpec, RankReturnSitesResult };
 
 export interface ApplyScenarioResult {
   readonly scenarioId: string;
@@ -699,6 +731,12 @@ export const thermal = {
       const report = compareScenarios(model, options.scenario ? [options.scenario] : []);
       return energyPerformance(report, report.scenarios[0], options.meterCsv);
     });
+  },
+
+  /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
+  roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
+    assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
+    return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);
   },
 
   /**
@@ -1273,6 +1311,26 @@ export const thermal = {
    */
   siteClimate(ctx: ScriptContext): ResolvedSiteClimate {
     return onWorking(ctx, "thermal.siteClimate", (model) => resolveSiteClimate(model));
+  },
+
+  /** Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles. */
+  rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult {
+    const label = "thermal.rankReturnSites";
+    assertKnownOptions(spec, rankReturnSitesKeys.input, label);
+    if (spec.sites?.length <= 128) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, rankReturnSitesKeys.sites, label + ".sites");
+      if (spec.caseIds?.length <= 32) for (const id of spec.caseIds) {
+        if (!row.cases || !Object.hasOwn(row.cases, id)) continue;
+        const input = row.cases[id];
+        if (!input) continue;
+        assertKnownOptions(input, rankReturnSitesKeys.cases, label + ".cases");
+        if (input.outlets?.length <= 64) for (const outlet of input.outlets) {
+          if (outlet) assertKnownOptions(outlet, rankReturnSitesKeys.outlets, label + ".outlets");
+        }
+      }
+    }
+    return rankReturnSites(spec);
   },
 
   /**

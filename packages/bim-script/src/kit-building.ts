@@ -220,6 +220,7 @@ import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { convert, isKind, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measure, type UnitCode, type UnitFor } from "@permitzip/bim-units";
 import { placeAssetMembers, regenerateAssetMembers, type AssetEnvelopeReferenceOnly } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { setValueBasis, valueBasisResult } from "./kit-value-basis";
 import { similarSpaces, type SimilarSpacesSpec } from "./kit-similar-spaces";
 export type { SimilarSpacesSpec } from "./kit-similar-spaces";
 import { chunkElementIds, editElementValues } from "./output";
@@ -2234,6 +2235,7 @@ function reviewScopeIssue(ctx: ScriptContext): string | null {
   return slice?.complete === true ? null : "Include all model kinds (set reads: { all: true }) so the review sees phase order and the current group, category and element locks.";
 }
 
+export type { ValueBasisResult, ValueBasisWrite, ValueRef } from "./kit-value-basis";
 const PHASE_OPTIONS = knownOptionKeys<PhaseSpec>({ name: true, after: true, id: true });
 const SET_PHASES_OPTIONS = knownOptionKeys<Parameters<typeof building.setPhases>[2]>({ created: true, demolished: true });
 const MOVE_WALL_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof building.moveWall>[3]>>({ disjoin: true });
@@ -2283,6 +2285,19 @@ function checkedAnchor(anchor: TemplateLoadAnchorSpec): CheckedAnchor {
 }
 
 export const building = {
+  /**
+   * Record where one value (`key`, as the record stores it: `height`, `architecture.risers`) or a whole record came
+   * from: a registered rung (`assumed`, `rule_of_thumb`, `calculated`, `measured`, `field_verified` …), an optional
+   * source (person, agent, calc, vendor_doc, survey, lidar, old_drawings) with a reference, a confidence and a time.
+   * `basis: null` clears that entry only. Stages `set_element_basis`, refused where the model server is older.
+   */
+  setValueBasis,
+  /**
+   * Work out a value from model inputs (`{ elementId, key }`) and earlier results, and return it with every input's
+   * basis, the weakest rung, the placeholders (`assumed`) it depends on, what is not recorded, and a summary in words.
+   * A measured value on a placeholder record still names the placeholder. Writes nothing.
+   */
+  valueBasisResult,
   /** Record the flag and its evidence together. Replacing an existing decision requires its exact id. */
   setSprinklered(ctx: ScriptContext, spec: SprinkleredSpec, replaceId?: string): string {
     const current = readSprinklered(ctx);
