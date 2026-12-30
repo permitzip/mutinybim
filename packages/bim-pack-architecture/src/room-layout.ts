@@ -74,6 +74,7 @@ export interface RoomLayoutQuery {
   readonly setAside?: readonly string[];
   /** How far a door's clear path reaches into the room. Default 48 in., a layout default and not a code value. */
   readonly approachMm?: number;
+  readonly jambSetbackMm?: number;
   /** How far a piece may overlap something and still only touch it, such as a wall base behind a desk. Default 1 mm, at most 50 mm. */
   readonly touchMm?: number;
 }
@@ -168,7 +169,7 @@ export function readRoomLayout(model: ModelState, query: Omit<RoomLayoutQuery, "
   const left: ModelState = gone.size === 0 ? model : { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => !gone.has(id))) };
   let room: RoomConstraints;
   try {
-    room = roomConstraints(left, { spaceId: query.spaceId, band: DOOR_BAND_MM, clearanceBandMm: { bottomMm: -TALL_MM, topMm: TALL_MM }, ...(query.approachMm === undefined ? {} : { approachMm: query.approachMm }) });
+    room = roomConstraints(left, { spaceId: query.spaceId, jambSetbackMm: query.jambSetbackMm ?? 0, band: DOOR_BAND_MM, clearanceBandMm: { bottomMm: -TALL_MM, topMm: TALL_MM }, ...(query.approachMm === undefined ? {} : { approachMm: query.approachMm }) });
   } catch (error) {
     return { refused: error instanceof Error ? error.message : "The room can't be read." };
   }

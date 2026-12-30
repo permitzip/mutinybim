@@ -1702,6 +1702,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1171",
       "A-1172",
       "A-1173",
+      "A-1177",
       "A-1260",
       "A-151",
       "A-201",
@@ -2758,6 +2759,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-939") {
         expect(scene.primitives.length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("INSULATION ON A CONICAL TAP IN THE IFC FILE");
+      } else if (sh.number === "A-1177") {
+        const text = sceneToSvg(scene).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        expect(text).toContain("PLACES TRIED");
+        expect(text).toContain("FILE CABINET");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1165") {
         // The Level 1 plan and the note of what the two reads find.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -4147,7 +4153,7 @@ describe("createShowcaseDemoModel", () => {
     // S-508's TP-9 stands on a beam, which footingUnsupportedAll does not follow.
     expect(footingUnsupportedAll(model).flatMap((f) => f.elementIds).sort()).toEqual([
       SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], POST_ON_BEAM_IDS.upperPosts[4], ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts, ...FEEDBACK_LOG_COLUMNS,
-      "a1120-column-b2", "a1120-column-b3", "a1120-column-b4",
+      "a1120-column-b2", "a1120-column-b3", "a1120-column-b4", "a1177-column",
     ].sort());
   });
 

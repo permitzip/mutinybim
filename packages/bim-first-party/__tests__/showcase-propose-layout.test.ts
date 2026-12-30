@@ -22,6 +22,7 @@ it("A-1177 shows the pieces where they were proposed", () => {
   expect(again.pieces.map((p) => p.state)).toEqual(["kept", "kept", "kept", "kept", "kept"]);
   expect(model.elements[PROPOSE_LAYOUT.spaceId]).toBeUndefined();
   const svg = sceneToSvg(buildSheetSceneFor(model, PROPOSE_LAYOUT.sheetId, { projectName: "Showcase" }));
-  for (const words of ["PLACES TRIED", "File cabinet"]) expect(svg.replace(/\u00a0/g, " ")).toContain(words);
+  const text = svg.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  for (const words of ["PLACES TRIED", "FILE CABINET"]) expect(text).toContain(words);
   for (const units of ["imperial", "metric"] as const) expect(sheetProof(showcaseInUnits(model, units), PROPOSE_LAYOUT.sheetId).findings).toEqual([]);
 });

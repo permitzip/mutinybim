@@ -736,7 +736,10 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     const rated = showcase.elements["rating-swap-wall"];
     if (rated?.kind !== "wall" || rated.groupId !== "group-a1140-rating-swap") throw new Error("Missing A-1140 rating sample");
     expect(align.items.find(item => item.elementId === rated.id)?.status).toBe("unmatched");
-    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id];
+    // A-1177 is a separate synthetic office. Its four walls have no counterpart in the base file.
+    const office = ["s", "e", "n", "w"].map(side => `a1177-wall-${side}`);
+    for (const id of office) expect(showcase.elements[id]).toMatchObject({ kind: "wall", groupId: "group-a1177" });
+    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id, ...office];
     expect(align.alignedCount).toBeGreaterThan(5);
     expect(align.alignedCount).toBe(align.checkedCount - expectedUnmatched.length);
     expect(align.shiftedCount).toBe(0);

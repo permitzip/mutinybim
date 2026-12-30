@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isLiveElement, levelOf, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { doorLandingOf } from "./door-clearance-rule";
 import { layoutBodiesClash, readRoomLayout, type LayoutBody, type LayoutClashKind, type LayoutPiece, type RoomLayoutReader } from "./room-layout";
 
 /**
@@ -192,7 +193,8 @@ function keptPieces(model: ModelState, query: LayoutProposalQuery, reader: RoomL
 export function proposeRoomLayout(model: ModelState, query: LayoutProposalQuery): LayoutProposal | Refused {
   const problem = wrong(query);
   if (problem) return { refused: problem };
-  const reader = readRoomLayout(model, query);
+  // Keep furniture out of the side strips flagged by the default landing check too.
+  const reader = readRoomLayout(model, { ...query, jambSetbackMm: doorLandingOf({}, model.elements).allowanceMm });
   if ("refused" in reader) return reader;
   const { room, standing, examine } = reader;
   const kept = keptPieces(model, query, reader);
