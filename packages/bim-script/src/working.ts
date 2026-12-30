@@ -13,6 +13,7 @@ import { runFlowReadIssue, ScriptReadError, type ModelSlice } from "./slice";
 
 interface Working {
   readonly model: () => ModelState;
+  readonly preview?: <T>(stage: () => T) => T;
   readonly withEdits?: <T>(stage: () => T) => T;
   readonly comparing?: () => boolean;
   readonly uneditedInput?: () => ModelState | undefined;
@@ -95,6 +96,13 @@ export function queueWorkingRender(
     return;
   }
   w.queueAutoCrop(request, () => runInWorkingScope(w, () => crop(w.model())), savedExport);
+}
+
+/** Evaluate a kit planner on a temporary copy without consuming the script's history slot. */
+export function withWorkingPreview<T>(ctx: ScriptContext, helper: string, stage: () => T): T {
+  const w = WORKING.get(ctx);
+  if (!w?.preview) throw new KitContextError(helper);
+  return w.preview(stage);
 }
 
 /** Stage a multi-command kit edit synchronously. A caught refusal must leave none of its commands in the preview. */
