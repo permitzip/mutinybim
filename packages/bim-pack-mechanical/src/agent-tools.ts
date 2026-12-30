@@ -9,6 +9,7 @@ import type { AgentToolDescriptor, PackReadScope } from "@permitzip/bim-pack/run
 import { libraryUseLoads, thermalDesignDayBasis } from "@permitzip/bim-pack-thermal";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { RUN_PERFORMANCE_READ_ROW } from "./routing/performance-read";
+import { roomMeshRead } from "./airflow/room-mesh";
 import { DUCT_SIZE_READ_ROW } from "./routing/duct-size-read";
 import { ENERGY_CODE_READ } from "./energy-code/catalog";
 import { DUCT_BLANKS_READ } from "./fabrication/duct-blanks";
@@ -41,4 +42,4 @@ const LIBRARY_USE_LOADS: MechanicalPackRead = {
 
 export const MECHANICAL_AGENT_TOOLS: readonly AgentToolDescriptor[] = [];
 
-export const MECHANICAL_PACK_READS: readonly MechanicalPackRead[] = [RUN_PERFORMANCE_READ_ROW, DUCT_SIZE_READ_ROW, THERMAL_DESIGN_DAY_BASIS, LIBRARY_USE_LOADS, OUTDOOR_AIR_READ, ...CONTROL_READS, ...SEQUENCE_READS, ENERGY_CODE_READ, DUCT_BLANKS_READ, diffuserJetsRead];
+export const MECHANICAL_PACK_READS: readonly MechanicalPackRead[] = [roomMeshRead, RUN_PERFORMANCE_READ_ROW, DUCT_SIZE_READ_ROW, THERMAL_DESIGN_DAY_BASIS, LIBRARY_USE_LOADS, OUTDOOR_AIR_READ, ...CONTROL_READS, ...SEQUENCE_READS, ENERGY_CODE_READ, DUCT_BLANKS_READ, diffuserJetsRead];

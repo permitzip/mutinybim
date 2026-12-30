@@ -340,6 +340,33 @@ export default defineScript({
 });
 ```
 
+## Generate a structured mesh for a rectangular room
+
+Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.
+
+Run it: `npm run example -- room-mesh --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-mesh.ts`](../../packages/bim-script/examples/room-mesh.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("sp-217")) {
+      ctx.report("Input", "Select a sealed rectangular space or open Showcase and use sp-217.");
+      return;
+    }
+    ctx.report("Rectangular domain preflight", thermal.roomMesh(ctx, {
+      spaceId: "sp-217", maxCellM: 0.25, maxCells: 120000,
+    }));
+  },
+});
+```
+
 ## Require thermal data on every layer
 
 Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.
@@ -4241,6 +4268,34 @@ export default defineScript({
       notCovered: sized.notCovered,
     });
     ctx.label(`${grilles.length} bath exhaust grilles at ${BATH_CFM} CFM each on the ERV exhaust run`);
+  },
+});
+```
+
+## Check convergence across room meshes
+
+Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only.
+
+Run it: `npm run example -- cfd-mesh-check --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/cfd-mesh-check.ts`](../../packages/bim-script/examples/cfd-mesh-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const base = { caseId: "reception", inletKgS: 1, outletKgS: 0.999, residuals: { p: 0.0001, U: 0.0002 } };
+    ctx.report("Mesh screen", thermal.checkCfdMeshes({
+      limits: { residual: 0.001, relativeImbalance: 0.01, speedDeltaMps: 0.02 },
+      runs: [
+        { ...base, runId: "coarse", cells: 8000, speedMps: { desk: 0.24 } },
+        { ...base, runId: "fine", cells: 64000, speedMps: { desk: 0.31 } },
+      ],
+    }));
   },
 });
 ```
@@ -11732,7 +11787,7 @@ Run it: `npm run example -- dwv-fitting-rules`, or paste it to an assistant conn
 // Sanitary details that need real fitting rules: a 45° wye branch, a short
 // stub, a trunk resized while its branch fitting slides clear of the elbow,
 // and back-to-back lavatories sharing one riser through a double sanitary tee.
-import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+import { building, checks, defineScript, equipment, plumbing, routes, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
@@ -11770,7 +11825,7 @@ export default defineScript({
     // 3. A square branch 450 mm short of the trunk's elbow. At 6" the elbow and the branch fitting are both
     //    longer and would overlap: slideHosted moves the fitting the least it needs, and its branch follows.
     //    Without it the edit is refused, naming the fitting, the direction and the distance.
-    routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
+    const branch = routes.branch(ctx, { ...base, id: "demo-dwv-branch", trunk: trunk.segment(1), size: pvc(2), points: [pt(2550, 0), pt(2550, 1500), pt(1000, 1500)] });
     routes.resize(ctx, { id: "demo-dwv-resize", segments: [trunk.segment(1), trunk.segment(2)], size: pvc(6), slideHosted: slide_hosted });
 
     // 4. Back-to-back lavatories (#1176). Their drains reach a 2" riser in the wall from opposite sides at the
@@ -11799,11 +11854,17 @@ export default defineScript({
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
     ctx.report("Back-to-back lavatories", { fitting: double, venting_findings: venting.total, messages: (venting.findings ?? []).map((f) => f.message) });
 
-    // Bridge two existing ends at 1 in 48. The gap is 2400 mm and the downstream end is 50 mm lower.
+    // Join fixed ends through a bend. At 1 in 48 the two legs fall 10 mm and 40 mm.
     const drain = { ...base, size: pvc(2), slope: { rise: units.in(0.25), per: units.ft(1) } };
-    const high = routes.along(ctx, { ...drain, height: units.mm(1010), points: [pt(0, 4000), pt(480, 4000)] });
-    const low = routes.along(ctx, { ...drain, height: units.mm(950), points: [pt(2880, 4000), pt(3360, 4000)] });
-    routes.along(ctx, { ...drain, from: routes.atRunEnd(high.segment(1), "end"), to: routes.atRunEnd(low.segment(1), "start"), points: [] });
+    const high = routes.along(ctx, { ...drain, height: units.mm(1010), points: [pt(480, 3040), pt(480, 3520)] });
+    const low = routes.along(ctx, { ...drain, height: units.mm(950), points: [pt(2400, 4000), pt(2880, 4000)] });
+    const join = routes.along(ctx, { ...drain, from: routes.atRunEnd(high.segment(1), "end"), to: routes.atRunEnd(low.segment(1), "start"), points: [pt(480, 4000)] });
+
+    // Each horizontal 90° bend needs access on its own drain. Check the final layout with the project's rules.
+    plumbing.placeAccessory(ctx, { segment: trunk.segment(2), at: units.mm(760), kind: "cleanout_wye" });
+    plumbing.placeAccessory(ctx, { segment: branch.segment(2), at: units.mm(500), kind: "cleanout_wye" });
+    plumbing.placeAccessory(ctx, { segment: join.segment(2), at: units.mm(760), kind: "cleanout_wye" });
+    ctx.report("Drain cleanout review", checks.clashReport(ctx, { onlyRules: ["cleanout-required-missing"], scope: "touched", detail: "compact" }));
 
     ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
     ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
@@ -62557,6 +62618,68 @@ export default defineScript({
     ctx.report("Every source the decision cites", cited.rows.map((r) => ({ n: r.n, supports: r.supports, where: r.where, assetRef: r.assetRef, digest: r.digest })));
     ctx.report("Files opened", cited.sourceBytes);
     ctx.label("List every page and cell a synthetic clearance decision cites");
+  },
+});
+```
+
+## Where each value came from, carried into a result
+
+Records a wall's measured thickness, its height scaled off an old section, and a placeholder stair with a measured width, then works out the modelled stair width from them and from an earlier result. Each result lists every input's basis, the weakest rung and the placeholder it depends on. On Showcase it reads the wall and stair of sheet G-112.
+
+Run it: `npm run example -- value-basis`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/value-basis.ts`](../../packages/bim-script/examples/value-basis.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Record where each value came from, and carry it into a result.
+ *
+ * A renovation: a wall's thickness was measured on site and its height scaled off an old section; the stair is a
+ * placeholder until it is surveyed, though its width was measured at the opening. `building.setValueBasis` records
+ * each one (a rung, a source, a confidence). `building.valueBasisResult` works a value out from model inputs and
+ * returns it with their bases, the weakest rung and every placeholder it depends on. A result can feed another, so
+ * the placeholder stair is still named two steps later. The result is the modelled width only: no code check.
+ *
+ * On Showcase it reads the wall and stair sheet G-112 lists. On a fresh model it draws its own and records them.
+ * Run it: `npm run example -- value-basis` (or `--showcase`).
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "architecture.stair"] },
+  parameters: {},
+  notes: { publicNote: "Record where a wall's and a stair's values came from, and say what a result using them depends on." },
+  run(ctx) {
+    let wall = "w-l1-s-west";
+    let stair = "stair-main";
+    const fresh = !ctx.model.find(wall) || !ctx.model.find(stair);
+    if (fresh) {
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      const topLevel = ctx.model.levels()[1]?.id ?? building.level(ctx, { name: "Level 2", elevation: units.mm(3600) });
+      wall = building.wall(ctx, { level, from: { x: units.mm(0), y: units.mm(0) }, to: { x: units.mm(6000), y: units.mm(0) }, thickness: units.mm(250), height: units.mm(3400) });
+      stair = building.stair(ctx, { level, topLevel, form: "u_shape", width: units.mm(1100), risers: 22,
+        from: { x: units.mm(500), y: units.mm(2000) }, to: { x: units.mm(3500), y: units.mm(2000) } });
+    }
+    // Record each basis once: a second run only reads.
+    const recorded = (id: string, key?: string) => {
+      if (fresh) return false;
+      const el = ctx.model.get(id) as { readonly valueBasis?: Readonly<Record<string, unknown>>; readonly provenance?: { readonly basis?: unknown } };
+      return key === undefined ? el.provenance?.basis !== undefined : el.valueBasis?.[key] !== undefined;
+    };
+    if (!recorded(wall, "thickness")) building.setValueBasis(ctx, { elementId: wall, key: "thickness", basis: { maturity: "measured", source: { kind: "survey", ref: "Site visit" }, confidence: "high" } });
+    if (!recorded(wall, "height")) building.setValueBasis(ctx, { elementId: wall, key: "height", basis: { maturity: "rule_of_thumb", source: { kind: "old_drawings", ref: "Old section, scaled" }, confidence: "low" } });
+    if (!recorded(stair)) building.setValueBasis(ctx, { elementId: stair, basis: { maturity: "assumed", source: { kind: "person", ref: "Placeholder until surveyed" } } });
+    if (!recorded(stair, "widthMm")) building.setValueBasis(ctx, { elementId: stair, key: "widthMm", basis: { maturity: "measured", source: { kind: "survey", ref: "Opening measured" } } });
+
+    const wallHeight = building.valueBasisResult(ctx, [{ elementId: wall, key: "height" }, { elementId: wall, key: "thickness" }],
+      ([height, thickness]) => ({ heightMm: height, thicknessMm: thickness }));
+    ctx.report("Wall", { value: wallHeight.value, weakest: wallHeight.weakestWords, summary: wallHeight.summary });
+    const width = building.valueBasisResult(ctx, [{ elementId: stair, key: "widthMm" }], ([w]) => Number(w));
+    // Uses the earlier results: the placeholder stair is named here too.
+    const exit = building.valueBasisResult(ctx, [width, wallHeight], ([w]) => ({ modelledWidthMm: w }));
+    ctx.report("Exit width (modelled only)", { value: exit.value, weakest: exit.weakestWords, placeholders: exit.placeholders.map((p) => p.elementId), summary: exit.summary });
+    ctx.report("Inputs", exit.inputs.map((i) => ({ element: i.elementId, key: i.key ?? "(record)", basis: i.words, source: i.basis?.source?.ref ?? null, readFrom: i.from })));
+    ctx.label("Record where a wall's and a stair's values came from");
   },
 });
 ```
