@@ -43,7 +43,7 @@ test('a zoom that fits the new floor offers Follow immediately and keeps followi
   expect(position()).toBe(centered)
 })
 
-test('fitting a long floor keeps the floor caption below the south-facing position arrow', () => {
+test('fitting a long floor keeps the walker clear of the floor caption and the north marker', () => {
   let publish = (_frame: WalkMapFrame) => undefined as void
   const viewer = { onWalkMap: (cb: typeof publish) => { publish = cb } } as unknown as ModelViewer3D
   render(<WalkMap viewer={viewer} />)
@@ -59,4 +59,15 @@ test('fitting a long floor keeps the floor caption below the south-facing positi
   const caption = screen.getByText(plan.name).parentElement
   expect(caption).not.toHaveClass('absolute')
   expect(screen.getByRole('img').nextElementSibling).toBe(caption)
+
+  act(() => publish({ at: { x: 3000, y: 89900, z: 0 }, plan, heading: 0, others: [] }))
+  const walker = screen.getByTestId('walk-map-you')
+  const north = Number(walker.getAttribute('transform')?.match(/translate\(\S+ ([^)]+)\)/)?.[1])
+  expect(north).toBeCloseTo(-south)
+  const top = north - Number(walker.querySelector('circle')?.getAttribute('r'))
+  const badge = screen.getByText('N').parentElement?.querySelector('circle[cy]')
+  const cy = Number(badge?.getAttribute('cy'))
+  const radius = Number(badge?.getAttribute('r'))
+  expect(cy + radius).toBeLessThan(top)
+  expect(cy - radius).toBeGreaterThanOrEqual(-120)
 })

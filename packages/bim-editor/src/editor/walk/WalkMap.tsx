@@ -56,8 +56,9 @@ const Bezel = memo(function Bezel() {
         <path key={i} d={i % 9 ? 'M0 -115v3' : 'M0 -117v8'} transform={`rotate(${i * 10})`} strokeWidth={i % 9 ? 1 : 2} opacity={i % 9 ? .45 : 1} />
       ))}
       <path d="M-32 -111A116 116 0 0 1 32 -111" stroke={ACCENT} strokeWidth="3" />
-      <circle cy="-109" r="10" fill={INK} stroke="none" />
-      <text y="-105" textAnchor="middle" fill={LIGHT} fontWeight="800" fontSize="12" stroke="none">N</text>
+      {/* A fitted corner can put the walker 90 units out, with a 15-unit position ring. */}
+      <circle cy="-112.5" r="7" fill={INK} stroke="none" />
+      <text y="-108" textAnchor="middle" fill={LIGHT} fontWeight="800" fontSize="12" stroke="none">N</text>
     </g>
   )
 })
