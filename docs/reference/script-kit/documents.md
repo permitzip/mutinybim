@@ -6,8 +6,8 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`documents.designMetrics`](#documentsdesignmetrics): Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words.
-- [`documents.designMetricsChange`](#documentsdesignmetricschange): What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost.
+- [`documents.designMetrics`](#documentsdesignmetrics): Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind, optional cost, optional A1-A3 embodied carbon, and the latest recorded energy run with explicit current/stale freshness. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. carbon: your private CarbonFactorSourceDef ({ id, name, version, factors() }); absent, carbon reads not_bound in words, and uncovered materials or elements are named in notEstimated, never counted as zero.
+- [`documents.designMetricsChange`](#documentsdesignmetricschange): What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind, cost, and A1-A3 embodied carbon.
 - [`documents.designMetricsSchedule`](#documentsdesignmetricsschedule): Create a live design metrics schedule view, read from the model each time it prints: gross area total, by use and by level, the floors left out with their ids, and the most common element kinds.
 - [`documents.assetRegisterSchedule`](#documentsassetregisterschedule): Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks.
 - [`documents.checklist`](#documentschecklist): Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families, levels, construction stages and grid locations, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location, construction stage, grid location and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first).
@@ -19,7 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.billOfMaterialsSchedule`](#documentsbillofmaterialsschedule): Create a live bill of materials schedule view: one row per part type (family and type) with its count, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver.
 - [`documents.runBillOfMaterialsSchedule`](#documentsrunbillofmaterialsschedule): Create a live bill of materials by length: one row per system with runs (busway, cable tray, duct, pipe), with its sizes, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, LONG LEAD over longLeadOver, and the centreline LENGTH. systemKinds keeps only those kinds.
 - [`documents.longLeadTimelineSchedule`](#documentslongleadtimelineschedule): Create a live long-lead timeline schedule view: one row per long-lead type and 4D stage with the lead time and its source, the stage, NEED BY (the stage's planned start) and ORDER BY (that date less the lead time), earliest order-by first.
-- [`documents.spoolSheets`](#documentsspoolsheets): Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system.
+- [`documents.spoolSheets`](#documentsspoolsheets): Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list (piece marks P1..), fittings (F1..), joints and checks (the {spool_sheet.SP_101} field, or .centre / .fabricator, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system.
 - [`documents.componentCatalogDigest`](#documentscomponentcatalogdigest): Pin one retained component catalog.
 - [`documents.reviewComponentRatings`](#documentsreviewcomponentratings): Compare exactly matching variant and measured conditions.
 - [`documents.censusSpecReferences`](#documentscensusspecreferences): Census section references in a spec_sheet against a table of contents with explicit coverage (complete, partial or stale) and freshness checks.
@@ -31,14 +31,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.stagePublicationMetadata`](#documentsstagepublicationmetadata): Stage the exact reviewed registry and an optional fresh native paper draft for ordinary model approval.
 - [`documents.reviewAudienceDates`](#documentsreviewaudiencedates): Preview dates explicitly scoped for one receiving audience.
 - [`documents.issueVariantPlan`](#documentsissuevariantplan): Preview the named inclusion list of native plan walls and static paper notes on the working model.
-- [`documents.recordSetPlan`](#documentsrecordsetplan): Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check).
+- [`documents.recordSetPlan`](#documentsrecordsetplan): Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now.
 - [`documents.recordSetCheck`](#documentsrecordsetcheck): Place a live record set check table on a sheet (not one the record set holds): each recorded sheet against how it prints now (MATCHES RECORD, CHANGED SINCE RECORD, SHEET DELETED), the page fingerprints, the issued PDF digests, the record digest (sha512) and the attached signature's algorithm, signer and key. record: a ready plan from documents.recordSetPlan or an issued manifest; signature only with a manifest.
-- [`documents.verifyRecordSet`](#documentsverifyrecordset): Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime).
+- [`documents.verifyRecordSet`](#documentsverifyrecordset): Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against trusted ML-DSA-87 public keys (or interim P-384 trustedInterimKeys paired with a mandatory server-side ML-DSA-87 counter-signature). status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). signingMode reports ml-dsa-87 or es384+ml-dsa-87.
 - [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
 - [`documents.designFactEvidence`](#documentsdesignfactevidence): Read one saved native design fact's value, version and public evidence pins.
 - [`documents.phaseReadiness`](#documentsphasereadiness): Review declared phase dependencies and exact deliverable inputs.
 - [`documents.reviewAssignments`](#documentsreviewassignments): Show who reviews each declared deliverable, when each revision of the file reached them and what they answered (accepted, changes-requested, declined).
-- [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
+- [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest or record-set manifest and the digest measured from its exact issued page to cite receipt of the sheet in a deliverable matrix.
 - [`documents.technicalRoomFit`](#documentstechnicalroomfit): Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis.
 - [`documents.titleBlockDefinition`](#documentstitleblockdefinition): Set `borderStyles` for left, top, right, bottom and strip independently (solid, dashed or hidden).
 - [`documents.placePdf`](#documentsplacepdf): Place a vector PDF page on a drawing sheet.
@@ -95,10 +95,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.scheduleTemplates`](#documentsscheduletemplates): Lists schedule templates from enabled add-ons.
 - [`documents.schedule`](#documentsschedule): Creates a schedule view and returns its id.
 - [`documents.takeoffSchedule`](#documentstakeoffschedule): Creates the standard takeoff schedule and returns its view id.
+- [`documents.calibrateUnderlay`](#documentscalibrateunderlay): Calibrates a linked PDF, image, or CAD underlay by two points and a real distance, a printed scale, or CAD units.
 - [`documents.recordReferenceMeasurement`](#documentsrecordreferencemeasurement): Records source points from a calibrated PDF as pending evidence.
-- [`documents.referenceMeasurement`](#documentsreferencemeasurement): Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out.
+- [`documents.referenceMeasurement`](#documentsreferencemeasurement): Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out, plus any named region and its X/Y scale.
 - [`documents.calibrateReferenceRegion`](#documentscalibratereferenceregion): Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left.
-- [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its scale in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
+- [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its X scale (`mmPerUnit`) and optional Y scale (`mmPerUnitY`, null when uniform) in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
 - [`documents.reviewReferenceMeasurement`](#documentsreviewreferencemeasurement): Accept, omit, or reopen a reference PDF measurement with a reason.
 - [`documents.tag`](#documentstag): For a door or window, the `type` field prints the assigned type name used in its schedule.
 - [`documents.updateTag`](#documentsupdatetag): Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
@@ -261,15 +262,15 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## documents.designMetrics
 
-Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. A use or group with no price is named in unpriced, never priced as zero. The cost basis is yours and is never written to the model. The same read as the editor's metrics strip; it carries edit by edit, measuring only the floors an edit touched. Needs reads: { all: true }; refuses a level or zone slice.
+Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind, optional cost, optional A1-A3 embodied carbon, and the latest recorded energy run with explicit current/stale freshness. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. carbon: your private CarbonFactorSourceDef ({ id, name, version, factors() }); absent, carbon reads not_bound in words, and uncovered materials or elements are named in notEstimated, never counted as zero. Cost and carbon assumptions are yours and are never written to the model. energy reads saved analysis_result records and marks them stale when watched envelope or space inputs change (never runs EnergyPlus synchronously). The same incremental read powers the editor's metrics strip. Needs reads: { all: true }; refuses a level or zone slice.
 
 ```ts
-designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput }): DesignMetricsRead
+designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput; carbon?: CarbonFactorSourceDef }): DesignMetricsRead
 ```
 
-Topics: design metrics, gross area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, massing, feasibility
+Topics: design metrics, gross area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, embodied carbon, kgco2e, tco2e, a1-a3, energy indicator, eui, stale, massing, feasibility
 
-Search phrases: gross floor area
+Search phrases: gross floor area, embodied carbon, energy stale
 
 <details><summary>Example script</summary>
 
@@ -373,13 +374,13 @@ export default defineScript({
 
 ## documents.designMetricsChange
 
-What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost. It checks like with like first: two models, two use keys, a different cost basis (other rates or price list) or a different set of unpriced work withholds that figure with the reason instead of subtracting. Needs no model.
+What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind, cost, and A1-A3 embodied carbon. It checks like with like first: two models, two use keys, a different cost or carbon basis, or a different set of uncovered work withholds that figure with the reason instead of subtracting. Needs no model.
 
 ```ts
 designMetricsChange(before: DesignMetricsRead, after: DesignMetricsRead): DesignMetricsChange
 ```
 
-Topics: design metrics, change, delta, before and after, area change, cost change
+Topics: design metrics, change, delta, before and after, area change, cost change, carbon change
 
 <details><summary>Example script</summary>
 
@@ -1655,36 +1656,36 @@ export default defineScript({
 
 ## documents.spoolSheets
 
-Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Beside each block, an isometric of the spool alone: a saved 3D view (south-west, orthographic, fine detail) cropped round its pipe and fittings, with everything else in that box hidden in the view; it needs reads: { all: true }, and isometric: false leaves the block alone. Nothing is typed in: move a segment or change a fitting and the sheet follows at the next print. Refuses a spool no segment carries and a sheet number already used.
+Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list (piece marks P1..), fittings (F1..), joints and checks (the {spool_sheet.SP_101} field, or .centre / .fabricator, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Pass cutRule: "fabricator" with takeoutTable (or store one first via routes.setSpoolTakeouts) to use explicit fabricator take-outs. Beside each block, an annotated isometric of the spool alone: a locked orthographic 3D view cropped round its pipe and fittings with piece marks, fitting marks and cut-length 3D dimensions, with everything else in that box hidden in the view; it needs reads: { all: true }, isometric: false leaves the block alone, and annotateIsometric: false leaves the isometric bare. Refuses a spool no segment carries and a sheet number already used.
 
 ```ts
 spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets
 ```
 
-Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, field joint, shop weld, spool schedule, live sheet, field block, spool isometric, isometric, iso, 3D view
+Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, takeout table, fabricator, piece mark, field joint, shop weld, spool schedule, live sheet, field block, spool isometric, isometric, iso, 3D view, dimension
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
  *
- * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
  * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
- * 32 ft that split at branches. The header and its tee and elbow become one
- * spool; the branch is its own, joined to the header's tee in the field. It
- * stores them, reads each spool's cut list (centre to centre, less each
- * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
  *
- * Each spool sheet also gets an isometric of the spool alone: a saved 3D view
- * cropped round the spool's pipe and fittings, with the other spool and
- * anything else in that box hidden in the view. Hiding needs the whole model,
- * so the script reads all of it; `isometric: false` leaves the block alone.
- *
- * Nothing on the sheets is typed in: each block reads the model at every
- * print, so stretching a leg or swapping a fitting changes the cut list, and
- * the isometric draws the spool's pipe from the model too.
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
  *
  * Outside the building in the Showcase demo, on a separate synthetic system.
  *
@@ -1697,14 +1698,14 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
     const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
     const header = routes.along(ctx, {
       level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
-      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
     });
     const branch = routes.branch(ctx, {
       level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
@@ -1712,25 +1713,37 @@ export default defineScript({
     });
 
     const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
-      maxLength: units.ft(32), startNumber: "EX-101",
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
     });
+    ctx.report("Planned splits", proposal.splits ?? []);
     ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
     ctx.report("Problems", proposal.problems);
-    routes.makeSpools(ctx, proposal.spools);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
 
     for (const s of proposal.spools) {
       const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
       ctx.report(`Spool ${s.number}`, {
-        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
-        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
         joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
-        problems: t.problems.map((p) => p.message),
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
       });
     }
 
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
-    ctx.label("Spool the example header and draw its shop sheets");
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
   },
 });
 ```
@@ -2242,13 +2255,13 @@ export default defineScript({
 
 ## documents.recordSetPlan
 
-Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.
+Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. When optional host provenance (lineageRole, lineageName, savedVersions) is supplied, verifies that the source really is an as_built copy or matching saved version. missing names references that match no single sheet; problems says, in words, what stops the issue (non-as-built copy, version mismatch, no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.
 
 ```ts
 recordSetPlan(ctx: ScriptContext, options: RecordSetPlanOptions): RecordSetPlan
 ```
 
-Topics: record set, record drawings, as built, as-built, closeout, issue, sign, seal, ml-dsa-87, fingerprint, drawing set
+Topics: record set, record drawings, as built, as-built, closeout, issue, sign, seal, ml-dsa-87, fingerprint, drawing set, provenance
 
 <details><summary>Example script</summary>
 
@@ -2368,13 +2381,13 @@ export default defineScript({
 
 ## documents.verifyRecordSet
 
-Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). Ed25519, P-256, RSA-2048 and every algorithm other than ml-dsa-87 read broken, with the reason. Needs no model; await it.
+Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against trusted ML-DSA-87 public keys (or interim P-384 trustedInterimKeys paired with a mandatory server-side ML-DSA-87 counter-signature). status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). signingMode reports ml-dsa-87 or es384+ml-dsa-87. Ed25519, P-256, RSA-2048 and standalone es384 without an ML-DSA-87 counter-signature read broken, with the reason. Needs no model; await it.
 
 ```ts
 verifyRecordSet(manifest: unknown, pdfDigests: Record<string, string>, envelope: unknown, options?: RecordSetVerifyInput): Promise<RecordSetCheck>
 ```
 
-Topics: record set, verify, signature, ml-dsa-87, post-quantum, pqc, sha512, record drawings, tamper, changed page
+Topics: record set, verify, signature, ml-dsa-87, es384, counter-signature, post-quantum, pqc, sha512, record drawings, tamper, changed page
 
 <details><summary>Example script</summary>
 
@@ -2682,13 +2695,13 @@ export default defineScript({
 
 ## documents.issuedDeliverableReceipt
 
-Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.
+Use a retained drawing-set manifest or record-set manifest and the digest measured from its exact issued page to cite receipt of the sheet in a deliverable matrix. Being issued does not mean signed; the host verifies record-set ML-DSA-87 signatures separately to mark rows Signed.
 
 ```ts
 issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt
 ```
 
-Topics: deliverable, issue manifest, exact sheet receipt, digest, drawing set
+Topics: deliverable, issue manifest, record set, exact sheet receipt, digest, drawing set, signed
 
 <details><summary>Example script</summary>
 
@@ -4656,15 +4669,63 @@ export default defineScript({
 
 </details>
 
-## documents.recordReferenceMeasurement
+## documents.calibrateUnderlay
 
-Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net. A measurement wholly inside a named region of the page (documents.calibrateReferenceRegion) is measured at the region's scale: pass the region's `mmPerUnit` as `expectedMmPerUnit`. One that crosses a region's edge is refused.
+Calibrates a linked PDF, image, or CAD underlay by two points and a real distance, a printed scale, or CAD units. For a stretched scan where X and Y scales differ, pass `calibrationY` (two vertical points and their real distance) and an optional `diagonal` cross-check (`{ a, b, distanceMm, toleranceMm? }`) on `method: "two_points"`. When `calibrationY` is omitted, calibration stays uniform (`mmPerUnitY = mmPerUnit`). Wildly degenerate X/Y ratios (over 2:1) or failing diagonal checks are refused.
 
 ```ts
-recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: "count" | "length" | "area"; pageSize: { x: number; y: number }; points?: { x: number; y: number }[]; outlines?: { x: number; y: number }[][]; deductions?: { x: number; y: number }[][] }): string
+calibrateUnderlay(ctx: ScriptContext, input: { underlayId: string; calibration: { method: "two_points"; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; calibrationY?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }; diagonal?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; toleranceMm?: number } } | { method: "stated_scale"; scale: string; pixelsPerInch?: number } | { method: "cad_units"; unit: "mm" | "cm" | "m" | "in" | "ft" }; expectedDigest?: string; modelAt?: { x: number; y: number }; rotationDeg?: number }): void
 ```
 
-Topics: PDF, drawings, underlay, takeoff, count, length, area, record reference measurement, area deductions, deduct a shaft, area with holes, net area
+Topics: PDF, underlay, calibrate underlay, stretched scan, anisotropic scale, X Y scale, two axes, diagonal check, takeoff, reference measurement
+
+Search phrases: calibrate a stretched scan with different x and y scales, anisotropic scale calibration on a pdf page, independent horizontal and vertical scale with diagonal check
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // Synthetic demonstration. Use the actual verified source and calibration on a project.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Reference demo level", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const digest = "sha256:" + "0".repeat(64);
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic reference", page: 1, sourceDigest: digest } });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });
+    const measurement = {
+      underlayId, label: "Reference wall", kind: "length" as const,
+      expectedDigest: digest, expectedMmPerUnit: 50,
+      pageSize: { x: 250, y: 150 }, points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    };
+    // Calibrate a stretched scan: 100 units along X = 10 m, 100 units along Y = 10.4 m, checked on the diagonal.
+    documents.calibrateUnderlay(ctx, {
+      underlayId, expectedDigest: digest,
+      calibration: {
+        method: "two_points",
+        a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 10_000,
+        calibrationY: { a: { x: 20, y: 20 }, b: { x: 20, y: 120 }, distanceMm: 10_400 },
+        diagonal: { a: { x: 20, y: 20 }, b: { x: 120, y: 120 }, distanceMm: 14_428, toleranceMm: 1 },
+      },
+    });
+  },
+});
+```
+
+</details>
+
+## documents.recordReferenceMeasurement
+
+Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale (`expectedMmPerUnit`, plus `expectedMmPerUnitY` on a stretched scan or stretched region) and page size. Points are PDF page points from the lower left. Does not add to model takeoff. Lengths use `sqrt((dx * sx)^2 + (dy * sy)^2)` and areas use `sx * sy`. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net. A measurement wholly inside a named region of the page (documents.calibrateReferenceRegion) is measured at the region's scale: pass the region's `mmPerUnit` as `expectedMmPerUnit` (and `mmPerUnitY` as `expectedMmPerUnitY` when stretched). One that crosses a region's edge is refused.
+
+```ts
+recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; expectedMmPerUnitY?: number; kind: "count" | "length" | "area"; pageSize: { x: number; y: number }; points?: { x: number; y: number }[]; outlines?: { x: number; y: number }[][]; deductions?: { x: number; y: number }[][] }): string
+```
+
+Topics: PDF, drawings, underlay, takeoff, count, length, area, record reference measurement, area deductions, deduct a shaft, area with holes, net area, stretched scan, anisotropic scale, expectedMmPerUnitY
 
 <details><summary>Example script</summary>
 
@@ -4695,7 +4756,7 @@ export default defineScript({
 
 ## documents.referenceMeasurement
 
-Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out. Null when the page has no measurement by that id. Put the page's id in reads.ids.
+Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out, plus any named region and its X/Y scale. Null when the page has no measurement by that id. Put the page's id in reads.ids.
 
 ```ts
 referenceMeasurement(ctx: ScriptContext, underlayId: string, measurementId: string): ReferenceMeasurementReading | null
@@ -4740,15 +4801,15 @@ export default defineScript({
 
 ## documents.calibrateReferenceRegion
 
-Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left. A measurement wholly inside the region then uses its scale; one that crosses its edge is refused. Regions may not overlap or touch. A scale that no drawing uses (outside 1:1 to 1:10 000) is refused. The same `regionId` again recalibrates the region and its measurements go stale. Returns the region id. Model quantities are unchanged.
+Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left. For a stretched scan, pass optional `calibrationY` (vertical points inside `rect` and distance) and an optional `diagonal` check. A measurement wholly inside the region then uses its scale (pass `expectedMmPerUnit` and, when stretched, `expectedMmPerUnitY`); one that crosses its edge is refused. Regions may not overlap or touch. A scale that no drawing uses (outside 1:1 to 1:10 000) or an X/Y ratio over 2:1 is refused. The same `regionId` again recalibrates the region and its measurements go stale. Returns the region id. Model quantities are unchanged.
 
 ```ts
-calibrateReferenceRegion(ctx: ScriptContext, input: { underlayId: string; regionId?: string; name: string; expectedDigest: string; pageSize: { x: number; y: number }; rect: { min: { x: number; y: number }; max: { x: number; y: number } }; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }): string
+calibrateReferenceRegion(ctx: ScriptContext, input: { underlayId: string; regionId?: string; name: string; expectedDigest: string; pageSize: { x: number; y: number }; rect: { min: { x: number; y: number }; max: { x: number; y: number } }; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; calibrationY?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }; diagonal?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; toleranceMm?: number } }): string
 ```
 
-Topics: PDF, takeoff, reference measurement, mixed scale, detail scale, region scale, page region, two scales on one page, G-956
+Topics: PDF, takeoff, reference measurement, mixed scale, detail scale, region scale, page region, two scales on one page, stretched scan, anisotropic scale, G-956
 
-Search phrases: a detail at another scale on the same pdf page, measure a 1:20 detail on a 1:100 plan, calibrate part of a page
+Search phrases: a detail at another scale on the same pdf page, measure a 1:20 detail on a 1:100 plan, calibrate part of a page, calibrate a stretched detail region on a mixed-scale pdf
 
 <details><summary>Example script</summary>
 
@@ -4789,13 +4850,13 @@ export default defineScript({
 
 ## documents.referenceRegions
 
-Lists the named regions of a linked PDF page, each with its rectangle, its scale in model mm per page point, the paper scale it works out to and the distance it was calibrated from. Empty when the page has none. Put the page's id in reads.ids.
+Lists the named regions of a linked PDF page, each with its rectangle, its X scale (`mmPerUnit`) and optional Y scale (`mmPerUnitY`, null when uniform) in model mm per page point, the paper scale it works out to and the distance it was calibrated from. Empty when the page has none. Put the page's id in reads.ids.
 
 ```ts
 referenceRegions(ctx: ScriptContext, underlayId: string): readonly ReferenceRegionReading[]
 ```
 
-Topics: PDF, reference regions, mixed scale, region scale, read regions, G-956
+Topics: PDF, reference regions, mixed scale, region scale, read regions, stretched scan, G-956
 
 <details><summary>Example script</summary>
 
@@ -4821,7 +4882,7 @@ export default defineScript({
       underlayId, name: "Detail 3", expectedDigest: digest, pageSize: measurement.pageSize,
       rect: { min: { x: 150, y: 20 }, max: { x: 240, y: 140 } }, a: { x: 160, y: 30 }, b: { x: 210, y: 30 }, distanceMm: 1000,
     });
-    ctx.report("Regions", documents.referenceRegions(ctx, underlayId).map((r) => ({ name: r.name, scale: r.scale })));
+    ctx.report("Regions", documents.referenceRegions(ctx, underlayId).map((r) => ({ name: r.name, scale: r.scale, mmPerUnitY: r.mmPerUnitY })));
   },
 });
 ```
