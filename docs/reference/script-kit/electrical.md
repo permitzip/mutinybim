@@ -36,6 +36,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setBranchWire`](#electricalsetbranchwire): Set a single-set branch wire size for voltage drop.
 - [`electrical.compareRacewayCosts`](#electricalcompareracewaycosts): Compare installed cost of splitting conduit runs vs upsizing wire.
 - [`electrical.conduitReview`](#electricalconduitreview): Read electrical.conduit_fill for one assigned EMT or FMC segment.
+- [`electrical.setExtraConductors`](#electricalsetextraconductors): Replace all extra wires on one electrical link, or clear with [].
 - [`electrical.wirewayFill`](#electricalwirewayfill): Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366.
 - [`electrical.boxFill`](#electricalboxfill): Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition).
 - [`electrical.supplyFromHost`](#electricalsupplyfromhost): Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`).
@@ -1187,7 +1188,7 @@ Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal
 conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
 ```
 
-Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
+Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
 
 <details><summary>Example script</summary>
 
@@ -1210,6 +1211,60 @@ export default defineScript({
     const review = electrical.conduitReview(ctx, segmentId);
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
+  },
+});
+```
+
+</details>
+
+## electrical.setExtraConductors
+
+Replace all extra wires on one electrical link, or clear with []. Use reads.all. First assign conduit segments with routes.assignServiceRuns. Supply only additions beyond a complete single set. They follow its phase size, material and insulation. One row per segmentId and role. Give positive count and explicit currentCarrying for simultaneous use (all switched hots, at least one traveler, zero for spares). Verify the switching assumptions separately. electrical.conduitReview counts each extra for fill and only currentCarrying for adjustment. Takeoff adds each wire's straight segment length once. Update rows after reassigning spans. No switch or route inference.
+
+```ts
+setExtraConductors(ctx: ScriptContext, linkId: string, rows: readonly ExtraConductor[]): void
+```
+
+Topics: extra conductors, extra wires, additional conductors, three-way travelers, 3-way travelers, travellers, traveler wires, switched hot, spare wire, per segment conductors, conductor takeoff, electrical.extra_conductors
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview two possible spans on a fresh Showcase. No switch layout is inferred. */
+import { defineScript, electrical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const linkId = "ckt-hp-ltg2";
+    if (!ctx.model.find(linkId) || !ctx.model.find("L1")) {
+      ctx.report("Lighting", "Open a fresh Showcase to preview the lighting circuit.");
+      return;
+    }
+    const design = routes.serviceDesign(ctx, linkId, "electrical");
+    if (ctx.model.find("etype:feeder:LT20") || routes.serviceRuns(ctx, linkId).length ||
+        (design && typeof design === "object" && ("conductors" in design || "feederType" in design || "extraConductors" in design))) {
+      throw new Error("Use a fresh Showcase with no LT20 type, conductor selection or assigned spans on this circuit.");
+    }
+    ctx.note({ publicNote: "Preview an ordinary lighting circuit with an extra pair of three-way travelers on the second span." });
+    ctx.edit({ type: "save_catalog_entry", entry: {
+      type: "feeder_type", mark: "LT20", ratingA: 20, poles: 1, insulation: "THHN", description: "Lighting",
+      conductors: { sets: 1, material: "cu", phaseSize: "10", neutralSize: "10", groundSize: "10" },
+      conduit: { type: "emt", tradeSize: "1/2" }, conduitBelowGrade: null,
+    } });
+    const run = routes.along(ctx, {
+      level: "L1", domain: "conduit", size: routes.conduit(units.in(0.5), "emt"),
+      system: { id: "lt20-power", kind: "power", name: "Lighting" }, height: units.ft(9),
+      points: ([[2, 4], [2, 8], [7, 8]] as const).map(([x, y]) => ({ x: units.ft(x), y: units.ft(y) })),
+    });
+    const first = run.segment(1), second = run.segment(2);
+    ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: "LT20" }, realizedBy: [first, second] });
+    // Count both for fill and takeoff. This example assumes one energized at a time.
+    electrical.setExtraConductors(ctx, linkId, [{ segmentId: second, role: "traveler", count: 2, currentCarrying: 1 }]);
+    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id));
   },
 });
 ```
