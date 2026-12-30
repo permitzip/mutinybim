@@ -122,6 +122,19 @@ describe("civil.irrigationPlan", () => {
     expect(feeds(cut)).toEqual([["irr-h1", "not_reached"], ["irr-h2", "loose"]]);
   });
 
+  it("takes no sprinkler head for a valve", async () => {
+    await expect(plan({ zones: [{ ...LAWN, valveId: "irr-h1", heads: [{ ids: ["irr-h2"], source: SOURCE }] }] })).rejects.toThrow(/irr-h1 has fewer than two pipe connectors/);
+  });
+
+  it("puts no head on a valve's supply side under that valve", async () => {
+    // H2 moves from the lateral to the branch that feeds the other valve, upstream of V1.
+    const edits = [{ type: "disconnect_run", elementId: "irr-arm-s2", port: "end" }, { type: "disconnect_run", elementId: "irr-feed-s2", port: "end" }, { type: "move_elements", ids: ["irr-h2"], delta: { x: -4500, y: -7750 } }, { type: "connect_runs", a: { elementId: "irr-feed-s2", port: "end" }, b: { elementId: "irr-h2", port: "in" } }];
+    const lawn = { ...LAWN, heads: [{ ids: ["irr-h2"], source: SOURCE }] };
+    expect(feeds(await plan({ zones: [lawn], supply: SPEC.supply }, edits))).toEqual([["irr-h2", "no_valve"]]);
+    // With no supply named, V1's inlet still says which side of it the head is on.
+    expect(feeds(await plan({ zones: [lawn] }, edits))).toEqual([["irr-h2", "no_valve"]]);
+  });
+
   it("lists a pipe that crosses or passes too near what was named", async () => {
     const slab: Raw = { type: "create_element", kind: "slab", elementId: "pad", levelId: level(), size: { thicknessMm: 100 }, placement: { kind: "area", outline: [{ x: 728_000, y: 423_400 }, { x: 729_000, y: 423_400 }, { x: 729_000, y: 424_000 }, { x: 728_000, y: 424_000 }] } };
     const near = async (mm: number) => (await plan({ ...SPEC, keepClear: [{ id: "pad", distance: units.mm(mm), source: SOURCE }] }, [slab])).tooClose;
