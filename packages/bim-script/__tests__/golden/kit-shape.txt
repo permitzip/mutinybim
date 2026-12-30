@@ -1111,6 +1111,7 @@ routes.serviceDesign :: serviceDesign(ctx: ScriptContext, linkId: string, adapte
 routes.serviceRuns :: serviceRuns(ctx: ScriptContext, linkId: string): readonly string[]
 routes.setBranchSystem :: setBranchSystem(ctx: ScriptContext, spec: { takeoff: string | RouteHandle; system: { id: string; kind: string; name?: string } }): { readonly systemId: string; readonly elementIds: readonly string[] }
 routes.setRodLength :: setRodLength(ctx: ScriptContext, spec: { hangers: string | readonly string[]; rods: Measure | "to_structure" }): readonly { readonly id: string; readonly rodLengthMm: number }[]
+routes.setSpiralSeam :: setSpiralSeam(ctx: ScriptContext, segmentId: string, spec: SpiralSeamSpec | null): void
 routes.setSupport :: setSupport(ctx: ScriptContext, partId: string, segmentId: string | null): void
 routes.setSystemGraphics :: setSystemGraphics(ctx: ScriptContext, systemId: string, changes: { colour?: string | null; pattern?: SystemLinePattern | null; weight?: SystemLineWeight | null; lineCode?: string | null }): void
 routes.setSystemProduct :: setSystemProduct(ctx: ScriptContext, systemId: string, input: RunProductInput): { readonly systemId: string }

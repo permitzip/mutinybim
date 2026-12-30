@@ -217,7 +217,7 @@ export default defineScript({
 Fold the 3D surface of one straight, level, unwrapped flat oval duct in the viewer and export. Specify pitch per turn, fold width, rise and extra smooth seat beyond each mounted opening. Optional phase starts the first crest that far from the inlet fitting face on the positive width axis. Supply the selected mill dimensions. Maximum 256 turns per segment. Pass null to clear. Nominal size, sheet takeoff, airflow and clearance checks stay unchanged.
 
 ```ts
-setSpiralSeam(ctx, segmentId: string, spec: SpiralSeamSpec | null): void
+setSpiralSeam(ctx: ScriptContext, segmentId: string, spec: SpiralSeamSpec | null): void
 ```
 
 Topics: duct, oval, spiral, lock, seam

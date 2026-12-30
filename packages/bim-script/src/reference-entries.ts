@@ -1328,7 +1328,7 @@ export default defineScript({
   {
     name: "routes.setSpiralSeam",
     summary: "Fold the 3D surface of one straight, level, unwrapped flat oval duct in the viewer and export. Specify pitch per turn, fold width, rise and extra smooth seat beyond each mounted opening. Optional phase starts the first crest that far from the inlet fitting face on the positive width axis. Supply the selected mill dimensions. Maximum 256 turns per segment. Pass null to clear. Nominal size, sheet takeoff, airflow and clearance checks stay unchanged.",
-    signature: "setSpiralSeam(ctx, segmentId: string, spec: SpiralSeamSpec | null): void",
+    signature: "setSpiralSeam(ctx: ScriptContext, segmentId: string, spec: SpiralSeamSpec | null): void",
     example: route(`    const duct = routes.along(ctx, { level: "L1", domain: "duct", size: routes.oval(units.in(18), units.in(8)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }] });
     routes.setSpiralSeam(ctx, duct.segment(1), { pitch: units.mm(120), width: units.mm(8), rise: units.mm(2), seatClearance: units.mm(80) });`),
     topics: ["duct", "oval", "spiral", "lock", "seam"],
