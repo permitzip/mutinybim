@@ -338,6 +338,15 @@ export interface CompileEpJsonSummary {
   readonly designOutdoorAirM3PerS: number;
 }
 
+const diffuserJetsOptions = knownOptionKeys<DiffuserJetsSpec>({
+  elementId: true, connectorId: true, typeId: true,
+  manufacturer: true, product: true, source: true,
+  minM3s: true, maxM3s: true, jets: true,
+});
+const jetOptions = knownOptionKeys<DiffuserJetsSpec["jets"][number]>({
+  fraction: true, effectiveAreaM2: true, localDirection: true,
+});
+
 export interface DiffuserJetsSpec {
   readonly elementId: string; readonly connectorId: string; readonly typeId: string;
   readonly manufacturer: string; readonly product: string; readonly source: string;
@@ -949,6 +958,8 @@ export const thermal = {
 
   /** Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use. */
   diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult {
+    assertKnownOptions(spec, diffuserJetsOptions, "thermal.diffuserJets");
+    spec.jets.forEach((jet, i) => assertKnownOptions(jet, jetOptions, `thermal.diffuserJets jets[${i}]`));
     return ctx.read<DiffuserJetsResult>("mechanical.diffuser-jets", spec);
   },
 
