@@ -25,6 +25,7 @@ import { isLinkedAlias } from "./linked-alias";
 import type { PrivateCopySharing } from "./models";
 import type { ModelSummary } from "./model-summary";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, laterIssues, type ModelFile, type ModelFileDetail } from "./model-files";
+import { IssuedSheetSharesSection, type FilesIssuedSheetSharesProps } from "./issued-sheet-share-views";
 import type { Release } from "./showcases";
 import type { Directory } from "./organizations";
 import { Organizations, OrganizationShares } from "./organization-views";
@@ -657,7 +658,17 @@ export function notePublicationPage(config: WebConfig, user: UserRow, model: Mod
 }
 
 /** A model's stored files (#30): its printed and issued sets, for everyone who can open the model. */
-export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, access: ModelAccess, files: readonly ModelFile[], details: ReadonlyMap<string, ModelFileDetail> = new Map(), copy?: { readonly id: string; readonly name: string }, uploads?: { items: Upload[]; usage: Usage; page: number }): string {
+export function filesPage(
+  config: WebConfig,
+  user: UserRow,
+  model: ModelRow,
+  access: ModelAccess,
+  files: readonly ModelFile[],
+  details: ReadonlyMap<string, ModelFileDetail> = new Map(),
+  copy?: { readonly id: string; readonly name: string },
+  uploads?: { items: Upload[]; usage: Usage; page: number },
+  sheetShares?: Omit<FilesIssuedSheetSharesProps, "model" | "files">,
+): string {
   const issuedAgain = copy ? new Map<string, never>() : laterIssues(files, details);
   return page(
     <>
@@ -766,6 +777,9 @@ export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, acc
           <a href="/models">Back to my models</a>
         </CardFooter>
       </Card>
+      {!copy && access !== "view" && sheetShares ? (
+        <IssuedSheetSharesSection model={model} files={files} {...sheetShares} />
+      ) : null}
     </>,
     { title: `Files of ${model.name}`, scripts: uploads && access !== "view" ? ["/static/uploads.js"] : [], user: frameUser(user), quote: config.quote, current: "models" },
   );

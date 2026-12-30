@@ -881,6 +881,69 @@ export function ifc4EquipmentSheet(study: ModelState): Command[] {
   ];
 }
 
+/** The same native routes in the isolated IFC4 example and on the campus, clear of the other IFC studies. */
+export function ifc4TrayBuswayStudy(campus?: ModelState): ModelState {
+  const model = campus ?? runCmds({ modelId: "g960-tray-busway", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
+    { type: "create_level", levelId: "hall", name: "Data hall", elevationMm: 0 },
+  ]);
+  const at = (x: number, y: number) => campus ? { x: 780_000 + x, y: 510_000 + y } : { x, y };
+  const run = (idPrefix: string, kind: string, name: string, size: Extract<Command, { type: "route_run" }>["size"], x: number, y: number, elevationMm: number): Command => ({
+    type: "route_run", domain: "profile", levelId: campus ? "L1" : "hall", idPrefix, system: { id: `${idPrefix}-system`, kind, name }, size, elevationMm,
+    points: [at(0, y), at(x, y), at(x, y + 3000)],
+  });
+  return runCmds(model, [
+    run("g960-tray", "electrical.data_tray", "Data tray", { shape: "rect", width: 450, height: 100, openWallMm: 2 }, 6000, 0, 3000),
+    run("g960-busway", "electrical.busway_path", "Busway envelope", { shape: "rect", width: 200, height: 120 }, 4500, 1500, 3400),
+  ]);
+}
+
+/** G-960 draws the two runs on the saved model and explains the IFC classes registered for their services. */
+export function ifc4TrayBuswaySheet(study: ModelState): Command[] {
+  const sheetId = "sheet-g960-ifc4-tray-busway";
+  const viewId = "view-g960-ifc4-tray-busway";
+  const groupId = "group-g960-ifc4-tray-busway";
+  const tray = study.elements["g960-tray-s1"];
+  const level = tray?.kind === "run_segment" ? study.elements[tray.levelId] : undefined;
+  if (tray?.kind !== "run_segment" || level?.kind !== "level") throw new Error("G-960 needs a tray on a level");
+  const at = (x: number, y: number) => ({ x: tray.start.x + x, y: tray.start.y + y });
+  const ids: string[] = [];
+  const rows = ["g960-tray-system", "g960-busway-system"].map((id) => {
+    const system = study.elements[id];
+    if (system?.kind !== "mep_system") throw new Error(`G-960 needs ${id}`);
+    const hints = serviceById(system.systemKind)?.ifc.routeProfile;
+    if (!hints) throw new Error(`G-960 system ${system.id} has no IFC profile classes`);
+    const members = Object.values(study.elements).filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && el.systemId === system.id);
+    const straights = members.filter((el) => el.kind === "run_segment");
+    const bends = members.filter((el) => el.kind === "run_fitting");
+    const first = straights[0];
+    if (first?.kind !== "run_segment" || first.size.shape !== "rect" || !bends.length) throw new Error(`G-960 system ${system.id} needs straights and a bend`);
+    const section = `${first.size.width} x ${first.size.height} mm${first.size.openWallMm === undefined ? " closed" : ` open, ${first.size.openWallMm} mm wall`}`;
+    ids.push(...members.map((el) => el.id));
+    return `${system.name}   |   ${straights.length} ${hints.segment.entity} ${hints.segment.predefinedType} + ${bends.length} ${hints.elbow.entity} ${hints.elbow.predefinedType}   |   ${section}   |   ${system.name} system (${system.systemKind})`;
+  });
+  return [
+    { type: "create_group", groupId, name: "G-960 IFC4 tray and busway", defaultVisibility: "hide" },
+    { type: "assign_elements_to_group", ids, groupId },
+    {
+      type: "create_view", viewId, name: "IFC4 tray and busway bends", viewType: "floor_plan",
+      crop: { min: at(-1000, -1000), max: at(7000, 5500) },
+      props: { level: level.name, discipline: "electrical", scale: 50, detailLevel: "fine", groupDisplay: { [groupId]: "show" } },
+    },
+    { type: "create_sheet", sheetId, number: "G-960", name: "IFC4 TRAY AND BUSWAY EXCHANGE", discipline: "general", group: "Coordination", sortOrder: 960, titleBlock: "ansi_b_mutinybim" },
+    { type: "place_viewport", viewportId: "vp-g960-ifc4-tray-busway", viewId, sheetId, center: { x: 196, y: 155 }, scale: 50, title: "none" },
+    {
+      type: "create_text_note", itemId: "note-g960-ifc4-tray-busway", ownerId: sheetId, at: { x: 19, y: 21 }, width: 290, textSize: 2.6,
+      paragraphs: [
+        { runs: [{ text: "IFC4 HANDOFF   |   CABLE TRAY AND BUSWAY WITH THEIR BENDS", bold: true }] },
+        { runs: [{ text: "The bounded IFC4 export writes an open data tray and an enclosed busway envelope, each turning one registered 90° bend: straights as swept solids, bends as open surfaces, a port joint at each end, and a system listing exactly its own pieces." }] },
+        ...rows.map((text) => ({ runs: [{ text }] })),
+        { runs: [{ text: "A tray needs a wall thinner than its height. A busway envelope has no wall. Any other bend, a branch, a rise, a cap, a device or a mixed system stops the export with the reason, and no file is written." }] },
+        { runs: [{ text: "The busway is a coordination envelope, not a product. Nothing here rates capacity, fill or clearance. Run ifc-interchange-tray-busway on a blank model for the IFC4 file." }] },
+      ],
+    },
+  ];
+}
+
 /** Keep the G-901 pattern study out of the campus estimate and schedules. */
 function soffitTakeoffStudy(): Command {
   const study = runCmds({ modelId: "g901-soffit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
@@ -8755,9 +8818,10 @@ function buildShowcase(modelId: string): ModelState {
 
   // Stage assignments record the electrical code for both HP-1 screens.
   const fmc = conduitFill(necEdition("2023"), "fmc", [{ size: "10", insulation: "THHN", role: "conductor", count: 6 }]);
-  const hp1Screen = conduitFillReader(m)("hp1-raceway-s1").adjustment;
+  const hp1Review = conduitFillReader(m)("hp1-raceway-s1", { ambientC: 30, terminalC: 75 });
+  const hp1Screen = hp1Review.adjustment;
   const hp1Grouping = hp1Screen.status === "unverified" ? "Run raceway-adjustment to review HP-1 fill and neutral duty."
-    : hp1Screen.status === "neutral_review" ? `HP-1 grouping at seed • ${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Check neutral duty.`
+    : hp1Screen.status === "neutral_review" ? `HP-1 grouping at seed • ${hp1Screen.minimumCount.currentCarrying} or ${hp1Screen.maximumCount.currentCarrying} current-carrying conductors. Resolve neutral duty before checking ampacity.`
     : `HP-1 grouping at seed • ${hp1Screen.currentCarrying} current-carrying conductors assuming simultaneous use.`;
   m = runCmds(m, [
     { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
@@ -10845,6 +10909,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [ifc4ServiceNote(ifc4ServiceStudy())]);
   // Sheet G-943 (#2333): equipment joined by a supply duct, as the bounded IFC4 export writes it, from its own small model.
   m = runCmds(m, ifc4EquipmentSheet(ifc4EquipmentStudy()));
+  // Sheet G-960 (#2333): the same routes as the isolated IFC4 study, in their own hidden group.
+  m = ifc4TrayBuswayStudy(m);
+  m = runCmds(m, ifc4TrayBuswaySheet(m));
   // Sheet G-939: a wrapped conical takeoff's insulation in the IFC file, a closed shell on a bare trunk and a named reason on a wrapped one (#2332).
   m = runCmds(m, showcaseIfcTapInsulationRuns());
   m = runCmds(m, showcaseIfcTapInsulationSheet(m));

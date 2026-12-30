@@ -80,6 +80,13 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("structural-load-criteria-simple-beam"),
   },
   {
+    name: "structural.simpleBeamReactionBounds",
+    summary: "Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities. Accounts for unit conversion to coherent SI, equilibrium arithmetic and load accumulation so both the exact real reaction and the companion unrounded scalar lie inside `[lo, hi]`. Pass `startReactionN` or `endReactionN` directly into `checks.loadedHandover`'s `loadN` interval so mirrored beams never disagree at equality (straddling yields `not_proven`, never a guessed epsilon or display rounding). Synthetic service-level statics only; no load factors, combinations, equipment ratings or approval claims. Read only.",
+    topics: ["structural", "simple beam", "reaction bounds", "reaction interval", "outward interval", "enclosure", "provenance", "loaded handover", "loadN", "mirror symmetry", "unit conversion", "statics", "checks.loadedHandover", "read only"],
+    signature: "simpleBeamReactionBounds(input: SimpleBeamReactionBoundsInput): SimpleBeamReactionBoundsResult",
+    example: kitExampleSource("structural-reaction-bounds-handover"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -3303,6 +3310,51 @@ export interface StructuralSimpleBeamFromCriteriaResult {
     readonly deflection: "calculated" | "not_calculated_missing_EI";
   };
   readonly calculation: RunResult;
+}
+export type SimpleBeamLengthUnit = "m" | "mm" | "cm" | "km" | "in" | "ft" | "yd" | "mi" | "ftUS";
+export type SimpleBeamForceUnit = "N" | "kN" | "lbf" | "kip";
+export type SimpleBeamLineLoadUnit = "N/m" | "kN/m" | "plf" | "klf";
+export type SimpleBeamReactionEnd = "start" | "end";
+export interface AuthoredLength { readonly value: number; readonly unit: SimpleBeamLengthUnit }
+export interface AuthoredForce { readonly value: number; readonly unit: SimpleBeamForceUnit }
+export interface AuthoredLineLoad { readonly value: number; readonly unit: SimpleBeamLineLoadUnit }
+export interface BoundedPointLoad { readonly load: AuthoredForce; readonly at: AuthoredLength; readonly label?: string }
+export interface BoundedPartialLoad { readonly load: AuthoredLineLoad; readonly from: AuthoredLength; readonly to: AuthoredLength }
+export interface SimpleBeamReactionBoundsInput {
+  readonly span: AuthoredLength;
+  readonly uniform: AuthoredLineLoad;
+  readonly pointLoads?: readonly BoundedPointLoad[];
+  readonly partialLoads?: readonly BoundedPartialLoad[];
+}
+export interface SimpleBeamReactionBound {
+  readonly end: SimpleBeamReactionEnd;
+  readonly boundsN: readonly [number, number];
+  readonly scalarN: number;
+  readonly widthN: number;
+}
+export interface SimpleBeamReactionBoundsProvenance {
+  readonly schema: "mutiny.structural.simple_beam_reaction_bounds/1";
+  readonly calcId: "struct.simple_beam";
+  readonly calcVersion: "2.3.0";
+  readonly method: "outward_interval_ieee754_binary64";
+  readonly inputAssumption: "exact_authored_ieee754_values_in_declared_units";
+  readonly accountsFor: readonly ["unit_conversion_to_si", "equilibrium_arithmetic", "load_superposition_accumulation"];
+  readonly limits: readonly string[];
+  readonly units: {
+    readonly span: SimpleBeamLengthUnit;
+    readonly uniform: SimpleBeamLineLoadUnit;
+    readonly pointLoadForces: readonly SimpleBeamForceUnit[];
+    readonly pointLoadPositions: readonly SimpleBeamLengthUnit[];
+    readonly partialLoadRates: readonly SimpleBeamLineLoadUnit[];
+    readonly partialLoadBounds: readonly SimpleBeamLengthUnit[];
+  };
+}
+export interface SimpleBeamReactionBoundsResult {
+  readonly start: SimpleBeamReactionBound;
+  readonly end: SimpleBeamReactionBound;
+  readonly startReactionN: readonly [number, number];
+  readonly endReactionN: readonly [number, number];
+  readonly provenance: SimpleBeamReactionBoundsProvenance;
 }
 /** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
 export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }
@@ -12609,6 +12661,27 @@ export type ConduitAdjustment = {
   readonly maximumCount: { readonly currentCarrying: number; readonly factor: number };
 });
 
+/** Common conditions for every assigned set. Use the lowest applicable terminal rating. */
+export type ConduitThermal = { readonly ambientC: number; readonly terminalC: 60 | 75 };
+
+export type ConduitAmpacity = ConduitThermal & {
+  readonly scope: string;
+  readonly currentCarrying: number;
+  readonly links: readonly ({
+    readonly linkId: string; readonly status: "unverified"; readonly reason: string;
+  } | {
+    readonly linkId: string; readonly status: "meets_trip" | "review_trip";
+    readonly breakerA: number; readonly material: "copper" | "aluminum";
+    readonly paths: readonly {
+      readonly role: "phase" | "neutral"; readonly size: string; readonly insulation: string;
+      readonly baseA: number; readonly ambientFactor: number; readonly adjustmentFactor: number;
+      readonly correctedA: number; readonly terminalLimitA: number; readonly allowableA: number;
+      readonly deficitA: number; readonly protected: boolean; readonly reason: string;
+      readonly citations: readonly string[];
+    }[];
+  })[];
+};
+
 export type ConduitReview = {
   readonly segmentId: string;
   readonly linkIds: readonly string[];
@@ -12635,6 +12708,8 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
+  /** Only when thermal conditions are supplied and the carrying count is resolved. */
+  readonly ampacity?: ConduitAmpacity;
   readonly conduitType: "emt" | "fmc" | "pvc40" | "pvc80";
   /** Links using a complete feeder type set with explicit neutralCount: 0. */
   readonly phaseOnlyLinkIds: readonly string[];
