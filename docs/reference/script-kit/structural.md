@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`structural.steelJoist`](#structuralsteeljoist): Place one open-web steel joist or joist girder for coordination.
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
+- [`structural.exportShearPlateFabrication`](#structuralexportshearplatefabrication): Experimental, NOT FOR FABRICATION.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
 - [`structural.equipmentMass`](#structuralequipmentmass): Read the effective operating mass of one modeled part using the structural frame's parameter rules.
@@ -247,6 +248,74 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.report("Deck checks", structural.metalDeckChecks(ctx));
+  },
+});
+```
+
+</details>
+
+## structural.exportShearPlateFabrication
+
+Experimental, NOT FOR FABRICATION. Queues one ZIP for a level wide-flange beam with a single plate at each end, bolted to its web and shop-welded to the flanges of two columns: a drawing (PDF) and an NC1 file for the beam and for the plate, the material and bolt lists (CSV) and a validation report (JSON). The model gives the members' place, section and grade. You give every connection size and its `source`; none is assumed. Contradictions, copes, slopes, rolls, skewed columns, other beams on the member and sizes a sheet can't print exactly are refused with no file. Each file is read back and compared with sizes worked out from the model. `TEMP-` marks are provisional, never piece marks. No strength is checked: tell the person what `notCovered` says. Include levels, beams, columns and element_types in reads.
+
+```ts
+exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlateFabricationSpec): ShearPlateFabricationReport
+```
+
+Topics: structural, steel, fabrication, shop drawing, shear tab, single plate, NC1, DSTV, CNC, bolt list, bill of materials, export, ZIP, PDF
+
+Search phrases: steel shop drawings from the model, NC1 file for a beam, DSTV file for a beam line, single plate connection fabrication drawing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental shop files for a steel beam with a single plate at each end. NOT FOR FABRICATION.
+ *
+ * The beam and columns come from the model. The plate, bolts and weld do not, so the script states them all with where
+ * they came from. The sizes below are made up to show the files. Nobody designed them, and no strength is checked.
+ *
+ * Run it: `npm run example -- shear-plate-fabrication`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic beam, columns and connection. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number) => ({ x: ft(1900 + x), y: ft(700) });
+
+    // 1. The steel, as any script models it. The columns are turned so their flanges face the beam.
+    const column = (x: number, mark: string) => building.column(ctx, { level, at: at(x), section: "W10X33", grade: "A992", height: ft(14), rotationDeg: 90, mark });
+    const [startColumn, endColumn] = [column(0, "C1"), column(20, "C2")];
+    const beam = building.beam(ctx, { level, from: at(0), to: at(20), section: "W18X35", grade: "A992", baseOffset: ft(12), mark: "B1" });
+
+    // 2. The connection, every size stated. A missing or contradictory one is refused and no file is written.
+    const report = structural.exportShearPlateFabrication(ctx, {
+      beam, startColumn, endColumn,
+      source: "Synthetic example. No engineer, calculation or standard supports it.",
+      columnFace: "flange",
+      plateSide: { x: 0, y: 1 },
+      plate: { thickness: inch(7 / 16), width: inch(5), height: inch(9), grade: "A36", topBelowBeamTop: inch(3) },
+      bolts: { diameter: inch(3 / 4), hole: inch(13 / 16), grade: "A325", length: inch(2), rows: 3, pitch: inch(3), verticalEdge: inch(1.5), lineFromColumn: inch(3), firstBelowBeamTop: inch(4.5) },
+      weld: { type: "fillet_both_sides", size: inch(5 / 16) },
+      beamEndGap: inch(0.5),
+      drawingUnits: "feet_inches",
+      paper: "ANSI-B",
+    });
+
+    // 3. What was made, what was checked and what wasn't.
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Checks", report.checks.map((c) => c.check));
+    ctx.report("Warnings", report.warnings);
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("B1: shear plate files, NOT FOR FABRICATION");
   },
 });
 ```
