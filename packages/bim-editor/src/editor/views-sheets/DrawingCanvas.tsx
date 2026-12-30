@@ -694,6 +694,11 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     const delta = snapSheetDelta(grid, box, { x: to.x - from.x, y: to.y - from.y }, snapReach)
     return { x: from.x + delta.x, y: from.y + delta.y }
   }
+  const noteCorner = (point: Vec2, altKey: boolean): Vec2 => {
+    if (!grid || altKey) return point
+    const delta = snapSheetDelta(grid, { min: point, max: point }, { x: 0, y: 0 }, snapReach)
+    return { x: point.x + delta.x, y: point.y + delta.y }
+  }
   /** Drawn items picked besides the selection (Shift+click), for modify operations on several. */
   const [alsoPicked, setAlsoPicked] = useState<readonly string[]>([])
   /** Sheet viewports picked besides the selection (Shift+click), for moving or removing several together. */
@@ -1770,7 +1775,8 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     if (tool === 'text') {
-      setDrag({ kind: 'note-new', a: at, b: at })
+      const start = noteCorner(at, e.altKey)
+      setDrag({ kind: 'note-new', a: start, b: start })
       return
     }
     if (tool === 'polygon' || tool === 'arc_radius' || tool === 'arc_tangent') return
@@ -1940,7 +1946,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         }
         break
       case 'note-new':
-        setDrag({ ...drag, b: at })
+        setDrag({ ...drag, b: noteCorner(at, e.altKey) })
         break
       case 'move': {
         const box = grid && !e.altKey && dragStarted(drag.from, at, pxPerMm) ? placed.find(p => p.viewport.id === drag.id)?.rect : null
