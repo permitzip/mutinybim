@@ -124,15 +124,15 @@ test("a guest sees the folded duct without arbitrary display metadata", () => {
   const duct = model.elements["m216-duct-2-s1"];
   if (duct?.kind !== "run_segment") throw new Error("Missing M-216 oval segment");
   const copied = (pitch: string | number) => {
-    const changed = { ...duct, values: { ...duct.values, "display.spiral_pitch_mm": pitch, "display.spiral_note": "private remark" } };
+    const changed = { ...duct, values: { ...duct.values, "kernel.spiral_pitch_mm": pitch, "kernel.spiral_note": "private remark" } };
     const guest = playCopy({ ...model, elements: { [duct.id]: changed } }).model.elements[duct.id];
     if (guest?.kind !== "run_segment") throw new Error("Missing guest segment");
     return guest.values;
   };
-  expect(copied(112)?.["display.spiral_pitch_mm"]).toBe(112);
-  expect(copied(112)?.["display.spiral_note"]).toBeUndefined();
-  expect(copied("private remark")?.["display.spiral_pitch_mm"]).toBeUndefined();
-  expect(copied(-1)?.["display.spiral_rise_mm"]).toBeUndefined();
+  expect(copied(112)?.["kernel.spiral_pitch_mm"]).toBe(112);
+  expect(copied(112)?.["kernel.spiral_note"]).toBeUndefined();
+  expect(copied("private remark")?.["kernel.spiral_pitch_mm"]).toBeUndefined();
+  expect(copied(-1)?.["kernel.spiral_rise_mm"]).toBeUndefined();
 });
 
 test("a guest sees a recessed door at its measured offset without exposing arbitrary values", () => {

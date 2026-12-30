@@ -14,9 +14,9 @@ export interface SpiralSeam {
 
 export function spiralSeamValues(spec: SpiralSeam | null) {
   return {
-    "display.spiral_pitch_mm": spec?.pitch ?? null, "display.spiral_width_mm": spec?.width ?? null,
-    "display.spiral_rise_mm": spec?.rise ?? null, "display.spiral_seat_mm": spec?.seat ?? null,
-    "display.spiral_phase_mm": spec?.phase ?? null,
+    "kernel.spiral_pitch_mm": spec?.pitch ?? null, "kernel.spiral_width_mm": spec?.width ?? null,
+    "kernel.spiral_rise_mm": spec?.rise ?? null, "kernel.spiral_seat_mm": spec?.seat ?? null,
+    "kernel.spiral_phase_mm": spec?.phase ?? null,
   };
 }
 
@@ -36,14 +36,14 @@ export function spiralSeamProblem(seg: RunSegment, spec: SpiralSeam): string | n
 /** Incomplete metadata or a later change of profile must still draw the ordinary run. */
 export function spiralSeamOf(seg: RunSegment): SpiralSeam | null {
   const v = seg.values;
-  if (!v || v["display.spiral_pitch_mm"] === undefined) return null;
+  if (!v || v["kernel.spiral_pitch_mm"] === undefined) return null;
   const read = (key: string): number => {
     const value = v[key];
     return typeof value === "number" ? value : NaN;
   };
   const spec = {
-    pitch: read("display.spiral_pitch_mm"), width: read("display.spiral_width_mm"),
-    rise: read("display.spiral_rise_mm"), seat: read("display.spiral_seat_mm"), phase: read("display.spiral_phase_mm"),
+    pitch: read("kernel.spiral_pitch_mm"), width: read("kernel.spiral_width_mm"),
+    rise: read("kernel.spiral_rise_mm"), seat: read("kernel.spiral_seat_mm"), phase: read("kernel.spiral_phase_mm"),
   };
   return spiralSeamProblem(seg, spec) ? null : spec;
 }

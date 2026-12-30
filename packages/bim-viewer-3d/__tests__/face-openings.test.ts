@@ -131,8 +131,8 @@ test("the only open edges are on the two projected cut lines", () => {
 });
 
 const lock = {
-  "display.spiral_pitch_mm": 100, "display.spiral_width_mm": 8, "display.spiral_rise_mm": 2,
-  "display.spiral_seat_mm": 25, "display.spiral_phase_mm": 0,
+  "kernel.spiral_pitch_mm": 100, "kernel.spiral_width_mm": 8, "kernel.spiral_rise_mm": 2,
+  "kernel.spiral_seat_mm": 25, "kernel.spiral_phase_mm": 0,
 };
 test.each([false, true])("a pitched flat oval lock belongs to the duct; register present: %s", withRegister => {
   const bare = route({ shape: "oval", width: 500, height: 300 });
@@ -158,7 +158,7 @@ test.each([false, true])("a pitched flat oval lock belongs to the duct; register
     expect(hit(mesh, 1820, 1)).toBe(true);
     expect(mesh.indices.length / 3).toBeLessThan(20000);
   }
-  const reset = edit(m, { type: "set_element_values", elementIds: [id], values: { "display.spiral_pitch_mm": null } });
+  const reset = edit(m, { type: "set_element_values", elementIds: [id], values: { "kernel.spiral_pitch_mm": null } });
   expect(exported(reset).positions).toEqual(exported(plain).positions);
   const smooth = world(elementSolids(reset.elements[id]!, undefined, reset)[0]!);
   const heights = Array.from(smooth.positions).filter((_, i) => i % 3 === 2);
@@ -167,7 +167,7 @@ test.each([false, true])("a pitched flat oval lock belongs to the duct; register
 
 test("a folded oval shell closes at the wrap, both fitting faces and the phase boundary", () => {
   const bare = route({ shape: "oval", width: 500, height: 300 });
-  const m = edit(bare, { type: "set_element_values", elementIds: [id], values: { ...lock, "display.spiral_phase_mm": 13 } });
+  const m = edit(bare, { type: "set_element_values", elementIds: [id], values: { ...lock, "kernel.spiral_phase_mm": 13 } });
   const run = m.elements[id];
   if (run?.kind !== "run_segment") throw new Error("Missing oval");
   const { indices } = faceOpeningMesh(m.elements, run)!;
@@ -179,7 +179,7 @@ test("a folded oval shell closes at the wrap, both fitting faces and the phase b
   }
   expect(edges.size).toBe(0);
   for (const pitch of [0, -20, 12, 0.001]) {
-    const changed = edit(m, { type: "set_element_values", elementIds: [id], values: { "display.spiral_pitch_mm": pitch } });
+    const changed = edit(m, { type: "set_element_values", elementIds: [id], values: { "kernel.spiral_pitch_mm": pitch } });
     expect(exported(changed).positions).toEqual(exported(bare).positions);
   }
 });

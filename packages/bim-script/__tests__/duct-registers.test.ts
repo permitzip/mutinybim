@@ -50,7 +50,7 @@ test("one run per terminal, neck seated at the skin, full CFM through its tap", 
     expect(port.position.y).toBeCloseTo(host.start.y + half * 25.4);
     expect(port.direction.y).toBeCloseTo(-1);
     expect(host.flow).toBe(80);
-    expect(host.values?.["display.spiral_pitch_mm"]).toBe(i === 2 ? 120 : undefined);
+    expect(host.values?.["kernel.spiral_pitch_mm"]).toBe(i === 2 ? 120 : undefined);
   }
 });
 
