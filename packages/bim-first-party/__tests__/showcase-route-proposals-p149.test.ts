@@ -1,11 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { buildSheetSceneFor, executeCommand, sceneToSvg, sheetProof, summarizeLinkedModels, withUpgradePolicy, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { defineScript, plumbing, routes, runScript, sliceModel, units, type RouteProposalReview } from "@permitzip/bim-script";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { ROUTE_PROPOSALS, ROUTE_PROPOSALS_ASK, ROUTE_PROPOSALS_ROWS } from "../src/seed/showcase-route-proposals";
 
 const model = createShowcaseDemoModel();
+
+it("keeps the isolated routing study out of the campus structure and quantity schedules", () => {
+  for (const id of [ROUTE_PROPOSALS.columnId, ROUTE_PROPOSALS.footingId]) {
+    expect(model.elements[id]).toMatchObject({ groupId: ROUTE_PROPOSALS.groupId });
+  }
+  for (const viewId of ["view-sched-footings", "view-sched-columns", "view-sched-column-pieces", "view-sched-campus-takeoff", "view-quantity-handoff"]) {
+    const view = model.elements[viewId];
+    if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`Missing schedule ${viewId}`);
+    const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId, revision: model.revision }).rows();
+    const ids = (rows.rowElementIds ?? rows.elementIds).flat();
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.filter((id) => id.startsWith("p149-"))).toEqual([]);
+  }
+});
 
 it("P-149 draws the way the review ranks first, and prints what it says of all three", async () => {
   const cut = withUpgradePolicy(() => true, () => executeCommand(model, { type: "delete_elements", ids: Object.keys(model.elements).filter((id) => id.startsWith(ROUTE_PROPOSALS.runId)) }));

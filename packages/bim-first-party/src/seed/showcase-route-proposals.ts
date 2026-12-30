@@ -9,7 +9,7 @@ import { showcaseTable } from "./showcase-table";
  */
 const FT = 304.8;
 const at = (x: number, y: number) => ({ x: 600_000 + x * FT, y: 260_000 + y * FT });
-export const ROUTE_PROPOSALS = { sheetId: "sheet-p149", groupId: "group-p149", viewId: "view-p149-plan", tableId: "note-p149-ways", columnId: "p149-column", runId: "p149-drain", systemId: "sys-p149-drain" } as const;
+export const ROUTE_PROPOSALS = { sheetId: "sheet-p149", groupId: "group-p149", viewId: "view-p149-plan", tableId: "note-p149-ways", columnId: "p149-column", footingId: "p149-footing", runId: "p149-drain", systemId: "sys-p149-drain" } as const;
 const { sheetId, groupId, viewId, tableId, columnId, runId, systemId } = ROUTE_PROPOSALS;
 
 /** What was asked, for the sheet's test to ask again. Slope is inches per foot. */
@@ -30,7 +30,7 @@ export const ROUTE_PROPOSALS_ROWS = [
 export function showcaseRouteProposals(): readonly Command[] {
   const { system, sizeMm, heightMm, ways: [, chosen] } = ROUTE_PROPOSALS_ASK;
   return [
-    { type: "create_element", elementId: "p149-footing", kind: "component", category: "footing", classId: "struct.footing_pad", levelId: "L1", placement: { kind: "point", position: at(12, 0) }, size: { widthMm: 5 * FT, depthMm: 5 * FT }, values: { "struct.footing_thickness_mm": 1.5 * FT } },
+    { type: "create_element", elementId: ROUTE_PROPOSALS.footingId, kind: "component", category: "footing", classId: "struct.footing_pad", levelId: "L1", placement: { kind: "point", position: at(12, 0) }, size: { widthMm: 5 * FT, depthMm: 5 * FT }, values: { "struct.footing_thickness_mm": 1.5 * FT } },
     { type: "create_element", elementId: columnId, kind: "column", levelId: "L1", placement: { kind: "point", position: at(12, 0) }, size: { widthMm: 2 * FT, depthMm: 2 * FT, heightMm: 12 * FT }, values: { "struct.section": "PC24X24" } },
     { type: "route_run", idPrefix: runId, levelId: "L1", domain: "pipe", system, size: { shape: "pipe", nominalMm: sizeMm, material: "pvc" }, elevationMm: heightMm, slopeInPerFt: chosen.slope, points: [...chosen.points] },
   ];
