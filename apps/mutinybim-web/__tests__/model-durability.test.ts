@@ -138,7 +138,12 @@ test("an edit's author is answered only once the file has the edit, and a second
 
 test("a new page for the same actor waits for disk; a different actor sees the edit as unsaved", async () => {
   const writer = heldWriter();
-  const store = new ModelStore(dir, () => {}, writer.write);
+  // A save is shared with the coordination board afterwards, in a write of its own (#2793), so the writes that carried edits are counted by the revision they left on disk.
+  const carried = new Set<number>();
+  const store = new ModelStore(dir, () => {}, async (target, data) => {
+    await writer.write(target, data);
+    carried.add(await onDisk("m-durable-2"));
+  });
   await store.create("m-durable-2", "blank");
   const hub = await store.hubFor("m-durable-2", null);
   if (!hub) throw new Error("no hub");
@@ -169,7 +174,7 @@ test("a new page for the same actor waits for disk; a different actor sees the e
   await a.drain();
   expect(a.outcomes.map((o) => o.status)).toEqual(["committed", "committed", "committed"]);
   expect(await onDisk("m-durable-2")).toBe(3);
-  expect(writer.state.writes).toBeLessThanOrEqual(2);
+  expect([...carried].filter((revision) => revision > 0).length).toBeLessThanOrEqual(2);
   await store.flush();
   await sameActor.drain();
   const welcome = welcomeOf(sameActor);
@@ -252,6 +257,8 @@ test("exit immediately after rebased reopens one history, registry and pin", asy
   await Promise.all([main.drain(), copy.drain()]);
   expect(main.outcomes[0]?.status).toBe("committed");
   expect(copy.outcomes[0]?.status).toBe("committed");
+  // Those two saves are shared with the coordination board in a write of their own (#2793). Let it finish, so the next write is the rebase.
+  await host.drain();
   // Stop accepting writes immediately after the next rename. No graceful shutdown or second save.
   const before = writer.state.writes;
   writer.state.holdAfter = before + 1;
