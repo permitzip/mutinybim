@@ -20,10 +20,10 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 162 |
+| Built-in part types | 171 |
 | Calculation sheets | 2 |
 | Calculations | 13 |
-| Catalog record types | 5 |
+| Catalog record types | 6 |
 | Commands | 2 |
 | Connection fields | 3 |
 | Demand rule sets | 12 |
@@ -46,7 +46,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Pack reads | 33 |
-| Parameter sets | 7 |
+| Parameter sets | 8 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
@@ -238,8 +238,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Block dependencies | 28 |
 | Bodies by class | 26 |
 | Built-in part types | 83 |
-| Calculation sheets | 34 |
-| Calculations | 50 |
+| Calculation sheets | 35 |
+| Calculations | 51 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
