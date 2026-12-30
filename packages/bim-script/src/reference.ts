@@ -16488,6 +16488,71 @@ export type CivilPlantSpecies = "royal_palm" | "sabal_palm" | "foxtail_palm" | "
 export type CivilAmenityItem = "chaise_lounge" | "market_umbrella" | "cabana" | "fire_pit";
 export type CivilSiteLightItem = "uplight_2700k" | "uplight_3000k" | "string_lights" | "pool_light";
 export interface CivilSitePlacement { readonly level?: string; readonly at: PlanPoint; readonly rotationDeg?: number; readonly onSlab?: string; readonly mark?: string; readonly id?: string }
+export interface CivilPlantingAlongSpec extends Pick<CivilPlantingLayoutSpec, "plant" | "mix" | "groupSize" | "schedule" | "exclusions" | "maxPlants" | "create"> {
+  /** Names this row. Its plants' ids come from it, so the same name finds them again. */
+  readonly name: string;
+  readonly level: string;
+  /** The middle of the path, in order: two or more corners. Left and right are as you walk it. */
+  readonly path: readonly PlanPoint[];
+  readonly side: "left" | "right" | "both";
+  /** From the path's line to the plants' centres. */
+  readonly offset: Measure;
+  /** Along the path, centre to centre. Whatever length is left over is shared between the two ends. */
+  readonly spacing: Measure;
+  /** Kept clear at the path's first and last points. Default 0. */
+  readonly endSetback?: Measure;
+  /** What the plants stand on: the level, or the surface with this id. A place with no surface under it isn't planted. */
+  readonly ground: "level" | { readonly surface: string };
+}
+export interface CivilPlantingAlong {
+  readonly name: string;
+  readonly pathLengthMm: number;
+  readonly open: number;
+  readonly places: readonly CivilPathPlace[];
+  /** Plants this row made before that are no longer on a place of it: someone moved them, or the path, ground or spacing changed. While any remain, \`create\` is refused. */
+  readonly outOfPlace: readonly string[];
+  readonly mix?: readonly { readonly plant: string; readonly count: number; readonly open: number }[];
+  readonly created: readonly string[];
+}
+export interface CivilMulchSpec {
+  /** Beds: landscape bed zones, or slabs such as \`civil.groundcover\`. A slab's holes are left out. */
+  readonly beds: readonly string[];
+  /** How deep it is laid. */
+  readonly depth: Measure;
+  /** Extra to order, as a part of the volume: 0.1 is a tenth more. Default 0. */
+  readonly extra?: number;
+}
+export interface CivilMulch {
+  readonly beds: readonly { readonly id: string; readonly areaM2: number; readonly volumeM3: number }[];
+  readonly depthMm: number;
+  readonly areaM2: number;
+  readonly volumeM3: number;
+  readonly withExtraM3: number;
+  readonly note: string;
+}
+export interface CivilPathPlace {
+  /** The same name, side and number always give the same id. */
+  readonly id: string;
+  readonly side: "left" | "right";
+  /** Counted from the path's first point. */
+  readonly number: number;
+  /** Along the path, mm. */
+  readonly stationMm: number;
+  readonly xMm: number;
+  readonly yMm: number;
+  /** Of the plant's base, above the level. Null with no ground. */
+  readonly heightMm: number | null;
+  /**
+   * \`open\`: free to plant. \`taken\`: a plant already stands here or closer than the spacing. \`excluded\`: inside an
+   * exclusion. \`near_path\`: a bend brings the path closer than the offset. \`crowded\`: a bend puts it closer than the
+   * spacing to the place before. \`no_ground\`: the surface doesn't reach it.
+   */
+  readonly status: "open" | "taken" | "excluded" | "near_path" | "crowded" | "no_ground";
+  readonly takenBy?: string;
+  /** In a mix, the mark or species that goes here or stands here from an earlier run. */
+  readonly plant?: string;
+}
+
 export interface CivilPlantSpec extends CivilSitePlacement {
   readonly species: CivilPlantSpecies; readonly trunkHeight?: Measure; readonly frondLength?: Measure;
   readonly plantHeight?: Measure; readonly length?: Measure; readonly width?: Measure;
@@ -18040,27 +18105,38 @@ export interface SunHoursResult {
   /** What casts no shade in this count, in words. */
   readonly notCounted: readonly string[];
 }
-/** FF&E values for a furniture type (building.ffeValues). Every field optional; give at least one. vendorSize is the vendor's stated size, kept apart from the modelled box. No prices. */
+/** FF&E values for a furniture type. Every field is optional; give at least one. Sizes are the vendor's, kept apart from the modelled box. */
 export interface FfeValuesSpec {
-  readonly tag?: string; readonly vendor?: string; readonly itemCode?: string; readonly finish?: string; readonly fabric?: string;
+  readonly tag?: string;
+  readonly vendor?: string;
+  readonly itemCode?: string;
+  readonly finish?: string;
+  readonly fabric?: string;
   readonly vendorSize?: { readonly width?: Measure; readonly depth?: Measure; readonly height?: Measure };
+  /** Order to delivery, like units.of("time", 8, "wk"). Needs \`source\`: no lead time is guessed. */
+  readonly leadTime?: Measure;
+  /** Where the vendor's values came from: a quote number, a catalogue page. */
+  readonly source?: string;
+  /** The revision or date of that source. Needs \`source\`. */
+  readonly sourceRevision?: string;
 }
-/** building.ffeSchedule options. rooms: space ids or numbers; absent, every piece of furniture. */
-export interface FfeScheduleSpec { readonly rooms?: readonly string[] }
-/** A field an FF&E row counts when blank. */
-export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
-/** One FF&E item: a furniture type with the same values and modelled size. rooms are inferred from where each piece stands. missing: the fields it has no value for. */
-export interface FfeScheduleRow {
-  readonly tag: string | null; readonly name: string; readonly typeId: string | null;
-  readonly vendor: string | null; readonly itemCode: string | null; readonly finish: string | null; readonly fabric: string | null;
-  readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
-  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
-  readonly quantity: number; readonly ids: readonly string[];
-  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
-  readonly inNoRoom: number; readonly missing: readonly FfeField[];
+export interface FfeScheduleSpec {
+  /** Only pieces standing in these rooms, by space id or number. Absent: every piece of furniture. */
+  readonly rooms?: readonly string[];
+  /** The revision each source is at now, as you know it. An item quoting an older one reads "stale"; a source you leave out reads "not_checked". */
+  readonly current?: readonly { readonly source: string; readonly revision: string }[];
 }
 /** rows sorted by tag (untagged last). missing: how many rows have no value for each field; a blank is counted, never filled. */
-export interface FfeScheduleResult { readonly rows: readonly FfeScheduleRow[]; readonly quantity: number; readonly missing: Readonly<Record<FfeField, number>> }
+export interface FfeScheduleResult {
+  readonly rows: readonly FfeScheduleRow[];
+  readonly quantity: number;
+  /** How many rows have no value for each field: tag, vendor, itemCode, finish, fabric, vendorSize. */
+  readonly missing: Readonly<Record<FfeField, number>>;
+  /** Tags more than one item carries. */
+  readonly sharedTags: readonly { readonly tag: string; readonly items: number }[];
+  /** How many rows lack each procurement value, and how many quote a source that is no longer current. */
+  readonly procurement: { readonly missing: Readonly<Record<FfeProcurementField, number>>; readonly stale: number };
+}
 
 export type SpaceAdjacencyRelation =
   | "required"
@@ -21414,70 +21490,44 @@ export interface FirestopComparison {
 /** \`within\`: inside every limit typed. \`outside\`: past at least one. \`not_known\`: past none, and at least one couldn't be read. \`no_listing\`: no listing given has that name. */
 export type FirestopMatch = "within" | "outside" | "not_known" | "no_listing";
 export type FirestopLimit = "hours" | "host_kind" | "host_thickness" | "run_kind" | "material" | "size" | "insulation" | "space" | "way";
-export interface CivilPlantingAlongSpec extends Pick<CivilPlantingLayoutSpec, "plant" | "mix" | "groupSize" | "schedule" | "exclusions" | "maxPlants" | "create"> {
-  /** Names this row. Its plants' ids come from it, so the same name finds them again. */
+/** The fields a row counts when blank. */
+export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
+export type FfeProcurementField = "leadTime" | "source" | "sourceRevision";
+export interface FfeScheduleRow {
+  readonly tag: string | null;
+  /** The element type's name, else the piece's own type name. */
   readonly name: string;
-  readonly level: string;
-  /** The middle of the path, in order: two or more corners. Left and right are as you walk it. */
-  readonly path: readonly PlanPoint[];
-  readonly side: "left" | "right" | "both";
-  /** From the path's line to the plants' centres. */
-  readonly offset: Measure;
-  /** Along the path, centre to centre. Whatever length is left over is shared between the two ends. */
-  readonly spacing: Measure;
-  /** Kept clear at the path's first and last points. Default 0. */
-  readonly endSetback?: Measure;
-  /** What the plants stand on: the level, or the surface with this id. A place with no surface under it isn't planted. */
-  readonly ground: "level" | { readonly surface: string };
+  readonly typeId: string | null;
+  readonly vendor: string | null;
+  readonly itemCode: string | null;
+  readonly finish: string | null;
+  readonly fabric: string | null;
+  /** As the vendor states it. Each is null when not given. */
+  readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
+  /** The modelled box as placed. The vendor's size never changes it. */
+  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
+  readonly quantity: number;
+  readonly ids: readonly string[];
+  /** The rooms they stand in, worked out from where each stands (basis "inferred"). */
+  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
+  readonly inNoRoom: number;
+  /** The fields this item has no value for. */
+  readonly missing: readonly FfeField[];
+  /** What the vendor states about supply. \`leadTime\` is null when none is given or it has no source (then \`unsourcedLeadTime\` holds it). */
+  readonly procurement: {
+    readonly leadTime: Measure | null;
+    readonly unsourcedLeadTime: Measure | null;
+    readonly source: string | null;
+    readonly sourceRevision: string | null;
+    readonly sourceStatus: FfeSourceStatus;
+    readonly missing: readonly FfeProcurementField[];
+  };
 }
-export interface CivilPlantingAlong {
-  readonly name: string;
-  readonly pathLengthMm: number;
-  readonly open: number;
-  readonly places: readonly CivilPathPlace[];
-  /** Plants this row made before that are no longer on a place of it: someone moved them, or the path, ground or spacing changed. While any remain, \`create\` is refused. */
-  readonly outOfPlace: readonly string[];
-  readonly mix?: readonly { readonly plant: string; readonly count: number; readonly open: number }[];
-  readonly created: readonly string[];
-}
-export interface CivilMulchSpec {
-  /** Beds: landscape bed zones, or slabs such as \`civil.groundcover\`. A slab's holes are left out. */
-  readonly beds: readonly string[];
-  /** How deep it is laid. */
-  readonly depth: Measure;
-  /** Extra to order, as a part of the volume: 0.1 is a tenth more. Default 0. */
-  readonly extra?: number;
-}
-export interface CivilMulch {
-  readonly beds: readonly { readonly id: string; readonly areaM2: number; readonly volumeM3: number }[];
-  readonly depthMm: number;
-  readonly areaM2: number;
-  readonly volumeM3: number;
-  readonly withExtraM3: number;
-  readonly note: string;
-}
-export interface CivilPathPlace {
-  /** The same name, side and number always give the same id. */
-  readonly id: string;
-  readonly side: "left" | "right";
-  /** Counted from the path's first point. */
-  readonly number: number;
-  /** Along the path, mm. */
-  readonly stationMm: number;
-  readonly xMm: number;
-  readonly yMm: number;
-  /** Of the plant's base, above the level. Null with no ground. */
-  readonly heightMm: number | null;
-  /**
-   * \`open\`: free to plant. \`taken\`: a plant already stands here or closer than the spacing. \`excluded\`: inside an
-   * exclusion. \`near_path\`: a bend brings the path closer than the offset. \`crowded\`: a bend puts it closer than the
-   * spacing to the place before. \`no_ground\`: the surface doesn't reach it.
-   */
-  readonly status: "open" | "taken" | "excluded" | "near_path" | "crowded" | "no_ground";
-  readonly takenBy?: string;
-  /** In a mix, the mark or species that goes here or stands here from an earlier run. */
-  readonly plant?: string;
-}`;
+/**
+ * How an item's source compares with the revisions the caller says are current. \`not_checked\`: the caller gave no current
+ * revision for this source, or the item records none. \`no_source\`: the item doesn't say where its values came from.
+ */
+export type FfeSourceStatus = "current" | "stale" | "not_checked" | "no_source";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;

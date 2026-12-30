@@ -899,14 +899,24 @@ To try direct signed uploads on a **fresh, disposable** installation:
    rollback. There is no automatic import. Removing the option hides uploaded
    files and returns to the disk catalog. Keep the database and bucket together.
 
-A model owner or editor spends their own quota. Readers can download only
-while they have access to the model. Private copies have separate file lists.
+A model owner or editor spends their own quota. Each uploaded file has an
+audience: `all` (default, visible to all model readers including view-only
+collaborators) or `editors` (visible only to the model owner and editors).
+Readers can download only while they have access to the model and the file's
+audience allows their current role. Plain-text briefs (`.txt`, up to 1 MiB,
+validated as UTF-8 text without binary bytes) are stored as download-only
+references (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`),
+kept out of CAD and IFC pickers, and never executed as instructions. Linking
+geometry from a restricted drawing or IFC, or copying text into the shared
+model, can reveal restricted content and requires deliberate confirmation.
+Restricting a file prevents future viewer reads but cannot recall copies
+already downloaded. Private copies have separate file lists.
 The account is created on the first reservation. Each account starts with
-10 GiB. Uploaded IFC files are limited to 150 MiB and other model files to
-512 MiB. Personal library blobs use the same balance, once per uploader and
-hash, with their existing format and size checks. Native models, versions,
-branches, issued sheets and generated exports are outside this allowance.
-These limits do not change the disk-only library policy.
+10 GiB. Uploaded IFC files are limited to 150 MiB, plain-text briefs to 1 MiB,
+and other model files to 512 MiB. Personal library blobs use the same balance,
+once per uploader and hash, with their existing format and size checks. Native
+models, versions, branches, issued sheets and generated exports are outside
+this allowance. These limits do not change the disk-only library policy.
 
 The exact shapes of imported objects ([mesh files](#imported-3d-shapes)) are
 kept with these uploads. They go where the model's owner stores model files:
@@ -917,23 +927,28 @@ owner from then on. If that puts them over their quota, they can't store
 anything more there until there is room. Files in the earlier owner's bucket
 stay there, and are readable only while that person's credentials work.
 
-The browser posts `{name, size}` to `/api/models/<model>/uploads`, PUTs a Blob
-to the returned URL with the returned headers and posts to
+The browser posts `{name, size, audience?}` to `/api/models/<model>/uploads`,
+PUTs a Blob to the returned URL with the returned headers and posts to
 `/api/models/<model>/uploads/<id>/commit`. The signed URL is private and
-expires in 15 minutes. The host rechecks length and access before publishing.
-A cancelled PUT can finish, so cancellation prevents publication immediately
-and the reservation expires after 30 minutes. A periodic worker releases
-expired reservations and deletes stale model objects after a grace period.
-Deleting a model removes its upload rows and releases their charges. Library
-objects are shared by hash and have separate retention.
+expires in 15 minutes. The host rechecks length, plain-text UTF-8 validity (for
+`.txt` briefs), and edit access before publishing. An editor can change a
+committed file's audience via `POST /api/models/<model>/uploads/<id>/audience`
+with `{audience: "editors"}` or `{audience: "all", confirm: true}`. A cancelled
+PUT can finish, so cancellation prevents publication immediately and the
+reservation expires after 30 minutes. A periodic worker releases expired
+reservations and deletes stale model objects after a grace period. Deleting a
+model removes its upload rows and releases their charges. Library objects are
+shared by hash and have separate retention.
 
-GET the collection with `?page=0` for the first 100 entries and a `more`
-flag. The stable URL for playback is `/api/models/<model>/uploads/<id>`.
-Use `?download` for an attachment. An IFC upload preserves the source file.
-Conversion and linking are separate operations. The CAD dialog can read
-drawings up to 150 MiB from the most recent page through its vector parser.
-Saving a render to model files is opt-in. Sharing it grants all current model
-readers access.
+GET the collection with `?page=0` for the first 100 entries visible to the
+caller's current role (filtered before pagination) and a `more` flag. The stable
+URL for playback is `/api/models/<model>/uploads/<id>`. Use `?download` for an
+attachment; plain-text briefs (`.txt`) are always served as `text/plain;
+charset=utf-8` attachments with `X-Content-Type-Options: nosniff`. An IFC upload
+preserves the source file. Conversion and linking are separate operations. The
+CAD dialog can read drawings up to 150 MiB from the most recent page through its
+vector parser. Saving a render to model files is opt-in. Sharing it grants all
+current model readers access.
 
 Run the database checks against a disposable database with the migrations
 applied, from the repository root:
