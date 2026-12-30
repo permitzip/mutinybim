@@ -1116,6 +1116,7 @@ function supplyTerminalsOf(elements: Elements): readonly SupplyTerminal[] {
   let found = supplyTerminals.get(elements);
   if (!found) {
     found = elementsOfKind(elements, "part").flatMap((part): SupplyTerminal[] => {
+      if (!isLiveElement(part)) return [];
       const typeEl = elements[part.typeId];
       // Only a genuinely absent type gets the legacy fallback based on the instance.
       if (typeEl?.kind === "part_type" && !isLiveElement(typeEl)) return [];
