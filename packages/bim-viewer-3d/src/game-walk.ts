@@ -1087,7 +1087,7 @@ export class GameWalkController {
     if (this.riding) return;
     const { fly, jump } = this.config.abilities;
     const toggle = fly && at - this.lastSpaceAt <= DOUBLE_TAP_MS;
-    this.lastSpaceAt = toggle ? -Infinity : at;
+    this.lastSpaceAt = fly && !toggle ? at : -Infinity;
     if (this.climb && !toggle) {
       if ("hold" in this.climb) this.letGo();
       return;
