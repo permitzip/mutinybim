@@ -1358,6 +1358,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("unit-operating-model"),
   },
   {
+    name: "thermal.checkCfdMeshes",
+    summary: "Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only.",
+    topics: ["CFD convergence", "mesh sensitivity", "mass balance residual", "grid refinement"],
+    searchPhrases: ["CFD convergence", "mesh sensitivity", "mass balance residual", "grid refinement"],
+    signature: "checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult",
+    example: kitExampleSource("cfd-mesh-check"),
+  },
+  {
     name: "thermal.importVelocityFrames",
     summary: "Import external XYZ velocities for read-only playback in Thermal & loads. Open Airflow playback and choose Show in 3D to orbit direction arrows at the sampled elevations. Use reads: { all: true } and a dedicated floor plan. Give 2 to 60 increasing times in seconds, one [vx, vy, vz] in model axes in m/s or null per cell, X fastest then Y then Z. The first centre is x0Mm, y0Mm. Use positive dxMm, dyMm and 1 to 8 increasing absolute elevations in zMm. Limit nx and ny to 24 each, 512 cells per frame and 4096 samples in total. Mask outside cells. The plan prints only the zero-based printFrame and printLayer. Reserve 18 mm below the grid on paper. Refresh with replacesRunId, a new runId, later UTC ranAt and the same space and grid. Changed watched inputs hide stale results. The caller supplies all samples.",
     topics: ["thermal", "CFD playback", "velocity frames", "airflow animation"],
@@ -8329,6 +8337,7 @@ export interface WideFlangeSpec { readonly name: string; readonly depth: Measure
 export interface BeamBlockout { readonly along: Measure; readonly side: "left" | "right"; readonly length: Measure; readonly depth: Measure }
 export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; pocket?: boolean; glazedLeaf?: boolean; glazingDividers?: GlazingDividers; bottomRail?: Measure; stile?: Measure; glazingMaterial?: string }
 export interface SectionalDoorSpec extends OpeningSpec { newTypeId?: string; trackRadiusIn: 12 | 15; liftType: "standard" | "high_lift"; highLift?: Measure; sections?: number; operator?: "trolley" | "jackshaft"; operatorSide?: "left" | "right" }
+export interface OverheadDoorSpec extends OpeningSpec { kind: "sectional" | "rolling"; newTypeId?: string; liftType?: "standard" | "high_lift" | "vertical_lift" | "follow_roof"; trackSize?: Measure; trackRadius?: Measure; highLift?: Measure; roofPitchDeg?: number; sections?: number; springMount?: "front_header" | "rear_torsion"; hoodHeight?: Measure; hoodDepth?: Measure; guideWidth?: Measure; guideDepth?: Measure; slatHeight?: Measure; operator?: "manual" | "trolley" | "jackshaft" | "chain_hoist"; operatorSide?: "left" | "right"; operatorVoltageV?: number; operatorPhase?: "1" | "3"; operatorHp?: number; operatorVa?: number; headroom?: Measure; backroom?: Measure; sideroomLeft?: Measure; sideroomRight?: Measure; operatorService?: Measure; planningBasis?: string }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning; glazingMaterial?: string }
 export type PassageSection = { readonly kind: "space_section"; readonly space: string; readonly from: PlanPoint; readonly to: PlanPoint } | { readonly kind: "door_opening"; readonly opening: string };
 export interface PassageBottleneckSpec { readonly level: string; readonly sections: readonly PassageSection[] }
@@ -19076,6 +19085,22 @@ export interface UnitOperatingModel {
   /** Stated settings that together let the unit do something worth knowing. Left out when there is nothing to say. */
   readonly cautions?: readonly { readonly id: UnitControlId; readonly message: string }[];
 }
+export interface CheckCfdMeshesSpec {
+  readonly limits: { readonly residual: number; readonly relativeImbalance: number; readonly speedDeltaMps: number };
+  readonly runs: readonly {
+    readonly caseId: string; readonly runId: string; readonly cells: number;
+    readonly inletKgS: number; readonly outletKgS: number;
+    readonly residuals: Readonly<Record<string, number>>;
+    readonly speedMps: Readonly<Record<string, number>>;
+  }[];
+}
+export interface CheckCfdMeshesResult {
+  readonly passed: boolean;
+  readonly runs: readonly { readonly runId: string; readonly relativeImbalance: number; readonly worstResidual: number }[];
+  readonly changes: readonly { readonly from: string; readonly to: string; readonly worstProbe: string; readonly maxDeltaMps: number }[];
+  readonly failures: readonly string[];
+}
+
 export interface SavedVentilationDay {
   readonly designDay: string;
   /** By quantity, in m³/s, ppm or hours. */
