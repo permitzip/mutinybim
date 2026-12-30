@@ -974,6 +974,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["documents.titleBlocksInUse", "sheets", "title block", "office template", "firm standard", "match the set"],
   },
   {
+    name: "sheet-project-fields",
+    title: "Share project data across disciplines",
+    builds: "Two sheets with a shared project parameter and different discipline labels.",
+    topics: ["documents.setProjectParameters", "project information", "title block fields", "sheet discipline", "design conditions"],
+  },
+  {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
     builds: "Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.",

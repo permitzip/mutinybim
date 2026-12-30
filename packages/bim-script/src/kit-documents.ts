@@ -106,6 +106,8 @@ import {
   generatedBoundScheduleName,
   fieldText,
   documentIndex,
+  projectFieldsEdit,
+  titleBlockProjectFields,
   viewPlacement,
   DEFAULT_PLAN_SCALE,
   frameForViewport,
@@ -1362,6 +1364,8 @@ export interface TitleBlockGraphicImageSpec {
 }
 
 export interface TitleBlockGraphicSlotSpec {
+  /** Replace the default text and rules for one sheet discipline (paper mm). */
+  readonly variants?: TitleBlockGraphicSlot["variants"];
   readonly kind: "graphic";
   readonly height?: TitleBlockLength;
   readonly heightMm?: number;
@@ -1379,6 +1383,7 @@ export interface TitleBlockGraphicSlotSpec {
 export type TitleBlockSlotSpec = Exclude<TitleBlockSlot, { readonly kind: "graphic" }> | TitleBlockGraphicSlotSpec;
 
 export interface TitleBlockDefinitionSpec {
+  readonly projectFields?: TitleBlockDefinition["projectFields"];
   readonly borderStyles?: TitleBlockDefinition["borderStyles"];
   readonly alignmentGuides?: TitleBlockDefinition["alignmentGuides"];
   readonly paperName?: string;
@@ -1500,6 +1505,7 @@ function buildTitleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDe
       kind: "graphic",
       ...(h !== undefined ? { heightMm: h } : {}),
       ...(w !== undefined ? { widthMm: w } : {}),
+      ...(slot.variants ? { variants: slot.variants } : {}),
       ...(slot.label !== undefined ? { label: slot.label } : {}),
       ...(slot.lines
         ? {
@@ -1608,6 +1614,7 @@ function buildTitleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDe
   };
   return titleBlockDefinitionSchema.parse({
     schema: 1,
+    ...(spec.projectFields ? { projectFields: spec.projectFields } : {}),
     ...(spec.borderStyles ? { borderStyles: spec.borderStyles } : {}),
     ...(spec.alignmentGuides ? { alignmentGuides: spec.alignmentGuides } : {}),
     paperName: spec.paperName ?? "ARCH D",
@@ -4342,6 +4349,12 @@ export const documents = {
   /** Visible guides in paper mm, including clear column edges for details and schedules. Hidden sheets have no snap targets. */
   alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
     return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(resolveSheetElement(ctx, model, sheet)));
+  },
+  /** Set shared sheet fields once, using the project or library definitions. */
+  setProjectParameters(ctx: ScriptContext, values: Record<string, string | null>): void {
+    const command = onWorking(ctx, "documents.setProjectParameters", model =>
+      projectFieldsEdit(titleBlockProjectFields(model, documentIndex(model).sheets), values));
+    ctx.edit(command);
   },
   /** The title blocks this model's sheets print with, most used first: give a new sheet the first so it matches the set. */
   titleBlocksInUse(ctx: ScriptContext): readonly TitleBlockUse[] {

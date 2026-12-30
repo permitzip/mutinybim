@@ -87,7 +87,7 @@ import {
   type Viewport,
 } from "../documents";
 import { CHART_SIZE_MM, VIEW_CHART_FEATURE, chartDefinitionSchema } from "../charts/definition";
-import { ALIGNMENT_GUIDES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE, titleBlockNeedsInlineImages, titleBlockRowSchema } from "../drawing/title-block-definition";
+import { TITLE_BLOCK_BINDINGS_FEATURE, ALIGNMENT_GUIDES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE, titleBlockNeedsInlineImages, titleBlockRowSchema } from "../drawing/title-block-definition";
 import { viewAtmosphereSchema } from "../view-atmosphere";
 import { VIEW_FLYTHROUGH_FEATURE, flythroughSchema } from "../flythrough";
 import { VIEW_WALK_GAME_FEATURE, walkGameSchema } from "../walk/game";
@@ -1682,6 +1682,12 @@ function checkFlythroughPatch(viewType: ViewElement["viewType"] | "template", fl
 
 /** Undo is a writer too. Allow unrelated edits that preserve existing guide data. */
 function titleBlockSettingsRefusal(next: SheetProps, current?: SheetProps): string | null {
+  const def = next.titleBlockRow?.definition;
+  if (def && (def.projectFields || def.slots.some(s => s.kind === "graphic" && s.variants)) &&
+      !peersReadStoredFeature(TITLE_BLOCK_BINDINGS_FEATURE)) {
+    const prior = current?.titleBlockRow?.definition;
+    if (!prior || canonicalJson(prior) !== canonicalJson(def)) return "Update the model server and open pages before saving title block bindings.";
+  }
   const styles = next.titleBlockRow?.definition.borderStyles;
   const saved = current?.titleBlockRow?.definition.borderStyles;
   if (styles && !peersReadStoredFeature(TITLE_BLOCK_BORDERS_FEATURE) && (!saved || canonicalJson(styles) !== canonicalJson(saved))) {

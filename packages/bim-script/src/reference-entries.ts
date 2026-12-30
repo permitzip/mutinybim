@@ -4231,6 +4231,13 @@ export default defineScript({
     topics: ["alignment guides", "sheet guides", "column boundaries", "column centerlines", "four columns", "snap to guides", "hide guides", "title block guides", "column margins", "7 inch columns", "clear column width", "align details and schedules"],
   },
   {
+    name: "documents.setProjectParameters",
+    summary: "Set project information once for every sheet. Read sheet and organization. Use standard keys or the active title block's projectFields (key, label, optional choices or site source). A nonblank sheet field wins. Pass null to clear a project value. Graphic slot variants replace lines and texts by sheet discipline, with numberPrefix only on unassigned sheets. Variant dimensions are numeric paper mm.",
+    signature: "setProjectParameters(ctx: ScriptContext, values: Record<string, string | null>): void",
+    example: kitExampleSource("sheet-project-fields"),
+    topics: ["project parameters", "project information", "building data", "design conditions", "shared title block fields", "discipline variants", "set project facts", "project fields"],
+  },
+  {
     name: "documents.titleBlocksInUse",
     summary: "The title blocks this model's sheets print with, most used first, each with the `sheetNumbers` that carry it. Pass the first one's `titleBlock` and `titleBlockRow` to `documents.sheet` so a new sheet matches the set, for example in a model started from an office template. Empty when the model has no sheets. Read `sheet` in `reads.kinds`.",
     signature: "titleBlocksInUse(ctx: ScriptContext): readonly { titleBlock: TitleBlock; titleBlockRow?: TitleBlockDefinitionRef; sheetNumbers: readonly string[] }[]",

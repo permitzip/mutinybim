@@ -12741,6 +12741,8 @@ export interface SheetLayoutInspection {
 }
 export type TitleBlockLength = Measure | number;
 export interface TitleBlockGraphicSlotSpec {
+  /** Coordinates in paper mm. The number prefix applies only if no discipline is set. */
+  readonly variants?: readonly { discipline: string; numberPrefix?: string; texts: TitleBlockGraphicSlotSpec["texts"]; lines?: TitleBlockGraphicSlotSpec["lines"] }[];
   readonly kind: "graphic"; readonly height?: TitleBlockLength; readonly heightMm?: number; readonly width?: TitleBlockLength; readonly widthMm?: number; readonly label?: string;
   readonly lines?: readonly { readonly x1: TitleBlockLength; readonly y1: TitleBlockLength; readonly x2: TitleBlockLength; readonly y2: TitleBlockLength; readonly weightMm?: number; readonly color?: string; readonly dashed?: boolean }[];
   readonly rects?: readonly { readonly x: TitleBlockLength; readonly y: TitleBlockLength; readonly width: TitleBlockLength; readonly height: TitleBlockLength; readonly fill?: string; readonly stroke?: string; readonly weightMm?: number }[];
@@ -12774,6 +12776,7 @@ export interface SheetImageSpec {
 export interface PlacedSheetImage { readonly id: string; readonly widthMm: number; readonly heightMm: number; readonly widthPx: number; readonly heightPx: number; readonly dpi: number }
 export interface PictureInfo { readonly mime: "image/png" | "image/jpeg"; readonly widthPx: number; readonly heightPx: number; readonly bytes: number }
 export interface TitleBlockDefinitionSpec {
+  readonly projectFields?: readonly { key: string; label: string; choices?: readonly string[]; source?: "latitude" | "elevation_ft" | "climate_zone" | "summer_db_wb_f" | "winter_db_f" }[];
   readonly borderStyles?: Partial<Record<"left" | "top" | "right" | "bottom" | "strip", "solid" | "dashed" | "hidden">>;
   readonly alignmentGuides?: { columns: number; rows: number; centerlines: boolean; headerOffsetMm?: number };
   readonly paperName?: string; readonly paper?: { readonly width: TitleBlockLength; readonly height: TitleBlockLength }; readonly paperMm?: { readonly x: number; readonly y: number };

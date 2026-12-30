@@ -46,6 +46,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.pictureInfo`](#documentspictureinfo): A `data:` URI picture's format and pixel size (`{ mime, widthPx, heightPx, bytes }`), or a refusal in words saying why a sheet can't print it (SVG, not PNG/JPEG, damaged, a link, over 200,000 characters).
 - [`documents.titleBlockFonts`](#documentstitleblockfonts): The font faces this MutinyBIM serves for title blocks, each `{ family, weight, file, capHeight }` ready for a title block definition's `fonts` (`display`, `displayBold`, `body`): Liberation Sans 400 and 700 (the default), Jost 500 and 700, Questrial 400 (all SIL Open Font License).
 - [`documents.alignmentGuides`](#documentsalignmentguides): Get visible title block alignment guides for snapping on a sheet in paper mm.
+- [`documents.setProjectParameters`](#documentssetprojectparameters): Set project information once for every sheet.
 - [`documents.titleBlocksInUse`](#documentstitleblocksinuse): The title blocks this model's sheets print with, most used first, each with the `sheetNumbers` that carry it.
 - [`documents.sheet`](#documentssheet): Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id.
 - [`documents.setSheet`](#documentssetsheet): Renumbering requires reads.all and updates explicit citations like `Sheet A-1` or `See A-1 note 4` in editable part instance text.
@@ -3094,6 +3095,48 @@ export default defineScript({
     ctx.report("Clear columns (mm)", grid.clearColumns);
     ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
     ctx.label("Place a note across two columns");
+  },
+});
+```
+
+</details>
+
+## documents.setProjectParameters
+
+Set project information once for every sheet. Read sheet and organization. Use standard keys or the active title block's projectFields (key, label, optional choices or site source). A nonblank sheet field wins. Pass null to clear a project value. Graphic slot variants replace lines and texts by sheet discipline, with numberPrefix only on unassigned sheets. Variant dimensions are numeric paper mm.
+
+```ts
+setProjectParameters(ctx: ScriptContext, values: Record<string, string | null>): void
+```
+
+Topics: project parameters, project information, building data, design conditions, shared title block fields, discipline variants, set project facts, project fields
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "organization"] },
+  parameters: {},
+  run(ctx) {
+    const titleBlockRow = documents.titleBlockDefinition({
+      projectFields: [{ key: "building_use", label: "Building use" }],
+      slots: [
+        { kind: "graphic", heightMm: 18, texts: [{ field: "building_use", text: "TBD", x: 4, y: 9, capMm: 3 }] },
+        { kind: "graphic", heightMm: 18, variants: [
+          { discipline: "architecture", texts: [{ text: "ARCHITECTURAL", x: 4, y: 9, capMm: 3 }] },
+          { discipline: "structure", texts: [{ text: "STRUCTURAL", x: 4, y: 9, capMm: 3 }] },
+        ] },
+        { kind: "revisions" }, { kind: "sheet_id", heightMm: 35, titleCapMm: 3, numberCapMm: 9 },
+      ],
+    });
+    documents.sheet(ctx, { number: "A-DEMO", name: "Floor plan", discipline: "architecture", titleBlockRow });
+    documents.sheet(ctx, { number: "S-DEMO", name: "Framing", discipline: "structure", titleBlockRow });
+    documents.setProjectParameters(ctx, { building_use: "OFFICE" });
+    ctx.note({ publicNote: "Show shared project information on two sheets." });
+    ctx.label("Add two sheets with shared building use");
   },
 });
 ```
