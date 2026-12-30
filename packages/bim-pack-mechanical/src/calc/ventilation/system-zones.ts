@@ -191,7 +191,7 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
       return why === "" ? { cfm: mine.reduce((a, o) => a + (o.cfm ?? 0), 0), why: null } : { cfm: null, why };
     }
     for (const z of zonesOfSpace(elements, space.id)) {
-      if (z.servedBy !== source.id || spacesOfZone(elements, z.id).length !== 1) continue;
+      if (z.servedBy !== source.id || !servedAirZone(z) || spacesOfZone(elements, z.id).length !== 1) continue;
       const stated = input.statedCfm(z.id);
       if (stated !== null && stated > 0) return { cfm: stated, why: null };
     }
@@ -218,7 +218,7 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
   const othersIn = (space: Space): readonly BimElement[] => {
     const others = new Map<ElementId, BimElement>();
     for (const z of zonesOfSpace(elements, space.id)) {
-      const other = z.servedBy && z.servedBy !== unitId && (z.purpose === "thermal" || z.purpose === "ventilation") ? elements[z.servedBy] : undefined;
+      const other = servedAirZone(z) && z.servedBy !== unitId ? elements[z.servedBy] : undefined;
       if (other) others.set(other.id, other);
     }
     for (const at of new Set([space.id, ...leaves(space.id)])) {
@@ -402,8 +402,13 @@ export function systemZonesOf(input: SystemZonesInput): SystemZones {
   return { zones: out, notes: [...new Set(notes)], lumped: lumped.length > 0 ? lumped.join(" ") : null, countedWhole, heatingCountedWhole, similarApart };
 }
 
-export function servedAirZone(zone: Zone): boolean {
+export function servedAirZone(zone: Zone): zone is Zone & { readonly servedBy: ElementId; readonly purpose: "thermal" | "ventilation" } {
   return !!zone.servedBy && (zone.purpose === "thermal" || zone.purpose === "ventilation");
+}
+
+/** Equipment may also serve overlapping zones such as a fire area. Only its air zones contribute to ventilation. */
+export function servedAirZonesOf(elements: Elements, unitId: ElementId): Zone[] {
+  return zonesServedBy(elements, unitId).filter(servedAirZone);
 }
 
 function readPartText(def: PartTypeDefinition | null, part: PartInstance, name: string): string | null {
@@ -460,8 +465,9 @@ export function systemZoneReads(elements: Elements, unitId: ElementId): readonly
   };
   const names = new Set<string>();
   for (const zone of zonesServedBy(elements, unitId)) {
+    out.add(zone.id); // A change of purpose can bring this zone into the calculation.
+    if (!servedAirZone(zone)) continue;
     names.add(zone.name.trim().toLowerCase()).add(zone.id.toLowerCase());
-    out.add(zone.id);
     for (const s of spacesOfZone(elements, zone.id)) for (const id of [s.id, ...leaves(s.id)]) addRoom(id);
   }
   for (const o of own.outlets) if (o.spaceId !== null) addRoom(o.spaceId);
@@ -476,7 +482,7 @@ export function systemZoneReads(elements: Elements, unitId: ElementId): readonly
     out.add(id);
     for (const zone of zonesOfSpace(elements, id)) {
       out.add(zone.id);
-      const unit = zone.servedBy ? elements[zone.servedBy] : undefined;
+      const unit = servedAirZone(zone) ? elements[zone.servedBy] : undefined;
       if (unit) out.add(unit.id);
       if (unit?.kind === "part") out.add(unit.typeId);
     }
