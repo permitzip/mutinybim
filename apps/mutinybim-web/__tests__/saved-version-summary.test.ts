@@ -87,9 +87,17 @@ test("the owner gets one link per share, and only that person opens it, while th
     expect(listing).toContain("Tuesday review");
     expect(listing).toContain("Saved version 0");
     expect(listing).not.toContain(outsider.email);
-    const [mine, theirs] = links(listing);
+    // Shares can have the same creation time. Match the links by grant, not by row order.
+    const grants = await f.app.db.sharesOf(modelId);
+    const listedLinks = links(listing);
+    const linkFor = (userId: string) => {
+      const grant = grants.find((row) => row.user_id === userId);
+      return grant?.grant_id ? listedLinks.find((link) => link.pathname === savedVersionPath(saved, grant.grant_id)) : undefined;
+    };
+    const mine = linkFor(viewer.user.id);
+    const theirs = linkFor(other.user.id);
     if (!mine || !theirs) throw new Error("Expected a link for each share.");
-    expect(links(listing)).toHaveLength(2);
+    expect(listedLinks).toHaveLength(2);
     expect(mine.origin).toBe(f.config.origin);
     expect(mine.pathname).not.toBe(theirs.pathname);
 
