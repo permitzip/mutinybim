@@ -568,6 +568,31 @@ export default defineScript({
 });
 ```
 
+## Find a minimum set of CO₂ and humidity sensor locations
+
+Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO₂ and RH tolerances. Report coverage gaps without placing devices.
+
+Run it: `npm run example -- sensor-coverage --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/sensor-coverage.ts`](../../packages/bim-script/examples/sensor-coverage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Combined sensor coverage", thermal.planSensorCoverage({
+      maxPpmError: 50, maxRhPointError: 3, runIds: ["lunch","evening"],
+      targets: [{ id: "desk", samples: [[850,48],[600,42]] }, { id: "table", samples: [[910,50],[620,44]] }],
+      sites: [{ id: "column", xyzMm: [2500,3100,1300], blockers: [], samples: [[880,49],[610,43]] }],
+    }));
+  },
+});
+```
+
 ## Record a drawing discrepancy
 
 Pin the conflicting plan and schedule widths to a door and print both statements in the RFI table.

@@ -101,6 +101,7 @@ import {
   type SavedVentilation,
   type StagedUnitChartShows,
   type StagedUnitRunOptions,
+  planSensorCoverage, type PlanSensorCoverageSpec, type PlanSensorCoverageResult,
   type UnitOperatingModel,
   type VentilationChartShows,
   type VentilationRunOptions,
@@ -528,6 +529,8 @@ export interface ApplyScenarioResult {
   readonly label: string;
   readonly appliedSteps: number;
 }
+
+export type { PlanSensorCoverageSpec, PlanSensorCoverageResult };
 
 export interface UpsertScheduleResult {
   readonly key: string;
@@ -1311,6 +1314,11 @@ export const thermal = {
       label: overlay.scenario.label,
       appliedSteps,
     };
+  },
+
+  /** Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO₂ and RH tolerances. Report coverage gaps without placing devices. */
+  planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult {
+    return planSensorCoverage(spec);
   },
 
   /**

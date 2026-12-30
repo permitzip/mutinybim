@@ -1480,6 +1480,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const applied = thermal.applyScenario(ctx, { scenario: { id: "high-perf-glass", label: "Triple Low-E Glazing", kind: "alternative" }, selectors: [{ where: { kind: "opening" }, values: { "architecture.thermal_transmittance": 1.25, "architecture.shgc": 0.24 } }] });\n    ctx.report("Applied scenario", applied);\n  },\n});\n`,
   },
   {
+    name: "thermal.planSensorCoverage",
+    summary: "Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO\u2082 and RH tolerances. Report coverage gaps without placing devices.",
+    topics: ["CO2 sensor placement", "humidity sensor placement", "sensor coverage"],
+    searchPhrases: ["CO2 sensor placement", "humidity sensor placement", "sensor coverage"],
+    signature: "planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult",
+    example: kitExampleSource("sensor-coverage"),
+  },
+  {
     name: "thermal.upsertSchedule",
     summary: "Save or update a project-embedded `OperatingSchedule` on `organizationOf(model)` via `upsert_operating_schedule` through `ctx.edit(...)`.",
     topics: ["thermal", "energyplus", "schedule", "OperatingSchedule", "upsert", "occupancy", "availability", "organization"],
@@ -19556,6 +19564,22 @@ export interface PredictedRun {
   readonly scope?: string;
   readonly fuels: readonly PredictedFuelSeries[];
 }
+export interface PlanSensorCoverageSpec {
+  readonly maxPpmError: number;
+  readonly maxRhPointError: number;
+  readonly runIds: readonly string[];
+  /** One [CO2 ppm, relative humidity percent] pair per run, in run order. */
+  readonly targets: readonly { readonly id: string; readonly samples: readonly (readonly [number,number])[] }[];
+  readonly sites: readonly { readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly blockers: readonly string[];
+    readonly samples: readonly (readonly [number,number])[] }[];
+}
+export interface PlanSensorCoverageResult {
+  readonly proposal: readonly string[] | null;
+  readonly uncovered: readonly string[];
+  readonly coverage: readonly { readonly id: string; readonly targets: readonly string[] }[];
+  readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
+}
+
 export interface CompareMeasuredSpec {
   /** A run's monthly results, or "model_estimate" for the model's analytical annual estimate (reads the whole model). */
   readonly predicted: PredictedRun | "model_estimate";
