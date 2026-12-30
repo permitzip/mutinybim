@@ -21,3 +21,42 @@ test("reverts on missing hooks, inconsistent geometry, timeout or oscillation", 
   assert.match((await examineExchange({ ...spec, surfaces: [{ ...spec.surfaces[0],areaM2: 3 }] },{ trialAir,trialEnvelope })).reason,/area/);
   assert.match((await examineExchange({ ...spec, timeoutMs: 10 },{ trialAir: () => new Promise(() => {}),trialEnvelope })).reason,/timed out/);
 });
+
+test("a missing CFD face cannot disappear from the area check", async () => {
+  const sparse = async input => {
+    const result = await trialAir(input);
+    result.surfaces[0].faces.length++;
+    return result;
+  };
+  const r = await examineExchange(spec, { trialAir: sparse, trialEnvelope });
+  assert.equal(r.mode, "one-way");
+  assert.match(r.reason, /Invalid CFD face/);
+});
+
+test("discard an adapter reply after the deadline even before the timer can run", async () => {
+  const slow = input => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    return trialAir(input);
+  };
+  const r = await examineExchange({ ...spec, timeoutMs: 5 }, { trialAir: slow, trialEnvelope });
+  assert.equal(r.mode, "one-way");
+  assert.match(r.reason, /timed out/);
+});
+
+test("never publish nonfinite heat balances", async () => {
+  const hot = async input => {
+    const result = await trialAir(input);
+    for (const face of result.surfaces[0].faces) face.toAirWm2 = 5e307;
+    return result;
+  };
+  const envelope = async input => {
+    const result = await trialEnvelope(input);
+    result.surfaces[0].temperatureK = 310;
+    result.surfaces[0].appliedToSolidW = 1e308;
+    return result;
+  };
+  const r = await examineExchange(spec, { trialAir: hot, trialEnvelope: envelope });
+  assert.equal(r.mode, "one-way");
+  assert.match(r.reason, /balance/);
+  assert.equal(r.history, undefined);
+});

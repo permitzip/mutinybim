@@ -15,11 +15,13 @@ export async function examineExchange(spec, adapters) {
   const controller = new AbortController();
   const { signal } = controller;
   let timer;
+  const expires = performance.now() + timeoutMs;
   const deadline = new Promise((_,reject) => {
     timer = setTimeout(() => { controller.abort(); reject(Error("Exchange timed out.")); },timeoutMs);
   });
   const trial = async (fn,input) => {
     const r = await Promise.race([fn({ ...input, stepId },signal),deadline]);
+    if (performance.now() >= expires) throw Error("Exchange timed out.");
     if (r.stepId !== stepId || r.advanced !== false || r.surfaces.length !== surfaces.length) throw Error("Inconsistent timestep checkpoint.");
     const byId = new Map(r.surfaces.map(s => [s.id,s]));
     if (surfaces.some(s => !byId.has(s.id))) throw Error("Unmatched interface faces.");
@@ -32,7 +34,10 @@ export async function examineExchange(spec, adapters) {
     for (let i = 0; i < iterations; i++) {
       const air = await trial(adapters.trialAir,{ surfaces: surfaces.map(({id},j) => ({ id, temperatureK: temperatures[j] })) });
       const heat = air.map(({faces},j) => {
-        if (!faces.length || faces.some(f => !positive(f.areaM2) || !Number.isFinite(f.toAirWm2))) throw Error("Invalid CFD face.");
+        if (!Array.isArray(faces) || !faces.length) throw Error("Invalid CFD face.");
+        for (const face of faces) {
+          if (!positive(face?.areaM2) || !Number.isFinite(face.toAirWm2)) throw Error("Invalid CFD face.");
+        }
         const area = faces.reduce((sum,f) => sum + f.areaM2,0);
         if (Math.abs(area - surfaces[j].areaM2) > 1e-6 * surfaces[j].areaM2) throw Error("Interface area mismatch.");
         const watts = faces.reduce((sum,f) => sum + f.areaM2 * f.toAirWm2,0);
@@ -46,6 +51,8 @@ export async function examineExchange(spec, adapters) {
       const residualW = envelope.reduce((total,s,j) => total + Math.abs(s.appliedToSolidW + heat[j]),0);
       const deltaK = Math.max(...envelope.map((s,j) => Math.abs(s.temperatureK - temperatures[j])));
       const deltaW = previous ? Math.max(...heat.map((q,j) => Math.abs(q - previous[j]))) : null;
+      if (!Number.isFinite(residualW) || (deltaW !== null && !Number.isFinite(deltaW))) throw Error("Invalid heat balance.");
+      if (performance.now() >= expires) throw Error("Exchange timed out.");
       history.push({ iteration: i+1, deltaK, deltaW, residualW });
       if (deltaW !== null && deltaW <= toleranceW && deltaK <= toleranceK && residualW <= maxResidualW) {
         return { mode: "interface-test", qualified: false, history, stepId, surfaces: surfaces.map(({id},j) =>
