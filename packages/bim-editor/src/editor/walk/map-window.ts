@@ -49,27 +49,34 @@ const NEARBY_MM = 22000
 // On a compact site, separate buildings only across a gap wider than a
 // nearby view. Keep adjoining floor panels and small slab seams together.
 function siteBands(floors: WalkMapFloor['floors']) {
-  const boxes = floors.filter(points => points.length >= 3).map(points => ({ points, bounds: boxOf(points), x: 0, y: 0 }))
-  for (const [axis, min, max] of [['x', 'minX', 'maxX'], ['y', 'minY', 'maxY']] as const) {
-    let band = 0, high = -Infinity
-    for (const box of boxes.sort((a, b) => a.bounds[min] - b.bounds[min])) {
-      if (box.bounds[min] - high > NEARBY_MM) band++
-      box[axis] = band
-      high = Math.max(high, box.bounds[max])
+  const boxes = floors.filter(points => points.length >= 3).map(points => ({ points, bounds: boxOf(points) }))
+
+  // A distant wing can span the gap between two nearer buildings. After a
+  // split, look for gaps again using only the slabs on that side. Each split
+  // removes more than 22 m from one span of a site at most 150 m across.
+  function split(group: typeof boxes): (typeof boxes)[] {
+    if (group.length < 2) return [group]
+    for (const [min, max] of [['minX', 'maxX'], ['minY', 'maxY']] as const) {
+      let high = -Infinity
+      let band: typeof boxes = []
+      const bands = [band]
+      for (const box of group.sort((a, b) => a.bounds[min] - b.bounds[min])) {
+        if (band.length && box.bounds[min] - high > NEARBY_MM) {
+          band = []
+          bands.push(band)
+        }
+        band.push(box)
+        high = Math.max(high, box.bounds[max])
+      }
+      if (bands.length > 1) return bands.flatMap(split)
     }
+    return [group]
   }
-  // A longer neighbor can share one band. Only slabs sharing both
-  // bands contribute to the occupied building's extent.
-  const groups = new Map<string, typeof boxes>()
-  for (const box of boxes) {
-    const key = box.x + ',' + box.y
-    const group = groups.get(key) ?? []
-    group.push(box)
-    groups.set(key, group)
-  }
-  if (groups.size < 2) return undefined
+
+  const groups = split(boxes)
+  if (groups.length < 2) return undefined
   const byFloor = new Map<typeof floors[number], Bounds>()
-  for (const group of groups.values()) {
+  for (const group of groups) {
     const bounds = boxOf(group.flatMap(({ bounds: b }) => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]))
     for (const box of group) byFloor.set(box.points, bounds)
   }

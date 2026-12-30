@@ -98,3 +98,19 @@ test.each([false, true])('a longer neighboring building does not extend the fitt
   expect(locate(point(18000, 2000)).building).toEqual(locate(here).building)
   expect(locate(point(45000, 2000)).building).toBe(site)
 })
+
+test.each([false, true])('a distant wing across the courtyard does not join the two buildings in front (rotated %s)', rotated => {
+  const point = (x: number, y: number) => rotated ? { x: y, y: x } : { x, y }
+  const slab = (x: number, y: number, w: number, h: number) => [point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h)]
+  const site = { minX: 0, minY: 0, maxX: 80000, maxY: 80000 }
+  const floors = [slab(12000, 0, 12000, 8000), slab(68000, 0, 12000, 8000), slab(0, 0, 12000, 8000), slab(0, 68000, 80000, 12000)]
+  const locate = mapIndex({ bounds: site, name: 'Ground', elevationMm: 0, floors, walls: [], rooms: [] })
+  const here = point(1200, 3000)
+  const fit = mapWindow(here, locate(here).building, site, 'building')
+  expect(fit.project(point(12000, 4000))).toEqual({ x: 0, y: 0 })
+  expect(fit.scale * Math.hypot(24000, 8000)).toBeCloseTo(180)
+  expect(locate(point(18000, 2000)).building).toEqual(locate(here).building)
+  expect(locate(point(72000, 2000)).building).not.toEqual(locate(here).building)
+  expect(locate(point(45000, 2000)).building).toBe(site)
+  expect(fit.wider).not.toBeNull()
+})
