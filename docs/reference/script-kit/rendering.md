@@ -21,6 +21,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"`, exact eye/target camera coordinates, and optional persisted lighting/atmosphere (lightingPreset, localTimeHours, dayOfYear, exposureOffset, or full ViewAtmosphere).
 - [`rendering.showcaseRelease`](#renderingshowcaserelease): On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it.
 - [`rendering.showcaseSnapshot`](#renderingshowcasesnapshot): Prepare the read-only walk for a showcase release from the whole working model.
+- [`rendering.walkStart`](#renderingwalkstart): Preview where Walk starts and which way it faces in the whole building.
 - [`rendering.walkMap`](#renderingwalkmap): Read the floor plan on the Walk minimap at a foot elevation above project zero.
 - [`rendering.walkthroughPreset`](#renderingwalkthroughpreset): Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
 - [`rendering.exportGlbSummary`](#renderingexportglbsummary): Builds a kernel glTF 2.0 binary (.glb) mesh scene for the model, level, or element subset and returns byte/node/material/triangle counts and optional capped base64.
@@ -670,7 +671,7 @@ export default defineScript({
 
 ## rendering.showcaseRelease
 
-On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it. Use one request per layout script. Save with a fresh requestId UUID (reuse for retries), title and optional description, organization UUID, project slug and same-revision PDF file id. Publish with the release id and explicit consent. Set listed for the Mutiny homepage and portfolio for the credited company feed independently. Both false still makes a public embed. Withdraw with the release id and current public link UUID. Preview saves nothing. Apply only after checking the release, drawings and destinations. See the showcase-release example for each step.
+On hosted Main, the owner can inspect status, save a private snapshot, publish or unpublish it. Use one request per layout script. Save with a fresh requestId UUID (reuse for retries), title and optional description, organization UUID, project slug and same-revision PDF file id. Set a cover with action cover, id, link (null for private) and coverVersion from status. Use source render with a same-revision PNG file id from covers, or auto without a file. Public covers require consent set to true. Publish with the release id and explicit consent. Set listed for the Mutiny homepage and portfolio for the credited company feed independently. Both false still makes a public embed. Withdraw with the release id and current public link UUID. Preview saves nothing. Apply only after checking the release, drawings and destinations. See the showcase-release example for each step.
 
 ```ts
 showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void
@@ -678,7 +679,7 @@ showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void
 
 Topics: publish showcase, unpublish showcase, withdraw release, embed code, company portfolio, save private snapshot, make public, release status, walkthrough, homepage, iframe, drawings, public link
 
-Search phrases: list on homepage, show on homepage, feature on homepage
+Search phrases: list on homepage, show on homepage, feature on homepage, showcase cover, cover image, showcase thumbnail, showcase poster
 
 <details><summary>Example script</summary>
 
@@ -723,6 +724,42 @@ export default defineScript({
 
 </details>
 
+## rendering.walkStart
+
+Preview where Walk starts and which way it faces in the whole building. Place 0 is the central spot. Try 0 through 15 for the usual entry positions. Returns the room or floor id, elevation and plan points at and toward in millimetres, or null without a room or slab. Checks the standard body width against the outline. Furniture, view crops and saved cameras are outside this preview. Needs reads: { all: true }.
+
+```ts
+walkStart(ctx: ScriptContext, place?: number): RenderingWalkStart | null
+```
+
+Topics: walk start, starting position, walk direction, walk heading, walk entry, walk together, walkthrough
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Inspect the floor plan shown in the corner during Walk. Run with npm run example -- walk-map --showcase. */
+import { defineScript, rendering, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    height: { type: "number", default: 0, label: "Elevation at your feet above project zero (m)" },
+  },
+  run(ctx, { height }) {
+    ctx.report("Whole-building Walk starts (mm)", [0, 1].map(place => rendering.walkStart(ctx, place)));
+    const plan = rendering.walkMap(ctx, units.m(height));
+    ctx.report("Walk map", plan ? {
+      floor: plan.name, elevationMm: plan.elevationMm, boundsMm: plan.bounds,
+      slabs: plan.floors.length, rooms: plan.rooms.length, wallRuns: plan.walls.length,
+    } : "No floor plan in this model.");
+  },
+});
+```
+
+</details>
+
 ## rendering.walkMap
 
 Read the floor plan on the Walk minimap at a foot elevation above project zero. Returns slab and room outlines, wall segments with door gaps and bounds in project millimetres (x east, y north), or null without plan geometry. Needs reads: { all: true }. Only the live viewer adds your heading and other walkers’ initials during a meeting.
@@ -747,6 +784,7 @@ export default defineScript({
     height: { type: "number", default: 0, label: "Elevation at your feet above project zero (m)" },
   },
   run(ctx, { height }) {
+    ctx.report("Whole-building Walk starts (mm)", [0, 1].map(place => rendering.walkStart(ctx, place)));
     const plan = rendering.walkMap(ctx, units.m(height));
     ctx.report("Walk map", plan ? {
       floor: plan.name, elevationMm: plan.elevationMm, boundsMm: plan.bounds,
