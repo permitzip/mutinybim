@@ -1054,6 +1054,9 @@ export interface Viewport {
   readonly deleted?: boolean;
 }
 
+/** Maximum number of elements a single text note may list in `aboutElementIds`. */
+export const MAX_NOTE_ABOUT_ELEMENTS = 50;
+
 export type DrawingShape = "text" | "line" | "rect" | "cloud" | "dimension" | "tag" | "arc" | "circle" | "polyline" | "spline" | "region" | "component" | "repeat" | "batt" | "callout" | "figure" | "field_block" | "markup";
 
 /**
@@ -1108,6 +1111,8 @@ export interface DrawingItem {
   readonly textSize?: number;
   /** Rich text: a wrapping box of styled paragraphs (`annotation/rich-text`). Its point is the box's top-left. */
   readonly note?: RichTextNote;
+  /** Elements a text note speaks for (shape `"text"` only, up to `MAX_NOTE_ABOUT_ELEMENTS`). Draws nothing; lint warns if any is deleted. */
+  readonly aboutElementIds?: readonly string[];
   /** Figures (a live chart or a picture) on a sheet: points are the frame's top-left and bottom-right, paper mm. */
   readonly figure?: SheetFigureSpec;
   /** Field blocks on a sheet (`blocks/`): live text read from the model; the point is the box's top-left, paper mm. `textSize` and `note.box.width` style it. */

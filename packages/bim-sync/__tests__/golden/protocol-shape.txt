@@ -84,6 +84,7 @@ materialsPaint2 = materials:paint_2
 meetings = presence:meetings
 modelPerformanceData = organization:performance_data_1
 modelWriteAccess = model:write_access
+noteAboutElements = annotation:note_about_elements
 noteLeaderRefs = annotation:leader_refs
 organizationElementLocks = organization:element_locks
 organizationSetup = organization:setup
@@ -238,6 +239,7 @@ annotation:dimension_text
 annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
+annotation:note_about_elements
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -444,6 +446,7 @@ annotation:dimension_text
 annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
+annotation:note_about_elements
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
