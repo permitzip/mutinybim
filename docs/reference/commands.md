@@ -881,7 +881,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - positions?: number[]
 - members: { elementId: string; connector?: string }[]
 - description?: string
-- electrical?: { ratingA?: number; frameA?: number; loadClass?: string; conductors?: { sets: number; phaseSize: string; neutralSize?: string; groundSize?: string; material: "cu"|"al" }; lengthFt?: number; feederType?: string }
+- electrical?: { ratingA?: number; frameA?: number; loadClass?: string; conductors?: { sets: number; phaseSize: string; neutralSize?: string; groundSize?: string; groundRole?: "egc"|"ssbj"; material: "cu"|"al" }; lengthFt?: number; feederType?: string }
 - adapter?: string
 - role?: string
 - sourcePort?: string
@@ -1247,7 +1247,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - sourceId?: string
 - positions?: number[]
 - description?: string
-- electrical?: { ratingA?: number | null; frameA?: number | null; loadClass?: string | null; conductors?: { sets: number; phaseSize: string; neutralSize?: string; groundSize?: string; material: "cu"|"al" } | null; lengthFt?: number | null; feederType?: string | null }
+- electrical?: { ratingA?: number | null; frameA?: number | null; loadClass?: string | null; conductors?: { sets: number; phaseSize: string; neutralSize?: string; groundSize?: string; groundRole?: "egc"|"ssbj"; material: "cu"|"al" } | null; lengthFt?: number | null; feederType?: string | null }
 - realizedBy?: string[]
 - sourcePort?: string
 - design?: object
