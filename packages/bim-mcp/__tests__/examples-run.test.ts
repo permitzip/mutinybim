@@ -1648,11 +1648,22 @@ describe("examples: every showcase script runs through the core tools", () => {
   it("constructability-review counts the sample bay's findings by category and raises a question on the first", async () => {
     const result = await run("constructability-review");
     const counts = result.report?.find((r) => r.label === "Constructability: counts")?.value as { total: number; byCategory: Record<string, number>; outside: number };
-    expect(counts).toMatchObject({ total: 2, outside: 0 });
-    expect(counts.byCategory).toMatchObject({ "gap at structure": 1, "open end": 1, "blocked door": 0 });
+    expect(counts).toMatchObject({ total: 3, outside: 0 });
+    expect(counts.byCategory).toMatchObject({ "gap at structure": 1, unsupported: 1, "open end": 1, "blocked door": 0 });
     const questions = ofKind(result.model, "question");
     expect(questions).toHaveLength(1);
     expect(JSON.stringify(questions[0])).toContain("gap at structure");
+  }, 120_000);
+
+  it("constructability-tuning demonstrates unsupported-run and ceiling-no-structure-above and tunes them via checks.configureRules", async () => {
+    const result = await run("constructability-tuning");
+    const before = result.report?.find((r) => r.label === "Before tuning")?.value as { rule: string; severity: string }[];
+    const afterTuning = result.report?.find((r) => r.label === "After project tuning")?.value as { rule: string; severity: string; severityFrom?: string; setBy?: string[] }[];
+    const afterSupport = result.report?.find((r) => r.label === "After declaring run support")?.value as { total: number; supportedRun: string | null };
+    expect(before.map((f) => f.rule).sort()).toEqual(["ceiling-no-structure-above", "unsupported-run"]);
+    expect(afterTuning).toMatchObject([{ rule: "unsupported-run", severity: "error", severityFrom: "warning", setBy: ["project"] }]);
+    expect(afterSupport.total).toBe(0);
+    expect(afterSupport.supportedRun).toBeTruthy();
   }, 120_000);
 
   // G-955 sends a person here: the same review, on Showcase Level 1, changing nothing.

@@ -105,6 +105,15 @@ Built in.
 | `equipment-service-space` | warning | 1 | `default`, `coordination`, `issue` | [`depth_in`](#equipment-service-space), [`height_in`](#equipment-service-space), [`width_in`](#equipment-service-space) | Mechanical equipment with no clear space to service it, or a closed ceiling through its service access |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
 
+## constructability
+
+Built in.
+
+| Rule | Severity | Version | Runs in | Parameters | What it flags |
+| --- | --- | --- | --- | --- | --- |
+| `unsupported-run` | warning | 1 | `constructability` | [`max_unsupported_span_mm`](#unsupported-run) | A horizontal run longer than its support spacing with no declared support |
+| `ceiling-no-structure-above` | warning | 1 | `constructability` | [`max_reach_mm`](#ceiling-no-structure-above) | A ceiling-mounted or suspended part with no slab, roof or structural member within reach above it |
+
 ## coordination
 
 Built in.
@@ -532,6 +541,22 @@ Mechanical equipment with no clear space to service it, or a closed ceiling thro
 | `depth_in` | number | `30` | in | 12 to 60 | How far out from the equipment the service space reaches, for equipment that states no service access of its own. IMC 306.1 asks for 30 in. |
 | `height_in` | number | `30` | in | 12 to 80 | How high the space beside the equipment is. IMC 306.1 gives no height. |
 | `width_in` | number | `30` | in | 12 to 60 | How wide that space is along the equipment. IMC 306.1 asks for 30 in. |
+
+### unsupported-run
+
+A horizontal run longer than its support spacing with no declared support. Pack `constructability`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `max_unsupported_span_mm` | number | `3048` | mm | 300 to 30480 | Horizontal runs longer than this span (default 3048 mm / 10 ft) with no declared support (routes.setSupport / supportedRunId) are reported. |
+
+### ceiling-no-structure-above
+
+A ceiling-mounted or suspended part with no slab, roof or structural member within reach above it. Pack `constructability`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `max_reach_mm` | number | `3658` | mm | 300 to 30480 | Maximum vertical distance above a ceiling-mounted or suspended part to look for a slab, roof or structural member to hang from (default 3658 mm / 12 ft). |
 
 ### wall-top-structure-gap
 

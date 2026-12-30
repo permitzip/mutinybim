@@ -1915,15 +1915,15 @@ export default defineScript({
 
 ## checks.constructability
 
-The details that often turn into RFIs, read-only: the constructability rule set over the whole model, each finding counted once under a category and its level. Categories, in order: gap at structure (wall-top-structure-gap, wall-junction-coverage, wall-junction-clearance, wall-top-slab-clearance, wall-floor-junction-clearance), through the shell (ceiling-through-roof), opening conflict (slab-opening-invalid), no service clearance (clearance-intrusion, dedicated-space-intrusion), blocked door (architecture.door_clearance, architecture.exterior_door_landing), unsupported (floating-equipment, no-host) and open end (open-run-end). A rule joins the set by naming a category, so an add-on can add one; checks.rules(ctx, { ruleset: "constructability" }) lists the set and checks.configureRules turns a rule off for the firm or project. Returns total, byCategory (every category, zero included), byLevel, findings (rule, category, severity, elementIds, level, message, at in feet; category order then worst first; maxFindings 0 to 1000, default 200, while the counts cover every finding), rules (each ran, turned off or not run with why), turnedOff, notChecked (elements a rule skipped because the model doesn't say enough, and checks that failed) and unread (solids no rule could measure), so a zero is never a pass. levels (names or ids) keeps those levels, with zero rows, and counts the rest in outside; categories and minSeverity narrow the list and counts. An empty levels or categories list, an unknown level or category and an unknown option are refused. Turn one finding into a question with documents.addQuestion(ctx, { text, elementIds: finding.elementIds }). Needs reads: { all: true }. Coordination and buildability findings, not a code check.
+The details that often turn into RFIs, read-only: the constructability rule set over the whole model, each finding counted once under a category and its level. Categories, in order: gap at structure (wall-top-structure-gap, wall-junction-coverage, wall-junction-clearance, wall-top-slab-clearance, wall-floor-junction-clearance), through the shell (ceiling-through-roof), opening conflict (slab-opening-invalid), no service clearance (clearance-intrusion, dedicated-space-intrusion, saved-operation-blocked), blocked door (architecture.door_clearance, architecture.exterior_door_landing), unsupported (floating-equipment, no-host, unsupported-run for horizontal runs longer than max_unsupported_span_mm default 3048 mm / 10 ft with no declared supportedRunId via routes.setSupport, and ceiling-no-structure-above for ceiling-mounted or suspended parts with no slab, roof or structural member within max_reach_mm default 3658 mm / 12 ft above) and open end (open-run-end). A rule joins the set by naming a category, so an add-on can add one; checks.rules(ctx, { ruleset: "constructability" }) lists the set and its parameters, and checks.configureRules tunes any constructability rule for the firm or project (enabled, severity, params such as max_unsupported_span_mm and max_reach_mm). Returns total, byCategory (every category, zero included), byLevel, findings (rule, category, severity, optional severityFrom and setBy when tuned, elementIds, level, message, at in feet; category order then worst first; maxFindings 0 to 1000, default 200, while the counts cover every finding), rules (each ran, turned off or not run with why), turnedOff, notChecked (elements a rule skipped because the model doesn't say enough, and checks that failed) and unread (solids no rule could measure), so a zero is never a pass. levels (names or ids) keeps those levels, with zero rows, and counts the rest in outside; categories and minSeverity narrow the list and counts. An empty levels or categories list, an unknown level or category and an unknown option are refused. Turn one finding into a question with documents.addQuestion(ctx, { text, elementIds: finding.elementIds }). Needs reads: { all: true }. Coordination and buildability findings, not a code check.
 
 ```ts
 constructability(ctx: ScriptContext, spec?: ConstructabilitySpec): ConstructabilityReview
 ```
 
-Topics: constructability, buildability, rfi, rfis, request for information, rfi risk, likely rfis, wall top gap, wall head gap, gap at structure, ceiling through roof, slab opening, service clearance, door clearance, blocked door, unsupported equipment, no hanger, open duct end, open pipe end, constructability ruleset, rule set, findings by category, findings by level, coordination review, preconstruction review
+Topics: constructability, buildability, rfi, rfis, request for information, rfi risk, likely rfis, wall top gap, wall head gap, gap at structure, ceiling through roof, slab opening, service clearance, door clearance, blocked door, unsupported equipment, unsupported run, unsupported-run, max_unsupported_span_mm, hanger spacing, no hanger, ceiling-no-structure-above, no structure above, max_reach_mm, suspended part, open duct end, open pipe end, constructability ruleset, tune constructability, rule set, findings by category, findings by level, coordination review, preconstruction review
 
-Search phrases: what is likely to cause an RFI, details that often become RFIs, constructability review by category
+Search phrases: what is likely to cause an RFI, details that often become RFIs, constructability review by category, unsupported run hanger spacing, ceiling part no structure above
 
 <details><summary>Example script</summary>
 
@@ -1932,10 +1932,10 @@ Search phrases: what is likely to cause an RFI, details that often become RFIs, 
 /**
  * The details that often turn into RFIs, counted by category and level. A
  * sample bay on a level of its own: a partition that stops 2 ft under the slab
- * over it, and a supply duct left open at one end. checks.constructability
- * runs the constructability rule set, counts each finding once, says which
- * rules ran and what it could not judge, and the script raises a question on
- * the first finding with documents.addQuestion.
+ * over it, and an 18 ft supply duct left open at one end with no declared
+ * support. checks.constructability runs the constructability rule set, counts
+ * each finding once, says which rules ran and what it could not judge, and the
+ * script raises a question on the first finding with documents.addQuestion.
  *
  * With `showcase` on, it builds nothing and reviews Level 1 of the Showcase
  * (sheet G-955 draws the same review live).
@@ -2416,13 +2416,13 @@ export default defineScript({
 
 ## checks.configureRules
 
-Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: "firm" }). Layers merge firm, then project, then the session's own settings; the later one wins rule by rule and part by part. Pass null for a rule to remove that layer's setting, null for a parameter to fall back to the layer below, and replace: true to make these the layer's only settings. It is one save_catalog_entry edit: nothing is saved until the person approves the bim_run_script preview with bim_apply_output, it is one undo, and a branch keeps its own until it merges. Only a model manager may change them: the model server refuses anyone else, an agent acting for an editor included, even after approval. Refuses a rule this model doesn't run and a parameter the rule doesn't declare. A stored 'on' undoes a lower layer's 'off'; it never adds a rule to a ruleset that leaves it out.
+Stage a change to the check (lint) rule settings kept in the model: turn a rule off or on (enabled), set its severity (error, warning, info) and set its declared parameters, for the project (default) or the firm ({ layer: "firm" }). Works for every active rule including the constructability ruleset (e.g. unsupported-run max_unsupported_span_mm, ceiling-no-structure-above max_reach_mm, wall-top-structure-gap min_gap_in / max_gap_in). Layers merge firm, then project, then the session's own settings; the later one wins rule by rule and part by part. Pass null for a rule to remove that layer's setting, null for a parameter to fall back to the layer below, and replace: true to make these the layer's only settings. It is one save_catalog_entry edit: nothing is saved until the person approves the bim_run_script preview with bim_apply_output, it is one undo, and a branch keeps its own until it merges. Only a model manager may change them: the model server refuses anyone else, an agent acting for an editor included, even after approval. Refuses a rule this model doesn't run and a parameter the rule doesn't declare. A stored 'on' undoes a lower layer's 'off'; it never adds a rule to a ruleset that leaves it out.
 
 ```ts
 configureRules(ctx: ScriptContext, spec: ConfigureRulesSpec): ConfigureRulesResult
 ```
 
-Topics: configure rules, lint settings, rule settings, rule severity, disable rule, disable clash checks, turn off rule, enable rule, rule parameters, rule overrides, rule_overrides, lint_settings, project standard, firm standard, project lint, stored lint settings, change severity
+Topics: configure rules, lint settings, rule settings, rule severity, disable rule, disable clash checks, turn off rule, enable rule, rule parameters, rule overrides, rule_overrides, lint_settings, project standard, firm standard, project lint, stored lint settings, change severity, tune constructability, constructability ruleset, unsupported-run, ceiling-no-structure-above, max_unsupported_span_mm, max_reach_mm
 
 <details><summary>Example script</summary>
 

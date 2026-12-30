@@ -4160,8 +4160,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "constructability-review",
     title: "Constructability review: details that often become RFIs",
-    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and a supply duct open at one end. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
-    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "question", "findings by category"],
+    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and an 18 ft supply duct open at one end with no declared support. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
+    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "unsupported run", "question", "findings by category"],
+  },
+  {
+    name: "constructability-tuning",
+    title: "Constructability support rules and project tuning with checks.configureRules",
+    builds: "A high-bay sample with an 18 ft horizontal supply duct (no declared support) and a suspended luminaire 15 ft below the roof slab. Inspects unsupported-run and ceiling-no-structure-above via checks.rules and checks.constructability, tunes severity and max_reach_mm via checks.configureRules, and clears the run finding with routes.setSupport.",
+    topics: ["constructability", "configureRules", "unsupported-run", "ceiling-no-structure-above", "max_unsupported_span_mm", "max_reach_mm", "hanger", "setSupport", "supportedRunId", "tune ruleset", "project standard", "firm standard"],
   },
   {
     name: "lighting-sheet-check",
