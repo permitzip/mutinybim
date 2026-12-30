@@ -3172,6 +3172,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["keep tee", "keep wye", "open port", "remove branch", "reconnect", "keepTakeoff", "teardown", "reroute"],
   },
   {
+    name: "keep-stacks",
+    title: "Remove a collector, keep its stacks, and join them to a new one",
+    builds: "Draws a condensate collector with two stacks, previews its removal (routes.previewDelete), removes it with the stacks kept (routes.deleteRun includeSubBranches: false), and joins the stacks to a new collector. Or removes the stacks too.",
+    topics: ["delete collector", "keep stacks", "keep branches", "preview delete", "retain", "includeSubBranches", "teardown", "reconnect"],
+  },
+  {
     name: "delete-open-ends",
     title: "Remove a pipe extension and settle the end it opens",
     builds: "Draws a cold-water main with an extension, removes the extension, and caps, leaves or refuses to open the main's end (routes.deleteRun openEnds). Reports the main's open ends.",

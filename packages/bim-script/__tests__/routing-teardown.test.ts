@@ -308,3 +308,42 @@ describe("@permitzip/bim-script routing teardown helpers and vertical bottom-fac
     expect(validateModel(m)).toEqual([]);
   });
 });
+
+it("keeps the stacks when a collector goes, and previews it first (#377)", async () => {
+  const cond = { level: "L1", domain: "pipe", system: { id: "cond", kind: "condensate" } } as const;
+  let m = runCmds(baseModel(), [{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 }, { type: "create_sheet", sheetId: "s1", number: "P-1", name: "Plan" }]);
+  const step = async (run: (ctx: Parameters<Parameters<typeof defineScript>[0]["run"]>[0]) => void, all = true) => {
+    const script = defineScript({ kind: "route", reads: all ? { all: true } : { kinds: ["run_segment", "run_fitting"] }, parameters: {}, run });
+    return runScript(script, { slice: { ...sliceModel(m, script.manifest.reads), features: Object.values(PROTOCOL_FEATURES) }, values: {}, scriptHash: "keep-377" });
+  };
+  const drawn = await step((ctx) => {
+    const main = routes.along(ctx, { ...cond, id: "col", size: routes.pipe(units.in(4), "pvc"), height: units.ft(5), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });
+    for (const x of [10, 20, 30]) {
+      const at = { x: units.ft(x), y: units.ft(8) };
+      const stack = routes.along(ctx, { ...cond, id: `st-${x}`, size: routes.pipe(units.in(2), "pvc"), height: units.ft(14), points: [{ ...at, height: units.ft(14) }, { ...at, height: units.ft(8) }] });
+      routes.connectInto(ctx, { from: [{ elementId: stack.segment(1), port: "end" }], into: main.segment(1), id: `in-${x}` });
+    }
+  });
+  if (drawn.kind !== "edits") throw new Error(JSON.stringify(drawn));
+  m = runCmds(m, drawn.batches);
+  const stackIds = Object.keys(m.elements).filter((id) => id.startsWith("st-"));
+
+  let preview: ReturnType<typeof routes.previewDelete> | undefined;
+  let removed: readonly string[] = [];
+  const gone = await step((ctx) => {
+    preview = routes.previewDelete(ctx, { segment: "col-s1", includeSubBranches: false });
+    removed = routes.deleteRun(ctx, { segment: "col-s1", includeSubBranches: false }).removedIds;
+  });
+  if (gone.kind !== "edits") throw new Error(JSON.stringify(gone));
+  expect(preview).toMatchObject({ refused: null, selected: [{ id: "col-s1" }] });
+  expect(preview!.kept).toHaveLength(3);
+  expect([...preview!.selected, ...preview!.alsoRemoved].map((p) => p.id).sort()).toEqual([...removed].sort());
+  const after = runCmds(m, gone.batches);
+  for (const id of stackIds) expect(after.elements[id]).toBeDefined();
+  expect(Object.keys(m.elements).filter((id) => !after.elements[id]).sort()).toEqual([...removed].sort());
+
+  // A misspelled option would quietly take every stack: it is refused instead.
+  await expect(step((ctx) => { routes.deleteRun(ctx, { segment: "col-s1", includeSubBranch: false } as never); })).rejects.toThrow("includeSubBranch");
+  // Tags outside what the script read would be missed, so a partial read is refused.
+  await expect(step((ctx) => { ctx.report("preview", routes.previewDelete(ctx, { segment: "col-s1" }).refused ?? "ok"); }, false)).rejects.toThrow("reads: { all: true }");
+});

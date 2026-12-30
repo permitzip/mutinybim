@@ -27,7 +27,9 @@ import {
   supportAnchorPoints,
   unitSystemOf,
   reviewRouteSelection,
+  previewRunDelete,
   runEndIsOpen,
+  runPrefixMatches,
   reviewPipeBody,
   measureRunEnds,
   routeFittingSlotsFor,
@@ -50,6 +52,7 @@ import {
   type RunAngleConstraintsInput,
   type RiserCollection,
   type RunCollection,
+  type RunDeletePreview,
   type RunDomain,
   type RunSize,
   type RouteReviewInput,
@@ -1370,44 +1373,15 @@ export const routes = {
    * `"into-wc-1"` for `into-wc-1-s1`; a trailing hyphen is fine), `handle`,
    * connected `segment`, or explicit `ids`, stripping every segment, fitting,
    * and orphaned takeoff together. A fitting left with one side or none joined
-   * goes too, so a kept piece's end is open again. To shorten a run instead
-   * (a dead leg below a tee on a riser), use `routes.trimExtend` with
-   * `mode: "axis"`.
+   * goes too, so a kept piece's end is open again. To take a collector out and
+   * keep the stacks and branches joined to it, set `includeSubBranches: false`;
+   * read what goes and stays first with `routes.previewDelete`. To shorten a
+   * run instead (a dead leg below a tee on a riser), use `routes.trimExtend`
+   * with `mode: "axis"`.
    */
-  deleteRun(
-    ctx: ScriptContext,
-    spec: {
-      readonly prefix?: string;
-      readonly handle?: RouteHandle;
-      readonly segment?: string;
-      readonly ids?: readonly string[];
-      /** Also remove branches hosted on deleted segments (default `true`). */
-      readonly includeSubBranches?: boolean;
-      /** Deletion policy for any remaining external links (default `"disconnect"`). */
-      readonly policy?: "disconnect" | "cascade";
-      /** An end the removal leaves open (a run end, or a part port the run fed): `"refuse"` stops the script and names each one (a part port marked with `parts.setConnectorDisposition` doesn't count), `"cap"` caps run ends, `"leave"` leaves them open on purpose. Absent: cascade caps, disconnect leaves open. List what stays open with `checks.openEnds`. */
-      readonly openEnds?: "refuse" | "cap" | "leave";
-    },
-  ): RunCollection & { readonly removedIds: readonly ElementId[] } {
-    const prefix = spec.prefix ?? spec.handle?.prefix;
-    if (!prefix && !spec.segment && (!spec.ids || spec.ids.length === 0)) {
-      throw new ScriptRunError("routes.deleteRun needs `prefix`, `handle`, `segment`, or `ids`.");
-    }
-    const collected = onWorking(ctx, "routes.deleteRun", (m) =>
-      collectRunElements(m.elements, {
-        ...(prefix ? { prefix } : {}),
-        ...(spec.segment ? { segmentId: asElementId(spec.segment) } : {}),
-        ...(spec.ids ? { ids: spec.ids.map(asElementId) } : {}),
-        includeSubBranches: spec.includeSubBranches ?? true,
-      }),
-    );
-    if (collected.elementIds.length === 0) {
-      const hint = prefix && !spec.handle ? onWorking(ctx, "routes.deleteRun", (m) => runPrefixHint(m.elements, prefix)) : "";
-      throw new ScriptRunError(
-        `routes.deleteRun found no run segments or fittings matching ${prefix ?? spec.segment ?? spec.ids?.join(", ")}.${hint} Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
-      );
-    }
-    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
+  deleteRun(ctx: ScriptContext, spec: DeleteRunSpec): RunCollection & { readonly removedIds: readonly ElementId[] } {
+    const collected = collectForDelete(ctx, spec, "routes.deleteRun");
+    ctx.edit(deleteRunCommand(spec, collected.elementIds));
     return { ...collected, removedIds: collected.elementIds };
   },
 
@@ -1433,6 +1407,24 @@ export const routes = {
     });
     ctx.edit({ type: "set_branch_system", takeoffId, system: { id: spec.system.id, kind: spec.system.kind, ...(spec.system.name ? { name: spec.system.name } : {}) } });
     return { systemId: spec.system.id, elementIds };
+  },
+
+  /**
+   * What `routes.deleteRun` would do with the same options, read from the same
+   * command, with nothing changed: the pieces named, what goes with them, the
+   * runs that stay and where each was cut loose, the ends it opens, the caps it
+   * places, and the tags that go because their target does. `refused` gives the
+   * reason when nothing would be deleted. Needs `reads: { all: true }`, so no
+   * tag or dependent is missed.
+   */
+  previewDelete(ctx: ScriptContext, spec: DeleteRunSpec): RunDeletePreview {
+    const collected = collectForDelete(ctx, spec, "routes.previewDelete");
+    return onCompleteWorking(ctx, "routes.previewDelete", (m) => {
+      const prefix = spec.prefix ?? spec.handle?.prefix;
+      const named = new Set<string>([...(spec.ids ?? []), ...(spec.segment ? [spec.segment] : [])]);
+      const selected = collected.elementIds.filter((id) => named.has(id) || (prefix !== undefined && runPrefixMatches(id, prefix)));
+      return previewRunDelete(m, deleteRunCommand(spec, collected.elementIds), selected);
+    }, "routes.previewDelete lists tags and other records that go too, so it needs reads: { all: true }.");
   },
 
   /**
@@ -1599,6 +1591,48 @@ export const routes = {
     });
   },
 };
+
+export interface DeleteRunSpec {
+  readonly prefix?: string;
+  readonly handle?: RouteHandle;
+  readonly segment?: string;
+  readonly ids?: readonly string[];
+  /**
+   * Also remove the branches and stacks that join the deleted segments (default `true`). `false` keeps them: only the
+   * takeoffs and accessories on the deleted segments go, and each kept branch ends open there. A stack joined in line
+   * at the run's end counts as the run with `segment`, so name the pieces by `prefix` or `ids` to keep it.
+   */
+  readonly includeSubBranches?: boolean;
+  /** Deletion policy for any remaining external links (default `"disconnect"`). */
+  readonly policy?: "disconnect" | "cascade";
+  /** An end the removal leaves open (a run end, or a part port the run fed): `"refuse"` stops the script and names each one (a part port marked with `parts.setConnectorDisposition` doesn't count), `"cap"` caps run ends, `"leave"` leaves them open on purpose. Absent: cascade caps, disconnect leaves open. List what stays open with `checks.openEnds`. */
+  readonly openEnds?: "refuse" | "cap" | "leave";
+}
+
+const DELETE_RUN_OPTIONS = knownOptionKeys<DeleteRunSpec>({ prefix: true, handle: true, segment: true, ids: true, includeSubBranches: true, policy: true, openEnds: true });
+
+const deleteRunCommand = (spec: DeleteRunSpec, ids: readonly ElementId[]) =>
+  ({ type: "delete_elements" as const, ids: [...ids], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
+
+/** The pieces `routes.deleteRun` and its preview take, found the same way. */
+function collectForDelete(ctx: ScriptContext, spec: DeleteRunSpec, helper: string): RunCollection {
+  assertKnownOptions(spec, DELETE_RUN_OPTIONS, helper);
+  const prefix = spec.prefix ?? spec.handle?.prefix;
+  if (!prefix && !spec.segment && (!spec.ids || spec.ids.length === 0)) throw new ScriptRunError(`${helper} needs \`prefix\`, \`handle\`, \`segment\`, or \`ids\`.`);
+  const collected = onWorking(ctx, helper, (m) =>
+    collectRunElements(m.elements, {
+      ...(prefix ? { prefix } : {}),
+      ...(spec.segment ? { segmentId: asElementId(spec.segment) } : {}),
+      ...(spec.ids ? { ids: spec.ids.map(asElementId) } : {}),
+      includeSubBranches: spec.includeSubBranches ?? true,
+    }),
+  );
+  if (collected.elementIds.length > 0) return collected;
+  const hint = prefix && !spec.handle ? onWorking(ctx, helper, (m) => runPrefixHint(m.elements, prefix)) : "";
+  throw new ScriptRunError(
+    `${helper} found no run segments or fittings matching ${prefix ?? spec.segment ?? spec.ids?.join(", ")}.${hint} Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
+  );
+}
 
 /**
  * What `routes.deleteRun` says when `prefix` matched nothing: `prefix` is a
