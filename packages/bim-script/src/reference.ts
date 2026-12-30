@@ -1334,6 +1334,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });\n  },\n});\n`,
   },
   {
+    name: "thermal.diffuserJets",
+    summary: "Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use.",
+    topics: ["diffuser discharge", "manufacturer diffuser", "diffuser jets"],
+    searchPhrases: ["diffuser discharge", "manufacturer diffuser", "diffuser jets"],
+    signature: "diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult",
+    example: kitExampleSource("diffuser-jets"),
+  },
+  {
     name: "thermal.runEnergyPlus",
     searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus worker", "energyplus simulation", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped", "zone capacitance multiplier", "room heat capacity", "furniture thermal mass", "energyplus run timed out", "simulation still running"],
     summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Use `designDayOnly: true` for sizing even with an EPW. For a weather-file run supply EPW data or use `annual: true` for the site’s reference weather. The worker must confirm the requested mode when weather is involved. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance. A run that takes longer than about 40 s answers `status: \"pending\"` with `waiting_for: \"simulating\"`: send the identical `bim_run_script` call again to read its result. With `ventilation` it simulates CO2, one other contaminant and each unit's outdoor airflow control. `roomCapacitance: { heat, moisture, source, rooms }` says how much heat and moisture rooms hold, as multiples of what their air alone holds (furniture, books and finishes store both); `summary.roomCapacitance` repeats what was used and where it is from.",
@@ -18945,6 +18953,23 @@ export type UnitModeCapacity =
   | { readonly kind: "table"; readonly source: string; readonly basis: "gross" | "net"; readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null }; readonly atRating: Measure | null; /** Why atRating is null. */ readonly outside?: string; readonly notes?: readonly string[] }
   | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
   | { readonly kind: "missing"; readonly reason: string };
+export interface DiffuserJetsSpec {
+  readonly elementId: string; readonly connectorId: string; readonly typeId: string;
+  readonly manufacturer: string; readonly product: string; readonly source: string;
+  readonly minM3s: number; readonly maxM3s: number;
+  readonly jets: readonly {
+    readonly fraction: number; readonly effectiveAreaM2: number; readonly localDirection: readonly [number,number,number];
+  }[];
+}
+export interface DiffuserJetsResult {
+  readonly refused?: string;
+  readonly profile?: {
+    readonly elementId: string; readonly connectorId: string; readonly manufacturer: string; readonly product: string;
+    readonly source: string; readonly flowM3s: number;
+    readonly jets: readonly { readonly flowM3s: number; readonly localVelocityMps: readonly number[] }[];
+  };
+}
+
 export interface UnitOperatingMode {
   readonly id: string; readonly kind: UnitModeKind; readonly stage: number | null; readonly label: string;
   readonly supplyAirflow: UnitValue;
