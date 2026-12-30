@@ -15,3 +15,25 @@ it("minimizes worst normalized discomfort and retains failed layouts", () => {
   expect(rankSupplyLayouts({ ...data, maxSpeedMps: 0.05 }).proposal).toBeNull();
   expect(() => rankSupplyLayouts({ ...data, toleranceK: 0 })).toThrow();
 });
+
+it("rejects a sparse probe list with a study input diagnosis", () => {
+  const probes = new Array<RankSupplyLayoutsSpec["probes"][number]>(1);
+  expect(() => rankSupplyLayouts({ ...data, probes })).toThrow(/seat-case probes/);
+});
+
+it("scores an exact decimal tolerance at one and excludes excess", () => {
+  const layouts = [option("edge", 0.1, 22.1), option("hot", 0.1, 22.10001), option("unknown", NaN, 22)];
+  const r = rankSupplyLayouts({ ...data, layouts, toleranceK: 0.1 });
+  expect(r.proposal).toBe("edge");
+  expect(r.ranked[0]?.squared).toBeCloseTo(1.25, 12);
+  expect(r.excluded.map(s => s.id)).toEqual(["hot","unknown"]);
+});
+
+it("retains the same source run across seats in each case", () => {
+  const probes = [...data.probes, { id: "q", caseId: "summer", targetC: 22 }];
+  const first = option("A", 0.1, 22);
+  const observations = { ...first.observations, q: { runId: "B", speedMps: 0.1, operativeC: 22 } };
+  const r = rankSupplyLayouts({ ...data, probes, layouts: [{ ...first, observations }] });
+  expect(r.proposal).toBeNull();
+  expect(r.excluded[0]?.reasons).toContain("Mixed runs for summer");
+});
