@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ceilingsAt, distanceToOutline, elementsOfKind, isPlaced, paramValue, pushTo, type BimElement, type PartInstance, type Space } from "@permitzip/bim-kernel";
+import { ceilingsAt, distanceToOutline, elementsOfKind, isLiveElement, isPlaced, livePartType, paramValue, pushTo, type BimElement, type PartInstance, type Space } from "@permitzip/bim-kernel";
 import { spaceLabel, spaceOf, spaceOutlines } from "@permitzip/bim-kernel/spaces";
 import { FIRE_ALARM_LISTING_PARAM, FIRE_ALARM_SENSES_PARAM, fireAlarmRoleOf } from "./model";
 
@@ -85,8 +85,8 @@ const FAILS: ReadonlySet<DetectionProblem> = new Set(["too_close_to_ceiling", "t
 const TOLERANCE_MM = 1;
 
 const stated = (elements: Elements, part: PartInstance, param: string): string | null => {
-  const type = elements[part.typeId];
-  const v = type?.kind === "part_type" ? paramValue(type.definition, part.values, param) : undefined;
+  const type = livePartType(elements, part);
+  const v = type ? paramValue(type.definition, part.values, param) : undefined;
   return typeof v === "string" && v.trim() ? v.trim() : null;
 };
 
@@ -148,14 +148,14 @@ export function detectionReview(elements: Elements, requirements: readonly Detec
     if (part.phaseDemolished !== undefined) demolished.push(part.id);
     else if (!isPlaced(part)) planned.push(part.id);
     else {
-      const space = spaceOf(elements, part.id);
+      const space = isLiveElement(elements[part.levelId]) ? spaceOf(elements, part.id) : null;
       const device = deviceIn(elements, part, senses, space);
       if (space) pushTo(inSpace, space.id, device);
       else outsideAnySpace.push(device);
     }
   }
   const spaces = elementsOfKind(elements, "space")
-    .filter((s) => s.levelId !== undefined)
+    .filter((s) => s.levelId !== undefined && isLiveElement(elements[s.levelId]))
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((s): SpaceDetection => ({ spaceId: s.id, space: spaceLabel(s), devices: inSpace.get(s.id) ?? [] }));
   const byId = new Map(spaces.map((s) => [s.spaceId, s]));

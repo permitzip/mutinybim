@@ -1631,6 +1631,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(counts.byLevel.map(([level]) => level)).toEqual(["Level 1"]);
   }, 120_000);
 
+  it("phase-only-fill distinguishes a declared absence from a missing neutral on Showcase", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["phase-only-fill"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.model.elements["etype:feeder:WH30"]).toMatchObject({ entry: { conductors: { neutralCount: 0 } } });
+    expect(result.model.elements["etype:feeder:F125"]).toMatchObject({ entry: { conductors: { neutralCount: 0 } } });
+    expect(result.report?.[0]?.value).toMatchObject({
+      phaseOnly: ["ckt-hp-wh"], conductors: 4, areaIn2: expect.closeTo(0.0844, 8), fill: "within_limit",
+      adjustment: { status: "screen", currentCarrying: 3, factor: 1 },
+    });
+  }, 120_000);
+
   it("raceway-cost agrees with E-104 after the electrical code is recorded", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["raceway-cost"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1695,6 +1707,17 @@ describe("examples: every showcase script runs through the core tools", () => {
       refused: [expect.stringMatching(/Recess over-door in Wall .* and door D1 would overlap/), expect.stringMatching(/Recess over-cabinet in Wall .* and recess cabinet would overlap on the same face/)],
     } }]);
     expect(ofKind(result.model, "wall")[0]).toMatchObject({ cuts: [{ id: "cabinet" }, { id: "shelves" }] });
+  }, 120_000);
+
+  it("door-in-recess runs a recess and a hole the full width of a wall and leaves its door alone (#287)", async () => {
+    const result = await run("door-in-recess");
+    const door = { wall: true, alongMm: 2438.4, widthMm: 914.4, heightMm: 2133.6 };
+    expect(result.report).toMatchObject([{ label: "A door in a full-width recess", value: {
+      // 200 - 21 sq ft x 8 in.; then less (160 - 21) sq ft x 2 in.; then less 20 sq ft x 8 in.
+      before: { wallCuFt: 119.33, door }, withRecess: { wallCuFt: 96.17, door }, withHole: { wallCuFt: 82.83, door },
+      problems: [],
+      refused: [expect.stringMatching(/Recess half in Wall .* and door D1 would overlap/), expect.stringMatching(/would cut away the wall that holds door D1\. To keep both, cut a recess/)],
+    } }]);
   }, 120_000);
 
   it("a script that leaves out a saved wall's doors is told what to read, and a recess can be removed", async () => {
@@ -2498,6 +2521,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Planters share one file"]).toBe(true);
     expect(report["Boulder mesh"]).toMatchObject({ triangles: 8, volumeM3: expect.closeTo((1200 * 800 * 600) / 6 / 1e9, 9) });
     expect(report["Shape editable"]).toBe(false);
+  }, 120_000);
+
+  it("imported-object-disciplines reports whose plans draw the objects imported on Showcase G-921 in ink", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["imported-object-disciplines"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    const unidentified = { storedUnder: "general", drawnFor: ["general", "all"], tones: { architecture: "ink", structure: "ink", plumbing: "ink" } };
+    expect(report["PL-1"]).toEqual(unidentified);
+    expect(report["PL-2"]).toEqual(unidentified);
+    expect(report["BL-1"]).toEqual(unidentified);
+    expect(report["RP-1"]).toEqual({ storedUnder: "general", drawnFor: ["general", "architecture", "structure"], tones: { architecture: "ink", structure: "ink", plumbing: "halftone" } });
   }, 120_000);
 
   it("ifc-imports lists the import behind the partition on Showcase G-912, without edits", async () => {
@@ -5569,6 +5604,14 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(footerNotes).toEqual(expected);
     expect(report?.find((r) => r.label === "Footer notes")?.value).toEqual(expected);
     expect(label).toBe("Condensate Stack Schedule footer notes updated (2 notes)");
+  }, 120_000);
+
+  it("cast-in-sleeve clears the pipe in a sleeve cast into its wall, and nothing else (#275)", async () => {
+    const result = await run("cast-in-sleeve");
+    expect(result.report).toMatchObject([{ label: "A sleeve cast into a wall", value: {
+      before: ["A", "B", "C", "SL-1", "SL-2"].map((of) => `clash-hard: ${of} + W-1`),
+      after: ["cast-in-host: SL-2 + W-1", "clash-hard: B + W-1", "clash-hard: C + W-1", "penetration: A + W-1"],
+    } }]);
   }, 120_000);
 
   it("cast-in-cage: a cage that names its pier stops clashing with it, and nothing else does (#274)", async () => {

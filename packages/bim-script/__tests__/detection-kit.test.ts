@@ -47,6 +47,26 @@ describe("detectionReview", () => {
     expect(r).toMatchObject({ requirements: [], spacesWithNoRequirement: ["bed", "hall"] });
   });
 
+  it("does not credit a deleted detector type, including a combination alarm", () => {
+    const m = base();
+    const remove = (id: string): ModelState => {
+      const type = m.elements[id];
+      if (type?.kind !== "part_type") throw new Error(id);
+      return { ...m, elements: { ...m.elements, [id]: { ...type, deleted: true } } };
+    };
+    expect(ask(remove("t-smoke"), need("bed")).smoke).toEqual(["not_as_stated"]);
+    expect(ask(remove("t-combo"), need("hall"))).toEqual({ smoke: ["not_as_stated"], co: ["not_as_stated"] });
+  });
+
+  it("refuses a room whose level has been deleted", () => {
+    const m = base();
+    const level = m.elements.L1;
+    if (level?.kind !== "level") throw new Error("missing level");
+    const elements = { ...m.elements, L1: { ...level, deleted: true } };
+    expect(() => detectionReview(elements, [need("hall")])).toThrow(/isn't a space/);
+    expect(detectionReview(elements).outsideAnySpace.map((d) => d.id)).toEqual(["a1", "s1"]);
+  });
+
   it("answers smoke and CO apart, and counts one combination device for both", () => {
     expect(ask(base(), need("bed"))).toEqual({ smoke: ["as_stated"], co: ["not_as_stated"] });
     expect(ask(base(), need("hall"))).toEqual({ smoke: ["as_stated"], co: ["as_stated"] });
