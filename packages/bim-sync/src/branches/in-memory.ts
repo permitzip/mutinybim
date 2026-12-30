@@ -284,7 +284,10 @@ export class InMemoryBranchHost {
     }
   }
 
-  /** Every edit decided so far on Main and on each open copy is saved (rejects when one could not be). */
+  /**
+   * Every edit decided so far on Main and on each open copy is saved (rejects when one could not be),
+   * and the board write that sharing those edits started is over, so nothing is still writing afterwards.
+   */
   async drain(): Promise<void> {
     await this.registry.drain();
     await this.main.sequencer.settled();
@@ -292,6 +295,8 @@ export class InMemoryBranchHost {
       const served = await opening.catch(() => null);
       if (served) await served.sequencer.settled();
     }
+    for (const feed of [...this.feeds.values()]) await feed.settled();
+    await this.registry.drain();
   }
 
   /** The latest revision of Main and every open branch, opened here or not. */

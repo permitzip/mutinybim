@@ -350,6 +350,8 @@ describe("hosted reviewed merge reversal (#1488)", () => {
       expect((await host.main.sequencer.head()).elements["wall-lobby"]).toBeUndefined();
     } finally {
       for (const dispose of disposers) dispose();
+      // Saved edits are shared with the coordination board afterwards (#2793): wait for that write before removing its folder.
+      await store.flush();
       db.close();
       await rm(dir, { recursive: true, force: true });
     }
