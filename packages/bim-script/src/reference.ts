@@ -12307,9 +12307,13 @@ export interface ExportModelSpec {
   readonly findings?: readonly BcfFindingLike[];
   /** Format "metrics-json" only, and required there: the metric set the file computes on the saved revision. */
   readonly metrics?: MetricSet;
+  /** Format "metrics-json" only: optional design value ledger attached as a digested \`mech.design_value_ledger\` section. */
+  readonly designValue?: DesignValueMetricsExportSpec;
+  /** Format "metrics-json" only: optional registered \`METRICS_SECTION_POINT\` sections attached to the metrics package. */
+  readonly metricSections?: readonly MetricsSectionRequest[];
 }
-/** \`documents.metricsPackage\` and format "metrics-json": the reads a metric can name. */
-export type MetricReadId = "quantity.total" | "elements.count" | "questions.count" | "analysis.value";
+/** \`documents.metricsPackage\` and format "metrics-json": built-in reads or registered add-on reads (such as \`"mech.design_value"\`). */
+export type MetricReadId = "quantity.total" | "elements.count" | "questions.count" | "analysis.value" | (string & {});
 /** One metric: an id unique in the set, the read it names and that read's options beside it. Unknown options are refused. */
 export interface MetricDefinition {
   readonly id: string;
@@ -12327,6 +12331,8 @@ export interface MetricDefinition {
   readonly quantity?: string;
   readonly key?: string;
   readonly mode?: string;
+  /** Registered add-on reads (such as \`"mech.design_value"\`): provider-specific plain-data options. */
+  readonly options?: Readonly<Record<string, unknown>>;
 }
 /** A metric set: data the parties agree. 1 to 100 metrics. */
 export interface MetricSet { readonly id: string; readonly label?: string; readonly metrics: readonly MetricDefinition[] }
@@ -12334,7 +12340,22 @@ export interface MetricSet { readonly id: string; readonly label?: string; reado
 export type MetricValue =
   | { readonly id: string; readonly read: MetricReadId; readonly label: string; readonly source: string; readonly state: "computed"; readonly value: number; readonly unit: string }
   | { readonly id: string; readonly read: MetricReadId; readonly label: string; readonly source: string; readonly state: "not_available"; readonly reason: string };
-/** \`documents.metricsPackage\`: one metric set on one saved revision. digest (sha512) covers everything else; valuesDigest only the set digest and the values. */
+/** Request one attached section in a metrics package (\`METRICS_SECTION_POINT\`). */
+export interface MetricsSectionRequest { readonly kind: string; readonly options: Readonly<Record<string, unknown>> }
+/** One attached section in a metrics package, covered by its own sha512 digest and the package's top-level digest. */
+export interface MetricsPackageSection { readonly kind: string; readonly label: string; readonly data: unknown; readonly digest: string }
+/** Shorthand options for attaching a design value ledger (\`mech.design_value_ledger\`) to a metrics package. */
+export interface DesignValueMetricsExportSpec {
+  readonly decisions: readonly DesignValueDecisionInput[];
+  readonly carbon?: DesignValueCarbonInput;
+  /** Requires \`showAmounts: true\` to embed amounts in a shared package. */
+  readonly energyPrice?: DesignValueEnergyPrice;
+  /** Requires \`showAmounts: true\` to embed private maintenance rates in a shared package. */
+  readonly maintenance?: MaintenanceCostSource;
+  readonly energy?: CompareScenariosOptions;
+  readonly showAmounts?: boolean;
+}
+/** \`documents.metricsPackage\`: one metric set on one saved revision. digest (sha512) covers everything else including any attached sections; valuesDigest only the set digest and the values. */
 export interface MetricsPackage {
   readonly format: "mutinybim.metrics-package";
   readonly version: 1;
@@ -12342,11 +12363,17 @@ export interface MetricsPackage {
   readonly revision: number;
   readonly set: { readonly id: string; readonly label: string; readonly digest: string; readonly metrics: number };
   readonly values: readonly MetricValue[];
+  readonly sections?: readonly MetricsPackageSection[];
   readonly valuesDigest: string;
   readonly digest: string;
 }
 /** \`documents.metricsPackage\` input. revision, when given, must be the saved revision the script opened. */
-export interface MetricsPackageSpec { readonly set: MetricSet; readonly revision?: number }
+export interface MetricsPackageSpec {
+  readonly set: MetricSet;
+  readonly revision?: number;
+  readonly designValue?: DesignValueMetricsExportSpec;
+  readonly sections?: readonly MetricsSectionRequest[];
+}
 /** \`documents.bcfTopics\`: what one BCF 3.0 topic of a question holds. Camera positions are metres on IFC axes. */
 export interface BcfTopicPlan {
   readonly questionId: string;
@@ -21265,7 +21292,7 @@ export interface DesignOptionComparison {
   readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[] };
   readonly warnings: readonly string[];
 }
-export type DesignValueColumn = "quantities" | "firstCost" | "annualEnergy" | "annualEnergyCost" | "payback" | "carbon";
+export type DesignValueColumn = "quantities" | "firstCost" | "annualEnergy" | "annualEnergyCost" | "payback" | "carbon" | "annualMaintenanceCost";
 export interface DesignValueEnergyPrice {
   /** Three capital letters; the same as the book's for a payback. */
   readonly currency: string;
@@ -21273,6 +21300,50 @@ export interface DesignValueEnergyPrice {
   readonly electricityPerKwh?: number;
   /** Major units per kWh. Needed when a decision changes fuel use. */
   readonly fuelPerKwh?: number;
+}
+export interface EmbodiedCarbonFactor {
+  readonly id: string;
+  readonly materialId?: string;
+  readonly typeId?: string;
+  readonly classId?: string;
+  readonly a1a3KgCo2e: number;
+  readonly declaredUnit: string;
+  readonly measure?: string;
+  readonly source: string;
+  readonly version?: string;
+}
+export interface EmbodiedCarbonSource {
+  readonly id: string;
+  readonly label: string;
+  readonly version?: string;
+  readonly factors: readonly EmbodiedCarbonFactor[];
+}
+export interface EmbodiedCarbonFactorRef {
+  readonly id: string;
+  readonly source: string;
+  readonly version?: string;
+  readonly declaredUnit: string;
+}
+export interface EmbodiedCarbonUnfactored {
+  readonly elementId: string;
+  readonly target: string;
+  readonly reason: string;
+}
+export type EmbodiedCarbonCoverage = "complete" | "partial";
+export interface DesignValueCarbonInput {
+  readonly source: EmbodiedCarbonSource;
+}
+export interface MaintenanceCostRate {
+  readonly typeId?: string;
+  readonly task?: string;
+  readonly costPerVisit?: number;
+  readonly annualCost?: number;
+  readonly source?: string;
+}
+export interface MaintenanceCostSource {
+  readonly currency: string;
+  readonly source: string;
+  readonly rates: readonly MaintenanceCostRate[];
 }
 export interface DesignValueDecisionInput {
   /** The decision's Storybook record (a determination id). */
@@ -21291,6 +21362,10 @@ export interface DesignValueSpec {
   readonly energyPrice?: DesignValueEnergyPrice;
   /** Passed to thermal.compareScenarios as is. */
   readonly energy?: CompareScenariosOptions;
+  /** Your own EN 15978 A1-A3 embodied carbon factor source. Without it carbon is "not compared". */
+  readonly carbon?: DesignValueCarbonInput;
+  /** Your own private service rates over #2263 handover maintenance fields, read in memory only. Without them annual maintenance is "not compared". */
+  readonly maintenance?: MaintenanceCostSource;
 }
 export interface DesignValueNotCompared { readonly column: DesignValueColumn; readonly reason: string }
 export type DesignValueRecord =
@@ -21308,6 +21383,32 @@ export interface DesignValueEnergy {
   readonly toSource: string;
 }
 export interface DesignValueEnergyCost { readonly currency: string; /** Per year, major units; negative saves. */ readonly delta: number; readonly price: DesignValueEnergyPrice }
+export interface DesignValueCarbon {
+  readonly sourceId: string;
+  readonly sourceLabel: string;
+  readonly sourceVersion?: string;
+  readonly fromKgCo2e: number;
+  readonly toKgCo2e: number;
+  readonly deltaKgCo2e: number;
+  readonly coverage: EmbodiedCarbonCoverage;
+  readonly factoredCount: number;
+  readonly unfactoredCount: number;
+  readonly unfactoredShare: number;
+  readonly unfactored: readonly EmbodiedCarbonUnfactored[];
+  readonly factorsUsed: readonly EmbodiedCarbonFactorRef[];
+}
+export interface DesignValueMaintenanceCost {
+  readonly currency: string;
+  readonly source: string;
+  readonly fromAnnual: number;
+  readonly toAnnual: number;
+  readonly delta: number;
+  readonly fromTaskCount: number;
+  readonly toTaskCount: number;
+  readonly fromVisitsPerYear: number;
+  readonly toVisitsPerYear: number;
+  readonly basis: readonly ("type" | "instance")[];
+}
 export type DesignValuePayback = { readonly kind: "years"; readonly years: number } | { readonly kind: "no_saving" } | { readonly kind: "no_extra_cost" };
 export interface DesignValueRow {
   readonly recordId: string;
@@ -21323,6 +21424,8 @@ export interface DesignValueRow {
   readonly annualEnergy?: DesignValueEnergy;
   readonly annualEnergyCost?: DesignValueEnergyCost;
   readonly payback?: DesignValuePayback;
+  readonly carbon?: DesignValueCarbon;
+  readonly annualMaintenanceCost?: DesignValueMaintenanceCost;
   readonly notCompared: readonly DesignValueNotCompared[];
 }
 export interface DesignValueTotal<T> { readonly value?: T; readonly leftOut: readonly string[] }
@@ -21334,6 +21437,8 @@ export interface DesignValueLedger {
     readonly annualEnergy: DesignValueTotal<{ readonly deltaKwh: number }>;
     readonly annualEnergyCost: DesignValueTotal<{ readonly currency: string; readonly delta: number }>;
     readonly payback: DesignValueTotal<DesignValuePayback>;
+    readonly carbon: DesignValueTotal<{ readonly deltaKgCo2e: number; readonly coverage: EmbodiedCarbonCoverage; readonly partialRows: readonly string[] }>;
+    readonly annualMaintenanceCost: DesignValueTotal<{ readonly currency: string; readonly delta: number }>;
   };
   readonly warnings: readonly string[];
 }
@@ -21343,7 +21448,11 @@ export interface PlaceDesignValueSpec {
   readonly at: { readonly x: Measure; readonly y: Measure };
   /** Stored and printed; refused without showAmounts: true. */
   readonly energyPrice?: DesignValueEnergyPrice;
-  /** Prints energy cost and payback. Default false. */
+  /** Optional EN 15978 A1-A3 embodied carbon factor source stored on the block. */
+  readonly carbon?: DesignValueCarbonInput;
+  /** Optional illustrative maintenance rates stored on the block; refused without showAmounts: true. */
+  readonly maintenance?: MaintenanceCostSource;
+  /** Prints energy cost, maintenance cost and payback. Default false. */
   readonly showAmounts?: boolean;
   readonly title?: string;
   readonly id?: string;

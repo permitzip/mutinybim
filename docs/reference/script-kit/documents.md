@@ -150,7 +150,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.layoutPoints`](#documentslayoutpoints): Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall), the centre of every wall sleeve (a plain wall opening, named by its mark), the insertion point of named parts (`{ parts: ids }`, named by mark, code part, at the level plus the part's offset) and the ceiling anchor drill points of run supports (`"anchors"` for every support on the level that declares its run, or `{ anchors: supportIds }`; named `<support mark>-A1`, `-A2` as sheet E-105 rings them, code anchor, at the drill elevation; the same holes as routes.anchorPoints).
 - [`documents.bcfTopics`](#documentsbcftopics): Preview one BCF 3.0 topic per question with its status, public discussion, assumptions, drawing references, pinned coordinates, subject elements and first saved 3D camera.
 - [`documents.bcfFindingTopics`](#documentsbcffindingtopics): Preview one BCF 3.0 topic per check finding (from checks.clashes, 1 to 500) without writing it: title from the finding's message, type Clash, Clearance or Issue by its rule, status Open, its severity as the priority (Error, Warning, Info) and its rule as a label.
-- [`documents.metricsPackage`](#documentsmetricspackage): Compute an agreed metric set on the saved revision the script opened, for performance-based or integrated-delivery contracts.
+- [`documents.metricsPackage`](#documentsmetricspackage): Compute an agreed metric set (plus optional attached structured sections such as the design value ledger via `designValue` or `sections`) on the saved revision the script opened, for performance-based or integrated-delivery contracts.
 - [`documents.previewBcfImport`](#documentspreviewbcfimport): Read a BCF 3.0 file back and preview what it would do, changing nothing.
 - [`documents.applyBcfImport`](#documentsapplybcfimport): Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date.
 - [`documents.underlays`](#documentsunderlays): Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. truncated/droppedSegments/droppedTexts/truncationNote report when the reader hit its cap and omitted part of the drawing; vectorsMissing/vectorsMissingReason report a missing vector record; externalDrawingCount counts declared CAD references, not files opened.
@@ -187,7 +187,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.reviewAudienceIssue`](#documentsreviewaudienceissue): Preview stated issue-audience checks on supplied observations.
 - [`documents.reviewExternalPlot`](#documentsreviewexternalplot): Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls.
 - [`documents.designValue`](#documentsdesignvalue): A design value report, read-only: for each design decision you pick, what it changed.
-- [`documents.placeDesignValue`](#documentsplacedesignvalue): Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the report is read from the model as it stands.
+- [`documents.placeDesignValue`](#documentsplacedesignvalue): Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), with optional EN 15978 A1–A3 `carbon` factor source (`carbon1..N`), and opt-in `energyPrice` and/or `maintenance` rates (both refused without `showAmounts: true`; label made-up rates in sheet notes).
 - [`documents.placeOptionComparison`](#documentsplaceoptioncomparison): Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands.
 - [`documents.placeMeasuredEnergy`](#documentsplacemeasuredenergy): Puts one meter's measured series on a sheet as a live calculation block against the model's analytical annual estimate: each month's predicted, measured, difference and percent in kWh, the totals of the months compared, black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
 - [`documents.planVisibility`](#documentsplanvisibility): Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference), `drawnFor` (the disciplines whose plans draw it in ink) and, when not drawn, the reason (outside the view crop or view range, a roof, trim or framing above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`, `overhead_framing_left_out`, `overhead_parts_drawn`) with the view property or class that changes it.
@@ -6335,13 +6335,13 @@ export default defineScript({
 
 ## documents.metricsPackage
 
-Compute an agreed metric set on the saved revision the script opened, for performance-based or integrated-delivery contracts. A metric set is data: { id, label?, metrics: [{ id, read, label?, ...the read's options }] }. Reads: quantity.total (kinds, measure: the takeoff total of a measure such as "qto.area" over those element kinds; not_available, naming them, when any element of those kinds gives no such measure), elements.count (kinds), questions.count (statuses, omitted for every question; an empty list is refused) and analysis.value (subject, analysis, quantity, key?, mode?: a value of a saved analysis result, not_available when there is none, it is out of date or several values match). Each value comes back with its unit, source and state; a value the model can't give is not_available with the reason, never filled in. The package carries the model id, revision, the set's own sha512 digest, valuesDigest over the set digest and the values, and digest over all of it: two parties computing the same set on the same revision get the same digest. Unknown reads and options, duplicate ids and unknown measure keys are refused. revision, when given, must be the revision the script opened. Needs reads: { all: true } (no level or zone filter) and no staged edits. Write it as a JSON file with documents.exportModel(ctx, { format: "metrics-json", metrics: set }); the host computes the file on the saved revision. G-997 on Showcase prints the starter set live. See metrics-package.
+Compute an agreed metric set (plus optional attached structured sections such as the design value ledger via `designValue` or `sections`) on the saved revision the script opened, for performance-based or integrated-delivery contracts. A metric set is data: { id, label?, metrics: [{ id, read, label?, ...the read's options }] }. Built-in reads: quantity.total (kinds, measure: the takeoff total of a measure such as "qto.area" over those element kinds; not_available, naming them, when any element of those kinds gives no such measure), elements.count (kinds), questions.count (statuses, omitted for every question; an empty list is refused) and analysis.value (subject, analysis, quantity, key?, mode?: a value of a saved analysis result, not_available when there is none, it is out of date or several values match). Add-on reads include `mech.design_value` (with `options: { decision, column: "annualEnergy" | "carbon" | "annualEnergyCost" | "annualMaintenanceCost", carbon?, energyPrice?, maintenance?, showAmounts? }`). Pass `designValue: { decisions, carbon?, energyPrice?, maintenance?, showAmounts? }` to attach the full design value ledger as a digested `mech.design_value_ledger` section (money rates require `showAmounts: true`). Each value comes back with its unit, source and state; a value the model can't give is not_available with the reason, never filled in. The package carries the model id, revision, the set's own sha512 digest, valuesDigest over the set digest and the values, section digests, and top-level digest over all of it: two parties computing the same set on the same revision get the same digest. Write it as a JSON file with documents.exportModel(ctx, { format: "metrics-json", metrics: set, designValue? }); the host computes the file on the saved revision. G-997 on Showcase prints the starter set live. See metrics-package and design-value-report.
 
 ```ts
 metricsPackage(ctx: ScriptContext, spec: MetricsPackageSpec): MetricsPackage
 ```
 
-Topics: metrics package, metrics, kpi, key performance indicators, performance-based contract, integrated project delivery, ipd, shared savings, milestone report, agreed metrics, digest, sha512, reproducible, metrics-json, gross area, open questions, energy use intensity, eui, documents.metricsPackage, G-997
+Topics: metrics package, metrics, kpi, key performance indicators, performance-based contract, integrated project delivery, ipd, shared savings, milestone report, agreed metrics, digest, sha512, reproducible, metrics-json, design value metrics, export design value, gross area, open questions, energy use intensity, eui, documents.metricsPackage, G-997
 
 <details><summary>Example script</summary>
 
@@ -8104,13 +8104,13 @@ export default defineScript({
 
 ## documents.designValue
 
-A design value report, read-only: for each design decision you pick, what it changed. Each decision is `{ recordId, label?, from, to }`: its Storybook record (a determination id; a record not in the model is named in `record: { found: false }` and the warnings, and its row is still read) and the two states it was chosen between, each `"model"` (the model as it stands) or a `ScenarioOverlay`. Per decision, from one model revision: `quantities` (to less from), `firstCost` (your own `CostSourceDef` on both sides, `deltaMinor`), `annualEnergy` (`thermal.compareScenarios`, value for value: `deltaKwh` with the electricity and fuel parts and the run each side came from), `annualEnergyCost` (your own `energyPrice: { currency, electricityPerKwh?, fuelPerKwh? }`, per year, major units) and `payback`: `{ kind: "years", years }`, `{ kind: "no_saving" }` (never pays back: reported, never infinite) or `{ kind: "no_extra_cost" }`. A column that can't be read is in `notCompared` with the reason, never a zero: no book, no rate for what the decision changes, no climate, an incomplete energy year, no price for a fuel the decision changes, a book and a price in different currencies. Carbon is always not compared for now. `totals` add only the decisions compared on each column and list the rest in `leftOut`; payback totals only when none is left out. Decisions that change the same elements are named in the warnings, since their totals may not add. No blended score. Neither the book nor the prices are stored. `decisions` omitted, empty, over four, a repeated record, a side that is neither `"model"` nor an overlay, both sides the model, one id for two overlays, `energyPrice: {}` and unknown keys are refused in words. Needs a complete read (`reads: { all: true }`).
+A design value report, read-only: for each design decision you pick, what it changed. Each decision is `{ recordId, label?, from, to }`: its Storybook record (a determination id; a record not in the model is named in `record: { found: false }` and the warnings, and its row is still read) and the two states it was chosen between, each `"model"` (the model as it stands) or a `ScenarioOverlay`. Per decision, from one model revision: `quantities` (to less from), `firstCost` (your own `CostSourceDef` on both sides, `deltaMinor`), `annualEnergy` (`thermal.compareScenarios`, value for value: `deltaKwh` with electricity/fuel splits and run sources), `annualEnergyCost` (your own `energyPrice: { currency, electricityPerKwh?, fuelPerKwh? }`, per year, major units), `payback` (`{ kind: "years", years }`, `{ kind: "no_saving" }`, or `{ kind: "no_extra_cost" }`), `carbon` (EN 15978 A1–A3 embodied carbon `deltaKgCo2e`, factor source, `coverage`, and `unfactoredShare` from your own `carbon: { source }` over material layers or element types/classes), and `annualMaintenanceCost` (`currency/yr` delta from `#2263` handover `maintenance_tasks` / `expected_life_years` priced with your own private `maintenance: { currency, source, rates }`). Any column that can't be read is in `notCompared` with its plain-language reason, never zero. `totals` add only compared decisions and list the rest in `leftOut` (and partial carbon rows in `partialRows`). Export the ledger in a performance metrics package via `documents.exportModel(ctx, { format: "metrics-json", metrics: set, designValue: { decisions, carbon?, ... } })`. No blended score; no private prices or rates are stored. Needs `reads: { all: true }`.
 
 ```ts
 designValue(ctx: ScriptContext, spec: DesignValueSpec): DesignValueLedger
 ```
 
-Topics: design value, design value report, design decisions, decision ledger, what each decision changed, value of design, payback, simple payback, first cost, annual energy cost, energy price, storybook decisions, not compared, no blended score
+Topics: design value, design value report, design decisions, decision ledger, what each decision changed, value of design, payback, simple payback, first cost, annual energy cost, energy price, embodied carbon, A1-A3, kgCO2e, carbon delta, annual maintenance, maintenance cost, handover maintenance, metrics-json, storybook decisions, not compared, no blended score
 
 <details><summary>Example script</summary>
 
@@ -8119,25 +8119,36 @@ Topics: design value, design value report, design decisions, decision ledger, wh
 /**
  * Design value report: what each design decision changed. One small office
  * unit as built (double glazing), and three recorded decisions taken on it:
- * triple glazing, a window type the price book has no rate for, and a
- * cheaper shading film that changes values only.
+ * triple glazing, a window type the price book, carbon source and handover
+ * maintenance fields lack data for, and a cheaper shading film that changes
+ * values only.
  *
  * `documents.designValue` reads each decision from one model revision: first
  * cost with this script's own book, annual energy from the analytical annual
  * estimate (`thermal.compareScenarios`), annual energy cost at this script's
- * own energy prices, and a simple payback. The book and the prices are made
- * up and stay in the script; neither is stored. A column that can't be read
- * says "not compared" with the reason, never $0. No saving reads "never",
- * not an infinite number of years. Totals name the decisions left out.
+ * own energy prices, simple payback, EN 15978 A1-A3 embodied carbon from
+ * caller-supplied factors, and annual maintenance cost from `#2263` handover
+ * `maintenance_tasks` priced with caller service rates. Private books and
+ * rates stay in the script; missing data reads "not compared" with the reason,
+ * never zero. Totals name the decisions left out.
  *
- * `documents.placeDesignValue` puts the report on a sheet as a live block. It
- * opts in to amounts and stores the made-up energy prices on the block; the
- * note beside it says they are made up. First cost reads "not compared"
- * there, since a shared sheet has no reader for a private book.
+ * `documents.placeDesignValue` puts the report on a sheet as a live block.
+ * `documents.exportModel` with `format: "metrics-json"` exports the ledger
+ * inside a digested performance metrics package (#2298).
  *
  * Run it: `npm run example -- design-value-report`.
  */
-import { building, defineScript, documents, units, type CostSourceDef, type ScenarioOverlay } from "@permitzip/bim-script";
+import {
+  building,
+  defineScript,
+  documents,
+  units,
+  type CostSourceDef,
+  type EmbodiedCarbonSource,
+  type MaintenanceCostSource,
+  type MetricSet,
+  type ScenarioOverlay,
+} from "@permitzip/bim-script";
 
 const { mm } = units;
 // Clear of the building in the Showcase demo.
@@ -8166,6 +8177,25 @@ const book: CostSourceDef = {
 };
 /** Made-up energy prices, per kWh. */
 const energyPrice = { currency: "USD", electricityPerKwh: 0.14, fuelPerKwh: 0.04 };
+/** Illustrative EN 15978 A1-A3 embodied carbon factors (missing SPECIAL on purpose). */
+const carbonSource: EmbodiedCarbonSource = {
+  id: "dvr-epd-2026",
+  label: "Illustrative Window EPD Table",
+  version: "2026.1",
+  factors: [
+    { id: "epd-win-double", typeId: DOUBLE, a1a3KgCo2e: 180, declaredUnit: "ea", source: "Illustrative EPD" },
+    { id: "epd-win-triple", typeId: TRIPLE, a1a3KgCo2e: 230, declaredUnit: "ea", source: "Illustrative EPD" },
+  ],
+};
+/** Made-up private service rates over handover `maintenance_tasks`. */
+const maintenanceRates: MaintenanceCostSource = {
+  currency: "USD",
+  source: "Illustrative O&M Schedule",
+  rates: [
+    { task: "Inspect perimeter sealant", costPerVisit: 40 },
+    { task: "Adjust triple-pane sash", costPerVisit: 30 },
+  ],
+};
 
 const triple: ScenarioOverlay = { scenario: { id: "triple", label: "Triple glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] };
 const special: ScenarioOverlay = { scenario: { id: "special", label: "Special window", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] };
@@ -8176,12 +8206,21 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Report what three recorded window decisions changed in first cost, energy and payback on a synthetic office unit." });
+    ctx.note({ publicNote: "Report what three recorded window decisions changed in first cost, energy, payback, A1-A3 carbon and annual maintenance on a synthetic office unit." });
     const site = building.siteLocation(ctx);
     if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
-    for (const [typeId, name, u, shgc] of [[DOUBLE, "Double glazed window", 2.8, 0.4], [TRIPLE, "Triple glazed window", 1.0, 0.25], [SPECIAL, "Special glazed window", 0.8, 0.2]] as const) {
-      ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["opening"], values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc } });
-    }
+    ctx.edit({
+      type: "create_element_type", typeId: DOUBLE, name: "Double glazed window", forKinds: ["opening"],
+      values: { "architecture.thermal_transmittance": 2.8, "architecture.shgc": 0.4, maintenance_tasks: "Inspect perimeter sealant | 12 | O&M 3.1" },
+    });
+    ctx.edit({
+      type: "create_element_type", typeId: TRIPLE, name: "Triple glazed window", forKinds: ["opening"],
+      values: { "architecture.thermal_transmittance": 1.0, "architecture.shgc": 0.25, maintenance_tasks: "Inspect perimeter sealant | 24 | O&M 3.2\nAdjust triple-pane sash | 12 | O&M 3.3" },
+    });
+    ctx.edit({
+      type: "create_element_type", typeId: SPECIAL, name: "Special glazed window", forKinds: ["opening"],
+      values: { "architecture.thermal_transmittance": 0.8, "architecture.shgc": 0.2 },
+    });
     const level = building.level(ctx, { name: "Value level", elevation: mm(0) });
     const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
     const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
@@ -8200,7 +8239,13 @@ export default defineScript({
       { recordId: "dvr-dec-film", from: "model" as const, to: film },
     ];
 
-    const value = documents.designValue(ctx, { decisions, cost: { source: book }, energyPrice });
+    const value = documents.designValue(ctx, {
+      decisions,
+      cost: { source: book },
+      energyPrice,
+      carbon: { source: carbonSource },
+      maintenance: maintenanceRates,
+    });
     const usd = (major: number) => `$${Math.round(major).toLocaleString("en-US")}`;
     const payback = (p: (typeof value.rows)[number]["payback"]) => (!p ? "not compared" : p.kind === "years" ? `${p.years.toFixed(1)} years` : p.kind === "no_saving" ? "never (no saving)" : "no extra first cost");
     ctx.report("Design value report", {
@@ -8211,18 +8256,53 @@ export default defineScript({
         annualKwh: r.annualEnergy ? Math.round(r.annualEnergy.deltaKwh) : "not compared",
         annualEnergyCost: r.annualEnergyCost ? usd(r.annualEnergyCost.delta) : "not compared",
         payback: payback(r.payback),
-        notCompared: r.notCompared.filter((n) => n.column !== "carbon").map((n) => `${n.column}: ${n.reason}`),
+        carbonKgCo2e: r.carbon ? Math.round(r.carbon.deltaKgCo2e) : "not compared",
+        annualMaintenanceCost: r.annualMaintenanceCost ? `${usd(r.annualMaintenanceCost.delta)}/yr` : "not compared",
+        notCompared: r.notCompared.map((n) => `${n.column}: ${n.reason}`),
       })),
       totals: {
         firstCost: value.totals.firstCost.value ? usd(value.totals.firstCost.value.deltaMinor / 100) : "not compared",
         firstCostLeftOut: value.totals.firstCost.leftOut,
         payback: value.totals.payback.value ? payback(value.totals.payback.value) : "not compared",
         paybackLeftOut: value.totals.payback.leftOut,
+        carbonKgCo2e: value.totals.carbon.value ? Math.round(value.totals.carbon.value.deltaKgCo2e) : "not compared",
+        carbonLeftOut: value.totals.carbon.leftOut,
+        annualMaintenanceCost: value.totals.annualMaintenanceCost.value ? `${usd(value.totals.annualMaintenanceCost.value.delta)}/yr` : "not compared",
+        annualMaintenanceLeftOut: value.totals.annualMaintenanceCost.leftOut,
       },
     });
     const sheet = documents.sheet(ctx, { number: "G-296", name: "Design value report" });
-    ctx.edit({ type: "create_text_note", itemId: ctx.id("dvr-prices"), ownerId: sheet, at: { x: 20, y: 20 }, width: 160, paragraphs: [{ runs: [{ text: "MADE-UP ENERGY PRICES: electricity 0.14 and fuel 0.04 USD per kWh, for illustration only.", bold: true }] }] });
-    documents.placeDesignValue(ctx, sheet, { decisions, at: { x: mm(20), y: mm(40) }, energyPrice, showAmounts: true });
+    ctx.edit({
+      type: "create_text_note", itemId: ctx.id("dvr-prices"), ownerId: sheet, at: { x: 20, y: 20 }, width: 160,
+      paragraphs: [{ runs: [{ text: "MADE-UP RATES: electricity 0.14 and fuel 0.04 USD/kWh; illustrative EPD factors and O&M visit rates, for demonstration only.", bold: true }] }],
+    });
+    documents.placeDesignValue(ctx, sheet, {
+      decisions,
+      at: { x: mm(20), y: mm(40) },
+      energyPrice,
+      carbon: { source: carbonSource },
+      maintenance: maintenanceRates,
+      showAmounts: true,
+    });
+
+    // Export the design value ledger in a performance metrics package (#2298).
+    const metricSet: MetricSet = {
+      id: "design-value-metrics",
+      label: "Design value metrics",
+      metrics: [
+        { id: "openings", read: "elements.count", label: "Openings", kinds: ["opening"] },
+        { id: "triple_carbon", read: "mech.design_value", label: "Triple glazing A1-A3 carbon delta", options: { decision: decisions[0], column: "carbon", carbon: { source: carbonSource } } },
+        { id: "triple_energy", read: "mech.design_value", label: "Triple glazing annual energy delta", options: { decision: decisions[0], column: "annualEnergy" } },
+      ],
+    };
+    documents.exportModel(ctx, {
+      format: "metrics-json",
+      metrics: metricSet,
+      designValue: { decisions, carbon: { source: carbonSource } },
+      fileName: "design-value-metrics.json",
+      label: "Design value metrics package (JSON)",
+    });
+
     const t = value.rows[0];
     ctx.label(`Triple glazing: ${t?.firstCost ? usd(t.firstCost.deltaMinor / 100) : "cost not compared"} first cost, payback ${payback(t?.payback)}`);
   },
@@ -8233,13 +8313,13 @@ export default defineScript({
 
 ## documents.placeDesignValue
 
-Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the report is read from the model as it stands. An edit reprints it; an undo prints it as before. Amounts are opt-in: energy cost and payback print only with `showAmounts: true`, and `energyPrice` (stored on the block and printed) is refused without it; label made-up prices on the sheet. First cost, and so payback, read "not compared" on a sheet, since prices are private and a shared sheet has no reader: price with `documents.designValue` and your own book. Returns the block id.
+Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), with optional EN 15978 A1–A3 `carbon` factor source (`carbon1..N`), and opt-in `energyPrice` and/or `maintenance` rates (both refused without `showAmounts: true`; label made-up rates in sheet notes). Each time the sheet is drawn the report is read from the model as it stands — including Embodied carbon (A1–A3) and Annual maintenance cost columns. An edit reprints it; an undo prints it as before. Amounts print only with `showAmounts: true`; otherwise energy cost, maintenance cost and payback read "not shown". First cost reads "not compared" on a shared sheet since price books are private: price with `documents.designValue`. Returns the block id.
 
 ```ts
 placeDesignValue(ctx: ScriptContext, sheetRef: string, spec: PlaceDesignValueSpec): string
 ```
 
-Topics: design value sheet, design value report sheet, decision ledger sheet, live value table, calc block, payback on a sheet
+Topics: design value sheet, design value report sheet, decision ledger sheet, live value table, calc block, payback on a sheet, embodied carbon sheet, annual maintenance sheet
 
 <details><summary>Example script</summary>
 
@@ -8248,25 +8328,36 @@ Topics: design value sheet, design value report sheet, decision ledger sheet, li
 /**
  * Design value report: what each design decision changed. One small office
  * unit as built (double glazing), and three recorded decisions taken on it:
- * triple glazing, a window type the price book has no rate for, and a
- * cheaper shading film that changes values only.
+ * triple glazing, a window type the price book, carbon source and handover
+ * maintenance fields lack data for, and a cheaper shading film that changes
+ * values only.
  *
  * `documents.designValue` reads each decision from one model revision: first
  * cost with this script's own book, annual energy from the analytical annual
  * estimate (`thermal.compareScenarios`), annual energy cost at this script's
- * own energy prices, and a simple payback. The book and the prices are made
- * up and stay in the script; neither is stored. A column that can't be read
- * says "not compared" with the reason, never $0. No saving reads "never",
- * not an infinite number of years. Totals name the decisions left out.
+ * own energy prices, simple payback, EN 15978 A1-A3 embodied carbon from
+ * caller-supplied factors, and annual maintenance cost from `#2263` handover
+ * `maintenance_tasks` priced with caller service rates. Private books and
+ * rates stay in the script; missing data reads "not compared" with the reason,
+ * never zero. Totals name the decisions left out.
  *
- * `documents.placeDesignValue` puts the report on a sheet as a live block. It
- * opts in to amounts and stores the made-up energy prices on the block; the
- * note beside it says they are made up. First cost reads "not compared"
- * there, since a shared sheet has no reader for a private book.
+ * `documents.placeDesignValue` puts the report on a sheet as a live block.
+ * `documents.exportModel` with `format: "metrics-json"` exports the ledger
+ * inside a digested performance metrics package (#2298).
  *
  * Run it: `npm run example -- design-value-report`.
  */
-import { building, defineScript, documents, units, type CostSourceDef, type ScenarioOverlay } from "@permitzip/bim-script";
+import {
+  building,
+  defineScript,
+  documents,
+  units,
+  type CostSourceDef,
+  type EmbodiedCarbonSource,
+  type MaintenanceCostSource,
+  type MetricSet,
+  type ScenarioOverlay,
+} from "@permitzip/bim-script";
 
 const { mm } = units;
 // Clear of the building in the Showcase demo.
@@ -8295,6 +8386,25 @@ const book: CostSourceDef = {
 };
 /** Made-up energy prices, per kWh. */
 const energyPrice = { currency: "USD", electricityPerKwh: 0.14, fuelPerKwh: 0.04 };
+/** Illustrative EN 15978 A1-A3 embodied carbon factors (missing SPECIAL on purpose). */
+const carbonSource: EmbodiedCarbonSource = {
+  id: "dvr-epd-2026",
+  label: "Illustrative Window EPD Table",
+  version: "2026.1",
+  factors: [
+    { id: "epd-win-double", typeId: DOUBLE, a1a3KgCo2e: 180, declaredUnit: "ea", source: "Illustrative EPD" },
+    { id: "epd-win-triple", typeId: TRIPLE, a1a3KgCo2e: 230, declaredUnit: "ea", source: "Illustrative EPD" },
+  ],
+};
+/** Made-up private service rates over handover `maintenance_tasks`. */
+const maintenanceRates: MaintenanceCostSource = {
+  currency: "USD",
+  source: "Illustrative O&M Schedule",
+  rates: [
+    { task: "Inspect perimeter sealant", costPerVisit: 40 },
+    { task: "Adjust triple-pane sash", costPerVisit: 30 },
+  ],
+};
 
 const triple: ScenarioOverlay = { scenario: { id: "triple", label: "Triple glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] };
 const special: ScenarioOverlay = { scenario: { id: "special", label: "Special window", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] };
@@ -8305,12 +8415,21 @@ export default defineScript({
   reads: { all: true },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Report what three recorded window decisions changed in first cost, energy and payback on a synthetic office unit." });
+    ctx.note({ publicNote: "Report what three recorded window decisions changed in first cost, energy, payback, A1-A3 carbon and annual maintenance on a synthetic office unit." });
     const site = building.siteLocation(ctx);
     if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
-    for (const [typeId, name, u, shgc] of [[DOUBLE, "Double glazed window", 2.8, 0.4], [TRIPLE, "Triple glazed window", 1.0, 0.25], [SPECIAL, "Special glazed window", 0.8, 0.2]] as const) {
-      ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["opening"], values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc } });
-    }
+    ctx.edit({
+      type: "create_element_type", typeId: DOUBLE, name: "Double glazed window", forKinds: ["opening"],
+      values: { "architecture.thermal_transmittance": 2.8, "architecture.shgc": 0.4, maintenance_tasks: "Inspect perimeter sealant | 12 | O&M 3.1" },
+    });
+    ctx.edit({
+      type: "create_element_type", typeId: TRIPLE, name: "Triple glazed window", forKinds: ["opening"],
+      values: { "architecture.thermal_transmittance": 1.0, "architecture.shgc": 0.25, maintenance_tasks: "Inspect perimeter sealant | 24 | O&M 3.2\nAdjust triple-pane sash | 12 | O&M 3.3" },
+    });
+    ctx.edit({
+      type: "create_element_type", typeId: SPECIAL, name: "Special glazed window", forKinds: ["opening"],
+      values: { "architecture.thermal_transmittance": 0.8, "architecture.shgc": 0.2 },
+    });
     const level = building.level(ctx, { name: "Value level", elevation: mm(0) });
     const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
     const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
@@ -8329,7 +8448,13 @@ export default defineScript({
       { recordId: "dvr-dec-film", from: "model" as const, to: film },
     ];
 
-    const value = documents.designValue(ctx, { decisions, cost: { source: book }, energyPrice });
+    const value = documents.designValue(ctx, {
+      decisions,
+      cost: { source: book },
+      energyPrice,
+      carbon: { source: carbonSource },
+      maintenance: maintenanceRates,
+    });
     const usd = (major: number) => `$${Math.round(major).toLocaleString("en-US")}`;
     const payback = (p: (typeof value.rows)[number]["payback"]) => (!p ? "not compared" : p.kind === "years" ? `${p.years.toFixed(1)} years` : p.kind === "no_saving" ? "never (no saving)" : "no extra first cost");
     ctx.report("Design value report", {
@@ -8340,18 +8465,53 @@ export default defineScript({
         annualKwh: r.annualEnergy ? Math.round(r.annualEnergy.deltaKwh) : "not compared",
         annualEnergyCost: r.annualEnergyCost ? usd(r.annualEnergyCost.delta) : "not compared",
         payback: payback(r.payback),
-        notCompared: r.notCompared.filter((n) => n.column !== "carbon").map((n) => `${n.column}: ${n.reason}`),
+        carbonKgCo2e: r.carbon ? Math.round(r.carbon.deltaKgCo2e) : "not compared",
+        annualMaintenanceCost: r.annualMaintenanceCost ? `${usd(r.annualMaintenanceCost.delta)}/yr` : "not compared",
+        notCompared: r.notCompared.map((n) => `${n.column}: ${n.reason}`),
       })),
       totals: {
         firstCost: value.totals.firstCost.value ? usd(value.totals.firstCost.value.deltaMinor / 100) : "not compared",
         firstCostLeftOut: value.totals.firstCost.leftOut,
         payback: value.totals.payback.value ? payback(value.totals.payback.value) : "not compared",
         paybackLeftOut: value.totals.payback.leftOut,
+        carbonKgCo2e: value.totals.carbon.value ? Math.round(value.totals.carbon.value.deltaKgCo2e) : "not compared",
+        carbonLeftOut: value.totals.carbon.leftOut,
+        annualMaintenanceCost: value.totals.annualMaintenanceCost.value ? `${usd(value.totals.annualMaintenanceCost.value.delta)}/yr` : "not compared",
+        annualMaintenanceLeftOut: value.totals.annualMaintenanceCost.leftOut,
       },
     });
     const sheet = documents.sheet(ctx, { number: "G-296", name: "Design value report" });
-    ctx.edit({ type: "create_text_note", itemId: ctx.id("dvr-prices"), ownerId: sheet, at: { x: 20, y: 20 }, width: 160, paragraphs: [{ runs: [{ text: "MADE-UP ENERGY PRICES: electricity 0.14 and fuel 0.04 USD per kWh, for illustration only.", bold: true }] }] });
-    documents.placeDesignValue(ctx, sheet, { decisions, at: { x: mm(20), y: mm(40) }, energyPrice, showAmounts: true });
+    ctx.edit({
+      type: "create_text_note", itemId: ctx.id("dvr-prices"), ownerId: sheet, at: { x: 20, y: 20 }, width: 160,
+      paragraphs: [{ runs: [{ text: "MADE-UP RATES: electricity 0.14 and fuel 0.04 USD/kWh; illustrative EPD factors and O&M visit rates, for demonstration only.", bold: true }] }],
+    });
+    documents.placeDesignValue(ctx, sheet, {
+      decisions,
+      at: { x: mm(20), y: mm(40) },
+      energyPrice,
+      carbon: { source: carbonSource },
+      maintenance: maintenanceRates,
+      showAmounts: true,
+    });
+
+    // Export the design value ledger in a performance metrics package (#2298).
+    const metricSet: MetricSet = {
+      id: "design-value-metrics",
+      label: "Design value metrics",
+      metrics: [
+        { id: "openings", read: "elements.count", label: "Openings", kinds: ["opening"] },
+        { id: "triple_carbon", read: "mech.design_value", label: "Triple glazing A1-A3 carbon delta", options: { decision: decisions[0], column: "carbon", carbon: { source: carbonSource } } },
+        { id: "triple_energy", read: "mech.design_value", label: "Triple glazing annual energy delta", options: { decision: decisions[0], column: "annualEnergy" } },
+      ],
+    };
+    documents.exportModel(ctx, {
+      format: "metrics-json",
+      metrics: metricSet,
+      designValue: { decisions, carbon: { source: carbonSource } },
+      fileName: "design-value-metrics.json",
+      label: "Design value metrics package (JSON)",
+    });
+
     const t = value.rows[0];
     ctx.label(`Triple glazing: ${t?.firstCost ? usd(t.firstCost.deltaMinor / 100) : "cost not compared"} first cost, payback ${payback(t?.payback)}`);
   },
