@@ -1020,12 +1020,26 @@ function sliceNow(
     const level = model.elements[el.levelId];
     if (level?.kind === "level") elements[level.id] = level;
   }
-  // Auto-hydrate sheet review markups (`drawing_item` with `shape === "markup"`)
-  // on any sheet present in the slice, so `markups.list` and `markups.sheetsWithMarkups`
-  // work reliably when a script declares `reads.kinds: ["sheet"]` (or reads a sheet by id)
-  // without hydrating unrelated views/viewports that the caller did not declare.
-  // Hydrate live member sheets of any sheet_set present in the slice so reading
-  // or exporting a saved sheet set works even when reads.kinds only lists "sheet_set".
+  // Editing a sheet validates every set that contains it. Discover those
+  // sets before loading their members, using only the original sheets and
+  // explicitly requested sets as roots. Overlapping sets must not recursively
+  // pull the whole drawing register into a single-sheet read.
+  if (!whole && !reads.kinds?.includes("sheet_set")) {
+    const roots = new Set<string>();
+    for (const el of Object.values(elements)) {
+      if (el.kind === "sheet" && !el.deleted) roots.add(el.id);
+      if (el.kind === "sheet_set" && !el.deleted) {
+        for (const id of el.sheetIds) roots.add(id);
+      }
+    }
+    if (roots.size) {
+      for (const set of elementsOfKind(model.elements, "sheet_set")) {
+        if (!set.deleted && set.sheetIds.some(id => roots.has(id))) elements[set.id] = set;
+      }
+    }
+  }
+  // Both requested and containing sets need their live members. Resolve these
+  // before calculating unambiguous sheet references and loading review markups.
   for (const el of Object.values(elements)) {
     if (el.kind !== "sheet_set" || el.deleted) continue;
     for (const memberId of el.sheetIds) {
@@ -1050,9 +1064,6 @@ function sliceNow(
         omitted = true;
         keys.delete(sheetReferenceKey(el.id));
         keys.delete(sheetReferenceKey(el.number));
-      }
-      if (el.kind === "sheet_set" && !el.deleted && el.sheetIds.some((id) => sheetIds.has(id))) {
-        if (!elements[el.id]) elements[el.id] = el;
       }
       if (el.kind === "drawing_item" && !el.deleted && el.shape === "markup" && sheetIds.has(el.ownerId)) {
         if (!elements[el.id]) elements[el.id] = el;

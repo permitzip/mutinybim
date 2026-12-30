@@ -162,6 +162,36 @@ describe("BIMScript native sheet sets", () => {
     expect(model.elements["sh-m101"]?.kind === "sheet" && !model.elements["sh-m101"].deleted).toBe(true);
   });
 
+  it("validates a sheet read by ID against live siblings without following overlapping sets", async () => {
+    const model = applySteps(emptyModel(), [
+      { type: "create_sheet", sheetId: "plan", name: "Plan", number: "X1" },
+      { type: "create_sheet", sheetId: "detail", name: "Details", number: "X2" },
+      // An omitted ID shadows the included sibling’s number.
+      { type: "create_sheet", sheetId: "X2", name: "Other", number: "X3" },
+      { type: "create_sheet_set", setId: "pair", name: "Pair", sheetIds: ["plan", "detail"] },
+      { type: "create_sheet_set", setId: "more", name: "More", sheetIds: ["detail", "X2"] },
+    ]);
+    const edit = defineScript({
+      kind: "layout", reads: { ids: ["plan"] }, parameters: {},
+      run(ctx) {
+        documents.setSheet(ctx, "plan", { name: "Revised plan" });
+        expect(documents.sheetSets(ctx)).toMatchObject([
+          { id: "pair", sheets: [{ number: "X1", title: "Revised plan" }, { number: "X2", title: "Details" }] },
+        ]);
+      },
+    });
+    const output = await run(edit, model);
+    expect(output).toMatchObject({ kind: "edits", steps: 1 });
+    const slice = sliceModel(model, { ids: "selection" }, ["plan"], FEATURES);
+    expect(Object.keys(slice.elements).sort()).toEqual(["detail", "pair", "plan"]);
+    expect(slice.sheetReads).toEqual(expect.arrayContaining(["x1", "detail"]));
+    expect(slice.sheetReads).not.toContain("x2");
+
+    const missing = { ...model.elements };
+    delete missing.detail;
+    await expect(run(edit, { ...model, elements: missing })).rejects.toThrow(/lists sheet detail, which no longer exists/);
+  });
+
   it("only matches a sheet set by name when no ID was supplied", async () => {
     const model = applySteps(emptyModel(), [
       { type: "create_sheet", sheetId: "plan", number: "A-101", name: "Floor plan" },
