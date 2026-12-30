@@ -13850,6 +13850,28 @@ export interface RtuReview {
   readonly csv: string;
   readonly proof: "pass" | "pending" | "mismatch" | "inconclusive";
 }
+export interface DuctSizeCheck {
+  readonly size: RunSize;
+  readonly airway: RunSize;
+  readonly areaFt2: number;
+  readonly velocityFpm: number;
+  readonly frictionInPer100Ft: number;
+  /** Limit minus actual. A negative margin exceeds the limit. */
+  readonly margin: { readonly velocityFpm: number; readonly frictionInPer100Ft: number; readonly aspectRatio: number | null };
+  readonly withinCriteria: boolean;
+}
+
+export interface DuctSizeComparison {
+  readonly segmentId: string;
+  readonly systemId: string;
+  readonly cfm: number;
+  readonly criteria: DuctSizeProposal["criteria"];
+  readonly basis: DuctSizingBasis & { readonly notCovered: readonly string[] };
+  readonly method: string;
+  readonly drawn: DuctSizeCheck;
+  readonly alternative: DuctSizeCheck;
+}
+
 export interface SizeDuctsSpec {
   readonly system?: string; readonly segments?: readonly string[]; readonly cfm?: number; readonly shape?: "rect" | "round";
   readonly systemKind?: string; readonly holdHeight?: Measure | number;

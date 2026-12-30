@@ -7876,6 +7876,13 @@ export default defineScript({
     topics: ["mechanical", "hvac", "duct design", "system design", "duct insulation", "friction rate", "sizing criteria"],
   },
   {
+    name: "mechanical.compareDuctSize",
+    summary: "Compare the drawn duct with an exact alternative at the same carried airflow. Signed margins show which design limits each misses, including the liner effect. Read only. M-404 uses the future outlet.",
+    signature: "compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison",
+    example: kitExampleSource("compare-duct-size"),
+    topics: ["compare duct size","smaller duct","duct size tradeoff","velocity margin","friction margin","explain duct size","M-404"],
+  },
+  {
     name: "mechanical.sizeDucts",
     summary: "Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`. Sizing from the airflow a drawn duct carries needs its whole system: put `run_segment`, `run_fitting` and `part` in reads.kinds, and leave out the run's level and zone. A partial read is refused, unless you give `cfm`. When no width at the held depth meets the criteria, a proposal has `heightHeld: false` and a `note`, and `suggested` is the least sheet metal at any depth. An apply can be partial: a segment the model refuses to resize (for example a short leg between two elbows) stays as it is and is listed in `skipped` and in the run's report; `strict: true` stops the run instead. Each proposal has the `criteria` it meets and a `basis`: for the friction rate, velocity, aspect ratio, material, temperature and altitude, `given` (this call), `system` (set with mechanical.setSystemDesign), `same_kind_system` (another system of that kind, for a lookup) or `typical` (a general value nobody chose for this project). `notCovered` says what the sizes leave out: it isn't ACCA Manual D, fittings and terminals aren't in it, and the airflow isn't checked against a load.",
     signature: "sizeDucts(ctx: ScriptContext, spec: SizeDuctsSpec): SizeDuctsResult",

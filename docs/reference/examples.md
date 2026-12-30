@@ -4109,6 +4109,34 @@ export default defineScript({
 });
 ```
 
+## Would a smaller duct meet the limits?
+
+Compare the drawn duct with an exact alternative at the same carried airflow. Signed margins show which design limits each misses, including the liner effect. Read only. M-404 uses the future outlet.
+
+Run it: `npm run example -- compare-duct-size --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/compare-duct-size.ts`](../../packages/bim-script/examples/compare-duct-size.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "part_type", "load_point"] },
+  parameters: {
+    elementId: { type: "text", label: "Duct segment ID", default: "m404-future-s1", maxLength: 200 },
+    diameter: { type: "number", label: "Alternative diameter in inches", default: 8, min: 2, max: 96 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the duct segment ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // M-404, future S-3. Keep the drawn 10 inch duct in place.
+    ctx.report("Check the proposed diameter", mechanical.compareDuctSize(ctx, values.elementId, routes.round(units.in(values.diameter))));
+  },
+});
+```
+
 ## Duct pressure before the fan is connected
 
 A supply trunk with two diffusers, one tap and a single open end. Read the path loss from that end in Pa. Fan ESP stays null.

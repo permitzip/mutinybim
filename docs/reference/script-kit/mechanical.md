@@ -7,6 +7,7 @@ Pack-decoupled HVAC & mechanical design, duct/hydronic sizing, dampers, diffuser
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`mechanical.setSystemDesign`](#mechanicalsetsystemdesign): Configures design parameters on a duct system via `set_system_design`: altitude, air temperature, duct material, friction method, wrap/liner insulation, and equal-friction/velocity/aspect-ratio sizing criteria. `insulation` goes on every duct and fitting of the system already drawn (one `set_run_insulation`, scope system) and on new runs; `existing: "keep"` sets only the default for new runs.
+- [`mechanical.compareDuctSize`](#mechanicalcompareductsize): Compare the drawn duct with an exact alternative at the same carried airflow.
 - [`mechanical.sizeDucts`](#mechanicalsizeducts): Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`.
 - [`mechanical.airBalance`](#mechanicalairbalance): Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system.
 - [`mechanical.setPressureDrop`](#mechanicalsetpressuredrop): Enter the air pressure drop of placed parts on a duct system so the fan's external static pressure counts them: inline balancing, fire and smoke dampers, sound attenuators, filters and coils, and the diffuser, grille, register or louver a path ends on. `drop` is a pressure measure or a number in inches of water (in. w.g.), with `atCfm` when it is rated at another airflow (the report scales it by the square of the flow ratio); or give `lossCoefficient` (C on the velocity pressure at the part's fan-side duct connector).
@@ -67,6 +68,42 @@ export default defineScript({
   run(ctx) {
     routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });
     mechanical.setSystemDesign(ctx, "sa-1", { material: "galvanized", temperatureF: 55, sizing: { frictionInPer100Ft: 0.08, maxVelocityFpm: 1200, maxAspectRatio: 4 }, insulation: { kind: "wrap", thickness: units.in(2), rValue: 6 } });
+  },
+});
+```
+
+</details>
+
+## mechanical.compareDuctSize
+
+Compare the drawn duct with an exact alternative at the same carried airflow. Signed margins show which design limits each misses, including the liner effect. Read only. M-404 uses the future outlet.
+
+```ts
+compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison
+```
+
+Topics: compare duct size, smaller duct, duct size tradeoff, velocity margin, friction margin, explain duct size, M-404
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "part_type", "load_point"] },
+  parameters: {
+    elementId: { type: "text", label: "Duct segment ID", default: "m404-future-s1", maxLength: 200 },
+    diameter: { type: "number", label: "Alternative diameter in inches", default: 8, min: 2, max: 96 },
+  },
+  run(ctx, values) {
+    if (!ctx.model.find(values.elementId)) {
+      ctx.report("Missing input", "Set the duct segment ID to an element in this model or run the example on Showcase.");
+      return;
+    }
+    // M-404, future S-3. Keep the drawn 10 inch duct in place.
+    ctx.report("Check the proposed diameter", mechanical.compareDuctSize(ctx, values.elementId, routes.round(units.in(values.diameter))));
   },
 });
 ```

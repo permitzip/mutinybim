@@ -231,6 +231,28 @@ const SYSTEM_DESIGN_OPTIONS = knownOptionKeys<MechanicalSystemDesignSpec>({
 /** How many ducts a `sizeDucts` report line names before it counts the rest. */
 const MAX_DUCTS_NAMED = 10;
 
+export interface DuctSizeCheck {
+  readonly size: RunSize;
+  readonly airway: RunSize;
+  readonly areaFt2: number;
+  readonly velocityFpm: number;
+  readonly frictionInPer100Ft: number;
+  /** Limit minus actual. A negative margin exceeds the limit. */
+  readonly margin: { readonly velocityFpm: number; readonly frictionInPer100Ft: number; readonly aspectRatio: number | null };
+  readonly withinCriteria: boolean;
+}
+
+export interface DuctSizeComparison {
+  readonly segmentId: string;
+  readonly systemId: string;
+  readonly cfm: number;
+  readonly criteria: DuctSizeProposal["criteria"];
+  readonly basis: DuctSizingBasis & { readonly notCovered: readonly string[] };
+  readonly method: string;
+  readonly drawn: DuctSizeCheck;
+  readonly alternative: DuctSizeCheck;
+}
+
 export interface SizeDuctsSpec {
   /** Duct system id or name (sizes all segments carrying airflow in that system). */
   readonly system?: string;
@@ -1585,6 +1607,16 @@ export const mechanical = {
     }
 
     return { systemId };
+  },
+
+  /** Evaluate the exact requested size, even if it misses every limit. Never stage a resize. */
+  compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison {
+    const helper = "mechanical.compareDuctSize";
+    if (!segment || !alternative) throw new ScriptRunError(helper + " needs a segment id and a round or rectangular duct size.");
+    requireWholeRuns(ctx, helper, [segment]);
+    const report = ctx.read<DuctSizeComparison>("mechanical.duct_size", { element_id: segment, compare_size: alternative });
+    if (!report.alternative) throw new ScriptRunError("Update the mechanical add-on to compare duct sizes.");
+    return report;
   },
 
   /**
