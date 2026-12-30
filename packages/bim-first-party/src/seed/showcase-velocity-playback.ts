@@ -7,6 +7,8 @@ const sheetId = "sheet-m715";
 export function velocityPlans(): Command[] {
   return [
     { type: "create_sheet", sheetId, number: "M-715", name: "VELOCITY PLAYBACK (SYNTHETIC)", discipline: "mechanical", group: "Mechanical", sortOrder: 715 },
+    { type: "create_text_note", itemId: "note-room-mesh", ownerId: sheetId, at: { x: 58, y: 26 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Room mesh    room-mesh checks the analytical shell before building a box grid." }] }] },
     ...plans.map((viewId, i): Command => ({
       type: "create_view", viewId, viewType: "floor_plan", name: i ? "Reception upper samples" : "Reception lower samples",
       props: { level: "Level 1", scale: 24, discipline: "architecture", showReferenceDisciplines: [], hiddenCategories: ["grids", "run_labels", "part_marks", "opening_tags", "space_labels"] },
