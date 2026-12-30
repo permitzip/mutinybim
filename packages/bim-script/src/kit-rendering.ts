@@ -108,6 +108,7 @@ import {
   type View3dCamera,
   type WalkProfile,
   type WalkCourse,
+  walkMapAt,
   walkCourseSchema,
   walkProfileSchema,
   type ViewAtmosphere,
@@ -651,7 +652,14 @@ function prepareShowcase(ctx: ScriptContext) {
   });
 }
 
+function walkMap(ctx: ScriptContext, elevation: Measure) {
+  const feetMm = mm(elevation, "rendering.walkMap elevation");
+  return onCompleteWorking(ctx, "rendering.walkMap", ({ elements }) => walkMapAt(elements, feetMm));
+}
+
 export interface RenderingKit {
+  /** The same plan Walk shows at this elevation. Requires reads: { all: true }. */
+  walkMap(elevation: Measure): ReturnType<typeof walkMap>;
   /** Build a private snapshot for inspection. No host permissions are changed. */
   showcaseSnapshot(): ReturnType<typeof prepareShowcase>;
   /** Lists registered `kernel.material` entries including full PBR & texture metadata. */
@@ -2957,6 +2965,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     attachVisualAsset,
     realisticView,
     walkthroughPreset,
+    walkMap: (elevation) => walkMap(ctx, elevation),
     showcaseSnapshot: () => prepareShowcase(ctx),
     exportGlbSummary,
     visualAssets,
@@ -2982,6 +2991,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
 }
 
 export interface RenderingNamespace {
+  walkMap(ctx: ScriptContext, elevation: Measure): ReturnType<typeof walkMap>;
   showcaseSnapshot(ctx: ScriptContext): ReturnType<typeof prepareShowcase>;
   (ctx: ScriptContext): RenderingKit;
   materials(ctx: ScriptContext, filter?: MaterialFilter): readonly RenderingMaterialInfo[];
@@ -3035,6 +3045,7 @@ export const rendering: RenderingNamespace = Object.assign((ctx: ScriptContext) 
   if (!mayBeScriptContext(ctx)) throw new ScriptRunError("rendering(ctx): the first argument must be the script context (ctx) your script's run was given. Pass ctx first: rendering(ctx).");
   return createRenderingKit(ctx);
 }, {
+  walkMap,
   showcaseSnapshot(ctx: ScriptContext) { return prepareShowcase(ctx); },
   materials(ctx: ScriptContext, filter?: MaterialFilter): readonly RenderingMaterialInfo[] {
     return createRenderingKit(ctx).materials(filter);

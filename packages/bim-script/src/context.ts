@@ -87,6 +87,8 @@ import {
   notOffered,
   stepRefusal,
   type EditStep,
+  pngExportOptionsSchema,
+  type ScriptPngExportOptions,
   type ScriptAnalysisRequest,
   type ScriptBranchAction,
   type ScriptDecisionImpact,
@@ -1025,6 +1027,17 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         }
         options = parsedOptions.data;
       }
+      let image: ScriptPngExportOptions | undefined;
+      if (request.image !== undefined) {
+        if (target !== "png" || (cleanScope.kind !== "sheet" && cleanScope.kind !== "view")) {
+          throw new ScriptRunError('ctx.export image options are for target "png" with a sheet or view scope only.');
+        }
+        const parsedImage = pngExportOptionsSchema.safeParse(request.image);
+        if (!parsedImage.success) {
+          throw new ScriptRunError(`ctx.export image: ${parsedImage.error.issues.map((i) => `${i.path.join(".") || "image"}: ${i.message}`).join("; ")}.`);
+        }
+        image = parsedImage.data;
+      }
       exportsList.push({
         target,
         scope: cleanScope,
@@ -1049,6 +1062,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.metrics !== undefined ? { metrics: structuredClone(request.metrics) } : {}),
         ...(options !== undefined ? { options: structuredClone(options) } : {}),
         ...(render ? { render } : {}),
+        ...(image ? { image } : {}),
       });
     },
     analyze(request) {
@@ -1304,6 +1318,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   };
   bindWorking(ctx, {
     // Reuse the trial snapshot without consuming a script's open or committed undo.
+    preview(stage) {
+      const before = snapshot();
+      const savedCounter = counter;
+      try {
+        return stage();
+      } finally {
+        counter = savedCounter;
+        before.restore();
+      }
+    },
     withEdits(stage) {
       const before = snapshot();
       try {
@@ -1341,9 +1365,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
     queuedRenderCount: () => renders.length,
-    queueAutoCrop(request, crop) {
+    queueAutoCrop(request, crop, savedExport) {
       const index = renders.length;
       ctx.render(request);
+      const exportIndex = savedExport ? exportsList.length : -1;
+      if (savedExport) ctx.export(savedExport);
       const queuedAt = steps.length;
       refreshCrops.push(() => {
         if (steps.length === queuedAt) return;
@@ -1351,6 +1377,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         // If the target disappeared, keep the requested extent instead of exposing the full sheet.
         const queued = renders[index];
         if (regionMm && queued) renders[index] = { ...queued, regionMm };
+        const queuedExport = exportIndex >= 0 ? exportsList[exportIndex] : undefined;
+        if (regionMm && queuedExport) exportsList[exportIndex] = { ...queuedExport, image: { ...queuedExport.image, regionMm } };
       });
     },
     recordBranchAction(action) {
@@ -1415,9 +1443,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
             ? chosen.summary
               ? `Rebase from Main: ${chosen.summary}`
               : "Rebase current branch from Main"
-            : chosen.summary
-              ? `Propose merge: ${chosen.summary}`
-              : "Propose merge for review";
+            : chosen.action === "approve_merge"
+              ? `Approve and merge ${chosen.branch ? `branch "${chosen.branch}"` : "current branch"}${chosen.note ? `: ${chosen.note}` : ""}`
+              : chosen.summary
+                ? `Propose merge: ${chosen.summary}`
+                : "Propose merge for review";
     return {
       kind: "branch_action",
       label: (label || defaultBranchLabel).slice(0, 160),
