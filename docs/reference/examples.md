@@ -340,6 +340,33 @@ export default defineScript({
 });
 ```
 
+## Generate a structured mesh for a rectangular room
+
+Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.
+
+Run it: `npm run example -- room-mesh --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-mesh.ts`](../../packages/bim-script/examples/room-mesh.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("sp-217")) {
+      ctx.report("Input", "Select a sealed rectangular space or open Showcase and use sp-217.");
+      return;
+    }
+    ctx.report("Rectangular domain preflight", thermal.roomMesh(ctx, {
+      spaceId: "sp-217", maxCellM: 0.25, maxCells: 120000,
+    }));
+  },
+});
+```
+
 ## Require thermal data on every layer
 
 Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.
@@ -741,6 +768,36 @@ export default defineScript({
     }
     const items = checks.clashes(ctx, { types: ["drawings"], maxFindings: 100 });
     ctx.report("Shifted walls and columns, first 100", items.map(f => ({ id: f.id, message: f.message })));
+  },
+});
+```
+
+## Map one EnergyPlus timestep to room CFD boundaries
+
+Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m³/s using the supplied density. Review the mapping before solving.
+
+Run it: `npm run example -- room-boundaries --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-boundaries.ts`](../../packages/bim-script/examples/room-boundaries.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const eso = [
+      "7,1,S1,System Node Temperature [C] !TimeStep",
+      "8,1,S1,System Node Mass Flow Rate [kg/s] !TimeStep",
+      "9,1,W1,Surface Inside Face Temperature [C] !TimeStep",
+      "End of Data Dictionary", "1,SUMMER,0,0,0,0", "2,1,7,21,0,15,0,15", "7,14", "8,0.3", "9,26", "End of Data",
+    ].join("\n");
+    ctx.report("One-way boundary transfer", thermal.mapRoomBoundaries({
+      runId: "demo", eso, environment: "SUMMER", at: "07/21 14:15",
+      supplies: [{ patch: "inlet", node: "S1", densityKgM3: 1.2 }], surfaces: [{ patch: "west", surface: "W1" }],
+    }));
   },
 });
 ```
@@ -42107,6 +42164,32 @@ export default defineScript({
     ctx.edit({ type: "set_opening_size", elementIds: [window], widthMm: 6 * 304.8 });
     ctx.report("3. Parts saved, then the window widened", say());
     ctx.label("What is done and what is open, stage by stage. SAMPLE sizes, not for construction.");
+  },
+});
+```
+
+## Rank return grille sites by tracer removal
+
+Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles.
+
+Run it: `npm run example -- return-sites --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/return-sites.ts`](../../packages/bim-script/examples/return-sites.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Tracer comparison", thermal.rankReturnSites({
+      caseIds: ["summer"], maxImbalanceFraction: 0.01, minimumEffectiveness: 0.8,
+      sites: [{ id: "north", xyzMm: [2000, 4500, 2600], blockers: [], cases: {
+        summer: { runId: "north-1", supplyM3s: 0.25, supplyPpm: 400, occupiedPpm: 800, outlets: [{ flowM3s: 0.25, ppm: 900 }] },
+      } }],
+    }));
   },
 });
 ```

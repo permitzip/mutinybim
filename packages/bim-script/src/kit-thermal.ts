@@ -24,6 +24,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   BUILT_IN_WEATHER_STATIONS,
+  mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
   designDayImport,
   designDayImportKeys,
@@ -87,6 +88,7 @@ import {
   type EpJsonSplitRoom,
   type EnvelopeCodeBasis,
   type EnvelopeCodeLimitSet,
+  rankReturnSites, type RankReturnSitesSpec, type RankReturnSitesResult,
   type EnvelopeOccupancy,
   type HvacTopologyOptions,
   type ResolvedSiteClimate,
@@ -202,6 +204,27 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
+const roomMeshOptions = knownOptionKeys<RoomMeshSpec>({
+  spaceId: true, maxCellM: true, maxCells: true,
+});
+
+export interface RoomMeshSpec {
+  readonly spaceId: string;
+  readonly maxCellM: number;
+  readonly maxCells: number;
+}
+export interface RoomMeshResult {
+  readonly refused?: string;
+  readonly mesh?: {
+    readonly spaceId: string;
+    readonly originM: readonly number[];
+    readonly dimensionsM: readonly number[];
+    readonly counts: readonly number[];
+    readonly cells: number;
+    readonly blockMeshDict: string;
+  };
+}
+
 export interface CompileEpJsonAnnualSpec {
   /** Built-in weather station ref, WMO id, ASHRAE climate zone (e.g. `"4A"`), or city name (defaults to site's climate zone or `"4A"`). */
   readonly weatherRef?: string;
@@ -210,6 +233,8 @@ export interface CompileEpJsonAnnualSpec {
   readonly endMonth?: number;
   readonly endDay?: number;
 }
+
+export type { MapRoomBoundariesSpec, MapRoomBoundariesResult };
 
 export interface CompileEpJsonSpec {
   /** Trial envelope ACH (0–50). Zero excludes infiltration, leaving ventilation unchanged. */
@@ -489,6 +514,14 @@ const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
 const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
+const rankReturnSitesKeys = {
+  input: knownOptionKeys<RankReturnSitesSpec>({ caseIds: true, maxImbalanceFraction: true, minimumEffectiveness: true, sites: true }),
+  sites: knownOptionKeys<RankReturnSitesSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, cases: true }),
+  cases: knownOptionKeys<RankReturnSitesSpec["sites"][number]["cases"][string]>({
+    runId: true, supplyM3s: true, supplyPpm: true, occupiedPpm: true, outlets: true,
+  }),
+  outlets: knownOptionKeys<RankReturnSitesSpec["sites"][number]["cases"][string]["outlets"][number]>({ flowM3s: true, ppm: true }),
+};
 const STAGED_CHART_OPTIONS = knownOptionKeys<StagedRunChartSpec>({ unit: true, show: true, designDay: true, id: true, title: true });
 
 /** What `placeStagedRunChart` draws. */
@@ -535,6 +568,8 @@ export interface WeatherStationDescriptor {
   readonly latitudeDeg: number;
   readonly longitudeDeg: number;
 }
+
+export type { RankReturnSitesSpec, RankReturnSitesResult };
 
 export interface ApplyScenarioResult {
   readonly scenarioId: string;
@@ -692,6 +727,12 @@ export const thermal = {
     });
   },
 
+  /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
+  roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
+    assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
+    return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);
+  },
+
   /**
    * Draws a ceiling return plenum over rooms: a space on a ceiling level, with
    * the role `"plenum"`. Check the compiled return path separately from
@@ -744,6 +785,11 @@ export const thermal = {
     if (pct !== undefined) ctx.edit({ type: "set_element_values", elementIds: spec.rooms.map(asElementId), values: { [SPACE_THERMAL_PARAM.lightingToReturnPct]: pct } });
     return { spaceId, levelId };
   },
+  /** Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m³/s using the supplied density. Review the mapping before solving. */
+  mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult {
+    return mapRoomBoundaries(spec);
+  },
+
   /**
    * Sets when rooms' people, lights and equipment run on a cooling design day
    * and in a weather-file run. Rooms without a setting follow the operating schedule of the unit their
@@ -1247,6 +1293,26 @@ export const thermal = {
    */
   siteClimate(ctx: ScriptContext): ResolvedSiteClimate {
     return onWorking(ctx, "thermal.siteClimate", (model) => resolveSiteClimate(model));
+  },
+
+  /** Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles. */
+  rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult {
+    const label = "thermal.rankReturnSites";
+    assertKnownOptions(spec, rankReturnSitesKeys.input, label);
+    if (spec.sites?.length <= 128) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, rankReturnSitesKeys.sites, label + ".sites");
+      if (spec.caseIds?.length <= 32) for (const id of spec.caseIds) {
+        if (!row.cases || !Object.hasOwn(row.cases, id)) continue;
+        const input = row.cases[id];
+        if (!input) continue;
+        assertKnownOptions(input, rankReturnSitesKeys.cases, label + ".cases");
+        if (input.outlets?.length <= 64) for (const outlet of input.outlets) {
+          if (outlet) assertKnownOptions(outlet, rankReturnSitesKeys.outlets, label + ".outlets");
+        }
+      }
+    }
+    return rankReturnSites(spec);
   },
 
   /**
