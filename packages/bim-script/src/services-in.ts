@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  areaConvexPieces, ceilingHeightAtPoint, ceilingPlanPieces, ceilingThicknessMm, clipConvexHalfPlane, clipPolygonToConvex, connectionPartName, elementsOfKind, hostVoidsOf, isConvexRing, isLiveElement,
+  areaConvexPieces, ceilingHeightAtPoint, ceilingPlanPieces, ceilingThicknessMm, clipConvexHalfPlane, clipPolygonToConvex, connectionPartName, elementsOfKind, fittingFamily, hostVoidsOf, isConvexRing, isLiveElement,
   planHostHoles, pointInPolygon, readableSlab, signedPolygonArea, serviceLinkName, sizeLabel, sizeHeight, sizeWidth, runOuterSize, slabTopElevationMm, systemKindLabel, uncoveredPolygonPieces, unitSystemOf,
   type BimElement, type Ceiling, type ModelState, type ServiceLink, type Slab, type Vec2,
 } from "@permitzip/bim-kernel";
@@ -525,6 +525,11 @@ function readShape(elements: Elements, el: BimElement, levels: (name: string) =>
   let unread: unknown = undefined;
   let shape: ReturnType<typeof elementShape>;
   try {
+    // A system default cannot tell us how far the specified hub extends.
+    if (el.kind === "run_fitting" && el.host && (el.fittingType === "tee" || el.fittingType === "wye") &&
+        el.family !== undefined && !fittingFamily(el.family)) {
+      return { kind: "unread", reason: "its fitting family is unavailable, so its hub cannot be checked" };
+    }
     shape = elementShape(elements, el, levels, (err) => { unread ??= err ?? new Error("its body couldn't be read"); });
   } catch (err) {
     return { kind: "unread", reason: `its shape couldn't be read${err instanceof Error && err.message ? `: ${err.message}` : ""}` };

@@ -119,6 +119,41 @@ it.each([
   });
 });
 
+it.each(["tee", "wye"] as const)("does not substitute a default body for a hosted %s with an unavailable family", async fittingType => {
+  const id = asElementId;
+  const drain = fittingType === "wye";
+  const base = { version: 1, authoredRev: {}, domain: "pipe", levelId: id("L1"), systemId: id("system") } as const;
+  const position = { x: 0, y: 0, z: 0 };
+  const size = { shape: "pipe", nominalMm: 38.1, material: drain ? "pvc" : "copper" } as const;
+  const direction = drain ? { x: Math.SQRT1_2, y: -Math.SQRT1_2, z: 0 } : { x: 1, y: 0, z: 0 };
+  async function read(family: string | undefined) {
+    const elements: ModelState["elements"] = {
+      system: { id: id("system"), kind: "mep_system", version: 1, authoredRev: {}, domain: "pipe", systemKind: drain ? "sanitary" : "domestic_cold_water", name: "Test" },
+      main: { ...base, kind: "run_segment", id: id("main"), size: { ...size, nominalMm: 50.8 }, start: { ...position, y: -500 }, end: { ...position, y: 500 },
+        flow: 0, links: {}, branches: [id("hub")] },
+      hub: { ...base, kind: "run_fitting", id: id("hub"), label: "Hub", fittingType, position, family, host: { segmentId: id("main"), s: 500, side: -1 },
+        ports: [{ id: "branch", position, direction, size }] },
+    };
+    const hits: boolean[] = [], warnings: string[] = [];
+    await run({ ...empty(), elements }, ctx => {
+      for (const center of [0, 200]) {
+        const point = (n: number) => ({ x: units.mm(center + n), y: units.mm(n), z: units.mm(n) });
+        const result = checks.servicesIn(ctx, { margin: inch(0), box: { min: point(-10), max: point(10) } });
+        hits.push(result.items.some(item => item.id === "hub"));
+        warnings.push(...result.notChecked.filter(item => item.id === "hub").map(item => item.reason));
+      }
+    });
+    return { hits, warnings };
+  }
+  expect(await read(drain ? "dwv.wye" : "pipe.water.tee")).toEqual({ hits: [true, false], warnings: [] });
+  const legacy = await read(undefined);
+  expect(legacy.hits).toEqual([false, false]);
+  expect(legacy.warnings).toHaveLength(2);
+  const missing = await read("missing.branch");
+  expect(missing.warnings).toEqual([expect.stringMatching(/family is unavailable/), expect.stringMatching(/family is unavailable/)]);
+  expect(missing.hits).toEqual([false, false]);
+});
+
 it.each([true, false])("reports a centered tee without a usable host as unchecked (host reference: %s)", async referenced => {
   const position = { x: 0, y: 0, z: 0 };
   const tee = {
