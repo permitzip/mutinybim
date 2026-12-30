@@ -40,6 +40,39 @@ describe("firestop listings", () => {
     expect(compared(make(A, ...bore("h", 1000, 100), run("p", 1000)))).toEqual([{ match: "within", listingId: "Sample system 1", outside: [], notKnown: [] }]);
   });
 
+  it("uses the exact typed limits, without allowing a construction tolerance", () => {
+    const m = make(A, ...bore("h", 1000, 100), run("p", 1000));
+    const gap = read(m).hosts[0]?.crossings[0]?.opening?.spaceMm;
+    if (gap == null) throw new Error("no measured gap");
+    const od = 2.125 * 25.4; // 2 inch nominal copper
+    expect(compared(m, { ...LISTING, maxSizeMm: od, minHostMm: 200, minSpaceMm: gap })?.[0]?.match).toBe("within");
+    expect(compared(m, { ...LISTING, maxSizeMm: od - 0.01, minHostMm: 200.01, minSpaceMm: gap + 0.01 })?.[0])
+      .toMatchObject({ match: "outside", outside: ["host_thickness", "size", "space"] });
+  });
+
+  it("uses the outside diameter of trade conduit for both size and clearance", () => {
+    const m = make(A, ...bore("h", 1000, 100), run("p", 1000, {
+      domain: "conduit", size: { shape: "conduit", tradeSizeMm: 19.05, conduitType: "emt" }, system: { id: "pw", kind: "power", name: "Power" },
+    }));
+    const listing: FirestopListing = { id: LISTING.id, source: LISTING.source, hours: 2, hostKinds: ["wall"], domains: ["conduit"], maxSizeMm: 22, minSpaceMm: 39 };
+    expect(compared(m, listing)?.[0]).toMatchObject({ match: "outside", outside: ["size", "space"] });
+    expect(compared(m, { ...listing, maxSizeMm: 23.419, minSpaceMm: 38 })?.[0]?.match).toBe("within");
+  });
+
+  it.each([49, 50.8])("leaves dimensions unknown for an unavailable product even if its fallback lists the %s mm size", (nominalMm) => {
+    const m = make(A, ...bore("h", 1000, 100), run("p", 1000)), pipe = m.elements["p-s1"];
+    if (pipe?.kind !== "run_segment" || pipe.size.shape !== "pipe") throw new Error("no pipe");
+    const size = { ...pipe.size, materialId: "custom.unlisted", nominalMm };
+    const imported = { ...m, elements: { ...m.elements, [pipe.id]: { ...pipe, size } } };
+    expect(compared(imported)?.[0]).toMatchObject({ match: "outside", outside: ["material"], notKnown: ["size", "space"] });
+    expect(compared(imported, { ...LISTING, materials: [size.materialId] })?.[0]).toMatchObject({ match: "not_known", notKnown: ["size", "space"] });
+  });
+
+  it("does not count an occupied doorway as free space round the pipe", () => {
+    const door = { type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "a", s: 1000, side: 1, size: { widthMm: 1000, heightMm: 2100 }, values: { [NOTE]: LISTING.id } };
+    expect(compared(make(A, door, run("p", 1000)))?.[0]).toMatchObject({ match: "not_known", notKnown: ["space"] });
+  });
+
   it.each([
     ["a wall raised to 3 hours", make(wall("a", [0, 0], [6000, 0], "w3h"), ...bore("h", 1000, 100), run("p", 1000)), ["hours"]],
     ["a thinner wall", make(wall("a", [0, 0], [6000, 0], "w2h", 120), ...bore("h", 1000, 100), run("p", 1000)), ["host_thickness"]],
@@ -62,7 +95,8 @@ describe("firestop listings", () => {
     const { insulated: _, ...untyped } = LISTING;
     const bare = make(A, ...bore("h", 1000, 200), run("p", 1000)), pipe = bare.elements["p-s1"];
     if (pipe?.kind !== "run_segment") throw new Error("no pipe");
-    const wrapped = { ...bare, elements: { ...bare.elements, [pipe.id]: { ...pipe, insulation: { thickness: 25 } } } } as ModelState;
+    const wrapped = { ...bare, elements: { ...bare.elements, [pipe.id]: { ...pipe, insulation: { kind: "wrap" as const, thicknessMm: 25 } } } };
+    expect(compared(wrapped, { ...LISTING, insulated: "yes", minSpaceMm: 50 })?.[0]).toMatchObject({ match: "outside", outside: ["space"] });
     expect(compared(bare, untyped)?.[0]?.match).toBe("within");
     expect(compared(wrapped, untyped)?.[0]).toMatchObject({ match: "not_known", notKnown: ["insulation"] });
     expect(compared(wrapped)?.[0]).toMatchObject({ match: "outside", outside: ["insulation"] });
@@ -83,6 +117,7 @@ describe("firestop listings", () => {
     [{ evidenceKey: NOTE, listings: [LISTING, { ...LISTING, id: "sample system 1" }] }, /listed twice/],
     [{ evidenceKey: NOTE, listings: [{ ...LISTING, source: " " }] }, /say where its limits were read/],
     [{ evidenceKey: NOTE, listings: [{ ...LISTING, hours: 0 }] }, /hours must be above 0/],
+    [{ evidenceKey: NOTE, listings: [{ ...LISTING, materials: [" "] }] }, /name at least one material/],
     [{ evidenceKey: NOTE, listings: [{ ...LISTING, domains: [] }] }, /domains is a list/],
     [{ evidenceKey: NOTE, listings: [{ ...LISTING, minSpaceMm: -1 }] }, /can't be negative/],
     [{ hostIds: ["a"], compartmentIds: ["z"] }, /not both/],
@@ -111,6 +146,14 @@ describe("crossings round a compartment", () => {
     const r = read(box("plain"), { compartmentIds: ["z"] });
     expect(r.hosts.map((h) => h.id)).toEqual(["a"]);
     expect(r.notRead).toEqual(expect.arrayContaining([{ id: "c", reason: expect.stringMatching(/bounds Area A and has no fire rating/) }]));
+  });
+
+  it("reports an unbuilt edge of a drawn compartment instead of assuming a wall", () => {
+    const zone = { type: "create_zone", zoneId: "z", name: "Area A", purpose: "fire_area", outline: { levelId: "L1",
+      outline: [{ x: 100, y: 100 }, { x: 5900, y: 100 }, { x: 5900, y: 3900 }, { x: 100, y: 3900 }] } };
+    const r = read(make(A, run("p", 1000), zone), { compartmentIds: ["z"] });
+    expect(r.hosts.map((h) => h.id)).toEqual(["a"]);
+    expect(r.notRead).toContainEqual({ id: "z", reason: expect.stringContaining("has no wall built") });
   });
 
   it("refuses a zone that isn't there", () => {

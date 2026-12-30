@@ -33,6 +33,13 @@ describe("building.ratedCrossings", () => {
     expect(value(/3 hours/)).toEqual(expect.arrayContaining([{ hours: 3, run: "pipe", match: "outside", outside: ["hours"] }]));
   });
 
+  it("refuses malformed limits instead of silently omitting them", async () => {
+    const listing = { id: "X", source: "Y", hours: 1, hosts: ["wall"], runs: ["pipe"] } as const;
+    await expect(run(reading({ evidenceKey: "a.b", listings: [{ ...listing, materials: "copper" as never }] }))).rejects.toThrow(/at least one material/);
+    await expect(run(reading({ evidenceKey: "a.b", listings: [{ ...listing, insulated: "" as never }] }))).rejects.toThrow(/insulated is/);
+    await expect(run(reading({ evidenceKey: "a.b", listings: [null as never] }))).rejects.toThrow(/each listing as an object/);
+  });
+
   it("refuses in plain words", async () => {
     await expect(run(reading({ evidenceKey: "a.b", listings: [{ id: "X", source: "Y", hours: 1, hosts: ["wall"], runs: ["pipe"], maxSize: 60 as never }] }))).rejects.toThrow(/the largest size of X must be a length/);
     await expect(run(reading({ hostIds: ["nope"] }))).rejects.toThrow(/nope isn't a wall or floor with a fire rating/);

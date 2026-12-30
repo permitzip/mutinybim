@@ -35,7 +35,7 @@ export function showcaseFirestopListings(model: ModelState): readonly Command[] 
   return [
     {
       type: "create_view", viewId: PLAN, name: "Rated core wall plan", viewType: "floor_plan", crop: { min: { x: -600, y: 3800 }, max: { x: 11_000, y: 9200 } },
-      props: { level: "Level 1", discipline: "plumbing", scale: 96, detailLevel: "medium", hiddenCategories: ["grids", "part_marks", "run_labels", "electrical_devices", "electrical_equipment", "lighting_fixtures", "air_terminal", "explicit_tags"] },
+      props: { level: "Level 1", discipline: "plumbing", scale: 96, detailLevel: "medium", hiddenCategories: ["grids", "opening_tags", "part_marks", "run_labels", "electrical_devices", "electrical_equipment", "lighting_fixtures", "air_terminal", "explicit_tags"] },
     },
     { type: "create_sheet", sheetId: FIRESTOP_LISTING_SHEET, number: "A-1179", name: "FIRESTOP NOTES AND LIMITS", discipline: "architecture", group: "Architectural", sortOrder: 1179, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-a1179-plan", sheetId: FIRESTOP_LISTING_SHEET, viewId: PLAN, center: { x: 98, y: 80 }, scale: 96 },

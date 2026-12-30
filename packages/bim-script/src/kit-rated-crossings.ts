@@ -42,6 +42,7 @@ const OPTIONS = knownOptionKeys<RatedCrossingSpec>({ hostIds: true, evidenceKey:
 const LISTING_OPTIONS = knownOptionKeys<FirestopListingSpec>({ id: true, source: true, hours: true, hosts: true, minHostThickness: true, runs: true, materials: true, maxSize: true, insulated: true, minSpace: true });
 
 function listingOf(spec: FirestopListingSpec): FirestopListing {
+  if (!spec || typeof spec !== "object") throw new ScriptRunError(`${HELPER}: give each listing as an object with an id and its limits.`);
   assertKnownOptions(spec, LISTING_OPTIONS, "ratedCrossings.listings");
   const mm = (value: Measure | undefined, what: string): number | undefined => {
     if (value === undefined) return undefined;
@@ -51,7 +52,7 @@ function listingOf(spec: FirestopListingSpec): FirestopListing {
   if (!Array.isArray(spec.hosts) || !Array.isArray(spec.runs)) throw new ScriptRunError(`${HELPER}: ${spec.id} needs hosts and runs, the kinds of wall or floor and run its listing covers.`);
   const minHostMm = mm(spec.minHostThickness, "least thickness"), maxSizeMm = mm(spec.maxSize, "largest size"), minSpaceMm = mm(spec.minSpace, "least space");
   return {
-    id: spec.id, source: spec.source, hours: spec.hours, hostKinds: spec.hosts, domains: spec.runs, ...(spec.materials ? { materials: spec.materials } : {}), ...(spec.insulated ? { insulated: spec.insulated } : {}),
+    id: spec.id, source: spec.source, hours: spec.hours, hostKinds: spec.hosts, domains: spec.runs, ...(spec.materials !== undefined ? { materials: spec.materials } : {}), ...(spec.insulated !== undefined ? { insulated: spec.insulated } : {}),
     ...(minHostMm === undefined ? {} : { minHostMm }), ...(maxSizeMm === undefined ? {} : { maxSizeMm }), ...(minSpaceMm === undefined ? {} : { minSpaceMm }),
   };
 }
@@ -59,6 +60,7 @@ function listingOf(spec: FirestopListingSpec): FirestopListing {
 export function readRatedCrossings(ctx: ScriptContext, spec: RatedCrossingSpec): RatedCrossingReport {
   assertKnownOptions(spec, OPTIONS, "ratedCrossings");
   const { listings, ...rest } = spec;
+  if (listings !== undefined && !Array.isArray(listings)) throw new ScriptRunError(`${HELPER}: give listings as an array.`);
   const typed = listings?.map(listingOf);
   return onCompleteWorking(ctx, HELPER, (model) => {
     const read = ratedCrossings(model, { ...rest, ...(typed ? { listings: typed } : {}) });

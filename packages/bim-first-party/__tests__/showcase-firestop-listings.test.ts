@@ -16,6 +16,6 @@ it("A-1179 prints both answers", () => {
   expect(found).toEqual(expect.arrayContaining([["Example note 1", "within", []], ["Example note 2", "outside", ["hours"]]]));
   const svg = sceneToSvg(buildSheetSceneFor(model, FIRESTOP_LISTING_SHEET, { projectName: "Showcase" }));
   const text = svg.replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-  for (const words of ["Inside the limits typed", "Outside: too few hours"]) expect(text).toContain(words);
+  for (const words of ["INSIDE THE LIMITS TYPED", "OUTSIDE: TOO FEW HOURS"]) expect(text).toContain(words);
   for (const units of ["imperial", "metric"] as const) expect(sheetProof(showcaseInUnits(model, units), FIRESTOP_LISTING_SHEET).findings).toEqual([]);
 });
