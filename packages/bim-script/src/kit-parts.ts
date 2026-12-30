@@ -141,7 +141,7 @@ import {
 import { ScriptRunError, type ScriptContext } from "./context";
 import { firstIssue, materialFields, MATERIAL_SPEC_OPTIONS, type MaterialSpec } from "./kit-material-spec";
 import { previewParameterDefinitions } from "./kit-part-parameter-review";
-import { partConnectorAt, partConnectorFit, partHostingRead, partPlacement } from "./kit-part-reads";
+import { partConnectorAt, partConnectorFit, partHostingRead, partPlacement, partSolids } from "./kit-part-reads";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import { onWorking, onWorkingIfAny, sliceOf } from "./working";
@@ -150,7 +150,7 @@ import { readSkinFiles, skinFileRead } from "./skin-file-read";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 
 export type { PartParameterReview, PartParameterReviewRow, PartParameterReviewSpec, PartParameterSide } from "./kit-part-parameter-review";
-export type { ConnectorFitInput, ConnectorFitRead, ConnectorOnPart, ConnectorPoseRead, PartConnectorRead, PartHostingRead, PartPlacementRead, PlanPointRead } from "./kit-part-reads";
+export type { ConnectorFitInput, ConnectorFitRead, ConnectorOnPart, ConnectorPoseRead, PartConnectorRead, PartHostingRead, PartPlacementRead, PartSolidOverlapRead, PartSolidRead, PartSolidsRead, PartSolidThicknessTotalRead, PlanPointRead } from "./kit-part-reads";
 
 /**
  * `parts`: the kit's part helpers. A script builds one size of a part and
@@ -664,7 +664,7 @@ function unitAxis(vector: ConnectorAxis, field: string): ConnectorAxis {
   const [x, y, z] = vector;
   const length = Math.hypot(x, y, z);
   if (!(length > 0 && Number.isFinite(length))) throw new PartBuildError(`${field} needs a nonzero direction.`);
-  return [x / length, y / length, z / length];
+  return [x / length + 0, y / length + 0, z / length + 0];
 }
 
 /** Match the usual face conventions and keep oblique openings level unless
@@ -1371,6 +1371,14 @@ export interface PartGripSpec {
 
 /** What a person can do with a part while walking (`PartBuilder.interaction`). */
 export interface PartInteractionSpec {
+  /** Draw running water while this numeric control is positive. Part-local XYZ. */
+  readonly waterJet?: {
+    readonly param: string;
+    readonly from: readonly [Length, Length, Length];
+    readonly to: readonly [Length, Length, Length];
+    readonly diameter: Length;
+    readonly flightSeconds: number;
+  };
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
@@ -1549,6 +1557,41 @@ function partTypeAt(model: ModelState, ref: string) {
   throw new Error(`Part type "${ref}" was not found in the model.`);
 }
 
+/** The stored connector a spec describes: one path for `PartBuilder` and `parts.addConnectors`. */
+function connectorOf(c: Omit<ConnectorOnFace, "offset">, position: [Dim, Dim, Dim], facing: ConnectorAtSpec["facing"]): PartConnector {
+  const { direction: normal, width: widthAxis } = portFrame(facing, c);
+  const sized = (l: Length | undefined, what: string) => (l === undefined ? undefined : mm(l, `${c.label} ${what}`));
+  const width = sized(c.width, "width");
+  const height = sized(c.height, "height");
+  const diameter = sized(c.diameter, "diameter");
+  const rating = connectorVoltage(c.voltage, c.label);
+  return {
+    id: c.id,
+    label: c.label,
+    domain: connectorDomainSchema.parse(c.domain),
+    systemKind: c.systemKind,
+    position,
+    direction: [...normal],
+    shape: c.shape,
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    ...(diameter !== undefined ? { diameter } : {}),
+    ...(c.flow !== undefined ? { flow: c.flow } : {}),
+    ...rating,
+    ...(c.poles !== undefined ? { poles: c.poles } : {}),
+    ...(c.loadClass !== undefined ? { loadClass: c.loadClass } : {}),
+    ...(c.continuous !== undefined ? { continuous: c.continuous } : {}),
+    ...(c.motorHp !== undefined ? { motorHp: c.motorHp } : {}),
+    ...(c.intake !== undefined ? { intake: c.intake } : {}),
+    ...(c.values !== undefined ? { values: { ...c.values, ...rating.values } } : {}),
+    ...(c.flowDirection ? { flowDirection: c.flowDirection } : {}),
+    ...(c.role ? { role: c.role } : {}),
+    ...(c.openAsDesigned !== undefined ? { openAsDesigned: c.openAsDesigned } : {}),
+    ...(c.shape === "rect" ? { widthAxis: [...widthAxis] } : {}),
+    ...(c.endType ? { endType: c.endType } : {}),
+  };
+}
+
 /** How a part moves when a person wears it while walking (`PartBuilder.avatar`). */
 export interface PartAvatarSpec {
   /** The wearer's eyes above the part's base. Absent: 1650 mm. */
@@ -1649,12 +1692,18 @@ export class PartBuilder {
    * positions can be used between them without this; `still` stops that.
    */
   interaction(spec: PartInteractionSpec): this {
-    const { bounce, clear, grip, ...stored } = spec;
+    const { bounce, clear, grip, waterJet, ...stored } = spec;
+    const outlet = ([x, y, z]: readonly [Length, Length, Length]): [number, number, number] =>
+      [fixed(x, "water x"), fixed(y, "water y"), fixed(z, "water z")];
+    const water = waterJet && {
+      param: waterJet.param, fromMm: outlet(waterJet.from), toMm: outlet(waterJet.to),
+      diameterMm: fixed(waterJet.diameter, "water diameter"), flightSeconds: waterJet.flightSeconds,
+    };
     const clearMm = clear === undefined ? undefined : mm(clear, "Clear distance");
     if (clearMm !== undefined && typeof clearMm !== "number") throw new PartBuildError("A clear distance is a fixed length, not a parameter.");
     const bounceMm = bounce === undefined ? undefined : mm(bounce, "Bounce");
     if (bounceMm !== undefined && typeof bounceMm !== "number") throw new PartBuildError("A bounce is a fixed height, not a parameter.");
-    (this.interactions ??= []).push({ ...stored, ...(bounceMm !== undefined ? { bounceMm } : {}), ...(clearMm !== undefined ? { clearMm } : {}), ...(grip ? { grip: gripOf(grip) } : {}) });
+    (this.interactions ??= []).push({ ...stored, ...(water ? { waterJet: water } : {}), ...(bounceMm !== undefined ? { bounceMm } : {}), ...(clearMm !== undefined ? { clearMm } : {}), ...(grip ? { grip: gripOf(grip) } : {}) });
     return this;
   }
 
@@ -2803,37 +2852,7 @@ export class PartBuilder {
   }
 
   private readonly addConnector = (c: Omit<ConnectorOnFace, "offset">, position: [Dim, Dim, Dim], facing: ConnectorAtSpec["facing"]): void => {
-    const { direction: normal, width: widthAxis } = portFrame(facing, c);
-    const sized = (l: Length | undefined, what: string) => (l === undefined ? undefined : mm(l, `${c.label} ${what}`));
-    const width = sized(c.width, "width");
-    const height = sized(c.height, "height");
-    const diameter = sized(c.diameter, "diameter");
-    const rating = connectorVoltage(c.voltage, c.label);
-    this.connectors.push({
-      id: c.id,
-      label: c.label,
-      domain: connectorDomainSchema.parse(c.domain),
-      systemKind: c.systemKind,
-      position,
-      direction: [...normal],
-      shape: c.shape,
-      ...(width !== undefined ? { width } : {}),
-      ...(height !== undefined ? { height } : {}),
-      ...(diameter !== undefined ? { diameter } : {}),
-      ...(c.flow !== undefined ? { flow: c.flow } : {}),
-      ...rating,
-      ...(c.poles !== undefined ? { poles: c.poles } : {}),
-      ...(c.loadClass !== undefined ? { loadClass: c.loadClass } : {}),
-      ...(c.continuous !== undefined ? { continuous: c.continuous } : {}),
-      ...(c.motorHp !== undefined ? { motorHp: c.motorHp } : {}),
-      ...(c.intake !== undefined ? { intake: c.intake } : {}),
-      ...(c.values !== undefined ? { values: { ...c.values, ...rating.values } } : {}),
-      ...(c.flowDirection ? { flowDirection: c.flowDirection } : {}),
-      ...(c.role ? { role: c.role } : {}),
-      ...(c.openAsDesigned !== undefined ? { openAsDesigned: c.openAsDesigned } : {}),
-      ...(c.shape === "rect" ? { widthAxis: [...widthAxis] } : {}),
-      ...(c.endType ? { endType: c.endType } : {}),
-    });
+    this.connectors.push(connectorOf(c, position, facing));
   };
 
   /** The box around every body built so far, at this size (numbers). */
@@ -3205,6 +3224,38 @@ export const parts = {
     return res.updated;
   },
   /**
+   * Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power.
+   * The type is named by id, family and type name, or a placed part's id or mark. Its geometry, values and
+   * every port it has stay as they are, and each part already placed gets the new ports where it stands, so
+   * a route can end on them. Positions are in the part's own frame, as `PartBuilder.connectorAt` takes them.
+   * Refused: a port id the type already has, two alike in one call, or a port the model can't store.
+   * For a library type an old model holds without its ports, `parts.refreshBuiltins(ctx, { mode: "full" })`
+   * brings the library's own instead. Returns the type and its port ids.
+   */
+  addConnectors(ctx: ScriptContext, partTypeRef: string, connectors: readonly ConnectorAtSpec[]): { readonly typeId: string; readonly connectors: readonly string[] } {
+    if (connectors.length === 0) throw new ScriptRunError("parts.addConnectors needs at least one connector.");
+    const added = connectors.map((c) => {
+      assertKnownOptions(c, PART_CONNECTOR_AT_OPTIONS, "parts.addConnectors");
+      return connectorOf(c, [mm(c.at[0], `${c.label} x`), mm(c.at[1], `${c.label} y`), mm(c.at[2], `${c.label} z`)], c.facing);
+    });
+    const { typeId, definition } = onWorking(ctx, "parts.addConnectors", (model) => {
+      let type;
+      try {
+        type = partTypeAt(model, partTypeRef);
+      } catch (err) {
+        throw new ScriptRunError(`parts.addConnectors: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const taken = new Set(type.definition.connectors.map((c) => c.id));
+      for (const c of added) {
+        if (taken.has(c.id)) throw new ScriptRunError(`parts.addConnectors: ${type.definition.familyName} already has a port "${c.id}" (its ports: ${[...taken].join(", ")}). Give the new port another id; this helper never changes a port.`);
+        taken.add(c.id);
+      }
+      return { typeId: type.id, definition: { ...type.definition, connectors: [...type.definition.connectors, ...added] } };
+    });
+    ctx.edit({ type: "save_part_types", label: `Add ${added.length === 1 ? "a port" : `${added.length} ports`} to ${definition.familyName} ${definition.typeName}`, preserveInstanceParams: true, types: [{ typeId, definition }] });
+    return { typeId, connectors: definition.connectors.map((c) => c.id) };
+  },
+  /**
    * Replaces the 2D plan symbol (`definition.symbol`) on an existing `part_type` in the model
    * (resolved by part-type id, family/type name, or a placed part's id/mark).
    * Preserves all 3D geometry, connectors, parameters, and placed instances, and automatically
@@ -3387,6 +3438,8 @@ export const parts = {
   connectorFit: partConnectorFit,
   /** Where a placed part stands: insertion point, `base` height above its level, level elevation and rotation. */
   placement: partPlacement,
+  /** Exact local-frame rectangular join solid dimensions, overlap check and thickness-grouped area totals derived from resolved geometry. */
+  solids: partSolids,
   hosting: partHostingRead,
   /** Start one size of a part: `parts.part("Plenum", { type: "24x12", category: "duct_accessory" })`. */
   part: (name: string, start: PartStart): PartBuilder => new PartBuilder(name, start),
