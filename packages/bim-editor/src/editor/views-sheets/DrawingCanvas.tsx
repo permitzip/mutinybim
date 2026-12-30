@@ -1361,7 +1361,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         }
       }
       const plainKey = !e.metaKey && !e.ctrlKey && !e.altKey
-      if (plainKey && !e.repeat && canEdit && !drag && !markupSessionRef.current) {
+      if (plainKey && !e.repeat && canEdit && !drag && !markupSessionRef.current && !draft.pending && !draftInput.preview.typedLength && (tool === 'select' || tool === 'markup')) {
         const markupNext = applyMarkupShortcut(e.key, tool === 'markup', markupBrush)
         if (markupNext) {
           e.preventDefault()
@@ -2874,7 +2874,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                 <AlignmentGuides grid={grid} />
               </svg>
             )}
-            {supportsMarkups && (
+            {(target.kind === 'sheet' || (supportsMarkups && (tool === 'markup' || paperMarkups.length > 0))) && (
               <SheetMarkupLayer
                 base={drawn.scene}
                 paper={paper}
