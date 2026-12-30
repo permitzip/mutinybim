@@ -147,6 +147,7 @@ export * from "./routing/rules";
 export * from "./routing/geometry";
 export { BRANCH_PORT, OPPOSITE_BRANCH_PORT, DOUBLE_STATION_TOL_MM, doubleFamiliesOf, doubleFamilyFor, isDoubleBranch, singleFamilyOf } from "./routing/hosted-double";
 export * from "./routing/topology";
+export { previewRunDelete, type RunDeleteKept, type RunDeleteOpening, type RunDeletePiece, type RunDeletePreview, type RunDeleteTag } from "./routing/delete-preview";
 export { collectHeightChange, type HeightChangeSet } from "./routing/height-change";
 export { collectRunLevelChange } from "./routing/run-level";
 export * from "./routing/commands";

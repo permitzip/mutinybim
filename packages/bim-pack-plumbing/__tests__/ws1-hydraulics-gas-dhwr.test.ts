@@ -13,6 +13,7 @@
  */
 import {
   DEFAULT_SETTINGS,
+  insertPartOnRun,
   planCommit,
   resolveConnectors,
   runNeighbours,
@@ -753,6 +754,30 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     return { report, sizing: runSizeSystem(model, "sys-dhwr") };
   }
 
+  it("withholds pump approval in both return calculations outside an inline device's curve", () => {
+    const loop = buildDhwr(50, { designFlowGpm: 2, maxVelocityFps: 10 });
+    const device: PartTypeDefinition = {
+      ...RECIRC_PUMP(50),
+      familyName: "Inline strainer",
+      category: "pipe_accessory",
+      connectors: RECIRC_PUMP(50).connectors.map(c => ({ ...c, diameter: 0.5 * IN, flowDirection: "bidirectional" as const })),
+      typeParams: [{ name: "pressure_drop_curve", label: "Loss", kind: "text" }],
+      typeValues: { pressure_drop_curve: "[[0,0],[1,1]]" },
+    };
+    const plan = insertPartOnRun(loop, { runId: "dhwr-s1" as ElementId, atMm: 50 * FT, partDefinitionId: "strainer", partType: device });
+    if ("refused" in plan) throw Error(plan.refused);
+    const model = apply(loop, plan);
+    const report = pipeSystemReportOf(model.elements, "sys-dhwr");
+    if (report?.kind !== "water") throw Error("Expected a return pressure report");
+    expect(report.dhwr?.pump?.elementId).toBe("p1");
+    expect(report.dhwr?.pump?.meetsDuty).toBeNull();
+    expect(report.unverified).toContainEqual(expect.stringMatching(/outside.*pressure.drop curve/i));
+    const sizing = runSizeSystem(model, "sys-dhwr");
+    expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
+    expect(sizing.dhwr?.incompleteHead).toBe(true);
+    expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "missing_device_loss" }));
+  });
+
   it("withholds a pump pass when no listed return size can meet the velocity limit", () => {
     const rating = { rated_gpm: 2, rated_head_ft: 30 };
     // At 2 gpm even the largest listed copper bore exceeds 0.001 ft/s.
@@ -1064,13 +1089,13 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
     expect(ev.meetsDuty).toBe(true);
   });
 
-  function meteredSupply(curve?: string) {
+  function meteredSupply(curve?: string, fixedLossPsi = 10) {
     const INLINE_RPZ: PartTypeDefinition = {
       familyName: "RPZ Backflow Preventer",
       typeName: "1 in",
       category: "pipe_accessory",
       typeParams: [{ name: "pressure_drop_psi", label: "Fixed ΔP (psi)", kind: "number", unit: "none" }],
-      typeValues: { pressure_drop_psi: 10 },
+      typeValues: { pressure_drop_psi: fixedLossPsi },
       instanceParams: [],
       connectors: [
         { id: "in", label: "In", domain: "pipe", systemKind: "domestic_cold_water", position: [-100, 0, 0], direction: [-1, 0, 0], shape: "round", diameter: 1 * IN, flowDirection: "in" },
@@ -1201,6 +1226,31 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
     expect(runSizeSystem(m, "sys-cw").findings).toContainEqual(expect.objectContaining({ elementId: "mtr", code: "missing_device_loss" }));
     expect(evaluateDevicePressureDrop(m.elements, { ...meter, values: { pressure_drop_psi: 2 } }, 3))
       .toMatchObject({ basis: "fixed", lossPsi: 2 });
+  });
+
+  it.each([
+    ["negative fixed loss", undefined, -1, "rpz"],
+    ["negative curve loss", "[[0,-1],[100,-1]]", 10, "mtr"],
+    ["clamped table", "[[0,0],[1,1]]", 10, "mtr"],
+    ["out-of-range polynomial", '{"kind":"quadratic","coefficients":[0,1,0],"maxX":1}', 10, "mtr"],
+  ] as const)("withholds a water pressure verdict for %s", (_, curve, fixed, elementId) => {
+    const m = meteredSupply(curve, fixed);
+    const report = pipeSystemReportOf(m.elements, "sys-cw");
+    if (report?.kind !== "water") throw Error("Expected a supply pressure report");
+    expect(report.pass).toBeNull();
+    expect(report.unverified).toContainEqual(expect.stringMatching(/pressure.drop curve/i));
+    expect(runSizeSystem(m, "sys-cw").findings).toContainEqual(expect.objectContaining({ elementId, code: "missing_device_loss" }));
+  });
+
+  it("uses the fixed type loss outside the curve and accepts zero loss and the curve endpoint", () => {
+    const m = meteredSupply(undefined, 0);
+    const rpz = m.elements.rpz as PartInstance;
+    const part = { ...rpz, values: { pressure_drop_curve: "[[0,0],[1,1]]" } };
+    const meter = m.elements.mtr as PartInstance;
+    expect(evaluateDevicePressureDrop(m.elements, meter, 101)).toMatchObject({ lossPsi: 15, extrapolated: true });
+    expect(evaluateDevicePressureDrop(m.elements, part, 1)).toMatchObject({ basis: "curve", lossPsi: 1 });
+    expect(evaluateDevicePressureDrop(m.elements, part, 2)).toMatchObject({ basis: "fixed", lossPsi: 0 });
+    expect(pipeSystemReportOf(m.elements, "sys-cw")).toMatchObject({ kind: "water", pass: true });
   });
 
   it("applies inline device fixed ΔP (RPZ) and manufacturer curve (water meter), flow-test supply, and exposes main vs. branch Hunter notes", () => {
