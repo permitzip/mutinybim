@@ -155,8 +155,8 @@ function reviewRecord(model: ModelState, r: AssetIntakeRecord, same: readonly As
 
 /** See `rendering.reviewAssetIntake`. */
 export function reviewAssetIntake(ctx: ScriptContext, spec: AssetIntakeSpec): AssetIntakeReview {
-  need(!!spec && typeof spec === "object" && Array.isArray(spec.records) && spec.records.length > 0 && spec.records.length <= 500, "give 1 to 500 records.");
   assertKnownOptions(spec, OPTIONS, HELPER);
+  need(!!spec && typeof spec === "object" && Array.isArray(spec.records) && spec.records.length > 0 && spec.records.length <= 500, "give 1 to 500 records.");
   for (const r of spec.records) checkRecord(r);
   const groups = new Map<string, AssetIntakeRecord[]>();
   for (const r of spec.records) groups.set(keyOf(r), [...(groups.get(keyOf(r)) ?? []), r]);
