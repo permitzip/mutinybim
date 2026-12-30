@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { faceOpeningMesh, fittingBody, fittingMesh, ringPoint, takeoffRimFit } from "../src";
+import { faceOpeningMesh, fittingBody, fittingMesh, ringPoint, spiralSeamValues, takeoffRimFit } from "../src";
 import { extractExportScene } from "../src/export/mesh-scene";
 import { element, twoLevels, type Log } from "./a13a-fixtures";
 
@@ -95,5 +95,37 @@ test("the flat underside has vertical normals on both sides of the collar joint"
       sampled++;
     }
     expect(sampled).toBeGreaterThan(2);
+  }
+});
+
+test.each([1, -1])("both folded ducts stay open across the collar on side %i after resize", side => {
+  const log = sample(side);
+  const values = spiralSeamValues({ pitch: 112, width: 8, rise: 2, seat: 80, phase: 22 });
+  log.ok({ type: "set_element_values", elementIds: ["host-s1", "neck-s1"], values });
+  for (const [width, height] of [[600, 200], [700, 250]] as const) {
+    if (width !== 600) log.ok({ type: "resize_stretch", idPrefix: "rs", segmentIds: ["host-s1"], size: oval(width, height) });
+    const { main, tap } = joint(log);
+    const branch = element(log.head, "neck-s1");
+    const duct = branch.kind === "run_segment" && faceOpeningMesh(log.head.elements, branch);
+    const cut = faceOpeningMesh(log.head.elements, main);
+    if (!duct || !cut) throw Error("Missing folded skin");
+    expect(duct.positions.some((value, i) => i % 3 === 2 && value > 3101)).toBe(true);
+    let seatRise = 0, foldRise = 0;
+    for (let i = 0; i < cut.positions.length; i += 3) {
+      const rise = Math.abs(cut.positions[i + 2]! - 3000) - height / 2;
+      if (Math.abs(cut.positions[i]! - 2500) <= 330) seatRise = Math.max(seatRise, rise);
+      else foldRise = Math.max(foldRise, rise);
+    }
+    expect(seatRise).toBeLessThan(0.001);
+    expect(foldRise).toBeGreaterThan(1);
+    for (const detail of ["coarse", "medium", "fine"] as const) {
+      const scene = extractExportScene(log.head, { kind: "elements", ids: [main.id, tap.id, branch.id] }, { detail, centerAtOrigin: false });
+      const hostRim = boundary(scene.nodes.find(n => n.id === main.id)!);
+      const branchRim = boundary(scene.nodes.find(n => n.id === branch.id)!);
+      const throat = boundary(scene.nodes.find(n => n.id === tap.id)!);
+      expect(hostRim.size).toBeGreaterThan(8);
+      expect(branchRim.size).toEqual(hostRim.size);
+      expect(new Set([...hostRim, ...branchRim])).toEqual(throat);
+    }
   }
 });
