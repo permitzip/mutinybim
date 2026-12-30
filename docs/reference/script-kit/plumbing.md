@@ -117,7 +117,7 @@ Set a connection type's water supply units (cold, hot, total) or drainage units 
 setFixtureUnits(ctx: ScriptContext, spec: FixtureUnitsSpec): void
 ```
 
-Topics: fixture units, WSFU, DFU, fixture unit source, code table source, water supply fixture units, drainage fixture units, provenance, connection type
+Topics: assign fixture unit values, WSFU, DFU, fixture unit source, code table source, water supply fixture unit values, drainage fixture unit values, provenance, connection type
 
 <details><summary>Example script</summary>
 

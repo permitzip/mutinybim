@@ -7756,7 +7756,7 @@ export default defineScript({
     summary: "Set a connection type's water supply units (cold, hot, total) or drainage units together with where they were read: the document, its edition, the method, and the table and row. The source belongs to those values: if a value changes later, schedules print \"Check:\" beside it instead of the source. A value you leave out keeps what the type has, and the source isn't claimed for it. Everything else on the type is kept. The kit holds no code table and doesn't check your source against one. Needs service_catalog in reads.kinds.",
     signature: "setFixtureUnits(ctx: ScriptContext, spec: FixtureUnitsSpec): void",
     example: kitExampleSource("fixture-unit-sources"),
-    topics: ["fixture units", "WSFU", "DFU", "fixture unit source", "code table source", "water supply fixture units", "drainage fixture units", "provenance", "connection type"],
+    topics: ["assign fixture unit values", "WSFU", "DFU", "fixture unit source", "code table source", "water supply fixture unit values", "drainage fixture unit values", "provenance", "connection type"],
   },
   {
     name: "plumbing.fixtureUnitSources",
