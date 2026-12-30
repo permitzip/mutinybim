@@ -120,7 +120,7 @@ export const STEEL_DECK_SETTINGS: { readonly [K in keyof typeof STEEL_DECKS]: Cf
     punchouts: { widthIn: 1.5, lengthIn: 4, spacingIn: 24, firstIn: 24, endClearIn: 10, bearingClearIn: 24 },
     girders: [{ id: "G1", ...RECT(168, 96), size: "1000S250-97", plies: 2, postsMm: posts([2, 64, 128, 190]), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
   } },
-  ell: { kind: "floor", hostId: STEEL_DECKS.ell.host, design: FLOOR, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [...STEEL_DECKS.ell.supports], bridging: { ...STRAP, rowsMm: [73 * IN, 218 * IN] }, coating: "G60" } },
+  ell: { kind: "floor", hostId: STEEL_DECKS.ell.host, design: { ...FLOOR, directStrength: {} }, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [...STEEL_DECKS.ell.supports], bridging: { ...STRAP, rowsMm: [73 * IN, 218 * IN] }, coating: "G60" } },
   gable: { kind: "roof", hostId: STEEL_DECKS.gable.host, design: { ...ROOF, ...SNOW }, layout: {
     rafter: "800S162-54", spacingMm: 24 * IN, supports: [...STEEL_DECKS.gable.supports], blockingAtSupports: true, bridging: { ...STRAP, rowsMm: [61 * IN, 108 * IN] }, coating: "G60",
     ridge: { size: "1200S250-97", plies: 2, postsMm: posts([2.75, 120, 240, 357.25]), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
@@ -298,6 +298,7 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
       "2. BEAM S636-B1'S TOP IS AT THE JOISTS' TOPS, SO THEY STOP AT ITS FLANGE AND HANG IN A CONNECTION. A BEAM WHOSE TOP IS AT THEIR UNDERSIDES CARRIES THEM ON A SEAT. AT ANY OTHER HEIGHT IT CARRIES NOTHING, AND THE JOISTS OVER IT ARE REPORTED.",
       "3. THE JOIST TO BEAM CONNECTION IS CHECKED ONLY AGAINST THE STRENGTH STATED FOR IT. THE CLIP, ITS WELD OR SCREWS AND THE COPED FLANGE ARE THE ENGINEER'S.",
       "4. THE SCHEDULE GIVES THE LOAD BROUGHT TO THE BEAM. THE BEAM IS NOT DESIGNED HERE, AND ITS COLUMNS ARE NOT SHOWN.",
+      "5. THE JOISTS ARE CHECKED BY THE DIRECT STRENGTH METHOD OF AISI S100-16 (F3.2, L2). S-635 USES THE EFFECTIVE WIDTH METHOD. LOCAL BUCKLING STRESSES COME FROM A TABLE WORKED OUT BEFOREHAND FOR THIS SECTION.",
     ]),
 
     plan(g0, "Steel Roof Framing Plan, Gable", "Level 1", four(GABLE, -24, -36, 384, 324), 64),

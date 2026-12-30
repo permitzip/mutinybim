@@ -114,7 +114,7 @@ export function cfsWallSheet(model: ModelState, request: CalcSheetBuildRequest):
     lookups: [], steps: [], checks: [],
     citations: [
       { section: "Section sizes", note: "Dimensions follow the designation, with the trade's usual lip and bend radius unless a maker's are entered." },
-      { section: sheetClauses(read.editions, "wall"), note: !read.code.ok ? print(read.code.reason) : `${d ? `${d.method}, ${print(d.combination)}. ` : ""}Effective Width Method. Punchout effects are included where punchouts are stated.` },
+      { section: sheetClauses(read.editions, "wall"), note: !read.code.ok ? print(read.code.reason) : `${d ? `${d.method}, ${print(d.combination)}. ` : ""}${d?.directStrength ? "Studs, kings, jacks and headers by the Direct Strength Method, the rest by the Effective Width Method" : "Effective Width Method"}. Punchout effects are included where punchouts are stated.` },
       { section: "Not covered", note: CFS_NOT_CHECKED },
     ],
     sections: [
