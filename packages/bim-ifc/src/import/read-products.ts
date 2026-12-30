@@ -1,4 +1,4 @@
-import { activeClassRegistry, FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, MESH_GEOMETRY, OUTLINE_WITH_HOLES, TOP_CUTS, matchesStatedRunLength, paramUnitBinding, pipeMaterialWordKey, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type IfcKeptMeasure, type IfcKeptProperty, type IfcKeptQuantityKind, type IfcKeptScalar, type IfcKeptSet, type IfcKeptValue, type ParamValue, type ImportPoint, type ImportMesh } from "@permitzip/bim-kernel";
+import { activeClassRegistry, FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, MESH_GEOMETRY, OUTLINE_WITH_HOLES, TOP_CUTS, matchesStatedRunLength, paramUnitBinding, pipeMaterialWordKey, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ImportWholeRef, type IfcKeptMeasure, type IfcKeptProperty, type IfcKeptQuantityKind, type IfcKeptScalar, type IfcKeptSet, type IfcKeptValue, type ParamValue, type ImportPoint, type ImportMesh } from "@permitzip/bim-kernel";
 import { UNITS, parameterUnit, fromCanonical, fromSI, isUnitCode, kindsOfUnit, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { isIfcGuid } from "../guid";
 import { boxClass, generalEntitiesOf, isPhysicalEntity, PIECED_ENTITIES } from "../mapping";
@@ -639,14 +639,37 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
   for (const [child, whole] of parent) if (madeParts.has(whole) && file.entities.get(child)?.type === "IFCSTAIRFLIGHT") stairsOfFlights.add(whole);
   // An element other elements are aggregated into (a curtain wall, a ramp, a roof of slabs) is what they make up.
   const wholes = new Set(parent.values());
+  const wholeGuids = new Map<string, number>();
+  for (const id of wholes) {
+    const row = file.entities.get(id);
+    const g = row ? globalIdOf(row) : null;
+    if (g) wholeGuids.set(g, id);
+  }
+  if (wholeGuids.size) {
+    for (const row of file.entities.values()) {
+      const g = globalIdOf(row);
+      if (g && wholeGuids.has(g) && wholeGuids.get(g) !== row.id) wholeGuids.delete(g);
+    }
+  }
   const drawnWholes = new Set<number>();
-  const layers = new Map<number, number>();
-  /** Whether a whole this is part of has a shape of its own (a wall drawn as one solid and again as its layers): the part is drawn already. */
-  const drawnByWhole = (id: number): boolean => {
-    const seen = new Set<number>();
+  const aggregatedProducts = new Map<number, number>();
+  /** Nearest ancestor in `drawnWholes`, or null; `unambiguous` is false if any link along the chain has conflicting parents. */
+  const findDrawnWhole = (id: number): { readonly stepId: number; readonly unambiguous: boolean } | null => {
+    const seen = new Set<number>([id]);
+    let unambiguous = !uncertainParent.has(id);
     for (let at = parent.get(id); at !== undefined && !seen.has(at); at = parent.get(at)) {
       seen.add(at);
-      if (drawnWholes.has(at)) return true;
+      if (drawnWholes.has(at)) return { stepId: at, unambiguous };
+      if (uncertainParent.has(at)) unambiguous = false;
+    }
+    return null;
+  };
+  /** Whether a product sits in an `IfcRelAggregates` cycle. */
+  const hasAggregateCycle = (id: number): boolean => {
+    const seen = new Set<number>([id]);
+    for (let at = parent.get(id); at !== undefined; at = parent.get(at)) {
+      if (seen.has(at)) return true;
+      seen.add(at);
     }
     return false;
   };
@@ -717,6 +740,16 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     if (!whole || storeyIds.has(id) || !isPhysicalEntity(whole.type)) continue;
     if (geo.hasBody(whole.args[6]) || refs(typeOf.get(id)?.args[6]).some((m) => geo.isBody(file.entities.get(m)?.args[1]))) drawnWholes.add(id);
   }
+  const wholeIdentity = (stepId: number): ImportWholeRef | null => {
+    const row = file.entities.get(stepId);
+    if (!row || NOT_PRODUCTS.has(row.type) || storeyIds.has(stepId)) return null;
+    const id = globalIdOf(row);
+    if (!id || wholeGuids.get(id) !== stepId) return null;
+    const written = schemaEntity(row.type);
+    const entity = specificEntityOf(written, typeOf.get(stepId)?.type) ?? written;
+    const name = str(row.args[2])?.trim() || null;
+    return { sourceId: id, entity, name };
+  };
   const psetsOf = new Map<number, number[]>();
   for (const r of all("IFCRELDEFINESBYPROPERTIES")) for (const o of refs(r.args[4])) psetsOf.set(o, [...(psetsOf.get(o) ?? []), ...refs(r.args[5])]);
   const voidHost = new Map<number, number>();
@@ -1836,6 +1869,9 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     const aggParentRef = parent.get(e.id);
     const aggParentEntity = aggParentRef !== undefined ? file.entities.get(aggParentRef) : undefined;
     const aggregateParentId = aggParentEntity && !NOT_PRODUCTS.has(aggParentEntity.type) ? (globalIdOf(aggParentEntity) ?? undefined) : undefined;
+    const partOf: ImportProduct["partOf"] = aggParentRef !== undefined && !uncertainParent.has(e.id) && !hasAggregateCycle(e.id)
+      ? (wholeIdentity(aggParentRef) ?? undefined)
+      : undefined;
     const filledOpening = host !== undefined ? openingBody(filledBy.get(e.id)) : undefined;
     const curtainWallId = curtainWallOf(e.id);
     const filling = fillingOpening?.get(e.id);
@@ -1990,7 +2026,7 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
     // shape reading, including mapped fallback, even when no representation is named Body.
     if (hasShape && wholes.has(e.id) && isPhysicalEntity(entity)) drawnWholes.add(e.id);
     const physical = isPhysicalEntity(entity) && !wholes.has(e.id);
-    if (physical && parent.has(e.id)) layers.set(products.length, e.id);
+    if (parent.has(e.id) && (physical || partOf)) aggregatedProducts.set(products.length, e.id);
     // A separate IfcRelVoidsElement removes material even when the body alone is rectangular.
     const evidence = physical && !openings && local
       ? boxEvidence(geo, frame, scale, e.args[6], type?.args[6]) : undefined;
@@ -2033,6 +2069,7 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       ...(typeFamily ? { typeFamily } : {}),
       hostId,
       ...(aggregateParentId ? { aggregateParentId } : {}),
+      ...(partOf ? { partOf } : {}),
       ...(filledOpening ? { filledOpening } : {}),
       ...(curtainWallId ? { curtainWallId } : {}),
       ...(verifiedOpeningHostId ? { verifiedOpeningHostId } : {}),
@@ -2108,10 +2145,19 @@ export function readIfcStepSource(file: StepFile, opts: IfcReadOptions): ImportS
       ...(parts.length > 0 ? { parts } : {}),
     });
   }
-  // A child can precede its whole in STEP. Only consider it a fallback if no ancestor draws it.
-  for (const [index, id] of layers) {
-    const layer = products[index];
-    if (layer && drawnByWhole(id)) products[index] = { ...layer, physical: false };
+  // A child can precede its whole in STEP. Only consider it a fallback if no ancestor draws it,
+  // and record which drawn whole covers it so the planner can follow that whole without duplicating it.
+  for (const [index, id] of aggregatedProducts) {
+    const item = products[index];
+    if (!item) continue;
+    const found = findDrawnWhole(id);
+    if (!found) continue;
+    const drawnByWhole = found.unambiguous && item.partOf ? (wholeIdentity(found.stepId) ?? undefined) : undefined;
+    products[index] = {
+      ...item,
+      ...(item.physical ? { physical: false } : {}),
+      ...(item.partOf && drawnByWhole ? { partOf: { ...item.partOf, drawnByWhole } } : {}),
+    };
   }
   for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
   for (const { system, members } of madeSystems.values()) groups.push(revitSystemGroup(system, members));

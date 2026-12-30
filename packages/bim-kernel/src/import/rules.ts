@@ -81,7 +81,7 @@ import { FOOT_CUTS, MESH_GEOMETRY, OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTIO
 
 const fail = (reason: string): ImportRuleResult => ({ ok: false, reason });
 
-const nameOf = (p: ImportProduct): string => p.name?.trim() || p.tag?.trim() || p.sourceId;
+const nameOf = (p: ImportProduct): string => p.name?.trim() || p.tag?.trim() || p.partOf?.name?.trim() || p.sourceId;
 /** What a type with no name is called here. IFC wants a name on every type, and the exporter writes this one too. */
 const UNNAMED_TYPE = "Unnamed type";
 const typeNameOf = (p: ImportProduct, fallback: string): string => (p.typeName?.trim() || p.objectType?.trim() || fallback).slice(0, 200);
