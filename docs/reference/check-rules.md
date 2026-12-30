@@ -111,11 +111,11 @@ Built in.
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `planned-not-checked` | info | 1 | `default`, `coordination`, `issue` | none | A part that isn't placed yet, so nothing checks it for clashes |
-| `clash-hard` | error | 14 | `default`, `coordination`, `issue` | none | Solids overlap by more than the tolerance (ours against ours, or a linked model) |
-| `clash-outline` | warning | 5 | `default`, `coordination`, `issue` | none | Something overlaps the outline box of a part whose real shape couldn't be measured |
-| `penetration` | info | 2 | `default`, `coordination`, `issue` | none | A run passes through a wall opening or a floor slab: it needs a sleeve and a seal |
+| `clash-hard` | error | 15 | `default`, `coordination`, `issue` | none | Solids overlap by more than the tolerance (ours against ours, or a linked model) |
+| `clash-outline` | warning | 6 | `default`, `coordination`, `issue` | none | Something overlaps the outline box of a part whose real shape couldn't be measured |
+| `penetration` | info | 3 | `default`, `coordination`, `issue` | none | A run passes through a wall opening or a floor slab: it needs a sleeve and a seal |
 | `clash-self` | error | 3 | `default`, `coordination`, `issue` | none | A run crosses another run of the same system |
-| `clash-soft` | warning | 14 | `default`, `coordination`, `issue` | none | Closer than the clearance distance |
+| `clash-soft` | warning | 15 | `default`, `coordination`, `issue` | none | Closer than the clearance distance |
 | `duplicate-footprint` | warning | 2 | `default`, `coordination`, `issue` | none | Two slabs, matching straight walls on one line or same-category parts overlap more than 90% of the smaller footprint (generic parts must share a family) |
 | `off-linked-drawing` | warning | 1 | `default`, `coordination`, `issue` | none | A wall or column off the line a linked CAD or PDF drawing shows for it |
 | `envelope-non-convex-space` | warning | 1 | `default`, `coordination`, `issue` | none | A space footprint has non-convex (reflex) corners that require splitting or FullExterior solar distribution |
@@ -134,7 +134,7 @@ Built in.
 | `wall-top-structure-gap` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | [`min_gap_in`](#wall-top-structure-gap), [`max_gap_in`](#wall-top-structure-gap) | A wall top stops short of the slab or flat roof over it |
 | `wall-end-junction` | warning | 1 | `default`, `coordination`, `issue` | none | A wall end no longer joins its intended wall |
 | `wall-recess-fit` | warning | 1 | `default`, `coordination`, `issue` | none | A wall recess that isn't cut, is cut off, or is in the way of an opening, a wall or another recess |
-| `cast-in-host` | error | 1 | `default`, `coordination`, `issue` | none | A part cast into another element (reinforcing in its pier) stands out of it by more than the tolerance |
+| `cast-in-host` | error | 2 | `default`, `coordination`, `issue` | none | A part cast into another element stands out of it by more than the tolerance (reinforcing in its pier), or a sleeve cast in doesn't go right through |
 | `ceiling-through-roof` | error | 2 | `default`, `coordination`, `issue`, `constructability` | none | A ceiling comes out through a roof, or lies above it |
 | `ceiling-no-opening` | warning | 2 | `default`, `coordination`, `issue` | [`cover_up_to_in`](#ceiling-no-opening) | A part passes through a ceiling with no opening that fits it |
 | `ceiling-riser-opening` | info | 2 | `default`, `coordination`, `issue` | [`cover_up_to_in`](#ceiling-riser-opening) | A pipe or duct riser passes through a ceiling with no opening that fits it |

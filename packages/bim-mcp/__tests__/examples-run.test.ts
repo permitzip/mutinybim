@@ -5616,6 +5616,14 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(label).toBe("Condensate Stack Schedule footer notes updated (2 notes)");
   }, 120_000);
 
+  it("cast-in-sleeve clears the pipe in a sleeve cast into its wall, and nothing else (#275)", async () => {
+    const result = await run("cast-in-sleeve");
+    expect(result.report).toMatchObject([{ label: "A sleeve cast into a wall", value: {
+      before: ["A", "B", "C", "SL-1", "SL-2"].map((of) => `clash-hard: ${of} + W-1`),
+      after: ["cast-in-host: SL-2 + W-1", "clash-hard: B + W-1", "clash-hard: C + W-1", "penetration: A + W-1"],
+    } }]);
+  }, 120_000);
+
   it("cast-in-cage: a cage that names its pier stops clashing with it, and nothing else does (#274)", async () => {
     const { model: m, report } = await run("cast-in-cage");
     const before = report?.find((r) => r.label === "Before")?.value as string[];
