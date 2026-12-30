@@ -78,10 +78,11 @@ export function showcaseDwvFittingRuleSheet(model: ModelState): readonly Command
   return [
     { type: "create_group", groupId: DWV_RULES_GROUP, name: "P-001 Sanitary Fitting Rules", description: "The wye, the short stub and the resized drain, shown only on P-001.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: DWV_RULES_GROUP },
-    // IPC 708.1.4: each of the two 90° turns in a horizontal drain gets a cleanout just past it.
+    // IPC 708.1.4: each of the three 90° turns in a horizontal drain gets a cleanout just past it.
     { type: "place_run_accessory", accessoryId: "p001-dwv-co-trunk", segmentId: `${DWV_RULES_TRUNK}-s2`, atMm: 760, family: "dwv.cleanout_wye" },
     { type: "place_run_accessory", accessoryId: "p001-dwv-co-branch", segmentId: `${DWV_RULES_BRANCH}-s2`, atMm: 500, family: "dwv.cleanout_wye" },
-    { type: "assign_elements_to_group", ids: ["p001-dwv-co-trunk", "p001-dwv-co-branch"], groupId: DWV_RULES_GROUP },
+    { type: "place_run_accessory", accessoryId: "p001-dwv-co-join", segmentId: "p001-dwv-join-s2", atMm: 760, family: "dwv.cleanout_wye" },
+    { type: "assign_elements_to_group", ids: ["p001-dwv-co-trunk", "p001-dwv-co-branch", "p001-dwv-co-join"], groupId: DWV_RULES_GROUP },
     {
       type: "create_text_note", itemId: "note-p001-signed-fall", ownerId: "sheet-p001",
       at: { x: 45, y: 176 }, width: 340,
