@@ -571,7 +571,10 @@ export class GameWalkController {
   /** Walk in another body from here on, without ending the walk. Whoever was flying and no longer may falls to the floor. */
   setBody(config?: Partial<GameWalkConfig>): void {
     this.config = { ...DEFAULT_GAME_WALK_CONFIG, ...config };
-    if (!this.flying || this.config.abilities.fly) return;
+    if (this.config.abilities.fly) return;
+    this.lastSpaceAt = -Infinity;
+    this.dropLift();
+    if (!this.flying) return;
     this.flying = false;
     this.verticalSpeed = 0;
     this.onFlight?.(false);
