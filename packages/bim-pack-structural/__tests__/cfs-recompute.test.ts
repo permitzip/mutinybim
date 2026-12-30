@@ -111,3 +111,25 @@ it("a guest's or a trial's settings never take the place of the design that is k
   cfsWallTrial(els, set, { wallId: settings.wallId, layout: { ...settings.layout!, spacingMm: 609.6 } } as never);
   expect(plain(read({ ...els }, set))).toEqual(before);
 });
+
+it("keeps a dropped girder floor's acceptance consistent with a fresh read in the requested units", async () => {
+  const floorModel = await floor({ holes: [], layout: { girders: [GIRDER] } });
+  const model = await edit(floorModel, (ctx) => structural.acceptSteelFloor(ctx, "SF", { despite: "Synthetic items checked separately" }));
+  const own = () => ({ ...model.elements, SF: { ...model.elements["SF"]! } as BimElement });
+  const results = [];
+  for (const [from, to] of [["imperial", "metric"], ["metric", "imperial"]] as const) {
+    const warm = own();
+    const cold = own();
+    const first = cfsDeckOf(warm, warm.SF, from)!;
+    expect(first.members.filter((m) => m.role === "girder")).toHaveLength(4);
+    const second = cfsDeckOf(warm, warm.SF, to)!;
+    expect(second.members).toBe(first.members);
+    const expected = cfsDeckOf(cold, cold.SF, to)!;
+    expect(second.rows).toEqual(expected.rows);
+    results.push({ units: to, signature: second.signature, digest: second.digest, choice: second.choice,
+      freshSignature: expected.signature, freshDigest: expected.digest, freshChoice: expected.choice });
+  }
+  for (const r of results) expect({ signature: r.signature, digest: r.digest, choice: r.choice }).toEqual({
+    signature: r.freshSignature, digest: r.freshDigest, choice: r.freshChoice,
+  });
+});

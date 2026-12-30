@@ -180,8 +180,9 @@ function compute(ask: Asked, el: BimElement, kind: CfsDeckKind, units: UnitSyste
   if (twice.length) return fail([...findings, error("product-twice", `Not framed: two selected products stand for ${twice.join(", ")}. Select one.`)], supports);
 
   const lay = (): Laid => (kind === "floor" ? layFloor(ask, el.id, host as Extract<BimElement, { kind: "slab" }>, settings, units) : layRoof(ask, el.id, host, settings, units));
-  // Laid already for the other units: only its words, if it has any, are made again.
-  const laid = !had ? lay() : had.findings.length ? { ...lay(), members: had.members, area: had.area } : had;
+  // A dropped girder's support records include formatted offsets in the saved
+  // signature even if no finding is shown. Keep the fresh signature for these units.
+  const laid = !had ? lay() : had.findings.length || settings.floor?.girders.length ? { ...lay(), members: had.members, area: had.area } : had;
   findings.push(...laid.findings);
   if (twins.length > 1) findings.push({ code: "framed-twice", severity: "warning", message: `The ${kind} ${hostId} also has steel framing sets ${twins.slice(1).join(", ")}, which frame nothing. Delete them.` });
   const { members } = laid;
