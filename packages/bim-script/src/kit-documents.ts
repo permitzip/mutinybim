@@ -1873,7 +1873,7 @@ export interface PlanViewSpec {
   readonly hideUnplacedMarks?: boolean;
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). Absent: 1. */
   readonly symbolScale?: number;
-  /** Categories the view hides. */
+  /** Categories the view hides, e.g. `["walls", "equipment"]`. Stored and read back as `hiddenCategories`. */
   readonly hide?: ViewProps["hiddenCategories"];
   /** Individual element ids hidden in this view only. */
   readonly hideElements?: readonly string[];
@@ -1989,6 +1989,7 @@ export interface ViewChanges {
   readonly showInDisciplines?: readonly string[] | null;
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). */
   readonly symbolScale?: number;
+  /** Replaces the categories the view hides (`[]` shows all). Stored and read back as `hiddenCategories`. */
   readonly hide?: ViewProps["hiddenCategories"];
   /** Replaces the individual element ids hidden in this view (`[]` shows all). A level's id hides its line and head in a section or elevation. */
   readonly hideElements?: readonly string[];
@@ -2207,6 +2208,7 @@ export interface VerticalViewSpec {
   readonly markOnSourceOnly?: boolean;
   /** Disciplines whose plans print this section/elevation callout marker (e.g. `["architecture"]`; absent or `["all"]`: every plan; `[]`: none). */
   readonly showInDisciplines?: readonly string[];
+  /** Categories this section or elevation hides. */
   readonly hide?: ViewProps["hiddenCategories"];
   /** Per-category or per-service overrides in this section/elevation (e.g. `{ pipe: { detailLevel: "fine" } }`). */
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
@@ -2395,6 +2397,7 @@ export interface ViewTemplateSpec {
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   readonly symbolScale?: number;
+  /** Categories the bound views hide, while `category_overrides` is locked. */
   readonly hide?: ViewProps["hiddenCategories"];
   readonly showClearanceOutlines?: boolean;
   readonly showClearanceLabels?: boolean;
@@ -2462,6 +2465,15 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
   };
 }
 
+/** What `documents.viewSettings`, the `set_view_properties` command and a plan's visibility report call these: the stored properties, not the script options. */
+const HIDE_OPTION_NAMES = { hiddenCategories: "hide", hideCategories: "hide", hiddenElementIds: "hideElements" } as const;
+const HIDE_AFTER = "set it afterwards with documents.setView and `hide`";
+const HIDE_ELEMENTS_AFTER = "set it afterwards with documents.setView and `hideElements`";
+/** Sections and elevations take no list of single elements when they are made. */
+const HIDE_CATEGORY_NAMES = { ...HIDE_OPTION_NAMES, hideElements: HIDE_ELEMENTS_AFTER, hiddenElementIds: HIDE_ELEMENTS_AFTER } as const;
+const HIDE_TEMPLATE_NAMES = { ...HIDE_OPTION_NAMES, hideElements: "a template holds no single elements: set them on each view with documents.setView", hiddenElementIds: "a template holds no single elements: set them on each view with documents.setView and `hideElements`" } as const;
+const HIDE_LATER_NAMES = { ...HIDE_CATEGORY_NAMES, hide: HIDE_AFTER, hiddenCategories: HIDE_AFTER, hideCategories: HIDE_AFTER } as const;
+
 const PLAN_VIEW_KEYS = {
   level: true, name: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
@@ -2528,8 +2540,8 @@ const DIMENSION_IN_VIEW_OPTIONS = knownOptionKeys<DimensionInViewSpec>({ ...DIME
 const DIMENSION_3D_OPTIONS = knownOptionKeys<Dimension3dSpec>({ ...DIMENSION_KEYS, along: true, axis: true });
 
 function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: CeilingViewSpec): string {
-  if (viewType === "ceiling_plan") assertKnownOptions(spec, CEILING_VIEW_OPTIONS, "documents.ceilingView");
-  else assertKnownOptions<PlanViewSpec>(spec, PLAN_VIEW_OPTIONS, "documents.planView");
+  if (viewType === "ceiling_plan") assertKnownOptions(spec, CEILING_VIEW_OPTIONS, "documents.ceilingView", HIDE_OPTION_NAMES);
+  else assertKnownOptions<PlanViewSpec>(spec, PLAN_VIEW_OPTIONS, "documents.planView", HIDE_OPTION_NAMES);
   nameFits("View name", spec.name, VIEW_NAME_MAX_CHARS);
   const cropPolygon = spec.cropPolygon ? planPolyMm(spec.cropPolygon, "Crop polygon") : undefined;
   const { viewTemplate } = spec;
@@ -2584,7 +2596,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
 }
 
 function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spec: VerticalViewSpec): string {
-  assertKnownOptions(spec, VERTICAL_VIEW_OPTIONS, `documents.${viewType}View`);
+  assertKnownOptions(spec, VERTICAL_VIEW_OPTIONS, `documents.${viewType}View`, HIDE_CATEGORY_NAMES);
   if (spec.markOnSourceOnly && !spec.referencingView) throw new ScriptRunError("markOnSourceOnly requires referencingView.");
   const viewId = spec.id ?? ctx.id("view");
   const start = { x: mm(spec.from.x, `${viewType} start x`), y: mm(spec.from.y, `${viewType} start y`) };
@@ -4650,7 +4662,7 @@ export const documents = {
   },
   /** A saved 3D view with its 3D crop box, projection, and camera (`lookFrom` preset or explicit `eye`/`target`, `fovDeg` 5–120°, `orthoHeight`). Returns the view's id. */
   view3d(ctx: ScriptContext, spec: View3dSpec): string {
-    assertKnownOptions(spec, VIEW_3D_OPTIONS, "documents.view3d");
+    assertKnownOptions(spec, VIEW_3D_OPTIONS, "documents.view3d", HIDE_LATER_NAMES);
     const viewId = spec.id ?? ctx.id("view3d");
     // An explicit eye, target, up or height places the camera here; otherwise the kernel aims it
     // at the crop box it fits (the script's slice may lack the levels and grid lines the fit grows to).
@@ -4896,7 +4908,7 @@ export const documents = {
    * Changes a view's detail level, visual style, inline service codes, scale, discipline, view template, polygonal crop, or per-category/service graphics overrides; `locked: true` locks a saved 3D view so it can take notes, tags and dimensions. */
   setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void {
     if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new ScriptRunError("documents.setView: give the changes as an object, e.g. { scale: 48 }.");
-    assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView");
+    assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView", HIDE_OPTION_NAMES);
     if (changes.level !== undefined && changes.level !== null) throw new ScriptRunError("documents.setView: use level: null to clear a section or elevation filter. Use markerLevelId to place its marker on one floor.");
     const linked = changes.references === undefined ? undefined : viewReferencesPatch(ctx, viewId, changes.references);
     const showInDisciplines = changes.showInDisciplines;
@@ -5041,7 +5053,7 @@ export const documents = {
   },
   /** Creates or updates a reusable first-class view template (`kind: "view_template"`), returning its id. Locked groups enforce view range, overrides, detail level, discipline, annotations, and pack graphics live across every bound view. */
   viewTemplate(ctx: ScriptContext, spec: ViewTemplateSpec): string {
-    assertKnownOptions(spec, VIEW_TEMPLATE_OPTIONS, "documents.viewTemplate");
+    assertKnownOptions(spec, VIEW_TEMPLATE_OPTIONS, "documents.viewTemplate", HIDE_TEMPLATE_NAMES);
     const existing = onWorking(ctx, "documents.viewTemplate", (m) => {
       if (spec.id) {
         const byId = m.elements[spec.id];

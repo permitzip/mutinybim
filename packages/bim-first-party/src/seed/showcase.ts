@@ -540,6 +540,7 @@ import { OPEN_ENDS_SYSTEM, showcaseDeleteOpenEnds, showcaseDeleteOpenEndsRuns, s
 import { showcaseKeepTagsRuns, showcaseKeepTagsSheet } from "./showcase-keep-tags";
 import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
+import { showcaseHideCategories } from "./showcase-hide-categories";
 import { showcaseDrainageAnglesRuns, showcaseDrainageAnglesSheet, DRAINAGE_ANGLES_SYSTEM } from "./showcase-drainage-angles";
 import { PIPE_PLAN_HEADINGS_SYSTEM, showcasePipePlanHeadingsRuns, showcasePipePlanHeadingsSheet } from "./showcase-pipe-plan-headings";
 import { PIPE_GROUND_SYSTEM, showcasePipeGroundModel, showcasePipeGroundSheet } from "./showcase-pipe-ground";
@@ -10030,6 +10031,8 @@ function buildShowcase(modelId: string): ModelState {
   // P-151 (#382): drains joined through a wye with no elbow and with one, and a 45° bend off a 30° leg.
   m = runCmds(m, showcaseDrainageAnglesRuns());
   m = runCmds(m, showcaseDrainageAnglesSheet(m));
+  // P-157 (#403): one room on two plumbing plans, one with its walls hidden.
+  m = runCmds(m, showcaseHideCategories());
   // C-303 (#2383): ground, crown and invert at stations along a sanitary pipe, read from a terrain with a gap and drawn as a profile.
   m = runCmds(m, showcasePipeGroundModel());
   m = runCmds(m, showcasePipeGroundSheet(m));
