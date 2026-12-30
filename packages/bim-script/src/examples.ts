@@ -445,6 +445,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "cast-in-cage", title: "A reinforcing cage cast into its pier",
     builds: "Two concrete piers with a cage in each and a pipe through the first. Before the cages name their piers (equipment.castIn) a clash check lists both cages against their own concrete. After, the cage that fits is quiet, the one 9 in. too long is a cast-in-host error that says so, and the pipe still hits the first pier and its cage.",
     topics: ["cast in", "equipment.castIn", "embedded", "rebar cage", "rebar clash", "reinforcing in concrete", "cage in pier", "cast-in-host", "intended overlap", "clash", "checks.clashReport"] },
+  { name: "structural-part-clashes", title: "Tendons, tie rods and reinforcing against each other",
+    builds: "A tendon through one tie rod and past another, and a cage in the pier it names. The ordinary clash check lists nothing. types: ['structural_parts'] names the tendon and the first rod once, and nothing after the tendon moves 3 in.",
+    topics: ["structural part clash", "structural_parts", "rebar clash", "tendon", "post-tensioning", "tie rod", "cage", "structure against structure", "S-544", "checks.clashReport"] },
   { name: "footing-clash", title: "Check a pipe through a footing", fixture: "showcase",
     builds: "Preview one water pipe through S-101 pad F2B and one below it. Only the first pipe should clash. Discard the trial pipes.",
     topics: ["footing clash", "pipe through footing", "pipe below footing", "pad clash", "foundation clash", "S-101", "F2B", "checks.clashReport"] },
@@ -655,6 +658,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "painted-trampoline", title: "A detailed part with everything on it painted", builds: "A gym trampoline as closely modelled as its shop drawing: a bent tube frame, sleeves, bolts and feet, 72 coil springs, a stitched mat with a drawn badge, a vinyl pad with welded seams and a rating plate. Its finishes are its own, drawn as data in the script. A second one gets a red pad with parts.paint. Step onto the mat in a walk to bounce.", topics: ["texture", "paint", "painting", "material", "finish", "logo", "label", "detailed part", "high detail", "photorealistic", "game", "trampoline", "spring", "walk", "interaction", "parts.paint", "PartBuilder.material"] },
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
+  { name: "showcase-release", title: "Publish or withdraw a showcase release",
+    builds: "Inspect hosted releases as the model owner. Save a private walk with an optional drawing set, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
+    topics: ["rendering.showcaseRelease", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
@@ -1232,6 +1238,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
   },
   {
+    name: "route-proposals",
+    title: "Three ways past a column, compared before drawing",
+    builds: "Draws a 24 in. column and compares three ways to run one 3 in. drain past it with routes.reviewProposals: straight through it, round it at 1/4 in. per ft and round it at 1/8. Reports what stops each and what is still open. Draws no drain until a person gives the name of the way to use.",
+    topics: ["routes", "drain", "route proposals", "alternatives", "compare", "column", "fall", "slope", "clearance", "open checks", "routes.reviewProposals", "routes.useProposal", "P-149"],
+  },
+  {
     name: "round-clearance-range",
     title: "A round duct near the clearance, read as a range",
     builds: "Draws a 12 in. round return-air duct beside the bottom corner of a 20 x 12 in. supply duct, set off at 45 degrees with a real gap under the 1 in. clearance, and runs the soft clash check. The duct's 12 measured corners clear 1 in., so the check reports the pair as may be too close, with the least the gap can be and the gap on the corners. Set gap_mm to 26 and it passes.",
@@ -1359,6 +1371,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check an estimate's own arithmetic",
     builds: "Checks a synthetic bill of quantities before it is pinned: a transposed quantity × rate, a negative line not marked as a deduction, a subtotal passed as a line and a printed subtotal off by a typo. Reports only.",
     topics: ["estimate", "bill of quantities", "arithmetic", "subtotal", "deduction", "cost"],
+  },
+  {
+    name: "rate-table-pricing",
+    title: "Price with a pasted table of unit rates",
+    builds: "Reads an invented CSV table of unit rates into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, the table pinned by its digest. Then prices the model with it and lists the codes it has no rate for. Writes nothing.",
+    topics: ["cost", "unit rates", "price list", "rate table", "CSV", "spreadsheet", "import", "estimate", "price book"],
   },
   {
     name: "reconcile-check-report",
@@ -2990,6 +3008,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "On Showcase, types a sample cooling load for the operations center, then saves a quick estimate for it and the rooms RTU-1 serves (mechanical.designDayLoads with apply). The typed load stays and keptLoads says why. With replace_saved on, the estimate takes its place (replaceSavedLoads).",
     topics: ["load_point", "saved load", "keep load", "overwrite", "replace EnergyPlus load", "typed load", "quick estimate", "design day", "EnergyPlus", "M-301", "mechanical.designDayLoads"],
+  },
+  {
+    name: "seating-gains", title: "Allocate one room load across occupied seating areas", fixture: "showcase",
+    builds: "Distribute scheduled people, sensible and latent heat, and lighting among named seating areas. Show the remaining room allowance for review and refuse over-allocation. Use at one common operating interval, in place of the original room totals.",
+    topics: ["seating heat gains", "crowd gains", "assembly occupancy", "balcony loads", "seating areas"],
   },
   {
     name: "load-assumptions",

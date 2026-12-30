@@ -162,6 +162,34 @@ describe("drainage lint pack", () => {
     expect(findings(b.head)).toEqual([]);
   });
 
+  it("switches a distant drain between whole-building and named loads when a second sewer is added or removed", () => {
+    const b = new DrainageBuilding();
+    b.manhole({ sizeIn: 4, slope: 0.125 });
+    b.rows("row", 1, 181);
+    const engine = new LintEngine(drainageRules);
+    engine.build(b.head, []);
+    const edit = (before: ModelState, id: string) => lintEdit(engine, {
+      before, after: b.head, changedIds: [id], budgetMs: Infinity,
+      options: { config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } },
+    });
+    const single = b.head;
+    const finding = findings(single)[0]!;
+    expect(finding).toMatchObject({ rule: "building-drain-over-capacity", elementIds: ["mh-1"] });
+    // The first manhole is 40 ft away, outside the edit radius.
+    const pair = b.ok({ type: "place_part", partId: "mh-2", typeId: "type-manhole", levelId: "lvl-b", position: { x: 0, y: 0 }, mark: "MH-2" });
+    expect(findings(pair)).toEqual([]);
+    expect(edit(single, "mh-2").resolved).toEqual([finding.id]);
+    b.ok({ type: "delete_elements", ids: ["mh-2"], policy: "disconnect" });
+    expect(findings(b.head)).toEqual([finding]);
+    expect(edit(pair, "mh-2").new).toMatchObject([{ rule: finding.rule, ids: finding.elementIds }]);
+    const restored = b.head;
+    b.valve("spare", "Spare");
+    const unrelated = edit(restored, "spare");
+    expect(unrelated.new).toEqual([]);
+    expect(unrelated.resolved).toEqual([]);
+    expect(unrelated.open_errors).toBe(0);
+  });
+
   it("refreshes only the assigned sewer's load dependencies and the pump's reported DFU", () => {
     const b = new DrainageBuilding();
     b.manhole({ sizeIn: 4, slope: 0.125 });
