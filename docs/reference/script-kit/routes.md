@@ -59,7 +59,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.planLRoute`](#routesplanlroute): Computes a clean in-plane orthogonal route (1 straight leg, 2-leg L-bend, or 3-leg Z-jog) between two plan points, optionally honoring connector exit/entry directions.
 - [`routes.setSystemGraphics`](#routessetsystemgraphics): Single-line service codes move along a run to clear fittings, crossings, labels and pinned leader dots.
 - [`routes.reachableFrom`](#routesreachablefrom): Every part, segment and fitting reachable from `seeds`, and the segments and fittings (of `system`, when given) none of them reaches.
-- [`routes.fittingTypes`](#routesfittingtypes): The fitting library routing places (the model's add-ons' families included): id, what it fits, shapes, parameters, and for pipe its services and joints.
+- [`routes.fittingTypes`](#routesfittingtypes): For a vertical tailpiece turning into a graded plastic drain arm, choose dwv.fixture_p_trap in drain_turn_vh (example dwv-fitting-rules).
 - [`routes.fittingSlots`](#routesfittingslots): The `fittings` slots a route of `domain` on a system of `systemKind` fills, so `routes.along`, `routes.branch` and `routes.drop` name one the kernel will use.
 
 ## routes.setSystemProduct
@@ -1755,8 +1755,10 @@ export default defineScript({
     const east = lav("demo-dwv-lav-e", 610, -20, 0, "DR-L1");
     const west = lav("demo-dwv-lav-w", -610, 20, 180, "DR-L2");
     const arm = { ...base, size: pvc(1.25), height: units.ft(-1), trunk: riser.segment(1), points: [pt(R.x, R.y)] };
-    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", to: routes.atConnector(east.id, "w") });
-    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
+    // One vertical-inlet trap at each tailpiece. The arm reaches the stack directly.
+    const trap = { family: "dwv.fixture_p_trap", params: { seal_mm: 63.5 } };
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", fittings: { drain_turn_vh: trap }, to: routes.atConnector(east.id, "w") });
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_turn_vh: trap, drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
     // One fitting on the riser, with an opening (branch, branch_2) on each side; the venting rules see both lavatories on it.
     const double = routes.hostedOn(ctx, riser.segment(1)).find((f) => f.double) ?? null;
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
@@ -1945,8 +1947,10 @@ export default defineScript({
     const east = lav("demo-dwv-lav-e", 610, -20, 0, "DR-L1");
     const west = lav("demo-dwv-lav-w", -610, 20, 180, "DR-L2");
     const arm = { ...base, size: pvc(1.25), height: units.ft(-1), trunk: riser.segment(1), points: [pt(R.x, R.y)] };
-    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", to: routes.atConnector(east.id, "w") });
-    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
+    // One vertical-inlet trap at each tailpiece. The arm reaches the stack directly.
+    const trap = { family: "dwv.fixture_p_trap", params: { seal_mm: 63.5 } };
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-e", fittings: { drain_turn_vh: trap }, to: routes.atConnector(east.id, "w") });
+    routes.branch(ctx, { ...arm, id: "demo-dwv-arm-w", to: routes.atConnector(west.id, "w"), fittings: { drain_turn_vh: trap, drain_branch_hv: { family: long_turn ? "dwv.double_fixture_fitting" : "dwv.double_sanitary_tee" } } });
     // One fitting on the riser, with an opening (branch, branch_2) on each side; the venting rules see both lavatories on it.
     const double = routes.hostedOn(ctx, riser.segment(1)).find((f) => f.double) ?? null;
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
@@ -3100,13 +3104,13 @@ export default defineScript({
 
 ## routes.fittingTypes
 
-The fitting library routing places (the model's add-ons' families included): id, what it fits, shapes, parameters, and for pipe its services and joints. Includes SMACNA duct tees (`duct.tee.rect`, `duct.tee.rect_vanes`, `duct.tee.bullhead`), curved-throat pants wye (`duct.wye.pants`), taps, elbows, transitions, and offsets. For `duct.elbow.mitred_vanes` and `duct.tee.rect_vanes`, `params: { vanes: "double" }` adds a schematic straight back to each arc in fine plans and 3D. Single vanes stay open. See `duct-top-bottom-taps-and-tees`. Use an id with `swap_fitting`, `routes.branch({ fittings })`, or a system's design. `ctx.edit({ type: "swap_fitting", fittingId, family: "duct.transition.eccentric", params: { flat: "top" } })` makes a reducer flat on one side (`top` | `bottom` | `left` | `right`, read looking from its `a` end, the duct that stays, to the duct that moves; on a riser, the sides of its own section). The duct beyond its small end moves onto the shifted centreline with its taps, branches and fittings; level runs move, plumb ones stretch, and a run that ends on a fixed part refuses and names it. Swapping to concentric, or changing `flat`, moves it back the same way, and swapping to the same type again re-seats a run found off its reducer (example `flat-top-reducers`). A cap (`duct.cap.flat`) isn't placed on its own: `capEnd: true` on `routes.along`, `routes.branch` or `routes.drop` closes the route's last point with one.
+For a vertical tailpiece turning into a graded plastic drain arm, choose dwv.fixture_p_trap in drain_turn_vh (example dwv-fitting-rules). Its seal_mm defaults to 63.5 mm. Confirm the actual product and vent path. Omit the separate inline dwv.p_trap on that arm. The fitting library routing places (the model's add-ons' families included): id, what it fits, shapes, parameters, and for pipe its services and joints. Includes SMACNA duct tees (`duct.tee.rect`, `duct.tee.rect_vanes`, `duct.tee.bullhead`), curved-throat pants wye (`duct.wye.pants`), taps, elbows, transitions, and offsets. For `duct.elbow.mitred_vanes` and `duct.tee.rect_vanes`, `params: { vanes: "double" }` adds a schematic straight back to each arc in fine plans and 3D. Single vanes stay open. See `duct-top-bottom-taps-and-tees`. Use an id with `swap_fitting`, `routes.branch({ fittings })`, or a system's design. `ctx.edit({ type: "swap_fitting", fittingId, family: "duct.transition.eccentric", params: { flat: "top" } })` makes a reducer flat on one side (`top` | `bottom` | `left` | `right`, read looking from its `a` end, the duct that stays, to the duct that moves; on a riser, the sides of its own section). The duct beyond its small end moves onto the shifted centreline with its taps, branches and fittings; level runs move, plumb ones stretch, and a run that ends on a fixed part refuses and names it. Swapping to concentric, or changing `flat`, moves it back the same way, and swapping to the same type again re-seats a run found off its reducer (example `flat-top-reducers`). A cap (`duct.cap.flat`) isn't placed on its own: `capEnd: true` on `routes.along`, `routes.branch` or `routes.drop` closes the route's last point with one.
 
 ```ts
 fittingTypes(ctx: ScriptContext, filter?: { domain?: "duct" | "pipe"; service?: "water" | "drainage" | "vent" | "gas" }): readonly FittingFamily[]
 ```
 
-Topics: fitting types, fitting library, elbows, takeoffs, pipe fittings, catalogue, SMACNA, rectangular tee, turning vanes, double wall vanes, duct fittings, mitred elbow, bullhead tee, pants wye, twin-elbow, swap_fitting, swap fitting, change fitting type, eccentric reducer, eccentric transition, flat top, flat on top, flat bottom, flat side, top of duct, concentric, reducer off the duct, reducer misaligned, reducer off centre, re-seat reducer
+Topics: fitting types, fixture trap, P-trap, trap seal, tailpiece, fitting library, elbows, takeoffs, pipe fittings, catalogue, SMACNA, rectangular tee, turning vanes, double wall vanes, duct fittings, mitred elbow, bullhead tee, pants wye, twin-elbow, swap_fitting, swap fitting, change fitting type, eccentric reducer, eccentric transition, flat top, flat on top, flat bottom, flat side, top of duct, concentric, reducer off the duct, reducer misaligned, reducer off centre, re-seat reducer
 
 <details><summary>Example script</summary>
 
