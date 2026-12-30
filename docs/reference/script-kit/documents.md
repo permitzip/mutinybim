@@ -19,7 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.billOfMaterialsSchedule`](#documentsbillofmaterialsschedule): Create a live bill of materials schedule view: one row per part type (family and type) with its count, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver.
 - [`documents.runBillOfMaterialsSchedule`](#documentsrunbillofmaterialsschedule): Create a live bill of materials by length: one row per system with runs (busway, cable tray, duct, pipe), with its sizes, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, LONG LEAD over longLeadOver, and the centreline LENGTH. systemKinds keeps only those kinds.
 - [`documents.longLeadTimelineSchedule`](#documentslongleadtimelineschedule): Create a live long-lead timeline schedule view: one row per long-lead type and 4D stage with the lead time and its source, the stage, NEED BY (the stage's planned start) and ORDER BY (that date less the lead time), earliest order-by first.
-- [`documents.spoolSheets`](#documentsspoolsheets): Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system.
+- [`documents.spoolSheets`](#documentsspoolsheets): Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list (piece marks P1..), fittings (F1..), joints and checks (the {spool_sheet.SP_101} field, or .centre / .fabricator, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system.
 - [`documents.componentCatalogDigest`](#documentscomponentcatalogdigest): Pin one retained component catalog.
 - [`documents.reviewComponentRatings`](#documentsreviewcomponentratings): Compare exactly matching variant and measured conditions.
 - [`documents.censusSpecReferences`](#documentscensusspecreferences): Census section references in a spec_sheet against a table of contents with explicit coverage (complete, partial or stale) and freshness checks.
@@ -31,14 +31,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.stagePublicationMetadata`](#documentsstagepublicationmetadata): Stage the exact reviewed registry and an optional fresh native paper draft for ordinary model approval.
 - [`documents.reviewAudienceDates`](#documentsreviewaudiencedates): Preview dates explicitly scoped for one receiving audience.
 - [`documents.issueVariantPlan`](#documentsissuevariantplan): Preview the named inclusion list of native plan walls and static paper notes on the working model.
-- [`documents.recordSetPlan`](#documentsrecordsetplan): Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check).
+- [`documents.recordSetPlan`](#documentsrecordsetplan): Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now.
 - [`documents.recordSetCheck`](#documentsrecordsetcheck): Place a live record set check table on a sheet (not one the record set holds): each recorded sheet against how it prints now (MATCHES RECORD, CHANGED SINCE RECORD, SHEET DELETED), the page fingerprints, the issued PDF digests, the record digest (sha512) and the attached signature's algorithm, signer and key. record: a ready plan from documents.recordSetPlan or an issued manifest; signature only with a manifest.
-- [`documents.verifyRecordSet`](#documentsverifyrecordset): Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime).
+- [`documents.verifyRecordSet`](#documentsverifyrecordset): Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against trusted ML-DSA-87 public keys (or interim P-384 trustedInterimKeys paired with a mandatory server-side ML-DSA-87 counter-signature). status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). signingMode reports ml-dsa-87 or es384+ml-dsa-87.
 - [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
 - [`documents.designFactEvidence`](#documentsdesignfactevidence): Read one saved native design fact's value, version and public evidence pins.
 - [`documents.phaseReadiness`](#documentsphasereadiness): Review declared phase dependencies and exact deliverable inputs.
 - [`documents.reviewAssignments`](#documentsreviewassignments): Show who reviews each declared deliverable, when each revision of the file reached them and what they answered (accepted, changes-requested, declined).
-- [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
+- [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest or record-set manifest and the digest measured from its exact issued page to cite receipt of the sheet in a deliverable matrix.
 - [`documents.technicalRoomFit`](#documentstechnicalroomfit): Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis.
 - [`documents.titleBlockDefinition`](#documentstitleblockdefinition): Set `borderStyles` for left, top, right, bottom and strip independently (solid, dashed or hidden).
 - [`documents.placePdf`](#documentsplacepdf): Place a vector PDF page on a drawing sheet.
@@ -255,7 +255,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.placeDetailAssembly`](#documentsplacedetailassembly): Expands a registered 2D detail assembly onto a detail view or sheet; returns item ids.
 - [`documents.sheetContentLibrary`](#documentssheetcontentlibrary): Lists built-in and pack specification sheets, discipline legends, and detail assemblies.
 - [`documents.formKinds`](#documentsformkinds): The form schedule kinds the model's add-ons offer (panel, switchboard, feeder, connection_types, equipment_connections, lighting_controls…) and whether each is the schedule of one element.
-- [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, optional `rules` (a load read's rules.id) for code demand factors, and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign.
+- [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, omit `rules` to follow the model's recorded electrical code (`code_of_record.electrical` / `jurisdiction`) or pass `rules` (a load read's rules.id or saved profile name) to pin a specific edition or profile (prints a mismatch note when it differs from the project's recorded code), and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
 
@@ -1655,36 +1655,36 @@ export default defineScript({
 
 ## documents.spoolSheets
 
-Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Beside each block, an isometric of the spool alone: a saved 3D view (south-west, orthographic, fine detail) cropped round its pipe and fittings, with everything else in that box hidden in the view; it needs reads: { all: true }, and isometric: false leaves the block alone. Nothing is typed in: move a segment or change a fitting and the sheet follows at the next print. Refuses a spool no segment carries and a sheet number already used.
+Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list (piece marks P1..), fittings (F1..), joints and checks (the {spool_sheet.SP_101} field, or .centre / .fabricator, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Pass cutRule: "fabricator" with takeoutTable (or store one first via routes.setSpoolTakeouts) to use explicit fabricator take-outs. Beside each block, an annotated isometric of the spool alone: a locked orthographic 3D view cropped round its pipe and fittings with piece marks, fitting marks and cut-length 3D dimensions, with everything else in that box hidden in the view; it needs reads: { all: true }, isometric: false leaves the block alone, and annotateIsometric: false leaves the isometric bare. Refuses a spool no segment carries and a sheet number already used.
 
 ```ts
 spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets
 ```
 
-Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, field joint, shop weld, spool schedule, live sheet, field block, spool isometric, isometric, iso, 3D view
+Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, takeout table, fabricator, piece mark, field joint, shop weld, spool schedule, live sheet, field block, spool isometric, isometric, iso, 3D view, dimension
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ * Prefab pipe spools, one shop sheet per spool with cut lengths, piece marks,
+ * cut-length dimensions on the isometric, over-long splitting, and fabricator
+ * take-out tables.
  *
- * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * The script routes a 4 in. steel chilled water header (26 ft, an elbow, then
  * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
- * 32 ft that split at branches. The header and its tee and elbow become one
- * spool; the branch is its own, joined to the header's tee in the field. It
- * stores them, reads each spool's cut list (centre to centre, less each
- * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ * 20 ft that split at branches and split any over-long segment cleanly
+ * (`splitLongSegments: true`). The 26 ft leg gets a planned field-joint split
+ * clear of its tee; `routes.makeSpools` applies the planned split and tags
+ * each spool. It reads each spool's cut list under both the default model
+ * take-outs and an explicit fabricator take-out table (`cutRule: "fabricator"`),
+ * and draws one shop sheet per spool plus a spool schedule.
  *
- * Each spool sheet also gets an isometric of the spool alone: a saved 3D view
- * cropped round the spool's pipe and fittings, with the other spool and
- * anything else in that box hidden in the view. Hiding needs the whole model,
- * so the script reads all of it; `isometric: false` leaves the block alone.
- *
- * Nothing on the sheets is typed in: each block reads the model at every
- * print, so stretching a leg or swapping a fitting changes the cut list, and
- * the isometric draws the spool's pipe from the model too.
+ * Each spool sheet gets an annotated isometric of the spool alone: a locked
+ * orthographic 3D view cropped round the spool's pipe and fittings with
+ * piece marks (`P1`, `P2`, ...), fitting marks (`F1`, `F2`, ...), and
+ * cut-length dimensions, with everything else in that box hidden in the view.
  *
  * Outside the building in the Showcase demo, on a separate synthetic system.
  *
@@ -1697,14 +1697,14 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
-  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  notes: { publicNote: "Worked example: prefab pipe spools with over-long splitting, fabricator take-outs, and annotated spool isometrics." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
     const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
     const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
     const header = routes.along(ctx, {
       level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
-      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(26, 0), ft(26, 10)],
     });
     const branch = routes.branch(ctx, {
       level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
@@ -1712,25 +1712,37 @@ export default defineScript({
     });
 
     const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
-      maxLength: units.ft(32), startNumber: "EX-101",
+      maxLength: units.ft(20), splitLongSegments: true, startNumber: "EX-101",
     });
+    ctx.report("Planned splits", proposal.splits ?? []);
     ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
     ctx.report("Problems", proposal.problems);
-    routes.makeSpools(ctx, proposal.spools);
+    routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits });
+
+    const fabricatorTable = {
+      name: "Shop Standard A",
+      weldGap: units.mm(3),
+      entries: [
+        { fittingType: "elbow" as const, nominal: units.in(4), takeout: units.in(6) },
+        { fittingType: "tee" as const, nominal: units.in(4), branchNominal: units.in(2), takeout: units.in(3.5), runHalf: units.in(4.125) },
+      ],
+    };
 
     for (const s of proposal.spools) {
       const t = routes.spoolTakeoff(ctx, s.number);
+      const fab = routes.spoolTakeoff(ctx, s.number, { cutRule: "fabricator", takeoutTable: fabricatorTable });
       ctx.report(`Spool ${s.number}`, {
-        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
-        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        pieces: t.pieces.map((p) => ({ mark: p.pieceMark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fabricatorCutIn: fab.pieces.map((p) => ({ mark: p.pieceMark, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.mark} ${f.label} ${f.size}`),
         joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
-        problems: t.problems.map((p) => p.message),
+        problems: [...t.problems, ...fab.problems].map((p) => p.message),
       });
     }
 
     const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
     ctx.report("Sheets", sheets);
-    ctx.label("Spool the example header and draw its shop sheets");
+    ctx.label("Split over-long pipe, spool the example header, and draw annotated shop sheets");
   },
 });
 ```
@@ -2242,13 +2254,13 @@ export default defineScript({
 
 ## documents.recordSetPlan
 
-Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.
+Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. When optional host provenance (lineageRole, lineageName, savedVersions) is supplied, verifies that the source really is an as_built copy or matching saved version. missing names references that match no single sheet; problems says, in words, what stops the issue (non-as-built copy, version mismatch, no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.
 
 ```ts
 recordSetPlan(ctx: ScriptContext, options: RecordSetPlanOptions): RecordSetPlan
 ```
 
-Topics: record set, record drawings, as built, as-built, closeout, issue, sign, seal, ml-dsa-87, fingerprint, drawing set
+Topics: record set, record drawings, as built, as-built, closeout, issue, sign, seal, ml-dsa-87, fingerprint, drawing set, provenance
 
 <details><summary>Example script</summary>
 
@@ -2368,13 +2380,13 @@ export default defineScript({
 
 ## documents.verifyRecordSet
 
-Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). Ed25519, P-256, RSA-2048 and every algorithm other than ml-dsa-87 read broken, with the reason. Needs no model; await it.
+Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against trusted ML-DSA-87 public keys (or interim P-384 trustedInterimKeys paired with a mandatory server-side ML-DSA-87 counter-signature). status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). signingMode reports ml-dsa-87 or es384+ml-dsa-87. Ed25519, P-256, RSA-2048 and standalone es384 without an ML-DSA-87 counter-signature read broken, with the reason. Needs no model; await it.
 
 ```ts
 verifyRecordSet(manifest: unknown, pdfDigests: Record<string, string>, envelope: unknown, options?: RecordSetVerifyInput): Promise<RecordSetCheck>
 ```
 
-Topics: record set, verify, signature, ml-dsa-87, post-quantum, pqc, sha512, record drawings, tamper, changed page
+Topics: record set, verify, signature, ml-dsa-87, es384, counter-signature, post-quantum, pqc, sha512, record drawings, tamper, changed page
 
 <details><summary>Example script</summary>
 
@@ -2682,13 +2694,13 @@ export default defineScript({
 
 ## documents.issuedDeliverableReceipt
 
-Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.
+Use a retained drawing-set manifest or record-set manifest and the digest measured from its exact issued page to cite receipt of the sheet in a deliverable matrix. Being issued does not mean signed; the host verifies record-set ML-DSA-87 signatures separately to mark rows Signed.
 
 ```ts
 issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt
 ```
 
-Topics: deliverable, issue manifest, exact sheet receipt, digest, drawing set
+Topics: deliverable, issue manifest, record set, exact sheet receipt, digest, drawing set, signed
 
 <details><summary>Example script</summary>
 
@@ -3541,13 +3553,13 @@ export default defineScript({
 
 ## documents.setView
 
-Set showClearanceOutlines to false to hide working clearances and service zones on this view and its sheets. Equipment stays visible and checks still run. To hide only the text use showClearanceLabels: false. `hideUnplacedMarks: true` on a plan hides section and elevation marks whose views are not placed on any sheet (`false` shows them again). `showInDisciplines` on a section or elevation controls which plan disciplines print its mark (`["architecture"]`, `["all"]`, `[]` to hide on every plan, or `null` to clear). `partMarkFilter: { disciplines: ["plumbing"] }` (or `categories`, or both) prints automatic marks only on those parts; the others still draw, placed tags stay, and null marks every part again (example `mark-one-trade`). An imported generic model filed under no discipline (`general`) counts under its IFC class's disciplines too, and one its file never identified only under `general`; after `equipment.setDiscipline` only the discipline given counts (example `imported-object-disciplines`). `typeMarkFallback: false` leaves a part whose own mark is blank unmarked instead of printing its type mark; placed tags stay (example `leave-blank-marks`). For a section or elevation, `{ level: null, markerLevelId: "L2" }` clears the storey filter and puts the marker on Level 2 plans. Give the level ID. Omit either field to keep it. `markerLevelId: null` follows the view level or all floors when unfiltered. Changing only `browserGroup` or `sortOrder` leaves the placed viewport unchanged, even when a live schedule has grown. Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup` (By discipline, use `Plumbing / Domestic Water` for a subfolder under the matching Plumbing heading, a plain label for a top-level folder, or null to clear), `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), the elements this view hides (`hideElements`, ids; a level's id removes its line and head from one section or elevation, see the hide-levels example; `[]` shows all), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed. `categoryOverrides` replaces the view's whole override map, so list every category to keep (`{}` clears them); `hideElements` replaces the hidden ids the same way. Load point markers and their designators are the `mep.load_point` category (Load points): `categoryOverrides: { "mep.load_point": { visible: false } }`, on the view or a template that locks `category_overrides`, hides them. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category. A category covers every class that names the same thing: `IFCWALL` also covers `IFCWALLSTANDARDCASE` and `IFCWALLELEMENTEDCASE` (slabs, doors, windows, columns, beams, members and plates alike), and `IFCFURNISHINGELEMENT` covers `IFCFURNITURE`, but `IFCWALL` never covers `IFCCURTAINWALL`; an entry for one exact class is an exception to its category. Each link named replaces its display, `null` resets it, links left out keep theirs. In a section or elevation, `cutFill: "material"` fills each layer of a cut wall, slab or roof by its own material (its `planCutFill` shade, lighter behind a hatch, and its `planCutHatch` or the drafting hatch of its `pattern`) at fine detail and 1:50 or larger; `"solid"`, the default, prints one grey (see the section-material-fills example). An option setView doesn't read is refused with the closest real one, never saved as an empty edit. Steel cast in concrete (bars, anchor rods, parts classed `struct.cast_in_part`) prints solid where a section cuts it, over the concrete's fill, at medium or fine detail and 1:32 or larger; `embeddedBeyond: true` also outlines what runs on past the cut inside the concrete. See the steel-in-concrete-section example. `halftoneElements: [ids]` greys those elements in this view only (halftone on screen and on paper, whatever their category or discipline says); `[]` puts them back in ink, and a hidden element stays hidden. `documents.viewSettings` reads them back as `halftoneElementIds`. `hatchedElements: [ids]` hatches the seen faces of those elements in this view only (diagonal lines like a drafting region's, hidden where something nearer covers the face), so they read on a black and white print; 3D views, sections and elevations draw it, `[]` clears it, a hidden element stays hidden, and `documents.viewSettings` reads it back as `hatchedElementIds`.
+Set showClearanceOutlines to false to hide working clearances and service zones on this view and its sheets. Equipment stays visible and checks still run. To hide only the text use showClearanceLabels: false. `hideUnplacedMarks: true` on a plan hides section and elevation marks whose views are not placed on any sheet (`false` shows them again). `showInDisciplines` on a section or elevation controls which plan disciplines print its mark (`["architecture"]`, `["all"]`, `[]` to hide on every plan, or `null` to clear). `partMarkFilter: { disciplines: ["plumbing"] }` (or `categories`, or both) prints automatic marks only on those parts; the others still draw, placed tags stay, and null marks every part again (example `mark-one-trade`). An imported generic model filed under no discipline (`general`) counts under its IFC class's disciplines too, and one its file never identified only under `general`; after `equipment.setDiscipline` only the discipline given counts (example `imported-object-disciplines`). `typeMarkFallback: false` leaves a part whose own mark is blank unmarked instead of printing its type mark; placed tags stay (example `leave-blank-marks`). For a section or elevation, `{ level: null, markerLevelId: "L2" }` clears the storey filter and puts the marker on Level 2 plans. Give the level ID. Omit either field to keep it. `markerLevelId: null` follows the view level or all floors when unfiltered. Changing only `browserGroup` or `sortOrder` leaves the placed viewport unchanged, even when a live schedule has grown. Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup` (By discipline, use `Plumbing / Domestic Water` for a subfolder under the matching Plumbing heading, a plain label for a top-level folder, or null to clear), `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), the elements this view hides (`hideElements`, ids; a level's id removes its line and head from one section or elevation, see the hide-levels example; `[]` shows all), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed. `categoryOverrides` merges into the view's existing override map: omitted categories keep their overrides, named categories replace theirs, `{ pipe: null }` clears one category, and `{}` or `null` clears every override (`hideElements` replaces the hidden ids list). Load point markers and their designators are the `load_point` view category (class `mep.load_point`, Load points): hide them via `hide: ["load_point"]`, `categoryOverrides: { load_point: { visible: false } }` (or `"mep.load_point"`), on the view or a template that locks `category_overrides`, or individually via `hideElements: [loadPointId]`. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category. A category covers every class that names the same thing: `IFCWALL` also covers `IFCWALLSTANDARDCASE` and `IFCWALLELEMENTEDCASE` (slabs, doors, windows, columns, beams, members and plates alike), and `IFCFURNISHINGELEMENT` covers `IFCFURNITURE`, but `IFCWALL` never covers `IFCCURTAINWALL`; an entry for one exact class is an exception to its category. Each link named replaces its display, `null` resets it, links left out keep theirs. In a section or elevation, `cutFill: "material"` fills each layer of a cut wall, slab or roof by its own material (its `planCutFill` shade, lighter behind a hatch, and its `planCutHatch` or the drafting hatch of its `pattern`) at fine detail and 1:50 or larger; `"solid"`, the default, prints one grey (see the section-material-fills example). An option setView doesn't read is refused with the closest real one, never saved as an empty edit. Steel cast in concrete (bars, anchor rods, parts classed `struct.cast_in_part`) prints solid where a section cuts it, over the concrete's fill, at medium or fine detail and 1:32 or larger; `embeddedBeyond: true` also outlines what runs on past the cut inside the concrete. See the steel-in-concrete-section example. `halftoneElements: [ids]` greys those elements in this view only (halftone on screen and on paper, whatever their category or discipline says); `[]` puts them back in ink, and a hidden element stays hidden. `documents.viewSettings` reads them back as `halftoneElementIds`. `hatchedElements: [ids]` hatches the seen faces of those elements in this view only (diagonal lines like a drafting region's, hidden where something nearer covers the face), so they read on a black and white print; 3D views, sections and elevations draw it, `[]` clears it, a hidden element stays hidden, and `documents.viewSettings` reads it back as `hatchedElementIds`.
 
 ```ts
 setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void
 ```
 
-Topics: showClearanceOutlines, showClearanceLabels, hideUnplacedMarks, hide unplaced marks, unplaced section marks, unplaced elevation marks, views not on a sheet, showInDisciplines, hide elevation mark, hide section mark, partMarkFilter, marks by trade, filter part marks, typeMarkFallback, blank mark, suppress type mark, hide clearances, clearance outlines, working space, dashed boxes, RCP, halftoneElements, grey out elements, halftone element, greyed in one view, hatchedElements, hatch elements, hatch in a view, black and white print, embeddedBeyond, embedded steel, steel in concrete, markerLevelId, clear section level, reset elevation level, section marker floor, view, view range, under-slab, viewBottom, viewDepth, viewDepthMm, level above, browser group, browserGroup, view folders, view subfolder, discipline folders, nested views, group views, sort order, detail level, symbolScale, annotative, category overrides, single line, double line, schematic, line code, stacked runs, offsetStackedRuns, stackedRunSpacingMm, stackedRunCallout, wall chase, chase tag, schematic offset, section references, tags, callouts, hide drafting, enlarged plan, diagramHints, diagram hints, compact, maxWidthMm, run_labels, pipe_labels, run_insulation, part_marks, space_labels, room_labels, explicit_tags, hide pipe labels, hide room labels, hide insulation, site imagery, aerial, ortho underlay, lock view, locked 3d view, annotate 3d view, freeze camera, references, linked model display, hide linked category, IFCCOVERING, hideElements, hide level, level line, cutFill, cut fill, section material fill, layer hatch, poche, wall section, IFCWALLSTANDARDCASE, standard case walls
+Topics: showClearanceOutlines, showClearanceLabels, hideUnplacedMarks, hide unplaced marks, unplaced section marks, unplaced elevation marks, views not on a sheet, showInDisciplines, hide elevation mark, hide section mark, partMarkFilter, marks by trade, filter part marks, typeMarkFallback, blank mark, suppress type mark, hide clearances, clearance outlines, working space, dashed boxes, RCP, halftoneElements, grey out elements, halftone element, greyed in one view, hatchedElements, hatch elements, hatch in a view, black and white print, embeddedBeyond, embedded steel, steel in concrete, markerLevelId, clear section level, reset elevation level, section marker floor, view, view range, under-slab, viewBottom, viewDepth, viewDepthMm, level above, browser group, browserGroup, view folders, view subfolder, discipline folders, nested views, group views, sort order, detail level, symbolScale, annotative, category overrides, merge categoryOverrides, load_point, mep.load_point, hide load points, single line, double line, schematic, line code, stacked runs, offsetStackedRuns, stackedRunSpacingMm, stackedRunCallout, wall chase, chase tag, schematic offset, section references, tags, callouts, hide drafting, enlarged plan, diagramHints, diagram hints, compact, maxWidthMm, run_labels, pipe_labels, run_insulation, part_marks, space_labels, room_labels, explicit_tags, hide pipe labels, hide room labels, hide insulation, site imagery, aerial, ortho underlay, lock view, locked 3d view, annotate 3d view, freeze camera, references, linked model display, hide linked category, IFCCOVERING, hideElements, hide level, level line, cutFill, cut fill, section material fill, layer hatch, poche, wall section, IFCWALLSTANDARDCASE, standard case walls
 
 Search phrases: hide unplaced section marks, hide elevation marks not placed on a sheet, hide section marks of unplaced views, showInDisciplines on elevation, grey out some elements in one view, show earlier work halftone, show the rebar inside the concrete in a section, steel hidden by the concrete in a section, show each wall layer's material in a section, hatch the layers of a cut wall
 
@@ -3801,7 +3813,7 @@ export default defineScript({
 
 ## documents.sheetSet
 
-Create or update a saved, named, ordered sheet set (`kind: "sheet_set"`) storing stable live sheet IDs in authored print order (`sheets` accepts saved sheet IDs or numbers, each at most once, plus optional `purpose`). Supply `id` to target only that ID, or omit it to match by name. Pass the saved set's ID or name to `documents.exportModel(ctx, { format: "pdf", scope: { sheetSet } })` to print its pages in saved order. Deleting a set never deletes source sheets; deleting a member sheet removes it cleanly from every set that lists it. See sheet-sets.
+Create or update a saved, named, ordered sheet set (`kind: "sheet_set"`) storing stable live sheet IDs in authored print order (`sheets` accepts saved sheet IDs or numbers, each at most once, plus optional `purpose`). Supply `id` to target only that ID, or omit it to match by name. To reuse a printed number in separate packages, set a distinct `numberingScope` per package on `documents.sheet` and pass the returned sheet IDs to each set. See scoped-sheet-packages. Pass the saved set's ID or name to `documents.exportModel(ctx, { format: "pdf", scope: { sheetSet } })` to print its pages in saved order. Deleting a set never deletes source sheets; deleting a member sheet removes it cleanly from every set that lists it. See sheet-sets.
 
 ```ts
 sheetSet(ctx: ScriptContext, spec: SheetSetSpec): string
@@ -6152,7 +6164,7 @@ export default defineScript({
 
 ## documents.renderSheet
 
-Queues a PNG image of one sheet (by live ID, then number, then unique title, in that order). Read the sheet kind for title lookup. Ambiguous matches fail. The image is to be rasterized by the host and returned directly in bim_run_script's answer. By default, the preview creates no entry in Files. Pass `save: true` (with optional `fileName`) to also save the PNG to the exact model or copy's Files page and return an authenticated download link in `exported_files`. `regionMm` is in PAPER millimetres from the sheet's top-left corner (y down), not model millimetres. Set `linkedModels: false` to omit linked plans and 3D context. In MutinyBIM Web a plan on an open proposal draws the same linked underlays as on Main. `render_note` says when underlays are left out and why. Size and limits are as in `documents.renderView`: `maxPx` is a ceiling, `longEdgePx` a target.
+Queues a PNG image of one sheet (by live ID, then number, then unique title, in that order). Read the sheet kind for title lookup. Ambiguous matches fail. The image is rasterized by the host and returned directly in bim_run_script's answer. When a preview script also stages edits, the preview PNG renders the staged edits (`staged_preview: true` in `rendered_images`) while leaving the saved model revision untouched until `bim_apply_output`. By default, the preview creates no entry in Files. Pass `save: true` (with optional `fileName`) to also save the PNG to the exact model or copy's Files page and return an authenticated download link in `exported_files`. `regionMm` is in PAPER millimetres from the sheet's top-left corner (y down), not model millimetres. Set `linkedModels: false` to omit linked plans and 3D context. In MutinyBIM Web a plan on an open proposal draws the same linked underlays as on Main. `render_note` says when underlays are left out and why. Size and limits are as in `documents.renderView`: `maxPx` is a ceiling, `longEdgePx` a target.
 
 ```ts
 renderSheet(ctx: ScriptContext, sheetRef: string, opts?: { label?: string; regionMm?: RenderBox; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; highlightIds?: readonly string[]; linkedModels?: boolean; dpi?: number; maxPx?: number; longEdgePx?: number; save?: boolean; fileName?: string }): ScriptRenderRequest
@@ -6181,7 +6193,7 @@ export default defineScript({
 
 ## documents.renderView
 
-Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer. By default, the preview creates no entry in Files. Pass `save: true` (with optional `fileName`) to also save the PNG to the exact model or copy's Files page and return an authenticated download link in `exported_files`. Crop with one of: regionMm, paper millimetres from the image's top-left corner, the same on every view and sheet (the answer's region_mm is in these units; the view's paper is its crop at its scale plus a 10 mm margin); modelRegion, model coordinates (plan x/y; give z too for a section or elevation, which shows z up the page), which the host places on the view's paper through the view's own mapping; or around: [ids] (with padding, default 1 m), the elements' boxes. Every coordinate is a number of millimetres or a length (units.ft(53.5)). A region off the view's paper is refused in words (render_note) rather than shrunk to a corner. A saved 3D view prints from its camera, clipped to its 3D crop box (one saved without a box frames the heights it prints, not a fixed 0–30 ft), with floor slabs, roofs and ceilings drawn as solids that hide what is behind them, and linked models (the architect's IFC) as halftone context unless `linkedModels: false`. Size: `dpi` (default 150) draws the paper at that resolution; `maxPx` (default 1800, at most 2400) is a ceiling on the longest side and never enlarges, so a small region at 150 dpi stays small; `longEdgePx` instead of `dpi` asks for that many pixels on the longest side, up to 400 dpi. The answer gives width_px, height_px, the dpi drawn and `sized_by`: dpi, max_px, long_edge_px or dpi_limit. A run's pictures share 30 s and 2 GB on the host; past that, the finished ones still come back with the script's other results, and render_note names the ones not drawn: give the view a tighter 3D crop box, set `linkedModels: false`, or render fewer in one run.
+Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer. When a preview script also stages edits, the preview PNG renders the staged edits (`staged_preview: true` in `rendered_images`) while leaving the saved model revision untouched until `bim_apply_output`. By default, the preview creates no entry in Files. Pass `save: true` (with optional `fileName`) to also save the PNG to the exact model or copy's Files page and return an authenticated download link in `exported_files`. Crop with one of: regionMm, paper millimetres from the image's top-left corner, the same on every view and sheet (the answer's region_mm is in these units; the view's paper is its crop at its scale plus a 10 mm margin); modelRegion, model coordinates (plan x/y; give z too for a section or elevation, which shows z up the page), which the host places on the view's paper through the view's own mapping; or around: [ids] (with padding, default 1 m), the elements' boxes. Every coordinate is a number of millimetres or a length (units.ft(53.5)). A region off the view's paper is refused in words (render_note) rather than shrunk to a corner. A saved 3D view prints from its camera, clipped to its 3D crop box (one saved without a box frames the heights it prints, not a fixed 0–30 ft), with floor slabs, roofs and ceilings drawn as solids that hide what is behind them, and linked models (the architect's IFC) as halftone context unless `linkedModels: false`. Size: `dpi` (default 150) draws the paper at that resolution; `maxPx` (default 1800, at most 2400) is a ceiling on the longest side and never enlarges, so a small region at 150 dpi stays small; `longEdgePx` instead of `dpi` asks for that many pixels on the longest side, up to 400 dpi. The answer gives width_px, height_px, the dpi drawn and `sized_by`: dpi, max_px, long_edge_px or dpi_limit. A run's pictures share 30 s and 2 GB on the host; past that, the finished ones still come back with the script's other results, and render_note names the ones not drawn: give the view a tighter 3D crop box, set `linkedModels: false`, or render fewer in one run.
 
 ```ts
 renderView(ctx: ScriptContext, viewRef: string, opts?: { label?: string; regionMm?: RenderBox; modelRegion?: RenderBox; around?: readonly string[]; padding?: Measure; highlightIds?: readonly string[]; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; linkedModels?: boolean; dpi?: number; maxPx?: number; longEdgePx?: number; save?: boolean; fileName?: string }): ScriptRenderRequest
@@ -10803,7 +10815,7 @@ export default defineScript({
 
 ## documents.formSchedule
 
-A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, optional `rules` (a load read's rules.id) for code demand factors, and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place. Leave name off and a schedule of one element is named for that element.
+A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, omit `rules` to follow the model's recorded electrical code (`code_of_record.electrical` / `jurisdiction`) or pass `rules` (a load read's rules.id or saved profile name) to pin a specific edition or profile (prints a mismatch note when it differs from the project's recorded code), and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place. Leave name off and a schedule of one element is named for that element.
 
 ```ts
 formSchedule(ctx: ScriptContext, spec: FormScheduleSpec): string

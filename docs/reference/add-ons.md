@@ -26,7 +26,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Catalog record types | 6 |
 | Commands | 2 |
 | Connection fields | 3 |
-| Demand rule sets | 12 |
+| Demand rule sets | 14 |
 | Derived-zone rules | 1 |
 | Design limit defaults | 7 |
 | Diagram graphs | 3 |
@@ -70,7 +70,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 5 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 134 |
+| Built-in part types | 136 |
 | Calculation sheets | 10 |
 | Calculations | 16 |
 | Catalog record types | 2 |
@@ -97,7 +97,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Network adapters | 1 |
 | Network couplings | 1 |
 | Pack reads | 10 |
-| Parameter sets | 1 |
+| Parameter sets | 2 |
 | Pipe products | 16 |
 | Pipe run checks | 2 |
 | Proposers | 1 |
@@ -107,7 +107,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Services that allow intentional open ends | 2 |
 | Services that branch off other services | 2 |
 | Sheet chart kinds | 2 |
-| Starter connection types | 92 |
+| Starter connection types | 94 |
 | System words | 1 |
 | Tag style presets | 10 |
 | Values a guest's walk reads | 1 |
@@ -241,8 +241,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Bodies by class | 26 |
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
-| Calculation sheets | 35 |
-| Calculations | 53 |
+| Calculation sheets | 41 |
+| Calculations | 59 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
