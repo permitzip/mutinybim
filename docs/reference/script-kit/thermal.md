@@ -16,8 +16,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
 - [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit.
+- [`thermal.checkCfdMeshes`](#thermalcheckcfdmeshes): Compare two or three successively finer runs of one case.
 - [`thermal.importVelocityFrames`](#thermalimportvelocityframes): Import external XYZ velocities for read-only playback in Thermal & loads.
 - [`thermal.importDesignDay`](#thermalimportdesignday): Save one external EnergyPlus design day on placed equipment.
+- [`thermal.occupiedAirSpeed`](#thermaloccupiedairspeed): Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit.
 - [`thermal.unitAirStates`](#thermalunitairstates): Read the saved EnergyPlus result of one packaged unit.
 - [`thermal.ventilationResult`](#thermalventilationresult): Read the saved CO2 and outdoor airflow of a unit, or the CO2 of a room, from an EnergyPlus run with `ventilation` and `writeback: true`.
 - [`thermal.placeVentilationChart`](#thermalplaceventilationchart): Place a live chart of a unit's saved EnergyPlus run on a sheet, over one design day. `show: "co2"` draws its CO2 sensor against its most crowded room. `show: "outdoor_air"` draws the outdoor airflow against what the rooms need for the people in them, and the minimum the control asks for. `designDay` defaults to the one with the most CO2.
@@ -681,6 +683,44 @@ export default defineScript({
 
 </details>
 
+## thermal.checkCfdMeshes
+
+Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only.
+
+```ts
+checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult
+```
+
+Topics: CFD convergence, mesh sensitivity, mass balance residual, grid refinement
+
+Search phrases: CFD convergence, mesh sensitivity, mass balance residual, grid refinement
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const base = { caseId: "reception", inletKgS: 1, outletKgS: 0.999, residuals: { p: 0.0001, U: 0.0002 } };
+    ctx.report("Mesh screen", thermal.checkCfdMeshes({
+      limits: { residual: 0.001, relativeImbalance: 0.01, speedDeltaMps: 0.02 },
+      runs: [
+        { ...base, runId: "coarse", cells: 8000, speedMps: { desk: 0.24 } },
+        { ...base, runId: "fine", cells: 64000, speedMps: { desk: 0.31 } },
+      ],
+    }));
+  },
+});
+```
+
+</details>
+
 ## thermal.importVelocityFrames
 
 Import external XYZ velocities for read-only playback in Thermal & loads. Open Airflow playback and choose Show in 3D to orbit direction arrows at the sampled elevations. Use reads: { all: true } and a dedicated floor plan. Give 2 to 60 increasing times in seconds, one [vx, vy, vz] in model axes in m/s or null per cell, X fastest then Y then Z. The first centre is x0Mm, y0Mm. Use positive dxMm, dyMm and 1 to 8 increasing absolute elevations in zMm. Limit nx and ny to 24 each, 512 cells per frame and 4096 samples in total. Mask outside cells. The plan prints only the zero-based printFrame and printLayer. Reserve 18 mm below the grid on paper. Refresh with replacesRunId, a new runId, later UTC ranAt and the same space and grid. Changed watched inputs hide stale results. The caller supplies all samples.
@@ -793,6 +833,44 @@ export default defineScript({
     ctx.report("Synthetic design-day refresh", { view, data, points: after.series[0]?.points.length,
       beforeKw: before.series[0]?.points[39]?.y, afterKw: after.series[0]?.points[39]?.y, status: after.statuses });
     ctx.label("Refresh design day on M-791");
+  },
+});
+```
+
+</details>
+
+## thermal.occupiedAirSpeed
+
+Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance.
+
+```ts
+occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult
+```
+
+Topics: occupied zone velocity, draft risk, occupied air speed, comfort probes
+
+Search phrases: occupied zone velocity, draft risk, occupied air speed, comfort probes
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const viewId = "plan-m715-low";
+    if (!ctx.model.find(viewId)) {
+      ctx.report("Input", "Import velocity playback and select its run and occupied cells, or use Showcase M-715.");
+      return;
+    }
+    ctx.report("Reception seats, illustrative speed limit", thermal.occupiedAirSpeed(ctx, {
+      viewId, runId: "demo", limitMps: 0.2, cells: [[1, 1, 0], [2, 4, 0]],
+    }));
   },
 });
 ```

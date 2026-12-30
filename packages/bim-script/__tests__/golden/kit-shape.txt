@@ -190,6 +190,7 @@ building.occupancy :: occupancy(ctx: ScriptContext, spaces?: readonly string[]):
 building.opening :: opening(ctx: ScriptContext, spec: CasedOpeningSpec): string
 building.openingHole :: openingHole(ctx: ScriptContext, openingId: string): OpeningHole
 building.openingSill :: openingSill(ctx: ScriptContext, openingId: string): number
+building.overheadDoor :: overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string
 building.passageBottleneckEvidence :: passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence
 building.pathOfTravel :: pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult
 building.pathOfTravelInPhases :: pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult
@@ -254,6 +255,7 @@ building.setStairArrival :: setStairArrival(ctx: ScriptContext, stairId: string,
 building.setStile :: setStile(ctx: ScriptContext, ids: string | readonly string[], width: Measure | null): void
 building.setType :: setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void
 building.setUnitSystem :: setUnitSystem(ctx: ScriptContext, unitSystem: "imperial" | "metric"): void
+building.setValueBasis :: setValueBasis(ctx: ScriptContext, write: ValueBasisWrite): void
 building.setWallBase :: setWallBase(ctx: ScriptContext, wallIds: string | readonly string[], base: WallBase): void
 building.setWallEndAttachment :: setWallEndAttachment(ctx: ScriptContext, wallId: string, end: "start" | "end", target: { readonly wallId: string; readonly part: "start" | "end" | "face" } | null): void
 building.setWallSupport :: setWallSupport(ctx: ScriptContext, spec: SetWallSupportSpec): SupportStatus
@@ -292,6 +294,7 @@ building.turningSpace :: turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec
 building.unanchor :: unanchor(ctx: ScriptContext, element: string): void
 building.unbuttFooting :: unbuttFooting(ctx: ScriptContext, spec: { readonly strip: string; readonly from?: readonly string[] }): { strip: string; released: string[]; pads: string[] }
 building.unlock :: unlock(ctx: ScriptContext, elementIds: string | readonly string[]): void
+building.valueBasisResult :: valueBasisResult<T>(ctx: ScriptContext, inputs: readonly (ValueRef | ValueBasisResult)[], calculate: (values: readonly unknown[]) => T): ValueBasisResult<T>
 building.wall :: wall(ctx: ScriptContext, spec: WallSpec): string
 building.wallGapRepairPreview :: wallGapRepairPreview(ctx: ScriptContext, spec: { level: string; inside: PlanPoint }): WallGapRepairPreview
 building.wallOpening :: wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string
@@ -948,6 +951,8 @@ markups.sheetsWithMarkups :: sheetsWithMarkups(ctx: ScriptContext, opts?: { stat
 markups.updatePdf :: updatePdf(ctx: ScriptContext, id: string, changes: Partial<PdfMarkupSpec>, expectedVersion?: number): void
 markups.viewsWithMarkups :: viewsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | "all" }): readonly MarkedViewSummary[]
 mechanical.airBalance :: airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): AirBalanceResult
+mechanical.compareDuctRoutes :: compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison
+mechanical.compareDuctSize :: compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison
 mechanical.compareNativeDesignDayRuns :: compareNativeDesignDayRuns(baseline: SavedNativeDesignDayRun, candidate: SavedNativeDesignDayRun): DesignDayComparison
 mechanical.connectDiffusers :: connectDiffusers(ctx: ScriptContext, spec: ConnectDiffusersSpec): ConnectDiffusersResult
 mechanical.createSchematicView :: createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult
@@ -970,6 +975,7 @@ mechanical.outdoorAirDelivery :: outdoorAirDelivery(ctx: ScriptContext, spec: Ou
 mechanical.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlaceMechanicalAccessorySpec): PlaceMechanicalAccessoryResult
 mechanical.placeDamper :: placeDamper(ctx: ScriptContext, spec: PlaceDamperSpec): PlaceMechanicalAccessoryResult
 mechanical.placeLoadReport :: placeLoadReport(ctx: ScriptContext, sheetRef: string, options: PlaceLoadReportOptions): string
+mechanical.previewAirflowChange :: previewAirflowChange(ctx: ScriptContext, spec: AirflowChangeSpec): AirflowChangeImpact
 mechanical.psychrometrics :: psychrometrics(ctx: ScriptContext, spec: PsychrometricsSpec): PsychrometricsResult
 mechanical.roomCrosstalk :: roomCrosstalk(ctx: ScriptContext, spec: RoomCrosstalkSpec): RoomCrosstalkResult
 mechanical.saveDuctCutList :: saveDuctCutList(ctx: ScriptContext, name: string, list: DuctCutListSettings): SavedDuctCutList
@@ -1126,6 +1132,7 @@ routes.pipe :: pipe(nominal: Measure, material: PipeMaterial): RunSize
 routes.placeAnchorPoints :: placeAnchorPoints(ctx: ScriptContext, spec: PlaceAnchorPointsSpec): string
 routes.placeHanger :: placeHanger(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; type?: string; rods: Measure | "to_structure"; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly rodLengthMm: number }
 routes.planLRoute :: planLRoute(from: { x: Measure; y: Measure }, to: { x: Measure; y: Measure }, opts?: { startDir?: { x: number; y: number }; endDir?: { x: number; y: number }; workFrameDeg?: number; minLeg?: Measure }): readonly { x: Measure; y: Measure }[] | null
+routes.previewDelete :: previewDelete(ctx: ScriptContext, spec: DeleteRunSpec): RunDeletePreview
 routes.proposeSpools :: proposeSpools(ctx: ScriptContext, segmentIds: readonly string[], options?: ProposeSpoolsOptions): SpoolProposal
 routes.reachableFrom :: reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability
 routes.rect :: rect(width: Measure, height: Measure): RunSize
@@ -1360,6 +1367,7 @@ structural.woodPurchaseOf :: woodPurchaseOf(ctx: ScriptContext, id: string): Woo
 structural.woodSchedulesOf :: woodSchedulesOf(ctx: ScriptContext, id: string): WoodSchedulesInfo
 structural.woodTakeoff :: woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo
 thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult
+thermal.checkCfdMeshes :: checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult
 thermal.compareMeasured :: compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
 thermal.compareScenarios :: compareScenarios(ctx: ScriptContext, scenarios: readonly ScenarioOverlay[], opts?: CompareScenariosOptions): ScenarioComparisonReport
 thermal.compileEpJson :: compileEpJson(ctx: ScriptContext, spec?: CompileEpJsonSpec): CompileEpJsonResult
@@ -1371,6 +1379,7 @@ thermal.importDesignDay :: importDesignDay(ctx: ScriptContext, spec: { equipment
 thermal.importVelocityFrames :: importVelocityFrames(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "m/s", grid: { x0Mm: number, y0Mm: number, dxMm: number, dyMm: number, nx: number, ny: number, zMm: number[] }, frames: { seconds: number, vectors: ([number, number, number] | null)[] }[], printFrame: number, printLayer: number, watchedIds?: string[], replacesRunId?: string }): void
 thermal.listPerformanceData :: listPerformanceData(ctx: ScriptContext): PerformanceDataSummary
 thermal.listWeatherStations :: listWeatherStations(): readonly WeatherStationDescriptor[]
+thermal.occupiedAirSpeed :: occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult
 thermal.placeStagedRunChart :: placeStagedRunChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: StagedRunChartSpec): string
 thermal.placeVentilationChart :: placeVentilationChart(ctx: ScriptContext, sheet: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, spec: VentilationChartSpec): string
 thermal.returnPlenum :: returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec): ReturnPlenumPlaced
@@ -1606,6 +1615,7 @@ set_cast_in (kernel)
 set_classification (kernel)
 set_construction_stage (kernel)
 set_element_anchor (kernel)
+set_element_basis (kernel)
 set_element_class (kernel)
 set_element_linked_copy (kernel)
 set_element_locks (kernel)

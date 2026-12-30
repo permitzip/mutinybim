@@ -1358,6 +1358,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("unit-operating-model"),
   },
   {
+    name: "thermal.checkCfdMeshes",
+    summary: "Compare two or three successively finer runs of one case. Check mass closure, residuals and like-for-like probes against explicit tolerances. A pass is a numerical screen only.",
+    topics: ["CFD convergence", "mesh sensitivity", "mass balance residual", "grid refinement"],
+    searchPhrases: ["CFD convergence", "mesh sensitivity", "mass balance residual", "grid refinement"],
+    signature: "checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult",
+    example: kitExampleSource("cfd-mesh-check"),
+  },
+  {
     name: "thermal.importVelocityFrames",
     summary: "Import external XYZ velocities for read-only playback in Thermal & loads. Open Airflow playback and choose Show in 3D to orbit direction arrows at the sampled elevations. Use reads: { all: true } and a dedicated floor plan. Give 2 to 60 increasing times in seconds, one [vx, vy, vz] in model axes in m/s or null per cell, X fastest then Y then Z. The first centre is x0Mm, y0Mm. Use positive dxMm, dyMm and 1 to 8 increasing absolute elevations in zMm. Limit nx and ny to 24 each, 512 cells per frame and 4096 samples in total. Mask outside cells. The plan prints only the zero-based printFrame and printLayer. Reserve 18 mm below the grid on paper. Refresh with replacesRunId, a new runId, later UTC ranAt and the same space and grid. Changed watched inputs hide stale results. The caller supplies all samples.",
     topics: ["thermal", "CFD playback", "velocity frames", "airflow animation"],
@@ -1372,6 +1380,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     searchPhrases: ["import external energyplus results", "external energyplus results", "quarter hourly fan power", "refresh a design day"],
     signature: "importDesignDay(ctx: ScriptContext, spec: { equipmentId: string, controllerId?: string, sequenceId: string, seriesId: string, engineVersion: string, runId: string, ranAt: string, csv: string }): ChartDataSpec",
     example: kitExampleSource("design-day-chart"),
+  },
+  {
+    name: "thermal.occupiedAirSpeed",
+    summary: "Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit. Counts missing samples separately. This screen cannot establish ASHRAE 55 compliance.",
+    topics: ["occupied zone velocity", "draft risk", "occupied air speed", "comfort probes"],
+    searchPhrases: ["occupied zone velocity", "draft risk", "occupied air speed", "comfort probes"],
+    signature: "occupiedAirSpeed(ctx: ScriptContext, spec: OccupiedAirSpeedSpec): OccupiedAirSpeedResult",
+    example: kitExampleSource("occupied-air-speed"),
   },
   {
     name: "thermal.unitAirStates",
@@ -8321,6 +8337,7 @@ export interface WideFlangeSpec { readonly name: string; readonly depth: Measure
 export interface BeamBlockout { readonly along: Measure; readonly side: "left" | "right"; readonly length: Measure; readonly depth: Measure }
 export interface DoorSpec extends OpeningSpec { operation?: DoorOperation; hinge?: "left" | "right"; swing?: DoorSwing; handing?: DoorHanding; fireRating?: string; pocket?: boolean; glazedLeaf?: boolean; glazingDividers?: GlazingDividers; bottomRail?: Measure; stile?: Measure; glazingMaterial?: string }
 export interface SectionalDoorSpec extends OpeningSpec { newTypeId?: string; trackRadiusIn: 12 | 15; liftType: "standard" | "high_lift"; highLift?: Measure; sections?: number; operator?: "trolley" | "jackshaft"; operatorSide?: "left" | "right" }
+export interface OverheadDoorSpec extends OpeningSpec { kind: "sectional" | "rolling"; newTypeId?: string; liftType?: "standard" | "high_lift" | "vertical_lift" | "follow_roof"; trackSize?: Measure; trackRadius?: Measure; highLift?: Measure; roofPitchDeg?: number; sections?: number; springMount?: "front_header" | "rear_torsion"; hoodHeight?: Measure; hoodDepth?: Measure; guideWidth?: Measure; guideDepth?: Measure; slatHeight?: Measure; operator?: "manual" | "trolley" | "jackshaft" | "chain_hoist"; operatorSide?: "left" | "right"; operatorVoltageV?: number; operatorPhase?: "1" | "3"; operatorHp?: number; operatorVa?: number; headroom?: Measure; backroom?: Measure; sideroomLeft?: Measure; sideroomRight?: Measure; operatorService?: Measure; planningBasis?: string }
 export interface WindowSpec extends OpeningSpec { partitioning?: WindowPartitioning; glazingMaterial?: string }
 export type PassageSection = { readonly kind: "space_section"; readonly space: string; readonly from: PlanPoint; readonly to: PlanPoint } | { readonly kind: "door_opening"; readonly opening: string };
 export interface PassageBottleneckSpec { readonly level: string; readonly sections: readonly PassageSection[] }
@@ -12001,6 +12018,21 @@ export interface RecordEvidenceList {
   readonly recordId: string; readonly kind: string; readonly version: number; readonly status?: string;
   readonly rows: readonly RecordEvidenceRow[]; readonly unreadable: number; readonly sourceBytes: "not_opened";
 }
+export interface ValueRef { readonly elementId: string; readonly key?: string }
+export interface ValueBasisWrite extends ValueRef {
+  readonly basis: { readonly maturity: string; readonly source?: { readonly kind: string; readonly ref?: string }; readonly confidence?: "high" | "medium" | "low"; readonly at?: string } | null;
+}
+export interface BasisInput {
+  readonly elementId: string; readonly key?: string; readonly kind: string;
+  readonly basis: { readonly maturity: string; readonly source?: { readonly kind: string; readonly ref?: string }; readonly confidence?: string; readonly at?: string } | null;
+  readonly words: string; readonly from: "value" | "record" | "none";
+}
+export interface ValueBasisResult<T = unknown> {
+  readonly value: T; readonly inputs: readonly BasisInput[];
+  readonly weakest: string | null; readonly weakestWords: string | null;
+  readonly placeholders: readonly BasisInput[]; readonly notRecorded: readonly BasisInput[]; readonly unranked: readonly BasisInput[];
+  readonly summary: string;
+}
 export interface ConflictSource { readonly source: string; readonly says: string }
 export interface ConflictSpec {
   readonly id?: string; readonly number?: string; readonly about: string;
@@ -13033,6 +13065,22 @@ export interface PipeGradeChainEnd {
   readonly centreline: { readonly before: Measure; readonly after: Measure };
   readonly invert: { readonly before: Measure; readonly after: Measure } | null;
 }
+/** routes.deleteRun and routes.previewDelete: the run by one of prefix, handle, segment or ids. */
+export interface DeleteRunSpec {
+  readonly prefix?: string; readonly handle?: RouteHandle; readonly segment?: string; readonly ids?: readonly string[];
+  /** Default true. false keeps the branches and stacks that join the run. */
+  readonly includeSubBranches?: boolean;
+  readonly policy?: "disconnect" | "cascade"; readonly openEnds?: "refuse" | "cap" | "leave";
+}
+export interface RunDeletePiece { readonly id: string; readonly kind: string; readonly label: string }
+export interface RunDeletePreview {
+  readonly refused: string | null;
+  readonly selected: readonly RunDeletePiece[]; readonly alsoRemoved: readonly RunDeletePiece[];
+  readonly kept: readonly { readonly id: string; readonly label: string; readonly runIds: readonly string[] }[];
+  readonly opens: readonly { readonly elementId: string; readonly port: string; readonly label: string }[];
+  readonly capIds: readonly string[];
+  readonly tags: readonly { readonly id: string; readonly ownerId: string; readonly targetId: string }[];
+}
 export type PipeGradePreview =
   | { readonly status: "refused" | "not_checked"; readonly reason: string; readonly elementIds: readonly string[] }
   | { readonly status: "previewed"; readonly keep: "downstream" | "upstream"; readonly slope: Measure;
@@ -13887,6 +13935,28 @@ export interface RtuReview {
   readonly csv: string;
   readonly proof: "pass" | "pending" | "mismatch" | "inconclusive";
 }
+export interface DuctSizeCheck {
+  readonly size: RunSize;
+  readonly airway: RunSize;
+  readonly areaFt2: number;
+  readonly velocityFpm: number;
+  readonly frictionInPer100Ft: number;
+  /** Limit minus actual. A negative margin exceeds the limit. */
+  readonly margin: { readonly velocityFpm: number; readonly frictionInPer100Ft: number; readonly aspectRatio: number | null };
+  readonly withinCriteria: boolean;
+}
+
+export interface DuctSizeComparison {
+  readonly segmentId: string;
+  readonly systemId: string;
+  readonly cfm: number;
+  readonly criteria: DuctSizeProposal["criteria"];
+  readonly basis: Omit<DuctSizingBasis, "material"> & { readonly material: DuctSizingSource | "segment"; readonly notCovered: readonly string[] };
+  readonly method: string;
+  readonly drawn: DuctSizeCheck;
+  readonly alternative: DuctSizeCheck;
+}
+
 export interface SizeDuctsSpec {
   readonly system?: string; readonly segments?: readonly string[]; readonly cfm?: number; readonly shape?: "rect" | "round";
   readonly systemKind?: string; readonly holdHeight?: Measure | number;
@@ -13917,6 +13987,28 @@ export interface AirBalanceResult {
 }
 /** One step of a duct system's critical path; kind "part" is an inline part or terminal counted from its entered pressure drop. Losses in in. w.g. */
 export interface AirPressureStep { readonly elementId: string; readonly label: string; readonly kind: "duct" | "fitting" | "part"; readonly lossInWc: number; readonly cumulativeInWc: number }
+export interface DuctRouteComparisonSpec {
+  readonly search: ServiceRoutesSpec;
+  /** Design case, including runs without a connected terminal. */
+  readonly cfm: number;
+  readonly equivalentLengthPerBend: Measure;
+  readonly costs: { readonly perFt: number; readonly perBend: number; readonly perHole: number };
+  readonly rankBy: "cost" | "pressure";
+}
+
+export interface DuctRouteComparison {
+  readonly search: ServiceRouteSuggestions;
+  readonly frictionInPer100Ft: number;
+  readonly options: readonly {
+    readonly route: ServiceRouteCandidate;
+    readonly lengthFt: number;
+    readonly equivalentFt: number;
+    readonly estimatedCost: number;
+    readonly estimatedLossInWc: number;
+  }[];
+  readonly limits: string;
+}
+
 export interface SetPressureDropSpec {
   readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
   /** A pressure measure, or a number in inches of water. null clears this placement's own drop. */
@@ -13967,6 +14059,20 @@ export interface ConnectDiffusersResult {
   readonly idPrefix: string; readonly connectedCount: number;
   readonly terminals: readonly { readonly elementId: string; readonly port: string; readonly cfm?: number }[];
 }
+export interface AirflowChangeSpec extends SetTerminalAirflowSpec {
+  readonly system: string;
+}
+
+export interface AirflowChangeImpact {
+  readonly systemId: string;
+  readonly terminals: SetTerminalAirflowResult["terminals"];
+  readonly changed: readonly { readonly segmentId: string; readonly beforeCfm: number; readonly afterCfm: number }[];
+  readonly sizing: SizeDuctsResult | null;
+  readonly before: NonNullable<AirBalanceResult["pressure"]>;
+  readonly after: NonNullable<AirBalanceResult["pressure"]>;
+  readonly limits: readonly string[];
+}
+
 export interface SetTerminalAirflowSpec {
   /** Design airflow in CFM, zero or more. The duct port defaults to "neck". */
   readonly terminals: readonly { readonly id: string; readonly cfm: number; readonly port?: string }[];
@@ -18995,6 +19101,22 @@ export interface UnitOperatingModel {
   /** Stated settings that together let the unit do something worth knowing. Left out when there is nothing to say. */
   readonly cautions?: readonly { readonly id: UnitControlId; readonly message: string }[];
 }
+export interface CheckCfdMeshesSpec {
+  readonly limits: { readonly residual: number; readonly relativeImbalance: number; readonly speedDeltaMps: number };
+  readonly runs: readonly {
+    readonly caseId: string; readonly runId: string; readonly cells: number;
+    readonly inletKgS: number; readonly outletKgS: number;
+    readonly residuals: Readonly<Record<string, number>>;
+    readonly speedMps: Readonly<Record<string, number>>;
+  }[];
+}
+export interface CheckCfdMeshesResult {
+  readonly passed: boolean;
+  readonly runs: readonly { readonly runId: string; readonly relativeImbalance: number; readonly worstResidual: number }[];
+  readonly changes: readonly { readonly from: string; readonly to: string; readonly worstProbe: string; readonly maxDeltaMps: number }[];
+  readonly failures: readonly string[];
+}
+
 export interface SavedVentilationDay {
   readonly designDay: string;
   /** By quantity, in m³/s, ppm or hours. */
@@ -19074,6 +19196,22 @@ export interface SavedStagedRun {
   readonly reasons: readonly string[];
   readonly notes: readonly string[];
 }
+export interface OccupiedAirSpeedSpec {
+  readonly viewId: string;
+  readonly runId: string;
+  readonly limitMps: number;
+  /** Zero-based column, row and height layer in the playback grid. */
+  readonly cells: readonly (readonly [number, number, number])[];
+}
+export interface OccupiedAirSpeedResult {
+  readonly runId: string;
+  readonly status: "exceeds" | "incomplete" | "within";
+  readonly missing: number;
+  readonly aboveLimit: number;
+  readonly sampled: number;
+  readonly peak: { readonly speedMps: number; readonly seconds: number; readonly xMm: number; readonly yMm: number; readonly zMm: number } | null;
+}
+
 export interface StagedRunChartSpec {
   readonly unit: string | { readonly id: string };
   readonly show: "modes" | "temperature" | "humidity";
