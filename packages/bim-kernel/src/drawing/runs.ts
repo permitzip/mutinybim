@@ -62,7 +62,7 @@ export type InlineTextFn = (at: Vec2, text: string, size: number, rotationDeg: n
 /** What became of a label a person moved: where they put it, the nearest spot that prints it whole and clear, or outside the crop. */
 export type MovedLabelSpot = "placed" | "nudged" | "outside_crop";
 
-/** How a plan prints the labels a person moved. They always print unless they are outside the crop. */
+/** How a plan prints the labels a person moved. They always print unless they are outside the crop, or their whole run is. */
 export interface HandPlacedLabels {
   /** Whether a label centred here is in the view's crop. */
   readonly inCrop: (at: Vec2) => boolean;

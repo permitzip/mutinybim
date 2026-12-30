@@ -3219,7 +3219,7 @@ export interface PlanVisibilityReport {
   readonly findings: readonly PlanVisibilityFinding[];
 }
 
-/** which: the code counting from the run's start. nudged: the nearest clear spot that fits the view. outside_crop: put outside the crop, so it doesn't print. not_printed: the view prints no such label. */
+/** which: the code counting from the run's start. nudged: the nearest clear spot that fits the view. outside_crop: it or its whole run is outside the crop, so it doesn't print. not_printed: the view prints no such label. */
 export interface MovedRunLabel {
   readonly runId: string;
   readonly label: "code" | "size";

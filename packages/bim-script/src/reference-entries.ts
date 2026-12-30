@@ -4422,7 +4422,7 @@ export default defineScript({
   },
   {
     name: "documents.runLabelMoves",
-    summary: "Every run label moved in a plan (`documents.moveRunLabel`), and whether it prints there. `placed`: where it was put. `nudged`: the nearest spot that is clear, or that fits inside the crop. `outside_crop`: it doesn't print, because it was put outside the view's crop. `not_printed`: this view prints no such label, because the run or its codes are hidden, the run is too short for a code in its line, or it has fewer codes. `which` counts codes from the run's start. Print Proof reports `outside_crop` on a sheet as moved_label_off_view. Read-only. Needs reads: { all: true }.",
+    summary: "Every run label moved in a plan (`documents.moveRunLabel`), and whether it prints there. `placed`: where it was put. `nudged`: the nearest spot that is clear, or that fits inside the crop. `outside_crop`: it doesn't print, because it was put outside the view's crop, or its whole run is outside the crop (moving a label doesn't bring in a run the view doesn't show). `not_printed`: this view prints no such label, because the run or its codes are hidden, the run is too short for a code in its line, or it has fewer codes. `which` counts codes from the run's start. Print Proof reports `outside_crop` on a sheet as moved_label_off_view. Read-only. Needs reads: { all: true }.",
     signature: "runLabelMoves(ctx: ScriptContext, spec: { view: string }): readonly MovedRunLabel[]",
     example: kitExampleSource("pipe-label-off-line"),
     topics: ["moved label", "label disappeared", "label missing", "outside crop", "pipe label", "runLabelMoves"],

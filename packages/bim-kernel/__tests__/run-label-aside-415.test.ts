@@ -218,6 +218,15 @@ describe("a moved code in its line never vanishes inside the crop", () => {
 });
 
 describe("the crop's edge", () => {
+  it("prints no code for a run wholly outside the crop, even one offset back inside it", () => {
+    // Just past the top edge. 8 mm down from the pipe is inside the crop.
+    const base = plan(1500, 0, [pipe("out", at(-750, 3050), at(750, 3050), "domestic_hot_water")]);
+    const m = move(base, { "out-s1": { aside: { "0": -8 } } });
+    expect(read(m, "v", "out-s1").codes).toEqual([]);
+    expect(print(m, "s-v").primitives.filter((p) => p.kind === "text" && p.text === "HW")).toEqual([]);
+    expect(movedRunLabels(m, viewOf(m))).toEqual([{ runId: "out-s1", label: "code", which: 1, result: "outside_crop" }]);
+  });
+
   it("brings a label that crosses the edge inside it, whole", () => {
     // The crop's top edge prints 60 mm above the pipe.
     const m = move(plan(), { "cw-s1": { aside: { all: 59.5 } } });
