@@ -80,3 +80,27 @@ it("keeps a move when hidden, shows it again where it was, and refuses what has 
   await refused({ openings: elementsOfKind(m.elements, "wall")[0]?.id, up: mm(1) }).toThrow(/isn't a door or window/);
   await refused({ up: mm(5000) }).toThrow();
 });
+
+it("resetting one mark with only views loaded preserves every other mark", async () => {
+  const m = await runOn(EMPTY, example);
+  const door = idOf(m, "STORE-102");
+  const after = await runOn(m, defineScript({ kind: "layout", reads: { kinds: ["view"] }, parameters: {}, run(ctx) {
+    expect(documents.resetOpeningTags(ctx, { view: plan, openings: door })).toEqual([door]);
+    ctx.report("done", true);
+  } }));
+  const marks = (model: ModelState) => elementsOfKind(model.elements, "view").find((v) => v.name === plan)?.props?.openingMarks;
+  const kept = { ...marks(m) };
+  delete kept[door];
+  expect(Object.keys(kept)).toHaveLength(3);
+  expect(marks(after)).toEqual(kept);
+});
+
+it("requires a view id for two plans with the same display name", async () => {
+  const m = await runOn(EMPTY, example);
+  const view = elementsOfKind(m.elements, "view").find((v) => v.name === plan);
+  if (!view) throw new Error("missing test plan");
+  const copy = { ...view, id: "copy" as typeof view.id };
+  const duplicate = { ...m, elements: { ...m.elements, copy } };
+  await expect(run(duplicate, (ctx) => { documents.resetOpeningTags(ctx, { view: plan }); })).rejects.toThrow(/more than one view/);
+  await run(duplicate, (ctx) => { expect(documents.resetOpeningTags(ctx, { view: view.id })).toHaveLength(4); });
+});

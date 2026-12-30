@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ModelState, OpeningMarkPlacement, ViewElement } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { livePlacements, planIn } from "./plan-annotations";
 import { onWorking } from "./working";
 
 /** Doors' and windows' own marks in one plan: where each prints and whether it does, never the door or its stored mark. */
@@ -31,19 +31,6 @@ export interface ResetOpeningTagsSpec {
 const PLACE_OPTIONS = knownOptionKeys<PlaceOpeningMarkSpec>({ view: true, openings: true, right: true, up: true, stagger: true, hidden: true });
 const RESET_OPTIONS = knownOptionKeys<ResetOpeningTagsSpec>({ view: true, openings: true });
 
-function planIn(model: Pick<ModelState, "elements">, ref: string, what: string): ViewElement {
-  const direct = model.elements[ref];
-  const key = ref.trim().toLowerCase();
-  const view = direct?.kind === "view" ? direct : Object.values(model.elements).find((e): e is ViewElement => e.kind === "view" && !e.deleted && e.name.trim().toLowerCase() === key);
-  if (!view) throw new ScriptRunError(`${what}: no view "${ref}" in what the script reads. Give its id, or add "view" to reads.kinds.`);
-  return view;
-}
-
-/** The view's marks less those of openings that are gone. */
-function liveMarks(model: Pick<ModelState, "elements">, view: ViewElement): Record<string, OpeningMarkPlacement> {
-  return Object.fromEntries(Object.entries(view.props?.openingMarks ?? {}).filter(([id]) => model.elements[id]?.kind === "opening"));
-}
-
 const idsOf = (openings: string | readonly string[]): readonly string[] => [...new Set(typeof openings === "string" ? [openings] : openings)];
 
 export function placeOpeningMark(ctx: ScriptContext, spec: PlaceOpeningMarkSpec): void {
@@ -59,7 +46,7 @@ export function placeOpeningMark(ctx: ScriptContext, spec: PlaceOpeningMarkSpec)
       const el = model.elements[id];
       if (el?.kind !== "opening") throw new ScriptRunError(`${what}: "${id}" ${el ? "isn't a door or window in a wall, so it prints no such mark" : "isn't in what the script reads"}. Name the door or window whose mark it is.`);
     }
-    return { viewId: view.id, marks: liveMarks(model, view) };
+    return { viewId: view.id, marks: livePlacements(ctx, model, "opening", view.props?.openingMarks) };
   });
   const mm = (m: Measure | undefined): number => (m ? measureIn(m, "mm") : 0);
   ids.forEach((id, i) => {
@@ -78,10 +65,11 @@ export function resetOpeningTags(ctx: ScriptContext, spec: ResetOpeningTagsSpec)
   assertKnownOptions(spec, RESET_OPTIONS, what);
   const { viewId, marks } = onWorking(ctx, what, (model) => {
     const view = planIn(model, spec.view, what);
-    return { viewId: view.id, marks: liveMarks(model, view) };
+    return { viewId: view.id, marks: livePlacements(ctx, model, "opening", view.props?.openingMarks) };
   });
-  const put = spec.openings === undefined ? Object.keys(marks) : idsOf(spec.openings).filter((id) => marks[id]);
+  const put = spec.openings === undefined ? Object.keys(marks) : idsOf(spec.openings).filter((id) => Object.hasOwn(marks, id));
   if (put.length === 0) return [];
-  ctx.edit({ type: "set_view_properties", viewId, props: { openingMarks: Object.fromEntries(Object.entries(marks).filter(([id]) => !put.includes(id))) } });
+  for (const id of put) delete marks[id];
+  ctx.edit({ type: "set_view_properties", viewId, props: { openingMarks: marks } });
   return put;
 }
