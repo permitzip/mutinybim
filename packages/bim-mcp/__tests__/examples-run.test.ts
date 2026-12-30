@@ -748,7 +748,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(whole).toMatchObject({ shown: 100, next_offset: 100, filtered_by: ["types"] });
     expect(preview?.report).toEqual([
       expect.objectContaining({ value: expect.objectContaining({ read: whole.total, pages: Math.ceil(whole.total / 100) }) }),
-      expect.objectContaining({ value: { total: 2, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"]]) } }),
+      expect.objectContaining({ value: { total: 3, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"], ["s604-ra-1", "s604-sa-high-s1"]]) } }),
     ]);
   }, 120_000);
 
@@ -2521,6 +2521,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       { kind: "opening", globalId: "3hOlEsDuCt0dQX3x8vUa1L", from: 3000, to: 3400, bottom: 1800, top: 2100 },
       { kind: "opening", globalId: "3hOlEsArCh0dQX3x8vUa1L", from: 4900, to: 6000, bottom: 0, top: 2100 },
     ]);
+    expect(report["Wall recesses"]).toEqual([{ id: "3hOlEsNiCh0dQX3x8vUa1L", face: "right", from: 3700, to: 4500, bottom: 700, top: 2000, depth: 80 }]);
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
   }, 120_000);
 
@@ -2655,6 +2656,14 @@ describe("examples: every showcase script runs through the core tools", () => {
       { element: id("0cHeCkDuCtSuPpLy0dQX35"), checks: ["class: preserved", "storey: not_carried", "system: preserved"] },
     ]);
     expect(report["Not kept as the file says"]).toContainEqual({ element: id("0cHeCkWaLlTwIcE0dQX3x2"), field: "class", status: "changed", file: "IfcWallStandardCase", landed: "IfcWall" });
+  }, 120_000);
+
+  it("ifc-member-clash finds the imported rafter on Showcase S-604 clear of its walls and hit by the duct, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-member-clash"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Clashes on the rafter"]).toEqual([{ rule: "clash-hard", between: ["RA-1", "SA-HIGH"] }]);
+    expect(report["Clear of the walls it is let into"]).toBe(true);
   }, 120_000);
 
   it("ifc.importChecks reports a moved slab as changed, checks a run's system it didn't name, and refuses a drawn element and a bad value", async () => {
@@ -3936,9 +3945,22 @@ export default defineScript({
   }, 120_000);
 
   it("shaded-3d-order prints three mats on a floor, every face in order", async () => {
-    const { report } = await run("shaded-3d-order");
+    // The host renders a sheet during preview, then runs the script again for the approved save.
+    const { model, report } = await run("shaded-3d-order");
     expect(report?.[0]?.value).toMatchObject({ mats: 3, unordered: 0 });
-  });
+
+    // An empty viewport also has zero unordered faces. Trace the printed fills to each mat and its floor.
+    const sheet = ofKind(model, "sheet").find(s => s.kind === "sheet" && s.number === "A-951");
+    const view = ofKind(model, "view").find(v => v.kind === "view" && v.viewType === "three_d");
+    if (!sheet || !view) throw new Error("Expected A-951 with its shaded 3D view");
+    expect(report?.[0]?.value).toMatchObject({ view: view.id });
+    expect(view).toMatchObject({ props: { visualStyle: "shaded_edges" } });
+    const viewport = ofKind(model, "viewport").find(v => v.kind === "viewport" && v.sheetId === sheet.id && v.viewId === view.id);
+    if (!viewport) throw new Error("The shaded view is missing from A-951");
+    const scene = buildSheetSceneFor(model, sheet.id, { projectName: "Example", traceSources: true });
+    const faces = scene.primitives.filter(p => p.kind === "fill" && p.source?.viewportId === viewport.id);
+    expect(faces.map(p => p.source?.elementId)).toEqual(expect.arrayContaining(["mat-floor", "equipment-mat-1", "equipment-mat-2", "equipment-mat-3"]));
+  }, 120_000);
 
   it("printed-3d-floors prints the floor, roof and ceiling as solids that hide what is behind them", async () => {
     const { model, report } = await run("printed-3d-floors");
@@ -4631,6 +4653,30 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(values("csv-4")).toMatchObject({ run_length: 3100, supplier_note: "Duplicate resolved" });
     // The line with no unit was reported and never chosen: CSV-1 keeps G-467's values.
     expect(values("csv-1")).toMatchObject({ run_length: 2500, supplier_note: "Checked on site" });
+  }, 120_000);
+
+  it("schedule-csv-export on Showcase: writes G-467's schedule as CSV, reads it back by mark with nothing to change, then asks for the file (#2307, #2320)", async () => {
+    const r = await runExample(KIT_EXAMPLE_SOURCES["schedule-csv-export"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(r.report?.find((x) => x.label === "Headings")?.value).toEqual(["MARK", "RUN LENGTH (ft)", "NOTE"]);
+    expect(String(r.report?.find((x) => x.label === "CSV")?.value)).toMatch(/^MARK,RUN LENGTH \(ft\),NOTE\r\nCSV-1,8\.202099737532809,Checked on site\r\n/);
+    expect(r.report?.find((x) => x.label === "Read back")?.value).toMatchObject({ lines: 4, changed: [], unmatched: [] });
+    // The host wrote the file through the csv export target: the same bytes the script read, counted on its row.
+    const [file] = r.exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["csv", "text/csv", "equipment-schedule.csv"]);
+    expect(file?.metadata).toMatchObject({ counts: { rows: 4, columns: 3, protected_cells: 0 } });
+    const bytes = await readFile(file!.filePath!);
+    expect(bytes[0]).not.toBe(0xef); // no byte-order mark
+    expect(bytes.toString("utf8")).toBe(r.report?.find((x) => x.label === "CSV")?.value);
+  }, 120_000);
+
+  it("schedule-csv-export on a new model: places four markers, then writes and reads back their schedule", async () => {
+    const r = await run("schedule-csv-export");
+    const text = String(r.report?.find((x) => x.label === "CSV")?.value);
+    // 2438.4 mm is 8 ft exactly; quotes are doubled and a comma is quoted.
+    expect(text).toMatch(/\r\nCSV-1,8\.202099737532809,"Checked, on site"\r\nCSV-2,,Length to follow\r\nCSV-3,8,"Marked ""hold"""\r\n/);
+    expect(r.report?.find((x) => x.label === "Read back")?.value).toMatchObject({ lines: 4, changed: [], unmatched: [] });
+    const [file] = r.exported ?? [];
+    expect(file?.filePath && (await readFile(file.filePath, "utf8"))).toBe(text);
   }, 120_000);
 
   it("drawing-index: a live list of the sheets in set order, under discipline headings, its numbers and titles on the left", async () => {

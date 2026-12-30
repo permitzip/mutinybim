@@ -60,6 +60,7 @@ import { routeFittingOverrides } from "./route-fitting-slots";
 import { routeFittingsWords } from "./fitting-choice-words";
 import { isFaceConnection } from "./topology";
 import { attachRunFace, attachRunFaceCommandSchema } from "./run-face";
+import { setRunLevel, setRunLevelSchema } from "./run-level";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
 import { setBranchSystem, setBranchSystemSchema } from "./branch-system";
 import { OPPOSITE_BRANCH_PORT, oppositeBranchAt, partAtBranchEnd } from "./hosted-double";
@@ -72,6 +73,7 @@ import { pipeTakeoffs, takeoffWords, type PipeTakeoff } from "./pipe/branch-take
 import { workingAngleOf } from "../work-frame";
 import { OFFSET_SLOPES, isSlopeAt, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
 import { floorForPiece, floorsBetween, frameShiftMm, heightFrameOf, leavesStorey, levelsByHeight, partitionOnFloor, portInfoIn } from "./levels-across";
+import { requireRunHeights, runHeightSchema } from "./run-height";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
 export { chooseFitting };
@@ -109,8 +111,8 @@ export const routingCommandSchemas = [
     zone: z.string().min(1).max(40).optional(),
     domain: z.enum(RUN_DOMAINS),
     size: runSizeSchema,
-    /** Centreline height above the level floor, mm. Absent: the height of what the route starts (else finishes) on — the trunk a branch leaves, the open end or connector it continues. */
-    elevationMm: z.number().finite().min(-30_000).max(30_000).optional(),
+    /** Centreline height above the level floor, mm, within 30 m of the building's lowest and highest levels. Absent: the height of what the route starts (else finishes) on — the trunk a branch leaves, the open end or connector it continues. */
+    elevationMm: runHeightSchema.optional(),
     /** The run's system. Created (with this kind and name) when the model doesn't have it yet. */
     /** `kind`: any registry-shaped system kind; a kind new to the model must be a row of the service registry in force (services/write-gate.ts), so a pack's (`civil.storm`) routes too. */
     system: z.object({ id: idSchema, kind: systemKindSchema, name: z.string().trim().min(1).max(80).optional(), planHeadings: z.literal("any").optional() }),
@@ -119,7 +121,7 @@ export const routingCommandSchemas = [
      * A point with `elevationMm` changes the run's height there (a rise or drop), as `riseStyle` says.
      */
     points: z.array(vec2Schema.extend({
-      elevationMm: z.number().finite().min(-30_000).max(30_000).optional(),
+      elevationMm: runHeightSchema.optional(),
       /** The elbow at this point's turn (or the two at a rise or drop here), over `fittings` and the system's choice: a short elbow into a drop, the drawn ones elsewhere. */
       fitting: fittingChoiceSchema.optional(),
     })).max(200),
@@ -147,6 +149,7 @@ export const routingCommandSchemas = [
   setBranchSystemSchema,
   joinPartsCommandSchema,
   attachRunFaceCommandSchema,
+  setRunLevelSchema,
 ] as const;
 
 export const routingCommandSchema = z.discriminatedUnion("type", [...routingCommandSchemas]);
@@ -721,6 +724,7 @@ export function gripRoutesDomain(domain: RunSegment["domain"]): boolean {
 
 function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "route_run" }>): ExecuteResult {
   const cmd = withRouteHeight(model, given);
+  requireRunHeights(model, cmd.levelId, [cmd.elevationMm, ...cmd.points.map((p) => p.elevationMm)]);
   if (!sizeFitsDomain(cmd.size, cmd.domain)) refuse("invalid_value", `${sizeLabel(cmd.size)} isn't a ${domainWord(cmd.domain)} size`);
   const profile = cmd.domain === "profile";
   if (profile) {
@@ -1761,13 +1765,15 @@ export function executeRoutingCommand(model: ModelState, command: RoutingCommand
       return setBranchSystem(model, command);
     case "attach_run_face":
       return attachRunFace(model, command);
+    case "set_run_level":
+      return setRunLevel(model, command);
     case "join_parts":
       return joinParts(model, command);
   }
 }
 
 export function isRoutingCommand(command: { type: string }): command is RoutingCommand {
-  return command.type === "route_run" || command.type === "set_branch_system" || command.type === "connect_runs" || command.type === "disconnect_run" || command.type === "join_parts" || command.type === "attach_run_face";
+  return command.type === "route_run" || command.type === "set_branch_system" || command.type === "connect_runs" || command.type === "disconnect_run" || command.type === "join_parts" || command.type === "attach_run_face" || command.type === "set_run_level";
 }
 
 /** The insulation a route gets: what it asks for (null: none), else its system's default. */
