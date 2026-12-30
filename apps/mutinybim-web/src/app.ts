@@ -9,7 +9,7 @@ import { mainDrawing } from "./model-file-store";
 import { canRepresent, drawing, draftFields, freezeWalk, Showcases } from "./showcases";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
-import { byteRange, mediaType, uploadInput } from "./uploads";
+import { byteRange, canReadUpload, mediaType, uploadAudienceChange, uploadInput } from "./uploads";
 import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
 import { promisify } from "node:util";
@@ -1512,7 +1512,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
 
     const reference = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads\/ifc(?:\/([a-f0-9-]{36}))?$/);
-    const upload = reference ?? pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel|content))?)?$/);
+    const upload = reference ?? pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel|content|audience))?)?$/);
     if (uploads && upload?.[1]) {
       // Bearer access is limited to this route and the named Main model.
       // Never fall back to ambient cookies when a bearer grant is invalid.
@@ -1588,7 +1588,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           let body: unknown;
           try { body = JSON.parse(raw); } catch { throw new Refusal(400, "Invalid file details."); }
           const input = uploadInput.safeParse(body);
-          if (!input.success) throw new Refusal(400, "Choose a supported file up to 512 MiB or an IFC up to 150 MiB.");
+          if (!input.success) throw new Refusal(400, "Choose a supported file up to 512 MiB, an IFC up to 150 MiB, or a plain-text brief (.txt) up to 1 MiB.");
           const target = await uploads.start(actor.id, model, input.data);
           if (target === "full") throw new Refusal(413, "There isn’t enough upload space for this file.");
           if (!target || !await canWrite()) throw new Refusal(404, NO_FILE);
@@ -1599,10 +1599,28 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           return json(res, 200, { cancelled: true });
         }
         if (action === "commit") {
-          const item = await uploads.find(model, id, actor.id);
+          const item = await uploads.find(model, id, access.access, actor.id);
           if (!item) throw new Refusal(404, NO_FILE);
-          if (!await uploads.finish(actor.id, item, canWrite)) throw new Refusal(409, "Upload expired, incomplete or access changed.");
+          const finished = await uploads.finish(actor.id, item, canWrite);
+          if (finished === "invalid_text") throw new Refusal(400, "Plain-text briefs must be valid UTF-8 text without binary bytes.");
+          if (finished !== "ok") throw new Refusal(409, "Upload expired, incomplete or access changed.");
           return json(res, 200, { id });
+        }
+        if (action === "audience") {
+          const raw = await readBody(req);
+          let body: unknown;
+          try { body = JSON.parse(raw); } catch { throw new Refusal(400, "Invalid audience details."); }
+          const parsed = uploadAudienceChange.safeParse(body);
+          if (!parsed.success) throw new Refusal(400, "Choose audience 'all' or 'editors'.");
+          const item = await uploads.find(model, id, access.access);
+          if (!item) throw new Refusal(404, NO_FILE);
+          if (item.audience === "editors" && parsed.data.audience === "all" && parsed.data.confirm !== true) {
+            throw new Refusal(409, "Confirm making this restricted file visible to all model readers before changing its audience.");
+          }
+          const updated = await uploads.setAudience(actor.id, model, id, parsed.data.audience, canWrite);
+          if (updated === "denied") throw new Refusal(403, "Edit access is required.");
+          if (updated === "missing") throw new Refusal(404, NO_FILE);
+          return json(res, 200, { id, audience: parsed.data.audience });
         }
       }
       async function canWrite() {
@@ -1610,35 +1628,49 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         return !!current && current.access !== "view";
       }
       if (method === "GET" && !id) {
-        const files = await uploads.list(model, uploadPage(url));
-        if (!await grant()) throw new Refusal(404, NO_FILE);
-        return json(res, 200, { more: files.length > 100, files: files.slice(0, 100).map(({ id, name, category, size_bytes }) => ({ id, name, category, sizeBytes: size_bytes })) });
+        const files = await uploads.list(model, access.access, uploadPage(url));
+        const after = await grant();
+        if (!after || (after.access === "view" && files.some(f => f.audience === "editors"))) throw new Refusal(404, NO_FILE);
+        return json(res, 200, {
+          more: files.length > 100,
+          files: files.slice(0, 100).map(({ id, name, category, size_bytes, audience }) => ({
+            id, name, category, sizeBytes: size_bytes, audience,
+          })),
+        });
       }
       if ((method === "GET" || method === "HEAD") && id && !action) {
-        const item = await uploads.find(model, id);
+        const item = await uploads.find(model, id, access.access);
         if (!item) throw new Refusal(404, NO_FILE);
+        const stillReadable = async () => {
+          const current = await grant();
+          return !!current && canReadUpload(item.audience, current.access);
+        };
         // Panel links expire when the reference is switched or unlinked. Ordinary Files downloads stay independent.
         const pinned = url.searchParams.has("referenceId") || url.searchParams.has("versionId");
         const currentSource = async () => !pinned || !!await ifc?.isCurrentSource(model, item, url.searchParams);
         if (!await currentSource()) throw new Refusal(404, NO_FILE);
         if (method === "GET" && url.searchParams.has("metadata")) {
-          if (!await grant()) throw new Refusal(404, NO_FILE);
-          return json(res, 200, { id, name: item.name, sizeBytes: item.size_bytes, category: item.category });
+          if (!await stillReadable()) throw new Refusal(404, NO_FILE);
+          return json(res, 200, { id, name: item.name, sizeBytes: item.size_bytes, category: item.category, audience: item.audience });
         }
         const total = item.size_bytes;
         const range = req.headers.range ? byteRange(req.headers.range, total) : undefined;
         if (range === null) return send(res, 416, "application/octet-stream", "", { "content-range": `bytes */${total}` });
-        const type = mediaType(item.name) ?? (/\.png$/i.test(item.name) ? "image/png" : /\.jpe?g$/i.test(item.name) ? "image/jpeg" : undefined);
+        const isBrief = item.category === "brief";
+        const inlineType = isBrief ? undefined : (mediaType(item.name) ?? (/\.png$/i.test(item.name) ? "image/png" : /\.jpe?g$/i.test(item.name) ? "image/jpeg" : undefined));
         const headers = {
-          "content-type": type ?? "application/octet-stream", "accept-ranges": "bytes",
-          "content-disposition": type && !url.searchParams.has("download") ? "inline" : uploadAttachment(item.name),
-          "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin",
+          "content-type": isBrief ? "text/plain; charset=utf-8" : (inlineType ?? "application/octet-stream"),
+          "accept-ranges": "bytes",
+          "content-disposition": inlineType && !url.searchParams.has("download") ? "inline" : uploadAttachment(item.name),
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+          "cross-origin-resource-policy": "same-origin",
           ...(range && { "content-range": `bytes ${range.start}-${range.end}/${total}` }),
         };
         const stored = await uploads.open(item, range);
         if (!stored) throw new Refusal(404, NO_FILE);
-        // Opening remote storage can outlast a version change or unlink.
-        if (!await currentSource().catch(() => false) || !await grant().catch(() => null)) {
+        // Opening remote storage can outlast a version change, unlink, demotion or revocation.
+        if (!await currentSource().catch(() => false) || !await stillReadable().catch(() => false)) {
           await stored.body.cancel();
           throw new Refusal(404, NO_FILE);
         }
@@ -2649,12 +2681,18 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const page = uploadPage(url);
       const [details, items, usage, sheetGrants] = await Promise.all([
         fileStore.describe(files),
-        uploads?.list(model.id, page),
+        uploads?.list(model.id, access, page),
         uploads?.usage(user.id),
         user.email_confirmed_at && access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
       ]);
-      const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
+      let current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
+      let visibleItems = items;
+      if (uploads && items && current.access === "view" && access !== "view") {
+        visibleItems = await uploads.list(model.id, current.access, page);
+        current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
+        if (!current) throw new Refusal(404, NO_FILE);
+      }
       const sheetShares = current.access !== "view" && sheetGrants
         ? {
             grants: sheetGrants,
@@ -2664,7 +2702,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           }
         : undefined;
       const pageHeaders = formOutcome?.createdLink ? { ...TOKEN_PAGE, "cache-control": "private, no-store" } : {};
-      return html(res, formOutcome?.status ?? 200, filesPage(config, user, current.model, current.access, files, details, undefined, items && usage ? { items, usage, page } : undefined, sheetShares), pageHeaders, uploads?.origin);
+      return html(res, formOutcome?.status ?? 200, filesPage(config, user, current.model, current.access, files, details, undefined, visibleItems && usage ? { items: visibleItems, usage, page } : undefined, sheetShares), pageHeaders, uploads?.origin);
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);
