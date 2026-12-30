@@ -73,8 +73,8 @@ const SELECT_EXAMPLE: CfsSelectInput = {
 };
 
 export const CFS_SELECT_CALC = defineCalc({
-  id: "struct.cfs_select", version: "1.6.0", domain: "struct", title: "Choose a cold-formed steel section (AISI S100-16)",
-  summary: "Checks a stated list of lipped C-sections with struct.cfs_member and lists them lightest first, each with its governing check or the reason it was rejected. It proposes. It never changes the model or treats an unverified product as available.",
+  id: "struct.cfs_select", version: "1.7.0", domain: "struct", title: "Choose a cold-formed steel section (AISI S100-16)",
+  summary: "Checks a stated list of lipped C-sections, or of a maker's products of them, with struct.cfs_member and lists them lightest first, each with its governing check or the reason it was rejected. A stated roll former rejects what it can't make. It proposes. It never changes the model or treats an unverified product as available.",
   codeFamily: null, needsModel: false, input: cfsSelectSchema, example: SELECT_EXAMPLE,
   run: (input): CalcOutput<readonly CfsCandidate[]> => {
     const rows = selectCfsSection(input);
