@@ -144,3 +144,24 @@ it("stitches adjacent and overlapping DEM tiles with seam deduplication, finer-s
   expect(() => ingestDemTilesToLocalPoints([fine, { ...coarse, nodataValue: 50 }], origin)).toThrow(/complete grid/);
   expect(() => ingestDemTilesToLocalPoints(tiles, origin, { maxTotalPoints: 50 })).toThrow(/50-point native TIN limit/);
 });
+
+it("never presents synthetic posts as live or triangulates across absent tagged tiles", () => {
+  const synthetic = { ...grid, demSource: { ...grid.demSource!, kind: "synthetic" as const } };
+  expect(() => ingestDemTilesToLocalPoints([grid, synthetic], origin)).toThrow(/mix live and synthetic/);
+  expect(() => demTilesSurfaceProperties([synthetic, grid])).toThrow(/mix live and synthetic/);
+
+  const west = { ...grid, boundsWgs84: { ...grid.boundsWgs84, east: -80.0001 } };
+  const east = { ...grid, boundsWgs84: { ...grid.boundsWgs84, west: -79.9999 } };
+  expect(() => ingestDemTilesToLocalPoints([west, east], origin)).toThrow(/gap/);
+  // Joining both sides at the north and south leaves a hole in the centre.
+  const north = { ...grid, boundsWgs84: { ...grid.boundsWgs84, south: 43.0001 } };
+  const south = { ...grid, boundsWgs84: { ...grid.boundsWgs84, north: 42.9999 } };
+  expect(() => ingestDemTilesToLocalPoints([north, west, south, east], origin)).toThrow(/gap/);
+  expect(ingestDemTilesToLocalPoints([west, east, grid], origin).tileCount).toBe(3);
+});
+
+it("stops at the first unique post over budget before reading more tiles", () => {
+  const later = { ...grid, get elevationsM(): never { throw new Error("unnecessary read"); } };
+  expect(() => ingestDemTilesToLocalPoints([grid, later], origin, { maxTotalPoints: 48 })).toThrow(/48-point native TIN limit/);
+  expect(ingestDemTilesToLocalPoints([grid, grid], origin, { maxTotalPoints: 49 }).points).toHaveLength(49);
+});

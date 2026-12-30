@@ -127,20 +127,39 @@ export function demSurfaceProperties(grid: DemElevationGrid, name?: string): { n
   return { name: label.slice(0, 120 - warning.length) + warning, ...(source.notice ? { sourceNotice: source.notice } : {}) };
 }
 
+function demMosaicKind(tiles: readonly DemElevationGrid[]) {
+  const kind = tiles[0]?.demSource?.kind;
+  for (const tile of tiles) {
+    if (!!tile.demSource !== (kind !== undefined)) {
+      throw new Error("Tiled DEM import cannot mix tagged and untagged elevation grids.");
+    }
+    if (tile.demSource?.kind !== kind) {
+      throw new Error("Tiled DEM import cannot mix live and synthetic elevation grids.");
+    }
+  }
+  return kind;
+}
+
 /** Preserve live provenance and full deduplicated credits across a tiled DEM mosaic. */
 export function demTilesSurfaceProperties(
   tiles: readonly DemElevationGrid[],
   name?: string,
 ): { name: string; sourceNotice?: string } {
   if (tiles.length === 1 && tiles[0]) return demSurfaceProperties(tiles[0], name);
+  const kind = demMosaicKind(tiles);
   const sources = tiles.flatMap((t) => (t.demSource ? [t.demSource] : []));
   if (sources.length === 0) return { name: name ?? "Existing Ground (DEM)" };
-  const isLive = sources.some((s) => s.kind === "live");
+  const isLive = kind === "live";
   const providers = [...new Set(sources.map((s) => s.provider.trim()).filter(Boolean))];
   const provider = providers.join(" + ").slice(0, 42);
-  const minRes = Math.min(...sources.map((s) => s.resolutionM));
-  const minSpacing = Math.min(...sources.map((s) => s.spacingM));
-  const maxSpacing = Math.max(...sources.map((s) => s.spacingM));
+  let minRes = Infinity;
+  let minSpacing = Infinity;
+  let maxSpacing = 0;
+  for (const source of sources) {
+    minRes = Math.min(minRes, source.resolutionM);
+    minSpacing = Math.min(minSpacing, source.spacingM);
+    maxSpacing = Math.max(maxSpacing, source.spacingM);
+  }
   const spacing = Math.abs(maxSpacing - minSpacing) < 0.05
     ? `${minSpacing.toFixed(1)} m spacing`
     : `${minSpacing.toFixed(1)}–${maxSpacing.toFixed(1)} m spacing`;
@@ -1109,6 +1128,38 @@ export function ingestDemGridToLocalPoints(
   };
 }
 
+// Civil triangulates the convex hull. A gap (including a missing corner)
+// would create ground where the source has no data. Check each longitude
+// strip, allowing only floating point noise at coincident WGS84 edges.
+function requireDemCoverage(tiles: readonly DemElevationGrid[]): void {
+  const boxes = tiles.map(t => t.boundsWgs84).sort((a, b) => a.south - b.south);
+  const edges = new Set<number>();
+  let north = -Infinity;
+  let south = Infinity;
+  for (const box of boxes) {
+    edges.add(box.west);
+    edges.add(box.east);
+    north = Math.max(north, box.north);
+    south = Math.min(south, box.south);
+  }
+  const tolerance = 1e-10;
+  let west: number | undefined;
+  for (const east of [...edges].sort((a, b) => a - b)) {
+    if (west !== undefined && east - west > tolerance) {
+      let through = south;
+      for (const box of boxes) {
+        if (box.south > through + tolerance) break;
+        if (box.west <= west && box.east >= east) through = Math.max(through, box.north);
+        if (through >= north) break;
+      }
+      if (through < north - tolerance) {
+        throw new Error("A tagged DEM mosaic must cover its rectangular extent without gaps.");
+      }
+    }
+    west = east;
+  }
+}
+
 /**
  * Stitch one or more adjacent or overlapping WGS84 DEM tiles into deduplicated
  * local model-space `(xMm, yMm, elevationMm)` points ready for TIN building.
@@ -1135,11 +1186,7 @@ export function ingestDemTilesToLocalPoints(
     };
   }
 
-  const taggedCount = tiles.filter((t) => t.demSource !== undefined).length;
-  if (taggedCount > 0 && taggedCount < tiles.length) {
-    throw new Error("Tiled DEM import cannot mix tagged and untagged elevation grids.");
-  }
-
+  const sourceKind = demMosaicKind(tiles);
   const requestedCap = opts?.maxTotalPoints ?? MAX_DEM_TOTAL_POINTS;
   if (!Number.isInteger(requestedCap) || requestedCap < 3 || requestedCap > MAX_DEM_TOTAL_POINTS) {
     throw new Error(`maxTotalPoints must be an integer between 3 and ${MAX_DEM_TOTAL_POINTS}.`);
@@ -1177,6 +1224,11 @@ export function ingestDemTilesToLocalPoints(
         deduplicatedCount++;
         continue;
       }
+      if (points.length === maxTotalPoints) {
+        throw new Error(
+          `Tiled DEM exceeds the ${maxTotalPoints}-point native TIN limit. Reduce tile count or grid dimensions.`,
+        );
+      }
       seen.add(key);
       if (pt.xMm < minX) minX = pt.xMm;
       if (pt.yMm < minY) minY = pt.yMm;
@@ -1186,11 +1238,7 @@ export function ingestDemTilesToLocalPoints(
     }
   }
 
-  if (points.length > maxTotalPoints) {
-    throw new Error(
-      `Tiled DEM exceeds the ${maxTotalPoints}-point native TIN limit (${points.length} unique points across ${tiles.length} tiles). Reduce tile count or grid dimensions.`,
-    );
-  }
+  if (sourceKind && tiles.length > 1) requireDemCoverage(tiles);
 
   return {
     points,

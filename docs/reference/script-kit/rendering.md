@@ -1209,7 +1209,7 @@ export default defineScript({
 
 ## rendering.importSiteDemGrid
 
-Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface. A complete demSource grid keeps every point, source resolution, sample spacing and full credit; multi-tile mosaics deduplicate shared seam posts (finer spacing wins on overlap) up to 4,096 points. Open-Elevation stays at 7 by 7 (49 coords). Copernicus GLO-30 (BIM_DEM_SOURCE=copernicus-glo30) scales adaptively from 7 to 61 samples per axis targeting 30 m spacing across site extent. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.
+Import one WGS84 DEM grid or an array of adjacent/overlapping DEM tiles as a Civil grading surface. A complete demSource grid keeps every point, source resolution, sample spacing and full credit; mosaics deduplicate shared seam posts (finer spacing wins on overlap) up to 4,096 points. Tagged tiles must cover their rectangular extent without gaps. Keep live, synthetic and untagged grids separate. Open-Elevation stays at 7 by 7 (49 coords). Copernicus GLO-30 (BIM_DEM_SOURCE=copernicus-glo30) scales adaptively from 7 to 61 samples per axis targeting 30 m spacing across site extent. Both are approximate and unsuitable for survey. Missing coverage withholds terrain. Use site-dem-grid for the offline C-001 comparison.
 
 ```ts
 importSiteDemGrid(ctx: ScriptContext, demGrid: DemElevationGrid | readonly DemElevationGrid[], opts?: ImportSiteDemGridOptions): { readonly surfaceId: string; readonly pointCount: number }

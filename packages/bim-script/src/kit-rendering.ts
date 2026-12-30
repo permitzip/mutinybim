@@ -2787,13 +2787,13 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     opts?: ImportSiteDemGridOptions,
   ): { readonly surfaceId: string; readonly pointCount: number } {
     const origin = resolveGeoOrigin(opts?.origin, "rendering.importSiteDemGrid");
-    const isTileArray = Array.isArray(demGrid);
+    const isTileArray = isReadonlyArray(demGrid);
     const sampled = isTileArray
       ? ingestDemTilesToLocalPoints(demGrid, origin, {
           ...(opts?.maxGridDim !== undefined ? { maxGridDim: opts.maxGridDim } : {}),
           ...(opts?.maxTotalPoints !== undefined ? { maxTotalPoints: opts.maxTotalPoints } : {}),
         })
-      : ingestDemGridToLocalPoints(demGrid as DemElevationGrid, origin, {
+      : ingestDemGridToLocalPoints(demGrid, origin, {
           ...(opts?.maxGridDim !== undefined ? { maxGridDim: opts.maxGridDim } : {}),
         });
     if (sampled.points.length < 3) {
@@ -2801,7 +2801,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     }
     const surfaceProps = isTileArray
       ? demTilesSurfaceProperties(demGrid, opts?.name)
-      : demSurfaceProperties(demGrid as DemElevationGrid, opts?.name);
+      : demSurfaceProperties(demGrid, opts?.name);
     const surfaceId = opts?.id ?? "dem-existing-ground";
     ctx.edit({
       type: "civil.build_grading_surface",
