@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asElementId, measureSelectedSpaceAreas, measureZoneSpaceAreas, type BimElement, type Space, type Zone } from "../src";
+import { asElementId, measureSelectedSpaceAreas, measureSelectedSpaceVolume, measureZoneSpaceAreas, type BimElement, type Space, type Zone } from "../src";
 const id = asElementId;
 const base = { version: 1, authoredRev: {} };
 const square = (x: number) => [{ x, y: 0 }, { x: x + 3000, y: 0 }, { x: x + 3000, y: 4000 }, { x, y: 4000 }];
@@ -47,6 +47,43 @@ describe("measured areas of a zone's explicit spaces", () => {
     expect(measureZoneSpaceAreas({ ...model, a: { ...a, bounds: b.bounds } }, "z")).toMatchObject({ reason: expect.stringContaining("twice") });
     expect(measureZoneSpaceAreas({ ...model, b: { ...b, bounds: a.bounds } }, "z")).toMatchObject({ reason: expect.stringContaining("overlapping") });
     expect(measureZoneSpaceAreas({ ...model, b: { ...b, levelId: id("l2"), bounds: a.bounds } }, "z")).toMatchObject({ areaM2: 24 });
+  });
+});
+
+describe("two levels at the same elevation", () => {
+  const l2 = { ...base, id: id("l2"), kind: "level" as const, name: "Other", elevationMm: 0 };
+  const floor = { ...model, l2 };
+  const other = (x: number): Space => ({ ...b, levelId: l2.id, bounds: { kind: "outline", outline: square(x) } });
+
+  it.each([0, 1500])("refuses duplicate or partial floor area at x = %i mm", (x) => {
+    const second = other(x);
+    const elements = { ...floor, b: second };
+    expect(measureZoneSpaceAreas(elements, "z")).toMatchObject({ spaces: [], reason: expect.stringContaining("overlapping") });
+    expect(measureSelectedSpaceAreas(elements, [second, a]).problems).toEqual([expect.stringContaining("cover the same floor")]);
+  });
+
+  it.each([3000, 12000])("counts adjacent or separate footprints at x = %i mm", (x) => {
+    const second = other(x);
+    const elements = { ...floor, b: second };
+    expect(measureZoneSpaceAreas(elements, "z")).toMatchObject({ areaM2: 24 });
+    expect(measureSelectedSpaceAreas(elements, [a, second])).toMatchObject({
+      problems: [], rows: [{ areaM2: 12, insideId: null }, { areaM2: 12, insideId: null }],
+    });
+  });
+
+  it("does not use a parent on another level to excuse a repeated floor", () => {
+    const child = { ...other(0), parentId: a.id };
+    const { problems, rows } = measureSelectedSpaceAreas({ ...floor, b: child }, [a, child]);
+    expect(problems).toEqual([expect.stringContaining("cover the same floor")]);
+    expect(rows[1]?.insideId).toBeNull();
+  });
+
+  it("keeps the cross-level height and plan diagnostic for volume", () => {
+    const spaces = [a, other(0)].map((space) => ({ ...space, ceilingHeightMm: 2500 }));
+    expect(measureSelectedSpaceVolume(floor, spaces)).toMatchObject({
+      volumeM3: null, problems: [expect.stringContaining("overlap in height and plan")],
+    });
+    expect(measureSelectedSpaceVolume(model, spaces)).toMatchObject({ volumeM3: 60, problems: [] });
   });
 });
 

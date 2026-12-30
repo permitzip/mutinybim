@@ -17,6 +17,12 @@ export type ZoneSpaceAreas =
   | { readonly zoneId: string; readonly reason: string; readonly spaces: readonly [] };
 
 type Footprint = { id: string; box: Box; outline: readonly Vec2[] };
+type Floors = Map<number | string, Footprint[]>;
+type GroupBy = "elevation" | "level";
+
+function floorLevel(space: Space) {
+  return space.levelId ?? (space.bounds.kind === "bounded" ? space.bounds.levelId : undefined);
+}
 
 /**
  * Strict area rollup for consumers that cannot use a partial zone. Walk only
@@ -43,14 +49,14 @@ export function measureZoneSpaceAreas(
   if (bounds.kind !== "spaces" || !bounds.spaceIds.length) return fail(`Zone ${zoneId} needs an explicit set of spaces.`);
   const seen = new Set<string>();
   const spaces: ZoneSpaceArea[] = [];
-  const levels = new Map<string, Footprint[]>();
+  const levels: Floors = new Map();
   let total = 0;
   for (const id of bounds.spaceIds) {
     if (seen.has(id)) return fail(`Zone ${zoneId} repeats space ${id}.`);
     seen.add(id);
     const space = read(id);
     if (space?.kind !== "space") return fail(`Zone ${zoneId} is missing space ${id}.`);
-    const areaM2 = measureFloor(elements, space, levels, read, { seen, zoneId });
+    const areaM2 = measureFloor(elements, space, levels, read, "elevation", { seen, zoneId });
     if (typeof areaM2 === "string") return fail(areaM2);
     spaces.push({ id, areaM2, category: space.use?.useId ?? "" });
     total += areaM2;
@@ -64,14 +70,15 @@ type Elements = Readonly<Record<string, BimElement>>;
 function measureFloor(
   elements: Elements,
   space: Space,
-  levels: Map<string, Footprint[]>,
+  levels: Floors,
   read: (id: string) => BimElement | undefined,
+  groupBy: GroupBy,
   scope?: { seen: Set<string>; zoneId: string },
 ): number | string {
   const { id } = space;
   if (space.bounds.kind === "bounded" && space.bounds.open) return `Space ${id} has an open boundary.`;
   if (space.origin.kind === "detected" && !space.origin.accepted) return `Space ${id} has not been accepted.`;
-  const level = space.levelId ?? (space.bounds.kind === "bounded" ? space.bounds.levelId : undefined);
+  const level = floorLevel(space);
   const storey = level ? read(level) : undefined;
   if (!level || storey?.kind !== "level") return `Space ${id} needs a level.`;
   if (space.bounds.kind === "bounded" && space.bounds.levelId !== level) return `Space ${id} has conflicting levels.`;
@@ -88,8 +95,11 @@ function measureFloor(
   // Measure exactly the geometry used for overlap checks. A room's
   // recorded area may be rounded, imported or from an earlier boundary.
   let areaM2 = 0;
-  const floor = levels.get(level) ?? [];
-  levels.set(level, floor);
+  // Different levels can describe the same floor plane. Volume compares
+  // different levels separately, using the full height of each space.
+  const key = groupBy === "elevation" && Number.isFinite(storey.elevationMm) ? storey.elevationMm : level;
+  const floor = levels.get(key) ?? [];
+  levels.set(key, floor);
   for (const outline of spaceOutlines(elements, space)) {
     if (outlineFault(outline)) return `Space ${id} has an invalid outline.`;
     areaM2 += outlineAreaMm2(outline) / MM2_PER_M2;
@@ -99,8 +109,8 @@ function measureFloor(
   return areaM2;
 }
 
-function* overlaps(levels: Map<string, Footprint[]>, compare?: (a: string, b: string) => boolean) {
-  // Sweep each level separately. Touching walls do not count as overlaps.
+function* overlaps(levels: Floors, compare?: (a: string, b: string) => boolean) {
+  // Sweep each group separately. Touching walls do not count as overlaps.
   for (const floor of levels.values()) {
     floor.sort((a, b) => a.box.minX - b.box.minX);
     for (const [i, a] of floor.entries()) {
@@ -120,10 +130,10 @@ function* overlaps(levels: Map<string, Footprint[]>, compare?: (a: string, b: st
  * evidence of containment. Only a selected ancestor covering the whole
  * measured footprint on its level can stand in for a descendant. */
 export function measureSelectedSpaceAreas(elements: Elements, spaces: readonly Space[]) {
-  return selectedFloors(elements, spaces, new Map());
+  return selectedFloors(elements, spaces, new Map(), "elevation");
 }
 
-function selectedFloors(elements: Elements, spaces: readonly Space[], levels: Map<string, Footprint[]>) {
+function selectedFloors(elements: Elements, spaces: readonly Space[], levels: Floors, groupBy: GroupBy) {
   const problems: string[] = [];
   const read = (id: string) => elements[id];
   const areas = new Map<string, number>();
@@ -132,7 +142,7 @@ function selectedFloors(elements: Elements, spaces: readonly Space[], levels: Ma
       problems.push(`Space ${space.id} is listed twice.`);
       continue;
     }
-    const area = space.bounds.kind === "none" ? `Space ${space.id} isn't drawn yet.` : measureFloor(elements, space, levels, read);
+    const area = space.bounds.kind === "none" ? `Space ${space.id} isn't drawn yet.` : measureFloor(elements, space, levels, read, groupBy);
     if (typeof area === "string") problems.push(area);
     else areas.set(space.id, area);
   }
@@ -157,6 +167,7 @@ function selectedFloors(elements: Elements, spaces: readonly Space[], levels: Ma
     const areaM2 = areas.get(space.id) ?? null;
     const neighbors = shared.get(space.id);
     const parent = areaM2 !== null && neighbors ? ancestorsOf(elements, space).find((ancestor) => {
+      if (ancestor.kind !== "space" || floorLevel(ancestor) !== floorLevel(space)) return false;
       const overlap = neighbors.get(ancestor.id);
       return overlap !== undefined && Math.abs(areaM2 * MM2_PER_M2 - overlap) <= 1e-6;
     }) : undefined;
@@ -175,8 +186,8 @@ function selectedFloors(elements: Elements, spaces: readonly Space[], levels: Ma
  * IDs can share an elevation. A shared face alone has no volume. Reuse the
  * exact floor outlines and skip polygon clipping for disjoint height ranges. */
 export function measureSelectedSpaceVolume(elements: Elements, spaces: readonly Space[]) {
-  const levels = new Map<string, Footprint[]>();
-  const { rows, problems } = selectedFloors(elements, spaces, levels);
+  const levels: Floors = new Map();
+  const { rows, problems } = selectedFloors(elements, spaces, levels, "level");
   const ranges = new Map<string, { level: string; bottom: number; top: number }>();
   const missingHeight: Space[] = [];
   let total = 0;
@@ -188,7 +199,7 @@ export function measureSelectedSpaceVolume(elements: Elements, spaces: readonly 
       continue;
     }
     if (areaM2 === null) continue;
-    const level = space.levelId ?? (space.bounds.kind === "bounded" ? space.bounds.levelId : undefined);
+    const level = floorLevel(space);
     const storey = level && elements[level];
     if (!level || !storey || storey.kind !== "level" || !Number.isFinite(storey.elevationMm + height)) {
       problems.push(`Space ${space.id} needs a level elevation.`);
