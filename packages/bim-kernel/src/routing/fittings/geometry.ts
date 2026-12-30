@@ -932,6 +932,17 @@ function tapBody(elements: Elements, f: RunFitting, rf: ResolvedFitting): Fittin
   }
 }
 
+/** The throat continues through this connected straight. A closure here
+ * would put a second plate just behind an otherwise open saddle. */
+export function joinsOvalSaddle(elements: Elements, seg: RunSegment, end: "start" | "end"): boolean {
+  const link = seg.links[end];
+  if (!link || seg.size.shape !== "oval" || seg.flex) return false;
+  const tap = elements[link.elementId];
+  if (tap?.kind !== "run_fitting" || tap.fittingType !== "tap" || tap.ports[0]?.link?.elementId !== seg.id) return false;
+  const rim = fittingBody(elements, tap).tubes[0]?.rings[0];
+  return rim?.shape === "oval" && rim.saddle !== undefined;
+}
+
 function grownRound(size: RunSize, by: number): RunSize {
   return size.shape === "round" ? { shape: "round", diameter: size.diameter + by } : size;
 }

@@ -70,11 +70,14 @@ test.each(["coarse", "medium", "fine"] as const)("host and fitting share the ope
   expect(seat.size).toBe(32);
   const collar = boundary(fittingMesh(body));
   for (const edge of seat) expect(collar.has(edge)).toBe(true);
-  const scene = extractExportScene(log.head, { kind: "elements", ids: [main.id, tap.id] }, { detail, centerAtOrigin: false });
+  const branch = element(log.head, "neck-s1");
+  const scene = extractExportScene(log.head, { kind: "elements", ids: [main.id, tap.id, branch.id] }, { detail, centerAtOrigin: false });
   const host = boundary(scene.nodes.find(n => n.id === main.id)!);
   const neck = boundary(scene.nodes.find(n => n.id === tap.id)!);
   expect(host.size).toBeGreaterThan(8);
-  expect(host).toEqual(neck);
+  const outlet = boundary(scene.nodes.find(n => n.id === branch.id)!);
+  expect(outlet.size).toEqual(host.size);
+  expect(new Set([...host, ...outlet])).toEqual(neck);
 });
 
 test("the flat underside has vertical normals on both sides of the collar joint", () => {

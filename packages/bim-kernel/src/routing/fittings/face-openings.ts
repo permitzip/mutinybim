@@ -3,7 +3,7 @@ import type { ModelState } from "../../types";
 import { add3, dot3, len3, scale3, segmentAxis, sub3 } from "../geometry";
 import { isFaceConnection } from "../topology";
 import type { RunPoint, RunSegment } from "../types";
-import { fittingBody, ringPoint, segmentRings, type FittingMesh, type Ring } from "./geometry";
+import { fittingBody, joinsOvalSaddle, ringPoint, segmentRings, type FittingMesh, type Ring } from "./geometry";
 
 const QUARTER = Math.PI / 2;
 const EPS = 1e-8;
@@ -144,6 +144,7 @@ export function faceOpeningMesh(elements: ModelState["elements"], seg: RunSegmen
   }
   const full: PerQuarter = [0, 0, 0, 0];
   function cap(section: Section, end: boolean) {
+    if (!options.profile && joinsOvalSaddle(elements, seg, end ? "end" : "start")) return;
     // A viewer that averages incident normals needs an independent cap rim.
     const rim = options.splitCreases ? { ...section, vertices: new Map<number, number>() } : section;
     const center = point(section.center);

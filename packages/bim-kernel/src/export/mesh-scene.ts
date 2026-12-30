@@ -33,7 +33,7 @@ import { activeClassRegistry } from "../registry";
 import { tessellateSweptDisk } from "../math/swept-disk";
 import type { KindSolidShape } from "../registry/kind-row-faces";
 import { faceOpeningMesh } from "../routing/fittings/face-openings";
-import { cutsStraightEnd, drawsLibraryBody, fittingBody, loftRim, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
+import { cutsStraightEnd, drawsLibraryBody, fittingBody, joinsOvalSaddle, loftRim, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
 import { flexRings } from "../routing/flex";
 import { add3, dot3, flatOvalSection, len3, p3, scale3, sub3, unit3 } from "../routing/geometry";
 import { drawnWidth } from "../routing/pipe/geometry";
@@ -1140,7 +1140,8 @@ function appendElementGeometry(
       const rings = el.size.shape === "rect" || el.size.shape === "oval" || el.size.shape === "round" ? segmentRings(model.elements, el) : null;
       const end0 = rings ? { ...rings.start, center: s } : sizeRing(s, along, el.size);
       const end1 = rings ? { ...rings.end, center: e } : sizeRing(e, along, el.size);
-      appendLoft(builder, end0, end1, radialSegments, true, true);
+      appendLoft(builder, end0, end1, radialSegments,
+        !joinsOvalSaddle(model.elements, el, "start"), !joinsOvalSaddle(model.elements, el, "end"));
       return "handled";
     }
     case "run_fitting": {
@@ -1164,7 +1165,7 @@ function appendElementGeometry(
             if (r0 && r1) {
               // The matching host aperture is open at a coped oval collar.
               const openMouth = r0.shape === "oval" && r0.saddle !== undefined;
-              appendLoft(builder, r0, r1, radialSegments, i === 0 && !openMouth, i + 2 === rings.length);
+              appendLoft(builder, r0, r1, radialSegments, i === 0 && !openMouth, i + 2 === rings.length && !openMouth);
               wrote = true;
             }
           }
