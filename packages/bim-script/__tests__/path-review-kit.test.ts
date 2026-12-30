@@ -88,6 +88,30 @@ describe("civil.pathReview", () => {
     });
   });
 
+  it("keeps separated square ends apart and joins a crossing on an interior vertex once", async () => {
+    await make(plane, (ctx, _level, surface) => {
+      const got = civil.pathReview(ctx, { surface, paths: [
+        { id: "across", line: [p(0, 0), p(5, 0), p(10, 0)], width: m(2) },
+        { id: "up", line: [p(5, -5), p(5, 0), p(5, 5)], width: m(2) },
+        { id: "past", line: [p(10.5, 0), p(15, 0)], width: m(2) },
+      ] });
+      expect(got.crossings).toEqual([{ paths: ["across", "up"], at: { x: 5000, y: 0 } }]);
+      expect(got.groups).toEqual([["across", "up"], ["past"]]);
+      expect(got.ends.every((end) => end.joins.length === 0)).toBe(true);
+    });
+  });
+
+  it("counts narrow pieces of steep ground and missing ground under 100 square millimetres", async () => {
+    await make(plane, (ctx, _level, surface) => {
+      const got = civil.pathReview(ctx, { surface, limits: { runningPct: 3, source: "test" }, paths: [
+        { id: "steep", line: [p(0, 0), p(0.005, 0)], width: mm(10) },
+        { id: "off", line: [p(40, 0), p(40.005, 0)], width: mm(10) },
+      ] });
+      expect(got.legs[0]).toMatchObject({ status: "over_a_limit", running: { pct: 4 } });
+      expect(got.legs[1]).toMatchObject({ status: "unknown", running: null, noSurfaceMm2: 50, problems: ["no_surface"] });
+    });
+  });
+
   it("measures paving: what is bare, what overlaps, and quantities that follow an edit", async () => {
     await make(plane, (ctx, level, surface) => {
       const a = slab(ctx, level, "a", 0, -1, 6, 1), b = slab(ctx, level, "b", 5, -1, 9, 1);
@@ -97,6 +121,7 @@ describe("civil.pathReview", () => {
       expect(got.pavingOverlaps).toEqual([{ ids: [a, b], areaMm2: 2e6 }]);
       expect(got.paving.map((x) => [x.areaMm2, x.volumeMm3])).toEqual([[12e6, 12e8], [8e6, 8e8]]);
       ctx.edit({ type: "delete_elements", ids: [b], policy: "disconnect" });
+      expect(() => civil.pathReview(ctx, spec)).toThrow(/isn't a slab/);
       const c = slab(ctx, level, "c", 6, -1, 10, 1);
       const after = civil.pathReview(ctx, { ...spec, paving: [a, c] });
       expect(after.legs[0]).toMatchObject({ notPavedMm2: 0, problems: [] });

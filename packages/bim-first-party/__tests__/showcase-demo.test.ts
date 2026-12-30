@@ -1648,6 +1648,7 @@ describe("createShowcaseDemoModel", () => {
     const glassSheet = "A-1113";
     const storefrontInWallSheet = "A-1114";
     const wallOpeningSheet = "M-211";
+    const pathReviewSheet = "C-149";
     const regionSheet = "G-907";
     const connectorSheet = "M-210";
     expect(sheets.map((s) => s.number).sort()).toEqual([
@@ -1758,6 +1759,7 @@ describe("createShowcaseDemoModel", () => {
       "C-136",
       "C-138",
       "C-140",
+      pathReviewSheet,
       "C-301",
       "C-302",
       "C-303",
@@ -3330,6 +3332,12 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS CS", "403.696", "METHOD 2, EQ. 12.8-4 SETS IT: CS =", "0.0672827"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s701-seismic-base-shear")).toBe(true);
+      } else if (sh.number === pathReviewSheet) {
+        const printed = flat(sceneToSvg(scene));
+        expect(printed).toContain("8% ALONG AND 0% ACROSS AT MOST. OVER A LIMIT.");
+        expect(printed).toContain("HAS NO PAVING.");
+        expect(printed).toContain("ACCESSIBILITY FINDING.");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "C-134") {
         // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaText, measuredRuns, unitSystemOf, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { quantityRun, measuredRuns, unitSystemOf, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { measure } from "@permitzip/bim-units";
 import { IMPORT_LANDXML_SURFACES, reviewPaths, type PathInput, type PathReview } from "@permitzip/bim-pack-civil";
 
 /**
@@ -53,7 +54,7 @@ export function readShowcasePaths(model: ModelState): PathReview {
 
 export function showcasePathReviewNote(model: ModelState): Command {
   const review = readShowcasePaths(model), units = unitSystemOf(model);
-  const area = (mm2: number): string => areaText(mm2, units);
+  const area = (mm2: number) => quantityRun(measure("area", mm2 / 1e6, "m2"), units);
   const loose = review.ends.filter((e) => e.joins.length === 0).map((e) => `${e.path} ${e.end}`);
   return {
     type: "create_text_note", itemId: "note-c149", ownerId: PATH_REVIEW_SHEET, at: { x: 45, y: 375 }, width: 640, textSize: 3.5,
@@ -62,9 +63,10 @@ export function showcasePathReviewNote(model: ModelState): Command {
       { runs: [{ text: `Limits, ${LIMITS.source}: ${LIMITS.runningPct}% along, ${LIMITS.crossPct}% across and ` }, ...measuredRuns`${LIMITS.widthMm}`, { text: " wide." }] },
       ...review.legs.map((leg) => ({ runs: [
         { text: `${leg.path}, length ${leg.leg}: `, bold: true },
-        { text: `${leg.running?.pct ?? "?"}% along and ${leg.cross?.pct ?? "?"}% across at most. ${leg.status === "within_limits" ? "Within the limits." : leg.status === "over_a_limit" ? "Over a limit." : "Part of it can't be measured."}${leg.notPavedMm2 ? ` ${area(leg.notPavedMm2)} has no paving.` : ""}` },
+        { text: `${leg.running?.pct ?? "?"}% along and ${leg.cross?.pct ?? "?"}% across at most. ${leg.status === "within_limits" ? "Within the limits." : leg.status === "over_a_limit" ? "Over a limit." : "Part of it can't be measured."}` },
+        ...(leg.notPavedMm2 ? [{ text: " " }, area(leg.notPavedMm2), { text: " has no paving." }] : []),
       ] })),
-      { runs: [{ text: `The branch joins the main walk. Loose ends: ${loose.join(", ")}. Paving: ${area(review.paving.reduce((sum, p) => sum + p.areaMm2, 0))}.` }] },
+      { runs: [{ text: `The branch joins the main walk. Loose ends: ${loose.join(", ")}. Paving: ` }, area(review.paving.reduce((sum, p) => sum + p.areaMm2, 0)), { text: "." }] },
       { runs: [{ text: "Landings, ramps, rails and curb ramps aren't read, so this isn't an accessibility finding. Run civil.pathReview after edits." }] },
     ],
   } as Command;

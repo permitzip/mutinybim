@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** `civil.pathReview` (#219): a network of walks against the ground, its paving and the project's own limits. */
+import { isReadonlyArray } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -83,9 +84,10 @@ const percent = (value: number, what: string): number => {
 
 export function pathReview(ctx: ScriptContext, spec: CivilPathReviewSpec): CivilPathReview {
   assertKnownOptions(spec, OPTIONS, HELPER);
-  if (!spec.paths?.length) throw new ScriptRunError(`${HELPER} needs paths: one or more walks, each with id, line and width.`);
+  if (!isReadonlyArray(spec.paths) || !spec.paths.length) throw new ScriptRunError(`${HELPER} needs paths: one or more walks, each with id, line and width.`);
   const { limits } = spec;
-  if (limits) {
+  if (limits !== undefined) {
+    if (!limits || typeof limits !== "object") throw new ScriptRunError(`${HELPER}: limits need a source and at least one limit.`);
     assertKnownOptions(limits, LIMIT_OPTIONS, `${HELPER} limits`);
     if (typeof limits.source !== "string" || !limits.source.trim()) throw new ScriptRunError(`${HELPER}: limits need a source, such as the project's own brief or a standard and its edition.`);
     if (limits.runningPct === undefined && limits.crossPct === undefined && !limits.width) throw new ScriptRunError(`${HELPER}: limits need runningPct, crossPct or width. Leave limits out to only measure.`);
@@ -93,11 +95,12 @@ export function pathReview(ctx: ScriptContext, spec: CivilPathReviewSpec): Civil
   return ctx.read<CivilPathReview>("civil.path_review", {
     surfaceId: spec.surface,
     paths: spec.paths.map((p) => {
+      if (!p || typeof p !== "object") throw new ScriptRunError(`${HELPER}: give each walk an id, line and width.`);
       assertKnownOptions(p, PATH_OPTIONS, `${HELPER} path`);
-      if (!p.line || p.line.length < 2) throw new ScriptRunError(`${HELPER}: path "${p.id}" needs two or more points.`);
-      return { id: p.id, line: p.line.map((q) => ({ x: lengthMm(q.x, `path "${p.id}" x`), y: lengthMm(q.y, `path "${p.id}" y`) })), widthMm: lengthMm(p.width, `path "${p.id}" width`) };
+      if (!isReadonlyArray(p.line) || p.line.length < 2) throw new ScriptRunError(`${HELPER}: path "${p.id}" needs two or more points.`);
+      return { id: p.id, line: p.line.map((q) => ({ x: lengthMm(q?.x, `path "${p.id}" x`), y: lengthMm(q?.y, `path "${p.id}" y`) })), widthMm: lengthMm(p.width, `path "${p.id}" width`) };
     }),
-    ...(spec.paving ? { pavingIds: spec.paving } : {}),
-    ...(limits ? { limits: { source: limits.source, ...(limits.runningPct !== undefined ? { runningPct: percent(limits.runningPct, "limits.runningPct") } : {}), ...(limits.crossPct !== undefined ? { crossPct: percent(limits.crossPct, "limits.crossPct") } : {}), ...(limits.width ? { widthMm: lengthMm(limits.width, "limits.width") } : {}) } } : {}),
+    ...(spec.paving !== undefined ? { pavingIds: spec.paving } : {}),
+    ...(limits ? { limits: { source: limits.source, ...(limits.runningPct !== undefined ? { runningPct: percent(limits.runningPct, "limits.runningPct") } : {}), ...(limits.crossPct !== undefined ? { crossPct: percent(limits.crossPct, "limits.crossPct") } : {}), ...(limits.width !== undefined ? { widthMm: lengthMm(limits.width, "limits.width") } : {}) } } : {}),
   });
 }
