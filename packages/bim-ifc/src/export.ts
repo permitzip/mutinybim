@@ -1210,6 +1210,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       g.dropFrom(from);
       geo.dropFrom(from);
       if (axisContext && axisContext.ref > from) axisContext = undefined;
+      if (footprintContext && footprintContext.ref > from) footprintContext = undefined;
       guids.undo();
       warnings.length = warned;
       Object.assign(counts, before);
@@ -1237,6 +1238,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const bodyContext = g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("Body"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("MODEL_VIEW"), $]);
   const geo = new GeometryWriter(g, bodyContext, schema !== IFC4_ARCHITECTURE_SCHEMA);
   let axisContext: StepRef | undefined;
+  let footprintContext: StepRef | undefined;
   const siteRecord = els["site"];
   if (siteRecord?.kind === "site") {
     if (!northKnown) warn(`${siteRecord.id}: the site's true north is not a number, so the file is written with plan north as true north. Set true north again, then export again.`);
@@ -3366,9 +3368,14 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     let body: StepRef | null = null;
     if (bounds.kind === "outline") {
       levelId = storeys.has(bounds.levelId) ? bounds.levelId : null;
-      placement = geo.placement(frameOf(bounds.levelId), geo.axis({ x: 0, y: 0, z: 0 }));
       const bottom = bounds.bottom ?? 0;
+      // A footprint has no Z coordinates, so its placement carries the floor offset exactly once.
+      placement = geo.placement(frameOf(bounds.levelId), geo.axis({ x: 0, y: 0, z: bounds.top === undefined ? bottom : 0 }));
       if (bounds.top !== undefined) body = geo.prism(bounds.outline, bottom, bounds.top - bottom);
+      else {
+        footprintContext ??= g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("FootPrint"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("PLAN_VIEW"), $]);
+        body = geo.footprint(footprintContext, bounds.outline);
+      }
     } else if (bounds.kind === "derived") {
       const host = els[bounds.hostId];
       levelId = host ? levelOf(host) : null;
