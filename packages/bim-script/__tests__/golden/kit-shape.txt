@@ -394,6 +394,7 @@ checks.uses :: uses(ctx: ScriptContext, asks: readonly UseCheckSpec[]): Promise<
 checks.validateFloorFinishCoverage :: validateFloorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageValidationSpec): FloorFinishCoverageValidation
 checks.vehicleSteer :: vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
+civil.addCadSurveyPipe :: addCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyNewPipeSpec): CivilCadSurveyNewPipe
 civil.alignment :: alignment(ctx: ScriptContext, spec: AlignmentSpec): string
 civil.amenity :: amenity(ctx: ScriptContext, spec: CivilAmenitySpec): PlacedPart
 civil.bucketCut :: bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void
@@ -418,6 +419,7 @@ civil.importLandXml :: importLandXml(ctx: ScriptContext, spec: CivilImportLandXm
 civil.importLandXmlPipeNetworks :: importLandXmlPipeNetworks(ctx: ScriptContext, spec: CivilImportLandXmlPipeNetworksSpec): void
 civil.importStreetReference :: importStreetReference(ctx: ScriptContext, spec: CivilStreetReferenceSpec): string
 civil.inletCapacity :: inletCapacity(ctx: ScriptContext, spec: CivilInletCapacitySpec): RunResult
+civil.joinCadSurveyPipe :: joinCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyJoinSpec): CivilCadSurveyJoin
 civil.junction :: junction(ctx: ScriptContext, spec: JunctionSpec): string
 civil.junctionReport :: junctionReport(ctx: ScriptContext, junction: string): RoadJunctionReport
 civil.landscapeCompliance :: landscapeCompliance(ctx: ScriptContext, options?: CivilLandscapeSpec): RunResult
@@ -490,6 +492,7 @@ cost.auditIntegrity :: auditIntegrity(ctx: ScriptContext, baseline: PricingBasel
 cost.bidPackages :: bidPackages(ctx: ScriptContext, packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackageSplit
 cost.bidPackagesBlock :: bidPackagesBlock(packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackagesBlock
 cost.captureBaseline :: captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline
+cost.carbonDelta :: carbonDelta(deltas: readonly (QuantityDelta | QuantityDeltaEvidence)[], source: CarbonFactorSourceDef): CarbonDelta
 cost.caseworkRuns :: caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns
 cost.catalogMatch :: catalogMatch(ctx: ScriptContext, spec: CatalogMatchSpec): CatalogComponentReport
 cost.checkReport :: checkReport(report: CostReport, options: { readonly roundingTolerance: MoneyAmount; readonly subtotals?: readonly PrintedCostSubtotal[] }): CostReportCheck
@@ -600,6 +603,7 @@ documents.callout :: callout(ctx: ScriptContext, spec: CalloutRefSpec): string
 documents.captureDetailAssembly :: captureDetailAssembly(ctx: ScriptContext, viewRef: string, opts: CaptureDetailOptions): CapturedDetailAssembly
 documents.ceilingView :: ceilingView(ctx: ScriptContext, spec: CeilingViewSpec): string
 documents.censusSpecReferences :: censusSpecReferences(spec: SpecSheetTableSpec, toc: SpecTableOfContents, specSource?: SpecSourceMeta): SpecReferenceCensusReport
+documents.changeSummarySheet :: changeSummarySheet(ctx: ScriptContext, spec: ChangeSummarySheetSpec): ChangeSummarySheet
 documents.checkKeynoteConsistency :: checkKeynoteConsistency(ctx: ScriptContext, input: KeynoteConsistencyOptions): KeynoteConsistencyReport
 documents.checkUnderlayAlignment :: checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport
 documents.checklist :: checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist
@@ -1510,6 +1514,7 @@ auto_connect_runs (kernel)
 calibrate_reference_region (kernel)
 calibrate_underlay (kernel)
 change_elevation (kernel)
+civil.add_cad_survey_pipe (add-on)
 civil.bucket_cut (add-on)
 civil.build_grading_surface (add-on)
 civil.create_alignment (add-on)
