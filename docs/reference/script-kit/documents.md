@@ -38,6 +38,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.designFactEvidence`](#documentsdesignfactevidence): Read one saved native design fact's value, version and public evidence pins.
 - [`documents.phaseReadiness`](#documentsphasereadiness): Review declared phase dependencies and exact deliverable inputs.
 - [`documents.reviewAssignments`](#documentsreviewassignments): Show who reviews each declared deliverable, when each revision of the file reached them and what they answered (accepted, changes-requested, declined).
+- [`documents.setReviewAssignment`](#documentssetreviewassignment): Store or update a deliverable review assignment (`kind: "review_assignment"`) in the model with optional arrivals and dated responses so the editor's Governance Hub and scripts share one named reviewer list with undo/redo.
+- [`documents.removeReviewAssignment`](#documentsremovereviewassignment): Remove a model-stored deliverable review assignment (`kind: "review_assignment"`) by its `assignmentId` or `{ assignmentId, recordId }`.
+- [`documents.storedReviewAssignments`](#documentsstoredreviewassignments): List all live deliverable review assignments (`kind: "review_assignment"`) stored in the model, sorted by assignment id, including their stored arrivals and responses.
 - [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest or record-set manifest and the digest measured from its exact issued page to cite receipt of the sheet in a deliverable matrix.
 - [`documents.technicalRoomFit`](#documentstechnicalroomfit): Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis.
 - [`documents.titleBlockDefinition`](#documentstitleblockdefinition): Set `borderStyles` for left, top, right, bottom and strip independently (solid, dashed or hidden).
@@ -2617,13 +2620,15 @@ export default defineScript({
 
 ## documents.reviewAssignments
 
-Show who reviews each declared deliverable, when each revision of the file reached them and what they answered (accepted, changes-requested, declined). A new revision keeps the reviewer and moves the old answer to history. Two different answers on the same day stay unresolved. Answers from anyone but the named person are listed but not counted. A named delegate's answer (`delegationRef`) counts only when the host confirms it from its own approval records; a script cannot, so here it reads `delegate-not-checked` and `delegationsChecked` is false. A host's confirmed delegates are listed in `row.delegated`. Read only: sends nothing, grants nothing.
+Show who reviews each declared deliverable, when each revision of the file reached them and what they answered (accepted, changes-requested, declined). Pass `assignments` directly, omit `assignments` to evaluate model-stored review assignments (requires `"review_assignment"` in `reads.kinds`), or set `includeStored: true` to combine stored assignments with explicit inputs without mutating the model. A new revision keeps the reviewer and moves the old answer to history. Two different answers on the same day stay unresolved. Answers from anyone but the named person are listed but not counted. A named delegate's answer (`delegationRef`) counts only when the trusted host supplies its own approval records (distinguishing confirmed, revoked, expired, out-of-scope, or not-confirmed); a script cannot supply or forge host approvals, so in a plain script it reads `delegate-not-checked` and `delegationsChecked` is false. Read only: sends nothing, grants nothing.
 
 ```ts
-reviewAssignments(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly assignments: readonly ReviewAssignment[]; readonly deliveries?: DeliverableEvidence; readonly evidence?: ReviewAssignmentEvidence }): ReviewAssignmentsReport
+reviewAssignments(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly assignments?: readonly ReviewAssignment[]; readonly deliveries?: DeliverableEvidence; readonly evidence?: ReviewAssignmentEvidence; readonly includeStored?: boolean }): ReviewAssignmentsReport
 ```
 
-Topics: review assignment, reviewer, deliverable, revision, stale review, response, transmittal, who is reviewing
+Topics: review assignment, reviewer, deliverable, revision, stale review, response, transmittal, who is reviewing, delegation, delegate approval
+
+Search phrases: who is reviewing deliverables, deliverable review assignments, check delegated review response, stale deliverable review after new revision
 
 <details><summary>Example script</summary>
 
@@ -2690,6 +2695,111 @@ export default defineScript({
       ] });
     ctx.note({ publicNote: "Place a synthetic review assignment showing a stale answer after a new revision." });
     ctx.label("Show the reviewer on the revised plan");
+  },
+});
+```
+
+</details>
+
+## documents.setReviewAssignment
+
+Store or update a deliverable review assignment (`kind: "review_assignment"`) in the model with optional arrivals and dated responses so the editor's Governance Hub and scripts share one named reviewer list with undo/redo. Host delegation approval records are never stored in the model; delegated answers still require trusted host verification at read time.
+
+```ts
+setReviewAssignment(ctx: ScriptContext, spec: SetReviewAssignmentSpec): string
+```
+
+Topics: review assignment, store review assignment, save reviewer, deliverable reviewer, set_review_assignment
+
+Search phrases: store review assignment in model, save deliverable reviewer, assign reviewer to deliverable
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["review_assignment"] },
+  parameters: {},
+  run(ctx) {
+    const recId = documents.setReviewAssignment(ctx, {
+      assignment: {
+        id: "plan-review",
+        scope: { phase: "design", discipline: "layout", deliverable: "plan" },
+        reviewerOrganizationId: "sample-design-team",
+        reviewerRole: "lead reviewer",
+        reviewer: { kind: "person", provider: "example", subject: "reviewer-1", displayName: "Lead Reviewer" },
+        assignedOn: "2026-03-01",
+      },
+    });
+    ctx.report("Stored review assignment", recId);
+  },
+});
+```
+
+</details>
+
+## documents.removeReviewAssignment
+
+Remove a model-stored deliverable review assignment (`kind: "review_assignment"`) by its `assignmentId` or `{ assignmentId, recordId }`. Reversible via undo.
+
+```ts
+removeReviewAssignment(ctx: ScriptContext, target: string | { readonly assignmentId?: string; readonly recordId?: string }): void
+```
+
+Topics: review assignment, remove review assignment, delete reviewer, remove_review_assignment
+
+Search phrases: remove stored review assignment, delete deliverable reviewer
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["review_assignment"] },
+  parameters: {},
+  run(ctx) {
+    documents.setReviewAssignment(ctx, {
+      assignment: {
+        id: "plan-review",
+        scope: { phase: "design", discipline: "layout", deliverable: "plan" },
+        reviewerOrganizationId: "sample-design-team",
+        reviewerRole: "lead reviewer",
+        reviewer: { kind: "person", provider: "example", subject: "reviewer-1" },
+        assignedOn: "2026-03-01",
+      },
+    });
+    documents.removeReviewAssignment(ctx, "plan-review");
+  },
+});
+```
+
+</details>
+
+## documents.storedReviewAssignments
+
+List all live deliverable review assignments (`kind: "review_assignment"`) stored in the model, sorted by assignment id, including their stored arrivals and responses. Requires `"review_assignment"` in `reads.kinds`.
+
+```ts
+storedReviewAssignments(ctx: ScriptContext): readonly StoredReviewAssignmentRecord[]
+```
+
+Topics: review assignment, stored review assignments, list reviewers, deliverable reviewers
+
+Search phrases: list stored review assignments, read model review assignments
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["review_assignment"] },
+  parameters: {},
+  run(ctx) {
+    const stored = documents.storedReviewAssignments(ctx);
+    ctx.report("Stored review assignments", stored.map((r) => ({ id: r.assignment.id, role: r.assignment.reviewerRole, deliverable: r.assignment.scope.deliverable })));
   },
 });
 ```

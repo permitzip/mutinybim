@@ -73,6 +73,9 @@ import {
   buildDeliverableMatrix,
   buildReviewAssignments,
   buildPhaseReadiness,
+  reviewAssignmentRecordId,
+  storedReviewAssignmentBundle,
+  storedReviewAssignmentsOf,
   buildSheetSceneFor,
   buildViewScene,
   buildViewPickIndex,
@@ -223,6 +226,9 @@ import {
   type ReviewAssignment,
   type ReviewAssignmentEvidence,
   type ReviewAssignmentsReport,
+  type ReviewArrival,
+  type ReviewResponse,
+  type StoredReviewAssignmentRecord,
   type DetailAssemblyDef,
   type CaptureDetailOptions,
   captureDetailAssembly,
@@ -338,7 +344,7 @@ import {
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
 export type { ConfirmedReviewDelegation, ReviewArrival, ReviewAssignment, ReviewAssignmentEvidence, ReviewAssignmentRow, ReviewAssignmentsReport, ReviewAssignmentState,
-  ReviewChoice, ReviewHistoryEntry, ReviewHistoryReason, ReviewResponse } from "@permitzip/bim-kernel";
+  ReviewChoice, ReviewHistoryEntry, ReviewHistoryReason, ReviewResponse, StoredReviewAssignmentRecord } from "@permitzip/bim-kernel";
 import {
   mapConstructionActivities as reviewStageLinks,
   nativeStageDateRebaseInput,
@@ -424,7 +430,7 @@ import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextS
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { refuseExtraUnit } from "./length-option";
-import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
+import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
 import { MEASURED_ENERGY_SHEET_ID, placeMeasuredEnergySpec, type PlaceMeasuredEnergySpec } from "./kit-measured-energy";
@@ -477,6 +483,10 @@ type EditSchedule = Extract<Command, { type: "edit_schedule" }>;
 type AddDrawingItem = Extract<Command, { type: "add_drawing_item" }>;
 type TagSpecOf = NonNullable<AddDrawingItem["tag"]>;
 type DimOf = NonNullable<AddDrawingItem["dim"]>;
+
+const REVIEW_ASSIGNMENTS_OPTIONS = new Set(["template", "assignments", "deliveries", "evidence", "includeStored"]);
+const SET_REVIEW_ASSIGNMENT_OPTIONS = new Set(["recordId", "assignment", "arrivals", "responses"]);
+const REMOVE_REVIEW_ASSIGNMENT_OPTIONS = new Set(["assignmentId", "recordId"]);
 
 export type {
   AudienceCalendarInput,
@@ -4723,12 +4733,83 @@ export const documents = {
     ));
   },
 
-  /** Who reviews each deliverable, when each revision reached them and what they answered. Sends nothing. Only a host can confirm a delegate. */
-  reviewAssignments(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly assignments: readonly ReviewAssignment[];
-    readonly deliveries?: DeliverableEvidence; readonly evidence?: ReviewAssignmentEvidence }): ReviewAssignmentsReport {
-    return onWorking(ctx, "documents.reviewAssignments", (model) => buildReviewAssignments(
-      buildDeliverableMatrix(model, args.template, args.deliveries), args.assignments, args.evidence,
-    ));
+  /**
+   * Who reviews each deliverable, when each revision reached them and what they answered.
+   * Pass `assignments` directly, omit `assignments` to evaluate model-stored review assignments,
+   * or set `includeStored: true` to combine stored records with explicit inputs without mutating the model.
+   * Sends nothing. Only a trusted host can supply delegation approval verification; scripts fail closed if they try.
+   */
+  reviewAssignments(ctx: ScriptContext, args: {
+    readonly template: DeliverableTemplate;
+    readonly assignments?: readonly ReviewAssignment[];
+    readonly deliveries?: DeliverableEvidence;
+    readonly evidence?: ReviewAssignmentEvidence;
+    readonly includeStored?: boolean;
+  }): ReviewAssignmentsReport {
+    assertKnownOptions(args, REVIEW_ASSIGNMENTS_OPTIONS, "documents.reviewAssignments");
+    const wantStored = args.assignments === undefined || args.includeStored === true;
+    if (wantStored) {
+      const slice = sliceOf(ctx);
+      if (slice && !sliceHoldsAll({ reads: slice.reads }, "review_assignment")) {
+        throw new ScriptReadError('Include "review_assignment" in reads.kinds to read stored review assignments from the model.');
+      }
+    }
+    const hostLookup = reviewDelegationLookupOf(ctx);
+    return onWorking(ctx, "documents.reviewAssignments", (model) => {
+      const matrix = buildDeliverableMatrix(model, args.template, args.deliveries);
+      if (!wantStored) {
+        return buildReviewAssignments(matrix, args.assignments ?? [], args.evidence, hostLookup);
+      }
+      const stored = storedReviewAssignmentBundle(model.elements);
+      const assignments = args.assignments === undefined ? stored.assignments : [...stored.assignments, ...args.assignments];
+      const evidence: ReviewAssignmentEvidence = {
+        arrivals: [...(stored.evidence.arrivals ?? []), ...(args.evidence?.arrivals ?? [])],
+        responses: [...(stored.evidence.responses ?? []), ...(args.evidence?.responses ?? [])],
+      };
+      return buildReviewAssignments(matrix, assignments, evidence, hostLookup);
+    });
+  },
+
+  /** Store or update a deliverable review assignment (and optional arrivals/responses) in the model. Host delegation approvals are never stored in the model. */
+  setReviewAssignment(ctx: ScriptContext, spec: {
+    readonly recordId?: string;
+    readonly assignment: ReviewAssignment;
+    readonly arrivals?: readonly ReviewArrival[];
+    readonly responses?: readonly ReviewResponse[];
+  }): string {
+    assertKnownOptions(spec, SET_REVIEW_ASSIGNMENT_OPTIONS, "documents.setReviewAssignment");
+    const recordId = spec.recordId ?? String(reviewAssignmentRecordId(spec.assignment.id));
+    ctx.edit({
+      type: "set_review_assignment",
+      ...(spec.recordId ? { recordId: spec.recordId } : {}),
+      assignment: spec.assignment,
+      ...(spec.arrivals ? { arrivals: [...spec.arrivals] } : {}),
+      ...(spec.responses ? { responses: [...spec.responses] } : {}),
+    });
+    return recordId;
+  },
+
+  /** Remove a model-stored review assignment by `assignmentId` (or `{ assignmentId }` / `{ recordId }`). Reversible via undo. */
+  removeReviewAssignment(ctx: ScriptContext, target: string | { readonly assignmentId?: string; readonly recordId?: string }): void {
+    if (typeof target === "string") {
+      ctx.edit({ type: "remove_review_assignment", assignmentId: target });
+      return;
+    }
+    assertKnownOptions(target, REMOVE_REVIEW_ASSIGNMENT_OPTIONS, "documents.removeReviewAssignment");
+    ctx.edit({
+      type: "remove_review_assignment",
+      ...(target.assignmentId !== undefined ? { assignmentId: target.assignmentId } : {}),
+      ...(target.recordId !== undefined ? { recordId: target.recordId } : {}),
+    });
+  },
+
+  /** List all live model-stored deliverable review assignments (`kind: "review_assignment"`), sorted by assignment id. Requires `"review_assignment"` in `reads.kinds`. */
+  storedReviewAssignments(ctx: ScriptContext): readonly StoredReviewAssignmentRecord[] {
+    const slice = sliceOf(ctx);
+    if (slice && !sliceHoldsAll({ reads: slice.reads }, "review_assignment")) {
+      throw new ScriptReadError('Include "review_assignment" in reads.kinds to read stored review assignments from the model.');
+    }
+    return onWorking(ctx, "documents.storedReviewAssignments", (model) => storedReviewAssignmentsOf(model.elements));
   },
 
   /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */

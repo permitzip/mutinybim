@@ -6324,9 +6324,17 @@ export interface ReviewResponse {
   readonly decidedOn: string; readonly choice: ReviewChoice; readonly delegationRef?: string;
 }
 export interface ReviewAssignmentEvidence { readonly arrivals?: readonly ReviewArrival[]; readonly responses?: readonly ReviewResponse[] }
-export type ReviewHistoryReason = "earlier-revision" | "before-assignment" | "before-arrival" | "later-answer" | "same-day-answer" | "repeat-delivery" | "not-the-reviewer" | "delegate-not-checked" | "delegate-not-confirmed";
+export type ReviewHistoryReason = "earlier-revision" | "before-assignment" | "before-arrival" | "later-answer" | "same-day-answer" | "repeat-delivery" | "not-the-reviewer" | "delegate-not-checked" | "delegate-not-confirmed" | "delegate-revoked" | "delegate-expired" | "delegate-out-of-scope";
 /** A delegate's answer the host confirmed with its own approval record. A script cannot supply one. */
 export interface ConfirmedReviewDelegation { readonly responseId: string; readonly delegationRef: string; readonly approvalRef: string }
+export interface StoredReviewAssignmentRecord {
+  readonly recordId: string; readonly assignment: ReviewAssignment;
+  readonly arrivals: readonly ReviewArrival[]; readonly responses: readonly ReviewResponse[];
+}
+export interface SetReviewAssignmentSpec {
+  readonly recordId?: string; readonly assignment: ReviewAssignment;
+  readonly arrivals?: readonly ReviewArrival[]; readonly responses?: readonly ReviewResponse[];
+}
 export type ReviewHistoryEntry =
   | { readonly kind: "arrival"; readonly arrival: ReviewArrival; readonly reason: ReviewHistoryReason }
   | { readonly kind: "response"; readonly response: ReviewResponse; readonly artifact: DeliverableArtifact; readonly reason: ReviewHistoryReason };
@@ -6340,7 +6348,7 @@ export interface ReviewAssignmentRow {
 export interface ReviewAssignmentsReport {
   readonly modelId: string; readonly modelRevision: number; readonly rows: readonly ReviewAssignmentRow[];
   readonly counts: Readonly<Record<ReviewAssignmentState, number>>;
-  /** False in a script: only a host can look up its own approval records, so a delegate reads "delegate-not-checked". */
+  /** True only when a trusted host supplied its own delegation approval lookup. False in a plain script, where delegates read "delegate-not-checked". */
   readonly delegationsChecked: boolean;
 }
 export interface DesignFactKey { readonly subjectKind: string; readonly subjectId: string | null; readonly key: string; }

@@ -1,4 +1,4 @@
-import { segmentsKeepingStoredFlow, withUpgradePolicy, type ModelState, type SurfaceCoverageConfirmation } from "@permitzip/bim-kernel";
+import { segmentsKeepingStoredFlow, withUpgradePolicy, type ModelState, type ReviewDelegationLookup, type SurfaceCoverageConfirmation } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptContext } from "./context";
 import type { ShowcaseRequest, ScriptBranchAction, ScriptExportRequest, ScriptRenderRequest } from "./output";
@@ -23,6 +23,8 @@ interface Working {
   readonly touchedIds?: () => readonly string[];
   readonly features?: ReadonlySet<string>;
   readonly slice?: ModelSlice;
+  /** Trusted-host delegation verification callback. Never exposed on `ScriptContext` or settable by script code. */
+  readonly reviewDelegationLookup?: ReviewDelegationLookup;
   readonly queuedRenderCount?: () => number;
   readonly queueAutoCrop?: (request: ScriptRenderRequest, crop: () => ScriptRenderRequest["regionMm"], savedExport?: ScriptExportRequest) => void;
   readonly recordShowcase?: (request: ShowcaseRequest) => void;
@@ -208,6 +210,11 @@ export function hasSliceFeature(ctx: ScriptContext, feature: string): boolean {
 /** The input slice backing this script, when run through `runScript`. */
 export function sliceOf(ctx: ScriptContext): ModelSlice | undefined {
   return WORKING.get(ctx)?.slice;
+}
+
+/** Trusted-host delegation approval lookup bound by `runScript`, or undefined when no host supplied one. */
+export function reviewDelegationLookupOf(ctx: ScriptContext): ReviewDelegationLookup | undefined {
+  return WORKING.get(ctx)?.reviewDelegationLookup;
 }
 
 /** A read helper must leave its ordinary diagnostics unconsumed during isolated trials. */

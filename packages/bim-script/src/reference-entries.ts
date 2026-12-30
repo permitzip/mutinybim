@@ -4278,10 +4278,56 @@ export default defineScript({
   },
   {
     name: "documents.reviewAssignments",
-    summary: "Show who reviews each declared deliverable, when each revision of the file reached them and what they answered (accepted, changes-requested, declined). A new revision keeps the reviewer and moves the old answer to history. Two different answers on the same day stay unresolved. Answers from anyone but the named person are listed but not counted. A named delegate's answer (`delegationRef`) counts only when the host confirms it from its own approval records; a script cannot, so here it reads `delegate-not-checked` and `delegationsChecked` is false. A host's confirmed delegates are listed in `row.delegated`. Read only: sends nothing, grants nothing.",
-    signature: "reviewAssignments(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly assignments: readonly ReviewAssignment[]; readonly deliveries?: DeliverableEvidence; readonly evidence?: ReviewAssignmentEvidence }): ReviewAssignmentsReport",
+    summary: "Show who reviews each declared deliverable, when each revision of the file reached them and what they answered (accepted, changes-requested, declined). Pass `assignments` directly, omit `assignments` to evaluate model-stored review assignments (requires `\"review_assignment\"` in `reads.kinds`), or set `includeStored: true` to combine stored assignments with explicit inputs without mutating the model. A new revision keeps the reviewer and moves the old answer to history. Two different answers on the same day stay unresolved. Answers from anyone but the named person are listed but not counted. A named delegate's answer (`delegationRef`) counts only when the trusted host supplies its own approval records (distinguishing confirmed, revoked, expired, out-of-scope, or not-confirmed); a script cannot supply or forge host approvals, so in a plain script it reads `delegate-not-checked` and `delegationsChecked` is false. Read only: sends nothing, grants nothing.",
+    signature: "reviewAssignments(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly assignments?: readonly ReviewAssignment[]; readonly deliveries?: DeliverableEvidence; readonly evidence?: ReviewAssignmentEvidence; readonly includeStored?: boolean }): ReviewAssignmentsReport",
     example: kitExampleSource("review-assignments"),
-    topics: ["review assignment", "reviewer", "deliverable", "revision", "stale review", "response", "transmittal", "who is reviewing"],
+    searchPhrases: ["who is reviewing deliverables", "deliverable review assignments", "check delegated review response", "stale deliverable review after new revision"],
+    topics: ["review assignment", "reviewer", "deliverable", "revision", "stale review", "response", "transmittal", "who is reviewing", "delegation", "delegate approval"],
+  },
+  {
+    name: "documents.setReviewAssignment",
+    summary: "Store or update a deliverable review assignment (`kind: \"review_assignment\"`) in the model with optional arrivals and dated responses so the editor's Governance Hub and scripts share one named reviewer list with undo/redo. Host delegation approval records are never stored in the model; delegated answers still require trusted host verification at read time.",
+    signature: "setReviewAssignment(ctx: ScriptContext, spec: SetReviewAssignmentSpec): string",
+    example: layout(`    const recId = documents.setReviewAssignment(ctx, {
+      assignment: {
+        id: "plan-review",
+        scope: { phase: "design", discipline: "layout", deliverable: "plan" },
+        reviewerOrganizationId: "sample-design-team",
+        reviewerRole: "lead reviewer",
+        reviewer: { kind: "person", provider: "example", subject: "reviewer-1", displayName: "Lead Reviewer" },
+        assignedOn: "2026-03-01",
+      },
+    });
+    ctx.report("Stored review assignment", recId);`, '{ kinds: ["review_assignment"] }'),
+    searchPhrases: ["store review assignment in model", "save deliverable reviewer", "assign reviewer to deliverable"],
+    topics: ["review assignment", "store review assignment", "save reviewer", "deliverable reviewer", "set_review_assignment"],
+  },
+  {
+    name: "documents.removeReviewAssignment",
+    summary: "Remove a model-stored deliverable review assignment (`kind: \"review_assignment\"`) by its `assignmentId` or `{ assignmentId, recordId }`. Reversible via undo.",
+    signature: "removeReviewAssignment(ctx: ScriptContext, target: string | { readonly assignmentId?: string; readonly recordId?: string }): void",
+    example: layout(`    documents.setReviewAssignment(ctx, {
+      assignment: {
+        id: "plan-review",
+        scope: { phase: "design", discipline: "layout", deliverable: "plan" },
+        reviewerOrganizationId: "sample-design-team",
+        reviewerRole: "lead reviewer",
+        reviewer: { kind: "person", provider: "example", subject: "reviewer-1" },
+        assignedOn: "2026-03-01",
+      },
+    });
+    documents.removeReviewAssignment(ctx, "plan-review");`, '{ kinds: ["review_assignment"] }'),
+    searchPhrases: ["remove stored review assignment", "delete deliverable reviewer"],
+    topics: ["review assignment", "remove review assignment", "delete reviewer", "remove_review_assignment"],
+  },
+  {
+    name: "documents.storedReviewAssignments",
+    summary: "List all live deliverable review assignments (`kind: \"review_assignment\"`) stored in the model, sorted by assignment id, including their stored arrivals and responses. Requires `\"review_assignment\"` in `reads.kinds`.",
+    signature: "storedReviewAssignments(ctx: ScriptContext): readonly StoredReviewAssignmentRecord[]",
+    example: layout(`    const stored = documents.storedReviewAssignments(ctx);
+    ctx.report("Stored review assignments", stored.map((r) => ({ id: r.assignment.id, role: r.assignment.reviewerRole, deliverable: r.assignment.scope.deliverable })));`, '{ kinds: ["review_assignment"] }'),
+    searchPhrases: ["list stored review assignments", "read model review assignments"],
+    topics: ["review assignment", "stored review assignments", "list reviewers", "deliverable reviewers"],
   },
   {
     name: "documents.issuedDeliverableReceipt",
