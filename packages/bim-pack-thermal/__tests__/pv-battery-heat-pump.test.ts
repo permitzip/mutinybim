@@ -5,7 +5,9 @@ import {
   compareEnergySystemScenarios,
   optimizePvBatterySystem,
   PV_BATTERY_HEAT_PUMP_SHEET,
+  prepareModelPvExtraction,
   pvGenerationBenchmark,
+  resolveHourlyWeatherForModel,
   simulatePvBatteryHeatPump,
   type HourlyWeatherPoint,
 } from "../src";
@@ -405,6 +407,24 @@ describe("PV, battery storage, and heat pump hourly simulation (#4250)", () => {
         clearRes.arrays[0]?.meanShadingTransmittance ?? 1,
       );
       expect(shadedRes.annual.pvGenerationKwh).toBeLessThan(clearRes.annual.pvGenerationKwh);
+    });
+
+    it("shares roof shade rays within one comparison without carrying ratings or shade into another", () => {
+      const model = buildTestBuildingModel({ southParapetHeightMm: 9000 });
+      const weather = resolveHourlyWeatherForModel(model, { weather: makeClearSummerDayWeather() });
+      const extract = prepareModelPvExtraction(model, weather);
+      const light = extract({ roofUtilizationFraction: 0.25 });
+      const noShade = extract({ useModelShading: false });
+      const full = extract({ roofUtilizationFraction: 0.75 });
+      expect(light.arrays.length).toBeGreaterThan(0);
+      for (const [i, a] of light.arrays.entries()) {
+        expect(a.shadingTable).toBeDefined();
+        expect(full.arrays[i]?.shadingTable).toBe(a.shadingTable);
+        expect(full.arrays[i]?.spec.ratedDcKw).toBeCloseTo(3 * a.spec.ratedDcKw, 2);
+        expect(noShade.arrays[i]?.shadingTable).toBeUndefined();
+      }
+      const other = prepareModelPvExtraction(model, weather)({});
+      expect(other.arrays[0]?.shadingTable).not.toBe(light.arrays[0]?.shadingTable);
     });
 
     it("custom comparisons size each roof at its own coverage with the shared module efficiency", () => {

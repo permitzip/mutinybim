@@ -3,7 +3,7 @@
 import type { ModelState } from "@permitzip/bim-kernel";
 import { dispatchBatteryTimeline } from "./battery-dispatch";
 import { coupleHeatPumpLoads, resolveBuildingHourlyLoads, type BuildingHourlyLoads } from "./loads-and-heat-pump";
-import { extractModelPvArrays, resolveExplicitPvArrays, simulateHourlyPvGeneration, type ExtractedPvArrays } from "./roof-pv";
+import { extractModelPvArrays, prepareModelPvExtraction, resolveExplicitPvArrays, simulateHourlyPvGeneration, type ExtractedPvArrays } from "./roof-pv";
 import {
   DEFAULT_EXPORT_RATE_USD_PER_KWH,
   evaluateLifetimeEconomics,
@@ -432,7 +432,8 @@ export function compareEnergySystemScenarios(
 ): EnergySystemScenarioComparison {
   const weather = resolveHourlyWeatherForModel(model, options);
   const basePvConfig: PvConfig = { ...(options.pv ?? {}), enabled: true };
-  const extractedPv = extractModelPvArrays(model, weather, basePvConfig);
+  const extractPv = prepareModelPvExtraction(model, weather);
+  const extractedPv = extractPv(basePvConfig);
   const loads = resolveBuildingHourlyLoads(model, weather, options.energyPlus);
 
   const defaultBattery: BatteryConfig = options.battery ?? {
@@ -488,7 +489,7 @@ export function compareEnergySystemScenarios(
     const scPvConfig = sc.pv && sc.pv !== basePvConfig ? { ...basePvConfig, ...sc.pv } : basePvConfig;
     const scExtracted = scPvConfig.enabled === false
       ? { roofAreaM2: extractedPv.roofAreaM2, arrays: [], warnings: extractedPv.warnings }
-      : scPvConfig === basePvConfig ? extractedPv : extractModelPvArrays(model, weather, scPvConfig);
+      : scPvConfig === basePvConfig ? extractedPv : extractPv(scPvConfig);
 
     const result = evaluateTimeline({
       weather,
