@@ -34,6 +34,7 @@ import {
 } from "./db";
 import type { Fetch } from "./oauth";
 import { withinLimit } from "./answer-limit";
+import { hostedOrganizations } from "./organizations";
 import { invitationAnswer, invitationCard, invitationRow, normalizeInviteEmail } from "./model-invitations";
 import { modelFileId, modelFileRow, recordedFile } from "./model-files";
 import { transferResult, transferRow } from "./model-transfers";
@@ -152,6 +153,7 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
   const userById = async (id: string) => toUser(await selectOne("users", { select: "*", id: eq(id) }));
 
   return {
+    organizations: hostedOrganizations(rpc),
     transfers: {
       async forRecipient(id, person) {
         const row = await selectOne("model_transfers", { select: "*", id: eq(id), recipient_id: eq(person) });
@@ -174,17 +176,16 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
     },
     invitations: {
       async create(input) {
-        return (await rpc("web_create_model_invitation", { p_id: input.id, p_model: input.modelId, p_owner: input.ownerId,
+        return (await rpc("web_create_model_invitation", { p_id: input.id, p_model: input.modelId, p_owner: input.inviterId,
           p_email: normalizeInviteEmail(input.email), p_role: input.role, p_token_hash: input.tokenHash, p_expires_at: input.expiresAt.toISOString() })) === true;
       },
       async outgoing(modelId, ownerId) {
-        return (await selectRows("model_invitations", { select: "id,model_id,email,role,invited_by,created_at,expires_at",
-          model_id: eq(modelId), invited_by: eq(ownerId), state: eq("open"), order: "created_at,id" })).map(invitationRow);
+        const rows = await rpc("web_outgoing_model_invitations", { p_model: modelId, p_owner: ownerId });
+        if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected an invitation list");
+        return rows.map(invitationRow);
       },
       async cancel(id, modelId, ownerId) {
-        const { data } = await request(`/rest/v1/model_invitations?${new URLSearchParams({ id: eq(id), model_id: eq(modelId), invited_by: eq(ownerId), state: eq("open"), select: "id" })}`,
-          { method: "PATCH", prefer: "return=representation", body: { state: "cancelled", answered_at: now() } });
-        return Array.isArray(data) && data.length === 1;
+        return (await rpc("web_cancel_model_invitation", { p_id: id, p_model: modelId, p_owner: ownerId })) === true;
       },
       async byToken(tokenHash) {
         const rows = await rpc("web_open_model_invitations", { p_email: null, p_token_hash: tokenHash });
@@ -413,9 +414,14 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       return (await selectRows("model_creations", { select: "*", owner_id: eq(ownerId), state: eq("reserved"), order: "model_id" })).map(toModelCreation);
     },
     async reserveCreation(input, limit) {
-      const result = await rpc("web_reserve_model_creation", { p_owner: input.owner_id, p_key: input.creation_key,
+      const result = await rpc(input.audience ? "web_reserve_shared_model" : "web_reserve_model_creation", {
+        ...(input.audience ? { p_team: input.audience.organization_id, p_role: input.audience.organization_role } : {}),
+        p_owner: input.owner_id, p_key: input.creation_key,
         p_model: input.model_id, p_name: input.name, p_starter: input.starter, p_hash: input.starter_hash, p_limit: limit });
-      return result === "quota" || result === "conflict" || result === "id_used" ? result : toModelCreation(result);
+      if (result === "quota" || result === "conflict" || result === "id_used") return result;
+      const saved = toModelCreation(result);
+      return saved.audience?.organization_id === input.audience?.organization_id &&
+        saved.audience?.organization_role === input.audience?.organization_role ? saved : "conflict";
     },
     async finishCreation(ownerId, key, state) {
       return toModelCreation(await rpc("web_finish_model_creation", { p_owner: ownerId, p_key: key, p_state: state }));

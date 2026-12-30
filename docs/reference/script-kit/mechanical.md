@@ -75,13 +75,13 @@ export default defineScript({
 
 ## mechanical.sizeDucts
 
-Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`. Sizing from the airflow a drawn duct carries needs its whole system: put `run_segment`, `run_fitting` and `part` in reads.kinds, and leave out the run's level and zone. A partial read is refused, unless you give `cfm`. When no width at the held depth meets the criteria, a proposal has `heightHeld: false` and a `note`, and `suggested` is the least sheet metal at any depth. An apply can be partial: a segment the model refuses to resize (for example a short leg between two elbows) stays as it is and is listed in `skipped` and in the run's report; `strict: true` stops the run instead.
+Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`. Sizing from the airflow a drawn duct carries needs its whole system: put `run_segment`, `run_fitting` and `part` in reads.kinds, and leave out the run's level and zone. A partial read is refused, unless you give `cfm`. When no width at the held depth meets the criteria, a proposal has `heightHeld: false` and a `note`, and `suggested` is the least sheet metal at any depth. An apply can be partial: a segment the model refuses to resize (for example a short leg between two elbows) stays as it is and is listed in `skipped` and in the run's report; `strict: true` stops the run instead. Each proposal has the `criteria` it meets and a `basis`: for the friction rate, velocity, aspect ratio, material, temperature and altitude, `given` (this call), `system` (set with mechanical.setSystemDesign), `same_kind_system` (another system of that kind, for a lookup) or `typical` (a general value nobody chose for this project). `notCovered` says what the sizes leave out: it isn't ACCA Manual D, fittings and terminals aren't in it, and the airflow isn't checked against a load.
 
 ```ts
 sizeDucts(ctx: ScriptContext, spec: SizeDuctsSpec): SizeDuctsResult
 ```
 
-Topics: mechanical, hvac, size ducts, duct sizing, equal friction, resize_stretch, cfm
+Topics: mechanical, hvac, size ducts, duct sizing, Manual D, sizing criteria source, design basis, equal friction, resize_stretch, cfm
 
 <details><summary>Example script</summary>
 
@@ -104,13 +104,13 @@ export default defineScript({
 
 ## mechanical.airBalance
 
-Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system. For one zone, pass scope: "zone" and zoneId. The raw calculation detail limits makeup heat to contributors in scope. See zone-air-balance. Without a connected fan, `pressure.requiredEspInWc` is null. See open-duct-pressure for estimated `pressure.totalPa` and warnings. With a connected fan, `pressure.requiredEspInWc` is duct friction and routed fittings plus every inline part and terminal that has a pressure drop entered; `pressure.criticalPath` lists each step (`kind`: duct, fitting or part) with what it adds in in. w.g., and `pressure.partsWithoutDrop` names the parts the total leaves out (also one warning in `pressure.issues`). Enter them with `mechanical.setPressureDrop` or `PartBuilder.airPressureDrop`. See duct-pressure-part-losses.
+Runs `mech.pressurization` (exhaust vs makeup/outdoor air balance for building, level, or zone) and optionally `mech.duct_system_pressure` (fan ESP & critical path) on a duct system. For one zone, pass scope: "zone" and zoneId. The raw calculation detail limits makeup heat to contributors in scope. See zone-air-balance. Without a connected fan, `pressure.requiredEspInWc` is null. A load point on either duct end counts its airflow and identifies the end of the path before a diffuser is placed. See open-duct-pressure for estimated `pressure.totalPa` and warnings. With a connected fan, `pressure.requiredEspInWc` is duct friction and routed fittings plus every inline part and terminal that has a pressure drop entered; `pressure.criticalPath` lists each step (`kind`: duct, fitting or part) with what it adds in in. w.g., and `pressure.partsWithoutDrop` names the parts the total leaves out (also one warning in `pressure.issues`). Enter them with `mechanical.setPressureDrop` or `PartBuilder.airPressureDrop`. See duct-pressure-part-losses.
 
 ```ts
 airBalance(ctx: ScriptContext, spec?: AirBalanceSpec): AirBalanceResult
 ```
 
-Topics: mechanical, hvac, air balance, pressurization, zone air balance, makeup air, makeup air load, kitchen exhaust, outdoor air, exhaust, fan esp, static pressure, external static pressure, critical path, duct pressure
+Topics: mechanical, hvac, air balance, pressurization, zone air balance, makeup air, makeup air load, kitchen exhaust, outdoor air, exhaust, fan esp, static pressure, external static pressure, critical path, duct pressure, duct load point, pressure to a future diffuser, duct pressure at a load point
 
 <details><summary>Example script</summary>
 
@@ -424,6 +424,9 @@ export default defineScript({
       grilles: revised.terminals,
       runCfm: sized.segments[0]?.cfm,
       suggested: sized.segments[0]?.suggested,
+      // Which criteria are general values nobody chose for this project, and what the size leaves out.
+      basis: sized.segments[0]?.basis,
+      notCovered: sized.notCovered,
     });
     ctx.label(`${grilles.length} bath exhaust grilles at ${BATH_CFM} CFM each on the ERV exhaust run`);
   },
@@ -513,6 +516,9 @@ export default defineScript({
       grilles: revised.terminals,
       runCfm: sized.segments[0]?.cfm,
       suggested: sized.segments[0]?.suggested,
+      // Which criteria are general values nobody chose for this project, and what the size leaves out.
+      basis: sized.segments[0]?.basis,
+      notCovered: sized.notCovered,
     });
     ctx.label(`${grilles.length} bath exhaust grilles at ${BATH_CFM} CFM each on the ERV exhaust run`);
   },
@@ -622,7 +628,7 @@ export default defineScript({
 
 ## mechanical.selectUnit
 
-Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. Give `fan.stageWatts` at other airflows. For altitude-specific tables give `tablePressure` with the exact published source and range in Pa. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. A stage airflow up to 3% outside its table reads the nearest printed one: its margins show, a check on it never passes, and the reason says how far out it is. `room.maxRelativeHumidityPct` is a limit you enter, and `room.maxRelativeHumiditySource` says where it came from. `saveToUnit: true` also keeps the cooling conditions and loads on the placed unit (`design_*` values), so an `hvac_system_schematic` draws its numbered air states and airflows, solved again each time it is drawn. `fan.stageWatts` and `tablePressure` are not kept there. A screening check to compare with the manufacturer's selection.
+Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. Give `fan.stageWatts` at other airflows. For altitude-specific tables give `tablePressure` with the exact published source and range in Pa. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. A stage airflow up to 3% outside its table reads the nearest printed one: its margins show, a check on it never passes, and the reason says how far out it is. `room.maxRelativeHumidityPct` is a limit you enter, and `room.maxRelativeHumiditySource` says where it came from. `saveToUnit: true` also keeps the cooling conditions and loads on the placed unit (`design_*` values), so an `hvac_system_schematic` draws its numbered air states and airflows, solved again each time it is drawn. `fan.stageWatts` and `tablePressure` are not kept there. When saving, omit `room.humiditySetpointPct` to use the unit's existing setpoint or supply it to change the setting. A screening check to compare with the manufacturer's selection.
 
 ```ts
 selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport
@@ -783,9 +789,10 @@ export default defineScript({
     const latent = own.reduce((sum, s) => sum + Number(s.coolingLatentBtuh) - part(s, "ventilationLatentBtuh"), 0);
 
     // 4. The selection, at the site's design conditions. It passes only when the published tables cover the coil's real entering air.
+    // Saving the load uses the reheat setpoint on RTU-C1. The room humidity limit is a separate check.
     const selection = mechanical.selectUnit(ctx, {
       unit: unit.id,
-      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: rh_limit, maxRelativeHumiditySource: "example value", humiditySetpointPct: reheat_setpoint },
+      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: rh_limit, maxRelativeHumiditySource: "example value" },
       outdoorAir: 250,
       roomLoad: { sensible, latent },
       fan: { watts: 900, position: "blow_through", stageWatts: [{ stage: 1, watts: 350 }] },
