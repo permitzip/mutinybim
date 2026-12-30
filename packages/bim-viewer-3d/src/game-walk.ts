@@ -474,7 +474,10 @@ export class GameWalkController {
   private active = false;
   private pointerLocked = false;
   private crouched = false;
-  private sprinting = false;
+  private readonly sprintKeys = new Set<string>();
+  private get sprinting(): boolean {
+    return this.sprintKeys.size > 0 && this.config.abilities.sprint;
+  }
   private flying = false;
   private airborne = false;
   private verticalSpeed = 0;
@@ -984,7 +987,7 @@ export class GameWalkController {
     this.edge.set(0, 0);
     this.resetAir();
     this.crouched = false;
-    this.sprinting = false;
+    this.sprintKeys.clear();
     this.draggingLook = false;
     this.heldKeys.clear();
     this.stopKeyLook();
@@ -1193,7 +1196,7 @@ export class GameWalkController {
     this.onFlight = null;
     this.heldKeys.clear();
     this.stopKeyLook();
-    this.sprinting = false;
+    this.sprintKeys.clear();
     this.draggingLook = false;
     this.grip = null;
     this.velocity.set(0, 0, 0);
@@ -1765,7 +1768,7 @@ export class GameWalkController {
           return;
         }
         if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
-          this.sprinting = this.config.abilities.sprint;
+          if (this.config.abilities.sprint) this.sprintKeys.add(e.code);
           return;
         }
         if (e.code === GAME_WALK_ACTIONS.crouch && !e.repeat) {
@@ -1795,7 +1798,7 @@ export class GameWalkController {
         if (!this.active) return;
         if (e.code === GAME_WALK_ACTIONS.jump) this.spaceHeld = false;
         if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
-          this.sprinting = false;
+          this.sprintKeys.delete(e.code);
           return;
         }
         const look = lookKeyOf(e.code);
@@ -1815,7 +1818,7 @@ export class GameWalkController {
         this.heldKeys.clear();
         this.freshKeys.clear();
         this.stopKeyLook();
-        this.sprinting = false;
+        this.sprintKeys.clear();
         this.draggingLook = false;
       };
 

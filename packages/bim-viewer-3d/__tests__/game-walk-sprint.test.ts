@@ -46,6 +46,26 @@ it("sprints about three times as fast as a walk, and gets there quickly without 
   } finally { walk.stop(); }
 });
 
+it("keeps sprinting until both Shift keys are up, and forgets both on blur", () => {
+  const { walk, run } = rig();
+  try {
+    press("KeyW");
+    press("ShiftLeft");
+    press("ShiftRight");
+    release("ShiftLeft");
+    run(1);
+    expect(run(0.2)).toBeCloseTo(sprintSpeedMps, 1);
+    release("ShiftRight");
+    run(0.5);
+    expect(run(0.2)).toBeCloseTo(walkSpeedMps, 1);
+    press("ShiftRight");
+    window.dispatchEvent(new Event("blur"));
+    press("KeyW");
+    run(0.5);
+    expect(run(0.2)).toBeCloseTo(walkSpeedMps, 1);
+  } finally { walk.stop(); }
+});
+
 it("opens the view for a sprint without touching the chosen field of view, and puts it back exactly", () => {
   const { camera, walk, run } = rig();
   camera.fov = 47;
