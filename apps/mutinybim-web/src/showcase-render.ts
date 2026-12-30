@@ -27,7 +27,7 @@ function imageOnly(bytes: Buffer): Buffer | null {
   const w = bytes.readUInt32BE(16), h = bytes.readUInt32BE(20);
   if (!w || !h || w > 4096 || h > 4096 || w * h > 8388608 ||
     bytes[24] !== 8 || (bytes[25] !== 2 && bytes[25] !== 6) || bytes[26] || bytes[27] || bytes[28]) return null;
-  const parts = [signature];
+  const parts: Uint8Array[] = [signature];
   for (let pos = 8, count = 0; pos + 12 <= bytes.length && count < 4096; count++) {
     const length = bytes.readUInt32BE(pos);
     const end = pos + 12 + length;

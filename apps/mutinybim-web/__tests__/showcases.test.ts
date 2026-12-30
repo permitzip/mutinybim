@@ -307,7 +307,7 @@ test("covers are owner-only, pinned, versioned and revoked with both listings", 
     const first = latest();
     const original = releases.poster(first);
     expect(original).toBeTruthy();
-    const change = (item: typeof first, data: Buffer | null, cookie = owner.cookie, origin = base) =>
+    const change = (item: typeof first, data: Buffer<ArrayBuffer> | null, cookie = owner.cookie, origin = base) =>
       fetch(base + route + "/" + item.id + "/cover", { method: "POST", body: data, headers: {
         cookie, origin, "content-type": "application/octet-stream", "x-cover-action": data ? "upload" : "auto",
         "x-cover-version": item.coverVersion ?? "original", "x-cover-link": item.link ?? "private",
