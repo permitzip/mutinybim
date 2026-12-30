@@ -75,6 +75,17 @@ describe.each(["sanitary", "condensate"])("%s", (kind) => {
     expect(why(stack(kind, 3, 6), onFrom(kind, 1.5, 3))).toMatch(REDUCES);
   });
 
+  it("uses flow at either end of a pitched pipe when a turn changes size", () => {
+    const turn = (port: "start" | "end", size: number) => route(kind, "leg", size, [{ x: port === "start" ? 0 : 24 * FT, y: 8 * FT }], {
+      from: { kind: "run_end", elementId: "t-s1", port }, turnAtStart: true, elevationMm: undefined,
+      flow: port === "end" ? "with_points" : "against_points",
+    });
+    expect(why(trunk(kind, 3), turn("end", 1.5))).toMatch(REDUCES);
+    expect(why(trunk(kind, 1.5), turn("start", 3))).toMatch(REDUCES);
+    expect(why(trunk(kind, 1.5), turn("end", 3))).toMatch(/route straight out first/);
+    expect(why(trunk(kind, 3), turn("start", 1.5))).toMatch(/route straight out first/);
+  });
+
   it("refuses enlarging a branch past its trunk with the same advice", () => {
     const said = why(ok(trunk(kind, 1.5), side(kind, 1.5)), { type: "resize_stretch", idPrefix: "up", segmentIds: ["b-s1"], size: pvc(3) });
     expect(said).toMatch(REDUCES);

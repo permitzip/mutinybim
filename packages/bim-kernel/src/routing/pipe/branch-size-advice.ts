@@ -15,5 +15,8 @@ export function turnSizeAdvice(label: string, from: RunSize, to: RunSize, gravit
   if (gravity && falls && sizeWidth(to) < sizeWidth(from) - 0.5) {
     return `A pipe that drains by gravity can't get smaller in the direction of flow; ${label} is ${sizeLabel(from)}, so go on from it at ${sizeLabel(from)} or larger`;
   }
+  if (gravity && !falls && sizeWidth(to) > sizeWidth(from) + 0.5) {
+    return `A pipe that drains by gravity can't get smaller in the direction of flow. Enlarge the downstream pipe at ${label} to ${sizeLabel(to)} or larger before joining it`;
+  }
   return `An elbow right at ${label} has to be its size; route straight out first to change size`;
 }

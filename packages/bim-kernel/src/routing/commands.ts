@@ -907,7 +907,12 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const turnOn = allowsTurnAtStart(b.model, cmd) && start?.ref && dot3(firstLeg, start.outward) < straightDot ? start.ref : null;
   let turnAtStartDeg: number | null = null;
   if (turnOn && start) {
-    if (start.size) refuse("profile_incompatible", turnSizeAdvice(start.label, start.size, cmd.size, gravity, start.outward.z < -0.9), [turnOn.elementId]);
+    if (start.size) {
+      // A pitched horizontal drain has a downstream end just as a stack does.
+      const previous = b.working[turnOn.elementId];
+      const falls = gravity && previous?.kind === "run_segment" && (resolveSegmentFlowSign(b.working, previous) === 1 ? "end" : "start") === turnOn.port;
+      refuse("profile_incompatible", turnSizeAdvice(start.label, start.size, cmd.size, gravity, falls), [turnOn.elementId]);
+    }
     if (hasSides(cmd.size) && (Math.abs(start.outward.z) > 1e-6 || Math.abs(firstLeg.z) > 1e-6)) {
       refuse("unsupported_geometry", `A ${sizeLabel(cmd.size)} run turns up or down from ${start.label} only after a straight piece; turn it sideways here, or route straight out and rise`, [turnOn.elementId]);
     }
