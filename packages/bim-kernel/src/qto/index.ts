@@ -17,6 +17,7 @@ export * from "./delta";
 export * from "./delta-reads";
 export * from "./delta-price";
 export * from "./takeoff";
+export * from "./carbon";
 export * from "./design-metrics";
 export * from "./handoff";
 export * from "./coating-quantities";
