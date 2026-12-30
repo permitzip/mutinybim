@@ -16,7 +16,7 @@ it("reuses the native mesh without returning executable inputs or approving a ru
 it("returns a useful refusal on a new model or wrong element without requesting a mesh", () => {
   for (const element of [undefined, { kind: "wall" }]) {
     const request = jest.fn();
-    const partial = { model: { find: () => element }, read: request } as unknown as ScriptContext;
+    const partial = { edit: jest.fn(), model: { find: () => element }, read: request } as unknown as ScriptContext;
     expect(thermal.planRoomExchange(partial, spec)).toMatchObject({ refused: expect.stringContaining("space ID") });
     expect(request).not.toHaveBeenCalled();
   }
