@@ -1393,6 +1393,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("tracer-slice"),
   },
   {
+    name: "thermal.setTracerPassages",
+    summary: "Attach OpenFOAM duct cells or other solver samples inside round ducts, pipes or hoses to a timed tracer volume. Use reads: { all: true } and the same run ID, frame seconds and concentration reference as thermal.setTracerVolume. Give a method, model inputs to watch, and up to 32 uniquely named routes with up to 4096 cells total. Give each sampled cylinder a model centre in mm, nonzero axial direction, length and diameter in mm. Each frame uses thermal.encodeTracerRuns on a flat list of the volume's band codes in route then cell order, at most 256000 encoded characters total. Leave uncomputed regions out. The 3D viewer does not invent samples, connect gaps or change the printed plane.",
+    topics: ["thermal", "CFD", "ducts", "tracer transport", "passages"],
+    searchPhrases: ["tracer passages", "duct tracer", "hose playback", "exhaust plume and duct", "duct contaminant", "openfoam duct cells", "round passage samples", "exhaust hose tracer"],
+    signature: "setTracerPassages(ctx: ScriptContext, viewId: string, spec: { runId: string, method: string, watchedIds: string[], routes: { label: string, cells: { centerMm: [number, number, number], axis: [number, number, number], diameterMm: number, lengthMm: number }[] }[], frames: { seconds: number, bands: string }[] }): void",
+    example: kitExampleSource("tracer-volume"),
+  },
+  {
     name: "thermal.setTracerVolume",
     summary: "Run OpenFOAM separately or use another external CFD solver. With reads: { all: true }, attach the 3D concentration bands once to an existing thermal.setTracerSlice playback with the same runId. Give absolute first cell centre and spacing in mm. Index from zero along +X fastest, then +Y, then +Z. Use full grid indices for sourceCell and outletCells in playback outlet order. Use thermal.encodeTracerRuns on the full mask (1 air, 0 solid) and separately on each frame of air cells only, in playback time order. Code 0 is below 0.0001 C/Cref. Codes 1 through 7 start at 0.0001, 0.001, 0.01, 0.05, 0.2, 1 and 5. Match the plan's sampled centres, masks and bands. Supply the full solved field at each time. The outlet amounts come from the recorded integrals. Optional downstream stations report separately solved cumulative fractions passing world points in model mm. Give the method, watched equipment and route IDs, and unique station labels. Use zero-based upstream outlet indices once across stations. Passed mass cannot exceed the connected outlet totals. Never add downstream totals to room removal. Limits are 256 cells per axis, 131072 cells per grid, 8000000 across frames and 256000 encoded characters in total.",
     topics: ["thermal", "CFD", "3D concentration field", "volumetric playback", "contaminant transport", "exhaust"],
@@ -3011,7 +3019,10 @@ export interface PlanVisibilityElement {
   readonly id: string;
   readonly kind: string;
   readonly mark: string | null;
+  /** The discipline it is stored under. */
   readonly discipline: string;
+  /** The disciplines whose plans draw it in ink: the stored one, then for a part stored under "general" those the IFC class its type names belongs to. "all" is every discipline's. */
+  readonly drawnFor: readonly string[];
   readonly drawn: boolean;
   /** halftone is another discipline's work printed as reference; ink the view's own. Null when not drawn. */
   readonly tone: "ink" | "halftone" | null;
@@ -5815,6 +5826,7 @@ export interface ScanDeviationSpec {
   readonly walls: readonly string[];
   readonly tolerance: Measure;
   readonly search?: Measure;
+  readonly gap?: Measure;
 }
 export interface WallDeviation {
   readonly wallId: string;
@@ -5824,12 +5836,17 @@ export interface WallDeviation {
   readonly p95Mm: number | null;
   readonly beyondTolerance: number;
   readonly status: "within" | "beyond" | "no_points";
+  readonly measuredMm: number;
+  readonly unmeasured: readonly { readonly fromMm: number; readonly toMm: number }[];
+  readonly facesSeen: 0 | 1 | 2;
 }
 export interface ScanDeviationReport {
   readonly link: string;
   readonly toleranceMm: number;
   readonly walls: readonly WallDeviation[];
   readonly beyond: number;
+  readonly gapMm: number;
+  readonly partlyMeasured: number;
 }
 export interface AlignWallSpec {
   readonly wall: string;
@@ -7283,6 +7300,11 @@ export type ScheduleCsvLineStatus = "applied" | "not_selected" | "blank_key" | "
 export interface ScheduleCsvCell { readonly column: string; readonly supplied: string; readonly unit: string | null; readonly priorValue?: number | string | boolean | null; readonly value?: number | string | boolean; readonly status: "applies" | "blank" | "invalid"; readonly reason?: string }
 export interface ScheduleCsvLine { readonly line: number; readonly key: string; readonly status: ScheduleCsvLineStatus; readonly row?: string; readonly cells: readonly ScheduleCsvCell[]; readonly reason?: string }
 export interface ScheduleCsvReceipt { readonly basis: "supplied"; readonly mapping: { readonly match: { readonly csv: string; readonly column: string }; readonly columns: readonly ScheduleCsvColumnMap[]; readonly selectedLines: readonly number[] }; readonly counts: Readonly<Record<ScheduleCsvLineStatus, number>>; readonly lines: readonly ScheduleCsvLine[] }
+/** documents.scheduleCsv options. key: the column lines match on when read back ("mark"); gives fill. */
+export interface ScheduleCsvOptions { readonly key?: string }
+export interface ScheduleCsvExportColumn { readonly id: string; readonly heading: string; /** The heading in the file, unit in brackets for a quantity. */ readonly csv: string; readonly valueType: "quantity" | "text" | "boolean" | "choice"; readonly quantityKind?: string; readonly unit?: string; /** A row can be typed into it, so a CSV fill can write it. */ readonly fillable: boolean }
+/** The file the csv export target writes (UTF-8, no byte-order mark, RFC 4180, CRLF), and with key the map that reads it back. */
+export interface ScheduleCsvText { readonly name: string; readonly text: string; readonly encoding: "utf-8"; readonly byteOrderMark: false; readonly columns: readonly ScheduleCsvExportColumn[]; readonly rows: number; readonly skippedColumns: readonly { readonly id: string; readonly heading: string; readonly reason: string }[]; /** Text cells written with a leading apostrophe: line in the file, column id. */ readonly protectedCells: readonly { readonly line: number; readonly column: string }[]; readonly fill?: { readonly match: { readonly csv: string; readonly column: string }; readonly columns: readonly ScheduleCsvColumnMap[] } }
 /** documents.previewScheduleCsv: the CSV fill's csv, match and columns, with no apply list. Writes nothing. */
 export interface ScheduleCsvCheckSpec { readonly csv: string; readonly match: { readonly csv: string; readonly column: string }; readonly columns: readonly ScheduleCsvColumnMap[] }
 export type ScheduleCsvCheckStatus = "ready" | "blank_key" | "duplicate_key" | "no_row" | "several_rows" | "invalid" | "nothing_to_apply";
@@ -8130,6 +8152,8 @@ export interface PlanViewSpec {
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] };
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
@@ -8183,6 +8207,8 @@ export interface ViewChanges {
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. null marks every part again. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] } | null;
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
@@ -8248,6 +8274,8 @@ export interface ViewTemplateSpec {
   showLineCodes?: boolean; offsetStackedRuns?: boolean; stackedRunSpacingMm?: number; stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
   hide?: string[]; showClearanceOutlines?: boolean; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. null marks every part again. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] } | null;
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories this template hides. Applied when category_overrides is locked. */
@@ -8431,6 +8459,9 @@ export interface DaylightAnalysisSpec extends Omit<PhotometricsRunSpec, "dayligh
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
+}
+export interface RadianceExportFileSpec extends RadianceExportSpec {
+  readonly fileName?: string; readonly label?: string;
 }
 export interface EgressLightingCheckSpec {
   level?: string; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
@@ -10658,6 +10689,17 @@ export interface ClashReport {
   };
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
+  /** Which elements were looked at. whole_model false: a total of 0 does not clear the model, and whole_model_check says how to check all of it. Rules left out are in filtered_by. */
+  readonly coverage: {
+    readonly whole_model: boolean;
+    readonly limited_by?: readonly ("touched elements" | "ids" | "level" | "id prefix" | "partial read")[];
+    /** With "touched elements" or "ids": how many elements the check started from. */
+    readonly elements?: number;
+    readonly looked_at?: string;
+    /** Given when a limited check found nothing: its 0 does not clear the model. */
+    readonly note?: string;
+    readonly whole_model_check?: string;
+  };
   readonly detail: "summary" | "compact" | "full";
   /** Every finding that passes the filters, listed or not. */
   readonly total: number;
@@ -10963,7 +11005,7 @@ export interface DraftTurnSpec { angleDeg: number; bendRadius: Measure; extensio
 export interface DraftRepeatSpec { count: number; spacing: Measure; directionDeg: number }
 export interface DraftPathSpec extends DraftAppearance { view: string; points: readonly PlanPoint[]; closed?: boolean; bendRadius?: Measure | readonly Measure[]; width?: Measure; startTurn?: DraftTurnSpec; endTurn?: DraftTurnSpec; cornerTails?: { vertex: number; angleDeg: number; extension: Measure; separation?: Measure }; repeat?: DraftRepeatSpec; group?: string; id?: string }
 export interface DraftDistributeSpec extends DraftAppearance { view: string; path: readonly PlanPoint[]; diameter: Measure; count?: number; spacing?: Measure; align?: "start" | "center" | "end"; sides?: number; group?: string; id?: string }
-export interface DraftRegionBelowSpec extends DraftAppearance { view: string; path: readonly PlanPoint[]; depth: Measure; hatch?: HatchPattern; boundary?: boolean; group?: string; id?: string }
+export interface DraftRegionBelowSpec extends DraftAppearance { view: string; path: readonly PlanPoint[]; depth: Measure; hatch?: HatchPattern; fillColour?: string; boundary?: boolean; group?: string; id?: string }
 export interface DraftElevationMarkerSpec extends DraftAppearance { view: string; at: PlanPoint; elevation?: Measure; level?: string; label?: string; glyph: "triangle" | "target"; side?: "left" | "right"; lineLength?: Measure; size: Measure; textHeight: Measure; group?: string; id?: string }
 export interface DraftPlaced { readonly group: string; readonly items: readonly string[] }
 export interface DraftGroupInfo { readonly group: string; readonly items: number; readonly kinds: Readonly<Record<string, number>>; readonly min: { readonly x: Measure; readonly y: Measure }; readonly max: { readonly x: Measure; readonly y: Measure } }
@@ -11164,6 +11206,8 @@ export interface ScriptRenderRequest {
   readonly longEdgePx?: number;
 }
 export interface ScriptExportRequest {
+  /** Format-specific settings passed to the file writer. */
+  readonly options?: Readonly<Record<string, unknown>>;
   readonly indoorRelativeHumidity?: number;
   readonly target: string;
   readonly scope:
@@ -11263,7 +11307,9 @@ export interface LayoutPointSet {
   readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. */
+  /** Format-specific settings passed to the file writer. */
+  readonly options?: Readonly<Record<string, unknown>>;
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;
@@ -12350,6 +12396,15 @@ export interface RacewayCostComparison {
   }[];
 }
 
+/** Additional phase-size wires on a single assigned conduit span. */
+export interface ExtraConductor {
+  readonly segmentId: string;
+  readonly role: "traveler" | "switched_hot" | "spare";
+  readonly count: number;
+  /** Number carrying current simultaneously, in addition to the base circuit. */
+  readonly currentCarrying: number;
+}
+
 export type ConduitReview = {
   readonly segmentId: string;
   readonly linkIds: readonly string[];
@@ -12360,7 +12415,11 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
+  readonly conduitType: "emt" | "fmc";
+  /** Links using a complete feeder type set with explicit neutralCount: 0. */
+  readonly phaseOnlyLinkIds: readonly string[];
   readonly conductors: number;
+  readonly extraConductors: readonly (ExtraConductor & { readonly linkId: string })[];
   readonly areaIn2: number;
   readonly allowedIn2: number;
   readonly usedPct: number;
@@ -12653,7 +12712,9 @@ export interface PlumbingSystemDesignSpec {
   readonly demandMethod?: "table" | "hunter_formula" | "flow_is_gpm";
   readonly demandTable?: readonly { readonly fu: number; readonly gpm: number }[];
   readonly fixtureTable?: readonly { readonly fixture: string; readonly wsfu?: number; readonly dfu?: number; readonly mbh?: number }[];
-  readonly flowTest?: WaterFlowTestSpec; readonly dhwr?: DhwrDesignSpec;
+  /** Read service_catalog. Give flowTest on a domestic supply without a fixed pressure override. */
+  readonly flowTest?: WaterFlowTestSpec;
+  readonly dhwr?: DhwrDesignSpec;
   readonly rainfallInPerHr?: number;
   readonly slopes?: readonly { readonly maxNominalIn: number; readonly inPerFt: number }[];
   readonly fillRatio?: number; readonly manningN?: number;
@@ -13364,11 +13425,13 @@ export interface SizeDuctsSpec {
   readonly idPrefix?: string;
 }
 export interface SizeDuctsResult {
-  /** applied: at least one segment was resized. An apply can be partial: compare appliedCount with the changed segments, and read skipped. */
-  readonly systemId: string | null; readonly applied: boolean; readonly appliedCount: number;
-  /** holdHeight: the depth held, mm (null: none). heightHeld false: no width at that depth meets the criteria, so suggested is the least sheet metal at any depth; note says so. */
-  readonly segments: readonly { readonly segmentId: string | null; readonly cfm: number; readonly shape: "rect" | "round"; readonly current: RunSize | null; readonly suggested: RunSize; readonly changed: boolean; readonly applied: boolean; readonly velocityFpm: number | null; readonly frictionInPer100Ft: number | null; readonly holdHeight: number | null; readonly heightHeld: boolean | null; readonly note?: string }[];
-  /** Segments not sized or not resized, and why. With apply, the run's report lists them too. */
+  readonly systemId: string | null;
+  readonly applied: boolean;
+  readonly appliedCount: number;
+  readonly segments: readonly DuctSizeProposal[];
+  /** What these sizes leave out, in words to pass on. */
+  readonly notCovered: readonly string[];
+  /** Segments not sized or not resized, and why. With \`apply: true\` the run's report also lists them. */
   readonly skipped: readonly { readonly segmentId: string; readonly reason: string }[];
 }
 export interface AirBalanceSpec { readonly scope?: "model" | "level" | "zone"; readonly level?: string; readonly zoneId?: string; readonly system?: string }
@@ -15363,6 +15426,11 @@ export interface CivilExportLandXmlSpec {
   readonly linearUnit?: "foot" | "meter"; readonly includeSurfaces?: boolean;
   readonly includeAlignments?: boolean; readonly projectName?: string;
 }
+export interface CivilExportLandXmlFileSpec extends CivilExportLandXmlSpec {
+  readonly diameterUnit?: "inch" | "millimeter" | "foot" | "meter";
+  readonly networkIds?: readonly string[];
+  readonly fileName?: string; readonly label?: string;
+}
 export type CivilSiteZonePurpose =
   | "civil.parcel" | "civil.setback" | "civil.easement" | "civil.parking_bay"
   | "civil.pavement_area" | "civil.sidewalk" | "civil.open_space"
@@ -16752,12 +16820,21 @@ export interface EgressRoutesSpec {
   readonly longest?: Measure;
   /** The longest two routes from one place may run together. */
   readonly longestShared?: Measure;
-  /** Ids in unreadIds, such as a ground surface, that a person looked at and says are not in the way. */
+  /** Unique ids from unreadIds or linkedNearIds that a person checked and found out of the way. */
   readonly setAside?: readonly string[];
 }
 
 /** continuous: a clear way was found and measured. obstructed: something named is in it. unknown: neither is shown. */
 export type EgressStatus = "continuous" | "obstructed" | "unknown";
+
+export type EgressDoorOpens = "with_travel" | "against_travel" | "both" | "no_swing" | "unknown";
+
+export interface EgressDoor {
+  readonly id: string;
+  readonly name: string;
+  readonly leaves: number;
+  readonly opens: EgressDoorOpens;
+}
 
 export interface EgressLeg {
   readonly kind: "walk" | "stair";
@@ -16770,12 +16847,16 @@ export interface EgressLeg {
   readonly lengthMm: number | null;
   /** The doors it goes through, in order. */
   readonly through: readonly string[];
+  /** How each door opens in this direction of travel, including doors at either end. */
+  readonly doors: readonly EgressDoor[];
   /** The narrowest place outside a doorway, mm. For a stair, its width. */
   readonly narrowestMm: number | null;
   /** In plan, model coordinates. */
   readonly points: readonly { readonly x: number; readonly y: number }[];
   /** What is in the way, when it is known. */
   readonly blockedBy: readonly string[];
+  /** Linked bodies near this walk at walking height. */
+  readonly linkedNear: readonly string[];
 }
 
 export interface EgressRoute {
@@ -16796,6 +16877,10 @@ export interface EgressReport {
   readonly unreadIds: readonly string[];
   /** The ones a person set aside, so they didn't make a walk unknown. */
   readonly setAsideIds: readonly string[];
+  /** Linked bodies on the ways found that no person has set aside. */
+  readonly linkedNearIds: readonly string[];
+  /** Linked models that were not fully read. */
+  readonly linkedUnread: readonly string[];
 }
 
 /** A piece to try in a room before you place it: a box turned about its middle. */
@@ -19225,6 +19310,8 @@ export interface RenderingProjectMaterialSpec {
   readonly id: string; readonly name: string; readonly category?: string;
   /** "#rrggbb" */
   readonly color: string; readonly roughness?: number; readonly metalness?: number; readonly opacity?: number;
+  /** Render colour (#rrggbb) and brightness multiplier (zero or greater, default 1). Neither changes electrical load or photometry. */
+  readonly emissive?: string; readonly emissiveIntensity?: number;
   readonly pattern?: RenderingMaterialPattern;
   readonly ripples?: "still" | "gentle" | "agitated"; readonly supportsPlacement?: boolean;
   readonly ior?: number; readonly transmission?: number;
@@ -19496,7 +19583,7 @@ export interface IfcExportReportRead {
   readonly coverage: Readonly<Record<string, ExportClassCoverage>>;
   /** The writer's own words, unchanged. */
   readonly warnings: readonly string[]; readonly notes: readonly string[];
-  /** Each thing the writer would do to an element instead of writing it as the model has it, sorted by element id (an element can have two entries): kind "proxy", "predefined_type", "placeholder_body", "no_body" or "mesh"; why is the writer's words (its warning where it gives one). */
+  /** Each thing the writer would do to an element instead of writing it as the model has it, sorted by element id (an element can have two entries): kind "proxy", "predefined_type", "placeholder_body", "no_body", "mesh" or "without_recesses" (a wall written whole); why is the writer's words (its warning where it gives one). */
   readonly approximated: readonly IfcExportApproximation[];
 }
 /** One element in ifc.exportReport's approximated: the IFC class it would be written as, what the writer did, and why. */
@@ -19920,7 +20007,38 @@ export interface SiteVisualContext {
     }[];
   }[];
 }
-`;
+export interface DuctSizeProposal {
+  readonly segmentId: string | null;
+  readonly cfm: number;
+  readonly shape: "rect" | "round";
+  readonly current: RunSize | null;
+  readonly suggested: RunSize;
+  readonly changed: boolean;
+  readonly applied: boolean;
+  readonly velocityFpm: number | null;
+  readonly frictionInPer100Ft: number | null;
+  /** Rectangular: the depth the sizing held (\`holdHeight\`, else the segment's own), mm; \`null\` when none was held. */
+  readonly holdHeight: number | null;
+  /** Whether \`suggested\` is at \`holdHeight\`. \`false\`: no width at that depth meets the criteria, so \`suggested\` is the least sheet metal at any depth (see \`note\`). \`null\` when no depth was held. */
+  readonly heightHeld: boolean | null;
+  /** Why the depth was not held, when it was not. */
+  readonly note?: string;
+  /** The criteria the size meets. */
+  readonly criteria: { readonly frictionInPer100Ft: number; readonly maxVelocityFpm: number; readonly maxAspectRatio: number };
+  readonly basis: DuctSizingBasis;
+}
+/** What a duct size rests on. */
+export interface DuctSizingBasis {
+  readonly method: "equal_friction_with_velocity_limit";
+  readonly criteria: { readonly frictionInPer100Ft: DuctSizingSource; readonly maxVelocityFpm: DuctSizingSource; readonly maxAspectRatio: DuctSizingSource };
+  readonly airflow: "given" | "carried";
+  /** \`typical\`: galvanized duct, and air at 20 °C and sea level. */
+  readonly material: DuctSizingSource;
+  readonly temperature: DuctSizingSource;
+  readonly altitude: DuctSizingSource;
+}
+/** Where a sizing input came from: this call, the system's own design, another system of the same kind (a lookup by \`systemKind\`), or a general value nobody chose for this project. */
+export type DuctSizingSource = "given" | "system" | "same_kind_system" | "typical";`;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
@@ -20039,7 +20157,7 @@ export function referenceMarkdown(): string {
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
-    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Only the owner can create or end links in the hosted editor.",
+    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. Only the owner can create or end links in the hosted editor.",
     "",
     "## Start here: whole example scripts",
     "",
