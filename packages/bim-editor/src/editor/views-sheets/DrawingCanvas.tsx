@@ -1,7 +1,7 @@
 'use client'
 
 import { AlignmentGuides } from './AlignmentGuides'
-import { sheetAlignmentGuides, snapSheetDelta, textBlockCorners, viewportFrameSize } from '@permitzip/bim-kernel'
+import { sheetAlignmentGuides, snapSheetAxis, snapSheetDelta, textBlockCorners, viewportFrameSize } from '@permitzip/bim-kernel'
 import { DrawingScaleSelect } from './DrawingScaleSelect'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -1988,20 +1988,21 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       case 'note-size': {
         const { start, edge, from } = drag
         const delta = { x: at.x - from.x, y: at.y - from.y }
-        let frame = resizeFrame(start, edge, delta)
-        // A paper guide can coincide with a whole note edge only at quarter turns.
+        let exact = false
+        // Only a note edge parallel to a paper guide can coincide with it.
         if (grid && !e.altKey && start.rotation % 90 === 0 && dragStarted(from, at, pxPerMm)) {
-          const a = start.rotation * Math.PI / 180
-          const x = edge === 'right' ? start.width : 0
-          const y = edge === 'bottom' ? start.height ?? start.contentHeight : 0
-          const grip = {
-            x: start.origin.x + x * Math.cos(a) - y * Math.sin(a),
-            y: start.origin.y + x * Math.sin(a) + y * Math.cos(a),
-          }
+          const grip = boxToPaper(start, {
+            x: edge === 'right' ? start.width : 0,
+            y: edge === 'bottom' ? start.height ?? start.contentHeight : 0,
+          })
           const axis = (edge === 'bottom') === (start.rotation % 180 === 0) ? 'y' : 'x'
-          const snap = snapSheetDelta(grid, { min: grip, max: grip }, delta, snapReach)
-          if (snap[axis] !== delta[axis]) frame = resizeFrame(start, edge, { ...delta, [axis]: snap[axis] }, true)
+          const snap = snapSheetAxis(grid, axis, [grip[axis]], delta[axis], snapReach)
+          if (snap !== null) {
+            delta[axis] = snap
+            exact = true
+          }
         }
+        const frame = resizeFrame(start, edge, delta, exact)
         setDrag({ ...drag, frame })
         break
       }
@@ -2231,7 +2232,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     }
     if (d.kind === 'note-size') {
       const f = d.frame
-      if (Math.abs(f.width - d.start.width) < 0.05 && f.height === d.start.height && f.origin.x === d.start.origin.x) return
+      if (Math.abs(f.width - d.start.width) < 1e-8 && f.height === d.start.height) return
       const moved = Math.hypot(f.origin.x - d.start.origin.x, f.origin.y - d.start.origin.y) > 1e-3
       if (noteEdit && noteEdit.itemId === d.id) {
         setNoteEdit({ ...noteEdit, width: f.width, height: f.height, origin: f.origin, stored: moved ? toStored(f.origin) : noteEdit.stored })
@@ -5350,15 +5351,13 @@ function NoteAboutElements({
 function resizeFrame(start: NoteFrame, edge: NoteEdge, d: Vec2, exact = false): NoteFrame {
   // ARCH D clear margins can fall between the usual 0.1 mm increments.
   const size = (mm: number) => exact ? mm : Math.round(mm * 10) / 10
-  const r = (-start.rotation * Math.PI) / 180
-  const local = { x: d.x * Math.cos(r) - d.y * Math.sin(r), y: d.x * Math.sin(r) + d.y * Math.cos(r) }
+  const local = paperToBox({ rotation: start.rotation, origin: { x: 0, y: 0 } }, d)
   const min = NOTE_LIMITS.minWidthMm
   if (edge === 'right') return { ...start, width: Math.max(min, size(start.width + local.x)) }
   if (edge === 'left') {
     const width = Math.max(min, size(start.width - local.x))
     const shift = start.width - width
-    const a = (start.rotation * Math.PI) / 180
-    return { ...start, width, origin: { x: start.origin.x + shift * Math.cos(a), y: start.origin.y + shift * Math.sin(a) } }
+    return { ...start, width, origin: boxToPaper(start, { x: shift, y: 0 }) }
   }
   const height = Math.max(NOTE_LIMITS.minHeightMm, size((start.height ?? start.contentHeight) + local.y))
   return { ...start, height }

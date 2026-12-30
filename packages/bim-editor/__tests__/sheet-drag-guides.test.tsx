@@ -6,24 +6,24 @@ import { TooltipProvider } from '../src/ui/tooltip'
 
 jest.mock('../src/editor/views-sheets/notes/note-fonts', () => ({ useNoteFonts: () => 'fallback' }))
 
-function sheet(showAlignmentGuides = true) {
+function sheet(showAlignmentGuides = true, noteWidth = 40) {
   const m = twoLevels('guide-drag')
   m.ok({ type: 'create_sheet', sheetId: 's', number: 'A-1', name: 'Notes', showAlignmentGuides })
   m.ok({ type: 'add_drawing_item', itemId: 'line', ownerId: 's', shape: 'line', points: [{ x: 100, y: 50 }, { x: 100, y: 100 }] })
-  m.ok({ type: 'create_text_note', itemId: 'n', ownerId: 's', at: { x: 100, y: 120 }, width: 40, textSize: 2.5, paragraphs: [{ runs: [{ text: 'Lobby' }] }] })
+  m.ok({ type: 'create_text_note', itemId: 'n', ownerId: 's', at: { x: 100, y: 120 }, width: noteWidth, textSize: 2.5, paragraphs: [{ runs: [{ text: 'Lobby' }] }] })
   const submit = jest.fn(() => null)
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
   render(<TooltipProvider>
     <DrawingCanvas target={{ kind: 'sheet', sheetId: 's' }} model={m.head} sheetTitle={{ projectName: 'Guides', projectNumber: '1', firmName: 'Test' }}
       canEdit blockedReason="" submit={submit} onOpenView={() => undefined} tool="select" />
   </TooltipProvider>)
-  return (id: string, dx: number, altKey = false) => {
+  return (id: string, dx: number, altKey = false, dy = 0) => {
     const resize = id.startsWith('note-grip-')
     const hit = screen.getByTestId(resize ? 'note-hit-n' : id)
     const svg = hit.closest('svg')!
     jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 914.4, height: 609.6 } as DOMRect)
     svg.setPointerCapture = jest.fn()
-    const pointer = (el: Element, type: string, x: number) => fireEvent(el, new MouseEvent(type, { bubbles: true, clientX: x, clientY: 70, altKey }))
+    const pointer = (el: Element, type: string, x: number) => fireEvent(el, new MouseEvent(type, { bubbles: true, clientX: x, clientY: 70 + (type === 'pointermove' ? dy : 0), altKey }))
     if (resize) {
       pointer(hit, 'pointerdown', 100)
       pointer(svg, 'pointerup', 100)
@@ -55,4 +55,14 @@ test('snapping a left grip preserves the opposite note edge', () => {
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({
     type: 'resize_text_note', at: { x: expect.closeTo(26.925, 5), y: 120 }, width: expect.closeTo(113.075, 5),
   }), expect.anything())
+})
+
+test('a grip ending exactly on the clear guide keeps its fractional millimeters', () => {
+  const submit = sheet()('note-grip-right', 64.725)
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ type: 'resize_text_note', width: expect.closeTo(104.725, 5) }), expect.anything())
+})
+
+test('a guide corrects an existing width even when it is less than half a rounding step away', () => {
+  const submit = sheet(true, 104.7)('note-grip-right', 2, false, 6)
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ type: 'resize_text_note', width: expect.closeTo(104.725, 5) }), expect.anything())
 })
