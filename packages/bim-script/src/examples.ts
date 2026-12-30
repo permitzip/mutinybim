@@ -2994,6 +2994,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
   },
   {
+    name: "geotech-bearing-settlement",
+    title: "Geotechnical bearing capacity, consolidation and immediate settlement",
+    builds: "Read-only: runs struct.geo_bearing_capacity_general (Vesic/Meyerhof with water table adjustment), struct.geo_consolidation_settlement (1D Terzaghi primary consolidation across layered OC/NC clay) and struct.geo_immediate_settlement (elastic half-space settlement) via ctx.calc on synthetic soil inputs carrying explicit sources, and shows null + 'Not checked' warnings when optional demand/allowable inputs are omitted.",
+    topics: ["geotechnical", "bearing capacity", "general bearing capacity", "vesic", "meyerhof", "hansen", "water table", "consolidation settlement", "primary consolidation", "layered clay", "terzaghi", "immediate settlement", "elastic settlement", "steinbrenner", "shallow foundation", "footing settlement", "soil", "ctx.calc"],
+  },
+  {
     name: "load-calculation-report",
     title: "Load calculation report on a sheet",
     fixture: "showcase",
@@ -4061,6 +4067,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Printed 3D views of floors, roofs and ceilings",
     builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole and a pipe chase in line with it, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The floor prints as one body, with no line between its two openings. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.",
     topics: ["3d view", "printed 3d view", "wall seam", "line above door", "gable wall", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
+  },
+  {
+    name: "linked-objects-by-trade",
+    title: "See whose work each linked object is",
+    builds: "Lists every object of the linked IFC files under the disciplines it belongs to, counted by discipline, then the plumbing ones by name with what the file said of them: class, type's class, subtype and systems. An object the file doesn't tell of is listed under every discipline. Showcase G-964 tabulates a small services file read this way. Makes no edits; with no linked IFC it says so.",
+    topics: ["linked", "linked model", "ifc", "discipline", "trade", "whose work", "plumbing", "mechanical", "electrical", "fire protection", "IfcFlowTerminal", "IfcDistributionSystem", "predefined type", "coordination"],
   },
   {
     name: "hide-linked-elements",
