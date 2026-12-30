@@ -9,7 +9,7 @@ import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { commandSchema, executeCommand, lineJoinsOf, playCopy, sheetProof, signedPolygonArea, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { cfsDeckOf, cfsDeckValues, type CfsFloorSettingsInput } from "@permitzip/bim-pack-structural";
-import { GUEST_STUDY, guestStudy } from "../testing/showcase";
+import { blocksOver, GUEST_STUDY, guestStudy } from "../testing/showcase";
 import { STEEL_DECKS, STEEL_DECKS_GROUP, STEEL_DECK_SETTINGS, STEEL_DECK_SHEETS, STEEL_TRUSSES } from "../src/seed/showcase-steel-decks";
 
 const model = guestStudy("showcase-s635", STEEL_DECKS_GROUP);
@@ -138,5 +138,6 @@ describe("Showcase S-634 to S-638, S-640 and S-656", () => {
 
   it("prints each sheet with nothing overlapping or cut off", () => {
     for (const id of Object.values(STEEL_DECK_SHEETS)) expect(sheetProof(model, id, { projectName: "Showcase" }).findings.map((f) => `${id} ${f.kind}: ${f.message}`)).toEqual([]);
+    for (const id of Object.values(STEEL_DECK_SHEETS)) expect(blocksOver(model, id)).toEqual([]);
   });
 });

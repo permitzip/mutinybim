@@ -10,7 +10,7 @@ import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { buildSheetSceneFor, buildViewScene, commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { CFS_WALL_CATEGORY, CFS_WALL_CLASS, cfsSolids, cfsWallOf, cfsWallValues, readCfsWallSettings, wallFramingOf, type CfsWallSettingsInput } from "@permitzip/bim-pack-structural";
-import { GUEST_STUDY, guestStudy } from "../testing/showcase";
+import { blocksOver, GUEST_STUDY, guestStudy } from "../testing/showcase";
 import { STEEL_FRAMING_GROUP, STEEL_FRAMING_IDS, STEEL_FRAMING_SHEET } from "../src/seed/showcase-steel-framing";
 
 const model = guestStudy("showcase-s631", STEEL_FRAMING_GROUP);
@@ -209,5 +209,6 @@ describe("Showcase S-631", () => {
   it("prints with nothing overlapping or cut off", () => {
     const proof = sheetProof(model, STEEL_FRAMING_SHEET, { projectName: "Showcase" });
     expect(proof.findings.map((f) => `${f.kind}: ${f.message}`)).toEqual([]);
+    expect(blocksOver(model, STEEL_FRAMING_SHEET)).toEqual([]);
   });
 });

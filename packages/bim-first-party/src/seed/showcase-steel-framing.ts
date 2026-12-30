@@ -173,7 +173,7 @@ export function showcaseSteelFramingSheet(): readonly Command[] {
       type: "add_field_block", itemId: "calc-s631-south", sheetId: STEEL_FRAMING_SHEET, at: { x: 310, y: 24 }, textSize: 1.4,
       block: { template: "Steel wall framing schedule and checks", subjectId: ids.steel[0], title: "SOUTH WALL STEEL FRAMING (SYNTHETIC)", calc: { template: CFS_SHEET_ID } },
     } as Command,
-    ...([["north", ids.steel[1], "NORTH WALL HEADER, BACK TO BACK, ITS SPLIT SAID (SYNTHETIC)", 150], ["east", ids.steel[2], "EAST WALL HEADER, THE SAME WITH NOTHING SAID (SYNTHETIC)", 245]] as const).map(([side, subjectId, title, y]) => ({
+    ...([["north", ids.steel[1], "NORTH WALL HEADER, BACK TO BACK, ITS SPLIT SAID (SYNTHETIC)", 150], ["east", ids.steel[2], "EAST WALL HEADER, THE SAME WITH NOTHING SAID (SYNTHETIC)", 253]] as const).map(([side, subjectId, title, y]) => ({
       type: "add_field_block", itemId: `calc-s631-headers-${side}`, sheetId: STEEL_FRAMING_SHEET, at: { x: 474, y }, textSize: 1.4,
       block: { template: "Steel wall framing schedule and checks", subjectId, title, calc: { template: CFS_SHEET_ID, options: { part: "headers" } } },
     } as Command)),
@@ -182,15 +182,15 @@ export function showcaseSteelFramingSheet(): readonly Command[] {
       block: { template: "Strap-braced steel wall (AISI S400, S240)", title: "STRAP WALL UNDER S400-20 (SYNTHETIC, NOT IN THIS ROOM)", calc: { template: CFS_STRAP_WALL_SHEET_ID, options: { ...STRAP_2020 } } },
     } as Command,
     {
-      type: "add_field_block", itemId: "calc-s631-jamb-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 310, y: 434 }, textSize: 1.4,
+      type: "add_field_block", itemId: "calc-s631-jamb-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 310, y: 446 }, textSize: 1.4,
       block: { template: "Strap-braced steel wall (AISI S400, S240)", title: "STRAP WALL BESIDE AN OPENING, S240-20 (SYNTHETIC, NOT IN THIS ROOM)", calc: { template: CFS_STRAP_WALL_SHEET_ID, options: { ...JAMB_2020 } } },
     } as Command,
     {
-      type: "add_field_block", itemId: "calc-s631-jamb-lrfd-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 638, y: 396 }, textSize: 1.4,
+      type: "add_field_block", itemId: "calc-s631-jamb-lrfd-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 638, y: 422 }, textSize: 1.4,
       block: { template: "Strap-braced steel wall (AISI S400, S240)", title: "THE SAME BY LRFD, ONE LOADED STUD A SIDE, S240-20 (SYNTHETIC, NOT IN THIS ROOM)", calc: { template: CFS_STRAP_WALL_SHEET_ID, options: { ...JAMB_LRFD_2020 } } },
     } as Command,
     {
-      type: "add_field_block", itemId: "calc-s631-sheathed-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 638, y: 210 }, textSize: 1.4,
+      type: "add_field_block", itemId: "calc-s631-sheathed-2020", sheetId: STEEL_FRAMING_SHEET, at: { x: 638, y: 228 }, textSize: 1.4,
       block: { template: "Sheathed steel shear wall (AISI S400, S240)", title: "SHEATHED WALL UNDER S400-20 (SYNTHETIC, NOT IN THIS ROOM)", calc: { template: CFS_SHEAR_WALL_SHEET_ID, options: { ...SHEATHED_2020 } } },
     } as Command,
     {
