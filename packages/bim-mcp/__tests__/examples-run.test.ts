@@ -2335,11 +2335,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     const start = freshShowcase();
     const demo = await runExample(KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", { repoRoot: REPO_ROOT, start });
     expect(demo.steps).toBe(0);
-    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; perPhase: { phase: string; simultaneousVa: number; simultaneousA: number }[] | null; unresolved: string[] }[];
     expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    expect(rows.every((r) => (r.perPhase?.length ?? 0) > 0)).toBe(true);
     const words = buildSheetSceneFor(start, "sheet-e170-load-scenarios", { projectName: "Showcase" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
     for (const r of rows) expect(words).toContain(Math.round(r.simultaneousVa ?? NaN).toLocaleString("en-US"));
     expect(demo.report?.[1]?.value).toBe("Receptacles with EF-1 starting");
+  }, 120_000);
+
+  it("panel-load-scenarios with recordDraft: true saves the largest scenario as a draft decision on LP-1", async () => {
+    const start = freshShowcase();
+    const demo = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", {
+      repoRoot: REPO_ROOT, apply: true, values: { recordDraft: true },
+    });
+    expect(demo.ok).toBe(true);
+    const report = demo.preview?.report as { label: string; value: unknown }[] | undefined;
+    const draftReport = report?.find((r) => r.label === "Draft decision")?.value as { determinationId: string; status: string; panelId: string; scenario: string } | undefined;
+    expect(draftReport).toMatchObject({ status: "draft", panelId: "lp-1", scenario: "Receptacles with EF-1 starting" });
+    const det = demo.model.elements[draftReport!.determinationId];
+    expect(det?.kind).toBe("determination");
+    if (det?.kind === "determination") {
+      expect(det.determination).toMatchObject({ subject: { kind: "element", id: "lp-1" }, key: "electrical.load_scenario", status: "draft", unit: "VA" });
+    }
   }, 120_000);
 
   it("bollard-reader moves the device with its post", async () => {

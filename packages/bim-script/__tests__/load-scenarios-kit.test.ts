@@ -12,7 +12,7 @@ import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { referenceBuilding } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { defineScript, documents, electrical, runScript, searchReference, sliceModel, units, type LoadScenarioSpec, type LoadScenariosResult, type ScriptContext } from "../src";
 
-const ALL_KINDS = ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"];
+const ALL_KINDS = ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet", "determination"];
 
 function apply(m: ModelState, cmds: readonly Command[]): ModelState {
   return withUpgradePolicy(() => true, () => cmds.reduce((cur, c) => {
@@ -44,6 +44,11 @@ describe("electrical.loadScenarios and placeLoadScenarios (#2323)", () => {
     expect(out.report?.[0]?.label).toBe("Scenarios");
     expect(result?.rows.map((r) => r.simultaneousVa)).toEqual([42_540, 11_500]);
     expect(result?.rows[0]?.simultaneousA).toBe(51.2);
+    expect(result?.rows[0]?.perPhase).toEqual([
+      { phase: "A", connectedVa: 13_800, simultaneousVa: 12_420, simultaneousA: 44.8 },
+      { phase: "B", connectedVa: 13_800, simultaneousVa: 12_420, simultaneousA: 44.8 },
+      { phase: "C", connectedVa: 13_000, simultaneousVa: 11_700, simultaneousA: 42.2 },
+    ]);
     expect(result).toMatchObject({ largest: "Summer peak", panelId: "h1", purpose: "declared_assumptions" });
     expect(viaNumber?.rows).toEqual(result?.rows);
   });
@@ -102,9 +107,63 @@ describe("electrical.loadScenarios and placeLoadScenarios (#2323)", () => {
     })).rejects.toThrow(/at most 400/);
   });
 
+  it("records a resolved scenario as a status: draft decision anchored to the panel, with circuit inputs and per-phase provenance", async () => {
+    const base = referenceBuilding().head;
+    let detId = "";
+    const out = await preview(base, (ctx) => {
+      detId = electrical.recordLoadScenarioDraft(ctx, "H1", SUMMER, { decidedBy: "K. Engineer, PE", determinationId: "det-summer-peak" });
+      const entries = ctx.decisions.query({ subjectId: "h1", key: "electrical.load_scenario" });
+      ctx.report("Draft entries", entries);
+    });
+    if (out.kind !== "edits") throw new Error(JSON.stringify(out));
+    expect(detId).toBe("det-summer-peak");
+    const saved = apply(base, out.batches);
+    const det = saved.elements[detId];
+    expect(det?.kind).toBe("determination");
+    if (det?.kind !== "determination") throw new Error("expected determination");
+    expect(det.determination).toMatchObject({
+      subject: { kind: "element", id: "h1" },
+      key: "electrical.load_scenario",
+      value: 42_540,
+      unit: "VA",
+      status: "draft",
+      decidedBy: "K. Engineer, PE",
+      confidence: "low",
+    });
+    expect(det.determination.reasoning).toMatch(/Summer peak/);
+    expect(det.determination.reasoning).toMatch(/Mechanical schedule rev B, reviewed/);
+    expect(det.determination.reasoning).toMatch(/not a code demand calculation/);
+    expect(det.determination.inputs).toEqual(expect.arrayContaining([
+      { key: "scenario.name", value: "Summer peak" },
+      { key: "scenario.basis", value: "Mechanical schedule rev B, reviewed" },
+      { key: "scenario.coincidence", value: 0.9 },
+      { key: "scenario.inrush_va", value: 6000, unit: "VA" },
+      { key: "scenario.phase_a_va", value: 12_420, unit: "VA" },
+      { key: "scenario.phase_c_va", value: 11_700, unit: "VA" },
+      { key: "service_link.connected_va", elementId: "c-rtu1", value: 24_000, unit: "VA" },
+    ]));
+  });
+
+  it("refuses to record a draft decision for an unresolved scenario, blank decidedBy, or partial read", async () => {
+    await expect(preview(referenceBuilding().head, (ctx) => {
+      electrical.recordLoadScenarioDraft(ctx, "H1", { ...SUMMER, circuits: ["H1-99"] }, { decidedBy: "PE" });
+    })).rejects.toThrow(/Cannot record a draft decision for unresolved scenario/);
+    await expect(preview(referenceBuilding().head, (ctx) => {
+      electrical.recordLoadScenarioDraft(ctx, "H1", SUMMER, { decidedBy: "   " });
+    })).rejects.toThrow(/decidedBy/);
+    await expect(preview(referenceBuilding().head, (ctx) => {
+      electrical.recordLoadScenarioDraft(ctx, "H1", SUMMER, { decidedBy: "PE", extra: 1 } as never);
+    })).rejects.toThrow(/extra/);
+    const withSheet = referenceBuilding();
+    withSheet.ok({ type: "create_sheet", sheetId: "sheet-x", number: "X-1", name: "Other" });
+    await expect(preview(withSheet.head, (ctx) => {
+      electrical.recordLoadScenarioDraft(ctx, "H1", SUMMER, { decidedBy: "PE" });
+    }, ["part"])).rejects.toThrow(/partial inventory/);
+  });
+
   it("is found in the reference by the words people use", () => {
-    for (const q of ["what if circuits run together", "simultaneous load", "coincidence"]) {
-      expect(searchReference(q).slice(0, 8).map((h) => h.name)).toEqual(expect.arrayContaining([expect.stringMatching(/loadScenarios|panel-load-scenarios/)]));
+    for (const q of ["what if circuits run together", "simultaneous load", "coincidence", "save load scenario draft decision"]) {
+      expect(searchReference(q).slice(0, 8).map((h) => h.name)).toEqual(expect.arrayContaining([expect.stringMatching(/loadScenarios|recordLoadScenarioDraft|panel-load-scenarios/)]));
     }
   });
 });

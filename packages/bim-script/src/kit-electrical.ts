@@ -1,6 +1,6 @@
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { SUPPLY_STANDARD_NAME, supplyStandardOf, type SupplyStandard } from "@permitzip/bim-pack-electrical";
-import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type InputRef, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { refuseExtraUnit } from "./length-option";
 import { measureIn, type Measure, type MoneyAmount } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -465,6 +465,14 @@ export interface LoadScenarioSpec {
 }
 
 /** One scenario's totals: null totals and the reasons when it is unresolved. */
+export interface LoadScenarioPhaseTotalResult {
+  readonly phase: "A" | "B" | "C";
+  readonly connectedVa: number;
+  readonly simultaneousVa: number;
+  /** Phase current from simultaneousVa on this phase (excludes any unassigned starting load; not a rating). */
+  readonly simultaneousA: number;
+}
+
 export interface LoadScenarioRowResult {
   readonly name: string;
   readonly basis: string;
@@ -476,6 +484,8 @@ export interface LoadScenarioRowResult {
   readonly simultaneousVa: number | null;
   /** Equivalent line current at the panel's voltage: not a phase current or a rating. */
   readonly simultaneousA: number | null;
+  /** Per-phase totals from each named circuit's panel phase assignments at coincidence (excludes unassigned inrushVa); null when unresolved. */
+  readonly perPhase: readonly LoadScenarioPhaseTotalResult[] | null;
   readonly unresolved: readonly string[];
 }
 
@@ -497,8 +507,22 @@ export interface PlaceLoadScenariosOptions {
   readonly textSize?: Measure;
 }
 
+export interface RecordLoadScenarioDraftOptions {
+  /** Who is drafting this declared scenario assumption. */
+  readonly decidedBy: string;
+  /** Optional explicit determination id; generated deterministically via `ctx.id("det")` when omitted. */
+  readonly determinationId?: string;
+  /** Optional anonymized rationale safe to share across teams/exports. */
+  readonly publicNote?: string;
+  /** Optional org/team-scoped internal note (excluded from public exports/snapshots). */
+  readonly privateNote?: string;
+  /** Confidence level of the declared assumption (default `"low"`). */
+  readonly confidence?: "high" | "medium" | "low";
+}
+
 const SCENARIO_KEYS = knownOptionKeys<LoadScenarioSpec>({ name: true, circuits: true, coincidence: true, inrushVa: true, basis: true });
 const PLACE_SCENARIO_KEYS = knownOptionKeys<PlaceLoadScenariosOptions>({ id: true, title: true, textSize: true });
+const RECORD_SCENARIO_DRAFT_KEYS = knownOptionKeys<RecordLoadScenarioDraftOptions>({ decidedBy: true, determinationId: true, publicNote: true, privateNote: true, confidence: true });
 const BLOCK_TEXT_MAX = 400;
 
 function scenarioInput(spec: readonly LoadScenarioSpec[]): readonly Record<string, unknown>[] {
@@ -1018,6 +1042,84 @@ export const electrical = {
       options,
       ...(opts.id !== undefined ? { id: opts.id } : {}),
       ...(opts.textSize !== undefined ? { textSize: opts.textSize } : {}),
+    });
+  },
+  /**
+   * Saves one resolved declared simultaneous-load scenario on a panel as a
+   * `status: "draft"` decision record (`ctx.decisions.record`, key
+   * `"electrical.load_scenario"`) anchored to the panel, with its circuits,
+   * coincidence, optional starting load, per-phase circuit totals and basis
+   * recorded as inputs so the assumption travels with the model. Refuses
+   * unresolved scenarios and partial reads (checked through
+   * `electrical.loadScenarios`). Returns the determination id.
+   */
+  recordLoadScenarioDraft(
+    ctx: ScriptContext,
+    panel: string | PlacedPart,
+    scenario: LoadScenarioSpec,
+    opts: RecordLoadScenarioDraftOptions,
+  ): string {
+    if (typeof opts !== "object" || opts === null) {
+      throw new ScriptRunError("electrical.recordLoadScenarioDraft: pass { decidedBy } naming who drafted this scenario.");
+    }
+    assertKnownOptions(opts, RECORD_SCENARIO_DRAFT_KEYS, "electrical.recordLoadScenarioDraft");
+    const decidedBy = typeof opts.decidedBy === "string" ? opts.decidedBy.trim() : "";
+    if (!decidedBy) {
+      throw new ScriptRunError("electrical.recordLoadScenarioDraft: give a non-empty decidedBy naming who drafted this scenario.");
+    }
+    if (opts.confidence !== undefined && opts.confidence !== "high" && opts.confidence !== "medium" && opts.confidence !== "low") {
+      throw new ScriptRunError(`electrical.recordLoadScenarioDraft: confidence must be "high", "medium", or "low".`);
+    }
+    if (opts.determinationId !== undefined && (typeof opts.determinationId !== "string" || !opts.determinationId.trim())) {
+      throw new ScriptRunError("electrical.recordLoadScenarioDraft: determinationId must be a non-empty string when given.");
+    }
+    const checked = electrical.loadScenarios(ctx, panel, [scenario]);
+    const row = checked.rows[0];
+    if (!row || row.simultaneousVa === null || row.connectedVa === null || row.simultaneousA === null || row.perPhase === null) {
+      const reasons = row?.unresolved.join(" ") || "Scenario did not resolve.";
+      throw new ScriptRunError(`Cannot record a draft decision for unresolved scenario "${row?.name ?? scenario.name}": ${reasons}`);
+    }
+    const inputs: InputRef[] = [
+      { key: "scenario.name", value: row.name },
+      { key: "scenario.basis", value: row.basis },
+      { key: "scenario.coincidence", value: row.coincidence },
+      ...(row.inrushVa !== null ? [{ key: "scenario.inrush_va", value: row.inrushVa, unit: "VA" }] : []),
+      { key: "scenario.connected_va", value: row.connectedVa, unit: "VA" },
+      { key: "scenario.equivalent_line_a", value: row.simultaneousA, unit: "A" },
+      ...row.perPhase.flatMap((p): InputRef[] => [
+        { key: `scenario.phase_${p.phase.toLowerCase()}_va`, value: p.simultaneousVa, unit: "VA" },
+        { key: `scenario.phase_${p.phase.toLowerCase()}_a`, value: p.simultaneousA, unit: "A" },
+      ]),
+      ...row.circuits.map((c): InputRef => ({
+        key: "service_link.connected_va",
+        elementId: c.linkId,
+        value: c.connectedVa,
+        unit: "VA",
+      })),
+    ];
+    const phaseText = row.perPhase.map((p) => `${p.phase} ${p.simultaneousVa} VA (${p.simultaneousA} A)`).join(", ");
+    const startingText = row.inrushVa !== null ? ` + ${row.inrushVa} VA unassigned starting load` : "";
+    const reasoning =
+      `Draft declared load scenario "${row.name}" on ${checked.panel} (${checked.system}): ` +
+      `circuits ${row.circuits.map((c) => c.name).join(", ")} (${row.connectedVa} VA connected) x ${row.coincidence} coincidence${startingText} = ` +
+      `${row.simultaneousVa} VA (${row.simultaneousA} A equivalent line current). ` +
+      `Per-phase circuit totals (excluding unassigned starting load): ${phaseText}. ` +
+      `Basis: ${row.basis}. ` +
+      `Declared assumptions only, not a code demand calculation; no rating is chosen and no on-site source is subtracted.`;
+    return ctx.decisions.record({
+      ...(opts.determinationId !== undefined ? { determinationId: opts.determinationId.trim() } : {}),
+      subject: { kind: "element", id: checked.panelId },
+      key: "electrical.load_scenario",
+      value: row.simultaneousVa,
+      unit: "VA",
+      title: `${checked.panel} load scenario (draft): ${row.name}`,
+      inputs,
+      reasoning,
+      publicNote: opts.publicNote ?? `Draft declared load scenario "${row.name}" on ${checked.panel}: ${row.simultaneousVa} VA (${row.simultaneousA} A eq. line). Declared assumptions only, not a code demand calculation.`,
+      ...(opts.privateNote !== undefined ? { privateNote: opts.privateNote } : {}),
+      decidedBy,
+      confidence: opts.confidence ?? "low",
+      status: "draft",
     });
   },
   /** Apparent power on the first device connector, as shown in Properties and schedules. */
