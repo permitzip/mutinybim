@@ -255,6 +255,33 @@ Eight of those, with flanges over 60 thicknesses wide, got no caution at first. 
 caution now reaches 20 flange widths for such sections. The most any column without
 it reads high is 7.4%.
 
+## Sections of other shapes
+
+`struct.cfs_section` works out gross properties of a C, Z, hat, angle, strip, tube, pair
+or any path bent from one sheet. [`section_shapes.py`](section_shapes.py) puts ten shapes
+in two outside programs and keeps the answers in `section-shapes.json`.
+
+| Compared | With | Largest difference |
+| --- | --- | --- |
+| Nine open shapes: A, Ix, Iy, Ixy, shear center, J, Cw | CUTWP, as CUFSM carries it, run unchanged in GNU Octave | 0.07% |
+| Ten shapes, the tube among them: A, Ix, Iy, Ixy | sectionproperties, the steel itself | 0.13% |
+| The same: shear center | sectionproperties | 0.002 in |
+| The same: J | sectionproperties | 1.04% |
+| The same: Cw | sectionproperties | 1.5% (0.06% for the C and the Zs) |
+| Channel, Z, equal angle, strip, square tube | closed forms worked in the test | under 1e-9 |
+
+A line has no thickness and a solid has, so J and Cw differ most for the stockiest shapes:
+the small hats and lipped angle. A plain angle's Cw is nothing but its thickness warping,
+0.0003 in^6, and the program gives nearly zero.
+
+pyCUFSM 0.2.0 carries its own copy of CUTWP. Its Cw is always 0 and its Ixy is wrong
+for sloped pieces, so it was not used.
+
+**Found on the way.** The built-up column check reads the pair's Cw 7 to 28% high
+([CFS-SEC-05](../../structural-decisions/steel-verification.md#sections-and-products)). For two
+studs 6 in deep, 0.0713 in thick, tied at mid-web, both outside programs agree with
+`struct.cfs_section` within 0.02%. The check is not changed yet.
+
 ## Read against the standards' own text
 
 On 2026-12-29 the code was read beside AISI's published copies of S100-16 with
@@ -295,6 +322,8 @@ The same agent wrote these and the code, so they are weaker evidence.
 
 ## Not verified against anything independent
 
+- The tolerances for a maker's printed properties, which are this program's own judgment.
+  No real table was compared: none can be kept here.
 - Slip track, and stud ends beside openings (read against the standard only).
 - The Direct Strength Method for members with holes (compared with the standard's
   text and a program by the same agent only).

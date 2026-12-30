@@ -1262,6 +1262,7 @@ structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]
 structural.steelHeader :: steelHeader(input: SteelHeaderInput): SteelHeaderResult
 structural.steelMember :: steelMember(input: CfsMemberInput): SteelMemberResult
 structural.steelPrescriptive :: steelPrescriptive(input: SteelPrescriptiveInput): SteelPrescriptiveResult
+structural.steelProductCheck :: steelProductCheck(product: SteelProduct): SteelPublishedRow[]
 structural.steelProfiles :: steelProfiles(): SteelProfile[]
 structural.steelPunchouts :: steelPunchouts(preset: "standard" | "largest", stud: string, products?: SteelWallSpec["products"]): NonNullable<SteelWallSpec["layout"]["punchouts"]>
 structural.steelRollFormers :: steelRollFormers(): SteelRollFormerRow[]
@@ -1269,6 +1270,7 @@ structural.steelRoof :: steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): stri
 structural.steelRoofOf :: steelRoofOf(ctx: ScriptContext, idOrRoof: string): SteelDeckInfo
 structural.steelRoofs :: steelRoofs(ctx: ScriptContext): SteelDeckInfo[]
 structural.steelScrews :: steelScrews(input: SteelScrewInput): SteelScrewResult
+structural.steelSection :: steelSection(input: SteelSectionInput): SteelSectionResult
 structural.steelSections :: steelSections(input: SteelSectionsInput): SteelSectionOption[]
 structural.steelShearWall :: steelShearWall(input: SteelShearWallInput): SteelShearWallResult
 structural.steelSpans :: steelSpans(input: SteelSpansInput): SteelSpansResult

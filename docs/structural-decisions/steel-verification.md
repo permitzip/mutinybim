@@ -9,7 +9,7 @@ The choices behind [the steel verification](../review/cfs-verification/README.md
 | CFS-P1-03 | Proposed | The CUFSM benchmark is the curves stored in its repository | MATLAB and Octave weren't available | One section only | Either is available | #144 |
 | CFS-P1-04 | Proposed | Use pyCUFSM for signature curves only | Its modal split failed a check against beam theory | How much of the short-column difference is distortional stays unknown | A fixed release | #144 |
 | CFS-P1-05, with CFS-V1 | **Reopened.** Approved provisionally: keep the equations | Keep S100's closed forms for distortional and whole-member buckling | S100 permits them. Added, as the owner asked: a caution on the check. Rejected for now: stored finite strip values | Distortional: up to 9.1% high in nominal strength. Whole-member, in compression, as an upper estimate: 9CS2.5x059 is 81% high with braces 4 ft apart, 44% at 5 ft, 13.5% at 8 ft; 800S162-54 is 18% and 1000S200-97 13% at 5 ft. The program now says so on single studs [where the difference was found to pass 10%](../review/cfs-verification/README.md#findings), and on others where it doesn't. Bending, distortional buckling and paired studs get no caution | **Reached:** the trigger was 10% in strength. The owner decides whether to keep them with the caution or use stored values | #144, #268 |
-| CFS-P1-06, with CFS-V2 | Approved provisionally | Keep square corners for Cw and the shear center | Published tables do the same. Rejected: true corners | Cw 4.5 to 8.0% high; matters where twisting governs | General thin-wall properties are built | #144, #272 |
+| CFS-P1-06, with CFS-V2 | Approved provisionally | Keep square corners for Cw and the shear center | Published tables do the same. Rejected: true corners | Cw 4.5 to 8.0% high; matters where twisting governs | They are built: see CFS-SEC-02 | #144, #272 |
 | CFS-P1-07 | Approved, done | Correct the reason given for the whole-member difference, and add lengths under 10 ft | The old reason was wrong for four of six sections in compression | The page only | - | #144 |
 | CFS-P1-08 | Approved, done (CFS-P2-16) | Cover S240-20 and S400-20 before the Direct Strength Method | Projects under those editions got no strength checks. The alternative improves numbers the program already gives | Changes the order of planned work | Most projects use older codes | #147, #270 |
 | CFS-P1-09 | Proposed | Copy nothing from the two projects with no license | No license is no permission | Their results aren't used | A license is added | - |
@@ -68,7 +68,7 @@ The owner approved the scope as one change on 2026-12-29. The readings inside it
 
 ## The Direct Strength Method
 
-The first plan had seven phases: 1 verification, 2 a general thin-wall section and product engine, 3 the Direct Strength Method and a buckling catalog, 4 complete member and connection checks, 5 framing optimization, 6 whole-building systems, 7 specialized uses. The owner asked for the Direct Strength Method next and called it phase 2. In the plan's own numbers it is phase 3, done before phase 2. Phase 2 is not started.
+The first plan had seven phases: 1 verification, 2 a general thin-wall section and product engine, 3 the Direct Strength Method and a buckling catalog, 4 complete member and connection checks, 5 framing optimization, 6 whole-building systems, 7 specialized uses. The owner asked for the Direct Strength Method next and called it phase 2. In the plan's own numbers it is phase 3, done before phase 2. [Phase 2](#sections-and-products) came after it.
 
 | ID | Status | Decision | Why, and what was rejected | Consequence and limits | Reopen when | Issue |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -82,6 +82,23 @@ The first plan had seven phases: 1 verification, 2 a general thin-wall section a
 | CFS-DSM-08 | Built. Proposed | Don't count cold work or inelastic reserve | S100 A3.3.2 gives cold work to sections local buckling doesn't reduce. The reserve needs more from the section than the program holds | Reads low for stocky sections. The check says so when cold work was asked for | The owner wants either | #269 |
 | CFS-DSM-09 | Built. Proposed | Extend the short-column caution to 20 flange widths where the flange is over 60 thicknesses wide | Eight such columns read 10 to 29% high untold. Only this method takes flanges that slender | No effective width result changes | More sections are compared | #268 |
 | CFS-DSM-10 | Approved 2026-12-29 | Differences up to 0.2% between the program and a second one are acceptable | The owner's limit. The largest is 0.19%, on a net section beside a hole | It is for comparing programs. It doesn't loosen a strength check or any other test's limit | - | #268 |
+
+## Sections and products
+
+Phase 2 of the plan. It adds properties for any section bent from one sheet, and a comparison of what a maker prints with what its sizes give. No strength equation changed.
+
+| ID | Status | Decision | Why, and what was rejected | Consequence and limits | Reopen when | Issue |
+| --- | --- | --- | --- | --- | --- | --- |
+| CFS-SEC-01 | Built. Proposed | One method for every shape: straight pieces at mid-thickness with bends as arcs, and warping summed along them | Two outside programs give the same answers. Rejected: a formula for each shape (more to verify), and a mesh in the program (heavy) | Properties are gross, for one thickness, with no holes. One closed cell at most. Under ten thicknesses of flat width it refuses | A branched shape is needed | #272 |
+| CFS-SEC-02 | Built. Proposed. **For the owner** | The member checks keep square corners for Cw and the shear center. True-bend values stand beside them in `struct.cfs_section` | This answers CFS-P1-06, which was to be looked at again once these existed. Changing it changes every strength that twisting governs, which needs the owner's approval | No strength moved. For the sections in the trade list the checks' Cw is 0.9 to 13.6% over the true shape's | The owner wants true bends in the checks | #144, #272 |
+| CFS-SEC-03 | Built. Proposed | A Z, hat, angle, strip or path has properties and an outline to draw, and no strength | S100 has further rules for each, and Z-purlins with laps are their own work. Rejected: running the C-section's checks on them | The result says no check takes it | #203 is done | #203, #272 |
+| CFS-SEC-04 | Built. Proposed | Two sections toe to toe get no Cw, and J as two open sections. Back to back, the webs are joined along their middle | Flanges fastened at points don't make a tube. Webs fused over their height would warp about 10% more in the one case tried | Reads low where the parts are welded all along | A stated weld is taken | #272 |
+| CFS-SEC-05 | **Unresolved. For the owner** | `struct.cfs_built_up_column` works out the pair's Cw from the shear center's distance to the webs' faces as m plus half a thickness. The distance is m less half a thickness | Found by comparing CFS-SEC-01 with it. The shear center is behind the web, on the side where the two touch. CUTWP and a solid model with the webs tied at mid-height agree with the second. Not changed, because it moves strengths | Over 29 studs this alone reads Cw 5 to 17% high, and 7 to 28% with the square corners of CFS-SEC-02. **Column strength reads up to 11% high, only where twist bracing is farther apart than weak-axis bracing.** With the two alike, or twist closer, it never governs. Headers and strap walls' chords don't use it | The owner approves correcting the sign | #272, #144 |
+| CFS-SEC-06 | Built. Proposed | A product can carry what its maker prints, with the source and the S100 edition it was worked to. Each figure is compared with what the product's sizes give | It catches a thickness or size read from the wrong row. Rejected: using printed figures in the checks, which would mix two methods in one member | None enters a check. An effective modulus is compared only for S100-16. A printed Cw or xo may match either round or square bends | - | #129 |
+| CFS-SEC-07 | Built. Proposed | Agree within 3%; Iy, Cw and effective Sx 5%; weight 7%; J 9% | Two or three printed digits, different bends, zinc in a weight, and J goes with the cube of the thickness. These are this program's own judgment, not a standard's | One step in thickness is 19% or more, so it shows. A small lip difference may not | A real table trips one wrongly | #129 |
+| CFS-SEC-08 | Built. Proposed | A difference leaves the wall, floor or roof open, even for a product marked verified. It can be accepted only with a reason | Both can't be right. Rejected: an error that stops framing, or a warning nobody has to answer | The record is part of what an acceptance covers, so a changed figure makes it stale. Guests get none of it | - | #129 |
+| CFS-SEC-09 | Built. Proposed | Agreeing never marks a product verified | A record copied twice from one wrong page agrees with itself. Only a person who read the document or measured the steel can say so | Every shipped roll-former row stays unverified, and no maker's product ships | A maker permits redistribution | #129 |
+| CFS-SEC-10 | Built. Proposed | `struct.cfs_select` takes a maker's product as a candidate, and a roll former that has to make it | Before this, a product's own sizes couldn't be compared. It ranks only what is listed | One the machine can't roll is rejected. One nobody can say of is kept, and says so | - | #129 |
 
 ## What is left for someone other than the author
 
@@ -97,6 +114,8 @@ Issue #144 stays open. Nothing above has been compared with a number made by any
 | A stud end in track, one stud and two, and two back to back at a jamb, by ASD and by LRFD | CFS-P2-21, -26, -27 |
 | A punched stud braced at 4 and 8 ft, by the Direct Strength Method, against a test or a published example | CFS-DSM-06 |
 | A pair of chord studs braced at 4 to 5 ft, by finite strip | CFS-P2-25 |
+| Two studs back to back: J, Cw and a column braced against twist only at its ends | CFS-SEC-05 |
+| A product's printed table, from its maker's own document, against its sizes | CFS-SEC-07 |
 
 ## What each later step has to run
 

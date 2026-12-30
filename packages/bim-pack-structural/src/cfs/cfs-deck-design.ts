@@ -2,6 +2,7 @@
 import type { Vec2 } from "@permitzip/bim-kernel";
 import { insidePolygon } from "../wood-floor/floor-framing-members";
 import { selectedProduct } from "./cfs-catalog";
+import { productSource } from "./cfs-product-check";
 import { underEdition, type CfsFramingEdition } from "./cfs-edition";
 import { checkCfsMember, type CfsCheck } from "./cfs-member";
 import { checkPairTies, checkStep } from "./cfs-deck-extras";
@@ -179,7 +180,7 @@ export function designCfsDeck(s: CfsDeckSettings, members: readonly CfsDeckMembe
   const regions = regionsOf(members, area);
   const strips = stripsOf(regions);
   const checked = new Map<string, Pick<CfsDeckRow, "checks" | "status" | "why">>();
-  const strength = (designation: string) => { const p = selectedProduct(s.products, designation); return { designation, ...(d.directStrength ? { directStrength: d.directStrength } : {}), fyKsi: p?.fyKsi ?? d.fyKsi, fuKsi: p?.fuKsi ?? d.fuKsi, ...(p?.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}), materialSource: p ? `${p.maker}${p.productId ? ` ${p.productId}` : ""}, ${p.source}`.slice(0, 200) : d.materialSource }; };
+  const strength = (designation: string) => { const p = selectedProduct(s.products, designation); return { designation, ...(d.directStrength ? { directStrength: d.directStrength } : {}), fyKsi: p?.fyKsi ?? d.fyKsi, fuKsi: p?.fuKsi ?? d.fuKsi, ...(p?.dimensions ? { dimensions: { ...p.dimensions, source: p.source } } : {}), materialSource: p ? productSource(p) : d.materialSource }; };
   const placed = (d.placed ?? []).map((load) => ({ load, ...placeOnMembers(load, regions) }));
 
   const carrierOf = carrierAmong(beams);

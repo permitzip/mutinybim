@@ -210,6 +210,28 @@ un("S400-20 strap wall: strap end, gusset, eccentric moment", "cfs-strap-wall.ts
     });
   }
 }
+// Other shapes bent from sheet
+{
+  const { cfsSectionProperties, cfsSectionSchema } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-thin-wall.ts"));
+  const { backToBack } = u(await import(R + "packages/bim-pack-structural/src/cfs/cfs-built-up.ts"));
+  const shapes = Object.entries<any>(j("section-shapes.json").cases);
+  const mine = (input: any) => { const p = cfsSectionProperties(cfsSectionSchema.parse(input)).properties; return { area: p.areaIn2, ix: p.ixIn4, iy: p.iyIn4, ixy: p.ixyIn4, "shear center x": p.shearCenterIn.x, "shear center y": p.shearCenterIn.y, j: p.jIn4, cw: p.cwIn6 } as Record<string, number>; };
+  const key = (k: string) => (k === "shear center x" ? "xo" : k === "shear center y" ? "yo" : k);
+  const f = "cfs-thin-wall.ts cfsSectionProperties";
+  for (const [name, x] of shapes) for (const [which, r, limit] of [["lines", "CUTWP in cufsm-git 8f105f4e, GNU Octave", () => 0.001], ["solid", "sectionproperties 3.10.2", (k: string) => (k === "j" ? 0.011 : k === "cw" ? 0.016 : 0.003)]] as const) {
+    if (!x[which]) continue;
+    const got = mine(x.input);
+    // A plain angle's Cw is only its thickness warping, and a value that is zero has no percentage.
+    for (const [k, v] of Object.entries(got)) if (Math.abs(x[which][key(k)]) > 1e-6 && !(name.startsWith("angle") && k === "cw")) add({
+      c: `${name}, ${k}`, f, e: "none (geometry)", i: `in, t ${x.input.thicknessIn ?? x.input.of.thicknessIn}, inside radius ${x.input.radiusIn ?? x.input.of.radiusIn}`, r, t: "Cross-software", w: x[which][key(k)], g: v, tol: `${+(limit(k) * 100).toPrecision(2)}%${k.startsWith("shear") ? " or 0.002 in" : ""}`,
+      why: which === "lines" ? "The same lines at mid-thickness, bends drawn finer" : "A line has no thickness: J leaves out corners and ends, Cw the warping through the sheet.", ls: "none (property)", d: Math.abs(v / x[which][key(k)] - 1) <= limit(k) || (k.startsWith("shear") && Math.abs(v - x[which][key(k)]) <= 0.002) ? "PASS" : "FAIL", lim: "Gross, one thickness, no holes",
+    });
+  }
+  const pair = shapes.find(([n]) => n.startsWith("two"))![1], one = pair.input.of;
+  add({ c: "two C-sections back to back, cw, as the column check has it", f: "cfs-built-up.ts backToBack", e: S100, i: `in, t ${one.thicknessIn}`, r: "sectionproperties 3.10.2", t: "Cross-software", w: pair.solid.cw, g: backToBack(shape("600S162-68", { webIn: one.webIn, flangeIn: one.flangeIn, lipIn: one.lipIn, radiusIn: one.radiusIn, thicknessIn: one.thicknessIn })).cwIn6, tol: "none", why: "Not accepted: half a thickness is added where it should be taken off", ls: "torsional buckling of the pair", d: "OPEN DIFFERENCE", lim: "CFS-SEC-05. Column strength up to 11% high where twist bracing is farther apart than weak-axis bracing" });
+}
+un("Strength of a Z, hat, angle, strip or any other path", "cfs-thin-wall.ts", "S100 Chapters E to H", "UNSUPPORTED", "Properties only, CFS-SEC-03");
+un("A maker's printed properties against its sizes, on a real table", "cfs-product-check.ts", "none", "OPEN DIFFERENCE", "Tried on invented tables only: a real one can't be kept here. CFS-SEC-07");
 un("Direct Strength Method: inelastic reserve", "cfs-direct-strength.ts", `${S100} F2.4.2, F3.2.3`, "UNSUPPORTED", "Not counted, which reads low for stocky sections");
 un("Direct Strength Method: two sections as one, tracks, braced walls' chords, headers as assembled, weak-axis bending", "cfs-direct-strength.ts", S100, "UNSUPPORTED", "Effective Width Method, CFS-DSM-07");
 un("Direct Strength Method with holes: strength of the whole member against a test or another program", "cfs-direct-strength.ts averagedForHoles", `${S100} App. 2 2.3.2`, "OPEN DIFFERENCE", "Compared only with direct_strength.py, by the same agent. Reads a median 15% over the Effective Width Method in compression");
