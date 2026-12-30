@@ -15,6 +15,8 @@ it("leaves the target untouched for ambiguous numbers and renders the requested 
     for (const color of ["Blue", "Red"]) {
       b.ok({ type: "create_sheet", sheetId: color + "-sheet", number: "X1", name: color + " plan", numberingScope: color });
     }
+    b.ok({ type: "create_sheet", sheetId: "RED-sheet", number: "X2", name: "Alternate plan", numberingScope: "Blue" });
+    b.ok({ type: "create_sheet", sheetId: "number-shadow", number: "BLUE-SHEET", name: "Shadow plan", numberingScope: "Red" });
     return new TextEncoder().encode(modelFileText(b.head));
   });
   const errors: string[] = [];
@@ -29,8 +31,14 @@ it("leaves the target untouched for ambiguous numbers and renders the requested 
   });
   expect(await render("x1")).toBe(1);
   expect(errors.join("\n")).toMatch(/ambiguous.*sheet ID.*Blue-sheet.*Red-sheet/);
+  expect(await render("red-sheet")).toBe(1);
+  expect(errors.at(-1)).toMatch(/ambiguous.*RED-sheet.*Red-sheet/);
+  expect(await render("blue-sheet")).toBe(1);
+  expect(errors.at(-1)).toMatch(/ambiguous.*Blue-sheet.*number-shadow/);
   expect(target).toBe("original");
   expect(await render("Red-sheet")).toBe(0);
   expect(target).toMatch(/red plan/i);
   expect(target).not.toMatch(/blue plan/i);
+  expect(await render("NUMBER-SHADOW")).toBe(0);
+  expect(target).toMatch(/shadow plan/i);
 });
