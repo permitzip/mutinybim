@@ -621,6 +621,12 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(levelOf(showcase.elements, mountedCopy)?.id).toBe("L1");
     expect(Math.min(mountedCopy.start.x, mountedCopy.end.x) - mountedCopy.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     offCampus.push(mountedCopy.id);
+    // A-1175's shortened wall is also a separate Level 1 study beyond the survey.
+    const reviewWall = showcase.elements["a1175-wall"];
+    if (reviewWall?.kind !== "wall" || reviewWall.groupId !== "group-a1170-wall-copy") throw new Error("Missing A-1175 review wall");
+    expect(levelOf(showcase.elements, reviewWall)?.id).toBe("L1");
+    expect(Math.min(reviewWall.start.x, reviewWall.end.x) - reviewWall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(reviewWall.id);
     // The G-035 door-tag study stands 1,020 m north of the origin.
     // G-443's walk game and G-448's chase are each played in a shell north of the plan, and G-447's powered room and G-460’s door frame and G-461’s three walk study walls stand further north.
     // A-1260's walls read from a vector PDF stand at (-240 m, 600 m), north and west of the plan.

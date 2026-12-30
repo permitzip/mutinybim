@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { measuredRuns, reviewHosts, type Command, type HostReviewRow, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { WALL_COPY_GROUP } from "./showcase-wall-copy";
 
 /** A-1175 (#232): panels on a wall and a cabinet on a pad, after a door, a shorter wall and a smaller pad. Off the campus and hidden in every other view. */
 export const HOST_REVIEW_SHEET = "sheet-a1175";
 export const HOST_REVIEW_PARTS = ["a1175-e1", "a1175-e2", "a1175-e3", "a1175-c1"] as const;
-const GROUP = "group-a1175", PLAN = "view-a1175-plan", WALL = "a1175-wall", PAD = "a1175-pad";
+// Like A-1173, this isolated wall study stays out of the building schedules.
+const GROUP = WALL_COPY_GROUP, PLAN = "view-a1175-plan", WALL = "a1175-wall", PAD = "a1175-pad";
 const X0 = 520_000, Y0 = 300_000;
 const at = (x: number, y: number) => ({ x: X0 + x, y: Y0 + y });
 const box = (typeName: string, size: readonly [number, number, number], onWall: boolean): PartTypeDefinition => ({
@@ -48,8 +50,7 @@ function words(r: HostReviewRow): { readonly text: string }[] {
 export function showcaseHostReviewSheet(model: ModelState): readonly Command[] {
   const rows = reviewHosts(model, HOST_REVIEW_PARTS);
   return [
-    { type: "create_group", groupId: GROUP, name: "A-1175 Mounts after an edit", defaultVisibility: "hide" },
-    { type: "assign_elements_to_group", ids: Object.keys(model.elements).filter((id) => id.startsWith("a1175-")), groupId: GROUP },
+    { type: "assign_elements_to_group", ids: [WALL, PAD, "a1175-door", ...HOST_REVIEW_PARTS], groupId: GROUP },
     {
       type: "create_view", viewId: PLAN, name: "Mounts after an edit", viewType: "floor_plan", crop: { min: at(-600, -900), max: at(8600, 4600) },
       props: { level: "Level 1", discipline: "architecture", scale: 24, groupDisplay: { [GROUP]: "show" } },
