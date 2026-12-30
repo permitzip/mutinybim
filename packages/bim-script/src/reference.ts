@@ -6148,6 +6148,41 @@ export interface LoadBasisReport {
   readonly connectedSubtotals: { readonly real: HandoffValue<"power_real"> | null; readonly realRows: number;
     readonly apparent: HandoffValue<"power_apparent"> | null; readonly apparentRows: number; readonly includedRows: number };
 }
+export interface UtilityEndpoint { readonly partId: string; readonly connectorId: string }
+/** A stated amount in minor units (cents) with its currency code, and the page it is on. Never converted. */
+export interface UtilityAmountInput { readonly reference: string; readonly amount: MoneyAmount; readonly source: HandoffSourcePin }
+export interface UtilityBoundarySpec {
+  readonly expected?: HandoffSnapshot;
+  readonly servicePoint: {
+    readonly identifier: string; readonly endpoint: UtilityEndpoint;
+    /** What each side provides, in words, as stated. */
+    readonly utilitySide: string; readonly customerSide: string;
+    readonly source?: HandoffSourcePin;
+  };
+  /** The receiving equipment; it can be the service point's own part and connector. */
+  readonly receiving: UtilityEndpoint;
+  /** A modeled feeder from the service point's part to the receiving equipment, when they are different parts. */
+  readonly feederId?: string;
+  readonly estimate?: UtilityAmountInput;
+  readonly utilityCharge?: UtilityAmountInput & { readonly issuedBy: string };
+  /** At most 20. */
+  readonly requiredInputs?: readonly { readonly id: string; readonly description: string; readonly source?: HandoffSourcePin }[];
+}
+interface UtilityEndpointReceipt extends UtilityEndpoint {
+  readonly state: "read" | "not_in_model" | "not_electrical" | "formula_error"; readonly mark: string | null; readonly levelId: string | null;
+  readonly at: { readonly x: HandoffValue<"length">; readonly y: HandoffValue<"length">; readonly z: HandoffValue<"length"> } | null;
+  readonly voltage?: HandoffValue<"voltage">; readonly poles?: number;
+}
+interface UtilityAmountReceipt { readonly reference: string; readonly amount: MoneyAmount | null; readonly source: HandoffSourceReceipt; readonly evidenced: boolean }
+export interface UtilityBoundaryReport {
+  readonly schema: "electrical-utility-boundary/1"; readonly purpose: "boundary_only"; readonly snapshot: HandoffSnapshot;
+  readonly servicePoint: { readonly identifier: string; readonly endpoint: UtilityEndpointReceipt; readonly utilitySide: string; readonly customerSide: string; readonly source: HandoffSourceReceipt | null };
+  readonly receiving: UtilityEndpointReceipt; readonly sameEquipment: boolean;
+  readonly feeder: { readonly id: string; readonly state: "ties_them" | "different_ends" | "not_a_feeder" } | null;
+  readonly estimate: UtilityAmountReceipt | null; readonly utilityCharge: (UtilityAmountReceipt & { readonly issuedBy: string }) | null;
+  readonly requiredInputs: readonly { readonly id: string; readonly description: string; readonly source: HandoffSourceReceipt | null; readonly status: "supplied" | "outstanding" }[];
+  readonly state: "unverified" | "ready_for_review"; readonly missing: readonly string[];
+}
 type PowerScenarioRole = "pv_string" | "inverter" | "storage" | "generator" | "transfer" | "grid" | "load";
 type PowerScenarioMode = "normal" | "backup" | "island";
 interface PowerScenarioPort { readonly id: string; readonly side: "ac" | "dc"; readonly direction: "input" | "output" | "both" }
@@ -8403,7 +8438,7 @@ export interface Crop3dSpec {
   cropBox?: CropBox3dSpec; fitElements?: readonly string[]; fitRegion?: { min: Point3Spec; max: Point3Spec };
   fitModel?: true; cropView?: boolean; showCropBox?: boolean;
 }
-export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
+export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter" | "self_powered";
 export type LuminaireEmergencyRole = "luminaire" | "emergency_heads" | "exit_sign";
 export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
 export interface ExteriorPhotometricsSpec {
@@ -11098,7 +11133,7 @@ export interface DraftNoteSpec {
   view: string; at: PlanPoint; text?: string;
   paragraphs?: readonly { align?: NoteAlign; list?: "bullet" | "number"; runs: readonly { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number }[] }[];
   width?: Measure; textHeight?: Measure; align?: NoteAlign; bold?: boolean; italic?: boolean; underline?: boolean;
-  mask?: boolean; textStyleId?: string; leaders?: readonly DraftLeaderSpec[]; id?: string;
+  mask?: boolean; textStyleId?: string; leaders?: readonly DraftLeaderSpec[]; about?: readonly string[]; id?: string;
 }
 export interface TextReplaceOp { old: string; new: string; all?: boolean }
 export interface DraftEditNoteSpec {
@@ -11109,6 +11144,7 @@ export interface DraftEditNoteSpec {
   insertAt?: { at: number; text?: string; paragraphs?: DraftNoteSpec["paragraphs"] };
   removeParagraphs?: readonly number[];
   textHeight?: Measure; align?: NoteAlign; bold?: boolean; italic?: boolean; underline?: boolean; mask?: boolean;
+  about?: readonly string[] | null;
 }
 export interface CalloutStackEntry { text: string | readonly (string | Measure)[]; to?: PlanPoint | readonly PlanPoint[]; arrow?: NoteLeaderArrow; bold?: boolean; id?: string }
 export interface DraftCalloutStackSpec {
