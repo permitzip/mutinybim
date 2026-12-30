@@ -60,6 +60,7 @@ test("approval pages and polls load once and merge requests do not read assistan
   try {
     const page = await fetch(origin + "/approvals", { headers: { cookie } });
     expect(page.status).toBe(200);
+    expect(page.headers.get("server-timing")).toMatch(/^assistant;dur=\d+, checkpoints;dur=\d+$/);
     expect(history).toHaveBeenCalledTimes(1);
     history.mockClear();
     const poll = await fetch(origin + "/api/hosted/approvals/waiting", { headers: { cookie } });
@@ -182,7 +183,9 @@ test("paging rejects invalid or repeated positions and rechecks the signed-in re
   try {
     for (const invalid of ["", "%2F", "abc&after=other", "x".repeat(161)]) expect((await get(invalid)).status).toBe(400);
     expect(calls).toBe(0);
-    expect((await get("same")).status).toBe(503);
+    const invalidPage = await get("same");
+    expect(invalidPage.status).toBe(503);
+    expect(invalidPage.headers.get("server-timing")).toMatch(/^assistant;dur=\d+, checkpoints;dur=\d+;desc="invalid response"$/);
     provider.listPage = async () => ({ items: [detail], next: "bad/position" });
     expect((await get("same")).status).toBe(503);
     provider.listPage = async () => ({ items: Array.from({ length: 25 }, () => ({ ...detail, id: randomUUID() })) });
@@ -195,6 +198,7 @@ test("paging rejects invalid or repeated positions and rechecks the signed-in re
     };
     const ended = await get("same", `mutinybim_session=${shortLogin}`);
     expect(ended.status).toBe(503);
+    expect(ended.headers.has("server-timing")).toBe(false);
     expect(await ended.text()).not.toContain(detail.title);
   } finally { delete provider.listPage; }
 });
@@ -204,6 +208,7 @@ test("an offline checkpoint list cannot imply that all approvals are clear", asy
   try {
     const response = await fetch(origin + "/approvals", { headers: { cookie } });
     expect(response.status).toBe(503);
+    expect(response.headers.get("server-timing")).toMatch(/^assistant;dur=\d+, checkpoints;dur=\d+;desc="read failed"$/);
     const html = await response.text();
     expect(html).toContain("Project checkpoints are unavailable");
     expect(html).not.toMatch(/Nothing waiting|North Studio/);
