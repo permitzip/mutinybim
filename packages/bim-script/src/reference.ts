@@ -1327,6 +1327,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("return-plenum"),
   },
   {
+    name: "thermal.mapRoomBoundaries",
+    summary: "Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m\u00b3/s using the supplied density. Review the mapping before solving.",
+    topics: ["EnergyPlus to CFD", "supply node temperature", "inside face temperature"],
+    searchPhrases: ["EnergyPlus to CFD", "supply node temperature", "inside face temperature"],
+    signature: "mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult",
+    example: kitExampleSource("room-boundaries"),
+  },
+  {
     name: "thermal.roomGainSchedule",
     summary: "Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `\"always_on\"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. Add `only` to set the hours of the people, the lights or the equipment alone. In the editor these are the room's `Hours of people, lights and equipment`, `Hours of people`, `Hours of lights` and `Hours of equipment`.",
     topics: ["thermal", "energyplus", "internal gains", "occupancy", "schedule", "server room", "24 hours", "always on", "people", "lights", "equipment", "design day", "peak load"],
@@ -1340,6 +1348,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     topics: ["thermal", "energyplus", "epjson", "export", "download", "hvac", "simulation"],
     signature: "exportEpJson(ctx: ScriptContext, spec?: ExportEpJsonSpec): ScriptExportRequest",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });\n  },\n});\n`,
+  },
+  {
+    name: "thermal.diffuserJets",
+    summary: "Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use.",
+    topics: ["diffuser discharge", "manufacturer diffuser", "diffuser jets"],
+    searchPhrases: ["diffuser discharge", "manufacturer diffuser", "diffuser jets"],
+    signature: "diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult",
+    example: kitExampleSource("diffuser-jets"),
   },
   {
     name: "thermal.runEnergyPlus",
@@ -1452,6 +1468,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     searchPhrases: ["tracer volume", "3D contaminant playback", "volumetric tracer", "openfoam volume", "3D tracer playback", "exhaust removal", "tracer voxels", "contaminant volume", "fan inlet tracer", "3D tracer", "volumetric contaminant playback"],
     signature: "setTracerVolume(ctx: ScriptContext, viewId: string, spec: { runId: string, nx: number, ny: number, nz: number, x0Mm: number, y0Mm: number, z0Mm: number, dxMm: number, dyMm: number, dzMm: number, sourceCell: number, outletCells: number[], mask: string, frames: string[], downstream?: { method: string, watchedIds: string[], stations: { label: string, pointMm: [number, number, number], upstream: number[], passedFractions: number[] }[] } }): void",
     example: kitExampleSource("tracer-volume"),
+  },
+  {
+    name: "thermal.rankThermostats",
+    summary: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.",
+    topics: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
+    searchPhrases: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
+    signature: "rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult",
+    example: kitExampleSource("thermostat-sites"),
   },
   {
     name: "thermal.setVelocitySlice",
@@ -18988,6 +19012,22 @@ export interface HvacCoolingTableRow {
   /** \`limits\` says what EnergyPlus's reheat coil leaves out, or why the modes are not simulated. */
   readonly dehumidification?: { readonly modes: readonly ("subcooling" | "hot_gas_reheat")[]; readonly simulated: boolean; readonly setpointRhPct: number | null; readonly setpointFrom: string; readonly limits: readonly string[] };
 }
+export interface MapRoomBoundariesSpec {
+  readonly runId: string;
+  readonly eso: string;
+  readonly environment: string;
+  readonly at: string;
+  readonly supplies: readonly { readonly patch: string; readonly node: string; readonly densityKgM3: number }[];
+  readonly surfaces: readonly { readonly patch: string; readonly surface: string }[];
+}
+export interface MapRoomBoundariesResult {
+  readonly runId: string;
+  readonly environment: string;
+  readonly at: string;
+  readonly supplies: readonly { readonly patch: string; readonly node: string; readonly temperatureK: number; readonly kgS: number; readonly flowM3s: number }[];
+  readonly surfaces: readonly { readonly patch: string; readonly surface: string; readonly temperatureK: number }[];
+}
+
 export interface HvacEquipmentRow {
   readonly equipmentId: string; readonly equipmentMark: string;
   /** \`ptac\` / \`pthp\` by the unit's stated heating; \`ptu\`: a packaged terminal unit whose heating is not stated; \`other\`: named or filed like a unit, but its data doesn't show one (\`unmapped\` says why). */
@@ -19092,6 +19132,23 @@ export type UnitModeCapacity =
   | { readonly kind: "table"; readonly source: string; readonly basis: "gross" | "net"; readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null }; readonly atRating: Measure | null; /** Why atRating is null. */ readonly outside?: string; readonly notes?: readonly string[] }
   | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
   | { readonly kind: "missing"; readonly reason: string };
+export interface DiffuserJetsSpec {
+  readonly elementId: string; readonly connectorId: string; readonly typeId: string;
+  readonly manufacturer: string; readonly product: string; readonly source: string;
+  readonly minM3s: number; readonly maxM3s: number;
+  readonly jets: readonly {
+    readonly fraction: number; readonly effectiveAreaM2: number; readonly localDirection: readonly [number,number,number];
+  }[];
+}
+export interface DiffuserJetsResult {
+  readonly refused?: string;
+  readonly profile?: {
+    readonly elementId: string; readonly connectorId: string; readonly manufacturer: string; readonly product: string;
+    readonly source: string; readonly flowM3s: number;
+    readonly jets: readonly { readonly flowM3s: number; readonly localVelocityMps: readonly number[] }[];
+  };
+}
+
 export interface UnitOperatingMode {
   readonly id: string; readonly kind: UnitModeKind; readonly stage: number | null; readonly label: string;
   readonly supplyAirflow: UnitValue;
@@ -19359,6 +19416,25 @@ export interface CompileEpJsonResult {
   readonly surfaceThermalAssemblies: Readonly<Record<string, CompiledSurfaceThermalAssemblySummary>>;
   readonly buildingNorthAxisDeg: number;
 }
+export interface RankThermostatsSpec {
+  readonly maxBiasK: number;
+  readonly cases: readonly { readonly id: string; readonly runId: string; readonly occupiedC: number; readonly weight: number }[];
+  readonly sites: readonly {
+    readonly id: string; readonly xyzMm: readonly [number,number,number];
+    /** Surveyed access, sunlight, supply jet and host constraints. */
+    readonly blockers: readonly string[];
+    readonly readingsC: Readonly<Record<string, number>>;
+  }[];
+}
+export interface RankThermostatsResult {
+  readonly proposedSite: string | null;
+  readonly ranked: readonly {
+    readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly worstK: number; readonly rmsK: number;
+    readonly biases: readonly { readonly runId: string; readonly caseId: string; readonly biasK: number }[];
+  }[];
+  readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
+}
+
 /** The hours of rooms' people, lights and equipment (\`thermal.roomGainSchedule\`). */
 export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];

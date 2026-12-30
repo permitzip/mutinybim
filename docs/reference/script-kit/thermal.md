@@ -12,8 +12,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.compileEpJson`](#thermalcompileepjson): For a direct DX heat-pump DOAS use hvacMode auto and hvacOptions.doasControls keyed by part id.
 - [`thermal.roomMesh`](#thermalroommesh): Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell.
 - [`thermal.returnPlenum`](#thermalreturnplenum): Draws an unconditioned ceiling space above rooms on one level.
+- [`thermal.mapRoomBoundaries`](#thermalmaproomboundaries): Read a single EnergyPlus ESO timestep for named supply nodes and inside faces.
 - [`thermal.roomGainSchedule`](#thermalroomgainschedule): Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike.
 - [`thermal.exportEpJson`](#thermalexportepjson): Queue a downloadable EnergyPlus 26.1 `.epjson` file export via `EXPORT_TARGET_POINT` (`target: "epjson"`) for the whole model or a single level.
+- [`thermal.diffuserJets`](#thermaldiffuserjets): Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile.
 - [`thermal.runEnergyPlus`](#thermalrunenergyplus): Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones.
 - [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit.
 - [`thermal.checkCfdMeshes`](#thermalcheckcfdmeshes): Compare two or three successively finer runs of one case.
@@ -28,6 +30,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.setTracerSlice`](#thermalsettracerslice): Run OpenFOAM separately or use another external CFD solver, then plot local tracer concentration after a release on a floor plan and its sheets.
 - [`thermal.setTracerPassages`](#thermalsettracerpassages): Attach OpenFOAM duct cells or other solver samples inside round ducts, pipes or hoses to a timed tracer volume.
 - [`thermal.setTracerVolume`](#thermalsettracervolume): Run OpenFOAM separately or use another external CFD solver.
+- [`thermal.rankThermostats`](#thermalrankthermostats): Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias.
 - [`thermal.setVelocitySlice`](#thermalsetvelocityslice): Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets.
 - [`thermal.rankSupplyLayouts`](#thermalranksupplylayouts): Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases.
 - [`thermal.verifyEquipmentCutSheet`](#thermalverifyequipmentcutsheet): Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).
@@ -438,6 +441,46 @@ export default defineScript({
 
 </details>
 
+## thermal.mapRoomBoundaries
+
+Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m³/s using the supplied density. Review the mapping before solving.
+
+```ts
+mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult
+```
+
+Topics: EnergyPlus to CFD, supply node temperature, inside face temperature
+
+Search phrases: EnergyPlus to CFD, supply node temperature, inside face temperature
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const eso = [
+      "7,1,S1,System Node Temperature [C] !TimeStep",
+      "8,1,S1,System Node Mass Flow Rate [kg/s] !TimeStep",
+      "9,1,W1,Surface Inside Face Temperature [C] !TimeStep",
+      "End of Data Dictionary", "1,SUMMER,0,0,0,0", "2,1,7,21,0,15,0,15", "7,14", "8,0.3", "9,26", "End of Data",
+    ].join("\n");
+    ctx.report("One-way boundary transfer", thermal.mapRoomBoundaries({
+      runId: "demo", eso, environment: "SUMMER", at: "07/21 14:15",
+      supplies: [{ patch: "inlet", node: "S1", densityKgM3: 1.2 }], surfaces: [{ patch: "west", surface: "W1" }],
+    }));
+  },
+});
+```
+
+</details>
+
 ## thermal.roomGainSchedule
 
 Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `"always_on"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. Add `only` to set the hours of the people, the lights or the equipment alone. In the editor these are the room's `Hours of people, lights and equipment`, `Hours of people`, `Hours of lights` and `Hours of equipment`.
@@ -522,6 +565,49 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });
+  },
+});
+```
+
+</details>
+
+## thermal.diffuserJets
+
+Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use.
+
+```ts
+diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult
+```
+
+Topics: diffuser discharge, manufacturer diffuser, diffuser jets
+
+Search phrases: diffuser discharge, manufacturer diffuser, diffuser jets
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("m404-s-101")) {
+      ctx.report("Input", "Select a supply diffuser with a documented profile or use Showcase M-404.");
+      return;
+    }
+    ctx.report("Illustrative local jets only", thermal.diffuserJets(ctx, {
+      elementId: "m404-s-101", connectorId: "neck", typeId: "builtin:supply-diffuser-24@1",
+      manufacturer: "Synthetic", product: "Two-way example", source: "Fictitious teaching table A",
+      minM3s: 0.1, maxM3s: 0.4,
+      jets: [
+        { fraction: 0.5, effectiveAreaM2: 0.05, localDirection: [1,0,0] },
+        { fraction: 0.5, effectiveAreaM2: 0.05, localDirection: [-1,0,0] },
+      ],
+    }));
   },
 });
 ```
@@ -1807,6 +1893,44 @@ export default defineScript({
     });
     ctx.report("Volume test", { spaceId, plan, runId: grid.runId });
     ctx.label("Attach a test volume to a timed tracer plan");
+  },
+});
+```
+
+</details>
+
+## thermal.rankThermostats
+
+Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.
+
+```ts
+rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult
+```
+
+Topics: thermostat placement, thermostat bias, representative temperature, rank thermostats
+
+Search phrases: thermostat placement, thermostat bias, representative temperature, rank thermostats
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Reception thermostat, synthetic temperatures", thermal.rankThermostats({
+      maxBiasK: 0.75,
+      cases: [{ id: "summer", runId: "A", occupiedC: 24, weight: 2 }, { id: "winter", runId: "B", occupiedC: 21, weight: 1 }],
+      sites: [
+        { id: "partition", xyzMm: [5700, 2500, 1300], blockers: [], readingsC: { summer: 24.2, winter: 20.8 } },
+        { id: "window", xyzMm: [9200, 180, 1300], blockers: ["Direct sun"], readingsC: { summer: 26, winter: 20 } },
+      ],
+    }));
   },
 });
 ```

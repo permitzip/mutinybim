@@ -15,6 +15,7 @@ import { ENERGY_CODE_READ } from "./energy-code/catalog";
 import { DUCT_BLANKS_READ } from "./fabrication/duct-blanks";
 import { CONTROL_READS } from "./controls/reads";
 import { SEQUENCE_READS } from "./sequence/reads";
+import { diffuserJetsRead } from "./airflow/diffuser-jets";
 import { OUTDOOR_AIR_READ } from "./calc/psychrometrics/outdoor-air-delivery";
 
 /** A read an agent tool runs (`kernel.pack_read` v1). A refusal is `{ refused: "<plain words>" }`. */
@@ -41,4 +42,4 @@ const LIBRARY_USE_LOADS: MechanicalPackRead = {
 
 export const MECHANICAL_AGENT_TOOLS: readonly AgentToolDescriptor[] = [];
 
-export const MECHANICAL_PACK_READS: readonly MechanicalPackRead[] = [roomMeshRead, RUN_PERFORMANCE_READ_ROW, DUCT_SIZE_READ_ROW, THERMAL_DESIGN_DAY_BASIS, LIBRARY_USE_LOADS, OUTDOOR_AIR_READ, ...CONTROL_READS, ...SEQUENCE_READS, ENERGY_CODE_READ, DUCT_BLANKS_READ];
+export const MECHANICAL_PACK_READS: readonly MechanicalPackRead[] = [roomMeshRead, RUN_PERFORMANCE_READ_ROW, DUCT_SIZE_READ_ROW, THERMAL_DESIGN_DAY_BASIS, LIBRARY_USE_LOADS, OUTDOOR_AIR_READ, ...CONTROL_READS, ...SEQUENCE_READS, ENERGY_CODE_READ, DUCT_BLANKS_READ, diffuserJetsRead];

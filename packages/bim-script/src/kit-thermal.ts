@@ -24,6 +24,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   BUILT_IN_WEATHER_STATIONS,
+  mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
   designDayImport,
   designDayImportKeys,
@@ -39,6 +40,7 @@ import {
   RETURN_AIR_PATH_PARAM,
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
+  rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
   rankSupplyLayouts, type RankSupplyLayoutsSpec, type RankSupplyLayoutsResult,
@@ -233,6 +235,8 @@ export interface CompileEpJsonAnnualSpec {
   readonly endDay?: number;
 }
 
+export type { MapRoomBoundariesSpec, MapRoomBoundariesResult };
+
 export interface CompileEpJsonSpec {
   /** Trial envelope ACH (0–50). Zero excludes infiltration, leaving ventilation unchanged. */
   readonly infiltrationAch?: number;
@@ -363,6 +367,32 @@ export interface CompileEpJsonSummary {
   readonly designOutdoorAirM3PerS: number;
 }
 
+const diffuserJetsOptions = knownOptionKeys<DiffuserJetsSpec>({
+  elementId: true, connectorId: true, typeId: true,
+  manufacturer: true, product: true, source: true,
+  minM3s: true, maxM3s: true, jets: true,
+});
+const jetOptions = knownOptionKeys<DiffuserJetsSpec["jets"][number]>({
+  fraction: true, effectiveAreaM2: true, localDirection: true,
+});
+
+export interface DiffuserJetsSpec {
+  readonly elementId: string; readonly connectorId: string; readonly typeId: string;
+  readonly manufacturer: string; readonly product: string; readonly source: string;
+  readonly minM3s: number; readonly maxM3s: number;
+  readonly jets: readonly {
+    readonly fraction: number; readonly effectiveAreaM2: number; readonly localDirection: readonly [number,number,number];
+  }[];
+}
+export interface DiffuserJetsResult {
+  readonly refused?: string;
+  readonly profile?: {
+    readonly elementId: string; readonly connectorId: string; readonly manufacturer: string; readonly product: string;
+    readonly source: string; readonly flowM3s: number;
+    readonly jets: readonly { readonly flowM3s: number; readonly localVelocityMps: readonly number[] }[];
+  };
+}
+
 export interface CompileEpJsonResult {
   readonly epJson?: Record<string, unknown>;
   readonly summary: CompileEpJsonSummary;
@@ -427,6 +457,8 @@ export interface EnergyPlusRunPeriodSpec {
   readonly endMonth: number;
   readonly endDay: number;
 }
+
+export type { RankThermostatsSpec, RankThermostatsResult };
 
 export interface RunEnergyPlusSpec {
   /** Optional human-readable label for the simulation run. */
@@ -503,6 +535,11 @@ export interface VentilationChartSpec {
 }
 
 const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
+const rankThermostatsKeys = {
+  input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
+  cases: knownOptionKeys<RankThermostatsSpec["cases"][number]>({ id: true, runId: true, occupiedC: true, weight: true }),
+  sites: knownOptionKeys<RankThermostatsSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, readingsC: true }),
+};
 const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
@@ -791,6 +828,11 @@ export const thermal = {
     if (pct !== undefined) ctx.edit({ type: "set_element_values", elementIds: spec.rooms.map(asElementId), values: { [SPACE_THERMAL_PARAM.lightingToReturnPct]: pct } });
     return { spaceId, levelId };
   },
+  /** Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m³/s using the supplied density. Review the mapping before solving. */
+  mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult {
+    return mapRoomBoundaries(spec);
+  },
+
   /**
    * Sets when rooms' people, lights and equipment run on a cooling design day
    * and in a weather-file run. Rooms without a setting follow the operating schedule of the unit their
@@ -988,6 +1030,19 @@ export const thermal = {
     };
     ctx.export(req);
     return req;
+  },
+
+  /** Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use. */
+  diffuserJets(ctx: ScriptContext, spec: DiffuserJetsSpec): DiffuserJetsResult {
+    assertKnownOptions(spec, diffuserJetsOptions, "thermal.diffuserJets");
+    const invalid = { refused: "Supply 1–32 discharge fractions summing to one." };
+    if (!spec.jets?.length || spec.jets.length > 32) return invalid;
+    for (let i = 0; i < spec.jets.length; i++) {
+      const jet = spec.jets[i];
+      if (!Object.hasOwn(spec.jets, i) || !jet) return invalid;
+      assertKnownOptions(jet, jetOptions, `thermal.diffuserJets jets[${i}]`);
+    }
+    return ctx.read<DiffuserJetsResult>("mechanical.diffuser-jets", spec);
   },
 
   /**
@@ -1189,6 +1244,21 @@ export const thermal = {
       ...(spec.title !== undefined ? { title: spec.title } : {}),
       params: { unit: typeof spec.unit === "string" ? spec.unit : spec.unit.id, show: spec.show, ...(spec.designDay !== undefined ? { designDay: spec.designDay } : {}) },
     });
+  },
+
+  /** Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. */
+  rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult {
+    const label = "thermal.rankThermostats";
+    assertKnownOptions(spec, rankThermostatsKeys.input, label);
+    if (spec.cases?.length <= 32) for (const row of spec.cases) {
+      if (!row) continue;
+      assertKnownOptions(row, rankThermostatsKeys.cases, label + ".cases");
+    }
+    if (spec.sites?.length <= 128) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, rankThermostatsKeys.sites, label + ".sites");
+    }
+    return rankThermostats(spec);
   },
 
   /**

@@ -595,15 +595,21 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     };
   }
 
-  async function modelsLine(person: UserRow): Promise<string> {
+  async function modelsLine(person: UserRow, page = 1): Promise<string> {
     const [ownRows, sharedRows] = await Promise.all([db.modelsOf(person.id), db.sharedWith(person.id)]);
-    const own = ownRows.map((m) => `${m.name} (model_id ${m.id}, yours${m.is_template ? ", a template for new models" : ""})`);
-    const shared = sharedRows.map((m) => {
+    const size = 40;
+    const start = (page - 1) * size;
+    const total = ownRows.length + sharedRows.length;
+    if (start >= total) return page === 1 ? `${person.display_name} has no models yet; they make one under My models at ${origin}/models.` : "";
+    // Owned models come first. A page can end partway through the shared list.
+    const own = ownRows.slice(start, start + size).map((m) => `${m.name} (model_id ${m.id}, yours${m.is_template ? ", a template for new models" : ""})`);
+    const sharedStart = Math.max(0, start - ownRows.length);
+    const shared = sharedRows.slice(sharedStart, sharedStart + size - own.length).map((m) => {
       const via = m.team_names.length > 0 ? `, via ${m.team_names.join(", ")}` : "";
       return `${m.name} (model_id ${m.id}, ${m.role === "view" ? "view only" : "you can edit"}, shared by ${m.owner_name}${via})`;
     });
-    const all = [...own, ...shared];
-    return all.length > 0 ? `${person.display_name}'s models: ${all.slice(0, 40).join("; ")}.` : `${person.display_name} has no models yet; they make one under My models at ${origin}/models.`;
+    const more = start + size < total ? ` For more owned or shared models, call bim_model_summary with model_id "list:${page + 1}".` : "";
+    return `${person.display_name}'s models: ${[...own, ...shared].join("; ")}.${more}`;
   }
 
   /**
@@ -1510,10 +1516,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         }
         const asked = given && typeof given.model_id === "string" ? given.model_id.trim().toLowerCase() : null;
         if (asked !== LIST_MODELS_WORD) {
-          const more = options.linked?.providers.length && name === "bim_model_summary" && asked?.match(/^list:([1-9][0-9]*)$/);
+          const more = name === "bim_model_summary" && asked?.match(/^list:([1-9][0-9]*)$/);
           if (!more || Number(more[1]) < 2 || !Number.isSafeInteger(Number(more[1]))) return inner(args, extra);
-          const text = await linkedLine(person, Number(more[1]));
-          return { content: [{ type: "text" as const, text: text || 'No linked models on this page. Pass model_id "list" to start again.' }] };
+          const page = Number(more[1]);
+          const text = [await modelsLine(person, page), await linkedLine(person, page)].filter(Boolean).join(" ");
+          return { content: [{ type: "text" as const, text: text || 'No models on this page. Pass model_id "list" to start again.' }] };
         }
         const linkedNow = await linkedLine(person, 1);
         return { content: [{ type: "text" as const, text: `${await modelsLine(person)}${linkedNow ? ` ${linkedNow}` : ""} Call again with one of these model ids. New models are made under My models at ${origin}/models.` }] };
