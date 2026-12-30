@@ -64,6 +64,7 @@ import {
   type PartTypeDefinition,
   type Revision,
   meshFileIdsOf,
+  underlayVectorsIdOf,
   elementCount,
   timedWork,
 } from "@permitzip/bim-kernel";
@@ -896,6 +897,14 @@ function sliceNow(
       for (const id of meshFileIdsOf(el.definition)) {
         const file = model.elements[id];
         if (file) elements[id] ??= file;
+      }
+    }
+    // A linked drawing referencing a separate `underlay_vectors` record brings that record automatically.
+    if (el.kind === "drawing_underlay") {
+      const vecId = underlayVectorsIdOf(el);
+      if (vecId) {
+        const vec = model.elements[vecId];
+        if (vec) elements[vecId] ??= vec;
       }
     }
     // An element that kept its IFC file's sets brings the records of the sets it shares with others, and the openings in it:
