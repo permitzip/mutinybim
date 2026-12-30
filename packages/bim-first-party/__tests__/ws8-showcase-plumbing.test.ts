@@ -42,6 +42,7 @@ import {
   waterReportOf,
 } from "@permitzip/bim-pack-plumbing";
 import { createShowcaseDemoModel } from "../src/seed";
+import { ROUTE_PROPOSALS } from "../src/seed/showcase-route-proposals";
 import { VENT_END_ATTIC, VENT_END_ROOM, VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM } from "../src/seed/showcase-vent-open-ends";
 
 describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () => {
@@ -152,9 +153,11 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
       ...VENT_LAYOUT_RULES,
     ]);
     const plumbingHits = findings.filter((f) => plumbingRuleIds.has(f.rule));
-    // Only P-119's two are intended: vents drawn open below their roof to show the check. The P-001 air admittance
+    // P-119's two are intended: vents drawn open below their roof to show the check. So is P-149's: the sheet says its drain
+    // still wants a cleanout at the turn. The P-001 air admittance
     // valve detail drains to a stack whose stack vent goes through a roof to the open air (IPC 918.7); any other finding is a regression.
     expect(plumbingHits.map((f) => [f.rule, f.severity, f.subject, f.elementIds])).toEqual([
+      ["cleanout-required-missing", "warning", undefined, [`${ROUTE_PROPOSALS.runId}-f1`, ROUTE_PROPOSALS.systemId]],
       ["vent-roof-review", "warning", "vent_pipe_open_below_roof", [`${VENT_END_ATTIC}-s1`]],
       ["vent-roof-review", "warning", "vent_pipe_open_below_roof", [`${VENT_END_ROOM}-s1`]],
     ]);
@@ -331,7 +334,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
           "sys-s627-water", "sys-s649-water", "sys-s649-water-b", "sys-s650-flange", "sys-s650-small",
           "sys-s650-large", "sys-s649-drain", "sys-s649-drain-b", "imp.showcase-ifc-fittings.showcase-ifc-fittings-sanitary",
           "imp.showcase-ifc-pitched-reducer.showcase-ifc-pitched-reducer-sanitary", "sys-p117-sanitary", "sys-p151-angles",
-          VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, "sys-p112-cutback", ...RUN_PARTS_WATER_SYSTEMS, RUN_PARTS_STORM_SYSTEM, WALL_HEAD_SYSTEM], excludeCategories: [...RUN_PARTS_FAMILIES],
+          ROUTE_PROPOSALS.systemId, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, "sys-p112-cutback", ...RUN_PARTS_WATER_SYSTEMS, RUN_PARTS_STORM_SYSTEM, WALL_HEAD_SYSTEM], excludeCategories: [...RUN_PARTS_FAMILIES],
       });
     }
 
