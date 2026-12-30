@@ -615,6 +615,8 @@ export class ModelViewer3D {
   private pointed = 0;
   private pointedAt = -Infinity;
   private walkUse?: WalkUse;
+  private walkShowHandsOn = true;
+  private walkShowHandsListeners?: Set<(shown: boolean) => void>;
   /** What people can use in the model drawn now, kept across edits. */
   private readonly usables = new UsableIndex();
   /** What the model's circuits and controls turn on and off while walking (walk-effects.ts). */
@@ -5296,6 +5298,7 @@ export class ModelViewer3D {
     if (this.gameRun) use.disableOrdered();
     if (!walkPlay.play.orderingAvailable() || this.together?.ordersHistory() === false) use.fallbackOrdered();
     use.hands.wear(this.avatars.hands());
+    use.hands.setShown(this.walkShowHands());
     this.sunCsm?.setupMaterial(use.hands.material);
     this.refreshWalkTargets();
     return () => {
@@ -6042,6 +6045,30 @@ export class ModelViewer3D {
 
   onWalkBehindChange(listener: (on: boolean) => void): () => void {
     return this.behind.onChange(listener);
+  }
+
+  /** Show or hide the first-person hand meshes during Walk. Local viewer preference only. */
+  setWalkShowHands(shown: boolean): void {
+    const next = Boolean(shown);
+    if (next === this.walkShowHands()) return;
+    this.walkShowHandsOn = next;
+    this.walkUse?.hands.setShown(next);
+    this.renderDirty = true;
+    if (this.walkShowHandsListeners) {
+      for (const listener of this.walkShowHandsListeners) listener(next);
+    }
+  }
+
+  /** Whether first-person hand meshes are shown during Walk (true by default). */
+  walkShowHands(): boolean {
+    return this.walkShowHandsOn !== false;
+  }
+
+  /** Hear when first-person hand visibility changes. Returns an unsubscribe. */
+  onWalkShowHandsChange(listener: (shown: boolean) => void): () => void {
+    const listeners = (this.walkShowHandsListeners ??= new Set());
+    listeners.add(listener);
+    return () => listeners.delete(listener);
   }
 
   /** Where in the picture the walker aims, told as it changes. */
@@ -7367,6 +7394,7 @@ export class ModelViewer3D {
     this.stopWalkOnBlur();
     this.walkListeners.clear();
     this.walkSpeedListeners.clear();
+    this.walkShowHandsListeners?.clear();
     this.walkSurfaces = [];
     this.walkFiles = [];
     this.walkLighting.dispose();
@@ -7581,7 +7609,7 @@ export const READS: ReadonlySet<string> = new Set([
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getDepthProfile", "syncDepthProfile", "litBy", "walkLight", "onWalkLightChange", "onWalkInside", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "onWalkMap", "isCameraAerial", "floorBelow",
+  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "walkShowHands", "onWalkShowHandsChange", "onWalkAim", "onWalkMap", "isCameraAerial", "floorBelow",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",
