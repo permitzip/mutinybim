@@ -14,10 +14,9 @@ import { hostedPlans } from "./ifc-plan-backgrounds";
 import { CHILD_SHARES, execNodeWithin } from "@permitzip/bim-mcp";
 import { fragmentReader, hostedSurfaces, registeredRevisions } from "@permitzip/bim-mcp/linked-ifc";
 import type { ObjectRange, StoredObject } from "@permitzip/bim-object-store";
-import type { ModelAccess } from "./db";
 import type { WebRest } from "./db-supabase";
 import type { ManagedFiles } from "./managed-files";
-import type { HostedUploads, Upload } from "./uploads";
+import type { HostedUploads, Upload, UploadAudience, uploadInput } from "./uploads";
 
 export const MAX_IFC_BYTES = 150 * 1024 ** 2;
 const MAX_FRAG_BYTES = 512 * 1024 ** 2;
@@ -53,17 +52,16 @@ export interface IfcReferenceRow {
   readonly data: IfcReference;
 }
 
-export interface IfcSourceStore {
-  find(model: string, id: string, access?: ModelAccess): Promise<Upload | null>;
+export interface IfcSourceStore extends Pick<HostedUploads, "find"> {
   open(item: Pick<Upload, "id" | "model_id" | "size_bytes" | "storage_backend_id">, range?: ObjectRange): Promise<StoredObject | null>;
 }
 
 /** Minimal IFC-only upload lifecycle served by default disk storage when full Files uploads are off. */
 export interface IfcUploadStore extends IfcSourceStore {
-  find(model: string, id: string, access?: ModelAccess, uploader?: string): Promise<Upload | null>;
-  start(user: string, model: string, input: { readonly name: string; readonly size: number; readonly category: "ifc" }): Promise<{ readonly id: string; readonly url: string; readonly headers: Record<string, string> } | "full" | null>;
+  start(user: string, model: string, input: Omit<z.infer<typeof uploadInput>, "audience"> & { readonly audience?: UploadAudience }): Promise<{ readonly id: string; readonly url: string; readonly headers: Record<string, string> } | "full" | null>;
   receive(user: string, model: string, id: string, size: number, body: AsyncIterable<Uint8Array>, authorized: () => Promise<boolean>): Promise<boolean>;
-  finish(user: string, item: Upload, authorized: () => Promise<boolean>): Promise<boolean>;
+  finish: HostedUploads["finish"];
+  setAudience(user: string, model: string, id: string, change: { audience: UploadAudience; confirm?: boolean }, authorized: () => Promise<boolean>): Promise<"updated" | "missing" | "denied" | "confirm">;
   cancel(user: string, model: string, id: string): Promise<void>;
 }
 
@@ -99,6 +97,7 @@ export interface IfcReferenceBackend {
     readonly revision: number;
     readonly data: IfcReference | null;
     readonly version: string | null;
+    readonly confirmSharedModel: boolean;
   }): Promise<boolean>;
   reap(): Promise<void>;
   readonly ifcUploads?: IfcUploadStore;
@@ -272,7 +271,8 @@ export function createIfcReferences(backend: IfcReferenceBackend) {
         if (version) await backend.removeFragment?.(model, version).catch(() => {});
         return null;
       }
-      const saved = await backend.saveRow({ user, model, id, revision: previous?.revision ?? 0, data, version });
+      const saved = await backend.saveRow({ user, model, id, revision: previous?.revision ?? 0, data, version,
+        confirmSharedModel: input.action === "link" && input.confirmSharedModel === true });
       if (!saved) {
         if (version) await backend.removeFragment?.(model, version).catch(() => {});
         return null;

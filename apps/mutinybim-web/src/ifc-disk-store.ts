@@ -19,7 +19,7 @@ import { ifcReference } from "@permitzip/bim-script/model-files";
 import { createIfcReferences, MAX_IFC_BYTES, type IfcReferenceRow, type IfcUploadStore } from "./ifc-references";
 import { keyedQueue } from "./keyed-queue";
 import { managedUploadTarget } from "./upload-target";
-import type { Upload } from "./uploads";
+import { canReadUpload, uploadAudience, type Upload, type UploadAudience } from "./uploads";
 
 const MODEL_ID_RE = /^[a-z0-9-]{1,64}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,6 +37,7 @@ const storedSourceRow = z.object({
   name: z.string().min(1).max(200),
   size_bytes: z.number().int().positive().max(MAX_IFC_BYTES),
   committed: z.literal(true),
+  audience: uploadAudience.default("all"),
 });
 const sourceManifestSchema = z.object({ version: z.literal(1), sources: z.array(storedSourceRow) });
 
@@ -44,6 +45,7 @@ interface PendingUpload {
   readonly id: string;
   readonly model_id: string;
   readonly user_id: string;
+  readonly audience: UploadAudience;
   readonly name: string;
   readonly size_bytes: number;
   readonly expiresAt: number;
@@ -243,10 +245,10 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
       model_id: model,
       size_bytes: row.size_bytes,
       name: row.name,
+      audience: row.audience,
       category: "ifc",
       storage_backend_id: DISK_BACKEND_ID,
       committed: true,
-      audience: "all",
     };
   }
 
@@ -304,6 +306,7 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
         model_id: model,
         user_id: user,
         name: input.name,
+        audience: input.audience ?? "all",
         size_bytes: input.size,
         expiresAt: Date.now() + PENDING_TTL_MS,
         uploaded: false,
@@ -343,7 +346,8 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
       return true;
     },
 
-    async find(model, id, _access, uploader) {
+    async find(model, id, access, uploader) {
+      if (uploader && access === "view") return null;
       if (!MODEL_ID_RE.test(model) || !UUID_RE.test(id)) return null;
       if (uploader) {
         const entry = pending.get(id);
@@ -353,43 +357,57 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
             model_id: entry.model_id,
             size_bytes: entry.size_bytes,
             name: entry.name,
+            audience: entry.audience,
             category: "ifc",
             storage_backend_id: DISK_BACKEND_ID,
             committed: entry.committed,
-            audience: "all",
           };
         }
         return null;
       }
       const found = (await readSources(model)).find(s => s.id === id);
-      return found ? asUpload(model, found) : null;
+      return found && canReadUpload(found.audience, access) ? asUpload(model, found) : null;
     },
 
     async finish(user, item, authorized) {
       const entry = pending.get(item.id);
-      if (!entry || entry.model_id !== item.model_id || entry.user_id !== user || entry.cancelled || entry.committed || !entry.uploaded || entry.expiresAt <= Date.now()) return false;
+      if (!entry || entry.model_id !== item.model_id || entry.user_id !== user || entry.cancelled || entry.committed || !entry.uploaded || entry.expiresAt <= Date.now()) return "refused";
       const part = pendingFile(item.model_id, item.id);
       const dest = sourceFile(item.model_id, item.id);
-      if (!part || !dest) return false;
-      return inOrder(item.model_id, async () => {
-        if (entry.cancelled || entry.committed || entry.expiresAt <= Date.now() || !await authorized()) return false;
+      if (!part || !dest) return "refused";
+      return inOrder<"ok" | "refused">(item.model_id, async () => {
+        if (entry.cancelled || entry.committed || entry.expiresAt <= Date.now() || !await authorized()) return "refused";
         const info = await stat(part).catch(() => null);
-        if (!info?.isFile() || info.size !== entry.size_bytes) return false;
+        if (!info?.isFile() || info.size !== entry.size_bytes) return "refused";
         await mkdir(path.dirname(dest), { recursive: true });
         await rename(part, dest);
         try {
           const sources = await readSources(item.model_id);
           if (!sources.some(s => s.id === entry.id)) {
-            sources.push({ id: entry.id, name: entry.name, size_bytes: entry.size_bytes, committed: true });
+            sources.push({ id: entry.id, name: entry.name, size_bytes: entry.size_bytes, audience: entry.audience, committed: true });
             await writeJsonAtomic(sourcesManifestPath(item.model_id), { version: 1, sources });
           }
           entry.committed = true;
           pending.delete(entry.id);
-          return true;
+          return "ok";
         } catch (err) {
           await rm(dest, { force: true }).catch(() => {});
           throw err;
         }
+      });
+    },
+
+    async setAudience(_user, model, id, change, authorized) {
+      if (!MODEL_ID_RE.test(model) || !UUID_RE.test(id)) return "missing";
+      return inOrder<"updated" | "missing" | "denied" | "confirm">(model, async () => {
+        const sources = await readSources(model);
+        const row = sources.find(item => item.id === id);
+        if (!await authorized()) return "denied";
+        if (!row) return "missing";
+        if (row.audience === "editors" && change.audience === "all" && change.confirm !== true) return "confirm";
+        row.audience = change.audience;
+        await writeJsonAtomic(sourcesManifestPath(model), { version: 1, sources });
+        return "updated";
       });
     },
 
@@ -457,9 +475,13 @@ export function diskIfcReferences(rootDir: string, options: DiskIfcOptions = {})
       const file = fragmentFile(model, id);
       if (file) await rm(file, { force: true }).catch(() => {});
     },
-    async saveRow({ model, id, revision, data, version }) {
+    async saveRow({ model, id, revision, data, version, confirmSharedModel }) {
       if (!MODEL_ID_RE.test(model) || !UUID_RE.test(id)) return false;
       return inOrder(model, async () => {
+        if (version) {
+          const link = data?.versions.find(v => v.id === version);
+          if (!link || !await ifcUploads.find(model, link.fileId, confirmSharedModel ? "edit" : "view")) return false;
+        }
         const rows = await readRefs(model);
         const index = rows.findIndex(r => r.data.id === id);
         let removedVersions: readonly string[] = [];

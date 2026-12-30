@@ -104,16 +104,36 @@ describe("diskIfcReferences unit boundaries", () => {
     expect(await uploads.start("user", "model-x", { name: "x.ifc", category: "ifc", size: NaN })).toBeNull();
   });
 
+  test("persists restricted IFC source visibility and checks confirmation while holding the model lock", async () => {
+    const user = "u-1", model = "m-12345678", yes = async () => true;
+    const uploads = diskIfcReferences(root).ifcUploads!;
+    const started = await uploads.start(user, model, { name: "private.ifc", size: 4, category: "ifc", audience: "editors" });
+    if (!started || started === "full") throw new Error("expected upload target");
+    const { id } = started;
+    expect(await uploads.receive(user, model, id, 4, (async function* () { yield new Uint8Array(4); })(), yes)).toBe(true);
+    expect(await uploads.find(model, id, "view", user)).toBeNull();
+    const item = await uploads.find(model, id, "edit", user);
+    expect(item?.audience).toBe("editors");
+    expect(await uploads.finish(user, item!, yes)).toBe("ok");
+    const reopened = diskIfcReferences(root).ifcUploads!;
+    expect(await reopened.find(model, id, "view")).toBeNull();
+    expect(await reopened.setAudience(user, model, id, { audience: "all" }, yes)).toBe("confirm");
+    expect(await reopened.setAudience(user, model, id, { audience: "all", confirm: true }, async () => false)).toBe("denied");
+    expect(await reopened.find(model, id, "view")).toBeNull();
+    expect(await reopened.setAudience(user, model, id, { audience: "all", confirm: true }, yes)).toBe("updated");
+    expect(await reopened.find(model, id, "view")).toMatchObject({ audience: "all" });
+  });
+
   test("rejects path traversal model IDs and non-UUID file/reference IDs", async () => {
     const store = diskIfcReferences(root);
     const uploads = store.ifcUploads!;
     for (const badModel of ["../escape", "..", ".", "a/b", "m_bad", "UPPER"]) {
       expect(await uploads.start("user-1", badModel, { name: "a.ifc", size: 10, category: "ifc" })).toBeNull();
-      expect(await uploads.find(badModel, "00000000-0000-4000-8000-000000000001")).toBeNull();
+      expect(await uploads.find(badModel, "00000000-0000-4000-8000-000000000001", "edit")).toBeNull();
       expect(await store.panel(badModel, true)).toMatchObject({ references: [] });
     }
     for (const badId of ["../secret", "not-a-uuid", "../../etc/passwd"]) {
-      expect(await uploads.find("m-12345678", badId)).toBeNull();
+      expect(await uploads.find("m-12345678", badId, "edit")).toBeNull();
       expect(await store.open("m-12345678", badId)).toBeNull();
       expect(await store.proposalSource("m-12345678", badId)).toBeNull();
     }
@@ -140,7 +160,7 @@ describe("diskIfcReferences unit boundaries", () => {
     expect(revoked).toBe(false);
     const pendingItem = await uploads.find("m-12345678", started.id, "edit", "u-1");
     expect(pendingItem).not.toBeNull();
-    expect(await uploads.finish("u-1", pendingItem!, async () => true)).toBe(false);
+    expect(await uploads.finish("u-1", pendingItem!, async () => true)).toBe("refused");
 
     // Corrupt manifest never claims empty registration.
     expect(await store.registrationEmpty("m-12345678")).toBe(true);
@@ -242,6 +262,20 @@ describe("default disk storage linked IFC integration", () => {
     expect(ranged.status).toBe(206);
     expect(Buffer.from(await ranged.arrayBuffer())).toEqual(bytes.subarray(0, 16));
     expect((await get(sourceUrl, stranger)).status).toBe(404);
+
+    // A confirmed model link shares the cut, while its source honors the current audience.
+    const audience = (next: "all" | "editors", confirm = false) => fetch(`${base}${root}/${fileId}/audience`, {
+      method: "POST", headers: { cookie: owner, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ audience: next, confirm }),
+    });
+    expect((await audience("editors")).status).toBe(200);
+    expect((await get(sourceUrl, viewer)).status).toBe(404);
+    expect((await (await get(`${root}/ifc`, viewer)).json()).references[0].sourceIfcDownloadPath).toBeUndefined();
+    expect((await get(sourceUrl, owner)).status).toBe(200);
+    expect((await audience("all")).status).toBe(409);
+    expect((await get(sourceUrl, viewer)).status).toBe(404);
+    expect((await audience("all", true)).status).toBe(200);
+    expect((await get(sourceUrl, viewer)).status).toBe(200);
 
     // Update placement (owner allowed, viewer refused) and verify linked plan cut uses updated placement.
     const viewerPatch = await fetch(`${base}${root}/ifc`, {

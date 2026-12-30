@@ -65,7 +65,8 @@ async function uploadAndLinkDiskIfc(origin: string, modelId: string, cookie: str
 
 async function pollUntilDone(origin: string, modelId: string, runId: string, cookie: string) {
   for (let i = 0; i < 600; i++) {
-    const res = await fetch(`${origin}/api/models/${modelId}/ifc-import/run/${runId}`, { headers: { cookie } });
+    // Don't reuse a socket whose idle timer may expire while a worker is busy.
+    const res = await fetch(`${origin}/api/models/${modelId}/ifc-import/run/${runId}`, { headers: { cookie, connection: "close" } });
     expect(res.status).toBe(200);
     const body = proposeProgressSchema.parse(await res.json());
     if (body.status !== "converting" && body.status !== "landing") return body;

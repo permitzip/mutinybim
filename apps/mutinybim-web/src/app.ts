@@ -1610,12 +1610,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           const input = uploadInput.safeParse(body);
           if (!input.success) throw new Refusal(400, "Choose a supported file up to 512 MiB, an IFC up to 150 MiB, or a plain-text brief (.txt) up to 1 MiB.");
           if (!uploads && input.data.category !== "ifc") throw new Refusal(400, "Choose an IFC file up to 150 MiB.");
-          const diskUploads = ifc?.ifcUploads;
-          const target = uploads
-            ? await uploads.start(actor.id, model, input.data)
-            : diskUploads
-              ? await diskUploads.start(actor.id, model, { name: input.data.name, size: input.data.size, category: "ifc" })
-              : null;
+          const target = await activeUploads.start(actor.id, model, input.data);
           if (target === "full") throw new Refusal(413, "There isn’t enough upload space for this file.");
           if (!target || !await canWrite()) throw new Refusal(404, NO_FILE);
           return json(res, 201, target);
@@ -1625,30 +1620,28 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           return json(res, 200, { cancelled: true });
         }
         if (action === "commit") {
-          const item = uploads
-            ? await uploads.find(model, id, access.access, actor.id)
-            : await activeUploads.find(model, id, access.access, actor.id);
+          const item = await activeUploads.find(model, id, access.access, actor.id);
           if (!item) throw new Refusal(404, NO_FILE);
-          const finished = uploads
-            ? await uploads.finish(actor.id, item, canWrite)
-            : (await activeUploads.finish(actor.id, item, canWrite) ? "ok" : "failed");
+          const finished = await activeUploads.finish(actor.id, item, canWrite);
           if (finished === "invalid_text") throw new Refusal(400, "Plain-text briefs must be valid UTF-8 text without binary bytes.");
           if (finished !== "ok") throw new Refusal(409, "Upload expired, incomplete or access changed.");
           return json(res, 200, { id });
         }
         if (action === "audience") {
-          if (!uploads) throw new Refusal(404, NO_FILE);
           const raw = await readBody(req);
           let body: unknown;
           try { body = JSON.parse(raw); } catch { throw new Refusal(400, "Invalid audience details."); }
           const parsed = uploadAudienceChange.safeParse(body);
           if (!parsed.success) throw new Refusal(400, "Choose audience 'all' or 'editors'.");
-          const item = await uploads.find(model, id, access.access);
+          const item = await activeUploads.find(model, id, access.access);
           if (!item) throw new Refusal(404, NO_FILE);
           if (item.audience === "editors" && parsed.data.audience === "all" && parsed.data.confirm !== true) {
             throw new Refusal(409, "Confirm making this restricted file visible to all model readers before changing its audience.");
           }
-          const updated = await uploads.setAudience(actor.id, model, id, parsed.data.audience, canWrite);
+          const updated = "list" in activeUploads
+            ? await activeUploads.setAudience(actor.id, model, id, parsed.data.audience, canWrite)
+            : await activeUploads.setAudience(actor.id, model, id, parsed.data, canWrite);
+          if (updated === "confirm") throw new Refusal(409, "Confirm making this restricted file visible to all model readers before changing its audience.");
           if (updated === "denied") throw new Refusal(403, "Edit access is required.");
           if (updated === "missing") throw new Refusal(404, NO_FILE);
           return json(res, 200, { id, audience: parsed.data.audience });
@@ -1671,13 +1664,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         });
       }
       if ((method === "GET" || method === "HEAD") && id && !action) {
-        const item = uploads
-          ? await uploads.find(model, id, access.access)
-          : await activeUploads.find(model, id, access.access);
+        const item = await activeUploads.find(model, id, access.access);
         if (!item) throw new Refusal(404, NO_FILE);
         const stillReadable = async () => {
           const current = await grant();
-          return !!current && canReadUpload(item.audience, current.access);
+          if (!current || !canReadUpload(item.audience, current.access)) return false;
+          return !!uploads || (await activeUploads.find(model, id, current.access))?.audience === item.audience;
         };
         // Panel links expire when the reference is switched or unlinked. Ordinary Files downloads stay independent.
         // Without full Files uploads (default disk IFC store), only pinned current linked-IFC downloads are served.
@@ -1691,7 +1683,10 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         }
         const total = item.size_bytes;
         const range = req.headers.range ? byteRange(req.headers.range, total) : undefined;
-        if (range === null) return send(res, 416, "application/octet-stream", "", { "content-range": `bytes */${total}` });
+        if (range === null) {
+          if (!uploads && !await stillReadable()) throw new Refusal(404, NO_FILE);
+          return send(res, 416, "application/octet-stream", "", { "content-range": `bytes */${total}` });
+        }
         const isBrief = item.category === "brief";
         const inlineType = isBrief ? undefined : (mediaType(item.name) ?? (/\.png$/i.test(item.name) ? "image/png" : /\.jpe?g$/i.test(item.name) ? "image/jpeg" : undefined));
         const headers = {
