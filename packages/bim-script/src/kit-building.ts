@@ -14,7 +14,18 @@ const roofShapeOf = (s: RoofShapeSpec): RoofShape =>
       : s.form === "dutch_hip" ? { form: s.form, directionDeg: s.directionDeg, rise: s.rise, gabletMm: mm(s.gabletIn, "The gablet") }
         : s.form === "arched" ? { form: s.form, directionDeg: s.directionDeg, riseMm: mm(s.height, "The arch's height"), segments: s.segments } : s;
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
-import { STAIR_TREAD_KEY, STAIR_TREAD_FROM_RUN_KEY, asRoof, roofShapeZones, type RoofShape, roofHolesCommand, encodeRailingPath, encodeSweepPoints, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
+import {
+  STAIR_TREAD_KEY, STAIR_TREAD_FROM_RUN_KEY, asRoof, roofShapeZones, type RoofShape, roofHolesCommand, encodeRailingPath, encodeSweepPoints,
+  INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS,
+  railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH,
+  detectRafterInsulationBays,
+  type DetectedRafterBay, type ExcludedRafterNote, type RafterBayBoundary, type RafterBayBoundarySource, type RafterBayPlacementInput,
+  type RafterBayPlanPoint, type RafterBayReviewCode, type RafterBayReviewReason, type RafterBayStatus, type RafterInsulationBaysPreview,
+} from "@permitzip/bim-pack-architecture";
+export type {
+  DetectedRafterBay, ExcludedRafterNote, RafterBayBoundary, RafterBayBoundarySource, RafterBayPlacementInput,
+  RafterBayPlanPoint, RafterBayReviewCode, RafterBayReviewReason, RafterBayStatus, RafterInsulationBaysPreview,
+};
 import { isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd, distanceToOutline, pointInOutline, segmentSpansInOutline, type SimilarSpaces } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
@@ -2035,17 +2046,34 @@ function arrivalSlabValue<T extends string | null>(ctx: ScriptContext, slabId: T
   return { "architecture.arrival_slab": slabId };
 }
 
+export interface RafterInsulationBaysSpec {
+  readonly roof: string;
+  readonly facetIndex?: number;
+  readonly rafters?: readonly string[];
+  readonly startEdge?: readonly [PlanPoint, PlanPoint];
+  readonly endEdge?: readonly [PlanPoint, PlanPoint];
+}
+
 const INSULATION_OPTIONS = knownOptionKeys<Parameters<typeof building.rafterInsulation>[1]>({
   id: true, roof: true, facetIndex: true, rafters: true, startEdge: true, endEdge: true, material: true, thickness: true,
 });
 
-function insulationThickness(ctx: ScriptContext, thickness: Measure) {
+const RAFTER_BAYS_OPTIONS = knownOptionKeys<RafterInsulationBaysSpec>({
+  roof: true, facetIndex: true, rafters: true, startEdge: true, endEdge: true,
+});
+
+function checkInsulationReads(ctx: ScriptContext, includeInsulationKind = false): void {
   const slice = sliceOf(ctx);
   if (slice && !slice.complete) {
     const cutters = activePackSet().items(HOST_VOID_POINT).filter(row => row.hostKinds.includes("architecture.roof"));
-    const missing = ["beam", "element_type", "level", ...cutters.map(row => row.kind)].filter(kind => !sliceHoldsAll(slice, kind));
+    const required = ["beam", "element_type", "level", ...(includeInsulationKind ? [RAFTER_INSULATION_KIND] : []), ...cutters.map(row => row.kind)];
+    const missing = required.filter(kind => !sliceHoldsAll(slice, kind));
     if (missing.length) throw new ScriptReadError(`Include ${missing.join(", ")} in reads.kinds to check the roof and framing.`);
   }
+}
+
+function insulationThickness(ctx: ScriptContext, thickness: Measure) {
+  checkInsulationReads(ctx);
   if (!thickness) throw new Error("Give the insulation thickness perpendicular to the roof.");
   return { [INSULATION_THICKNESS]: mm(thickness, "Insulation thickness") };
 }
@@ -3211,6 +3239,35 @@ export const building = {
     const kind: string = ctx.model.get(elementId).kind;
     if (kind !== RAFTER_INSULATION_KIND) throw new Error(`${elementId} is not a rafter insulation field.`);
     ctx.edit({ type: "set_element_values", elementIds: [elementId], values: insulationThickness(ctx, thickness) });
+  },
+  /** Read-only preview of candidate insulation bays between straight parallel rafters on one planar roof face. */
+  rafterInsulationBays(ctx: ScriptContext, spec: RafterInsulationBaysSpec): RafterInsulationBaysPreview {
+    assertKnownOptions(spec, RAFTER_BAYS_OPTIONS, "rafterInsulationBays");
+    checkInsulationReads(ctx, true);
+    if (typeof spec.roof !== "string" || !spec.roof) throw new Error("Give a roof id to detect insulation bays.");
+    if (spec.rafters !== undefined) {
+      const rawRafters: unknown = spec.rafters;
+      if (!Array.isArray(rawRafters) || rawRafters.some(id => typeof id !== "string" || !id)) {
+        throw new Error("Give rafter ids as a list of non-empty strings.");
+      }
+    }
+    const edgeToMm = (pair: readonly [PlanPoint, PlanPoint] | undefined, label: string): readonly [{ x: number; y: number }, { x: number; y: number }] | undefined => {
+      if (pair === undefined) return undefined;
+      const raw: unknown = pair;
+      if (!Array.isArray(raw) || raw.length !== 2 || !pair[0]?.x || !pair[0]?.y || !pair[1]?.x || !pair[1]?.y) {
+        throw new Error(`Give two plan points for the ${label} edge.`);
+      }
+      return [planMm(pair[0], `${label} edge`), planMm(pair[1], `${label} edge`)];
+    };
+    const startEdge = edgeToMm(spec.startEdge, "start");
+    const endEdge = edgeToMm(spec.endEdge, "end");
+    return onWorking(ctx, "building.rafterInsulationBays", (model) => detectRafterInsulationBays(model.elements, {
+      roof: spec.roof,
+      ...(spec.facetIndex !== undefined ? { facetIndex: spec.facetIndex } : {}),
+      ...(spec.rafters !== undefined ? { rafters: spec.rafters } : {}),
+      ...(startEdge ? { startEdge } : {}),
+      ...(endEdge ? { endEdge } : {}),
+    }));
   },
   /** A stair (`architecture.stair`) rising to `topLevel` or the next level, drawn at the sizes given: nothing is stretched to a code minimum (`checks.buildingCode` reports what falls short). `from` to `to` is the run: Flight 1 of an L or U, the whole run of a straight stair. With `tread`, `to` sets only the direction. Use `arrivalSlabId` to check the actual exit against a floor. Returns the stair id. */
   stair(
