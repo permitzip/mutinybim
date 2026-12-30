@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { builtinPartType, elementsOfKind, frameShiftMm, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, builtinPartType, elementsOfKind, frameShiftMm, insertPartOnRun, type Command, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { acceptCleanoutsCommand, proposeCleanouts } from "@permitzip/bim-pack-plumbing";
 import { SHOWCASE_LAV_UNDERMOUNT, SHOWCASE_WC_COMMERCIAL } from "./showcase-parts";
 
@@ -20,14 +20,15 @@ export const CLEANOUT_TUB = "p112-bt";
 export const CLEANOUT_MANHOLE = "p112-mh";
 /** The cleanouts the proposer put in: at the tub drain's bend and at the sewer junction. */
 export const CLEANOUT_ID_PREFIX = "p112-co";
+export const CLEANOUT_TRIM_SYSTEM = "sys-p112-cutback";
 /** The demo's systems: hide them on the building's own risers. */
-export const CLEANOUT_SYSTEMS: readonly string[] = [CLEANOUT_SANITARY_SYSTEM, CLEANOUT_VENT_SYSTEM];
+export const CLEANOUT_SYSTEMS: readonly string[] = [CLEANOUT_SANITARY_SYSTEM, CLEANOUT_VENT_SYSTEM, CLEANOUT_TRIM_SYSTEM];
 
 const SANITARY = { id: CLEANOUT_SANITARY_SYSTEM, kind: "sanitary" as const, name: "Sanitary (cleanouts)" };
 const VENT = { id: CLEANOUT_VENT_SYSTEM, kind: "vent" as const, name: "Vent (cleanouts)" };
 const pvc = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * IN, material: "pvc" as const });
-/** The drains run 2 ft below Level 1. */
-const DRAIN_MM = Math.round(-2 * FT);
+/** Keep the tub outlet within 24 inches of the weir, including the bore below centre line. */
+const DRAIN_MM = Math.round(-22 * IN);
 
 /** A built-in bathtub: its 1-1/2" waste and overflow drop through the floor to a trap under it, concealed in the floor. */
 const BATHTUB: PartTypeDefinition = {
@@ -35,12 +36,15 @@ const BATHTUB: PartTypeDefinition = {
   typeName: "Alcove 60 x 30",
   category: "plumbing_fixture",
   description: "Showcase bathtub for the cleanout sheet: its trap is under the floor, so it is no cleanout equivalent (VPC/IPC 708.1.6).",
-  typeParams: [{ name: "dfu", label: "DFU", kind: "number", unit: "none" }],
-  typeValues: { dfu: 2 },
+  typeParams: [
+    { name: "dfu", label: "DFU", kind: "number", unit: "none" },
+    { name: "rim_height", label: "Flood-level rim height", kind: "length", unit: "mm", min: 0 },
+  ],
+  typeValues: { dfu: 2, rim_height: 500 },
   instanceParams: [],
   tagFields: ["mark"],
   connectors: [{ id: "w", label: "Waste", domain: "pipe", systemKind: "sanitary", position: [0, 0, 0], direction: [0, 0, -1], shape: "round", diameter: 1.5 * IN, flow: 2, flowDirection: "out" }],
-  geometry: [{ kind: "box", center: [0, 0, 250], size: [1524, 762, 500] }],
+  geometry: [{ kind: "box", center: [0, 0, { param: "rim_height", scale: 0.5 }], size: [1524, 762, { param: "rim_height" }] }],
   symbol: [{ kind: "rect", center: [0, 0], size: [1524, 762] }],
   source: { kind: "builtin", libraryVersion: "showcase" },
 };
@@ -81,7 +85,7 @@ export function showcaseCleanoutRuns(model: ModelState): readonly Command[] {
     { type: "route_run", idPrefix: "p112-lav-vent", levelId: "L1", domain: "pipe", size: pvc(1.5), elevationMm: roof, system: VENT, from: { kind: "part", partId: CLEANOUT_LAV, connectorId: "v" }, points: [up({ x: pt(-8, -4).x, y: pt(-8, -4).y - 315 + 50 })] },
     // The tub, its drain 2 ft east, then 7 ft south into the building drain.
     { type: "place_part", partId: CLEANOUT_TUB, typeId: SHOWCASE_BATHTUB_TYPE.id, partType: BATHTUB, levelId: "L1", position: pt(5, -3), offsetMm: 0, rotationDeg: 0, mark: "BT-P112" },
-    { type: "route_run", idPrefix: "p112-bt-drain", levelId: "L1", domain: "pipe", size: pvc(1.5), elevationMm: DRAIN_MM, system: SANITARY, from: { kind: "part", partId: CLEANOUT_TUB, connectorId: "w" }, points: [pt(5, -3), pt(7, -3), pt(7, -10)], to: { kind: "run_branch", segmentId: "p112-bd-s3" } },
+    { type: "route_run", idPrefix: "p112-bt-drain", fittings: { drain_turn_vh: { family: "dwv.fixture_p_trap" } }, levelId: "L1", domain: "pipe", size: pvc(1.5), elevationMm: DRAIN_MM, system: SANITARY, from: { kind: "part", partId: CLEANOUT_TUB, connectorId: "w" }, points: [pt(5, -3), pt(7, -3), pt(7, -10)], to: { kind: "run_branch", segmentId: "p112-bd-s3" } },
   ];
 }
 
@@ -106,6 +110,25 @@ export function showcaseCleanoutProposal(model: ModelState): readonly Command[] 
   const command = acceptCleanoutsCommand(model, answer.ghosts, { idPrefix: CLEANOUT_ID_PREFIX });
   if (typeof command === "string") throw new Error(`showcase: P-112 cleanouts: ${command}`);
   return [command];
+}
+
+/** A separate capped drain above the fixtures. Keep the cap and inline part joined on the grade. */
+export function showcaseCutbackRun(): Command {
+  return { type: "route_run", idPrefix: "p112-trim", domain: "pipe", levelId: "L1",
+    size: { shape: "pipe", nominalMm: 4 * IN, material: "cast_iron" },
+    system: { id: CLEANOUT_TRIM_SYSTEM, name: "Cleanout cutback", kind: "sanitary" },
+    points: [pt(10, 1), pt(26, 1)], elevationMm: DRAIN_MM, slopeInPerFt: 0.125, flow: "against_points", capEnd: true };
+}
+
+export function showcaseCutback(model: ModelState): readonly Command[] {
+  const partDefinitionId = "builtin:plumbing-cleanout-inline@1";
+  const plan = insertPartOnRun(model, {
+    runId: asElementId("p112-trim-s1"), atMm: 14 * FT, partDefinitionId, partType: starter(partDefinitionId),
+    idPrefix: "p112-inline", mark: "CO-TRIM",
+  });
+  if ("refused" in plan) throw new Error(plan.refused);
+  return [...plan, { type: "trim_extend_runs", mode: "axis", primaryId: "p112-trim-s1",
+    end: "end", byMm: -2 * FT, carryToCapId: "p112-trim-f1" }];
 }
 
 /** The sheet, its plan and its note, with every piece kept to that plan. Run after `showcaseCleanoutProposal`. */
@@ -139,6 +162,7 @@ export function showcaseCleanoutSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "This example assumes removable access without disturbing concealed piping (708.1.6). The WC and lavatory have explicit first-turn access at 10 and 4 ft respectively. The 40 ft interval starts at each first turn. Confirm the lavatory P-trap joints and size (708.1.5 Exception 1). The concealed tub trap provides no access." }] },
         { runs: [{ text: "plumbing.proposeCleanouts proposed two cleanouts, exactly what the cleanout-required-missing check flagged: past the tub drain's turn, and at the sewer junction, where a water closet never counts (708.1.3). Both went in line in PVC, matching the drain. Each keeps 18\" clear in front of its plug (708.1.10), straight up from it; anything solid there is a clearance finding." }] },
         { runs: [{ text: "The tub's cleanout sits between its trap and its vent. The venting checks read through it, so the tub stays vented. A base-of-stack cleanout is asked for only under IPC 2015 and earlier (708.3.4), and an upper-end cleanout only under the UPC (707.4); the project's code basis decides. Example: cleanout-equivalents." }] },
+        { runs: [{ text: "The separate 4-inch drain at upper right was shortened 2 feet along its grade. CO-TRIM, its short pipe pieces and the cap moved together." }] },
       ],
     },
   ];

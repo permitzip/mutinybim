@@ -8,7 +8,7 @@
  * Now the file carries both in `MutinyBIM_Fitting`, each number as the measure it is, and the import reads them back
  * for every fitting that lands. A make the add-ons in force don't have, or one that doesn't fit, is left out as before.
  */
-import { DEFAULT_SETTINGS, asRevision, gatedRecordFeatures, planIfcImport, type BimElement, type ModelState, type RunFitting } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asRevision, gatedRecordFeatures, landImport, planIfcImport, validateModel, withUpgradePolicy, type BimElement, type ModelState, type RunFitting } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { runScript, sliceModel, type ScriptDefinition } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
@@ -61,6 +61,28 @@ const MODELS: ReadonlyArray<readonly [string, () => Promise<ModelState> | ModelS
 ];
 
 describe("importIfc: a fitting's make and settings come back (#258)", () => {
+  it.each(["conduit", "duct"] as const)("keeps the short 75° leg and both bend centres of a %s offset", (domain) => {
+    const m = new Log(empty());
+    m.ok({ type: "create_level", levelId: "lvl", name: "Level", elevationMm: 3000 });
+    m.ok({
+      type: "route_run", idPrefix: "offset", levelId: "lvl", domain, elevationMm: 200, riseStyle: "vertices",
+      size: domain === "conduit" ? { shape: "conduit", tradeSizeMm: 19.05, conduitType: "emt" } : { shape: "round", diameter: 203.2 },
+      system: { id: "service", kind: domain === "conduit" ? "power" : "supply_air" },
+      points: [
+        { x: 0, y: 0, elevationMm: 200 }, { x: 0, y: 0, elevationMm: 650 },
+        { x: 63.5, y: 0, elevationMm: 886.985 }, { x: 63.5, y: 0, elevationMm: 1750 },
+      ],
+    });
+    const { plan, twin } = roundTrip(m.head);
+    const landed = withUpgradePolicy(() => true, () => landImport(empty(), plan.records));
+    expect(landed.dropped).toEqual([]);
+    expect(validateModel(landed.model)).toEqual([]);
+    for (const item of Object.values(m.head.elements)) {
+      if (item.kind === "run_segment") expect(twin(item.id)).toMatchObject({ kind: "run_segment", start: item.start, end: item.end });
+      if (item.kind === "run_fitting") expect(twin(item.id)).toMatchObject({ kind: "run_fitting", position: item.position, angleDeg: 15 });
+    }
+  });
+
   it("brings conduit bends back at the intersection of their axes and recovers the end cap", () => {
     const m = new Log(empty());
     m.ok({ type: "create_level", levelId: "lvl", name: "Level", elevationMm: 3000 });
@@ -102,8 +124,9 @@ describe("importIfc: a fitting's make and settings come back (#258)", () => {
 
   it("brings a 45° wye back as a 45° wye, entering its run the same way (#1116)", () => {
     const { model } = showcaseFixture();
-    const wye = Object.values(model.elements).find((e): e is RunFitting => e.kind === "run_fitting" && e.family === "dwv.wye" && e.host?.angleDeg === 45);
-    if (!wye) throw new Error("the showcase has no 45° wye");
+    // P-001 has both entries on one trunk. P-151 has two wyes and no square entry.
+    const wye = model.elements["p001-dwv-wye-f1"];
+    if (wye?.kind !== "run_fitting" || wye.family !== "dwv.wye" || wye.host?.angleDeg !== 45) throw new Error("P-001 needs a 45° wye");
     const { twin } = roundTrip(model);
     const got = twin(wye.id);
     if (got?.kind !== "run_fitting") throw new Error("the wye did not come back as a fitting");
@@ -118,10 +141,20 @@ describe("importIfc: a fitting's make and settings come back (#258)", () => {
     expect(now.y).toBeCloseTo(was.y, 3);
     expect(Math.abs(now.x)).toBeCloseTo(Math.SQRT1_2, 2);
     // A square branch on the same run stays square.
-    const square = Object.values(model.elements).find((e): e is RunFitting => e.kind === "run_fitting" && e.host?.segmentId === wye.host?.segmentId && e.id !== wye.id && e.ports.length === 1);
-    const squareBack = square ? twin(square.id) : undefined;
-    expect(squareBack?.kind === "run_fitting" && squareBack.host?.angleDeg).toBeUndefined();
-    expect(squareBack?.kind === "run_fitting" && squareBack.family).toBe(square?.family);
+    const square = model.elements["p001-dwv-branch-f2"];
+    if (square?.kind !== "run_fitting" || !square.host) throw new Error("P-001 needs a square branch");
+    expect(square.host.segmentId).toBe(wye.host.segmentId);
+    expect(square.host.angleDeg).toBeUndefined();
+    const squareBack = twin(square.id);
+    if (squareBack?.kind !== "run_fitting" || !squareBack.host) throw new Error("the square branch did not come back hosted");
+    expect(squareBack.host.angleDeg).toBeUndefined();
+    expect(squareBack.family).toBe(square.family);
+    // Both entries added for P-151 must retain their angle and direction too.
+    const angled = fittings(model).filter(f => f.host?.segmentId === "p151-main-s1" && f.family === "dwv.wye");
+    expect(angled).toHaveLength(2);
+    for (const f of angled) {
+      expect(twin(f.id)).toMatchObject({ kind: "run_fitting", family: f.family, host: { angleDeg: 45, downstreamSign: f.host?.downstreamSign, side: f.host?.side } });
+    }
   });
 
   it("brings the drip leg's longer nipple back at 101.6 mm, and the regulator's outlet pressure as it was", async () => {

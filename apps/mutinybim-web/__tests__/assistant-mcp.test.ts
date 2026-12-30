@@ -17,7 +17,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { CORE_TOOLS, CORE_TOOL_BUDGET, PACK_CONTROL_TOOL, toolFamily } from "@permitzip/bim-mcp";
-import { AgentSession } from "@permitzip/bim-sync";
+import { AgentSession, SyncClient } from "@permitzip/bim-sync";
 import { WebSocket } from "ws";
 import { createUploads } from "../src/uploads";
 import { ifcReferences, placement, withIfcVersion } from "../src/ifc-references";
@@ -904,13 +904,27 @@ test("hosted PDF upload stores the checked bytes once, only after explicit appro
     const next = (await call("bim_run_script", { ...target, values: rest })).apply_with.args;
     expect(next.values.digest).toBe(digest);
     // Some clients start a fresh MCP transport for every call. Only the original grant may finish a preview.
-    const other = await connect((await signInAssistant(owner)).access, "/mcp", () => "accept");
+    const unrelated = jest.fn(() => "accept" as const);
+    const other = await connect((await signInAssistant(owner)).access, "/mcp", unrelated);
     try {
       expect(await call(tool, next, other)).toMatchObject({ status: "refused" });
+      expect(unrelated).not.toHaveBeenCalled();
     } finally { await other.close(); }
     const prompts: string[] = [];
-    const resumed = await connect(access, "/mcp", message => { prompts.push(message); return "accept"; });
+    let concurrent: unknown;
+    let savesWhileWaiting = -1;
+    const resumed = await connect(access, "/mcp", async message => {
+      prompts.push(message);
+      // A retry on the first transport while the person is reading the new prompt.
+      concurrent = await call(tool, next);
+      savesWhileWaiting = count;
+      return "accept" as const;
+    });
     const reply = await call(tool, next, resumed).finally(() => resumed.close());
+    expect(concurrent).toMatchObject({ status: "refused", nothing_changed: true, message: expect.stringMatching(/already.*approval/i) });
+    expect(savesWhileWaiting).toBe(0);
+    expect(asked).toHaveLength(1); // The initial decline only.
+    expect(prompts.join(" ")).not.toContain(encoded.slice(0, 80));
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain(digest);
     expect(reply).toMatchObject({ status: "saved", assetRef: reserved, digest });
@@ -1090,6 +1104,24 @@ test("hosted IFC summaries use each authorized model even during concurrent read
     expect(read.mock.calls.map(c => c[0]).sort()).toEqual([a, b].sort());
   } finally { await client.close(); }
 }, 30000);
+
+test("an assistant's call never has the whole model written out and read back", async () => {
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const modelId = await makeModel(cookie, "Sample Warehouse");
+  const { access } = await signInAssistant(cookie);
+  const client = await connect(access);
+  const text = jest.spyOn(SyncClient.prototype, "receive");
+  try {
+    const summary = textOf(await client.callTool({ name: "bim_model_summary", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId } }));
+    expect(summary).toContain("elementCount");
+    // Small messages still come as text, so the spy saw this session.
+    expect(text).toHaveBeenCalled();
+    expect(text.mock.calls.filter(([data]) => data.startsWith('{"type":"welcome'))).toEqual([]);
+  } finally {
+    text.mockRestore();
+    await client.close();
+  }
+});
 
 test("a model shared view-only: the assistant reads it but can't change it, and is never asked to approve", async () => {
   const sam = await signUp("sam@example.com", "Sam Example");

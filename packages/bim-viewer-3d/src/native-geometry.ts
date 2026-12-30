@@ -16,6 +16,7 @@ import {
   uprightSectionMesh,
   componentBaseMm,
   componentHeightMm,
+  flatFinishSkin,
   rectangularBeamPrism,
   rolledBeamMesh,
   columnVerticalSpan,
@@ -37,6 +38,7 @@ import {
   importedBodiesEpoch,
   fileShapesLoaded,
   partMaterialMeshes,
+  PartModelError,
   partDrawnMeshes,
   partDrawnSkins,
   partSkinSteps,
@@ -81,6 +83,7 @@ import {
   levelOf as kernelLevelOf,
   asCeiling,
   ceilingBody,
+  soffitSkirtBodies,
   hostElevation,
   hostSolidBlocks,
   wallBodyProfile,
@@ -404,7 +407,16 @@ function localMeshToSceneSolid(
  * buffers are shared by every part of the same size and mount.
  */
 function modeledPartSolids(part: PartInstance, type: PartTypeElement, levelElevationMm: number, base: PartSolidBase): Solid[] {
-  const buckets = partMaterialMeshes(type.definition, part.values, "fine");
+  // An invalid parametric sketch must not abort the session's first draw.
+  // Leave saved definitions, validation and export behavior unchanged.
+  let buckets: ReturnType<typeof partMaterialMeshes>;
+  try {
+    buckets = partMaterialMeshes(type.definition, part.values, "fine");
+  } catch (error) {
+    if (!(error instanceof PartModelError)) throw error;
+    console.warn("3D skipped an invalid part", part.id, error.message);
+    return [];
+  }
   if (buckets.length <= 1) {
     const single = buckets[0];
     const local = single ? single.mesh : partMesh(type.definition, part.values, "fine");
@@ -587,7 +599,7 @@ export function runSolids(el: RunSegment | RunFitting, levelElevationMm: number,
   const base = { elementId: el.id, version: el.version };
   const group = surfaceGroupOfRun(el);
   if (model && el.kind === "run_fitting" && isFaceConnection(model.elements, el)) return [];
-  if (model && el.kind === "run_segment" && el.branches.length) {
+  if (model && el.kind === "run_segment") {
     const cut = faceOpeningMesh(model.elements, el, { splitCreases: true });
     if (cut) {
       const solid = meshSolid(el, cut, el.start, levelElevationMm, group);
@@ -627,6 +639,13 @@ export function runSolids(el: RunSegment | RunFitting, levelElevationMm: number,
         const solid = meshSolid(el, fittingMesh({ family: null, tubes, plates: [], faces: {}, takeoffs: {} }), el.start, levelElevationMm, group);
         return solid ? [solid] : [];
       }
+    }
+    // The cylinder shortcut would turn a flat oval round when its lock or last register is removed.
+    if (el.size.shape === "oval") {
+      const { start, end } = segmentRings(model?.elements ?? {}, el);
+      const mesh = fittingMesh({ family: null, tubes: [{ rings: [start, end], faceted: false }], plates: [], faces: {}, takeoffs: {} });
+      const solid = meshSolid(el, mesh, el.start, levelElevationMm, group);
+      return solid ? [solid] : [];
     }
     const width = drawnWidth(el.size);
     const round = el.size.shape !== "rect";
@@ -1100,6 +1119,11 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       ];
     }
     case "component": {
+      const skin = flatFinishSkin(el, floor);
+      if (skin) {
+        const solid = prismsSolid(el.id, el.version, "furnishing", [skin]);
+        return solid ? [solid] : [];
+      }
       const height = componentHeightMm(el);
       if (height === null) return [];
       const z = el.category === "ceiling" ? rules.ceilingAboveFloorMm : el.category === "floor_finish" ? 0 : componentBaseMm(el) + height / 2;
@@ -1136,8 +1160,12 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       if (!c || !body) return [];
       const tilt = body.tilt;
       const blocks: PrismBlock[] = [{ outline: body.outline, holes: body.holes, z0: body.z0, z1: body.z1, ...(tilt ? { tilt0: tilt, tilt1: tilt } : {}) }];
-      // Architectural soffit ceiling (`form: "soffit"`): close the drop edge vertically up to the underside of structure above.
-      if (c.form === "soffit") {
+      if (c.form === "soffit" && !tilt) {
+        for (const skirt of soffitSkirtBodies(model, c, body, baseZ + rules.floorToFloorMm)) {
+          blocks.push({ outline: skirt.outline, holes: skirt.holes, z0: skirt.z0, z1: skirt.z1, ...(skirt.topTilt ? { tilt1: skirt.topTilt } : {}) });
+        }
+      } else if (c.form === "soffit") {
+        // A newer file may slope the board itself. Keep following its underside.
         const nextLevelZ = nextLevelAboveMm(model, baseZ) ?? baseZ + rules.floorToFloorMm;
         const cx = c.outline.reduce((s, p) => s + p.x, 0) / c.outline.length;
         const cy = c.outline.reduce((s, p) => s + p.y, 0) / c.outline.length;

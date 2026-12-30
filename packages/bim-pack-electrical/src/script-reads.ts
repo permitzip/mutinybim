@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { branchWireSettingsCommand, branchWireSettingsSchema, readBranchWireSettings, reviewBranchWires } from "./circuiting/wire-settings";
 import { branchWireForVoltageDrop } from "./circuiting/branch-wire";
 import { electricalLinkDesign } from "./catalog/feeder-types";
 import { deviceSupplyLink, SUPPLY_FROM_HOST_KEY } from "./connections/host-supply";
@@ -285,13 +286,14 @@ function feederFromReport(model: ModelState, nec: NecEdition, panelId: string, r
   const per = vaPerAmp(info.supply);
   const continuousA = report.demand.continuousVa / per;
   const noncontinuousA = Math.max(0, report.demand.demandVa - report.demand.continuousVa) / per;
-  const sized = proposeFeederType(nec, PERMITZIP_DESIGN_CRITERIA, { system: info.supply, continuousA, noncontinuousA, ...(options.lengthFt ? { lengthFt: options.lengthFt } : {}), ...(options.material ? { material: options.material } : {}), ...(options.conduit ? { conduit: options.conduit } : {}) });
+  const sized = proposeFeederType(nec, PERMITZIP_DESIGN_CRITERIA, { system: info.supply, report, continuousA, noncontinuousA, ...(options.lengthFt ? { lengthFt: options.lengthFt } : {}), ...(options.material ? { material: options.material } : {}), ...(options.conduit ? { conduit: options.conduit } : {}) });
   if (!sized.entry) return { for: info.name, refused: sized.refusal };
   // Report the actual circuit result, without repeating its continuous
   // factor here or treating a rounded device rating as the load.
   const { demandVa, continuousVa, sizingVa, notes } = report.demand;
   const loadBasis = { demandVa, continuousVa, sizingVa, feederSizingVa: sized.run.detail.requiredA * per, notes, ...(report.demand.areaBasis ? { areaBasis: report.demand.areaBasis } : {}) };
   const issues = sized.run.issues.map((i) => i.message);
+  if (sized.phaseNote) issues.push(sized.phaseNote);
   const smaller = installed?.breakerA != null && sized.entry.ratingA < installed.breakerA;
   if (smaller) issues.unshift(`The proposed ${sized.entry.ratingA} A feeder is smaller than the ${installed.breakerA} A breaker installed on ${installed.link}${installed.conductors ? ` (${installed.conductors})` : ""}. Keep the installed feeder unless the load is verified complete and the smaller size is intended.`);
   return {
@@ -635,13 +637,13 @@ function outageRead(model: ModelState, input: unknown, scope?: PackReadScope) {
     const target = traceTarget(distributionEquipment(els), panel, (item) => item.name);
     if (!target) return noPanel(els, panel);
     if ("refused" in target) return target;
-    return outageFrom(els, { partId: target.id as ElementId }) ?? noPanel(els, panel);
+    return outageFrom(els, { partId: target.id as ElementId }) ?? { refused: `Panel "${panel}" is demolished. Choose a panel that remains in the model.` };
   }
   const links = elementsOfKind(els, "service_link").filter((link) => linkAdapterId(link) === "electrical");
   const link = traceTarget(links, selector, (item) => serviceLinkName(els, item));
   if (link && "refused" in link) return link;
-  const report = link ? outageFrom(els, { linkId: link.id }) : null;
-  return report ?? { refused: `No electrical circuit or feeder "${selector}". Give a link id, or its drawn name as the panel schedule prints it ("HP-1-1,3,5").` };
+  if (link) return outageFrom(els, { linkId: link.id }) ?? { refused: `Cannot trace "${selector}". Check for a demolished circuit or a missing or demolished source.` };
+  return { refused: `No electrical circuit or feeder "${selector}". Give a link id, or its drawn name as the panel schedule prints it ("HP-1-1,3,5").` };
 }
 
 const STANDBY_INPUT = z
@@ -679,6 +681,37 @@ function luminaireSourceRead(model: ModelState, input: unknown) {
     return { refused: "The model revision changed. Read the selected fixtures again." };
   }
   return reviewSelectedLuminaireSources(model, fixtureIds);
+}
+
+const WIRE_SETTINGS_PLAN = z.strictObject({
+  id: z.string().min(1),
+  settings: branchWireSettingsSchema,
+  decision: z.strictObject({
+    decidedBy: z.string().trim().min(1),
+    decidedAt: z.iso.datetime({ offset: true }),
+    reasoning: z.string().trim().min(1),
+  }),
+});
+
+function branchWireSettingsRead(model: ModelState, input: unknown, scope?: PackReadScope) {
+  if (!scope?.holdsAll("determination")) return { refused: 'Include "determination" in reads.kinds to see the project wire defaults.' };
+  const parsed = z.strictObject({ plan: WIRE_SETTINGS_PLAN.optional() }).safeParse(input);
+  if (!parsed.success) return issuesIn(parsed.error);
+  try {
+    const spec = parsed.data.plan;
+    // Scripts receive their own copy, never the cached project settings.
+    if (!spec) return branchWireSettingsSchema.parse(readBranchWireSettings(model.elements));
+    return { command: branchWireSettingsCommand(model.elements, spec.settings, { id: spec.id, ...spec.decision }) };
+  } catch (error) {
+    return { refused: error instanceof Error ? error.message : "Check the project branch wire settings." };
+  }
+}
+
+function branchWireReviewRead(model: ModelState, input: unknown, scope?: PackReadScope) {
+  if (!scope?.complete) return { refused: "Review every branch with reads: { all: true }, without a level or zone." };
+  const parsed = z.strictObject({}).safeParse(input);
+  if (!parsed.success) return issuesIn(parsed.error);
+  return reviewBranchWires(model);
 }
 
 const BRANCH_WIRE_INPUT = z.object({
@@ -750,6 +783,8 @@ function deviceLoadRead(model: ModelState, input: unknown, scope?: PackReadScope
 
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.device_load", label: "Apparent power on the first device connector", run: deviceLoadRead },
+  { id: "electrical.branch_wire_settings", label: "Read or plan project copper wire defaults by breaker and voltage drop target", run: branchWireSettingsRead },
+  { id: "electrical.branch_wire_review", label: "Review branch wire sizes and voltage drop against project defaults", run: branchWireReviewRead },
   { id: "electrical.branch_wire", label: "Manual branch wire and proportional equipment ground for voltage drop", run: branchWireRead },
   { id: "electrical.disconnect_plan", label: "Plan inserting or removing an inline disconnect", run: disconnectRead },
   { id: "electrical.disconnect_starter", label: "Local disconnect type for the supply voltage and switch rating", run: disconnectStarterRead },

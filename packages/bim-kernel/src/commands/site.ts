@@ -7,11 +7,14 @@ import { GLOBAL_PARTITION } from "../partition";
 import { draftElements } from "../store";
 import {
   DEFAULT_SITE,
+  LEGACY_MAX_SITE_MASSING,
   MAX_SITE_COORD_MM,
+  MAX_SITE_MASSING,
   SITE_BENCHMARK_LIMIT,
   SITE_CRS_FEATURE,
   SITE_ID,
   SITE_IMAGERY_MAX_URI_CHARS,
+  SITE_LARGE_MASSING_FEATURE,
   SITE_LINEAR_UNITS,
   SITE_LOCATION_FEATURE,
   bearingDeg,
@@ -19,6 +22,7 @@ import {
   normalizeAngleDeg,
   sharedToModel,
   siteOf,
+  isSurfaceDecalUri,
   type SharedCoordinates,
   type SiteBenchmark,
   type SiteCrs,
@@ -210,7 +214,7 @@ export const siteCommandSchemas = [
           materialId: z.string().min(1).max(120).optional(),
         }),
       )
-      .max(256)
+      .max(MAX_SITE_MASSING)
       .nullable()
       .optional(),
     /** GPU-instanced site visual scatter groups (`null` or `[]` to clear). */
@@ -603,6 +607,13 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
         if (command.surroundingMassing === null || (command.surroundingMassing !== undefined && command.surroundingMassing.length === 0)) {
           nextMassing = undefined;
         } else if (command.surroundingMassing !== undefined) {
+          if (command.surroundingMassing.length > LEGACY_MAX_SITE_MASSING && !peerReads(SITE_LARGE_MASSING_FEATURE)) {
+            refuse(
+              "invalid_value",
+              `More than ${LEGACY_MAX_SITE_MASSING} surrounding massing buildings can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.`,
+              [id],
+            );
+          }
           const seen = new Set<string>();
           nextMassing = command.surroundingMassing.map((m) => {
             if (seen.has(m.id)) refuse("invalid_value", `Duplicate context massing id "${m.id}"`, [id]);
@@ -636,12 +647,13 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
         if (command.decals === null || (command.decals !== undefined && command.decals.length === 0)) {
           nextDecals = undefined;
         } else if (command.decals !== undefined) {
-          const safeDecalUriRe = /^(?:preset:[a-z0-9][a-z0-9._-]{0,63}|https:\/\/[^\s]+|\/[^\s]+|data:image\/(?:png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/;
           const seen = new Set<string>();
+          const stored = new Map(before.visualContext?.decals?.map((d) => [d.id, d.imageUri] as const));
           nextDecals = command.decals.map((d) => {
             if (seen.has(d.id)) refuse("invalid_value", `Duplicate surface decal id "${d.id}"`, [id]);
             seen.add(d.id);
-            if (!safeDecalUriRe.test(d.imageUri)) {
+            // The whole list is sent on every edit, so an address saved before this rule stays: its other decals can still change.
+            if (!isSurfaceDecalUri(d.imageUri) && !(stored.has(d.id) && stored.get(d.id) === d.imageUri)) {
               refuse("invalid_value", "Surface decal imageUri must be preset:<slug>, https://, /-relative, or base64 image data URI", [id]);
             }
             const len = Math.hypot(d.normal.x, d.normal.y, d.normal.z);

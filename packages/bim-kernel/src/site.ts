@@ -83,6 +83,12 @@ export interface SiteCrs {
 
 /** Protocol feature for geographic coordinates, climate reference, and design conditions on `SiteElement`. */
 export const SITE_LOCATION_FEATURE = "site:location";
+/** Legacy surrounding-massing building cap enforced by older peers (`set_site_visual_context.surroundingMassing`). */
+export const LEGACY_MAX_SITE_MASSING = 256;
+/** Maximum surrounding-massing building footprints stored on a site element (campus / downtown scale with distant LOD). */
+export const MAX_SITE_MASSING = 2000;
+/** Peers that accept more than 256 surrounding massing footprints (`set_site_visual_context.surroundingMassing`, up to 2,000). */
+export const SITE_LARGE_MASSING_FEATURE = "site:large_massing";
 
 /** Gated record step so every peer of this release advertises `site:location` via `gatedRecordFeatures()`. */
 export const SITE_LOCATION_STEP: SchemaStep = {
@@ -274,6 +280,28 @@ export interface SurfaceDecal {
   readonly roughness?: number;
   /** Semantic display classification (`signage`, `artwork`, `marking`, `pavement`, `custom`). */
   readonly kind?: SurfaceDecalKind;
+}
+
+/** Image sources shared by model validation and the 3D texture loader.
+ * The viewer can also read GIF and AVIF data in previously stored models. */
+export function isSurfaceDecalImageUri(uri: string, usage: "author" | "display"): boolean {
+  if (typeof uri !== "string" || !uri || /[\s\\]/.test(uri)) return false;
+  if (uri.startsWith("/")) return uri.length > 1 && !uri.startsWith("//");
+  if (uri.startsWith("https://") && uri[8] !== "/") {
+    try {
+      const url = new URL(uri);
+      return !!url.hostname && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }
+  return /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(uri)
+    || (usage === "display" && /^data:image\/(?:avif|gif);base64,[A-Za-z0-9+/=]+$/.test(uri));
+}
+
+/** Decals can use either a local procedural preset or an image. */
+export function isSurfaceDecalUri(uri: string): boolean {
+  return /^preset:[a-z0-9][a-z0-9._-]{0,63}$/.test(uri) || isSurfaceDecalImageUri(uri, "author");
 }
 
 /** Optional georeferenced 3D visual context anchored to `SiteElement` (`basePoint` + `trueNorthDeg`). */

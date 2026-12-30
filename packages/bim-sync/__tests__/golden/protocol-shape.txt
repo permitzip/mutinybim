@@ -18,6 +18,7 @@ branchesImport = branches:import
 branchesMerge = branches:merge
 branchesSessions = branches:sessions
 branchesStateBroadcast = branches:state_broadcast
+cameraPose = presence:camera_pose
 changesetPatch = changeset:patch
 constructionInstallStatus = construction:install_status
 diagramsFaultCurrent = diagrams:fault_current
@@ -31,11 +32,13 @@ disciplinesRegistry = disciplines:registry
 documentsAlignmentGuides = documents:alignment_guides
 documentsPrintBlackOnly = documents:print_black_only
 documentsPrintCapitals = documents:print_capitals
+documentsPrintCapitalsOptOut = documents:print_capitals_opt_out
 documentsSheetInlineImages = documents:sheet_inline_images
 documentsSheetMarkups = documents:sheet_markups
 documentsSheetPdf = documents:sheet_pdf
 documentsSheetSets = documents:sheet_sets
 documentsTitleBlockBorders = documents:title_block_borders
+documentsViewMarkups = documents:view_markups
 draftingCadStandards = drafting:cad_standards
 draftingCallouts = drafting:callouts
 draftingComponentOptions = drafting:component_options
@@ -43,6 +46,7 @@ draftingDetailSource = drafting:detail_source
 draftingGraphicStyles = drafting:graphic_styles
 draftingGraphicsProfile = drafting:graphics_profile
 draftingLineColour = drafting:line_colour
+draftingRegionColour = drafting:region_colour
 elementTypes = elements:types
 elementsCeilings = elements:ceilings
 elementsCore = elements:core
@@ -76,11 +80,13 @@ lineagesGrants = lineages:grants
 lineagesReview = lineages:review
 lineagesRoles = lineages:roles
 linksDesign = links:design
+materialsEmission = materials:emission_1
 materialsPaint = materials:paint_1
 materialsPaint2 = materials:paint_2
 meetings = presence:meetings
 modelPerformanceData = organization:performance_data_1
 modelWriteAccess = model:write_access
+noteAboutElements = annotation:note_about_elements
 noteLeaderRefs = annotation:leader_refs
 organizationElementLocks = organization:element_locks
 organizationSetup = organization:setup
@@ -134,6 +140,7 @@ questionsThreads = questions:threads
 recordSchemaVersion = schema:record_version
 routingConnectInto = routing:connect_into
 routingConnectIntoPoints = routing:connect_into_points
+routingDragGrade = routing:drag_grade
 routingFittingFinish = routing:fitting_finish
 routingInsertPart = routing:insert_part
 routingPipePlanHeadings = routing:pipe_plan_headings
@@ -156,6 +163,7 @@ servicesRegistry = services:registry
 signoffsCheckingContext = signoffs:checking_context
 signoffsDispositions = signoffs:dispositions
 siteCrs = site:crs
+siteLargeMassing = site:large_massing
 siteLocation = site:location
 slabsEdgeThickening = slabs:edge_thickening
 spacesBounded = spaces:bounded
@@ -165,6 +173,7 @@ spacesOccupantsBasis = spaces:occupants_basis
 spacesParameterRates = spaces:parameter_rates
 spacesReferenceAreaDeductions = spaces:reference-area-deductions
 spacesReferenceMeasurements = spaces:reference-measurements
+spacesReferenceRegions = spaces:reference-regions
 spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
 submittalsRecords = submittals:records
@@ -198,14 +207,19 @@ viewsFlythrough = views:flythrough
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
+viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
+viewsHideUnplacedMarks = views:hide_unplaced_marks
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
+viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
+viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
 viewsTemplates = views:templates
 viewsTypLabels = views:typ_labels
+viewsTypeMarkFallback = views:type_mark_fallback
 viewsWalkBehind = views:walk-behind
 viewsWalkCourse = views:walk-course
 viewsWalkGame = views:walk-game_2
@@ -230,6 +244,7 @@ annotation:dimension_text
 annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
+annotation:note_about_elements
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -252,10 +267,12 @@ disciplines:registry
 documents:alignment_guides
 documents:print_black_only
 documents:print_capitals
+documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
 documents:title_block_borders
+documents:view_markups
 documents:viewport_north_arrow_offset
 documents:viewport_title
 drafting:cad_standards
@@ -265,6 +282,7 @@ drafting:detail_source
 drafting:graphic_styles
 drafting:graphics_profile
 drafting:line_colour
+drafting:region_colour
 elements:ceilings
 elements:core
 elements:create
@@ -295,6 +313,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+materials:emission_1
 materials:paint_1
 materials:paint_2
 organization:element_locks
@@ -338,6 +357,7 @@ parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
 placement:anchors
+presence:camera_pose
 presence:walk_drive
 presence:walk_ordered_uses
 presence:walk_round
@@ -350,6 +370,7 @@ questions:forward_person
 questions:threads
 routing:connect_into
 routing:connect_into_points
+routing:drag_grade
 routing:fitting_finish
 routing:insert_part
 routing:pipe_plan_headings
@@ -372,6 +393,7 @@ services:registry
 signoffs:checking_context
 signoffs:dispositions
 site:crs
+site:large_massing
 site:location
 slabs:edge_thickening
 spaces:bounded
@@ -381,6 +403,7 @@ spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
+spaces:reference-regions
 spaces:separators
 submittals:divergence
 submittals:records
@@ -398,17 +421,22 @@ views:flythrough
 views:grid_heads
 views:halftone_elements
 views:hash_marks
+views:hatched_elements
 views:hidden_elements
+views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
+views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:run_label_moves
 views:site_imagery
 views:surface_colors
 views:templates
 views:typ_labels
+views:type_mark_fallback
 views:walk-behind
 views:walk-course
 views:walk-game_2
@@ -428,6 +456,7 @@ annotation:dimension_text
 annotation:leader_refs
 annotation:leader_routing
 annotation:linked_anchors
+annotation:note_about_elements
 annotation:tag_mask_leader
 annotation:tag_slab_styles
 annotation:tag_slope_arrow
@@ -451,10 +480,12 @@ disciplines:registry
 documents:alignment_guides
 documents:print_black_only
 documents:print_capitals
+documents:print_capitals_opt_out
 documents:sheet_inline_images
 documents:sheet_markups
 documents:sheet_pdf
 documents:title_block_borders
+documents:view_markups
 documents:viewport_north_arrow_offset
 documents:viewport_title
 drafting:cad_standards
@@ -464,6 +495,7 @@ drafting:detail_source
 drafting:graphic_styles
 drafting:graphics_profile
 drafting:line_colour
+drafting:region_colour
 elements:ceilings
 elements:core
 elements:create
@@ -494,6 +526,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+materials:emission_1
 materials:paint_1
 materials:paint_2
 model:saved_snapshot_receipts
@@ -540,6 +573,7 @@ parts:wall_face_host
 pipes:addon_products
 pipes:open_specs
 placement:anchors
+presence:camera_pose
 presence:meetings
 presence:walk_drive
 presence:walk_ordered_uses
@@ -553,6 +587,7 @@ questions:forward_person
 questions:threads
 routing:connect_into
 routing:connect_into_points
+routing:drag_grade
 routing:fitting_finish
 routing:insert_part
 routing:pipe_plan_headings
@@ -574,6 +609,7 @@ services:registry
 signoffs:checking_context
 signoffs:dispositions
 site:crs
+site:large_massing
 site:location
 slabs:edge_thickening
 spaces:bounded
@@ -583,6 +619,7 @@ spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
+spaces:reference-regions
 spaces:separators
 submittals:divergence
 submittals:records
@@ -600,17 +637,22 @@ views:flythrough
 views:grid_heads
 views:halftone_elements
 views:hash_marks
+views:hatched_elements
 views:hidden_elements
+views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
+views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:run_label_moves
 views:site_imagery
 views:surface_colors
 views:templates
 views:typ_labels
+views:type_mark_fallback
 views:walk-behind
 views:walk-course
 views:walk-game_2

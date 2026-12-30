@@ -1,5 +1,8 @@
+import { drawingCaps } from "../annotation/drawing-caps";
 import { add, dot, perp, scale, sub, unit } from "../geometry";
+import { printedTextWidthMm, textMaskReach } from "./printed-text";
 import { paperTextWidth } from "../annotation/text-layout";
+import { INLINE_CODE_MM, inlineCount, inlineGapMm } from "../annotation/inline-codes";
 import { partToWorld, type ResolvedSymbol } from "../parts";
 import { flexPlanLines, flexPlanPoints } from "../routing/flex";
 import { drawPartModelPlan } from "./part-plan-lines";
@@ -10,14 +13,13 @@ import { resolveSegmentFlowDirection } from "../routing/flow-direction";
 import { pipeBranchStyle, type PipeBranchStyle } from "../routing/pipe/families";
 import { drawnWidth, hostedHalfLength } from "../routing/pipe/geometry";
 import { sizeLabel, sizeWidth } from "../routing/rules";
-import type { BimElement, ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../types";
-import { elementsOfKind } from "../store";
+import type { ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../types";
+import type { RunLabelMove } from "../documents";
 import type { Pen } from "./sheet";
 import { drawInsulationPlan } from "./insulation";
 import { styleOfSystemId, systemLineCode } from "../routing/system-graphics";
 import { partClearances } from "../spatial";
 import { clearanceLabel } from "../part-model/clearance";
-import { runViewCategory } from "../categories/element";
 import type { DetailLevel } from "../part-model/schema";
 import { resolveTextStyle } from "../organization/model";
 import {
@@ -55,10 +57,10 @@ export interface TextDrawStyle {
 export type LineFn = (a: Vec2, b: Vec2, pen: Pen, dash?: number[]) => void;
 export type TextFn = (at: Vec2, text: string, size: number, anchor?: "start" | "middle" | "end", style?: TextDrawStyle) => void;
 /** Emits a rotated inline label; returns true when it fit and was placed (so the caller cuts a gap in the line only when placed). */
-export type InlineTextFn = (at: Vec2, text: string, size: number, rotationDeg: number) => boolean;
+export type InlineTextFn = (at: Vec2, text: string, size: number, rotationDeg: number, gapMm: number, snug: boolean) => boolean;
 export type FillFn = (points: readonly Vec2[], grey: number) => void;
 
-type IndexedObstacle = PartLabelBox & { readonly line?: readonly [Vec2, Vec2] };
+type IndexedObstacle = PartLabelBox & { readonly line?: readonly [Vec2, Vec2]; readonly stroke?: number; readonly runId?: string };
 
 /**
  * Spatial hash index for occupied label/symbol boxes — O(1) average lookup so large plans stay linear.
@@ -82,7 +84,7 @@ export class PartLabelIndex {
 
   /** Store a leg, its ends on the page, once and test its actual line, rather than filling a diagonal with boxes.
    * Split long legs only to bound the number of hash cells covered by each piece. */
-  addSegment(a: Vec2, b: Vec2): void {
+  addSegment(a: Vec2, b: Vec2, stroke?: number, runId?: string): void {
     const dx = b.x - a.x, dy = b.y - a.y;
     const count = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / (4 * this.cellSize)));
     let from = a;
@@ -92,6 +94,8 @@ export class PartLabelIndex {
         min: { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y) },
         max: { x: Math.max(from.x, to.x), y: Math.max(from.y, to.y) },
         line: [from, to],
+        ...(stroke !== undefined ? { stroke } : {}),
+        ...(runId !== undefined ? { runId } : {}),
       });
       from = to;
     }
@@ -115,7 +119,7 @@ export class PartLabelIndex {
     }
   }
 
-  private visitOverlaps(box: PartLabelBox, found: (other: PartLabelBox) => boolean): boolean {
+  private visitOverlaps(box: PartLabelBox, found: (other: IndexedObstacle) => boolean): boolean {
     const [x0, x1, y0, y1] = this.range(box);
     let inModel: PartLabelBox | undefined;
     const meets = (other: IndexedObstacle) =>
@@ -132,8 +136,16 @@ export class PartLabelIndex {
     return false;
   }
 
-  overlaps(box: PartLabelBox): boolean {
-    return this.visitOverlaps(box, () => true);
+  /** Visit numbered strokes that meet the box. A stroke spanning cells can be visited more than once. */
+  visitStrokes(box: PartLabelBox, visit: (stroke: number, a: Vec2, b: Vec2) => void): void {
+    this.visitOverlaps(box, other => {
+      if (other.stroke !== undefined && other.line) visit(other.stroke, ...other.line);
+      return false;
+    });
+  }
+
+  overlaps(box: PartLabelBox, exceptRun?: string): boolean {
+    return this.visitOverlaps(box, (other) => exceptRun === undefined || other.runId !== exceptRun);
   }
 
   /** Whether the box covers printed words (a mark, a tag, a size label, a room name); linework doesn't count. */
@@ -192,6 +204,7 @@ export interface UnresolvedPartMark {
 }
 
 export interface DrawPartSymbolOptions {
+  readonly missingPlanParts?: string[];
   /** Leave out the body seen from above, whose own edges are tested for what hides them. */
   readonly noHiddenLines?: boolean;
   /** A matching plan already resolved for this draw pass when choosing paint order. */
@@ -202,6 +215,8 @@ export interface DrawPartSymbolOptions {
   readonly symbolScale?: number;
   /** Whether to draw the part's automatic mark. Set to false when a real tag is placed on the part or tags are hidden. Default true. */
   readonly showMark?: boolean;
+  /** Whether a part with no mark of its own prints its type's (`ViewProps.typeMarkFallback`). Default true. */
+  readonly typeMarkFallback?: boolean;
   /** Filled polygon callback (grey 1 = opaque white mask, 0 = solid black fill). */
   readonly fill?: FillFn;
   /** True vector circle outline callback (center and radius in model mm). When omitted, circles fall back to polygon line segments. */
@@ -222,6 +237,13 @@ export interface DrawPartSymbolOptions {
   readonly skipClearances?: boolean;
 }
 
+/** What a part's automatic mark says: its own mark, else its type's unless the view leaves that out. "" prints none. */
+export function autoPartMark(model: Pick<ModelState, "elements">, part: PartInstance, typeMarkFallback = true): string {
+  if (part.mark || !typeMarkFallback) return part.mark ?? "";
+  const type = model.elements[part.typeId];
+  return type?.kind === "part_type" ? (type.definition.typeMark ?? "") : "";
+}
+
 export interface RunDrawOptions {
   /** Draw a vertical's true cross-section when the caller needs an isolated
    * run outline. Standard plans leave the rise/drop symbol to the fitting. */
@@ -240,6 +262,8 @@ export interface RunDrawOptions {
   readonly singleLinePen?: Pen;
   /** Optional model-space crop bounds so very long runs only iterate visible inline labels. */
   readonly clipBounds?: { readonly min: Vec2; readonly max: Vec2 };
+  /** Omitted symbols must not clip the centreline of a visible neighbouring run. */
+  readonly fittingHidden?: (f: RunFitting) => boolean;
   /** Optional resolver for a connected fitting's own single-line decision (handles mismatched category overrides). */
   readonly fittingIsSingleLine?: (f: RunFitting) => boolean;
   /** Optional 2D plan-only perpendicular display offset (model mm) for separating vertically stacked single-line runs without moving 3D geometry. */
@@ -256,6 +280,8 @@ export interface RunDrawOptions {
   readonly circle?: (center: Vec2, radius: number, pen: Pen) => void;
   /** Optional shared obstacle index so run labels avoid colliding with marks and symbols. */
   readonly takenBoxes?: PartLabelIndex;
+  /** Where a person moved this run's labels in this view (`ViewProps.runLabelMoves`). */
+  readonly labelMove?: RunLabelMove;
   /** Plans postpone movable labels until every run's fixed inline codes are known. */
   readonly deferLabel?: (place: (codes: PartLabelIndex) => void) => void;
   /** Annotative symbol scale multiplier (`ViewProps.symbolScale`, default `1`): scales schematic fitting ticks, elbow radii, and rise/drop symbols uniformly across all run trades. */
@@ -635,11 +661,12 @@ function portIsAngledLateral(model: ModelState, f: RunFitting): boolean {
 }
 
 /** How far to trim a single-line segment's endpoint back so curved elbows and rise circles draw cleanly without lines bleeding through. */
-function schematicEndTrimMm(model: ModelState, seg: RunSegment, end: "start" | "end", scaleMmPerPaperMm: number, detail: DetailLevel, singleLineBelowMm: number | null, fittingIsSingleLine?: (f: RunFitting) => boolean): number {
+function schematicEndTrimMm(model: ModelState, seg: RunSegment, end: "start" | "end", scaleMmPerPaperMm: number, detail: DetailLevel, singleLineBelowMm: number | null, opts: RunDrawOptions): number {
   const link = seg.links[end];
   if (!link) return 0;
   const f = model.elements[link.elementId];
-  if (f?.kind !== "run_fitting") return 0;
+  if (f?.kind !== "run_fitting" || opts.fittingHidden?.(f)) return 0;
+  const { fittingIsSingleLine } = opts;
   const fSingle = fittingIsSingleLine ? fittingIsSingleLine(f) : isSingleLineRun(f.domain, f.ports[0]?.size ?? seg.size, detail, singleLineBelowMm);
   if (!fSingle) return 0;
   const rd = classifyRiseDrop(model, f);
@@ -704,10 +731,14 @@ function visibleParamRange(a: Vec2, b: Vec2, clip: { readonly min: Vec2; readonl
   return [t0, t1];
 }
 
-const INLINE_CODE_MM = 1.8;
+/** Repeat numbers continue across the visible pieces of a run separated by crossing gaps. */
+interface CodeMoves {
+  readonly by: NonNullable<RunLabelMove["code"]>;
+  next: number;
+}
 
 /** Draw a single-line run, breaking for repeating inline service codes ("CW", "SAN", "G") when configured and actually placed. */
-function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | undefined, line: LineFn, scaleMmPerPaperMm: number, lineCode: string | undefined, inlineText: InlineTextFn | undefined, clipBounds?: { readonly min: Vec2; readonly max: Vec2 }): void {
+function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | undefined, line: LineFn, scaleMmPerPaperMm: number, lineCode: string | undefined, inlineText: InlineTextFn | undefined, clipBounds?: { readonly min: Vec2; readonly max: Vec2 }, moves?: CodeMoves): void {
   const len = Math.hypot(b.x - a.x, b.y - a.y);
   if (len < 1e-6) return;
   if (!lineCode || !inlineText) {
@@ -715,18 +746,17 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
     return;
   }
   const paperLen = len / scaleMmPerPaperMm;
-  const textSize = INLINE_CODE_MM;
-  // Conservative glyph width (1.0 * cap height per char + generous end padding) so wide glyphs like W/M never get struck through.
-  const gapPaper = lineCode.length * textSize * 1.0 + 2.8;
-  if (paperLen < gapPaper + 12) {
+  const gapPaper = inlineGapMm(lineCode);
+  const count = inlineCount(paperLen, gapPaper);
+  if (!count) {
     line(a, b, pen, dash);
     return;
   }
-  const pitchPaper = Math.max(55, gapPaper + 24);
-  const count = Math.max(1, Math.floor((paperLen - 12) / pitchPaper));
   const u = unit(sub(b, a));
   const angle = uprightAngleDeg(u);
   const halfGapModel = (gapPaper / 2) * scaleMmPerPaperMm;
+  const first = moves?.next ?? 0;
+  if (moves) moves.next += count;
   let iStart = 0;
   let iEnd = count - 1;
   if (clipBounds) {
@@ -735,18 +765,57 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
       line(a, b, pen, dash);
       return;
     }
-    const padT = halfGapModel / len;
+    // A move from just outside the crop can bring a code into view.
+    const reach = moves ? Object.values(moves.by).reduce((d, n) => Math.max(d, Math.abs(n)), 0) : 0;
+    const padT = (halfGapModel + reach * scaleMmPerPaperMm) / len;
     iStart = Math.max(0, Math.floor((range[0] - padT) * count - 0.5));
     iEnd = Math.min(count - 1, Math.ceil((range[1] + padT) * count - 0.5));
   }
+  // Search each repeat's own span nearest-first, keeping 6 paper mm of
+  // unbroken line at either end. Even a rejected repeat leaves the line intact.
+  const search = (preferred: number, gapMm: number, snug: boolean, fixed: boolean) => {
+    const tryAt = (d: number) => inlineText(add(a, scale(u, d)), lineCode, INLINE_CODE_MM, angle, gapMm, snug);
+    if (tryAt(preferred)) return preferred;
+    if (fixed) return undefined;
+    const travel = (paperLen / count - gapMm) / 2 - 6;
+    const step = snug ? 0.25 : 1;
+    for (let d = 0; d < travel;) {
+      d = Math.min(d + step, travel);
+      const shift = d * scaleMmPerPaperMm;
+      if (tryAt(preferred - shift)) return preferred - shift;
+      if (tryAt(preferred + shift)) return preferred + shift;
+    }
+    return undefined;
+  };
+  // Keep the requested centers on the line. A moved repeat can pass another one, so cut its gap in
+  // drawing order, and only after the same clearance check that reserves automatic codes.
+  const centerOf = (i: number) => ((i + 0.5) / count) * len;
+  const moveOf = (i: number) => moves?.by[first + i] ?? moves?.by.all;
+  const preferredAt = (i: number) => {
+    const move = moveOf(i);
+    if (move === undefined) return centerOf(i);
+    const reach = halfGapModel + 2 * scaleMmPerPaperMm;
+    return Math.min(len - reach, Math.max(reach, centerOf(i) + move * scaleMmPerPaperMm));
+  };
+  const order = moves ? Array.from({ length: iEnd - iStart + 1 }, (_, i) => iStart + i).sort((a, b) => preferredAt(a) - preferredAt(b)) : undefined;
   let cursor = 0;
   for (let i = iStart; i <= iEnd; i++) {
-    const centerDist = ((i + 0.5) / count) * len;
-    const at = add(a, scale(u, centerDist));
-    // Only cut a gap in the pipe when the label is actually accepted & emitted.
-    if (!inlineText(at, lineCode, textSize, angle)) continue;
-    const gapStart = Math.max(cursor, centerDist - halfGapModel);
-    const gapEnd = Math.min(len, centerDist + halfGapModel);
+    const index = order?.[i - iStart] ?? i;
+    const preferred = preferredAt(index);
+    const fixed = moveOf(index) !== undefined;
+    let gap = gapPaper;
+    let centerDist = search(preferred, gap, false, fixed);
+    if (centerDist === undefined) {
+      // A busy trunk may still have space for the complete printed mask.
+      // Reduce only the spare whitespace, never the text or the junction keepout.
+      const letters = Math.max(printedTextWidthMm(lineCode, INLINE_CODE_MM), lineCode.length * INLINE_CODE_MM * 0.64);
+      gap = letters + 2 * textMaskReach(INLINE_CODE_MM).side;
+      if (gap < gapPaper) centerDist = search(preferred, gap, true, fixed);
+    }
+    if (centerDist === undefined) continue;
+    const halfGap = gap * scaleMmPerPaperMm / 2;
+    const gapStart = Math.max(cursor, centerDist - halfGap);
+    const gapEnd = Math.min(len, centerDist + halfGap);
     if (gapStart - cursor > 1e-3) line(add(a, scale(u, cursor)), add(a, scale(u, gapStart)), pen, dash);
     cursor = gapEnd;
   }
@@ -754,6 +823,15 @@ function drawSingleLineWithCode(a: Vec2, b: Vec2, pen: Pen, dash: number[] | und
 }
 
 function drawRunLabel(label: TextFn, base: Vec2, text: string, size: number, scale: number, opts?: RunDrawOptions, opposite?: Vec2): void {
+  const moved = opts?.labelMove?.size;
+  if (moved) {
+    // Placed by a person: from the spot beside the run, never from wherever the crowd left it, so a redraw keeps it.
+    const page = pageOf(opts?.takenBoxes);
+    const at = add(base, page.from({ x: moved.x * scale, y: moved.y * scale }));
+    if (opts?.takenBoxes) opts.takenBoxes.add(asWords(runLabelBox(page.to(at), text, size, scale)));
+    label(at, text, size, "middle", { mask: true });
+    return;
+  }
   const place = (codes?: PartLabelIndex) => {
     const spot = opts?.takenBoxes ? placeRunLabel(base, text, size, scale, opts.takenBoxes, opposite, opts.clipBounds, codes, opts.roomNames) : { at: base, size };
     label(spot.at, text, spot.size, "middle", { mask: true });
@@ -765,6 +843,12 @@ function drawRunLabel(label: TextFn, base: Vec2, text: string, size: number, sca
 function runLabelHalfExtents(text: string, size: number, scaleMmPerPaperMm: number): Vec2 {
   // At least half the printed width and its mask's side padding, so a mark beside it never touches its letters.
   return { x: Math.max(size * 0.8, text.length * size * 0.36, paperTextWidth(text, size) / 2 + 0.3) * scaleMmPerPaperMm, y: size * 0.72 * scaleMmPerPaperMm };
+}
+
+/** Where a size label with its baseline at `c` prints, square to the page: letters, white mask and its padding. */
+function runLabelBox(c: Vec2, text: string, sizeMm: number, scaleMmPerPaperMm: number): PartLabelBox {
+  const { x } = runLabelHalfExtents(text, sizeMm, scaleMmPerPaperMm);
+  return { min: { x: c.x - x, y: c.y - sizeMm * 0.3 * scaleMmPerPaperMm }, max: { x: c.x + x, y: c.y + (sizeMm + Math.max(0.32, sizeMm * 0.16)) * scaleMmPerPaperMm } };
 }
 
 /** Place a run size/flex label avoiding existing marks and symbols in `taken`. */
@@ -879,9 +963,11 @@ function drawSingleLineWithGaps(
   inlineText: InlineTextFn | undefined,
   clipBounds: { readonly min: Vec2; readonly max: Vec2 } | undefined,
   crossingGaps: readonly (readonly [number, number])[] | undefined,
+  codeMoves?: RunLabelMove["code"],
 ): void {
+  const moves: CodeMoves | undefined = codeMoves ? { by: codeMoves, next: 0 } : undefined;
   if (!crossingGaps || crossingGaps.length === 0) {
-    drawSingleLineWithCode(a, b, pen, dash, line, scaleMmPerPaperMm, lineCode, inlineText, clipBounds);
+    drawSingleLineWithCode(a, b, pen, dash, line, scaleMmPerPaperMm, lineCode, inlineText, clipBounds, moves);
     return;
   }
   const sorted = [...crossingGaps]
@@ -897,10 +983,10 @@ function drawSingleLineWithGaps(
   const lerp = (t: number): Vec2 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
   let cur = 0;
   for (const [g0, g1] of merged) {
-    if (g0 > cur + 1e-4) drawSingleLineWithCode(lerp(cur), lerp(g0), pen, dash, line, scaleMmPerPaperMm, lineCode, inlineText, clipBounds);
+    if (g0 > cur + 1e-4) drawSingleLineWithCode(lerp(cur), lerp(g0), pen, dash, line, scaleMmPerPaperMm, lineCode, inlineText, clipBounds, moves);
     cur = Math.max(cur, g1);
   }
-  if (cur < 1 - 1e-4) drawSingleLineWithCode(lerp(cur), b, pen, dash, line, scaleMmPerPaperMm, lineCode, inlineText, clipBounds);
+  if (cur < 1 - 1e-4) drawSingleLineWithCode(lerp(cur), b, pen, dash, line, scaleMmPerPaperMm, lineCode, inlineText, clipBounds, moves);
 }
 
 import { verticalRunDirection } from "../routing/run-direction";
@@ -1091,8 +1177,8 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     if (!seg.links.end) line(add(b, scale(n, w / 2)), add(b, scale(n, -w / 2)), "medium");
   } else {
     const runLen = Math.hypot(b.x - a.x, b.y - a.y);
-    const trimA = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "start", symScaleMm, detail, singleLineBelowMm, opts.fittingIsSingleLine)) : 0;
-    const trimB = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "end", symScaleMm, detail, singleLineBelowMm, opts.fittingIsSingleLine)) : 0;
+    const trimA = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "start", symScaleMm, detail, singleLineBelowMm, opts)) : 0;
+    const trimB = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "end", symScaleMm, detail, singleLineBelowMm, opts)) : 0;
     const pa = trimA > 0 ? add(a, scale(u, trimA)) : a;
     const pb = trimB > 0 ? add(b, scale(u, -trimB)) : b;
     const drawLen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
@@ -1100,8 +1186,9 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     let gaps = opts?.crossingGaps ? [...opts.crossingGaps] : undefined;
     if (opts && drawLen > 1e-3) {
       const nodeR = SCHEMATIC_NODE_RADIUS_MM * symScaleMm;
-      for (const el of elementsOfKind(model.elements, "run_fitting")) {
-        if (el.host?.segmentId !== seg.id) continue;
+      for (const id of seg.branches) {
+        const el = model.elements[id];
+        if (el?.kind !== "run_fitting" || el.host?.segmentId !== seg.id || opts.fittingHidden?.(el)) continue;
         const rd = classifyRiseDrop(model, el);
         if (!rd || (rd.kind !== "tee_up" && rd.kind !== "up_and_down")) continue;
         const fp = off ? add(plan(el.position), off) : plan(el.position);
@@ -1113,7 +1200,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
         gaps.push([tMid - halfT, tMid + halfT]);
       }
     }
-    drawSingleLineWithGaps(pa, pb, singlePen, dash, line, scaleMmPerPaperMm, opts?.lineCode, opts?.inlineText, opts?.clipBounds, gaps);
+    drawSingleLineWithGaps(pa, pb, singlePen, dash, line, scaleMmPerPaperMm, opts?.lineCode, opts?.inlineText, opts?.clipBounds, gaps, opts?.labelMove?.code);
     if (startBridge) line(startBridge, a, singlePen, dash);
     if (endBridge) line(b, endBridge, singlePen, dash);
   }
@@ -1795,7 +1882,9 @@ export function drawPartSymbol(
   const resolved = opts.resolvedPlan === undefined ? resolvePartPlan(model, part, planSymbol, detail, viewScale, symScale) : opts.resolvedPlan;
   if (!resolved) return;
   const w = (q: Vec2) => partToWorld(part, q);
-  if (!opts.noHiddenLines && (resolved.planDisplay === "model" || resolved.planDisplay === "both")) drawPartModelPlan(model, part, line, detail, viewScale);
+  if (resolved.planDisplay === "model" || resolved.planDisplay === "both") {
+    drawPartModelPlan(model, part, line, detail, viewScale, resolved.planDisplay === "model" ? opts.missingPlanParts : undefined, opts.noHiddenLines);
+  }
   const symbols = resolved.symbols;
   const fill = opts.fill;
   // What the symbol takes up on the page: its mark goes beside that.
@@ -1917,14 +2006,13 @@ export function drawPartSymbol(
       }
       case "text": {
         const baseAt = w(s.at);
-        const uScale = s.units === "paper" ? viewScale * symScale : 1;
         const withPart = s.orientation === "with_part";
         const rotDeg = withPart ? part.rotationDeg : 0;
         let anchor = s.anchor;
         let rawAt = baseAt;
         if (s.uprightOffset) {
           if (withPart) {
-            rawAt = w({ x: s.at.x + s.uprightOffset[0] * uScale, y: s.at.y + s.uprightOffset[1] * uScale });
+            rawAt = w({ x: s.at.x + s.uprightOffset[0], y: s.at.y + s.uprightOffset[1] });
           } else {
             let ox = s.uprightOffset[0];
             const oy = s.uprightOffset[1];
@@ -1939,7 +2027,7 @@ export function drawPartSymbol(
               ox = -ox;
               anchor = "start";
             }
-            rawAt = add(baseAt, page.from({ x: ox * uScale, y: oy * uScale }));
+            rawAt = add(baseAt, page.from({ x: ox, y: oy }));
           }
         }
         // Paper-space symbols plot at fixed paper mm (`heightMm * symScale`); model-space symbols plot
@@ -1969,11 +2057,10 @@ export function drawPartSymbol(
   if (!extent.box() && resolved.bodyBounds) extent.growAll(resolved.bodyOutline);
   const symbolBox = extent.box();
   if (symbolBox) addLabelBox(opts.takenBoxes, symbolBox);
-  const partType = model.elements[part.typeId];
-  const rawMark = part.mark || (partType?.kind === "part_type" ? (partType.definition.typeMark ?? "") : "");
+  const rawMark = autoPartMark(model, part, opts.typeMarkFallback);
   if (rawMark && opts.showMark !== false) {
     const markStyle = resolveTextStyle(model, "part_mark");
-    const markText = markStyle?.uppercase ? rawMark.toUpperCase() : rawMark;
+    const markText = markStyle?.uppercase ? drawingCaps(rawMark) : rawMark;
     const markSize = markStyle?.textSizeMm ?? MARK_SIZE_MM;
     const attempt = placePartMark(part, markText, symbolBox, viewScale, opts.takenBoxes, hasCenterText, markSize, opts.coveringRuns, opts.markFits, opts.runLines);
     const placed = attempt.placed;
@@ -2168,7 +2255,7 @@ export function drawPartClearancesBatch(
   }
   const byBucket = new Map<string, LocalBox[]>();
   for (const zone of zones) {
-    const label = zone.name.toUpperCase();
+    const label = drawingCaps(zone.name);
     const angle = angleOf(zone.corners);
     const bucketAngle = Math.round((angle * 180) / Math.PI / 2) * 2;
     const key = `${label}\u0000${bucketAngle}`;
@@ -2306,9 +2393,4 @@ export function drawPartClearances(model: ModelState, part: PartInstance, line: 
     text,
   }));
   drawPartClearancesBatch(zones, viewScale, takenBoxes);
-}
-
-/** Drawing category of a routed element (views can hide duct and pipe separately). */
-export function runCategory(el: BimElement): "duct" | "duct_fitting" | "pipe" | null {
-  return runViewCategory(el);
 }
