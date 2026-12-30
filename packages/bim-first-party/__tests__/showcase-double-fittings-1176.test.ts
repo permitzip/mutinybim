@@ -54,7 +54,7 @@ describe("Showcase P-105: back-to-back fixtures on double fittings (#1176, #1193
     expect(lav?.groupId).toBe(DOUBLE_FITTINGS_GROUP);
   });
 
-  it("each stack has its base cleanout below the double fitting (IPC 708.1.5)", () => {
+  it("each sample stack has a base cleanout below the double fitting", () => {
     for (const [stack, co] of [[DOUBLE_LAV_STACK, "p105-lav-stack-co"], [DOUBLE_WC_STACK, "p105-wc-stack-co"], [DOUBLE_PUMPED_STACK, "p105-pumped-stack-co"]] as const) {
       const el = m.elements[co];
       expect(el?.kind === "run_fitting" && el.family).toBe("dwv.cleanout_tee");

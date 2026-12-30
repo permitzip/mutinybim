@@ -1,4 +1,4 @@
-import { ipcTables, nominalLabel } from "@permitzip/bim-calc";
+import { ipcTables, isIpc2021Basis, nominalLabel } from "@permitzip/bim-calc";
 import {
   elementsOfKind,
   fittingFamily,
@@ -2045,8 +2045,7 @@ function doubleEntryOf(net: Dwv, f: Fixture): { readonly fittingId: string; read
 function pumpedBranchSources(net: Dwv, fit: RunFitting): { readonly parts: readonly PartInstance[]; readonly segs: readonly RunSegment[] } {
   const parts = new Map<string, PartInstance>();
   const segs = new Map<string, RunSegment>();
-  const blocked = new Set<string>([fit.id, ...(fit.host ? [fit.host.segmentId] : [])]);
-  const seen = new Set<string>(blocked);
+  const seen = new Set<string>([fit.id, ...(fit.host ? [fit.host.segmentId] : [])]);
   const queue: string[] = [];
   for (const port of fit.ports) {
     const start = refNode(net.els, port.link);
@@ -2055,8 +2054,8 @@ function pumpedBranchSources(net: Dwv, fit: RunFitting): { readonly parts: reado
       queue.push(start);
     }
   }
-  while (queue.length > 0) {
-    const node = queue.shift() as string;
+  for (let i = 0; i < queue.length; i++) {
+    const node = queue[i] as string;
     const hash = node.indexOf("#");
     if (hash >= 0) {
       const partId = node.slice(0, hash);
@@ -2083,8 +2082,11 @@ function pumpedBranchSources(net: Dwv, fit: RunFitting): { readonly parts: reado
     } else {
       continue;
     }
+    // Follow the existing drain tree upstream, not across the outlet to a
+    // different fixture. A connected force main can extend outside that tree.
     for (const nb of net.neighbours(node)) {
       if (seen.has(nb)) continue;
+      if (net.parent.has(node) && net.parent.has(nb) && net.parent.get(nb) !== node) continue;
       seen.add(nb);
       queue.push(nb);
     }
@@ -2105,6 +2107,9 @@ function pumpedBranchSources(net: Dwv, fit: RunFitting): { readonly parts: reado
  * (IPC 706.3).
  */
 function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
+  // Keep a custom profile's check active without attributing its rule to a different book.
+  const basis = net.rules.codeBasis;
+  const section = isIpc2021Basis(basis) ? "IPC 706.3" : "project double-fitting rule";
   const byFitting = new Map<string, Fixture[]>();
   for (const f of net.fixtures) {
     f.doubleEntry = doubleEntryOf(net, f);
@@ -2146,8 +2151,8 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
         anchorId: fittingId,
         systemId: fit.systemId,
         at: net.fittingAt(fit),
-        message: `Water closets ${closets.map((f) => f.name).join(" and ")} join back to back at the ${family?.name.toLowerCase() ?? "double sanitary tee"}, ${distances.join(", ")} (IPC 706.3)`,
-        cite: `${net.rules.codeBasis} / IPC 706.3`,
+        message: `Water closets ${closets.map((f) => f.name).join(" and ")} join back to back at the ${family?.name.toLowerCase() ?? "double sanitary tee"}, ${distances.join(", ")} (${section})`,
+        cite: `${basis} / ${section}`,
         fixHint: minMm > 0 ? `use a double fixture fitting (long-turn), or give each water closet at least ${net.rules.venting.backToBackWcMinIn} in. of horizontal drain to the double sanitary tee` : "use a double fixture fitting (long-turn)",
       });
     }
@@ -2172,8 +2177,8 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
         ? listed(parts.map((p) => p.mark.trim() || p.id))
         : listed(segs.map((s) => runLabel(net.els, s)));
       const message = parts.length > 0
-        ? `Pumped discharge from ${labelList} joins a ${fittingName} (IPC 706.3)`
-        : `Pumped run ${labelList} joins a ${fittingName} (IPC 706.3)`;
+        ? `Pumped discharge from ${labelList} joins a ${fittingName} (${section})`
+        : `Pumped run ${labelList} joins a ${fittingName} (${section})`;
       out.push({
         rule: "common-vent",
         code: "double_sanitary_tee_pumped_discharge",
@@ -2183,7 +2188,7 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
         systemId: fit.systemId,
         at: net.fittingAt(fit),
         message,
-        cite: `${net.rules.codeBasis} / IPC 706.3`,
+        cite: `${basis} / ${section}`,
         fixHint: "use a double fixture fitting, a double wye, or separate connections",
       });
     }

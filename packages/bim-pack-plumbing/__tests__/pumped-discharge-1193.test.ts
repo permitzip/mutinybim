@@ -127,6 +127,9 @@ describe("#1193 pumped discharge on double sanitary tees (IPC 706.3)", () => {
 
     checkStarter("builtin:plumbing-dishwasher@1", true, "w");
     checkStarter("builtin:plumbing-sump-pump@1", true, "out");
+    checkStarter("builtin:plumbing-sump-pump@1", false, "v");
+    checkStarter("builtin:plumbing-sump-pump@1", false, "power");
+    checkStarter("builtin:plumbing-dishwasher@1", false, "unknown");
     checkStarter("builtin:plumbing-sewage-ejector@1", true);
     // Gravity inlet into sewage ejector basin is an explicit "in" port, never a pumped discharge.
     checkStarter("builtin:plumbing-sewage-ejector@1", false, "in");
@@ -280,6 +283,11 @@ describe("#1193 pumped discharge on double sanitary tees (IPC 706.3)", () => {
     });
     expect(found[0]?.elementIds).toEqual(expect.arrayContaining(["cw-1-d-f2", "cw-1"]));
     expect(found[0]?.message).toMatch(/CW-1.*double sanitary tee.*\(IPC 706\.3\)$/);
+
+    const local = analyzeVentLayout(b.head, { ...DEFAULT_PLUMBING_CODE_RULES, codeBasis: "UPC 2021" })
+      .findings.find((f) => f.code === "double_sanitary_tee_pumped_discharge");
+    expect(local?.cite).toBe("UPC 2021 / project double-fitting rule");
+    expect(local?.message).not.toContain("IPC 706.3");
 
     // Turning off doubleSanitaryTeeProhibitPumped in plumbing_settings suppresses the finding.
     b.ok(

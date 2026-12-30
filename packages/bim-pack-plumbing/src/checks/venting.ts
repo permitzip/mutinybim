@@ -285,14 +285,14 @@ const DRAIN_DISCHARGE_SYSTEM_KINDS: ReadonlySet<string> = new Set([
  *  2. explicit part/type parameter `pumped_discharge` (`boolean`, e.g. on starter dishwashers/pumps or custom part types),
  *  3. known pumped starter connection type (`DW`, `CW`, `WM`, `ACW`, `SP`, or prefixed variants such as `DW-AM16`),
  *  4. existing lifted-flow pump discharge connector (`isPumpedDischargeConnector` from `@permitzip/bim-kernel`).
- * When `connectorId` is given and that port is an explicit `"in"` (gravity inlet into a basin), returns `false`.
+ * A port-specific query requires a real drain outlet. A pump vent, supply or gravity inlet never qualifies.
  */
 export function isPumpedDischargePart(els: Elements, part: PartInstance, connectorId?: string): boolean {
   const def = partDefOf(els, part);
   if (!def) return false;
   if (connectorId !== undefined) {
     const conn = def.connectors.find((c) => c.id === connectorId);
-    if (conn?.flowDirection === "in") return false;
+    if (!conn || conn.domain !== "pipe" || !DRAIN_DISCHARGE_SYSTEM_KINDS.has(conn.systemKind) || conn.flowDirection === "in") return false;
   }
   const packVal = part.values?.[PUMPED_DISCHARGE_PARAM];
   if (typeof packVal === "boolean") return packVal;

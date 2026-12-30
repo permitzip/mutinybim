@@ -181,7 +181,7 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
     "p105-pumped-stack-co",
   ];
   return [
-    // IPC 708.1.5: a cleanout near the base of each stack, 1 ft up, below the double fitting.
+    // Optional service access near the base of each stack, 1 ft up, below the double fitting.
     { type: "place_run_accessory", accessoryId: "p105-lav-stack-co", segmentId: `${DOUBLE_LAV_STACK}-s1`, atMm: Math.round(1 * FT), family: "dwv.cleanout_tee" },
     { type: "place_run_accessory", accessoryId: "p105-wc-stack-co", segmentId: `${DOUBLE_WC_STACK}-s1`, atMm: Math.round(1 * FT), family: "dwv.cleanout_tee" },
     { type: "place_run_accessory", accessoryId: "p105-pumped-stack-co", segmentId: `${DOUBLE_PUMPED_STACK}-s1`, atMm: Math.round(1 * FT), family: "dwv.cleanout_tee" },
@@ -211,6 +211,15 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
     ].map(({ id, element, at, t }: { id: string; element: string; at: { x: number; y: number }; t?: number }): Command => ({
       type: "add_drawing_item", itemId: `tag-p105-${id}`, ownerId: DOUBLE_FITTINGS_VIEW, shape: "tag", points: [at],
       tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope"], leader: true, anchorT: t ?? 0.6, mask: true },
+    })),
+    // The vent and drain project onto the same point. Put their service tags
+    // on opposite sides, leaving the double fitting and its branches visible.
+    ...[
+      { id: "drain-stack", element: `${DOUBLE_PUMPED_STACK}-s1`, at: pt(PUMPED_AT.x, PUMPED_AT.y - 2.4 * FT) },
+      { id: "vent-stack", element: "p105-pumped-vtr-s1", at: pt(PUMPED_AT.x, PUMPED_AT.y + 2.2 * FT) },
+    ].map(({ id, element, at }): Command => ({
+      type: "add_drawing_item", itemId: `tag-p105-${id}`, ownerId: DOUBLE_FITTINGS_VIEW, shape: "tag", points: [at],
+      tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.system_code"], leader: true, mask: true },
     })),
     ...[
       { id: "mark-cw", element: DOUBLE_PUMPED_WASHER, at: pt(PUMPED_AT.x + 3.2 * FT, PUMPED_AT.y + 2.2 * FT) },
@@ -243,7 +252,7 @@ export function showcaseDoubleFittingSheet(model: ModelState): readonly Command[
         { runs: [{ text: "2. WATER CLOSETS (TOP RIGHT). Two 3\" capped arms reach the 4\" stack through a double fixture fitting, the long-turn pattern asked for with fittings. The short-pattern double sanitary tee exception requires at least 18 in. of horizontal developed length from each closet outlet (IPC 706.3)." }] },
         { runs: [{ text: "3. DOUBLE WYE (BOTTOM LEFT). Two 2\" laterals join the sloped 4\" drain at one point from opposite sides, both at 45° in the direction of flow." }] },
         { runs: [{ text: "4. PUMPED DISCHARGE (BOTTOM RIGHT). Clothes washer CW-P105 (pumped_discharge: true) joins opposite lavatory LAV-P105 on a vented 2\" stack. Without any fitting override, routing picks a long-turn double fixture fitting by default; forcing a short-pattern double sanitary tee raises a common-vent finding (IPC 706.3). See pumped-discharge-double-fitting." }] },
-        { runs: [{ text: "Each stack has a cleanout tee 1 ft above its base (IPC 708.1.5), below this plan's view range, so it is not drawn here." }] },
+        { runs: [{ text: "For service access this example places a cleanout tee 1 ft above each stack base." }] },
       ],
     },
   ];
