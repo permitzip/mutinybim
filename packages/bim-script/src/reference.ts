@@ -10225,6 +10225,134 @@ export interface GameAddedWord {
   readonly kind: \`\${string}.\${string}\`;
   readonly [field: string]: unknown;
 }
+/** Local side face a column head shoulder notch opens toward. */
+export type ColumnNotchSide = "x+" | "x-" | "y+" | "y-";
+/** Planar bevel cut across a column's top face in its local turned frame. */
+export interface ColumnHeadBevel {
+  readonly kind: "bevel";
+  readonly offsetMm?: number;
+  readonly riseX: number;
+  readonly riseY: number;
+}
+/** Rectangular shoulder/seat notch cut down from one local side face of a column's top end. */
+export interface ColumnHeadNotch {
+  readonly kind: "notch";
+  readonly side: ColumnNotchSide;
+  readonly widthMm: number;
+  readonly depthMm: number;
+  readonly seatRiseX?: number;
+  readonly seatRiseY?: number;
+}
+export type ColumnHeadCut = ColumnHeadBevel | ColumnHeadNotch;
+export interface PlannedColumnCorner {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+export type MemberJointKind = "flush_bearing" | "notch" | "clearance" | "connector";
+export type MemberLowerFace = "head" | "notch_seat" | "top";
+export type MemberUpperFace = "underside";
+export interface MemberJointConnector {
+  readonly specification: string;
+  readonly partId?: string;
+}
+export interface MemberJointNotchSpec {
+  readonly side: ColumnNotchSide;
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly slopeSeat?: boolean;
+}
+export interface MemberJointSpec {
+  readonly lowerId: string;
+  readonly upperId: string;
+  readonly kind?: MemberJointKind;
+  readonly lowerFace?: MemberLowerFace;
+  readonly upperFace?: MemberUpperFace;
+  readonly clearance?: Measure;
+  readonly tolerance?: Measure;
+  readonly notch?: MemberJointNotchSpec;
+  readonly connector?: MemberJointConnector;
+  readonly id?: string;
+}
+export interface VerifyMemberJointOptions {
+  readonly tolerance?: Measure;
+}
+export interface MemberJointFinding {
+  readonly issue: string;
+  readonly message: string;
+  readonly elementIds: readonly string[];
+  readonly point: { readonly x: number; readonly y: number };
+  readonly zMm: number;
+}
+export interface MemberJointVerification {
+  readonly ok: boolean;
+  readonly status: "ok" | "mismatch" | "missing" | "phase" | "unverifiable";
+  readonly jointId: string;
+  readonly lowerId: string;
+  readonly upperId: string;
+  readonly jointKind: MemberJointKind;
+  readonly lowerFace: MemberLowerFace;
+  readonly upperFace: MemberUpperFace;
+  readonly expectedClearanceMm: number;
+  readonly toleranceMm: number;
+  readonly connectorSpecification?: string;
+  readonly connectorPartId?: string;
+  readonly coverage: "full" | "partial" | "none" | null;
+  readonly contactAreaMm2: number | null;
+  readonly lowerAreaMm2: number | null;
+  readonly coverageRatio: number | null;
+  readonly minDistanceMm: number | null;
+  readonly maxDistanceMm: number | null;
+  readonly maxGapMm: number | null;
+  readonly maxOverlapMm: number | null;
+  readonly lowPoint: { readonly x: number; readonly y: number; readonly z: number } | null;
+  readonly highPoint: { readonly x: number; readonly y: number; readonly z: number } | null;
+  readonly uncoveredPoint: { readonly x: number; readonly y: number; readonly z: number } | null;
+  readonly findings: readonly MemberJointFinding[];
+}
+export interface MemberJointModelNotchSpec {
+  readonly side: ColumnNotchSide;
+  readonly width: Measure;
+  readonly depth?: Measure;
+  readonly slopeSeat?: boolean;
+}
+export interface MemberJointModelSpec {
+  readonly jointId?: string;
+  readonly columnId?: string;
+  readonly targetId?: string;
+  readonly clearance?: Measure;
+  readonly mode?: "bevel" | "notch";
+  readonly notch?: MemberJointModelNotchSpec;
+}
+export interface MemberJointContactSummary {
+  readonly coverage: "full" | "partial" | "none";
+  readonly contactAreaMm2: number;
+  readonly lowerAreaMm2: number;
+  readonly coverageRatio: number;
+  readonly minDistanceMm: number | null;
+  readonly maxDistanceMm: number | null;
+  readonly maxGapMm: number | null;
+  readonly maxOverlapMm: number | null;
+}
+export interface MemberJointPreview {
+  readonly ok: boolean;
+  readonly reason?: string;
+  readonly jointId?: string;
+  readonly columnId: string;
+  readonly targetId: string;
+  readonly headCut?: ColumnHeadCut;
+  readonly before?: MemberJointContactSummary | null;
+  readonly after?: MemberJointContactSummary | null;
+  readonly cornerHeightsMm?: readonly PlannedColumnCorner[];
+  readonly note: string;
+}
+export type ColumnHeadCutSpec =
+  | { readonly kind: "bevel"; readonly offset?: Measure; readonly riseX: number; readonly riseY: number }
+  | { readonly kind: "notch"; readonly side: ColumnNotchSide; readonly width: Measure; readonly depth: Measure; readonly seatRiseX?: number; readonly seatRiseY?: number };
+export interface SetColumnHeadCutSpec {
+  readonly columnId: string;
+  readonly cut: ColumnHeadCutSpec | null;
+}
 /** What sets a rule off. A role left out: anyone. */
 export type GameWhen =
   | { readonly kind: "begin" }

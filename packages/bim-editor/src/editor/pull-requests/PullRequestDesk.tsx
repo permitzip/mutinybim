@@ -24,7 +24,7 @@ export interface PullRequestDraftPrefill {
 export interface PullRequestActions {
   readonly saving?: boolean
   readonly draftPrefill?: PullRequestDraftPrefill | null
-  readonly requestMergePreview?: () => Promise<MergePreview>
+  readonly requestMergePreview?: (targetId?: string) => Promise<MergePreview>
   readonly onOpenPullRequestBranch?: (branchId: string | null, pullId?: string) => void
   readonly onComparePullRequest?: (comparison: PinnedBranchComparison) => void
   readonly onMergePullRequest?: (proposalId: string) => Promise<void>
