@@ -6,7 +6,9 @@
  * One Node process, no framework; see README.md.
  */
 import { mainDrawing } from "./model-file-store";
-import { canRepresent, drawing, draftFields, freezeWalk, Showcases } from "./showcases";
+import { drawing, Showcases } from "./showcases";
+import { ReleaseRefusal, showcaseActions } from "./showcase-actions";
+import { showcaseRequestSchema } from "@permitzip/bim-script";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
 import { byteRange, mediaType, uploadInput } from "./uploads";
@@ -79,7 +81,8 @@ import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
 import type { LargeModelFile } from "./model-file-size";
 import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
-import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
+import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
 import { permissions } from "./organization-permissions";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
@@ -183,6 +186,8 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly approvalWaitMs?: number;
   /** How long an assistant's bim_apply_output works before it answers pending (tests shorten it; default from bim-mcp). */
   readonly applyAnswerMs?: number;
+  /** On a restart, how long tool calls about to end may still answer for themselves (tests shorten it). */
+  readonly restartGraceMs?: number;
   /** Where assistants' scripts run (tests pass a runner on this computer); default from the config. */
   readonly scripts?: HostedScripts;
   /** The key linked-host passes are kept under (tests); default MUTINYBIM_WEB_LINK_KEY. null: linked hosts off. */
@@ -417,6 +422,14 @@ function safeReturn(value: string | null | undefined, fallback = "/models"): str
  */
 const TOKEN_PAGE = { "referrer-policy": "strict-origin" } as const;
 
+/**
+ * #2390: a saved version's summary. Not kept by the browser or any cache, not
+ * indexed, and its address never leaves this site in a Referer header.
+ * "same-origin" rather than "no-referrer" so the page's own Log out form keeps
+ * its Origin header (see TOKEN_PAGE).
+ */
+const SAVED_VERSION_PAGE = { "cache-control": "private, no-store", "referrer-policy": "same-origin", "x-robots-tag": "noindex, nofollow" } as const;
+
 /** An error's code or name, for logs that must not repeat its message. */
 function errorCode(err: unknown): string {
   if (err instanceof Error) return "code" in err && (typeof err.code === "string" || typeof err.code === "number") ? String(err.code) : err.name;
@@ -539,6 +552,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const summaryOf = async (modelId: string) => models.summaryOf ? models.summaryOf(modelId) : summarize(await models.head(modelId));
   const revisionOf = async (baseModelId: string, modelId: string) => models.revisionOf
     ? models.revisionOf(baseModelId, modelId) : (await models.headFor(baseModelId, modelId))?.revision ?? null;
+  const releaseActions = showcaseActions({ origin: config.origin, db, models, revisionOf, fileStore, meshFiles,
+    releases: showcases, allowSave: (id) => releaseWrites.allow(id) });
   const canReviewPlan = async (personId: string, modelId: string): Promise<boolean> => {
     const baseId = baseModelOf(modelId);
     const found = await db.accessTo(personId, baseId);
@@ -2387,55 +2402,32 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const releaseRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/releases$/);
     if (releaseRoute?.[1] && (method === "GET" || method === "POST")) {
       if (!user) throw new Refusal(401, "Sign in to manage releases.");
-      const model = await ownModel(user, releaseRoute[1]);
-      if (model.is_template) throw new Refusal(404, NOT_YOURS);
-      const items = showcases.mine(model.id, user.id);
+      const modelId = releaseRoute[1];
       if (method === "GET") {
-        const revision = await reviewRevision(user, model.id, null);
-        const files = [];
-        for (const file of await db.files.of(model.id)) {
-          if (drawing(file, model.id, revision) && await mainDrawing(fileStore, file)) files.push(file);
-        }
-        const groups = (await db.organizations.read(user.id, model.id)).groups.filter(canRepresent);
+        const { model, revision, files, groups, items } = await releaseActions.options(user, modelId);
         return html(res, 200, releasesPage(config, user, model, revision, files, groups, items));
       }
       if (req.headers.origin !== config.origin) throw new Refusal(403, "Open releases in this app.");
       const form = await readForm(req);
       const action = form.get("action");
+      const id = form.get("id");
       const stale = new Refusal(409, "The snapshot or access changed. Reload releases and check again.");
-      if (action === "save") {
-        if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email first.");
-        if (!releaseWrites.allow(user.id)) throw new Refusal(429, "Wait a minute before saving another snapshot.");
-        const input = draftFields.safeParse({
-          title: form.get("title"), description: form.get("description"), organization: form.get("organization"),
-          slug: form.get("slug"), revision: Number(form.get("revision") ?? -1), file: form.get("file"),
-        });
-        if (!input.success) throw new Refusal(400, "Check the release title, description and project slug.");
-        const fields = input.data;
-        const group = fields.organization ? (await db.organizations.read(user.id, model.id)).groups.find(g =>
-          g.id === fields.organization && canRepresent(g)) : null;
-        if (fields.organization && !group) throw stale;
-        const file = fields.file ? await db.files.byId(fields.file) : null;
-        if (fields.file && (!file || !drawing(file, model.id, fields.revision) || !await mainDrawing(fileStore, file))) throw stale;
-        const source = await models.head(model.id);
-        if (source.revision !== fields.revision) throw stale;
-        const walk = await freezeWalk(source, meshFiles);
-        if (!walk) throw new Refusal(422, "Some shapes are missing or this walk exceeds the snapshot size limit.");
-        if (!await models.confirmSavedRevision(model.id, fields.revision)) throw stale;
-        await ownModel(user, model.id);
-        if (!showcases.save(model.id, user.id, { ...fields, company: group?.name ?? "", fileName: file?.name ?? "",
-          fileHash: file?.sha256 ?? "", omissions: walk.omissions }, walk)) {
-          throw new Refusal(409, "Snapshot storage is full. Remove an old snapshot and try again.");
-        }
+      if (action === "discard") {
+        await releaseActions.owner(user, modelId);
+        const item = showcases.mine(modelId, user.id).find(r => r.id === id);
+        if (!item || !showcases.discard(item)) throw stale;
       } else {
-        const item = items.find(r => r.id === form.get("id"));
-        if (!item) throw stale;
-        if (action === "publish") {
-          if (form.get("consent") !== "yes" || item.link || !await showcases.authorized(item)) throw stale;
-          if (!showcases.publish(item, form.get("listed") === "yes", form.get("portfolio") === "yes")) throw stale;
-        } else if (action === "withdraw") {
-          if (!item.link || item.link !== form.get("link") || !showcases.withdraw(item)) throw stale;
-        } else if (action !== "discard" || !showcases.discard(item)) throw stale;
+        const request = showcaseRequestSchema.safeParse(action === "save" ? {
+          action, requestId: form.get("requestId") ?? randomUUID(), title: form.get("title"), description: form.get("description"),
+          organization: form.get("organization") || undefined, slug: form.get("slug"), file: form.get("file") || undefined,
+        } : action === "publish" ? {
+          action, id, consent: form.get("consent") === "yes", listed: form.get("listed") === "yes", portfolio: form.get("portfolio") === "yes",
+        } : { action, id, link: form.get("link") });
+        if (!request.success) {
+          if (action === "save") throw new Refusal(400, "Check the release title, description and project slug.");
+          throw stale;
+        }
+        await releaseActions.run(user, modelId, Number(form.get("revision") ?? -1), request.data, true, async () => {});
       }
       return redirect(res, pathname);
     }
@@ -2508,6 +2500,45 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         : access === "owner" ? "They now own it." : "They no longer have access.";
       return html(res, 200, await shareView(user, model, {
         flash: { kind: "ok", text: removed ? `Removed ${removed.display_name}’s personal share. ${remaining}` : "There was no personal share to remove." } }));
+    }
+
+    // #2390: a read-only summary of one saved version, for someone the model is already shared with.
+    const savedVersionRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/saved-versions\/([A-Za-z0-9_-]{1,100})\/(0|[1-9][0-9]{0,15})\/([A-Za-z0-9_-]{5,64})$/);
+    if (user && method === "GET" && savedVersionRoute?.[1] && savedVersionRoute[2] && savedVersionRoute[3] && savedVersionRoute[4]) {
+      const [, modelId, versionId, revisionText, last] = savedVersionRoute;
+      const revision = Number(revisionText);
+      const forOwner = last === "share";
+      const pinned = { modelId, versionId, revision };
+      const missing = () => html(res, 404, messagePage(config, user, "Saved version unavailable",
+        "That saved version, or the share it was sent for, isn't available to this account.", { href: "/models", label: "Back to my models" }), SAVED_VERSION_PAGE);
+      if (!forOwner && !SHARE_MARKER.test(last)) return missing();
+      // The address names a share; it never grants one. Ask again after the slow read, so a share removed meanwhile counts.
+      const allowedModel = async (): Promise<ModelRow | null> => {
+        const found = await db.accessTo(user.id, modelId);
+        if (!found) return null;
+        if (forOwner) return found.access === "owner" ? found.model : null;
+        const share = (await db.sharesOf(modelId)).find((row) => row.user_id === user.id);
+        return share?.grant_id && savedVersionPath(pinned, share.grant_id) === pathname ? found.model : null;
+      };
+      if (!await allowedModel() || !models.savedVersionSummary) return missing();
+      let read;
+      try {
+        read = await models.savedVersionSummary(modelId, versionId, revision);
+      } catch (problem) {
+        if (!(problem instanceof SavedSummaryUnavailable)) throw problem;
+        if (!await allowedModel()) return missing();
+        return html(res, 409, messagePage(config, user, "Saved version unavailable", problem.message,
+          { href: "/models", label: "Back to my models" }), SAVED_VERSION_PAGE);
+      }
+      if (!read || !findSavedVersion([read.version], modelId, versionId, revision) || read.summary.revision !== revision) return missing();
+      const shares = forOwner ? (await db.sharesOf(modelId)).filter((share) => share.grant_id) : [];
+      // Ownership can change while reading the recipient list. Recheck before returning any names or links.
+      const model = await allowedModel();
+      if (!model) return missing();
+      if (!forOwner) return html(res, 200, savedVersionPage(config, user, model, read.version, read.summary), SAVED_VERSION_PAGE);
+      return html(res, 200, savedVersionSharePage(config, user, model, read.version, shares.map((share) => ({
+        name: share.display_name, email: share.email, link: new URL(savedVersionPath(read.version, share.grant_id), config.origin).href,
+      }))), SAVED_VERSION_PAGE);
     }
 
     // A model's stored files (#30): anyone who can open the model can list and download them, view-only included.
@@ -2585,6 +2616,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       let formOutcome: Awaited<ReturnType<typeof parseIssuedSheetFormPost>> | undefined;
       if (sheetShareFormRoute) {
+        if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email address before managing issued sheet links.");
         if (access === "view") throw new Refusal(403, "Only model owners and editors can manage issued sheet links.");
         formOutcome = await parseIssuedSheetFormPost(
           issuedSheetShareDeps,
@@ -2600,7 +2632,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         fileStore.describe(files),
         uploads?.list(model.id, page),
         uploads?.usage(user.id),
-        access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
+        user.email_confirmed_at && access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
       ]);
       const current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
@@ -3368,7 +3400,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           branchReview = { version, id: detail.id, review, model: target, actions: detail.actions };
         } catch { return unavailable(); }
       }
-      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
+      const pageData = JSON.stringify({ ...(branchReview && { branchReview }), canShareSavedVersions: pageAccess === "owner" && !!models.savedVersionSummary, accountReviewMarkers: !!(models.savedVersions && db.mainReviewMarker && db.setMainReviewMarker), modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, uploads: !!uploads, ifc: !!ifc, quoteLabel: config.quote?.label ?? null, access: pageAccess, mergeReviews: access !== "view", owner, colorScheme: user.color_scheme, ...(reviews && { reviewsEnabled: true }) }).replace(/</g, "\\u003c");
       const opening = branchReview && {
         title: branchReview.review.title, project: branchReview.review.project,
         mainRevision: branchReview.review.mainRevision, copyRevision: branchReview.model.revision,
@@ -3432,7 +3464,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const answered = startRequest(req);
     track(requestWithSession(req, res).finally(answered).catch(async (err: unknown) => {
       if (err instanceof ModelsBusy) err = new Refusal(503, err.message);
-      if (err instanceof Refusal) {
+      if (err instanceof Refusal || err instanceof ReleaseRefusal) {
         const user = await sessionUser(req).catch(() => null);
         if ((req.url ?? "").startsWith("/api/")) return json(res, err.status, { error: err.words });
         return html(res, err.status, messagePage(config, user, err.status === 404 ? "Not found" : "That didn't work", err.words, { href: user ? "/models" : "/", label: user ? "Back to my models" : "Home" }));
@@ -3872,6 +3904,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     canEditCopy: async (personId, modelId, access) => models.copyAdmission(baseModelOf(modelId), modelId, personId, access !== "view"),
     keepCopyExportBasis: (modelId, revision) => models.keepExactCopyRevision(baseModelOf(modelId), modelId, revision),
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
+    showcase: releaseActions.run,
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     bearerExportDownloads: !options.withVerifiedSession,
     describeFiles: fileStore.describe,
@@ -3884,6 +3917,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ...(figures ? { figures } : {}),
     ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
     ...(options.applyAnswerMs !== undefined ? { applyAnswerMs: options.applyAnswerMs } : {}),
+    ...(options.restartGraceMs !== undefined ? { restartGraceMs: options.restartGraceMs } : {}),
   });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
@@ -4000,6 +4034,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     guestLinks.close();
     for (const client of [...wss.clients, ...guestSockets.clients]) client.terminate();
+    // A tool call cut off here would reach its assistant as an empty answer.
+    await assistantTools.answerWaiting();
     // Disconnect streams before draining their handlers.
     server.closeAllConnections();
     try {

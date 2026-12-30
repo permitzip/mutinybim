@@ -123,6 +123,9 @@ export type { RiskBucket, RiskBucketKind, RiskChangeInput, RiskChanges, RiskLoca
 export { CONSTRUCTABILITY_CATEGORIES, CONSTRUCTABILITY_CATEGORY_WORDS } from "@permitzip/bim-lint";
 export type { ConstructabilityCategory, ConstructabilityFinding, ConstructabilityLevelRow, ConstructabilityNotChecked, ConstructabilityReview, ConstructabilityRuleRow } from "@permitzip/bim-lint";
 
+import { checkOperations, listOperations, removeOperation, saveOperation, type CheckOperationsSpec, type SaveOperationSpec, type SavedOperationEntry, type SavedOperationSummary, type SavedOperationsReport } from "./kit-saved-operations";
+export type { CheckOperationsSpec, SaveOperationDestinationSpec, SaveOperationPayloadSpec, SaveOperationSpec, SaveOperationStepSpec, SavedOperationEntry, SavedOperationSummary, SavedOperationsReport } from "./kit-saved-operations";
+
 export type { GutterCoverage, GutterCoverageSpec };
 export type { OpenSpaceBoundariesSpec, OpenSpaceBoundary, OpenSpaceBoundariesResult };
 export type { FloorFinishCoverage, FloorFinishCoverageSpec } from "./floor-finish-coverage";
@@ -141,7 +144,7 @@ export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResul
  * the wall, and any other linked element it meets, still is.
  */
 
-export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure", "door_clearance", "drawings", "duplicates", "nearby_family"] as const;
+export const CLASH_TYPES = ["hard", "self", "soft", "penetrations", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure", "door_clearance", "drawings", "duplicates", "nearby_family"] as const;
 export type ClashType = (typeof CLASH_TYPES)[number];
 
 /** An absent stair has no marker. */
@@ -245,6 +248,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   hard: ["clash-hard"],
   self: ["clash-self"],
   soft: ["clash-soft"],
+  penetrations: ["penetration"],
   // Mechanical also checks for missing air clearances and usable service space.
   clearance: ["clearance-intrusion", "equipment-air-clearance-missing", "equipment-service-space"],
   dedicated_space: ["dedicated-space-intrusion"],
@@ -267,7 +271,7 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1
 export interface ClashCheckSpec {
   /** "coordination" (default: hard and soft clashes, clearances), "default", "documents" or "issue". */
   readonly ruleset?: Ruleset;
-  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure": member against member, precast bearing and beam ends on nothing; "door_clearance": Beams, MEP and components in a door's swing or landing; "drawings": walls and columns off a linked CAD or vector PDF drawing; "duplicates": slabs, same-category parts or matching straight walls on one footprint and same-service pipes run twice; "nearby_family": same-level parts of one family under 1 m apart). */
+  /** Filter findings to specific clash categories ("hard", "self", "soft", "penetrations", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure": member against member, precast bearing and beam ends on nothing; "door_clearance": Beams, MEP and components in a door's swing or landing; "drawings": walls and columns off a linked CAD or vector PDF drawing; "duplicates": slabs, same-category parts or matching straight walls on one footprint and same-service pipes run twice; "nearby_family": same-level parts of one family under 1 m apart). */
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
   readonly minSeverity?: Severity;
@@ -1433,7 +1437,8 @@ function compareMergeClashes(
   const loaded = sources.filter(source => source.elements.length);
   const linkedUnread = links?.linkedUnread ?? [];
   const unloadedModelIds = sources.filter(s => !s.elements.length).map(s => s.modelId).sort();
-  const incomplete = links?.linkedIncomplete || linkedUnread.length > 0 || unloadedModelIds.length > 0;
+  const incomplete = links?.linkedIncomplete || linkedUnread.length > 0 || unloadedModelIds.length > 0 ||
+    sources.some(s => s.partlyRead);
   const ids = merged.writes.map(write => write.elementId);
   const reuse: ClashIndexReuse = { changedIds: new Set(ids) };
   // A type write reshapes its instances. Compare the same affected subjects on both sides.
@@ -2422,5 +2427,31 @@ export const checks = {
       if (error instanceof TypeError) throw new Error(`checks.compareRegisters: ${error.message}`);
       throw error;
     }
+  },
+  /**
+   * Save an ordered 3D straight-line move sequence on a placed part (what moves,
+   * optional payload dimensions, ordered 3D moves, elements temporarily removed
+   * per step, and optional destination). Later edits automatically recheck the
+   * swept volume via the `saved-operation-blocked` lint rule.
+   */
+  saveOperation(ctx: ScriptContext, spec: SaveOperationSpec): SavedOperationSummary {
+    return saveOperation(ctx, spec);
+  },
+  /** Remove a saved operation by id from a placed part. */
+  removeOperation(ctx: ScriptContext, partId: string, operationId: string): void {
+    removeOperation(ctx, partId, operationId);
+  },
+  /** List all saved operations stored in the model, or on one placed part. */
+  listOperations(ctx: ScriptContext, partId?: string): readonly SavedOperationEntry[] {
+    return listOperations(ctx, partId);
+  },
+  /**
+   * Evaluate saved operations against the current model using continuous 3D
+   * swept-volume collision checks along every step. Reports `clear`, `blocked`
+   * (with step number, blocking elements, and contact interval), or `unchecked`
+   * when any referenced element or required geometry is missing or unavailable.
+   */
+  checkOperations(ctx: ScriptContext, spec: CheckOperationsSpec = {}): SavedOperationsReport {
+    return checkOperations(ctx, spec);
   },
 };
