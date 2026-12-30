@@ -105,7 +105,7 @@ import { showcaseBucketCuts, showcaseBucketCutSheet, showcaseBucketGround } from
 import { showcasePool } from "./showcase-pool";
 import { showcaseRoad } from "./showcase-road";
 import { showcaseRoadGrading } from "./showcase-road-grading";
-import { showcaseRoadJunction } from "./showcase-road-junction";
+import { showcaseRoadJunction, showcaseRoadTrees } from "./showcase-road-junction";
 import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseZoningEnvelope } from "./showcase-zoning-envelope";
 import { showcaseCadastralParcel } from "./showcase-cadastral-parcel";
@@ -5351,9 +5351,16 @@ function buildShowcase(modelId: string): ModelState {
       at: { x: 60, y: 63 }, width: 280, textSize: 3,
       paragraphs: [
         { runs: [{ text: "ROOF SUPPORT   /   RTU-1", bold: true }] },
-        { runs: [{ text: "Run export-sheet-set-pdf to print this roof plan and M-101 together in one PDF." }] },
+        { runs: [{ text: "Run export-sheet-set-pdf or sheet-sets to print this roof plan and M-101 together in one PDF from the saved Mechanical Review Set." }] },
         { runs: [{ text: "Run linked-roof-seats for deck height and linked-clearance for service access. Linked depths measure bounds overlap. Verify in section." }] },
       ],
+    },
+    {
+      type: "create_sheet_set",
+      setId: "sheet-set-mech-review",
+      name: "Mechanical Review Set",
+      sheetIds: ["sheet-m201", "sheet-m101"],
+      purpose: "Review set",
     },
 
     // ---- Typical Unit Load Template + Synced Load Points (#656) ----
@@ -10163,6 +10170,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRoadGrading());
   // C-129: a side street joined to a through street.
   m = runCmds(m, showcaseRoadJunction());
+  // C-135: street trees placed by station, none where the junction opens the verge (#221).
+  m = runCmds(m, showcaseRoadTrees(m));
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());
   m = runCmds(m, showcaseFanOverShaftSheet());

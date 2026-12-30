@@ -340,6 +340,40 @@ export default defineScript({
 });
 ```
 
+## Review a coupled room study before running the solvers
+
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here.
+
+Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// The default case label is illustrative. Supply a trusted case ID for the active project.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    spaceId: { type: "text", label: "Space ID", default: "sp-217" },
+    caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
+    maxCellM: { type: "number", label: "Maximum cell width (m)", default: 0.5 },
+    start: { type: "number", label: "First zone interval (zero based)", default: 0 },
+    intervals: { type: "number", label: "Intervals", default: 2 },
+    substeps: { type: "number", label: "Air steps per interval", default: 600 },
+  },
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps }) {
+    if (!ctx.model.find(spaceId)) {
+      ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
+      return;
+    }
+    ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
+      spaceId, caseId, maxCellM, start, intervals, substeps,
+    }));
+  },
+});
+```
+
 ## Generate a structured mesh for a rectangular room
 
 Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.
@@ -39643,6 +39677,71 @@ export default defineScript({
 });
 ```
 
+## Plant street trees by station and check the corner
+
+Two streets and a T-junction, a tree every 30 ft on the verge except where the junction opens it, and a clear-vision triangle whose trees are taken out.
+
+Run it: `npm run example -- road-points`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/road-points.ts`](../../packages/bim-script/examples/road-points.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-points
+ * Plants trees along a street's verge by station, leaves out the ones a junction has no verge for, then checks the
+ * corner's clear-vision triangle and takes out the trees that stand in it.
+ *
+ * The strips, spacing, triangle and height band are made up. Use the ones your street authority gives.
+ */
+import { building, civil, defineScript, units, type RoadStripSpec } from "@permitzip/bim-script";
+
+const ft = units.ft, inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Plant sample street trees at set stations along a road, clear of its junction." });
+    const level = building.level(ctx, { name: "Street trees", elevation: ft(0) });
+    const elm = civil.alignment(ctx, { name: "Elm Street", level, points: [{ x: ft(0), y: ft(0) }, { x: ft(300), y: ft(0) }] });
+    const oak = civil.alignment(ctx, { name: "Oak Lane", level, points: [{ x: ft(150), y: ft(-120) }, { x: ft(150), y: ft(0) }] });
+    const strips: RoadStripSpec[] = [
+      { use: "lane", width: ft(12), depth: inch(8), material: "civil.asphalt_paving" },
+      { use: "curb", width: inch(6), step: inch(6), depth: inch(18), material: "civil.concrete_sidewalk" },
+      { use: "verge", width: ft(4), depth: inch(6), material: "civil.turf_lawn" },
+    ];
+    const through = civil.road(ctx, { alignment: elm, name: "Elm Street", both: strips });
+    const side = civil.road(ctx, { alignment: oak, name: "Oak Lane", both: strips });
+    civil.junction(ctx, { name: "Elm at Oak", through, side, radius: { left: ft(15), right: ft(15) } });
+
+    // The right-hand verge, where Oak Lane comes in. Offsets are + left of travel.
+    const spots = civil.roadPoints(ctx, { road: through, along: { offset: ft(-14.5), every: ft(30), from: ft(30), to: ft(270) } }).points;
+    const plant = (id: string, x: number, y: number) => {
+      civil.plant(ctx, { id, species: "royal_palm", level, at: { x: units.mm(x), y: units.mm(y) } });
+      ctx.edit({ type: "set_element_class", elementIds: [id], classId: "civil.plant" });
+      ctx.edit({ type: "set_element_values", elementIds: [id], values: { "civil.plant_height_ft": 25, "civil.plant_spread_ft": 10 } });
+    };
+    const planted = spots.filter((p) => p.status === "on_strip" && p.use === "verge");
+    for (const p of planted) if (p.x !== null && p.y !== null) plant(`tree-${Math.round(p.stationMm / 304.8)}`, p.x, p.y);
+    ctx.report("Trees", { planted: planted.map((p) => p.station), leftOut: spots.filter((p) => !planted.includes(p)).map((p) => ({ station: p.station, why: p.status })) });
+
+    // The triangle runs back along each street's lane edge from where the two edges cross.
+    const [near] = civil.roadPoints(ctx, { road: through, at: [{ station: ft(76), offset: ft(-12) }] }).points;
+    const [up] = civil.roadPoints(ctx, { road: side, at: [{ station: ft(78), offset: ft(12) }] }).points;
+    if (!near || !up || near.x === null || near.y === null || up.x === null || up.y === null) throw new Error("Both ends of the triangle must be on their roads.");
+    const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const look = () => civil.clearVision(ctx, {
+      corner: at(up.x ?? 0, near.y ?? 0), ends: [at(near.x ?? 0, near.y ?? 0), at(up.x ?? 0, up.y ?? 0)],
+      band: { bottom: inch(30), top: ft(8) }, above: { elevation: ft(0) }, basis: "Sample triangle and band for this example, not a rule",
+    }).findings.map((f) => ({ id: f.id, status: f.status }));
+    const before = look();
+    for (const { id } of before) ctx.edit({ type: "delete_elements", ids: [id], policy: "disconnect" });
+    ctx.report("Clear vision", { before, after: look() });
+    ctx.label("Plant street trees by station");
+  },
+});
+```
+
 ## Join a side street to a through street
 
 Two streets that share a curb and sidewalk, a T-junction with a different radius at each corner, and a sheet with its plan and live quantities. It reads the roads as nodes and edges, before and after.
@@ -51653,6 +51752,60 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "pdf", scope: { sheets }, fileName: "Review.pdf" });
+  },
+});
+```
+
+## Save a named ordered sheet set and print it to PDF
+
+Saves a reusable native sheet_set element in authored print order with documents.sheetSet, updates its order with documents.updateSheetSet, reads saved sets with documents.sheetSets, and exports a combined PDF from that saved set.
+
+Run it: `npm run example -- sheet-sets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-sets.ts`](../../packages/bim-script/examples/sheet-sets.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Save a reusable named, ordered sheet set (`kind: "sheet_set"`), inspect saved
+ * sets, reorder it, and export a combined vector PDF in the set's authored order.
+ *
+ * Run it: `npm run example -- sheet-sets`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Save a named, ordered Permit Set for repeatable combined PDF printing." },
+  reads: { kinds: ["sheet", "sheet_set"] },
+  parameters: {},
+  run(ctx) {
+    const existing = ctx.model.ofKind("sheet");
+    const first = existing[0]?.id ?? documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });
+    const second = existing[1]?.id ?? documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
+
+    const setId = documents.sheetSet(ctx, {
+      name: "Permit Review Set",
+      sheets: [second, first],
+      purpose: "Permit review",
+    });
+    documents.updateSheetSet(ctx, setId, {
+      name: "Permit Set",
+      sheets: [first, second],
+      purpose: "Permit",
+    });
+
+    const saved = documents.sheetSets(ctx);
+    ctx.report("Saved sheet sets", saved.map((s) => ({
+      id: s.id,
+      name: s.name,
+      purpose: s.purpose,
+      sheets: s.sheets.map((m) => `${m.number ?? m.id} (${m.id})`),
+    })));
+    documents.exportModel(ctx, {
+      format: "pdf",
+      scope: { sheetSet: setId },
+      fileName: "Permit-Set.pdf",
+    });
+    ctx.label("Save ordered Permit Set and queue PDF export");
   },
 });
 ```

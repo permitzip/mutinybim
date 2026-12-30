@@ -863,6 +863,34 @@ copies and persists through **Update file** on the same link. Check alignment
 again if the replacement has a different origin. To revert, preview the old
 values against the current link revision and request approval again.
 
+To link an IFC file that is already on the model's **Files** page without
+re-uploading it, use the built-in `host.ifc-link` script on Main. Get examples
+with `bim_script_reference({topic:"ifc-link"})`:
+
+```js
+const target = {
+  model_id, branch: "main", script: { key: "host.ifc-link", version: "1" },
+};
+await bim_check_output(target);
+const { files } = await bim_run_script(target);
+const chosen = files.find(f => !f.linked && f.linkable);
+const preview = await bim_run_script({
+  ...target,
+  values: { fileId: chosen.fileId, label: chosen.name, discipline: "architecture" },
+});
+await bim_apply_output(preview.apply_with.args);
+```
+
+Viewers can list IFC files and see which are already linked; linking requires
+edit access and human approval every time. Scripts pass only a `fileId` from
+the list and never read file bytes. Linking converts the IFC file for viewing
+through the same service as **Link a model** and `mutiny files ifc-link` (one
+conversion at a time, up to 10 minutes). Long conversions return
+`status: "pending"` (`waiting_for: "converting"`) so the assistant can poll
+with the exact same `apply_with.args` or list files again; concurrent
+conversions and invalid IFC files return clear refusals. Adding a new version
+to an existing link and unlinking stay in **Linked models** and the CLI.
+
 For personal storage, configure the linked-host encryption key. Under
 **Settings → Storage → Bring your own bucket**, connect a private AWS S3,
 Cloudflare R2 or Supabase S3 bucket. Grant read, write and delete within
