@@ -102,4 +102,6 @@ export const SHOWCASE_LOAD_PATH_WARNINGS: readonly string[] = [
   `s610-eave-beam's section "Beam" isn't in the catalogue, so its own weight isn't counted`,
   `s610-eave-west's section "" isn't in the catalogue, so its own weight isn't counted`,
   `s610-eave-east's section "" isn't in the catalogue, so its own weight isn't counted`,
+  // The A-1177 layout obstacle states the column envelope only.
+  "a1177-column's section \"\" isn't in the catalogue, so its own weight isn't counted",
 ].sort();
