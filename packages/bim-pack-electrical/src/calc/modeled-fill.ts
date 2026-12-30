@@ -7,6 +7,7 @@ import {
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-kernel/packs";
 import { modelCodeOutsideNec } from "../connections/recorded-code";
 import { linkConstruction } from "../catalog/feeder-types";
+import { PVC_SCHEDULE } from "../conduit/installation";
 import { conduitProduct, conduitTradeSize } from "../conduit/products";
 import { adjustmentFactor, installedConduitFill, type FillConductor } from "./nec";
 
@@ -182,10 +183,14 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
       ...subject, status: "unverified" as const, reason, adjustment: { status: "unverified" as const, reason },
     });
     if (segment?.kind !== "run_segment" || segment.domain !== "conduit" || segment.size.shape !== "conduit") return unknown("Select a modeled conduit segment.");
-    const { conduitType, tradeSizeMm } = segment.size;
+    const { conduitType: material, tradeSizeMm } = segment.size;
+    // Use the installed segment, never the feeder's proposed schedule, for internal area.
+    const schedule = segment.values?.[PVC_SCHEDULE];
+    if (material !== "pvc" && schedule !== undefined) return unknown("Clear the PVC schedule on this non-PVC segment.");
+    const conduitType = material !== "pvc" ? material : schedule === "40" ? "pvc40" : schedule === "80" ? "pvc80" : "pvc";
     if (conduitProduct(conduitType)?.isCable) return unknown("Cable assemblies require their own dimensions and rules.");
     if (conduitType === "pvc") return unknown("The modeled PVC segment has no recorded schedule (40 or 80).");
-    if (conduitType !== "emt" && conduitType !== "fmc") return unknown(`No installed Table 4 data for ${conduitType.toUpperCase()}.`);
+    if (conduitType !== "emt" && conduitType !== "fmc" && conduitType !== "pvc40" && conduitType !== "pvc80") return unknown(`No installed Table 4 data for ${conduitType.toUpperCase()}.`);
     const trade = conduitTradeSize(tradeSizeMm);
     if (!trade) return unknown("Unlisted trade size.");
     if (!links.length) return unknown("No circuits or feeders assigned to this segment.");
@@ -247,8 +252,8 @@ export function conduitFillReader(model: Pick<ModelState, "elements">) {
       } as const;
     }
     const result = installedConduitFill(nec, conduitType, trade.metric, conductors);
-    if (result.status === "unverified") return { ...unknown(result.reason), conduitType };
-    return { ...subject, conduitType, ...result, phaseOnlyLinkIds, extraConductors, adjustment: carryingScreen(nec, carrying, unresolvedNeutralLinkIds, extraConductors) };
+    if (result.status === "unverified") return { ...unknown(result.reason), conduitType } as const;
+    return { ...subject, conduitType, ...result, phaseOnlyLinkIds, extraConductors, adjustment: carryingScreen(nec, carrying, unresolvedNeutralLinkIds, extraConductors) } as const;
   };
 }
 
