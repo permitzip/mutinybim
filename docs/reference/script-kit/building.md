@@ -145,6 +145,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setStile`](#buildingsetstile): Set the width of the stiles, the uprights beside the glass of glazed or sliding doors.
 - [`building.stile`](#buildingstile): Read the width of the stiles beside a glazed or sliding door's glass, which the rail over it matches, mm, as it is drawn: the door's own, else its type's, else 60 mm.
 - [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional door and return its id.
+- [`building.overheadDoor`](#buildingoverheaddoor): Create a commercial sectional (ohdoor.sectional: standard, high_lift, vertical_lift, follow_roof) or rolling coiling (ohdoor.rolling: hood, jamb guides, operator) overhead door with 3D tracks/hood, torsion shaft, electrical operator parameters and generic planning clearance zones (requires the @permitzip/bim-pack-ohdoor opt-in add-on).
 - [`building.doorTravel`](#buildingdoortravel): Read a door’s nominal travel in Walk.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
 - [`building.floorOpening`](#buildingflooropening): Cut a through-hole in an existing floor slab.
@@ -6240,6 +6241,34 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", highLift: units.in(18), sections: 6, operator: "jackshaft", operatorSide: "right" });
+  },
+});
+```
+
+</details>
+
+## building.overheadDoor
+
+Create a commercial sectional (ohdoor.sectional: standard, high_lift, vertical_lift, follow_roof) or rolling coiling (ohdoor.rolling: hood, jamb guides, operator) overhead door with 3D tracks/hood, torsion shaft, electrical operator parameters and generic planning clearance zones (requires the @permitzip/bim-pack-ohdoor opt-in add-on). Verify all generic planning clearances against project and manufacturer submittal.
+
+```ts
+overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string
+```
+
+Topics: overhead door, sectional door, rolling door, coiling door, dock door, vertical lift, follow roof, high lift, hood, tracks, torsion shaft, jackshaft, trolley, headroom, backroom, sideroom, operator
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const highLift = building.overheadDoor(ctx, { kind: "sectional", wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(10), mark: "OHD-1", liftType: "high_lift", highLift: units.in(48), trackRadius: units.in(15), operator: "jackshaft", operatorSide: "right", operatorVoltageV: 208, operatorPhase: "3", operatorHp: 0.75 });
+    const rolling = building.overheadDoor(ctx, { kind: "rolling", wall: walls.element(1), along: units.ft(22), width: units.ft(10), height: units.ft(10), mark: "OHD-2", operator: "jackshaft", operatorSide: "right" });
   },
 });
 ```

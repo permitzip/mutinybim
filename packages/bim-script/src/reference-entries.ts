@@ -3486,6 +3486,13 @@ export default defineScript({
     topics: ["sectional door", "overhead door", "garage door", "high lift", "headroom", "backroom", "sideroom", "operator service"],
   },
   {
+    name: "building.overheadDoor",
+    summary: "Create a commercial sectional (ohdoor.sectional: standard, high_lift, vertical_lift, follow_roof) or rolling coiling (ohdoor.rolling: hood, jamb guides, operator) overhead door with 3D tracks/hood, torsion shaft, electrical operator parameters and generic planning clearance zones (requires the @permitzip/bim-pack-ohdoor opt-in add-on). Verify all generic planning clearances against project and manufacturer submittal.",
+    signature: "overheadDoor(ctx: ScriptContext, spec: OverheadDoorSpec): string",
+    example: layout(`${WALLS}\n    const highLift = building.overheadDoor(ctx, { kind: "sectional", wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(10), mark: "OHD-1", liftType: "high_lift", highLift: units.in(48), trackRadius: units.in(15), operator: "jackshaft", operatorSide: "right", operatorVoltageV: 208, operatorPhase: "3", operatorHp: 0.75 });\n    const rolling = building.overheadDoor(ctx, { kind: "rolling", wall: walls.element(1), along: units.ft(22), width: units.ft(10), height: units.ft(10), mark: "OHD-2", operator: "jackshaft", operatorSide: "right" });`),
+    topics: ["overhead door", "sectional door", "rolling door", "coiling door", "dock door", "vertical lift", "follow roof", "high lift", "hood", "tracks", "torsion shaft", "jackshaft", "trolley", "headroom", "backroom", "sideroom", "operator"],
+  },
+  {
     name: "building.doorTravel",
     summary: "Read a door’s nominal travel in Walk. Each group turns about a plan pivot (positive degrees counterclockwise) or shifts in model mm. For overhead doors the shift gives the bottom hinge’s rise while the panels follow their tracks in Walk. An empty list means no defined travel. Face the doorway within 2.4 m and press E to open or close it.",
     signature: "doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]",

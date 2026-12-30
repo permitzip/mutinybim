@@ -9,6 +9,8 @@ export function velocityPlans(): Command[] {
     { type: "create_sheet", sheetId, number: "M-715", name: "VELOCITY PLAYBACK (SYNTHETIC)", discipline: "mechanical", group: "Mechanical", sortOrder: 715 },
     { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Occupied seats    occupied-air-speed checks all frames on the lower velocity plan." }] }] },
+    { type: "create_text_note", itemId: "note-cfd-mesh-check", ownerId: sheetId, at: { x: 58, y: 43 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Numerical checks    cfd-mesh-check compares mass balance, residuals and probe speeds." }] }] },
     { type: "create_text_note", itemId: "note-supply-layouts", ownerId: sheetId, at: { x: 58, y: 60 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Supply options    supply-layouts checks air speeds and temperatures at each seat." }] }] },
     ...plans.map((viewId, i): Command => ({
