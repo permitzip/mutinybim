@@ -1430,6 +1430,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("tracer-volume"),
   },
   {
+    name: "thermal.rankThermostats",
+    summary: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.",
+    topics: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
+    searchPhrases: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
+    signature: "rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult",
+    example: kitExampleSource("thermostat-sites"),
+  },
+  {
     name: "thermal.setVelocitySlice",
     summary: "Run OpenFOAM separately or use another external CFD solver, then draw a speed grid on a floor plan and its sheets. Use reads: { all: true }. Give a rectangular grid up to 64 by 64, cell centre speeds in m/s, null for masked or outside cells. The first centre is (x0Mm, y0Mm). Columns advance by dxMm in model +X, rows by dyMm in +Y. zMm is absolute elevation. Leave 22 mm of paper clear below the grid in a plan at least 170 by 50 mm. The default 'low' scale starts bands at 0, 0.002, 0.005, 0.01, 0.02, 0.05 and 0.1 m/s. Set scale to 'room' for 0, 0.05, 0.1, 0.15, 0.2, 0.3 and 0.5 m/s. A refresh keeps the scale unless you change it. These fixed bands describe speed only. To refresh, give the displayed replacesRunId, a new runId, a later UTC ranAt and the same space and grid. The external simulation and mask are supplied by you. Changes since import to the space, level, site or watchedIds hide the field until refreshed.",
     topics: ["thermal", "CFD", "OpenFOAM", "speed slice", "velocity heatmap", "external CFD", "airflow map"],
@@ -19181,6 +19189,25 @@ export interface CompileEpJsonResult {
   readonly buildingNorthAxisDeg: number;
 }
 /** The hours of rooms' people, lights and equipment (\`thermal.roomGainSchedule\`). */
+export interface RankThermostatsSpec {
+  readonly maxBiasK: number;
+  readonly cases: readonly { readonly id: string; readonly runId: string; readonly occupiedC: number; readonly weight: number }[];
+  readonly sites: readonly {
+    readonly id: string; readonly xyzMm: readonly [number,number,number];
+    /** Surveyed access, sunlight, supply jet and host constraints. */
+    readonly blockers: readonly string[];
+    readonly readingsC: Readonly<Record<string, number>>;
+  }[];
+}
+export interface RankThermostatsResult {
+  readonly proposedSite: string | null;
+  readonly ranked: readonly {
+    readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly worstK: number; readonly rmsK: number;
+    readonly biases: readonly { readonly runId: string; readonly caseId: string; readonly biasK: number }[];
+  }[];
+  readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
+}
+
 export interface RoomGainScheduleSpec {
   readonly rooms: readonly string[];
   /** An operating schedule's key, "always_on" for rooms that run all night, or null to follow the unit that serves them. */
