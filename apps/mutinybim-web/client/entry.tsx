@@ -174,7 +174,7 @@ const host = {
     providerId: localHost.identity.provider?.id ?? 'host', userId: data.userId, modelId: data.modelId,
   }) : localHost.preferences,
   capabilities: {
-    ...localHost.capabilities, hostName: 'MutinyBIM',
+    ...localHost.capabilities, hostName: 'MutinyBIM', browserPrintSets: true,
     ...(data.accountReviewMarkers ? { reviewerProgress: 'account' as const, accountReviewModelId: data.modelId } : { reviewerProgress: undefined }),
   },
 }

@@ -329,6 +329,8 @@ import {
   readStyledGanttCells,
   readStyledGanttLayout,
   reviewStyledGantt as reviewWorkbookGantt,
+  pdfGanttSourceOf,
+  reviewPdfGantt as reviewPdfGanttLayout,
   SCHEDULE_VARIES_TEXT,
   reviewNativeStageDateRebase,
   scheduleProfile,
@@ -359,6 +361,7 @@ import {
   type ScheduleBaselinePin,
   type ScheduleRebasePreview,
   type StyledGanttReview,
+  type PdfGanttReview,
 } from "@permitzip/bim-kernel/schedules";
 export type { ScheduleCsvExport, ScheduleCsvExportColumn, ScheduleCsvProtectedCell, ScheduleCsvSkippedColumn } from "@permitzip/bim-kernel/schedules";
 export type { ScheduleCsvCell, ScheduleCsvCheck, ScheduleCsvCheckLine, ScheduleCsvCheckSpec, ScheduleCsvCheckStatus, ScheduleCsvColumnMap, ScheduleCsvFillSpec, ScheduleCsvLine, ScheduleCsvLineStatus, ScheduleCsvReceipt } from "@permitzip/bim-kernel/schedules";
@@ -2432,7 +2435,7 @@ function viewTemplateIn(model: ModelState, ref: string): ViewTemplateElement {
 }
 
 export interface SheetSetSpec {
-  /** Optional explicit sheet set element id (deterministic `ctx.id("sset")` used when omitted). */
+  /** Match only this sheet set ID when supplied. Omit it to match by name or create a new set with a generated ID. */
   readonly id?: string;
   /** Unique display name of the sheet set (case-insensitive, e.g. `"Permit Set"`). */
   readonly name: string;
@@ -2475,9 +2478,16 @@ const UPDATE_SHEET_SET_OPTIONS = knownOptionKeys<UpdateSheetSetSpec>({
   name: true, sheets: true, purpose: true,
 });
 
+function sheetSetById(model: ModelState, id: string): SheetSet | null {
+  // Untyped script values such as ["permit"] must not become an element key through coercion.
+  if (typeof id !== "string" || !id.trim()) throw new ScriptRunError("A sheet set reference must be a non-empty string.");
+  const byId = model.elements[id];
+  return byId && byId.kind === "sheet_set" && !byId.deleted ? byId : null;
+}
+
 function sheetSetIn(model: ModelState, ref: string): SheetSet {
-  const byId = model.elements[ref];
-  if (byId && byId.kind === "sheet_set" && !byId.deleted) return byId;
+  const byId = sheetSetById(model, ref);
+  if (byId) return byId;
   const lower = ref.trim().toLowerCase();
   const byName = elementsOfKind(model.elements, "sheet_set").find(
     (s) => !s.deleted && s.name.trim().toLowerCase() === lower,
@@ -5264,11 +5274,9 @@ export const documents = {
     assertKnownOptions(spec, SHEET_SET_OPTIONS, "documents.sheetSet");
     const { existing, sheetIds } = onWorking(ctx, "documents.sheetSet", (m) => {
       let match: SheetSet | null = null;
-      if (spec.id) {
-        const byId = m.elements[spec.id];
-        if (byId && byId.kind === "sheet_set" && !byId.deleted) match = byId;
-      }
-      if (!match) {
+      if (spec.id !== undefined) {
+        match = sheetSetById(m, spec.id);
+      } else {
         const lower = spec.name.trim().toLowerCase();
         match = elementsOfKind(m.elements, "sheet_set").find(
           (s) => !s.deleted && s.name.trim().toLowerCase() === lower,
@@ -5801,6 +5809,28 @@ export const documents = {
   reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview {
     try { return reviewWorkbookGantt(readStyledGanttCells(cells), readStyledGanttLayout(layout)); }
     catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /**
+   * Reads a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the
+   * linked PDF; each row is one band with an id, a label, a start and an exclusive end, and each endpoint is
+   * `{ state: "confirmed", locator, date }` or `{ state: "pending", locator }`, where `locator` is a region on the
+   * linked page. Each row comes back confirmed, pending or invalid with the reason. Read only: it reads no pixels,
+   * opens no file and guesses no dates.
+   */
+  reviewPdfGantt(ctx: ScriptContext, layout: { readonly source: { readonly underlayId: string }; readonly rows: readonly unknown[] }): PdfGanttReview {
+    return onWorking(ctx, "documents.reviewPdfGantt", (model) => {
+      const underlayId = layout?.source?.underlayId;
+      const underlay = typeof underlayId === "string" ? model.elements[underlayId] : undefined;
+      const source = pdfGanttSourceOf(underlay);
+      if (!source) {
+        if (isLiveElement(underlay) && underlay.kind === "drawing_underlay") {
+          throw new ScriptRunError(`documents.reviewPdfGantt: ${underlay.source.name} is a ${underlay.source.format.toUpperCase()} file. Link the programme as a PDF.`);
+        }
+        throw new ScriptRunError(`documents.reviewPdfGantt: "${String(underlayId)}" is no linked drawing this script read. Add "drawing_underlay" to reads.kinds and pass the PDF's id from documents.underlays.`);
+      }
+      try { return reviewPdfGanttLayout({ rows: layout.rows }, source); }
+      catch (error) { throw new ScriptRunError(`documents.reviewPdfGantt: ${error instanceof Error ? error.message : String(error)}`); }
+    });
   },
   /** Record a construction RFI, assumption, or field-verify question anchored to model elements or a plan point. */
   addQuestion(
