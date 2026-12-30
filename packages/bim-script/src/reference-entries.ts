@@ -2608,6 +2608,13 @@ export default defineScript({
     topics: ["edit rafter insulation", "change insulation thickness", "resize insulation"],
   },
   {
+    name: "building.rafterInsulationBays",
+    summary: "Read-only detection of candidate insulation bays between straight parallel rafters on one selected planar roof face. Projects existing rafters onto the roof plane, sorts them across the slope, and measures the actual clear gap between adjacent inner rafter faces (not nominal spacing). Uses explicit startEdge/endEdge when supplied, or unambiguous transverse end framing or straight perpendicular roof face edges otherwise. Flags missing or skewed boundaries, non-parallel rafters, roof openings (native holes and hosted voids), framing obstructions, and existing insulation as needs_review without modifying the model. Each unambiguous candidate includes a placement object ready to pass directly to building.rafterInsulation with material and thickness. Read levels, beams, element_type, architecture.roof and architecture.rafter_insulation (or reads: { all: true } to also check walls, columns, parts and MEP runs).",
+    signature: "rafterInsulationBays(ctx: ScriptContext, spec: RafterInsulationBaysSpec): RafterInsulationBaysPreview",
+    example: kitExampleSource("rafter-insulation-bays"),
+    topics: ["detect insulation bays", "candidate insulation bays", "roof insulation bays", "rafter insulation bays", "find rafter bays", "rafter clear width", "rafter spacing", "roof face insulation", "insulation bay preview"],
+  },
+  {
     name: "building.stair",
     summary: "A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings, two flights equal or unequal (`flightRisers: [9, 15]`). Returns its id. Drawn at the sizes given: `width`, `tread`, `landingDepth` and `wellGap` (a U: the width between walls less both flights) are never stretched to a code minimum; `checks.buildingCode` reports what falls short (example stair-given-sizes). `from` to `to` is the run, Flight 1 of an L or U or the whole run of a straight stair, and sets the tread; with `tread`, `to` sets only the direction. Set arrivalSlabId to check the last flight against a specific native slab. The level controls rise even when the arrival is bound. To move one later on its own level, give `set_element_placement` a line on that level (start, end, zero offsets): the stair keeps its id, width, tread on a run of the same length, values, risers, zone, group and phases, and its run is checked for the risers it has (example stair-move). To put it on another level, draw it again.",
     signature: "stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly tread?: Measure; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string",
@@ -6988,6 +6995,13 @@ export default defineScript({
     topics: ["stage dates", "baseline", "schedule", "approval", "dependencies"],
   },
   {
+    name: "documents.reviewPdfGantt",
+    summary: "Read a programme from a linked PDF Gantt chart by dates a person confirmed on the page. `source.underlayId` is the linked PDF. Each row is one band: an id, a label, a start and an exclusive end. Each endpoint is `{ state: \"confirmed\", locator, date }` or `{ state: \"pending\", locator }`; `locator` is `{ kind: \"pdf_page\", page, region: { left, top, right, bottom } }` in fractions of the page from its top left, on the page the underlay links. Each row comes back `confirmed` (both dates, end after start), `pending` (names the endpoints still waiting) or `invalid` with the reason: a repeated id, a date that is not a real day, an empty region, a region on another page, or an end not after its start. Repeated labels stay separate bands. Read only: it reads no pixels, opens no file and guesses no dates. Turn confirmed bands into construction stages yourself, with a preview and approval.",
+    signature: "reviewPdfGantt(ctx: ScriptContext, layout: { readonly source: { readonly underlayId: string }; readonly rows: readonly unknown[] }): PdfGanttReview",
+    example: kitExampleSource("pdf-gantt-anchors"),
+    topics: ["pdf", "gantt", "programme", "construction schedule", "planned dates", "pdf schedule", "bar chart", "confirm dates"],
+  },
+  {
     name: "documents.reviewStyledGantt",
     summary: "Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend. Pass the JSON from `mutiny schedule gantt --evidence` and its layout. Reports exact cells, dates and unknowns. An exact-source header confirmation is distinct from a date read from the workbook. It opens no workbook, edits no model, and does not infer progress.",
     signature: "reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview",
@@ -10272,7 +10286,7 @@ const authoredRecipes = defineRecipes([
   {
     name: "A part on its side",
     task: "part on its side",
-    summary: "Lay a part on its side (mount: \"on_side\"). A part type's extrusion (an outline pushed up: every prism brought in from IFC, and many catalogue parts) then lies along the part's x, its outline the cross-section, from the part's point back along x for the extrusion's height. The 3D view, sections, elevations, picking, clash, mesh export and IFC export keep that shape; plan, tags, travel and quantities read its box, which is its plan rectangle. A prism lying level in an IFC file comes in this way, every face checked; a tilted or slanted one, a cylinder lying down, and a beam, column or member lying down stay linked with the reason.",
+    summary: "Lay a part on its side (mount: \"on_side\"). A part type's extrusion (an outline pushed up: every prism brought in from IFC, and many catalogue parts) then lies along the part's x, its outline the cross-section, from the part's point back along x for the extrusion's height. The 3D view, sections, elevations, picking, clash, mesh export and IFC export keep that shape; plan, tags, travel and quantities read its box, which is its plan rectangle. A prism lying level in an IFC file comes in this way, every face checked, and so does a level member (a rafter or mullion that isn't a plain box); a tilted or slanted one, a cylinder lying down, and a beam or column its own record can't hold stay linked with the reason.",
     steps: [
       "ctx.edit({ type: \"save_part_types\" }) with a definition whose geometry is one { kind: \"extrusion\", profile, z, height }: on its side, the profile's x is the height above the part's base and its y is across.",
       "equipment.place with mount: \"on_side\" (and rotationDeg to turn it in plan). The clearance zones of its type turn with it (example turned-part-clearance).",

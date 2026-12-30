@@ -1223,6 +1223,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["schedule", "baseline", "weekly", "monthly", "nested", "rebase", "implementation", "anchor"],
   },
   {
+    name: "pdf-gantt-anchors",
+    title: "Programme from a PDF Gantt by confirmed dates",
+    fixture: "showcase",
+    builds: "Reads three bands from the synthetic programme page linked on G-949: two with both dates confirmed and one whose end is still pending. Reads no pixels and edits nothing.",
+    topics: ["pdf", "gantt", "programme", "schedule", "construction schedule", "confirm dates", "Showcase"],
+  },
+  {
     name: "styled-gantt-review",
     title: "Review styled Excel schedule evidence",
     builds: "Two planned bands from a synthetic XLSX, separated by an unknown month, with exact cell citations. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for a read-only report. Neither mode edits a model schedule.",
@@ -3849,6 +3856,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Insulate one rafter bay",
     builds: "Places a 600 × 2000 mm field between two parallel rafters. Its 160 mm thickness perpendicular to the roof gives 0.192 m³. Set resize to change it to 120 mm.",
     topics: ["rafter insulation", "roof insulation", "batt insulation", "rafter bay", "parallel rafters"],
+  },
+  {
+    name: "rafter-insulation-bays",
+    title: "Detect candidate insulation bays on a roof face",
+    builds: "Projects three unequally spaced parallel rafters onto a pitched roof face, reports the actual inner-face clear widths (520 mm and 700 mm) as a read-only preview, and passes an accepted candidate straight to building.rafterInsulation.",
+    topics: ["detect insulation bays", "candidate insulation bays", "roof insulation bays", "rafter clear width", "rafter bays", "parallel rafters"],
   },
   {
     name: "precast-bearing-check",
