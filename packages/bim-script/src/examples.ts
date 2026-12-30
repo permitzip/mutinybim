@@ -1370,6 +1370,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "egress-routes", title: "Walk named ways out and measure them", builds: "A small two-story sample with a stair and three doors, two named ways out before and after cabinets are moved, and a live block that lists them on a new sheet.", topics: ["egress route", "exit route", "travel distance", "common path", "way out", "stair", "blocked exit", "live block", "A-1150"] },
   { name: "room-layout", title: "Try furniture in a room before placing it", builds: "A 5 m by 4 m office with a door and a column. Three pieces that don't fit are tried, moved and placed, and a live block on a new sheet lists them.", topics: ["furniture layout", "furniture preview", "furnishing", "collision", "door swing", "live block", "A-1154"] },
+  { name: "propose-room-layout", title: "Find places for furniture in a room", builds: "An office with a door and a column. Two desks, a cabinet and a table are placed where their clear floor stays open, and a count that can't fit is refused with why.", topics: ["furniture layout", "furniture preview", "arrange furniture", "room layout", "clear floor"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
   { name: "space-adjacency", title: "Check which rooms connect directly or through a corridor", builds: "Four sample rooms in a row (Reception, Corridor, Office, Store) checked for direct links, a 1-hop corridor link (`required_via_one`), and a prohibited link. With showcase on, it checks the Level 1 rooms on A-1165 (including 1-hop through Design Studio) and edits nothing.", topics: ["adjacency", "room relationships", "required adjacency", "prohibited adjacency", "corridor adjacency", "intermediate space", "shared wall", "door between rooms", "room separator", "brief", "A-1165"] },
@@ -1459,6 +1460,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the named regions of the Showcase's synthetic plan-and-detail page and records shaft S1's width inside Detail 3 at the detail's own scale, not the page's. A measurement across the detail's edge would be refused. The measurement stays pending and the model's quantities are unchanged.",
     fixture: "showcase",
     topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
+  },
+  {
+    name: "reference-stretched-scale",
+    title: "Stretched scan calibration with independent X and Y scales",
+    builds: "Links a synthetic scanned PDF stretched 4% vertically, calibrates X and Y axes separately with an independent diagonal check via documents.calibrateUnderlay, names a stretched detail inset via documents.calibrateReferenceRegion, and records a diagonal length and a floor area with a shaft deduction. Pending evidence only; model quantities are unchanged.",
+    topics: ["reference measurement", "PDF takeoff", "stretched scan", "anisotropic scale", "X Y scale", "diagonal check", "mixed scale", "region scale", "calibrateUnderlay"],
   },
   {
     name: "fire-evidence",

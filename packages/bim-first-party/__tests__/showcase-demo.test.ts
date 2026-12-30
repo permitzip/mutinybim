@@ -1795,6 +1795,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1172",
       "A-1173",
       "A-1176",
+      "A-1177",
       "A-1181",
       "A-1185",
       "A-1260",
@@ -2930,6 +2931,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-939") {
         expect(scene.primitives.length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("INSULATION ON A CONICAL TAP IN THE IFC FILE");
+      } else if (sh.number === "A-1177") {
+        const text = sceneToSvg(scene).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        expect(text).toContain("PLACES TRIED");
+        expect(text).toContain("FILE CABINET");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1165") {
         // The Level 1 plan and the note of what the two reads find.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -4439,6 +4445,11 @@ describe("createShowcaseDemoModel", () => {
     for (const id of studyIds) bay.add(id);
     // S-527 draws its pile cap to show the type; no column stands on it.
     bay.add(FOUNDATION_TYPES_ELEMENTS.cap);
+    // A-1177's column is a furniture obstacle in an isolated sample office.
+    // Keep the unsupported-column check below, and count campus members separately.
+    expect(model.elements["a1177-column"]).toMatchObject({ kind: "column", groupId: "group-a1177" });
+    expect(lp.columns.filter(c => c.id === "a1177-column")).toHaveLength(1);
+    bay.add("a1177-column");
     // S-603's tees and A-202's tee bear on two walls each, which the load path doesn't follow yet (#1214).
     // S-522's joists touch the girder in plan, but neither end of any of its three beams
     // has a column below it. Retain each end in the load path report.
@@ -4508,7 +4519,7 @@ describe("createShowcaseDemoModel", () => {
     // S-508's TP-9 stands on a beam, which footingUnsupportedAll does not follow.
     expect(footingUnsupportedAll(model).flatMap((f) => f.elementIds).sort()).toEqual([
       SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], POST_ON_BEAM_IDS.upperPosts[4], ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts, ...FEEDBACK_LOG_COLUMNS,
-      "a1120-column-b2", "a1120-column-b3", "a1120-column-b4",
+      "a1120-column-b2", "a1120-column-b3", "a1120-column-b4", "a1177-column",
     ].sort());
   });
 
