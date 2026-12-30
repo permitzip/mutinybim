@@ -878,6 +878,14 @@ describe("wood girders bearing on stem walls, dropped beams and stepped pockets"
       if (wW?.kind !== "wall") throw new Error("wW-1 is not a wall");
       return { ...m, elements: { ...m.elements, "wW-1": { ...wW, bodyProfile: profile } } };
     };
+    // A narrow strip under J1's centre line is not a seat. J2 fits its 1.5 in. shelf exactly.
+    const narrow = read(await withWestProfile(([
+      [0, 28.75], [15.98, 28.75], [15.98, 38], [16.02, 38], [16.02, 28.75],
+      [31.25, 28.75], [31.25, 38], [32.75, 38], [32.75, 28.75], [144, 28.75],
+    ] as const).map(([at, top]) => ({ atMm: at * IN, baseMm: 0, topMm: top * IN }))));
+    expect(narrow.members.find((j) => j.key.startsWith("J1:"))).toMatchObject({ ends: ["none", "seat"], bearingMm: [0, expect.any(Number)] });
+    expect(narrow.members.find((j) => j.key.startsWith("J2:"))).toMatchObject({ ends: ["seat", "seat"] });
+
     // Contiguous 38 in. segments split at y = 32 in. (J2 sits right on the seam) merge cleanly; J4 (64 in.) and J5 (80 in.) cross the 28.75 in. low step.
     const pocketed = read(await withWestProfile([
       { atMm: -20 * IN, baseMm: 0, topMm: 38 * IN },

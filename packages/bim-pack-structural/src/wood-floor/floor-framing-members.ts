@@ -332,15 +332,23 @@ function footprintRangeU(fp: readonly Vec2[], v: number): readonly [number, numb
   return [Math.min(...us), Math.max(...us)];
 }
 
-/** A wall or beam is convex. The overlap common to both outer plies covers the whole girder. */
+/** A bearing wall or beam is convex. Only the overlap common to both member edges seats its full width. */
+function fullWidthSeat(footprint: readonly Vec2[], v0: number, v1: number): readonly [number, number] | null {
+  // Allow only roundoff at coincident faces after rotating into the floor frame.
+  const left = footprintRangeU(footprint, v0 + 1e-7);
+  const right = footprintRangeU(footprint, v1 - 1e-7);
+  if (!left || !right) return null;
+  const lo = Math.max(left[0], right[0]);
+  const hi = Math.min(left[1], right[1]);
+  return hi > lo ? [lo, hi] : null;
+}
+
 function girderSeat(box: Box, support: FloorSupportInput): readonly [number, number] | null {
   const across = support.footprint.map(({ x, y }) => ({ x: y, y: x }));
-  // Allow only roundoff at coincident faces after rotating into the floor frame.
-  const left = footprintRangeU(across, box.u0 + 1e-7);
-  const right = footprintRangeU(across, box.u1 - 1e-7);
-  if (!left || !right) return null;
-  const lo = Math.max(box.v0, left[0], right[0]);
-  const hi = Math.min(box.v1, left[1], right[1]);
+  const seat = fullWidthSeat(across, box.u0, box.u1);
+  if (!seat) return null;
+  const lo = Math.max(box.v0, seat[0]);
+  const hi = Math.min(box.v1, seat[1]);
   return r1(hi - lo) > 0 ? [lo, hi] : null;
 }
 
@@ -495,16 +503,17 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     const [a, b] = s.footprint;
     return s.bears && !(s.stepped && a && b && Math.abs(a.y - b.y) < 1e-6);
   });
-  const crossingsAt = (v: number, a: number, b: number): Crossing[] => {
+  const crossingsAt = (v0: number, v1: number, a: number, b: number): Crossing[] => {
     const out: Crossing[] = [];
     for (const s of joistSupports) {
-      const r = footprintRangeU(s.footprint, v);
+      // A hanger uses the beam face and has no bearing area.
+      const r = s.hangs ? footprintRangeU(s.footprint, (v0 + v1) / 2) : fullWidthSeat(s.footprint, v0, v1);
       if (!r) continue;
       if (r[1] < a - BEARING_REACH || r[0] > b + BEARING_REACH) continue;
       if (r[1] - r[0] > CROSSING_MAX) continue;
       out.push({ id: s.id, s0: r[0], s1: r[1], hung: s.hangs === true });
     }
-    for (const g of girderBoxes) if (v > g.box.v0 && v < g.box.v1) out.push({ id: g.id, s0: g.box.u0, s1: g.box.u1, hung: false });
+    for (const g of girderBoxes) if (v0 >= g.box.v0 - 1e-7 && v1 <= g.box.v1 + 1e-7) out.push({ id: g.id, s0: g.box.u0, s1: g.box.u1, hung: false });
     return out.sort((p, q) => p.s0 - q.s0);
   };
 
@@ -513,8 +522,8 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
   const cantilevers = input.cantilevers ?? {};
   const cantileversUsed = new Set<string>();
   const shortBack = new Map<string, { back: number; keys: string[] }>();
-  const pieces = (lineKey: string, v: number, a: number, b: number, startTag: string | null, endTag: string | null, edgeA: number, edgeB: number): readonly LinePiece[] => {
-    const cross = crossingsAt(v, a, b);
+  const pieces = (lineKey: string, v0: number, v1: number, a: number, b: number, startTag: string | null, endTag: string | null, edgeA: number, edgeB: number): readonly LinePiece[] => {
+    const cross = crossingsAt(v0, v1, a, b);
     const seat = (c: Crossing, len: number) => (c.hung ? 0 : Math.max(0, len));
     // Proximity to the slab can identify a hanger, but a dropped support
     // must actually sit under the joist between the inside faces of the rims.
@@ -666,7 +675,7 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
       segs = next;
     }
     for (const s of segs) {
-      for (const p of pieces(key, vc, s.a, s.b, s.startTag, s.endTag, s.edgeA, s.edgeB)) {
+      for (const p of pieces(key, v0, v1, s.a, s.b, s.startTag, s.endTag, s.edgeA, s.edgeB)) {
         const tail = p.from.startsWith("H-") || p.to.startsWith("H-");
         const [free0, free1] = p.over;
         let k = `${key}:${free0 ? "free>" : ""}${p.from}>${p.to}${free1 ? ">free" : ""}`;
