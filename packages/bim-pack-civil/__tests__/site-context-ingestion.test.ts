@@ -512,3 +512,60 @@ it("builds a seamless Civil grading surface TIN from a 2x2 tiled DEM mosaic span
   const query = gradingSurfaceQuery(gradingSurfaceRecord(asElementId(tin.id), tin));
   expect(query?.elevationAt(0, 0)).toBeCloseTo(zAt(midLat, midLon) * 1000, 0);
 });
+
+it("keeps the same off-edge grade when two tiles with a matching seam change order", () => {
+  const origin = { latitudeDeg: 0, longitudeDeg: 0, elevationMm: 0 };
+  const dy = 9.04369477e-6;
+  function strip(start: number, mm: number[]): DemElevationGrid {
+    const rows = mm.length / 2;
+    return {
+      cols: 2, rows, elevationsM: mm.map((v) => v / 1000),
+      boundsWgs84: { west: 0, east: 8.98315284e-6, south: start * dy, north: (start + rows - 1) * dy },
+      demSource: { kind: "synthetic", provider: "test", resolutionM: 1, spacingM: 1 },
+    };
+  }
+  const south = strip(0, [1, -0.6, 3, -2.6, 5, -4.6]);
+  const north = strip(2, [-5, 5.4, -3, 3.4, -1, 1.4, 1, -0.6]);
+  const probe = (tiles: DemElevationGrid[]) => {
+    const tin = ingestDemTilesToGradingSurface(tiles, origin)!;
+    expect(tin.points).toHaveLength(12);
+    expect(tin.faces).toHaveLength(10);
+    const query = gradingSurfaceQuery(gradingSurfaceRecord(asElementId(tin.id), tin))!;
+    const slope = query.slopeAt?.(500, 2250);
+    const z = query.elevationAt(500, 2250);
+    if (!slope || z === null) throw new Error("Expected terrain at the interior probe");
+    return { z, north: slope.riseY };
+  };
+  const a = probe([south, north]);
+  const b = probe([north, south]);
+  expect(a.north).toBeCloseTo(b.north, 10);
+  expect(a.z).toBeCloseTo(b.z, 8);
+});
+
+it("keeps a saddle grade when the tile seam sits exactly on a band boundary", () => {
+  // Shifting north by 126 mm makes the accumulation of these same row coordinates
+  // round differently in metres. The two grids share the same posts at y = 2126 mm.
+  const origin = { latitudeDeg: 0, longitudeDeg: 0, basePointMm: { x: 0, y: 126 } };
+  const dy = 9.04369477e-6;
+  const strip = (start: number, rows: number, mm: number[]): DemElevationGrid => ({
+    cols: 2, rows, elevationsM: mm.map((v) => v / 1000),
+    boundsWgs84: { west: 0, east: 8.98315284e-6, south: start * dy, north: (start + rows - 1) * dy },
+    demSource: { kind: "synthetic", provider: "test", resolutionM: 1, spacingM: 1 },
+  });
+  const south = strip(0, 3, [1, -0.6, 3, -2.6, 5, -4.6]);
+  const north = strip(2, 2, [-1, 1.4, 1, -0.6]);
+  const probe = (tiles: DemElevationGrid[]) => {
+    const tin = ingestDemTilesToGradingSurface(tiles, origin)!;
+    expect(tin.points).toHaveLength(8);
+    expect(tin.faces).toHaveLength(6);
+    const query = gradingSurfaceQuery(gradingSurfaceRecord(asElementId(tin.id), tin))!;
+    const rise = query.slopeAt?.(500, 1376)?.riseY;
+    if (rise === undefined) throw new Error("Missing saddle slope");
+    // The southern edge runs from 3 to -2.6 mm. Its midpoint is 0.2 mm.
+    // Either diagonal yields a 2 mm/m slope in magnitude over the next 250 mm.
+    expect(Math.abs(rise)).toBeCloseTo(0.002, 10);
+    expect(query.elevationAt(500, 1376)).toBeCloseTo(0.2 + rise * 250, 8);
+    return rise;
+  };
+  expect(probe([south, north])).toBeCloseTo(probe([north, south]), 10);
+});
