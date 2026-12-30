@@ -6444,15 +6444,69 @@ Topics: metrics series, milestone series, metrics across versions, saved version
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Performance metrics milestone series across saved versions (#2298).
+ *
+ * Save versions in the Versions panel (for example "Issue 1" and "Issue 2").
+ * This script declares `reads.metricsSeries` with the agreed metric set and
+ * the ordered milestones: the host resolves each saved version on the model
+ * server, evaluates the metric set at every milestone, computes consecutive
+ * deltas (never filling gaps or treating unavailable values as zero), and
+ * returns a canonical sha512 digest. Export the verified JSON series with
+ * `documents.exportModel(ctx, { format: "metrics-series-json", series })`.
+ *
+ * On a model server without saved versions (or before both milestones are
+ * saved), the script reports why in plain words.
+ *
+ * Run it: `npm run example -- metrics-series --showcase`
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
 export default defineScript({
   kind: "layout",
-  reads: { metricsSeries: { set: { id: "ipd-2027", metrics: [{ id: "rooms", read: "elements.count", kinds: ["room"] }] }, milestones: ["Issue 1", "Issue 2"] } },
+  reads: {
+    metricsSeries: {
+      set: {
+        id: "starter-metrics",
+        label: "Starter metrics",
+        metrics: [
+          { id: "slab_area", read: "quantity.total", label: "Slab plan area", kinds: ["slab"], measure: "qto.area" },
+          { id: "rooms", read: "elements.count", label: "Rooms", kinds: ["room"] },
+          { id: "open_questions", read: "questions.count", label: "Open questions", statuses: ["open"] },
+          { id: "questions", read: "questions.count", label: "All questions" },
+          { id: "site_eui", read: "analysis.value", label: "Site energy use intensity", subject: "site", analysis: "energy.annual", quantity: "site_eui" },
+        ],
+      },
+      milestones: ["Issue 1", "Issue 2"],
+    },
+  },
   parameters: {},
   run(ctx) {
-    const series = documents.metricsSeries(ctx);
-    ctx.report("Milestone series", { set: series.set.id, milestones: series.milestones.map((m) => ({ label: m.label, rev: m.revision })), steps: series.steps, digest: series.digest });
-    documents.exportModel(ctx, { format: "metrics-series-json", series, fileName: "milestone-series.json" });
+    let series;
+    try {
+      series = documents.metricsSeries(ctx);
+    } catch (err) {
+      ctx.report("Metrics series", { evaluated: false, reason: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    ctx.report("Metrics series", {
+      evaluated: true,
+      set: series.set.id,
+      modelId: series.modelId,
+      digest: series.digest,
+      milestones: series.milestones.map((m) => ({ label: m.label, revision: m.revision, digest: m.package.digest })),
+      steps: series.steps.map((s) => ({
+        from: `${s.fromLabel} (Rev ${s.fromRevision})`,
+        to: `${s.toLabel} (Rev ${s.toRevision})`,
+        deltas: s.deltas.map((d) =>
+          d.state === "computed"
+            ? { metric: d.id, from: d.from, to: d.to, delta: d.delta, percentChange: d.percentChange, unit: d.unit }
+            : { metric: d.id, notAvailable: d.reason },
+        ),
+      })),
+    });
+    documents.exportModel(ctx, { format: "metrics-series-json", series, fileName: "starter-metrics-series.json", label: "Metrics milestone series (JSON)" });
   },
 });
 ```
@@ -6472,13 +6526,20 @@ Topics: verify signed metrics, signed metrics package, signed metrics report, si
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, documents } from "@permitzip/bim-script";
+
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { all: true },
   parameters: {},
-  run(ctx) {
-    const check = await documents.verifySignedMetricsPackage(pkg, manifest, signature, { trustedKeys });
+  async run(ctx) {
+    const pkg = documents.metricsPackage(ctx, {
+      set: {
+        id: "ipd-2027",
+        metrics: [{ id: "rooms", read: "elements.count", kinds: ["room"] }],
+      },
+    });
+    const check = await documents.verifySignedMetricsPackage(pkg, null, null);
     ctx.report("Signed metrics report", { status: check.status, alg: check.alg, signer: check.signer, reportDigest: check.reportDigest, reasons: check.reasons });
   },
 });
