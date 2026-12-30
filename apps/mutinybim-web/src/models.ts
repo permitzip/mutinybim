@@ -194,6 +194,20 @@ const RETRY_FIRST_MS = 250;
 const RETRY_MAX_MS = 5_000;
 
 /** One model's file writes, one at a time. */
+/**
+ * Waits until the file holds everything decided so far. A save is shared with
+ * the coordination board once it has landed (#2793), and that is a write of its
+ * own, so this looks a second time.
+ */
+async function inFile(opened: Pick<Open, "host" | "saver" | "saving">, onFailed?: (err: unknown) => void): Promise<void> {
+  for (let pass = 0; pass < 2; pass += 1) {
+    const drained = opened.host.drain();
+    await (onFailed ? drained.catch(onFailed) : drained);
+    await opened.saver.idle();
+    await opened.saving;
+  }
+}
+
 class Saver {
   /** Settles when the write under way has ended, either way. */
   private writing: Promise<void> = Promise.resolve();
@@ -651,9 +665,7 @@ export class ModelStore {
         kept.usedAt = performance.now();
         return;
       }
-      await opened.host.drain();
-      await opened.saver.idle();
-      await opened.saving;
+      await inFile(opened);
       const head = await opened.host.main.sequencer.head();
       // Nothing is waited for from here on.
       if (this.stopping || opened.removed || kept.uses !== uses || opened.saver.waiting || this.open.get(modelId) !== kept) return;
@@ -1035,9 +1047,7 @@ export class ModelStore {
       const opened = await pending.catch(() => null);
       if (!opened) continue;
       opened.saver.stop("stopping");
-      await opened.host.drain().catch((err: unknown) => console.error("[mutinybim-web] a model's last edits could not be saved before stopping", { modelId, err }));
-      await opened.saver.idle();
-      await opened.saving;
+      await inFile(opened, (err) => console.error("[mutinybim-web] a model's last edits could not be saved before stopping", { modelId, err }));
     }
     await this.records.flush();
     await this.summaryReader.close();

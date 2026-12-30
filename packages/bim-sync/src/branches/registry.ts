@@ -143,6 +143,8 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
   private readonly storedListeners = new Set<() => void>();
 
   private writes: Promise<void> = Promise.resolve();
+  /** Branches marked merged in memory whose record isn't saved yet. */
+  private readonly mergedAhead = new Set<string>();
 
   constructor(
     private readonly now: () => string = () => new Date().toISOString(),
@@ -189,6 +191,7 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
       const next = draft.snapshot();
       await persist(next);
       this.load(next);
+      this.keepMergedAhead();
       for (const ref of changed) for (const listener of this.listeners) listener(ref);
       this.stored();
       return result;
@@ -503,11 +506,25 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
   markMergedWithCommit(id: string): BranchRef {
     const merged = this.applyMerged(id);
     if (this.persist) {
+      this.mergedAhead.add(id);
       this.write(draft => draft.markMerged(id)).catch((err: unknown) => {
         console.error("[bim-sync] the merged branch record could not be saved again", { id, err });
-      });
+      }).finally(() => this.mergedAhead.delete(id));
     }
     return merged;
+  }
+
+  /**
+   * A write that began before a branch merged reloads memory from what it saved, where that branch is still open.
+   * Its merged record is saved by a write of its own that hasn't run yet, so the branch is put back as merged until then.
+   */
+  private keepMergedAhead(): void {
+    for (const id of this.mergedAhead) {
+      const ref = this.branches.get(id);
+      if (!ref || ref.state === "merged") continue;
+      this.branches.set(id, { ...ref, state: "merged" });
+      this.pins.get(this.pinnedOn.get(id) ?? ref.baseModelId)?.delete(`branch:${id}`);
+    }
   }
 
   private applyMerged(id: string): BranchRef {
@@ -563,10 +580,13 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
       next.cursors.length > 0 ||
       next.trimmedBeforeSeq !== undefined ||
       next.publishedRevisions !== undefined;
-    if (hasEntries) this.coord.set(baseModelId, next);
+    // Kept the way it reads back from a file, so memory and the saved file hold the same bytes.
+    const read = parseCoordinationStateStrict(next);
+    const kept = read.ok ? read.state : next;
+    if (hasEntries) this.coord.set(baseModelId, kept);
     else this.coord.delete(baseModelId);
     this.stored();
-    return next;
+    return kept;
   }
 
   private pin(modelId: string, by: string, revision: number): void {

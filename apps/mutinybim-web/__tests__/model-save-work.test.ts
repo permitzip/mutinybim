@@ -221,6 +221,8 @@ test("confirming a saved revision does not write the file a second time, unless 
   const store = new ModelStore(dir);
   const host = await project(store, 1, 1);
   const revision = await edit(host, modelId, raise(9900));
+  // Sharing that edit with the coordination board is a write of its own (#2793). Let it land first.
+  await host.drain();
   const written = await readFile(target, "utf8");
   // Confirmations bypass the injected writer. Check the real atomic rename instead.
   const before = await stat(target, { bigint: true });

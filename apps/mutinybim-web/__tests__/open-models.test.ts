@@ -210,6 +210,8 @@ test("coming back after it was let go keeps the revision, the undo, and the bran
   const b = await page(await hubOf(store, "m-back-0001", one.modelId), one.modelId, "page-b");
   b.client.submit(level("level-b", 9000));
   await b.drain();
+  // The saved edits are shared with the coordination board, which the registry keeps too (#2793).
+  await host.drain();
   const before = { registry: host.registry.snapshot(), history: host.main.store.headWithHistory(), branch: await store.headFor("m-back-0001", one.modelId) };
   a.leave();
   b.leave();
