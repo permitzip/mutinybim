@@ -84,17 +84,5 @@ export const SHEET_FIELD_PROVIDER: FieldProvider = {
       sortBy: placeOf,
       read: (el, ctx) => placeOf(el, ctx)?.toString() ?? null,
     },
-    {
-      ...onSheets,
-      path: "numbering_scope",
-      label: "NUMBERING SCOPE",
-      valueType: "text",
-      writer: locked("Change it in the sheet's properties."),
-      description: "The independent numbering scope this sheet belongs to, or blank for the default unscoped set.",
-      read: (el) => {
-        const sheet = asSheet(el);
-        return sheet?.props?.numberingScope?.trim() || null;
-      },
-    },
   ],
 };

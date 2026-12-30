@@ -75,6 +75,7 @@ import {
   VIEW_TEMPLATE_LOCK_GROUP_KEYS,
   VIEW_TEMPLATE_LOCK_KEYS,
   VIEW_TEMPLATES_FEATURE,
+  DOCUMENTS_SHEET_SETS_FEATURE,
   VIEW_TOP_REFS,
   VIEWPORT_NORTH_ARROW_OFFSET_FEATURE,
   VIEWPORT_TITLE_FEATURE,
@@ -115,6 +116,7 @@ import {
   type ModelState,
   type Partition,
   type Sheet,
+  type SheetSet,
   type Vec2,
   type ViewElement,
 } from "../types";
@@ -661,6 +663,10 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
     if (restored.props) return titleBlockSettingsRefusal(restored.props, prevProps);
     return null;
   }
+  if (restored.kind === "sheet_set" && !restored.deleted && !peersReadStoredFeature(DOCUMENTS_SHEET_SETS_FEATURE)) {
+    const unchanged = current?.kind === "sheet_set" && !current.deleted && canonicalJson({ name: current.name, sheetIds: current.sheetIds, purpose: current.purpose ?? null }) === canonicalJson({ name: restored.name, sheetIds: restored.sheetIds, purpose: restored.purpose ?? null });
+    if (!unchanged) return SHEET_SETS_UNREAD;
+  }
   if ((restored.kind !== "view" && restored.kind !== "view_template") || restored.deleted) return null;
   const existing = current?.kind === restored.kind && !current.deleted ? current.props : undefined;
   const greyed = (restored.props as ViewProps | undefined)?.halftoneElementIds;
@@ -817,6 +823,13 @@ const documentRecord = z.discriminatedUnion("kind", [
     viewIds: z.array(id).max(500),
     props: z.object({ titleBlock: z.enum(TITLE_BLOCK_TYPES).optional(), titleBlockRow: titleBlockRowSchema.optional(), showAlignmentGuides: z.boolean().optional(), fields: fields.optional(), revisions: revisionsSchema.optional(), discipline: z.string().min(1).max(64).optional(), group: z.string().min(1).max(80).optional(), numberingScope: z.string().trim().min(1).max(SHEET_NUMBERING_SCOPE_MAX_CHARS).optional(), sortOrder: z.number().finite().optional() }).optional(),
   }),
+  z.object({
+    ...base,
+    kind: z.literal("sheet_set"),
+    name: z.string().trim().min(1).max(200),
+    sheetIds: z.array(id).max(2000).refine((ids) => new Set(ids).size === ids.length, "A sheet is in a set at most once"),
+    purpose: z.string().trim().min(1).max(120).optional(),
+  }),
   z.object({ ...base, kind: z.literal("viewport"), sheetId: id, viewId: id, center: vec2, size: vec2, scale, northArrow: z.boolean().optional(), northArrowOffsetMm: vec2.optional(), titleOffsetMm: vec2.optional(), titleRuleMm: z.number().finite().min(20).max(600).optional(), title: z.enum(VIEWPORT_TITLES).optional() }),
   z.object({
     ...base,
@@ -855,9 +868,9 @@ type MissingField = { [K in DocumentRecord["kind"]]: Exclude<keyof Extract<BimEl
 const exhaustive: MissingField extends never ? true : MissingField = true;
 void exhaustive;
 
-/** A view, view template, sheet, viewport or drawing item as `restore_document_elements` takes it back (null for any other kind). */
+/** A view, view template, sheet, sheet set, viewport or drawing item as `restore_document_elements` takes it back (null for any other kind). */
 export function toDocumentRecord(el: BimElement): DocumentRecord | null {
-  if (el.kind !== "view" && el.kind !== "view_template" && el.kind !== "sheet" && el.kind !== "viewport" && el.kind !== "drawing_item") return null;
+  if (el.kind !== "view" && el.kind !== "view_template" && el.kind !== "sheet" && el.kind !== "sheet_set" && el.kind !== "viewport" && el.kind !== "drawing_item") return null;
   const parsed = documentRecord.safeParse(JSON.parse(canonicalJson(el)));
   return parsed.success ? parsed.data : null;
 }
@@ -1090,11 +1103,14 @@ export function isViewCommand(command: { readonly type: string }): command is Vi
 
 // ── Document index ───────────────────────────────────────────────────────────
 
-/** Live (not deleted) views, view templates, sheets and what is placed on each, for one element record. */
+/** Live (not deleted) views, view templates, sheets, sheet sets and what is placed on each, for one element record. */
 export interface DocumentIndex {
   readonly views: readonly ViewElement[];
   readonly viewTemplates: readonly ViewTemplateElement[];
   readonly sheets: readonly Sheet[];
+  readonly sheetSets: readonly SheetSet[];
+  /** Live sheet sets containing a given sheet id, for O(1) delete cleanup and integrity checks. */
+  readonly sheetSetsBySheet: ReadonlyMap<string, readonly SheetSet[]>;
   readonly viewportsBySheet: ReadonlyMap<string, readonly Viewport[]>;
   /** Every live placement of a view, in element order. `viewPlacement` is the one of a view that has only one. */
   readonly placementsByView: ReadonlyMap<string, readonly Viewport[]>;
@@ -1120,6 +1136,8 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
   const views: ViewElement[] = [];
   const viewTemplates: ViewTemplateElement[] = [];
   const sheets: Sheet[] = [];
+  const sheetSets: SheetSet[] = [];
+  const sheetSetsBySheet = new Map<string, SheetSet[]>();
   const viewportsBySheet = new Map<string, Viewport[]>();
   const placementsByView = new Map<string, Viewport[]>();
   const itemsByOwner = new Map<string, DrawingItem[]>();
@@ -1136,6 +1154,12 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
         break;
       case "sheet":
         if (!el.deleted) sheets.push(el);
+        break;
+      case "sheet_set":
+        if (!el.deleted) {
+          sheetSets.push(el);
+          for (const sheetId of el.sheetIds) pushTo(sheetSetsBySheet, sheetId, el);
+        }
         break;
       case "viewport":
         if (el.deleted) break;
@@ -1160,7 +1184,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
         break;
     }
   }
-  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, noteIdsByElement, markupsBySheet };
+  const built: DocumentIndex = { views, viewTemplates, sheets, sheetSets, sheetSetsBySheet, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, noteIdsByElement, markupsBySheet };
   indexes.set(model.elements, built);
   return built;
 }
@@ -1331,6 +1355,8 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
   let views = prev.views;
   let viewTemplates = prev.viewTemplates;
   let sheets = prev.sheets;
+  let sheetSets = prev.sheetSets;
+  const sheetSetsBySheet = new Map(prev.sheetSetsBySheet);
   const viewportsBySheet = new Map(prev.viewportsBySheet);
   const placementsByView = new Map(prev.placementsByView);
   const itemsByOwner = new Map(prev.itemsByOwner);
@@ -1378,6 +1404,37 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       else if (afterLive && after.kind === "sheet") {
         if (before) return;
         sheets = [...sheets, after];
+      }
+      continue;
+    }
+    if (after?.kind === "sheet_set" || before?.kind === "sheet_set") {
+      const b = before?.kind === "sheet_set" ? before : undefined;
+      const a = after?.kind === "sheet_set" ? after : undefined;
+      if (beforeLive && afterLive && a) {
+        const next = replaced(sheetSets, a);
+        if (!next) return;
+        sheetSets = next;
+      } else if (beforeLive) sheetSets = withoutId(sheetSets, elementId);
+      else if (afterLive && a) {
+        if (before) return;
+        sheetSets = [...sheetSets, a];
+      }
+      const oldMembers = beforeLive && b ? b.sheetIds : [];
+      const newMembers = afterLive && a ? a.sheetIds : [];
+      const affectedSheets = new Set<string>([...oldMembers, ...newMembers]);
+      for (const sheetId of affectedSheets) {
+        const list = sheetSetsBySheet.get(sheetId) ?? [];
+        const inNew = afterLive && a ? newMembers.includes(sheetId as ElementId) : false;
+        const inOld = beforeLive && b ? oldMembers.includes(sheetId as ElementId) : false;
+        if (inOld && inNew && a) {
+          const next = replaced(list, a);
+          if (!next) return;
+          sheetSetsBySheet.set(sheetId, next);
+        } else if (inOld) {
+          setOrDrop(sheetSetsBySheet, sheetId, withoutId(list, elementId));
+        } else if (inNew && a) {
+          sheetSetsBySheet.set(sheetId, [...list, a]);
+        }
       }
       continue;
     }
@@ -1447,7 +1504,7 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       }
     }
   }
-  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, noteIdsByElement, markupsBySheet });
+  indexes.set(to.elements, { views, viewTemplates, sheets, sheetSets, sheetSetsBySheet, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, noteIdsByElement, markupsBySheet });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -1490,7 +1547,7 @@ function mustBeNew(model: ModelState, elementId: string): void {
 
 const label = (v: ViewElement): string => `View "${v.name}"`;
 
-function documentPartition(level: string | undefined, discipline: Partition["discipline"] | undefined): Partition {
+export function documentPartition(level: string | undefined, discipline: Partition["discipline"] | undefined): Partition {
   return { level: level ?? PROJECT_DOCUMENT_LEVEL, zone: DOCUMENT_ZONE, discipline: discipline ?? DEFAULT_PARTITION.discipline };
 }
 
@@ -3096,6 +3153,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           reader.find(item.id);
           write({ ...item, deleted: true });
         }
+        for (const set of docs().sheetSetsBySheet.get(sheet.id) ?? []) {
+          reader.find(set.id);
+          const nextSheetIds = set.sheetIds.filter((memberId) => memberId !== sheet.id);
+          write({ ...set, sheetIds: nextSheetIds });
+          authored.push({ elementId: set.id, field: F.sheetIds, value: canonicalJson(nextSheetIds) });
+        }
         write({ ...sheet, viewIds: [], deleted: true });
         authored.push({ elementId: sheet.id, field: F.deleted, value: "true" });
         break;
@@ -3519,8 +3582,8 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         for (const entry of command.items) {
           const current = reader.find(asElementId(entry.elementId));
           if (!current) fail("Nothing to undo: that element is gone.", [entry.elementId], "element_not_found");
-          if (current.kind !== "view" && current.kind !== "view_template" && current.kind !== "sheet" && current.kind !== "viewport" && current.kind !== "drawing_item") {
-            fail(`Undo here only restores views, sheets and drawing content, not a ${current.kind}.`, [entry.elementId], "wrong_kind");
+          if (current.kind !== "view" && current.kind !== "view_template" && current.kind !== "sheet" && current.kind !== "sheet_set" && current.kind !== "viewport" && current.kind !== "drawing_item") {
+            fail(`Undo here only restores views, sheets, sheet sets and drawing content, not a ${current.kind}.`, [entry.elementId], "wrong_kind");
           }
           if (current.version !== entry.expectedVersion) {
             return { ok: false, error: { code: "conflict", message: `${describe(current)} changed since your edit; undoing would overwrite that work.`, elementIds: [current.id] } };
@@ -3561,6 +3624,8 @@ function describe(el: BimElement): string {
       return `View template "${el.name}"`;
     case "sheet":
       return `Sheet ${el.number}`;
+    case "sheet_set":
+      return `Sheet set "${el.name}"`;
     case "viewport":
       return "That viewport";
     case "drawing_item":
@@ -3582,6 +3647,8 @@ function restoreRecord(before: DocumentRecord, current: BimElement): BimElement 
       return restored;
     case "sheet":
       return { ...restored, viewIds: restored.viewIds.map(asElementId) };
+    case "sheet_set":
+      return { ...restored, sheetIds: restored.sheetIds.map(asElementId) };
     case "viewport":
       return { ...restored, sheetId: asElementId(restored.sheetId), viewId: asElementId(restored.viewId) };
     case "drawing_item":
@@ -3649,10 +3716,97 @@ export function placementRefusal(base: ModelState, after: Pick<ModelState, "elem
   return null;
 }
 
-/** Cross-element rules after the change: where views are placed; sheet number uniqueness within a scope; viewports and drawing items on live owners. Reads only what changed plus the head's index. */
+/**
+ * Why these sheet sets can't stand together: each member appears at most once,
+ * every member must be a live sheet, no two members in one set may share a
+ * printed sheet number (even across numbering scopes), live set names are
+ * unique (case-insensitive), and no deleted/removed sheet may remain listed in
+ * a live sheet set. Commands, document restore and collaborative undo all ask.
+ */
+export function sheetSetRefusal(
+  base: ModelState,
+  after: Pick<ModelState, "elements">,
+  touched: readonly ElementId[],
+): { readonly message: string; readonly ids: readonly ElementId[]; readonly code?: "invalid_value" | "already_exists" | "in_use" } | null {
+  if (!touched.some((id) => after.elements[id]?.kind === "sheet_set" || base.elements[id]?.kind === "sheet" || after.elements[id]?.kind === "sheet")) {
+    return null;
+  }
+  const beforeDocs = documentIndex(base);
+  const touchedSet = new Set<string>(touched);
+  const seenNames = new Map<string, SheetSet>();
+  for (const existing of beforeDocs.sheetSets) {
+    if (touchedSet.has(existing.id)) continue;
+    const afterExisting = after.elements[existing.id];
+    if (afterExisting?.kind === "sheet_set" && !afterExisting.deleted) {
+      seenNames.set(afterExisting.name.trim().toLowerCase(), afterExisting);
+    }
+  }
+  const checkedSetIds = new Set<string>();
+  const checkSetMembers = (afterSet: SheetSet) => {
+    if (checkedSetIds.has(afterSet.id)) return null;
+    checkedSetIds.add(afterSet.id);
+    const seen = new Set<string>();
+    const members: Sheet[] = [];
+    for (const memberId of afterSet.sheetIds) {
+      if (seen.has(memberId)) {
+        return { message: "A sheet is in a set at most once.", ids: [afterSet.id, memberId] };
+      }
+      seen.add(memberId);
+      const sheet = after.elements[memberId];
+      if (!sheet || sheet.kind !== "sheet" || sheet.deleted) {
+        return { message: `Sheet set "${afterSet.name}" lists sheet ${memberId}, which no longer exists.`, ids: [afterSet.id, memberId] };
+      }
+      members.push(sheet);
+    }
+    const duplicate = duplicatePrintedSheetNumberMessage(members);
+    if (duplicate) {
+      return { message: `Sheet set "${afterSet.name}": ${duplicate}`, ids: [afterSet.id, ...afterSet.sheetIds], code: "invalid_value" as const };
+    }
+    return null;
+  };
+  for (const elementId of touched) {
+    const afterEl = after.elements[elementId];
+    if (afterEl?.kind === "sheet_set" && !afterEl.deleted) {
+      const memberIssue = checkSetMembers(afterEl);
+      if (memberIssue) return memberIssue;
+      const key = afterEl.name.trim().toLowerCase();
+      const clash = seenNames.get(key);
+      if (clash && clash.id !== afterEl.id) {
+        return { message: `A sheet set named "${clash.name}" already exists. Pick another name.`, ids: [afterEl.id, clash.id], code: "already_exists" };
+      }
+      seenNames.set(key, afterEl);
+    }
+    const beforeEl = base.elements[elementId];
+    if (beforeEl?.kind === "sheet" && !beforeEl.deleted && (!afterEl || (afterEl.kind === "sheet" && afterEl.deleted))) {
+      for (const referencing of beforeDocs.sheetSetsBySheet.get(elementId) ?? []) {
+        const afterSet = after.elements[referencing.id];
+        if (afterSet?.kind === "sheet_set" && !afterSet.deleted && afterSet.sheetIds.includes(elementId)) {
+          return {
+            message: `Sheet ${beforeEl.number} is still listed in sheet set "${afterSet.name}". Remove it from the set first.`,
+            ids: [elementId, afterSet.id],
+            code: "in_use",
+          };
+        }
+      }
+    } else if (afterEl?.kind === "sheet" && !afterEl.deleted) {
+      for (const referencing of beforeDocs.sheetSetsBySheet.get(elementId) ?? []) {
+        const afterSet = after.elements[referencing.id];
+        if (afterSet?.kind === "sheet_set" && !afterSet.deleted && afterSet.sheetIds.includes(elementId)) {
+          const memberIssue = checkSetMembers(afterSet);
+          if (memberIssue) return memberIssue;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Cross-element rules after the change: where views are placed; sheet number uniqueness within a scope; viewports, drawing items and sheet sets on live owners/sheets. Reads only what changed plus the head's index. */
 function documentIssue(base: ModelState, after: ModelState, touched: readonly ElementId[]): ExecuteResult | null {
   const placement = placementRefusal(base, after, touched);
   if (placement) return refusal(placement.message, placement.ids, "in_use");
+  const sets = sheetSetRefusal(base, after, touched);
+  if (sets) return refusal(sets.message, sets.ids, sets.code ?? "invalid_value");
   for (const elementId of touched) {
     const el = after.elements[elementId];
     if (!el || ("deleted" in el && el.deleted)) continue;
@@ -3698,9 +3852,10 @@ function documentIssue(base: ModelState, after: ModelState, touched: readonly El
   return null;
 }
 
-function refusal(message: string, ids: readonly ElementId[], code: "invalid_value" | "in_use" = "invalid_value"): ExecuteResult {
+function refusal(message: string, ids: readonly ElementId[], code: "invalid_value" | "already_exists" | "in_use" = "invalid_value"): ExecuteResult {
   return { ok: false, error: { code, message, elementIds: ids } };
 }
 
+const SHEET_SETS_UNREAD = "Sheet sets can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";
 const HALFTONE_IDS_UNREAD = "Greying individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";
 const HATCHED_IDS_UNREAD = "Hatching individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.";
