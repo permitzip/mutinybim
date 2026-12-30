@@ -861,6 +861,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["gate", "compare gates", "design record", "as built", "as-built", "frozen stage", "estimate versus actual", "quantities by basis", "traceability"],
   },
   {
+    name: "as-built-differences",
+    title: "As-built element differences with recorded reasons and live feedback log schedule",
+    builds: "Compares a baseline design snapshot against an as-built state with documents.asBuiltDifferences (classifying moved and resized elements, joining field-verify answers, and reporting \"no recorded reason\" on unexplained changes) and places a live status-filtered feedback log schedule on a sheet with documents.feedbackLogSchedule.",
+    topics: ["as-built", "as-built differences", "field changes", "moved", "resized", "retyped", "no recorded reason", "feedback log", "feedback log schedule", "status filter", "documents.asBuiltDifferences", "documents.feedbackLogSchedule", "field verify"],
+  },
+  {
     name: "check-rule-settings",
     title: "Check rule settings",
     builds: "Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.",
@@ -1060,6 +1066,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fixtures in a washroom, laid out round the room's constraints",
     builds: "A 6 m by 3.6 m washroom with an inswing door, a high window and a pipe riser column. Reads the room's constraints (building.roomConstraints), then places three wall-hung water closets and two lavatories along the wet wall, each 15 in. from its centre to a side wall or the next fixture and with its clear floor in front (24 in. and 30 in.), skipping spots that meet the door's swing or the riser. Checks the result for the preview: no fixture in the door's keep-clear zones, nothing standing in any fixture's clear floor, a 36 in. route from in front of every fixture to the door (building.pathOfTravel), and the door's clear floor (checks.doorClearance). A layout check, not a code determination.",
     topics: ["layout suggestion", "assistant layout", "washroom layout", "restroom layout", "toilet room", "plumbing fixtures", "fixture layout", "water closet", "lavatory", "clear floor space", "fixture spacing", "room constraints", "keep clear", "door swing", "path of travel"],
+  },
+  {
+    name: "assistant-plant-room-layout",
+    title: "Mechanical equipment in a plant room, laid out round constraints and checked with technicalRoomFit",
+    builds: "A 6.4 m by 4.6 m plant room with an inswing 1000 mm service door and a structural column. Reads the room's constraints (building.roomConstraints), places an air handler (inlet, front service clearance, top headroom) and a pump skid clear of the door swing, clear path and column, verifies plan fit and equipment removal through the door against a tight comparison alcove with documents.technicalRoomFit, then runs post-layout checks (building.roomConstraints again, checks.clashes, building.pathOfTravel, checks.doorClearance) and reports pass/fail before approval. A layout check, not a code determination.",
+    topics: ["layout suggestion", "assistant layout", "plant room layout", "mechanical room layout", "equipment layout", "technical room fit", "service clearance", "headroom", "equipment removal", "room constraints", "clashes", "path of travel", "door clearance", "checks to run after layout"],
+  },
+  {
+    name: "assistant-layout-compare",
+    title: "Compare two layout parameter sets and design options side by side (no blended score)",
+    builds: "A conditioned 10 m by 7 m studio room with windows, an inswing door and a column. Reads building.roomConstraints once, compares standard vs generous workstation spacing parameter sets separately per metric, places the chosen parameter set and runs post-layout verification (building.pathOfTravel, building.roomConstraints, checks.doorClearance, checks.clashes), checks the space program with documents.measureDesignOption, and compares glazing options side by side on energy, quantities and first cost via checks.compareOptions with per-metric rankings, explicit notCompared reasons and no blended score.",
+    topics: ["layout suggestion", "assistant layout", "compare two layouts", "compare layouts", "layout options", "layout parameters", "spacing options", "design options", "checks.compareOptions", "documents.measureDesignOption", "no blended score", "room constraints", "path of travel"],
   },
   {
     name: "audience-issue-review",
@@ -1462,6 +1480,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
   },
   {
+    name: "reference-stretched-scale",
+    title: "Stretched scan calibration with independent X and Y scales",
+    builds: "Links a synthetic scanned PDF stretched 4% vertically, calibrates X and Y axes separately with an independent diagonal check via documents.calibrateUnderlay, names a stretched detail inset via documents.calibrateReferenceRegion, and records a diagonal length and a floor area with a shaft deduction. Pending evidence only; model quantities are unchanged.",
+    topics: ["reference measurement", "PDF takeoff", "stretched scan", "anisotropic scale", "X Y scale", "diagonal check", "mixed scale", "region scale", "calibrateUnderlay"],
+  },
+  {
     name: "fire-evidence",
     title: "Fire evidence for a handoff",
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
@@ -1549,6 +1573,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Quantity change between two saved versions",
     builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",
     topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
+  },
+  {
+    name: "change-summary-sheet",
+    title: "Change summary sheet with opt-in pricing, carbon delta and drawing-set attachment",
+    builds: "Reads quantity changes, prices them privately with cost.priceDelta, computes embodied carbon A1-A3 deltas with cost.carbonDelta, builds a printable Change Summary sheet with documents.changeSummarySheet (amounts withheld unless showAmounts is true, unpriced and unfactored lines called out explicitly), attaches it to a saved drawing set, and verifies 0 collisions and 0 overhangs with documents.proofSheet.",
+    topics: ["change summary sheet", "change summary", "version delta", "opt-in pricing", "showAmounts", "embodied carbon", "carbon delta", "A1-A3", "kgCO2e", "cost.carbonDelta", "documents.changeSummarySheet", "drawing set", "sheet set", "print proof"],
   },
   {
     name: "stage-at",
@@ -2585,6 +2615,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.regradeToCadSurvey", "civil.reviewCadUtilityRevision", "routes.slope", "re-grade", "regrade", "utility survey", "survey revision", "dxf", "invert", "sewer"],
   },
   {
+    name: "cad-survey-add-join-pipe",
+    title: "Add a new surveyed site pipe from CAD and join it to an open end",
+    builds: "Lays an existing 8\" PVC site water main and links a 3D DXF survey revision containing a new surveyed extension on layer W-NEW. civil.addCadSurveyPipe places the new pipe copying size, material, service/system and OD from the existing water pipe, records start and end inverts, and leaves both ends unconnected. civil.joinCadSurveyPipe then joins its matching collinear start end to the existing main's open end via connect_runs.",
+    topics: ["civil.addCadSurveyPipe", "civil.joinCadSurveyPipe", "connect_runs", "utility survey", "survey revision", "new pipe", "join pipe", "open end", "dxf", "water", "invert"],
+  },
+  {
     name: "terrain-wall-contact",
     title: "Check terrain against an exterior wall",
     builds: "Checks a 50 mm setback in the terrain along one stretch of wall and a 150 mm dip below a sloping design line along another.",
@@ -3015,6 +3051,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Geotechnical bearing capacity, consolidation and immediate settlement",
     builds: "Read-only: runs struct.geo_bearing_capacity_general (Vesic/Meyerhof with water table adjustment), struct.geo_consolidation_settlement (1D Terzaghi primary consolidation across layered OC/NC clay) and struct.geo_immediate_settlement (elastic half-space settlement) via ctx.calc on synthetic soil inputs carrying explicit sources, and shows null + 'Not checked' warnings when optional demand/allowable inputs are omitted.",
     topics: ["geotechnical", "bearing capacity", "general bearing capacity", "vesic", "meyerhof", "hansen", "water table", "consolidation settlement", "primary consolidation", "layered clay", "terzaghi", "immediate settlement", "elastic settlement", "steinbrenner", "shallow foundation", "footing settlement", "soil", "ctx.calc"],
+  },
+  {
+    name: "modeled-shear-wall",
+    title: "Modeled shear wall check (from modeled walls and openings)",
+    builds: "Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, sourced dead load and uplift, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.",
+    topics: ["structural calc", "shear wall", "modeled shear wall", "shear_wall_from_model", "struct.shear_wall_from_model", "wall openings", "solid piers", "unit shear", "overturning", "hold-down", "hold down tension", "aspect ratio", "lateral load", "calc block", "ctx.calc"],
   },
   {
     name: "load-calculation-report",
