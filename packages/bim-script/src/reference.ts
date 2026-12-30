@@ -17600,7 +17600,16 @@ export interface FfeScheduleSpec {
   readonly current?: readonly { readonly source: string; readonly revision: string }[];
 }
 /** rows sorted by tag (untagged last). missing: how many rows have no value for each field; a blank is counted, never filled. */
-export interface FfeScheduleResult { readonly rows: readonly FfeScheduleRow[]; readonly quantity: number; readonly missing: Readonly<Record<FfeField, number>> }
+export interface FfeScheduleResult {
+  readonly rows: readonly FfeScheduleRow[];
+  readonly quantity: number;
+  /** How many rows have no value for each field: tag, vendor, itemCode, finish, fabric, vendorSize. */
+  readonly missing: Readonly<Record<FfeField, number>>;
+  /** Tags more than one item carries. */
+  readonly sharedTags: readonly { readonly tag: string; readonly items: number }[];
+  /** How many rows lack each procurement value, and how many quote a source that is no longer current. */
+  readonly procurement: { readonly missing: Readonly<Record<FfeProcurementField, number>>; readonly stale: number };
+}
 
 export type SpaceAdjacencyRelation = "required" | "preferred" | "prohibited";
 /** One named pair of spaces and how they should relate. */
