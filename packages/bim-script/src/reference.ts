@@ -8121,6 +8121,14 @@ export interface LinkedModelElement {
   /** What the linked file states, when the host read it: a room's number, the type's name, IsExternal, ThermalTransmittance in W/(m²·K), solar heat gain 0 to 1, the wall an opening sits in, a room's occupancy. */
   readonly number?: string;
   readonly typeName?: string;
+  /** The disciplines it belongs to, by its class, its type's class, its subtype and its systems; ["all"] when the file doesn't tell. Equipment keeps its class's and gains its systems'. */
+  readonly disciplines: readonly string[];
+  /** Its type's class ("IFCPUMPTYPE"), when it isn't only its own class again. */
+  readonly typeClass?: string;
+  /** Its predefined type, its own or else its type's ("SPRINKLER"). */
+  readonly predefinedType?: string;
+  /** The systems the file puts it in, when each is of a kind this project knows. Left out otherwise: a pipe with systems and two disciplines is in both, one without may be either's, and so may one with only wiring. */
+  readonly systems?: readonly { readonly name?: string; readonly predefinedType?: string; readonly objectType?: string }[];
   readonly isExternal?: boolean;
   readonly uValueWPerM2K?: number;
   readonly shgc?: number;
@@ -8145,7 +8153,7 @@ export interface LinkedWallSnap {
 export interface LinkedWallsFilter { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedOpeningsFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly kind?: LinkedOpeningKind; readonly modelId?: string }
 export interface LinkedSpacesFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
-export interface LinkedElementsFilter { readonly ifcClass?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
+export interface LinkedElementsFilter { readonly ifcClass?: string; readonly discipline?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedWallSnapScriptOptions { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly maxDistanceMm?: number; readonly preferRoomSidePoint?: { readonly x: number; readonly y: number }; readonly modelId?: string }
 /** Common authored fields guaranteed by each kernel record kind, in any discipline. */
 type SliceElement<K extends string> =
@@ -13729,7 +13737,7 @@ export interface OutfallReport {
 }
 /** A row of the person's fixture table: from this occupant load up, this many of each group (wc, lavatory, or their own). */
 export interface FixtureTableRow { readonly fromOccupants: number; readonly required: Readonly<Record<string, number>> }
-/** occupantLoad: a number with occupantLoadSource, or "spaces" to sum stated occupants, counting sub-rooms in place of a split parent. table: rows and their source; the kit ships none. groups: connection types per group (defaults wc WC-FT/WC-FV, lavatory LAV/HS). */
+/** occupantLoad: a number with occupantLoadSource, or "spaces" to sum stated occupants, counting sub-rooms in place of a split parent. table: rows and their source; the kit ships none. groups: connection types per group (defaults wc WC-FT/WC-FT-PRIV/WC-FV, lavatory LAV/HS). */
 export interface RequiredFixturesSpec {
   readonly occupantLoad: number | "spaces"; readonly occupantLoadSource?: string;
   readonly table: { readonly source: string; readonly rows: readonly FixtureTableRow[] };

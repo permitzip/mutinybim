@@ -10195,7 +10195,7 @@ export default defineScript({
 
 ## building.loadTemplate
 
-Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live. Quantities add; connection sizes don't: the template keeps the largest written size of each kind among its items (`perInstance.sizes`). For a unit with a water closet, either name it (`{ connectionType: "WC-FT" }`, or a label that says water closet) or write its waste connection (`values: { dfu: 5, sizes: { w: '3"' } }`): `plumbing.sizeSystem` then holds every drain below its load points at 3 in.
+Defines or updates a reusable unit/assembly `load_template` (`items` of connection types/quantities and/or a detailed `sourceGroupId`); every linked `load_point` resolves its quantities live. Quantities add; connection sizes don't: the template keeps the largest written size of each kind among its items (`perInstance.sizes`). For a unit with a water closet, either name it (`{ connectionType: "WC-FT-PRIV" }` for a private 1.6 gpf flush tank at 3 DFU, `{ connectionType: "WC-FT" }` for public at 4 DFU per IPC Table 709.1, or a label that says water closet) or write its waste connection (`values: { dfu: 5, sizes: { w: '3"' } }`): `plumbing.sizeSystem` then holds every drain below its load points at 3 in.
 
 ```ts
 loadTemplate(ctx: ScriptContext, spec: LoadTemplateSpec): LoadTemplateSummary
