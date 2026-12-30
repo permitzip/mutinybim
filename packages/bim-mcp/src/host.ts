@@ -115,6 +115,7 @@ export type ScriptFileExporter = (
   context?: {
     readonly approvedWrite: boolean;
     readonly pinnedSheet?: PinnedSheetAccess;
+    readonly linkedSources?: readonly LinkedSurfaceSource[];
     /** Aborts when the caller stops waiting for a run's files. Never given for an approved export, which carries on. */
     readonly signal?: AbortSignal;
   },
