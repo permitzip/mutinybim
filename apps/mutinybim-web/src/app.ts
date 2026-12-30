@@ -11,6 +11,8 @@ import { ReleaseRefusal, showcaseActions } from "./showcase-actions";
 import { showcaseRequestSchema } from "@permitzip/bim-script";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
+import { folderChange } from "./upload-folders";
+import { z } from "zod";
 import { byteRange, canReadUpload, mediaType, uploadAudienceChange, uploadInput } from "./uploads";
 import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
@@ -109,6 +111,7 @@ import { ANSWERED_WINDOW, buildModelAudience } from "./model-audience";
 import { releasesPage, organizationsPage, hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, exportModelPage, filesPage, forgotPage, forkPage, importModelPage, importResultPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, savedVersionPage, savedVersionSharePage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARKER } from "./saved-version-summary";
 import { permissions } from "./organization-permissions";
+import { libraryRequest } from "./organization-library";
 import type { Audience, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
 import { openingSheet, openHref } from "./model-opening";
@@ -548,6 +551,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const linkFileAsks = new Throttle(GUEST_FILE_READS.link.perMinute, 60_000), linkFileReads = new MeshFileReads(GUEST_FILE_READS.link.atOnce);
   const bucketTests = new Throttle(6, 60_000);
   const planCuts = new Throttle(30, 60_000);
+  const folderChanges = new Throttle(60, 60_000);
   const fileUploads = new Throttle(30, 60_000);
   const proposalStarts = new Throttle(20, 60_000);
   const proposalSource = ifc?.proposalSource;
@@ -1554,7 +1558,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
 
     const reference = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads\/ifc(?:\/([a-f0-9-]{36}))?$/);
-    const upload = reference ?? pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel|content|audience))?)?$/);
+    const organize = pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads\/folders$/);
+    const upload = reference ?? organize ?? pathname.match(/^\/api\/models\/([a-z0-9-]+)\/uploads(?:\/([a-f0-9-]{36})(?:\/(commit|cancel|content|audience))?)?$/);
     const activeUploads = uploads ?? ifc?.ifcUploads;
     if ((uploads || ifc) && upload?.[1]) {
       // Bearer access is limited to this route and the named Main model.
@@ -1576,6 +1581,22 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       };
       const access = await grant();
       if (!access) throw new Refusal(404, NO_FILE);
+      if (organize) {
+        if (!uploads?.folders) throw new Refusal(404, NO_FILE);
+        if (method !== "POST") throw new Refusal(405, "Method not allowed.");
+        if (signed || req.headers.origin !== config.origin || access.access === "view")
+          throw new Refusal(403, "Open Files with edit access to organize uploads.");
+        if (!folderChanges.allow(actor.id)) throw new Refusal(429, "Wait a minute before organizing more files.");
+        const raw = await readBody(req);
+        let body: unknown;
+        try { body = JSON.parse(raw); } catch { throw new Refusal(400, "Invalid folder details."); }
+        const change = folderChange.safeParse(body);
+        if (!change.success) throw new Refusal(400, "Use a folder name up to 100 characters without slashes or control characters.");
+        if (!await canWrite()) throw new Refusal(403, "Edit access is required.");
+        const result = await uploads.folders.change(actor.id, model, change.data);
+        if (!result) throw new Refusal(409, "Check for duplicate names, nonempty folders or changes to access and location. Refresh Files and try again.");
+        return json(res, 200, result);
+      }
       if (reference) {
         if (!ifc) throw new Refusal(404, NO_FILE);
         if (method === "GET" && !id) {
@@ -2201,6 +2222,21 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
     }
 
+    if (pathname === "/api/organization-library") {
+      if (!user || req.headers["x-library-user"] !== user.id) return json(res, 403, { error: "Your account changed. Reload the editor." });
+      if (method !== "POST" || !req.headers["content-type"]?.startsWith("application/json")) {
+        return json(res, 400, { error: "Send a JSON library request." });
+      }
+      const text = await readBody(req, 2 * 1024 * 1024);
+      let input: unknown;
+      try { input = JSON.parse(text); }
+      catch { return json(res, 400, { error: "Check the library file." }); }
+      if (input && typeof input === "object" && "bundle" in input && !libraryUploads.allow(user.id)) {
+        return json(res, 429, { error: "Too many library uploads. Try again in a minute." });
+      }
+      const result = await libraryRequest(db, user.id, input);
+      return json(res, result.status, result.body);
+    }
     if (user && pathname === "/organizations") {
       if (method === "GET") {
         const directory = await db.organizations.read(user.id, undefined, true);
@@ -2990,20 +3026,29 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       const files = await db.files.of(model.id);
       const page = uploadPage(url);
-      const [details, items, usage, sheetGrants] = await Promise.all([
+      const requested = url.searchParams.get("folder");
+      const folderId = requested === null ? undefined : requested === "unfiled" ? null : requested;
+      if (typeof folderId === "string" && !z.uuid().safeParse(folderId).success) throw new Refusal(404, NO_FILE);
+      const catalog = (role: ModelAccess) => Promise.all([
+        uploads?.list(model.id, role, page, folderId),
+        uploads?.folders?.list(model.id, role),
+      ]);
+      const [details, initial, usage, sheetGrants] = await Promise.all([
         fileStore.describe(files),
-        uploads?.list(model.id, access, page),
+        catalog(access),
         uploads?.usage(user.id),
         user.email_confirmed_at && access !== "view" ? db.issuedSheetShares.ofModel(model.id) : Promise.resolve(undefined),
       ]);
       let current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
       if (!current) throw new Refusal(404, NO_FILE);
-      let visibleItems = items;
-      if (uploads && items && current.access === "view" && access !== "view") {
-        visibleItems = await uploads.list(model.id, current.access, page);
+      let [visibleItems, folders] = initial;
+      if (current.access === "view" && access !== "view") {
+        [visibleItems, folders] = await catalog(current.access);
         current = await liveFileGrant(req, user, db.accessTo(user.id, model.id));
         if (!current) throw new Refusal(404, NO_FILE);
       }
+      if (folderId !== undefined && (!folders || (folderId !== null && !folders.some(f => f.id === folderId))))
+        throw new Refusal(404, NO_FILE);
       const sheetShares = current.access !== "view" && sheetGrants
         ? {
             grants: sheetGrants,
@@ -3013,7 +3058,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           }
         : undefined;
       const pageHeaders = formOutcome?.createdLink ? { ...TOKEN_PAGE, "cache-control": "private, no-store" } : {};
-      return html(res, formOutcome?.status ?? 200, filesPage(config, user, current.model, current.access, files, details, undefined, visibleItems && usage ? { items: visibleItems, usage, page } : undefined, sheetShares), pageHeaders, uploads?.origin);
+      return html(res, formOutcome?.status ?? 200, filesPage(config, user, current.model, current.access, files, details, undefined, visibleItems && usage ? { items: visibleItems, usage, page, ...(folders ? { folders, folderId } : {}) } : undefined, sheetShares), pageHeaders, uploads?.origin);
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);
@@ -4287,6 +4332,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
     ...(renderer ? { renderer } : {}),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces, ifcRegistrationEmpty: ifc.registrationEmpty, ifcRevisions: ifc.revisions } : {}),
+    ...(uploads?.folders ? { uploadFolders: { uploads, allow: (user: string) => folderChanges.allow(user) } } : {}),
     ...(uploads?.savePdf ? { pdfUpload: { save: uploads.savePdf, allow: (user: string) => fileUploads.allow(user) } } : {}),
     ...(ifc ? { ifcPlacement: { references: ifc, allow: (user: string) => fileUploads.allow(user) } } : {}),
     ...(ifc && uploads ? {

@@ -89,6 +89,22 @@ describe("SessionProvenanceTracker", () => {
     expect(snap!.trail.script?.source).not.toContain("alice");
   });
 
+  it("counts hosted folder previews separately from read-only listings", async () => {
+    const tracker = new SessionProvenanceTracker();
+    const answer = (body: object) => ({ content: [{ type: "text", text: JSON.stringify(body) }] });
+    const target = { model_id: "m1", branch: "main", script: { key: "host.upload-folders", version: "1" } };
+    await tracker.observe("bim_check_output", target, answer({ ok: true, findings: [] }));
+    await tracker.observe("bim_run_script", target, answer({ files: [], folders: [], nothing_changed: true }));
+    await tracker.observe("bim_run_script", target, answer({
+      status: "preview", nothing_changed: true, apply_with: { tool: "bim_apply_output", args: { ...target, output_hash: "folder" } },
+    }));
+    const evidence = tracker.snapshot("folder", {}, "m1");
+    expect(evidence?.trail.checks).toMatchObject({ total: 1, failed: 0 });
+    expect(evidence?.trail.previews).toMatchObject({ total: 1, lastStatus: "preview", outputHash: "folder" });
+    expect(evidence?.trail.script).toBeUndefined();
+    expect(tracker.snapshot("folder", {}, "other")).toBeUndefined();
+  });
+
   it("keeps the exact preview evidence apart across models and account-only approvals", async () => {
     const tracker = new SessionProvenanceTracker();
     const answer = (body: object) => ({ content: [{ type: "text", text: JSON.stringify(body) }] });

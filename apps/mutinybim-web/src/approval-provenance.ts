@@ -219,7 +219,8 @@ export class SessionProvenanceTracker {
         boundedSet(this.scriptsById, body.script_id, source, MAX_REMEMBERED_SCRIPTS);
       }
       const findings: readonly unknown[] = Array.isArray(body.findings) ? body.findings : [];
-      const ok = !isError && body.status === "ok" && findings.length === 0;
+      // Hosted scripts may return a boolean check result without a status string.
+      const ok = !isError && (body.status === "ok" || (body.status === undefined && body.ok === true)) && findings.length === 0;
       if (!ok) {
         observed.checksFailed++;
         const first: unknown = findings[0];
@@ -235,6 +236,8 @@ export class SessionProvenanceTracker {
     }
 
     if (toolName === "bim_run_script") {
+      // A hosted listing is read-only, not a proposed change.
+      if (!applyArgs && body.nothing_changed === true && body.status === undefined) return;
       observed.previewsTotal++;
       const source = this.resolveSource(given?.script);
       if (source && typeof body.script_id === "string") {
@@ -243,7 +246,7 @@ export class SessionProvenanceTracker {
       const status = typeof body.status === "string" ? cleanForRecord(body.status, 60) : (isError ? "error" : null);
       const findings = Array.isArray(body.findings) ? body.findings.length : null;
       const outputHash = typeof applyArgs?.output_hash === "string" ? applyArgs.output_hash : null;
-      if (modelId && outputHash && !isError && body.status === "previewed") {
+      if (modelId && outputHash && !isError && (body.status === "previewed" || body.status === "preview")) {
         const declaredReads = source ? summarizeDeclaredReads(extractDeclaredReads(source, isRecord(body.reads) ? body.reads : undefined)) : [];
         const trail = observed.trail(outputHash, status, findings, declaredReads);
         const script = source ? {
