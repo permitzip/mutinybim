@@ -7543,20 +7543,23 @@ export interface SpaceOccupancy {
 }
 /** \`building.similarSpaces\`: what to compare. Weights 0 or above, at least one above 0; none ship as the right ones. */
 export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors" | "assemblies";
-/** The parts of the assemblies around a room: the walls along its edges, the slab under it, the slab or roof over it. */
-export type SpaceAssemblyPart = "walls" | "floor" | "above";
+/** The parts of the assemblies around a room: the walls along its edges, the slab under it, the slab or roof over it, and any drawn ceiling over it. */
+export type SpaceAssemblyPart = "walls" | "floor" | "above" | "ceiling";
 /** One layer set around a room: its layers (exterior or top first, 0 mm left out), the elements it was read from and its share of the part (wall length or floor area). */
 export interface SpaceAssembly { readonly layerSetId: string; readonly name: string; readonly thicknessMm: number; readonly layers: readonly { readonly materialId: string; readonly thicknessMm: number }[]; readonly elementIds: readonly string[]; readonly share: number }
-/** One part of a room's assemblies, or why it can't be read (a wall with no layer set, one the model doesn't have, no slab under it). */
-export type SpaceAssemblyRead = { readonly assemblies: readonly SpaceAssembly[]; readonly missing?: undefined } | { readonly assemblies: null; readonly missing: string };
+/** One part of a room's assemblies, or why it can't be read (a wall with no layer set, one the model doesn't have, no slab under it, or an absent optional ceiling). */
+export type SpaceAssemblyRead = { readonly assemblies: readonly SpaceAssembly[]; readonly missing?: undefined; readonly absent?: undefined } | { readonly assemblies: null; readonly missing: string; readonly absent?: true };
 /** One part beside the query's: close 0 to 1 (share matched with the most alike share, by layers, thickness and materials), null with \`missing\` when either room can't give it. */
 export interface SimilarAssemblyPart { readonly part: SpaceAssemblyPart; readonly query: readonly SpaceAssembly[] | null; readonly match: readonly SpaceAssembly[] | null; readonly close: number | null; readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string } }
-export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number }
+export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number; readonly includeLinked?: boolean; readonly linkedModelIds?: readonly string[] }
 /** One property of one room: its value (use id, m2, long/short ratio, mm, m, count), or why it has none. */
 export type SpaceTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
 export interface SimilarSpaceQuestion { readonly id: string; readonly number: string; readonly text: string }
+export type SimilarSpaceSource = "native" | "linked";
 export interface SpaceTraits {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
+  readonly source: SimilarSpaceSource;
+  readonly linkedModelId?: string; readonly linkedModelName?: string; readonly linkedGlobalId?: string; readonly storey?: string; readonly footprintSource?: LinkedFootprintSource;
   readonly traits: Readonly<Record<SimilarSpaceProperty, SpaceTrait>>;
   readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[];
   readonly assemblies: Readonly<Record<SpaceAssemblyPart, SpaceAssemblyRead>>;
@@ -7566,16 +7569,23 @@ export interface SimilarSpaceComparison {
   readonly name: SimilarSpaceProperty; readonly unit: string; readonly weight: number;
   readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
   readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
-  /** On \`assemblies\` only: walls, floor and the slab or roof above, each beside the query's. A part either room can't give counts 0. */
+  /** On \`assemblies\` only: walls, floor, slab/roof above and (when present on either room) ceiling, each beside the query's. A part in scope either room can't give counts 0. */
   readonly parts?: readonly SimilarAssemblyPart[];
 }
 export interface SimilarSpaceMatch {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
+  readonly source: SimilarSpaceSource;
+  readonly linkedModelId?: string; readonly linkedModelName?: string; readonly linkedGlobalId?: string; readonly storey?: string; readonly footprintSource?: LinkedFootprintSource;
   /** Weighted mean of the closeness figures, a missing property counting 0. The order. */
   readonly weighted: number;
   readonly properties: readonly SimilarSpaceComparison[];
   readonly missing: readonly SimilarSpaceProperty[];
   readonly extra: { readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[] };
+}
+export interface SimilarSpacesLinkedSummary {
+  readonly models: readonly { readonly id: string; readonly name: string; readonly spaces: number }[];
+  readonly incomplete?: true;
+  readonly unread?: readonly string[];
 }
 export interface SimilarSpaces {
   readonly query: SpaceTraits;
@@ -7583,6 +7593,48 @@ export interface SimilarSpaces {
   readonly results: readonly SimilarSpaceMatch[];
   readonly compared: number;
   readonly excluded: readonly { readonly spaceId: string; readonly number: string; readonly name: string; readonly reason: string }[];
+  readonly linked?: SimilarSpacesLinkedSummary;
+}
+/** \`building.similarDetails\`: what to compare on drafting detail views and drafting detail groups. Weights 0 or above, at least one above 0. */
+export type SimilarDetailProperty = "components" | "categories" | "shapes" | "keynotes" | "tags" | "linkedTypes" | "discipline" | "scale";
+export type SimilarDetailScope = "views" | "groups" | "all";
+export type DetailTargetKind = "detail_view" | "detail_group";
+export interface SimilarDetailsSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarDetailProperty, number>>>; readonly scope?: SimilarDetailScope; readonly limit?: number }
+export type DetailTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
+export interface SimilarDetailQuestion { readonly id: string; readonly number: string; readonly text: string }
+export interface DetailTraits {
+  readonly detailId: string; readonly kind: DetailTargetKind; readonly viewId: string; readonly detailGroup: string | null;
+  readonly name: string; readonly discipline: string | null; readonly scale: number | null;
+  readonly sheetNumber: string | null; readonly detailNumber: string | null; readonly refCode: string | null;
+  readonly detailSourceId: string | null; readonly itemCount: number;
+  readonly traits: Readonly<Record<SimilarDetailProperty, DetailTrait>>;
+  readonly components: readonly string[]; readonly linkedTypes: readonly string[]; readonly keynotes: readonly string[];
+  readonly openQuestions: readonly SimilarDetailQuestion[];
+}
+export interface SimilarDetailComparison {
+  readonly name: SimilarDetailProperty; readonly unit: string; readonly weight: number;
+  readonly status: "compared" | "not_compared";
+  readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
+  readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
+  readonly shared?: readonly string[]; readonly onlyInQuery?: readonly string[]; readonly onlyInMatch?: readonly string[];
+  readonly explanation: string;
+}
+export interface SimilarDetailMatch {
+  readonly detailId: string; readonly kind: DetailTargetKind; readonly viewId: string; readonly detailGroup: string | null;
+  readonly name: string; readonly discipline: string | null; readonly scale: number | null;
+  readonly sheetNumber: string | null; readonly detailNumber: string | null; readonly refCode: string | null;
+  readonly itemCount: number; readonly weighted: number;
+  readonly properties: readonly SimilarDetailComparison[];
+  readonly missing: readonly SimilarDetailProperty[];
+  readonly extra: { readonly components: readonly string[]; readonly linkedTypes: readonly string[]; readonly keynotes: readonly string[]; readonly openQuestions: readonly SimilarDetailQuestion[] };
+}
+export interface SimilarDetails {
+  readonly query: DetailTraits;
+  readonly scope: SimilarDetailScope;
+  readonly weights: Readonly<Partial<Record<SimilarDetailProperty, number>>>;
+  readonly results: readonly SimilarDetailMatch[];
+  readonly compared: number;
+  readonly excluded: readonly { readonly detailId: string; readonly kind: DetailTargetKind; readonly name: string; readonly reason: string }[];
 }
 export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number; readonly lpdWPerFt2?: number; readonly plugLoadWPerFt2?: number; readonly outdoorAirCfmPerPerson?: number; readonly outdoorAirCfmPerFt2?: number; readonly exhaustCfmPerFt2?: number; readonly recirculation?: { readonly maxSupplyFraction: number; readonly why: string; readonly cite: string }; readonly ventilationCite?: string; readonly note?: string }
 export interface ScheduleMatchSpec { readonly elementIds?: readonly string[]; readonly rows: readonly Readonly<Record<string, string | number | null | undefined>>[]; readonly key: string; readonly to: "room" | "space" | "opening" }

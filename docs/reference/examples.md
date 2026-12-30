@@ -54297,7 +54297,7 @@ export default defineScript({
 
 ## Rooms like this one
 
-Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under and the slab or roof over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.
+Ranks the model's other rooms (and optionally linked IFC rooms with includeLinked: true) by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under, the slab or roof over, and any drawn ceiling over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.
 
 Run it: `npm run example -- similar-spaces --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/similar-spaces.ts`](../../packages/bim-script/examples/similar-spaces.ts).
 
@@ -54314,8 +54314,11 @@ Run it: `npm run example -- similar-spaces --showcase`, or paste it to an assist
  * can't give is named as missing with the reason and counts as no match:
  * only rooms made from their walls give exterior wall length and doors.
  * `assemblies` compares the layer sets of the walls around each room, the
- * slab under it and the slab or roof over it, by layer order, thickness and
- * materials; a part either room can't give is named with its reason.
+ * slab under it, the slab or roof over it and any drawn ceiling over it, by
+ * layer order, thickness and materials; a part either room can't give is named
+ * with its reason. Pass `includeLinked: true` (with `linked: true` set on
+ * `reads`) to compare rooms from linked IFC models alongside native rooms,
+ * each tagged with `source: "native" | "linked"`.
  * `weighted` is the order, the weighted mean of the closeness figures;
  * there is no hidden score. Each match also lists the wall types, part types
  * and open questions it has that the query hasn't. The read saves nothing.
@@ -54354,6 +54357,86 @@ export default defineScript({
       })),
     );
     ctx.report("Compared", { rooms: like.compared, leftOut: like.excluded });
+  },
+});
+```
+
+## Details like this one
+
+Ranks the model's other drafting detail views (or drafting detail groups) by how like one detail they are on components, categories, shapes, keynotes, tags, linked element/part types, discipline and scale, with weights the script chooses. Every match explains each weighted property's closeness or why it stayed not_compared, and lists components, linked types, keynotes and open questions it has that the query hasn't.
+
+Run it: `npm run example -- similar-details --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/similar-details.ts`](../../packages/bim-script/examples/similar-details.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Details like this one: the model's other drafting detail views (or drafting
+ * detail groups) ranked by how like one detail they are, on properties and
+ * weights the script states (#2265). On Showcase the query is the RTU-1 roof
+ * curb detail (`view-detail-rtu-curb`); on another model it picks the first
+ * drafting detail view.
+ *
+ * Each match lists, property by property, its value beside the query's and
+ * how close it is (1 the same, 0 nothing alike) along with an explanation of
+ * which components, categories, shapes, keynotes, tags or linked element/part
+ * types matched. A property either detail can't give stays `not_compared` with
+ * its side and reason and counts as no match, so sparse details never inflate.
+ * `weighted` is the order, the weighted mean of the closeness figures. Pass
+ * `scope: "groups"` or `scope: "all"` to compare drafting detail groups
+ * (`detailGroup`) too. The read saves nothing.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- similar-details --showcase`.
+ */
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const draftingDetails = ctx.model
+      .ofKind("view")
+      .filter((v) => !v.deleted && v.viewType === "detail" && !v.props?.diagram);
+    const target =
+      draftingDetails.find((v) => v.id === "view-detail-rtu-curb") ??
+      draftingDetails[0];
+    if (!target) {
+      ctx.report("Details like it", "This model has no drafting detail views to compare.");
+      return;
+    }
+
+    const like = building.similarDetails(ctx, {
+      to: target.id,
+      by: { components: 1, categories: 0.75, shapes: 0.5, discipline: 0.5, scale: 0.5, linkedTypes: 0.5, keynotes: 0.25 },
+      limit: 5,
+    });
+    ctx.report("Query", {
+      detail: like.query.name,
+      id: like.query.detailId,
+      refCode: like.query.refCode,
+      discipline: like.query.discipline,
+      scale: like.query.scale,
+      itemCount: like.query.itemCount,
+      components: like.query.components,
+    });
+    ctx.report(
+      "Details like it",
+      like.results.map((m) => ({
+        detail: m.name,
+        id: m.detailId,
+        refCode: m.refCode,
+        weighted: m.weighted,
+        properties: Object.fromEntries(
+          m.properties.map((p) => [
+            p.name,
+            p.status === "compared" ? { close: p.close, why: p.explanation } : `not_compared (${p.missing?.side}): ${p.missing?.reason}`,
+          ]),
+        ),
+        hasThatQueryHasnt: m.extra,
+      })),
+    );
+    ctx.report("Compared", { details: like.compared, scope: like.scope, leftOut: like.excluded });
   },
 });
 ```

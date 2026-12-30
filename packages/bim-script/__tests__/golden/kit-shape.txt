@@ -274,6 +274,7 @@ building.setWallEndAttachment :: setWallEndAttachment(ctx: ScriptContext, wallId
 building.setWallSupport :: setWallSupport(ctx: ScriptContext, spec: SetWallSupportSpec): SupportStatus
 building.setWallTop :: setWallTop(ctx: ScriptContext, wallIds: string | readonly string[], top: WallTop): void
 building.setWoodTrussData :: setWoodTrussData(ctx: ScriptContext, id: string, data: WoodTrussData): WoodTrussInfo
+building.similarDetails :: similarDetails(ctx: ScriptContext, spec: SimilarDetailsSpec): SimilarDetails
 building.similarSpaces :: similarSpaces(ctx: ScriptContext, spec: SimilarSpacesSpec): SimilarSpaces
 building.siteCrs :: siteCrs(ctx: ScriptContext): SiteCrs | null
 building.siteLocation :: siteLocation(ctx: ScriptContext): SiteLocationReport
