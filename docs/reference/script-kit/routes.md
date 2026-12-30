@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.rect`](#routesrect): A rectangular duct size.
 - [`routes.round`](#routesround): A round duct size.
 - [`routes.oval`](#routesoval): A flat-oval duct size.
+- [`routes.setSpiralSeam`](#routessetspiralseam): Fold the 3D surface of one straight, level, unwrapped flat oval duct in the viewer and export.
 - [`routes.pipe`](#routespipe): A pipe size: nominal diameter and material.
 - [`routes.reviewPipeBody`](#routesreviewpipebody): Compare a pipe size with its drawn outside diameter using the active catalog.
 - [`routes.atConnector`](#routesatconnector): A route end at a placed part's connector (equipment, a fixture, a device).
@@ -205,6 +206,33 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     routes.along(ctx, { level: "L1", domain: "duct", size: routes.oval(units.in(18), units.in(8)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }] });
+  },
+});
+```
+
+</details>
+
+## routes.setSpiralSeam
+
+Fold the 3D surface of one straight, level, unwrapped flat oval duct in the viewer and export. Specify pitch per turn, fold width, rise and extra smooth seat beyond each mounted opening. Optional phase starts the first crest that far from the inlet fitting face on the positive width axis. Supply the selected mill dimensions. Maximum 256 turns per segment. Pass null to clear. Nominal size, sheet takeoff, airflow and clearance checks stay unchanged.
+
+```ts
+setSpiralSeam(ctx, segmentId: string, spec: SpiralSeamSpec | null): void
+```
+
+Topics: duct, oval, spiral, lock, seam
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const duct = routes.along(ctx, { level: "L1", domain: "duct", size: routes.oval(units.in(18), units.in(8)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }] });
+    routes.setSpiralSeam(ctx, duct.segment(1), { pitch: units.mm(120), width: units.mm(8), rise: units.mm(2), seatClearance: units.mm(80) });
   },
 });
 ```

@@ -1107,7 +1107,7 @@ function appendElementGeometry(
         }
         return "handled";
       }
-      const cut = el.branches.length && faceOpeningMesh(model.elements, el, { radialSegments, floorMm: z });
+      const cut = faceOpeningMesh(model.elements, el, { radialSegments, floorMm: z });
       if (cut) {
         appendTriMeshWithCreaseNormals(builder, Float64Array.from(cut.positions), cut.indices, creaseAngleDeg);
         return "handled";
