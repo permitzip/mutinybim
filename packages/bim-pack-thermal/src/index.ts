@@ -2,6 +2,7 @@
 
 export * from "./annual-charts";
 export * from "./design-day-chart";
+export * from "./airflow/room-boundaries";
 export * from "./internal-loads";
 export * from "./gain-inputs";
 export * from "./gain-schedules";

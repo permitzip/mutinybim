@@ -24,6 +24,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   BUILT_IN_WEATHER_STATIONS,
+  mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
   designDayImport,
   designDayImportKeys,
@@ -207,6 +208,8 @@ export interface CompileEpJsonAnnualSpec {
   readonly endMonth?: number;
   readonly endDay?: number;
 }
+
+export type { MapRoomBoundariesSpec, MapRoomBoundariesResult };
 
 export interface CompileEpJsonSpec {
   /** Trial envelope ACH (0–50). Zero excludes infiltration, leaving ventilation unchanged. */
@@ -731,6 +734,11 @@ export const thermal = {
     if (pct !== undefined) ctx.edit({ type: "set_element_values", elementIds: spec.rooms.map(asElementId), values: { [SPACE_THERMAL_PARAM.lightingToReturnPct]: pct } });
     return { spaceId, levelId };
   },
+  /** Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m³/s using the supplied density. Review the mapping before solving. */
+  mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult {
+    return mapRoomBoundaries(spec);
+  },
+
   /**
    * Sets when rooms' people, lights and equipment run on a cooling design day
    * and in a weather-file run. Rooms without a setting follow the operating schedule of the unit their

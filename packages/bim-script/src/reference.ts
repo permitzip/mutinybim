@@ -1319,6 +1319,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("return-plenum"),
   },
   {
+    name: "thermal.mapRoomBoundaries",
+    summary: "Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m\u00b3/s using the supplied density. Review the mapping before solving.",
+    topics: ["EnergyPlus to CFD", "supply node temperature", "inside face temperature"],
+    searchPhrases: ["EnergyPlus to CFD", "supply node temperature", "inside face temperature"],
+    signature: "mapRoomBoundaries(spec: MapRoomBoundariesSpec): MapRoomBoundariesResult",
+    example: kitExampleSource("room-boundaries"),
+  },
+  {
     name: "thermal.roomGainSchedule",
     summary: "Sets when rooms' people, lights and equipment run on a cooling design day and in a weather-file run, for the load calculation and the EnergyPlus export alike. Rooms without a setting follow the operating schedule of the unit their thermal zone names. Pass `\"always_on\"` for a room that runs all night, such as a server room, an operating schedule's key for other hours, or null to follow the unit again. Add `only` to set the hours of the people, the lights or the equipment alone. In the editor these are the room's `Hours of people, lights and equipment`, `Hours of people`, `Hours of lights` and `Hours of equipment`.",
     topics: ["thermal", "energyplus", "internal gains", "occupancy", "schedule", "server room", "24 hours", "always on", "people", "lights", "equipment", "design day", "peak load"],
@@ -18841,6 +18849,22 @@ export interface HvacCoolingTableRow {
   /** \`limits\` says what EnergyPlus's reheat coil leaves out, or why the modes are not simulated. */
   readonly dehumidification?: { readonly modes: readonly ("subcooling" | "hot_gas_reheat")[]; readonly simulated: boolean; readonly setpointRhPct: number | null; readonly setpointFrom: string; readonly limits: readonly string[] };
 }
+export interface MapRoomBoundariesSpec {
+  readonly runId: string;
+  readonly eso: string;
+  readonly environment: string;
+  readonly at: string;
+  readonly supplies: readonly { readonly patch: string; readonly node: string; readonly densityKgM3: number }[];
+  readonly surfaces: readonly { readonly patch: string; readonly surface: string }[];
+}
+export interface MapRoomBoundariesResult {
+  readonly runId: string;
+  readonly environment: string;
+  readonly at: string;
+  readonly supplies: readonly { readonly patch: string; readonly node: string; readonly temperatureK: number; readonly kgS: number; readonly flowM3s: number }[];
+  readonly surfaces: readonly { readonly patch: string; readonly surface: string; readonly temperatureK: number }[];
+}
+
 export interface HvacEquipmentRow {
   readonly equipmentId: string; readonly equipmentMark: string;
   /** \`ptac\` / \`pthp\` by the unit's stated heating; \`ptu\`: a packaged terminal unit whose heating is not stated; \`other\`: named or filed like a unit, but its data doesn't show one (\`unmapped\` says why). */
