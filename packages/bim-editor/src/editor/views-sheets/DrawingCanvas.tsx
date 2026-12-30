@@ -1985,9 +1985,26 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         setDrag({ ...drag, to: box ? snapTravel(box, drag.from, at) : at })
         break
       }
-      case 'note-size':
-        setDrag({ ...drag, frame: resizeFrame(drag.start, drag.edge, { x: at.x - drag.from.x, y: at.y - drag.from.y }) })
+      case 'note-size': {
+        const { start, edge, from } = drag
+        const delta = { x: at.x - from.x, y: at.y - from.y }
+        let frame = resizeFrame(start, edge, delta)
+        // A paper guide can coincide with a whole note edge only at quarter turns.
+        if (grid && !e.altKey && start.rotation % 90 === 0 && dragStarted(from, at, pxPerMm)) {
+          const a = start.rotation * Math.PI / 180
+          const x = edge === 'right' ? start.width : 0
+          const y = edge === 'bottom' ? start.height ?? start.contentHeight : 0
+          const grip = {
+            x: start.origin.x + x * Math.cos(a) - y * Math.sin(a),
+            y: start.origin.y + x * Math.sin(a) + y * Math.cos(a),
+          }
+          const axis = (edge === 'bottom') === (start.rotation % 180 === 0) ? 'y' : 'x'
+          const snap = snapSheetDelta(grid, { min: grip, max: grip }, delta, snapReach)
+          if (snap[axis] !== delta[axis]) frame = resizeFrame(start, edge, { ...delta, [axis]: snap[axis] }, true)
+        }
+        setDrag({ ...drag, frame })
         break
+      }
       case 'frame': {
         const grip = handlePoint(drag.start, drag.handle, false)
         const delta = snapSheetDelta(e.altKey ? null : grid, { min: grip, max: grip }, { x: at.x - drag.from.x, y: at.y - drag.from.y }, snapReach)
@@ -5330,18 +5347,20 @@ function NoteAboutElements({
 }
 
 /** Width or fixed height of a note box after dragging one edge by `d` paper mm. */
-function resizeFrame(start: NoteFrame, edge: NoteEdge, d: Vec2): NoteFrame {
+function resizeFrame(start: NoteFrame, edge: NoteEdge, d: Vec2, exact = false): NoteFrame {
+  // ARCH D clear margins can fall between the usual 0.1 mm increments.
+  const size = (mm: number) => exact ? mm : Math.round(mm * 10) / 10
   const r = (-start.rotation * Math.PI) / 180
   const local = { x: d.x * Math.cos(r) - d.y * Math.sin(r), y: d.x * Math.sin(r) + d.y * Math.cos(r) }
   const min = NOTE_LIMITS.minWidthMm
-  if (edge === 'right') return { ...start, width: Math.max(min, Math.round((start.width + local.x) * 10) / 10) }
+  if (edge === 'right') return { ...start, width: Math.max(min, size(start.width + local.x)) }
   if (edge === 'left') {
-    const width = Math.max(min, Math.round((start.width - local.x) * 10) / 10)
+    const width = Math.max(min, size(start.width - local.x))
     const shift = start.width - width
     const a = (start.rotation * Math.PI) / 180
     return { ...start, width, origin: { x: start.origin.x + shift * Math.cos(a), y: start.origin.y + shift * Math.sin(a) } }
   }
-  const height = Math.max(NOTE_LIMITS.minHeightMm, Math.round(((start.height ?? start.contentHeight) + local.y) * 10) / 10)
+  const height = Math.max(NOTE_LIMITS.minHeightMm, size((start.height ?? start.contentHeight) + local.y))
   return { ...start, height }
 }
 

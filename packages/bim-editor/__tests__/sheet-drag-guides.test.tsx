@@ -18,12 +18,17 @@ function sheet(showAlignmentGuides = true) {
       canEdit blockedReason="" submit={submit} onOpenView={() => undefined} tool="select" />
   </TooltipProvider>)
   return (id: string, dx: number, altKey = false) => {
-    const hit = screen.getByTestId(id)
+    const resize = id.startsWith('note-grip-')
+    const hit = screen.getByTestId(resize ? 'note-hit-n' : id)
     const svg = hit.closest('svg')!
     jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 914.4, height: 609.6 } as DOMRect)
     svg.setPointerCapture = jest.fn()
     const pointer = (el: Element, type: string, x: number) => fireEvent(el, new MouseEvent(type, { bubbles: true, clientX: x, clientY: 70, altKey }))
-    pointer(hit, 'pointerdown', 100)
+    if (resize) {
+      pointer(hit, 'pointerdown', 100)
+      pointer(svg, 'pointerup', 100)
+    }
+    pointer(screen.getByTestId(id), 'pointerdown', 100)
     pointer(svg, 'pointermove', 100 + dx)
     pointer(svg, 'pointerup', 100 + dx)
     return submit
@@ -38,4 +43,16 @@ test('a vertical line lands on the ARCH D margin even when its hit area extends 
 test.each([[true, false, 26.925], [true, true, 26], [false, false, 26]] as const)('note drag with guides %s and Alt %s', (visible, alt, x) => {
   const submit = sheet(visible)('note-hit-n', -74, alt)
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ type: 'move_text_note', at: { x: expect.closeTo(x, 5), y: 120 } }), expect.anything())
+})
+
+test.each([[true, false, 104.725], [true, true, 104], [false, false, 104]] as const)('a note right grip uses the clear guide with visibility %s and Alt %s', (visible, alt, width) => {
+  const submit = sheet(visible)('note-grip-right', 64, alt)
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ type: 'resize_text_note', width: expect.closeTo(width, 5) }), expect.anything())
+})
+
+test('snapping a left grip preserves the opposite note edge', () => {
+  const submit = sheet()('note-grip-left', -74)
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'resize_text_note', at: { x: expect.closeTo(26.925, 5), y: 120 }, width: expect.closeTo(113.075, 5),
+  }), expect.anything())
 })
