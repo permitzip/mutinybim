@@ -48,7 +48,9 @@ export default defineScript({
       ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
       ctx.report("Largest", result.largest ?? "none named");
       if (recordDraft) {
-        const picked = scenarios.find((s) => s.name === result.largest) ?? scenarios[0]!;
+        const picked = scenarios.find((s) => s.name === result.largest);
+        if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+        ctx.note({ publicNote: "Draft a declared load scenario on LP-1 for review. No equipment rating is chosen." });
         const determinationId = electrical.recordLoadScenarioDraft(ctx, "LP-1", picked, { decidedBy: "Example engineer" });
         ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
         ctx.label(`Record draft load scenario "${picked.name}" on LP-1 (without choosing a rating)`);
@@ -77,7 +79,8 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "E-171", name: "Declared load scenarios" });
     electrical.placeLoadScenarios(ctx, sheet, panel, scenarios, { x: units.mm(40), y: units.mm(30) });
     if (recordDraft) {
-      const picked = scenarios.find((s) => s.name === result.largest) ?? scenarios[0]!;
+      const picked = scenarios.find((s) => s.name === result.largest);
+      if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
       const determinationId = electrical.recordLoadScenarioDraft(ctx, panel, picked, { decidedBy: "Example engineer" });
       ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
     }

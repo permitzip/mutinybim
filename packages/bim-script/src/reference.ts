@@ -12560,7 +12560,7 @@ export interface LoadScenarioPhaseTotalResult {
   readonly phase: "A" | "B" | "C";
   readonly connectedVa: number;
   readonly simultaneousVa: number;
-  /** Phase current from simultaneousVa on this phase (excludes any unassigned starting load; not a rating). */
+  /** Equivalent amps from the VA allocated to this phase, excluding unassigned starting load. Not a conductor current or rating. */
   readonly simultaneousA: number;
 }
 /** One scenario's totals: null totals and the reasons when it is unresolved. */

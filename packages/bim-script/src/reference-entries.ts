@@ -5087,7 +5087,7 @@ export default defineScript({
   },
   {
     name: "electrical.recordLoadScenarioDraft",
-    summary: "Saves one resolved declared simultaneous-load scenario on a panel as a status: \"draft\" decision record (ctx.decisions.record, key \"electrical.load_scenario\", anchored to the panel), recording its circuits, coincidence, optional starting load, per-phase circuit totals and basis as structured inputs so the assumption travels with the model. Refuses unresolved scenarios, partial reads, or a blank decidedBy. Always records as draft (never promotes to recorded). Returns the determination id.",
+    summary: "Saves one resolved declared simultaneous-load scenario on a panel as a status: \"draft\" decision record (ctx.decisions.record, key \"electrical.load_scenario\", anchored to the panel), recording its circuits, coincidence, optional starting load, per-phase circuit totals and basis as structured inputs so the assumption travels with the model. Refuses unresolved scenarios, partial reads, a blank decidedBy or a draft exceeding 50 inputs. Each circuit needs one input in addition to the scenario and phase values. Always records as draft (never promotes to recorded). Returns the determination id.",
     signature: "recordLoadScenarioDraft(ctx: ScriptContext, panel: string | PlacedPart, scenario: LoadScenarioSpec, opts: RecordLoadScenarioDraftOptions): string",
     example: kitExampleSource("panel-load-scenarios"),
     topics: ["draft decision", "save load scenario", "record load scenario", "load scenario decision", "simultaneous load draft", "decision record", "declared assumptions"],

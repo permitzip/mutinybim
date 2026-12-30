@@ -161,6 +161,45 @@ describe("electrical.loadScenarios and placeLoadScenarios (#2323)", () => {
     }, ["part"])).rejects.toThrow(/partial inventory/);
   });
 
+  it("preserves the full basis of a scenario longer than a single decision input", async () => {
+    const base = referenceBuilding().head;
+    const basis = "a".repeat(399) + "b".repeat(101);
+    const result = await preview(base, (ctx) => {
+      electrical.recordLoadScenarioDraft(ctx, "H1", { ...SUMMER, basis }, { decidedBy: "Reviewer", determinationId: "long-basis" });
+    });
+    if (result.kind !== "edits") throw new Error("Expected a draft");
+    const record = apply(base, result.batches).elements["long-basis"];
+    if (record?.kind !== "determination") throw new Error("Missing draft");
+    const source = record.determination.inputs?.filter(i => i.key.startsWith("scenario.basis")).map(i => i.value).join("");
+    expect(source).toBe(basis);
+    expect(record.determination.reasoning).toContain(basis);
+  });
+
+  it("reports large scenarios without dropping circuit references from a draft", async () => {
+    const b = referenceBuilding();
+    b.place("extra-panel", "panel480", { panel_name: "EP" }, "EP");
+    const circuits: string[] = [];
+    for (let n = 1; n <= 39; n++) {
+      const id = "extra-" + n;
+      b.place(id, "mech1", { voltage: 277, load_va: 277 }, "M-" + n);
+      const linkId = "c-" + id;
+      b.ok({ type: "create_service_link", linkId, sourceId: "extra-panel", positions: [n], members: [{ elementId: id }] });
+      circuits.push(linkId);
+    }
+    const scenario = { ...SUMMER, circuits };
+    const read = await preview(b.head, (ctx) => ctx.report("load", electrical.loadScenarios(ctx, "EP", [scenario]).rows[0]?.connectedVa));
+    expect(read.report?.[0]?.value).toBe(39 * 277);
+    const record = (ids: string[]) => preview(b.head, (ctx) => {
+      electrical.recordLoadScenarioDraft(ctx, "EP", { ...scenario, circuits: ids }, { decidedBy: "Reviewer", determinationId: "many" });
+    });
+    const atLimit = await record(circuits.slice(0, 38));
+    if (atLimit.kind !== "edits") throw new Error("Expected draft at capacity");
+    const item = apply(b.head, atLimit.batches).elements.many;
+    if (item?.kind !== "determination") throw new Error("Missing draft");
+    expect(item.determination.inputs?.filter(i => i.key === "service_link.connected_va")).toHaveLength(38);
+    await expect(record(circuits)).rejects.toThrow(/51 inputs.*50.*circuit/i);
+  });
+
   it("is found in the reference by the words people use", () => {
     for (const q of ["what if circuits run together", "simultaneous load", "coincidence", "save load scenario draft decision"]) {
       expect(searchReference(q).slice(0, 8).map((h) => h.name)).toEqual(expect.arrayContaining([expect.stringMatching(/loadScenarios|recordLoadScenarioDraft|panel-load-scenarios/)]));

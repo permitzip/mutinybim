@@ -50,7 +50,7 @@ export interface LoadScenarioPhaseTotal {
   readonly connectedVa: number;
   /** Coincident circuit VA on this phase (connectedVa x coincidence); excludes any unassigned starting load (inrushVa). */
   readonly simultaneousVa: number;
-  /** Phase current from simultaneousVa on this phase (excludes any unassigned starting load; not a rating). */
+  /** Equivalent amps from the VA allocated to this phase, excluding unassigned starting load. Not a conductor current or rating. */
   readonly simultaneousA: number;
 }
 
@@ -91,7 +91,7 @@ export interface LoadScenarioAnswer {
 
 export const LOAD_SCENARIO_NOTES: readonly string[] = [
   "Totals of declared assumptions, not a code demand calculation: review them before relying on them.",
-  "The amp figure is an equivalent line current, not a phase current or a rating.",
+  "The scenario total is an equivalent line current, not a phase current or a rating. Phase amps are equivalents from allocated VA, not conductor currents.",
   "Per-phase totals reflect each named circuit's panel phase assignments at the scenario's coincidence and exclude any declared starting load (inrush_va), which is not assigned to a phase.",
   "No service, feeder or breaker rating is chosen, and on-site sources are not subtracted from any total.",
 ];

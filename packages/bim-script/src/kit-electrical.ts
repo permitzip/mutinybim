@@ -469,7 +469,7 @@ export interface LoadScenarioPhaseTotalResult {
   readonly phase: "A" | "B" | "C";
   readonly connectedVa: number;
   readonly simultaneousVa: number;
-  /** Phase current from simultaneousVa on this phase (excludes any unassigned starting load; not a rating). */
+  /** Equivalent amps from the VA allocated to this phase, excluding unassigned starting load. Not a conductor current or rating. */
   readonly simultaneousA: number;
 }
 
@@ -1079,9 +1079,13 @@ export const electrical = {
       const reasons = row?.unresolved.join(" ") || "Scenario did not resolve.";
       throw new ScriptRunError(`Cannot record a draft decision for unresolved scenario "${row?.name ?? scenario.name}": ${reasons}`);
     }
+    // A scenario allows 500 characters, a graph input only 400. Split at a
+    // code point boundary. The reasoning always keeps the original text.
+    const basis = row.basis.length <= 400 ? row.basis : Array.from(row.basis).slice(0, 200).join("");
     const inputs: InputRef[] = [
       { key: "scenario.name", value: row.name },
-      { key: "scenario.basis", value: row.basis },
+      { key: "scenario.basis", value: basis },
+      ...(basis.length < row.basis.length ? [{ key: "scenario.basis_continued", value: row.basis.slice(basis.length) }] : []),
       { key: "scenario.coincidence", value: row.coincidence },
       ...(row.inrushVa !== null ? [{ key: "scenario.inrush_va", value: row.inrushVa, unit: "VA" }] : []),
       { key: "scenario.connected_va", value: row.connectedVa, unit: "VA" },
@@ -1097,11 +1101,19 @@ export const electrical = {
         unit: "VA",
       })),
     ];
+    // Keep one reference per circuit. The graph limits a single decision
+    // to 50 inputs, independently of the scenario read limit.
+    if (inputs.length > 50) {
+      throw new ScriptRunError(`This draft needs ${inputs.length} inputs. A decision accepts at most 50. Read the scenario without recording it or choose fewer circuits.`);
+    }
+    const title = `${checked.panel} load scenario (draft): ${row.name}`;
+    const names = row.circuits.map((c) => c.name).join(", ");
+    const circuitText = names.length <= 500 ? names : `${row.circuits.length} listed in the inputs`;
     const phaseText = row.perPhase.map((p) => `${p.phase} ${p.simultaneousVa} VA (${p.simultaneousA} A)`).join(", ");
     const startingText = row.inrushVa !== null ? ` + ${row.inrushVa} VA unassigned starting load` : "";
     const reasoning =
       `Draft declared load scenario "${row.name}" on ${checked.panel} (${checked.system}): ` +
-      `circuits ${row.circuits.map((c) => c.name).join(", ")} (${row.connectedVa} VA connected) x ${row.coincidence} coincidence${startingText} = ` +
+      `circuits ${circuitText} (${row.connectedVa} VA connected) x ${row.coincidence} coincidence${startingText} = ` +
       `${row.simultaneousVa} VA (${row.simultaneousA} A equivalent line current). ` +
       `Per-phase circuit totals (excluding unassigned starting load): ${phaseText}. ` +
       `Basis: ${row.basis}. ` +
@@ -1112,7 +1124,7 @@ export const electrical = {
       key: "electrical.load_scenario",
       value: row.simultaneousVa,
       unit: "VA",
-      title: `${checked.panel} load scenario (draft): ${row.name}`,
+      title: title.length <= 160 ? title : row.name,
       inputs,
       reasoning,
       publicNote: opts.publicNote ?? `Draft declared load scenario "${row.name}" on ${checked.panel}: ${row.simultaneousVa} VA (${row.simultaneousA} A eq. line). Declared assumptions only, not a code demand calculation.`,
