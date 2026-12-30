@@ -18,8 +18,8 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles, newViewGraphicsProfile } from "../drawing/graphics-profile";
-import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { DRAFTING_GRAPHICS_PROFILE_FEATURE, graphicsProfileById, graphicsProfiles, newViewGraphicsProfile, isBuiltInGraphicStyle} from "../drawing/graphics-profile";
+import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, LEADER_ROUTING_FEATURE, NOTE_ABOUT_ELEMENTS_FEATURE, NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE} from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
@@ -1864,6 +1864,8 @@ function checkGraphicStyleRef(model: ModelState, shape: DrawingItem["shape"], pa
   if (next === before) return;
   if (next !== undefined && !STYLED_ITEM_SHAPES.has(shape)) fail(`A ${shape} can't take a graphic style. Styles apply to lines, rectangles, circles, arcs, polylines, splines and regions.`, [itemId], "invalid_value");
   if (!peerReads(GRAPHIC_STYLES_FEATURE)) fail(GRAPHIC_STYLES_OLD_PEER, [itemId]);
+  // A built-in style is stored nowhere, so a peer without it could not draw the reference.
+  if (next !== undefined && isBuiltInGraphicStyle(next) && !peerReads(DRAFTING_GRAPHICS_PROFILE_FEATURE)) fail(GRAPHICS_PROFILE_UNREAD, [itemId]);
   if (next !== undefined && !organizationOf(model).graphicStyleById.has(next)) fail(`There is no graphic style "${next}". Create it first.`, [itemId], "element_not_found");
 }
 
@@ -3366,7 +3368,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (onSheet && command.shape === "dimension") fail("Dimensions on a sheet measure a view; draw them in the view.", [command.ownerId]);
         if (command.shape === "tag" && !inModelView && !in3dView) fail("Tags label the model, so they go in a plan, a section or a locked 3D view.", [command.ownerId]);
         checkOn3dView(reader, owner, command.itemId, command.shape, command.dim, command.tag);
-        if (command.lengthLabel && (command.shape !== "text" || command.text !== lengthLabelText(command.lengthLabel))) fail("A measured note needs its matching caption.", [command.itemId]);
+        if (command.lengthLabel) {
+          const caption = command.shape === "text" ? command.text
+            : inDetail && command.shape === "dimension" && command.dim?.kind === "spot_elevation" && !command.dim.refs?.some(Boolean)
+              ? command.dim.textOverride : undefined;
+          if (caption !== lengthLabelText(command.lengthLabel)) fail("A measured note needs its matching caption.", [command.itemId]);
+        }
         if (command.dim && command.shape !== "dimension") fail("Only a dimension takes a dimension spec.", [command.itemId]);
         if (command.tag && command.shape !== "tag") fail("Only a tag takes a tag spec.", [command.itemId]);
         if (command.aboutElementIds !== undefined && command.shape !== "text") fail("Only a text note can name the elements it is about.", [command.itemId]);

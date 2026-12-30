@@ -39,6 +39,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.column`](#buildingcolumn): A structural or architectural column at a plan point with fixed `height` or level-tied `topLevel`/`topOffset`, optional `baseOffset`, `rotationDeg`, AISC wide-flange or precast concrete `section` (`PC18X18`, `PC24X24`, `PC24X36`: sized and classed `struct.column_precast`), `grade`, and `mark`, or its own plan section `outline` (one outer ring with optional `sectionHole`, in its turned axes around `at`; sets its width and depth); returns its id.
 - [`building.hollowRectangle`](#buildinghollowrectangle): Builds the outer outline and sectionHole for a sharp-cornered tube.
 - [`building.columnHeadContact`](#buildingcolumnheadcontact): Save a geometry check across the full head of a vertical column or post under a named beam, roof (including a rafter modeled as a sloping roof) or flat slab.
+- [`building.memberJoint`](#buildingmemberjoint): Explicitly define a joint between two named members (`lowerId` column/post or beam and `upperId` beam, rafter/roof or slab), naming the participating faces (`head`, `notch_seat`, or `top` against `underside`) and intended joint kind (`flush_bearing`, `notch`, `clearance`, or `connector`).
+- [`building.verifyMemberJoint`](#buildingverifymemberjoint): Verify the full contact footprint of an explicitly defined member joint without modifying the model.
+- [`building.previewMemberJoint`](#buildingpreviewmemberjoint): Preview the exact geometry cut (full-head bevel or shoulder notch) for an explicitly selected column/post-to-underside joint without modifying the model.
+- [`building.applyMemberJoint`](#buildingapplymemberjoint): Apply the explicitly selected bevel or shoulder-notch geometry (`set_column_head_cut`) to a vertical column or post head so Coordination, 3D views, sections, quantity takeoff and IFC export all use the same cut solid.
+- [`building.setColumnHeadCut`](#buildingsetcolumnheadcut): Directly set or clear (`cut: null`) an explicit planar bevel (`{ kind: "bevel", offset?, riseX, riseY }`) or rectangular shoulder notch (`{ kind: "notch", side, width, depth, seatRiseX?, seatRiseY? }`) on a rectangular vertical column or post head.
 - [`building.beam`](#buildingbeam): A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`) with rectangular `width`/`depth`, an AISC wide-flange `section` (`W8X10`, `W16X26`), or a precast concrete `section`: double tees `10DT24` `10DT26` `12DT30` `12DT34` `15DT34` (pretopped, 4 in. flange) and their field-topped forms `12DT34+3` / `+2` (a 2 in. flange for a 3 in. or 2 in. site topping, drawn as its own floor); a double tee's `width` is its flange width, cut down or cast wider with the stems where they are (refused when it would miss its stems or overhang more than the space between them); inverted tees `IT24/20`…`IT42/24` and L-beams `L24/20`…`L42/24` (depth/web, 6 × 12 in. ledges; an L-beam's ledge is on its left looking from `from`), rectangular beams `RB24/16`…`RB36/24` and spandrels `SP60/8`…`SP84/8`.
 - [`building.annotateBeam`](#buildingannotatebeam): Enters what a steel beam's framing-plan key prints, as values on the beam: `reactionStart` / `reactionEnd` in kips (at the physical start and end of the beam; entered, never calculated), `studs` (a count, printed `(24)`), `camber` (a length, printed `C=3/4"`), `gradeNote` (typed, e.g. `65 KSI`), `startConnection` / `endConnection` (`"moment"` draws a filled triangle at that end only; `"shear"` none), `reactionSource` (kept, not printed) and `tosReference` (the id of a reference top of steel to measure from). `null` clears a value.
 - [`building.turnKey`](#buildingturnkey): Turns the plan keys of columns and foundations: `up_left`, `up_right`, `down_left` or `down_right`.
@@ -194,7 +199,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure for a dashed plan boundary with no board in 3D, sections or IFC) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id.
 - [`building.setCeilingThickness`](#buildingsetceilingthickness): Set an existing ceiling's own thickness, up from its underside: its height (the underside a room reads) stays where it is. `null` takes its own thickness away, so it is drawn 20 mm thick as before.
 - [`building.layers`](#buildinglayers): A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, its `color` and `opacity` (an IFC import keeps the file's), thickness, function and whether it is stud space (`studSpace`), the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie).
-- [`building.lookInside`](#buildinglookinside): What is inside a wall, floor or ceiling at one place, the same answer a person gets holding 3 in a walk: a round window (2 ft across, or `radius`) into what a line meets. `words` says it in the project's units: what is under the middle with its size, whether it is `within` or `behind` what is opened, the layers with their thicknesses, and `notes`. `window.steps` are the layers with how deep each starts, `window.inside` everything standing in the window (framing, pipes, ducts, conduit) and `window.members` the framing among it. `crossed` lists everything a line through the middle goes through, nearest first, with the layers where the line crosses them.
+- [`building.lookInside`](#buildinglookinside): What is inside a wall, floor or ceiling at one place, the same answer a person gets holding 3 in a walk: a round window (1,200 mm across by default, or set `radius`) into what a line meets. `words` says it in the project's units: what is under the middle with its size, whether it is `within` or `behind` what is opened, the layers with their thicknesses, and `notes`. `window.steps` are the layers with how deep each starts, `window.inside` everything standing in the window (framing, pipes, ducts, conduit) and `window.members` the framing among it. `crossed` lists everything a line through the middle goes through, nearest first, with the layers where the line crosses them.
 - [`building.ceilingTileCenter`](#buildingceilingtilecenter): Snaps a plan point to the exact center of the nearest real-scale ACT ceiling tile cell (full cell for 2'×4' LED troffers, or pass `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` for 2'×2' HVAC diffusers/grilles seated squarely inside half of a 2'×4' bay).
 - [`building.copyToLevels`](#buildingcopytolevels): Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels).
 - [`building.thermalShellFromLink`](#buildingthermalshellfromlink): Turns a linked IFC's walls, doors, windows and rooms on one level into a native analytical thermal shell, for a model whose architecture is only a link: `building.spaceBoundaries`, `thermal.compileEpJson` and `mechanical.designDayLoads` then have closed rooms to read.
@@ -1865,6 +1870,355 @@ export default defineScript({
       ctx.note({ publicNote: "Compared the whole column head with the sloping roof underside." });
     }
     ctx.label("Check both edges of a post under a sloping rafter");
+  },
+});
+```
+
+</details>
+
+## building.memberJoint
+
+Explicitly define a joint between two named members (`lowerId` column/post or beam and `upperId` beam, rafter/roof or slab), naming the participating faces (`head`, `notch_seat`, or `top` against `underside`) and intended joint kind (`flush_bearing`, `notch`, `clearance`, or `connector`). Supports explicit notch dimensions, deliberate clearances, per-joint tolerance, and separately specified connectors without ever inferring a joint from proximity, fasteners or load capacity. Read both members, their levels and types, and `struct.column_head_contact`. See the timber-joint-bevel example.
+
+```ts
+memberJoint(ctx: ScriptContext, spec: MemberJointSpec): string
+```
+
+Topics: member joint, timber joint, post to rafter, bevel post head, flush bearing, notch joint, shoulder notch, deliberate clearance, connector joint, rafter bearing, beam bearing, gable framing
+
+<details><summary>Example script</summary>
+
+```ts
+/** Run locally with `npm run example -- timber-joint-bevel`. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "timber-joint-level", name: "Timber gable joint", elevation: mm(0) });
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+    // Minimal repro (#984): 80 x 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise rafter.
+    const postId = building.column(ctx, {
+      id: "timber-post-1",
+      level,
+      at: point(0, 0),
+      width: mm(80),
+      depth: mm(120),
+      height: mm(1000),
+      columnMaterial: "timber",
+    });
+    const rafterId = building.roof(ctx, {
+      id: "timber-rafter-1",
+      level,
+      points: [point(-40, -100), point(40, -100), point(40, 100), point(-40, 100)],
+      form: "shed",
+      baseOffset: mm(921),
+      thickness: mm(160),
+      slopeDirectionDeg: 90,
+      slopeRise: 0.79,
+    });
+
+    // 1. Define the explicit flush bearing joint without inferring from proximity.
+    const jointId = building.memberJoint(ctx, {
+      id: "post-rafter-joint-1",
+      lowerId: postId,
+      upperId: rafterId,
+      kind: "flush_bearing",
+      lowerFace: "head",
+      upperFace: "underside",
+      tolerance: mm(2),
+    });
+
+    // 2. Verify before beveling: 47.4 mm overlap on the low edge and 47.4 mm gap on the high edge.
+    ctx.report("Before bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+
+    // 3. Preview the bevel geometry (read-only), then apply the explicit cut.
+    const preview = building.previewMemberJoint(ctx, { jointId, mode: "bevel" });
+    ctx.report("Bevel preview", preview);
+    building.applyMemberJoint(ctx, { jointId, mode: "bevel" });
+
+    // 4. Re-verify after beveling: full flush bearing within tolerance in Coordination.
+    ctx.report("After bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+    ctx.report("Coordination", checks.clashReport(ctx, { ids: [jointId], types: ["junctions"], detail: "full", tolerance: mm(2) }));
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Defined, verified, previewed and applied a flush-bearing bevel on the timber post head under the 0.79-rise rafter." });
+    }
+    ctx.label("Define, verify and bevel a timber post head under a sloped rafter");
+  },
+});
+```
+
+</details>
+
+## building.verifyMemberJoint
+
+Verify the full contact footprint of an explicitly defined member joint without modifying the model. Reports coverage (`full`, `partial`, `none`), contact area, coverage ratio, max gap, max overlap, measured 3D witness coordinates, both element IDs, configured tolerance and findings. Uses the exact same geometric verification engine as Coordination (`struct.column_head_contact` in `checks.clashReport`).
+
+```ts
+verifyMemberJoint(ctx: ScriptContext, jointId: string, options?: { readonly tolerance?: Measure }): MemberJointVerification
+```
+
+Topics: verify joint, verify member joint, timber joint verification, contact footprint, gap, overlap, incomplete contact, bearing check, post head check
+
+<details><summary>Example script</summary>
+
+```ts
+/** Run locally with `npm run example -- timber-joint-bevel`. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "timber-joint-level", name: "Timber gable joint", elevation: mm(0) });
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+    // Minimal repro (#984): 80 x 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise rafter.
+    const postId = building.column(ctx, {
+      id: "timber-post-1",
+      level,
+      at: point(0, 0),
+      width: mm(80),
+      depth: mm(120),
+      height: mm(1000),
+      columnMaterial: "timber",
+    });
+    const rafterId = building.roof(ctx, {
+      id: "timber-rafter-1",
+      level,
+      points: [point(-40, -100), point(40, -100), point(40, 100), point(-40, 100)],
+      form: "shed",
+      baseOffset: mm(921),
+      thickness: mm(160),
+      slopeDirectionDeg: 90,
+      slopeRise: 0.79,
+    });
+
+    // 1. Define the explicit flush bearing joint without inferring from proximity.
+    const jointId = building.memberJoint(ctx, {
+      id: "post-rafter-joint-1",
+      lowerId: postId,
+      upperId: rafterId,
+      kind: "flush_bearing",
+      lowerFace: "head",
+      upperFace: "underside",
+      tolerance: mm(2),
+    });
+
+    // 2. Verify before beveling: 47.4 mm overlap on the low edge and 47.4 mm gap on the high edge.
+    ctx.report("Before bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+
+    // 3. Preview the bevel geometry (read-only), then apply the explicit cut.
+    const preview = building.previewMemberJoint(ctx, { jointId, mode: "bevel" });
+    ctx.report("Bevel preview", preview);
+    building.applyMemberJoint(ctx, { jointId, mode: "bevel" });
+
+    // 4. Re-verify after beveling: full flush bearing within tolerance in Coordination.
+    ctx.report("After bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+    ctx.report("Coordination", checks.clashReport(ctx, { ids: [jointId], types: ["junctions"], detail: "full", tolerance: mm(2) }));
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Defined, verified, previewed and applied a flush-bearing bevel on the timber post head under the 0.79-rise rafter." });
+    }
+    ctx.label("Define, verify and bevel a timber post head under a sloped rafter");
+  },
+});
+```
+
+</details>
+
+## building.previewMemberJoint
+
+Preview the exact geometry cut (full-head bevel or shoulder notch) for an explicitly selected column/post-to-underside joint without modifying the model. Computes the exact local slopes, corner heights, and before/after contact gap and overlap measurements from the target underside. Geometry preview only; does not infer fasteners, structural performance or load capacity.
+
+```ts
+previewMemberJoint(ctx: ScriptContext, spec: MemberJointModelSpec): MemberJointPreview
+```
+
+Topics: preview joint, bevel preview, notch preview, post head bevel, sloped rafter bevel, timber joint preview, model joint
+
+<details><summary>Example script</summary>
+
+```ts
+/** Run locally with `npm run example -- timber-joint-bevel`. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "timber-joint-level", name: "Timber gable joint", elevation: mm(0) });
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+    // Minimal repro (#984): 80 x 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise rafter.
+    const postId = building.column(ctx, {
+      id: "timber-post-1",
+      level,
+      at: point(0, 0),
+      width: mm(80),
+      depth: mm(120),
+      height: mm(1000),
+      columnMaterial: "timber",
+    });
+    const rafterId = building.roof(ctx, {
+      id: "timber-rafter-1",
+      level,
+      points: [point(-40, -100), point(40, -100), point(40, 100), point(-40, 100)],
+      form: "shed",
+      baseOffset: mm(921),
+      thickness: mm(160),
+      slopeDirectionDeg: 90,
+      slopeRise: 0.79,
+    });
+
+    // 1. Define the explicit flush bearing joint without inferring from proximity.
+    const jointId = building.memberJoint(ctx, {
+      id: "post-rafter-joint-1",
+      lowerId: postId,
+      upperId: rafterId,
+      kind: "flush_bearing",
+      lowerFace: "head",
+      upperFace: "underside",
+      tolerance: mm(2),
+    });
+
+    // 2. Verify before beveling: 47.4 mm overlap on the low edge and 47.4 mm gap on the high edge.
+    ctx.report("Before bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+
+    // 3. Preview the bevel geometry (read-only), then apply the explicit cut.
+    const preview = building.previewMemberJoint(ctx, { jointId, mode: "bevel" });
+    ctx.report("Bevel preview", preview);
+    building.applyMemberJoint(ctx, { jointId, mode: "bevel" });
+
+    // 4. Re-verify after beveling: full flush bearing within tolerance in Coordination.
+    ctx.report("After bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+    ctx.report("Coordination", checks.clashReport(ctx, { ids: [jointId], types: ["junctions"], detail: "full", tolerance: mm(2) }));
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Defined, verified, previewed and applied a flush-bearing bevel on the timber post head under the 0.79-rise rafter." });
+    }
+    ctx.label("Define, verify and bevel a timber post head under a sloped rafter");
+  },
+});
+```
+
+</details>
+
+## building.applyMemberJoint
+
+Apply the explicitly selected bevel or shoulder-notch geometry (`set_column_head_cut`) to a vertical column or post head so Coordination, 3D views, sections, quantity takeoff and IFC export all use the same cut solid. Preview first with `building.previewMemberJoint` and land only on approval. Does not infer fasteners, structural performance or load capacity.
+
+```ts
+applyMemberJoint(ctx: ScriptContext, spec: MemberJointModelSpec): MemberJointPreview
+```
+
+Topics: apply joint, bevel post head, cut notch, model timber joint, set_column_head_cut, sloped rafter, flush bearing
+
+<details><summary>Example script</summary>
+
+```ts
+/** Run locally with `npm run example -- timber-joint-bevel`. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "timber-joint-level", name: "Timber gable joint", elevation: mm(0) });
+    const point = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+    // Minimal repro (#984): 80 x 120 mm timber post ending at Z = 1,000 mm under a 0.79-rise rafter.
+    const postId = building.column(ctx, {
+      id: "timber-post-1",
+      level,
+      at: point(0, 0),
+      width: mm(80),
+      depth: mm(120),
+      height: mm(1000),
+      columnMaterial: "timber",
+    });
+    const rafterId = building.roof(ctx, {
+      id: "timber-rafter-1",
+      level,
+      points: [point(-40, -100), point(40, -100), point(40, 100), point(-40, 100)],
+      form: "shed",
+      baseOffset: mm(921),
+      thickness: mm(160),
+      slopeDirectionDeg: 90,
+      slopeRise: 0.79,
+    });
+
+    // 1. Define the explicit flush bearing joint without inferring from proximity.
+    const jointId = building.memberJoint(ctx, {
+      id: "post-rafter-joint-1",
+      lowerId: postId,
+      upperId: rafterId,
+      kind: "flush_bearing",
+      lowerFace: "head",
+      upperFace: "underside",
+      tolerance: mm(2),
+    });
+
+    // 2. Verify before beveling: 47.4 mm overlap on the low edge and 47.4 mm gap on the high edge.
+    ctx.report("Before bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+
+    // 3. Preview the bevel geometry (read-only), then apply the explicit cut.
+    const preview = building.previewMemberJoint(ctx, { jointId, mode: "bevel" });
+    ctx.report("Bevel preview", preview);
+    building.applyMemberJoint(ctx, { jointId, mode: "bevel" });
+
+    // 4. Re-verify after beveling: full flush bearing within tolerance in Coordination.
+    ctx.report("After bevel", building.verifyMemberJoint(ctx, jointId, { tolerance: mm(2) }));
+    ctx.report("Coordination", checks.clashReport(ctx, { ids: [jointId], types: ["junctions"], detail: "full", tolerance: mm(2) }));
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Defined, verified, previewed and applied a flush-bearing bevel on the timber post head under the 0.79-rise rafter." });
+    }
+    ctx.label("Define, verify and bevel a timber post head under a sloped rafter");
+  },
+});
+```
+
+</details>
+
+## building.setColumnHeadCut
+
+Directly set or clear (`cut: null`) an explicit planar bevel (`{ kind: "bevel", offset?, riseX, riseY }`) or rectangular shoulder notch (`{ kind: "notch", side, width, depth, seatRiseX?, seatRiseY? }`) on a rectangular vertical column or post head. The resulting solid is shared consistently across Coordination, 2D/3D views, mesh export, IFC export and quantity takeoff.
+
+```ts
+setColumnHeadCut(ctx: ScriptContext, spec: SetColumnHeadCutSpec): void
+```
+
+Topics: column head cut, set_column_head_cut, bevel column, bevel post, notch column, notch post, shoulder notch, sloped post head
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const postId = building.column(ctx, { level: "L1", at: { x: units.mm(0), y: units.mm(0) }, width: units.mm(80), depth: units.mm(120), height: units.mm(2400), material: "timber" });
+    building.setColumnHeadCut(ctx, { columnId: postId, cut: { kind: "bevel", riseX: 0, riseY: 0.79 } });
+    building.setColumnHeadCut(ctx, { columnId: postId, cut: { kind: "notch", side: "y+", width: units.mm(60), depth: units.mm(120) } });
+    building.setColumnHeadCut(ctx, { columnId: postId, cut: null });
   },
 });
 ```
@@ -8666,7 +9020,7 @@ export default defineScript({
 
 ## building.lookInside
 
-What is inside a wall, floor or ceiling at one place, the same answer a person gets holding 3 in a walk: a round window (2 ft across, or `radius`) into what a line meets. `words` says it in the project's units: what is under the middle with its size, whether it is `within` or `behind` what is opened, the layers with their thicknesses, and `notes`. `window.steps` are the layers with how deep each starts, `window.inside` everything standing in the window (framing, pipes, ducts, conduit) and `window.members` the framing among it. `crossed` lists everything a line through the middle goes through, nearest first, with the layers where the line crosses them. Give a `wall` with `along`, `height` and `face`, or `from` and `toward` for anything else (straight up at a ceiling, down at a floor). It says only what the model holds: empty `members` means no framing is modeled there, and `layersMissing` says why layers can't be placed (`none` stated, no exterior `side`, they don't add up to the `thickness`, or a `shape` with no rule for them), never a guess. Needs `reads: { all: true }`.
+What is inside a wall, floor or ceiling at one place, the same answer a person gets holding 3 in a walk: a round window (1,200 mm across by default, or set `radius`) into what a line meets. `words` says it in the project's units: what is under the middle with its size, whether it is `within` or `behind` what is opened, the layers with their thicknesses, and `notes`. `window.steps` are the layers with how deep each starts, `window.inside` everything standing in the window (framing, pipes, ducts, conduit) and `window.members` the framing among it. `crossed` lists everything a line through the middle goes through, nearest first, with the layers where the line crosses them. Give a `wall` with `along`, `height` and `face`, or `from` and `toward` for anything else (straight up at a ceiling, down at a floor). It says only what the model holds: empty `members` means no framing is modeled there, and `layersMissing` says why layers can't be placed (`none` stated, no exterior `side`, they don't add up to the `thickness`, or a `shape` with no rule for them), never a guess. Needs `reads: { all: true }`.
 
 ```ts
 lookInside(ctx: ScriptContext, spec: LookInsideSpec): LookInsideResult

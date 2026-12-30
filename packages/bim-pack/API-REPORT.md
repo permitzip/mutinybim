@@ -60,6 +60,7 @@ Contract version: **1.47.0**
 | `kernel.finding_source` | 1 | Problem sources |
 | `kernel.fitting_family` | 1 | Fitting families |
 | `kernel.form_schedule` | 1 | Form schedules |
+| `kernel.graphic_style_preset` | 1 | Built-in graphic styles |
 | `kernel.graphics_profile` | 1 | Graphics profiles |
 | `kernel.gravity_outfall` | 1 | Gravity outfalls |
 | `kernel.host_void` | 1 | Host voids |

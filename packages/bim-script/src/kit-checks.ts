@@ -99,7 +99,7 @@ export type { FlexPaveCheck, ArticulatedYardInput, LoadHandoverInput, HeldTrackI
 import { trailerHitch, type TrailerHitchCheck } from "./kit-trailer-hitch";
 export type { TrailerHitchCheck };
 export type { TrailerHitchInput } from "@permitzip/bim-moves";
-import { ScriptReadError, sliceAsModel, sliceHoldsAll, unreadLinksWords, type ModelSlice } from "./slice";
+import { linkedGeometryIncomplete, linkedGeometryWarning, ScriptReadError, sliceAsModel, sliceHoldsAll, unreadLinksWords, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import {
   confirmFloorFinishExclusion,
@@ -1320,6 +1320,7 @@ function clashSummary(
   const effectiveIncludeLinked = options.includeLinked !== false && resolvedLinked.length > 0;
   const linkedModels = effectiveIncludeLinked ? resolvedLinked.length : 0;
   const unread = options.includeLinked === false ? [] : options.linkedUnread ?? slice?.linkedUnread ?? [];
+  const incompleteLinks = options.includeLinked === false ? undefined : linkedGeometryWarning(slice, resolvedLinked);
   const bySeverity = { error: 0, warning: 0, info: 0 };
   const byRule: Record<string, number> = {};
   for (const f of all) {
@@ -1361,6 +1362,7 @@ function clashSummary(
   const assumedBodies = assumedBodiesNotChecked(model, options, scoped, unavailable);
   const notChecked = [...(junctions ? [junctions] : []), ...rulesNotChecked(model, options, scoped, unavailable), ...(assumedBodies ? [assumedBodies] : [])];
   const notRun = namedNotRun(options, unavailable);
+  const warnings = [failed, unreadLinksWords(unread), incompleteLinks, warning, namedScope, capped, reachCut, past, unmatched].filter(Boolean);
   const report = {
     ...(turnedOff.length > 0 ? { turned_off: turnedOff } : {}),
     ...(notRun.length > 0 ? { not_run: notRun } : {}),
@@ -1371,7 +1373,7 @@ function clashSummary(
     ...(unread.length > 0 ? { linked_unread: unread } : {}),
     by_severity: bySeverity, by_rule: byRule,
     ...(givenIds ? { ids: { match: options.involving ? "involving" as const : "near" as const, given: givenIds.length, ...(notFound.length > 0 ? { notFound: notFound.slice(0, 20) } : {}) } } : {}),
-    ...(warning || namedScope || capped || reachCut || failed || past || unmatched || unread.length > 0 ? { warning: [failed, unreadLinksWords(unread), warning, namedScope, capped, reachCut, past, unmatched].filter(Boolean).join(" ") } : {}),
+    ...(warnings.length ? { warning: warnings.join(" ") } : {}),
   };
   if (detail === "summary") return { ...report, shown: 0 };
   const sliced = all.slice(offset, offset + maxFindings);
@@ -1462,8 +1464,7 @@ function compareMergeClashes(
   const loaded = sources.filter(source => source.elements.length);
   const linkedUnread = links?.linkedUnread ?? [];
   const unloadedModelIds = sources.filter(s => !s.elements.length).map(s => s.modelId).sort();
-  const incomplete = links?.linkedIncomplete || linkedUnread.length > 0 || unloadedModelIds.length > 0 ||
-    sources.some(s => s.partlyRead);
+  const incomplete = linkedUnread.length > 0 || unloadedModelIds.length > 0 || linkedGeometryIncomplete(links);
   const ids = merged.writes.map(write => write.elementId);
   const reuse: ClashIndexReuse = { changedIds: new Set(ids) };
   // A type write reshapes its instances. Compare the same affected subjects on both sides.
@@ -2127,7 +2128,17 @@ export const checks = {
   },
   /** Every matching finding (worst first): rule, elements, location and fix hint. Routed services are checked against native roof solids, including slopes. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, `maxFindings`, and `onlyRules` (run the named rules and no others). */
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
-    return runClashCheck(ctx, spec);
+    const findings = runClashCheck(ctx, spec);
+    // A bare list has nowhere to carry a linked-coverage warning. Report it once per script.
+    if (spec.includeLinked !== false && !comparingResults(ctx) && !reportKeys(ctx).has("partial-linked-clashes")) {
+      const slice = sliceOf(ctx);
+      const warning = [unreadLinksWords(slice?.linkedUnread), linkedGeometryWarning(slice)].filter(Boolean).join(" ");
+      if (warning) {
+        ctx.report("Clash check scope", warning);
+        reportKeys(ctx).add("partial-linked-clashes");
+      }
+    }
+    return findings;
   },
   /**
    * The numbers behind one pair's clearance (#2316), read the way the soft clash check reads it: what each body was
