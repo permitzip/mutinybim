@@ -179,6 +179,8 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly approvalWaitMs?: number;
   /** How long an assistant's bim_apply_output works before it answers pending (tests shorten it; default from bim-mcp). */
   readonly applyAnswerMs?: number;
+  /** On a restart, how long tool calls about to end may still answer for themselves (tests shorten it). */
+  readonly restartGraceMs?: number;
   /** Where assistants' scripts run (tests pass a runner on this computer); default from the config. */
   readonly scripts?: HostedScripts;
   /** The key linked-host passes are kept under (tests); default MUTINYBIM_WEB_LINK_KEY. null: linked hosts off. */
@@ -3697,6 +3699,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ...(figures ? { figures } : {}),
     ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
     ...(options.applyAnswerMs !== undefined ? { applyAnswerMs: options.applyAnswerMs } : {}),
+    ...(options.restartGraceMs !== undefined ? { restartGraceMs: options.restartGraceMs } : {}),
   });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
@@ -3813,6 +3816,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     guestLinks.close();
     for (const client of [...wss.clients, ...guestSockets.clients]) client.terminate();
+    // A tool call cut off here would reach its assistant as an empty answer.
+    await assistantTools.answerWaiting();
     // Disconnect streams before draining their handlers.
     server.closeAllConnections();
     try {

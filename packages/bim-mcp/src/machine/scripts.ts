@@ -590,7 +590,15 @@ export interface ScriptMachineRunner {
 type Heard =
   | { readonly kind: "answer"; readonly status: number; readonly body: Buffer }
   | { readonly kind: "unverified"; readonly status: number; readonly body: Buffer }
-  | { readonly kind: "unreachable"; readonly reason: string };
+  /** `cut`: the answer began and its connection closed before the end, so the machine did get the request. */
+  | { readonly kind: "unreachable"; readonly reason: string; readonly cut?: true };
+
+/** Why an answer can't be used, in words. An empty or cut one says nothing about whether the script ran. */
+function unusable(heard: Exclude<Heard, { readonly kind: "answer" }>): string {
+  if (heard.kind === "unreachable") return heard.cut ? `its answer was cut off (${heard.reason})` : heard.reason;
+  if (heard.body.length === 0) return `it answered HTTP ${heard.status} with an empty reply`;
+  return `it answered HTTP ${heard.status} without the script machine's signature`;
+}
 
 function jsonOf(body: Buffer): Record<string, unknown> {
   try {
@@ -635,6 +643,7 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
     const time = String(Date.now());
     const bodyHash = sha384(body ?? Buffer.alloc(0));
     const signature = mac(secret, requestText(method, path, time, bodyHash)).toString("base64url");
+    let began = false;
     try {
       const res = await doFetch(new URL(path, base), {
         method,
@@ -648,12 +657,13 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
         ...(body ? { body: new Uint8Array(body.buffer, body.byteOffset, body.byteLength) as Uint8Array<ArrayBuffer> } : {}),
         signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
       });
+      began = true;
       const got = Buffer.from(await res.arrayBuffer());
       const theirTime = res.headers.get(H.time) ?? "";
       const verified = sameMac(mac(secret, responseText(signature, res.status, theirTime, sha384(got))), res.headers.get(H.signature));
       return verified ? { kind: "answer", status: res.status, body: got } : { kind: "unverified", status: res.status, body: got };
     } catch (err) {
-      return { kind: "unreachable", reason: reasonOf(err) };
+      return { kind: "unreachable", reason: reasonOf(err), ...(began ? { cut: true as const } : {}) };
     }
   }
 
@@ -661,6 +671,10 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
 
   const unreachableWords = (reason: string) =>
     `The script machine (${where}) can't be reached: ${reason}. The script didn't run. This server runs scripts there and not on its own processors, so the editor stays quick. Run it again in a minute; if it keeps failing, ask the server's operator to check the script machine.`;
+
+  /** It answered, but with nothing usable: the script may have run there. A run edits nothing, so saying it again is safe. */
+  const unclearWords = (reason: string, id: string) =>
+    `The script machine (${where}) gave no usable answer: ${reason}. Whether the script ran there isn't known, but a run saves nothing, so run it again in a minute. If it keeps failing, give the server's operator this reference: run ${id.slice(0, 8)}.`;
 
   /** The machine's answer, read as this machine reads its own box's line: the result's shape, then the kit's output parser. */
   function resultOf(request: ScriptMachineRequest, answer: Record<string, unknown>, startedAt: number): ScriptRunResult {
@@ -686,6 +700,7 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
     // Hand the run over. A stopped script machine starts on this request; until it listens, keep sending
     // the same id, which runs at most once however many times it arrives.
     let lastReason = "no answer";
+    let gotAnAnswer = false;
     let attempt = 0;
     let heard: Heard;
     for (;;) {
@@ -718,17 +733,16 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
           log(`script machine at ${where} refused this server's signature: the two secrets differ`);
           return refused("The script machine refused this server's requests: the two machines don't share the same secret. Nothing was run. Ask the server's operator to set MUTINYBIM_WEB_SCRIPT_SECRET here and MUTINYBIM_SCRIPT_SECRET there to the same value.", startedAt);
         }
-        lastReason = `it answered HTTP ${heard.status} without the script machine's signature`;
-      } else {
-        lastReason = heard.reason;
       }
+      lastReason = unusable(heard);
+      gotAnAnswer ||= heard.kind === "unverified" || heard.cut === true;
       if (Date.now() - startedAt >= wakeMs) {
         if (options.fallback === "local" && options.local) {
           log(`script machine at ${where} unreachable (${lastReason}); running on this machine (MUTINYBIM_WEB_SCRIPT_FALLBACK=local)`);
           return options.local.run(request);
         }
-        log(`script machine at ${where} unreachable (${lastReason}); script refused`);
-        return refused(unreachableWords(lastReason), startedAt);
+        log(`script machine at ${where} ${gotAnAnswer ? `gave no usable answer to run ${id.slice(0, 8)}` : "unreachable"} (${lastReason}); script refused`);
+        return refused(gotAnAnswer ? unclearWords(lastReason, id) : unreachableWords(lastReason), startedAt);
       }
       attempt += 1;
       await stage("wait to reach the script machine again", () => sleep(Math.min(2_000, 200 * attempt, Math.max(0, wakeMs - (Date.now() - startedAt)))));
@@ -754,9 +768,9 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
         }
       } else if (Date.now() - lastHeard > lostMs) {
         forget();
-        const reason = heard.kind === "unreachable" ? heard.reason : `it answered HTTP ${heard.status} without the script machine's signature`;
-        log(`lost the script machine at ${where} mid-run (${reason})`);
-        return refused(`The script machine (${where}) stopped answering while the script ran: ${reason}. Nothing was saved. Run the script again in a minute.`, startedAt);
+        const reason = unusable(heard);
+        log(`lost the script machine at ${where} mid-run ${id.slice(0, 8)} (${reason})`);
+        return refused(`The script machine (${where}) stopped answering while the script ran: ${reason}. Nothing was saved. Run the script again in a minute. Reference: run ${id.slice(0, 8)}.`, startedAt);
       } else {
         await sleep(500);
       }

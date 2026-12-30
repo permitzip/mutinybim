@@ -64,6 +64,7 @@ import type { AssistantSessionRow, Db, ModelAccess, ModelRow, UserRow } from "./
 import { isLinkedAlias, linkedRefusal, type LinkedHosts } from "./linked-hosts";
 import { linkedScriptCheck } from "./linked-script-check";
 import { startToolCall } from "./loop-delay";
+import { OpenCalls } from "./open-calls";
 import { callsIn, SessionWork } from "./session-work";
 import { isBearerExport, laterIssues, modelExportKind } from "./model-files";
 import type { SaveModelExportInput, SavedModelExport } from "./model-file-store";
@@ -119,6 +120,8 @@ export interface AssistantToolsOptions {
   readonly approvalWaitMs?: number;
   /** How long bim_apply_output works before it answers pending (default from bim-mcp, under an assistant's 60 s). */
   readonly applyAnswerMs?: number;
+  /** On a restart, how long calls about to end may still answer for themselves (default 2 s). */
+  readonly restartGraceMs?: number;
   /** Models on linked hosts (absent: none). */
   readonly linked?: LinkedHosts;
   /** Where a person's printed and issued sets go (absent: plain files under their folder, listed nowhere). */
@@ -427,13 +430,16 @@ function webRequest(req: IncomingMessage, raw: string | undefined, signal: Abort
   return new Request(url, { method: req.method ?? "GET", headers, signal, ...(raw !== undefined ? { body: raw } : {}) });
 }
 
-/** Writes the transport's web response (a JSON body or an event stream) to the node response. */
-function sendWeb(res: ServerResponse, response: Response, abort: AbortController): void {
-  const headers: Record<string, string> = {};
-  response.headers.forEach((value, name) => {
-    headers[name] = value;
-  });
-  res.writeHead(response.status, headers);
+/** Writes the transport's web response (a JSON body or an event stream) to the node response. `finish` ends it, answering whatever it still owes. */
+function sendWeb(res: ServerResponse, response: Response, abort: AbortController, finish: () => void): void {
+  // A restart answered it while the tool server was still taking it.
+  if (res.writableEnded) {
+    abort.abort();
+    return void response.body?.cancel().catch(() => undefined);
+  }
+  // Set one by one, so whoever ends the response can read what kind it is (`OpenCalls.finish`).
+  response.headers.forEach((value, name) => res.setHeader(name, value));
+  res.writeHead(response.status);
   if (!response.body) return void res.end();
   const stream = Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>);
   res.on("close", () => {
@@ -442,9 +448,10 @@ function sendWeb(res: ServerResponse, response: Response, abort: AbortController
   });
   stream.on("error", (err) => {
     if (!abort.signal.aborted) console.error("[mutinybim-web] an assistant's response stream failed", { err });
-    res.end();
+    finish();
   });
-  stream.pipe(res);
+  stream.on("end", finish);
+  stream.pipe(res, { end: false });
 }
 
 /** The family a tools/call turns on (bim_enable_pack with a family), if any, in one message or a batch. */
@@ -468,8 +475,14 @@ export interface AssistantTools {
   endGrant(grantId: string): void;
   /** Ends every assistant session for a person (password changed or reset). */
   endUser(userId: string): void;
+  /** The server is stopping: refuses new requests, and answers in words every one still waiting. Bounded. */
+  answerWaiting(): Promise<void>;
   close(): Promise<void>;
 }
+
+/** On a restart, how long calls about to end may still answer, and how long the words for the rest get to leave. Both well inside the host's stop limit. */
+const RESTART_GRACE_MS = 2_000;
+const RESTART_FLUSH_MS = 1_000;
 
 export function createAssistantTools(options: AssistantToolsOptions): AssistantTools {
   const pdf = options.pdfUpload ? pdfUploads(options.pdfUpload) : undefined;
@@ -478,6 +491,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
   const allowedHost = new URL(origin).host;
   const sessions = new Map<string, Session>();
   const work = new SessionWork();
+  const openCalls = new OpenCalls();
   // A reconnect creates a fresh MCP server and run id, even when the grant
   // is unchanged. Keep only pending work and its bounded receipts here.
   const pendingApplies = createApplyLedger({
@@ -1455,6 +1469,12 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       enableDnsRebindingProtection: true,
       allowedHosts: [allowedHost],
     });
+    const send = transport.send.bind(transport);
+    transport.send = (message, sendOptions) => {
+      // Settled first: the last answer of a response closes its stream.
+      if (!("method" in message) && "id" in message) openCalls.settle(transport, message.id);
+      return send(message, sendOptions);
+    };
     transport.onclose = () => {
       if (transport.sessionId && sessions.get(transport.sessionId)?.transport === transport) sessions.delete(transport.sessionId);
     };
@@ -1570,6 +1590,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       }
       call.body = body;
       res.once("close", startToolCall(body));
+      openCalls.open(res, body);
     }
     const abort = new AbortController();
     if (sessionId) {
@@ -1580,7 +1601,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (session === "full") return session;
         if (!session || session.userId !== signedIn.user.id || session.grantId !== signedIn.grantId) return null;
         const calls = callsIn(body);
-        for (const id of calls.cancelled) work.end(session.server, id);
+        for (const id of calls.cancelled) {
+          work.end(session.server, id);
+          openCalls.settle(session.transport, id);
+        }
         if (!left) {
           answering = session;
           for (const id of calls.started) work.start(session.server, id);
@@ -1603,9 +1627,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       });
       if (known === "full") return tooBusy(res);
       if (!known) return rpcError(res, 404, -32001, "That session ended or isn't yours. Start a new one.");
+      if (!openCalls.handOver(res, known.transport)) return;
       // An approval response must be able to reach a tool call that is still running.
       call.handedOver = true;
-      return sendWeb(res, await connectionClosed.run(abort.signal, () => known.transport.handleRequest(webRequest(req, raw, abort.signal), { parsedBody: body })), abort);
+      return sendWeb(res, await connectionClosed.run(abort.signal, () => known.transport.handleRequest(webRequest(req, raw, abort.signal), { parsedBody: body })), abort, () => openCalls.finish(res));
     }
     if (method !== "POST") return rpcError(res, 400, -32000, "No session: start with an initialize request.");
     if (!isInitializeRequest(body)) return rpcError(res, 400, -32000, "No session: start with an initialize request (or the session ended; reconnect).");
@@ -1619,6 +1644,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const row: AssistantSessionRow = { id: newId, user_id: signedIn.user.id, grant_id: signedIn.grantId, family, families: [], run_id: runId, init: body, last_seen_at: nowMs };
     live.session = { transport, server, userId: signedIn.user.id, grantId: signedIn.grantId, row, lastSeen: nowMs, touched: nowMs };
     await server.connect(transport);
+    if (!openCalls.handOver(res, transport)) return;
     call.handedOver = true;
     const response = await transport.handleRequest(webRequest(req, raw, abort.signal), { parsedBody: body });
     if (sessions.has(newId)) {
@@ -1627,7 +1653,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       await db.trimAssistantSessions(signedIn.user.id, SESSIONS_KEPT_PER_PERSON);
       console.log("[mutinybim-web] an assistant session started", { userId: signedIn.user.id, family: family || "core" });
     }
-    return sendWeb(res, response, abort);
+    return sendWeb(res, response, abort, () => openCalls.finish(res));
   }
 
   function allowRegistration(req: IncomingMessage): boolean {
@@ -1727,6 +1753,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       if (family === null) return false;
       await answerMcp(req, res, family);
       return true;
+    },
+    answerWaiting() {
+      closing = true;
+      return openCalls.restart(options.restartGraceMs ?? RESTART_GRACE_MS, RESTART_FLUSH_MS);
     },
     async close() {
       closing = true;
