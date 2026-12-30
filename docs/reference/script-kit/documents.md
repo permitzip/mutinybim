@@ -47,11 +47,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.titleBlockFonts`](#documentstitleblockfonts): The font faces this MutinyBIM serves for title blocks, each `{ family, weight, file, capHeight }` ready for a title block definition's `fonts` (`display`, `displayBold`, `body`): Liberation Sans 400 and 700 (the default), Jost 500 and 700, Questrial 400 (all SIL Open Font License).
 - [`documents.alignmentGuides`](#documentsalignmentguides): Get visible title block alignment guides for snapping on a sheet in paper mm.
 - [`documents.titleBlocksInUse`](#documentstitleblocksinuse): The title blocks this model's sheets print with, most used first, each with the `sheetNumbers` that carry it.
-- [`documents.sheet`](#documentssheet): Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id.
+- [`documents.sheet`](#documentssheet): Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `numberingScope`, `sortOrder`); returns its unique id.
 - [`documents.setSheet`](#documentssetsheet): Renumbering requires reads.all and updates explicit citations like `Sheet A-1` or `See A-1 note 4` in editable part instance text.
-- [`documents.inspectSheet`](#documentsinspectsheet): Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`). `titleBlock` is the title block the sheet prints with: an attached library or custom title block's name (`titleBlockSource: "library"`, with its `titleBlockRow` id and revision), else the built-in id such as `arch_d_mutinybim`.
+- [`documents.inspectSheet`](#documentsinspectsheet): Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `numberingScope`, `sortOrder`, `titleBlock`, `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`).
 - [`documents.issuedAgain`](#documentsissuedagain): Lists the next issue of each sheet from the hosted Files page on Main.
-- [`documents.sheets`](#documentssheets): Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet.
+- [`documents.sheets`](#documentssheets): Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `numberingScope`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet (or filtered to one `numberingScope`, or `numberingScope: null` for legacy unscoped sheets).
 - [`documents.planView`](#documentsplanview): With no `crop`, a level’s first plan fits its visible work and nearby grid lines, columns and stairs passing through it.
 - [`documents.floorPlans`](#documentsfloorplans): Makes a floor plan for each floor that has something to draw and no floor plan yet, as the IFC import's "Make a floor plan for each floor" does.
 - [`documents.planPicks`](#documentsplanpicks): Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility.
@@ -152,7 +152,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.metricsPackage`](#documentsmetricspackage): Compute an agreed metric set on the saved revision the script opened, for performance-based or integrated-delivery contracts.
 - [`documents.previewBcfImport`](#documentspreviewbcfimport): Read a BCF 3.0 file back and preview what it would do, changing nothing.
 - [`documents.applyBcfImport`](#documentsapplybcfimport): Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date.
-- [`documents.underlays`](#documentsunderlays): Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
+- [`documents.underlays`](#documentsunderlays): Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. truncated/droppedSegments/droppedTexts/truncationNote report when the reader hit its cap and omitted part of the drawing; vectorsMissing/vectorsMissingReason report a missing vector record; externalDrawingCount counts declared CAD references, not files opened.
 - [`documents.linkCad`](#documentslinkcad): Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane.
 - [`documents.reloadCad`](#documentsreloadcad): Reload a linked CAD drawing from model files in place.
 - [`documents.editUnderlay`](#documentseditunderlay): Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.
@@ -3143,13 +3143,13 @@ export default defineScript({
 
 ## documents.sheet
 
-Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id. A number takes up to 40 characters, a name up to 200 (a view's name up to 120); bim_check_output warns about a longer literal before the run. `discipline` takes the same ids as a view (`architecture`, `structure`, `civil`, `mechanical`, `plumbing`, `electrical`, `fire_protection`, `general`, and add-ons' ids); an id the model doesn't know is refused with the closest ones (`structural` → `structure`). Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`). A long name or field value fits its title block slot: it wraps at word boundaries where the slot has room, then shrinks to no less than 1.8 mm text, the same on screen and in the PDF; one that still does not fit prints cut short and `documents.proofSheet` reports `title_block_overflow` (example `title-block-fit`).
+Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `numberingScope`, `sortOrder`); returns its unique id. A number takes up to 40 characters, a name up to 200, a `numberingScope` up to 80 (a view's name up to 120); bim_check_output warns about a longer literal before the run. `numberingScope` gives independent drawing packages their own numbering namespace so two packages can each have `X1` and `X2` while keeping unique internal IDs and staying independent of display `group` (duplicates within the same scope or among legacy unscoped sheets are still refused; saved/printed sets still reject two members with the same printed number, and ambiguous bare references require an explicit sheet ID). `discipline` takes the same ids as a view (`architecture`, `structure`, `civil`, `mechanical`, `plumbing`, `electrical`, `fire_protection`, `general`, and add-ons' ids); an id the model doesn't know is refused with the closest ones (`structural` → `structure`). Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`). A long name or field value fits its title block slot: it wraps at word boundaries where the slot has room, then shrinks to no less than 1.8 mm text, the same on screen and in the PDF; one that still does not fit prints cut short and `documents.proofSheet` reports `title_block_overflow` (example `title-block-fit`).
 
 ```ts
-sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string
+sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef; fields?: Record<string, string>; discipline?: string; group?: string; numberingScope?: string; sortOrder?: number; id?: string }): string
 ```
 
-Topics: sheet, drawing, title block, sheets, sheet group, sheet discipline, discipline id, structure, structural, sort order, ISO 216, DIN A, title block fields, long project name, long sheet title, text fit, wrap, shrink
+Topics: sheet, drawing, title block, sheets, sheet group, numbering scope, sheet numbering scope, same sheet number, duplicate sheet number, independent packages, sheet discipline, discipline id, structure, structural, sort order, ISO 216, DIN A, title block fields, long project name, long sheet title, text fit, wrap, shrink
 
 <details><summary>Example script</summary>
 
@@ -3169,13 +3169,13 @@ export default defineScript({
 
 ## documents.setSheet
 
-Renumbering requires reads.all and updates explicit citations like `Sheet A-1` or `See A-1 note 4` in editable part instance text. Note numbers stay unchanged. Use `coordinateCitations: false` for a sheet-only edit. Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`. A new `discipline` must be an id the model may store (`structure`, not `structural`); a sheet keeps a discipline it already carries.
+Renumbering requires reads.all and updates explicit citations like `Sheet A-1` or `See A-1 note 4` in editable part instance text. Note numbers stay unchanged. Use `coordinateCitations: false` for a sheet-only edit. Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, `numberingScope` (`null` returns the sheet to the default unscoped namespace), or `discipline` / `group` / `sortOrder`. Uniqueness is enforced within the target numbering scope on both renumber and scope changes. A new `discipline` must be an id the model may store (`structure`, not `structural`); a sheet keeps a discipline it already carries.
 
 ```ts
-setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; coordinateCitations?: boolean; name?: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef | null; fields?: Record<string, string>; fieldReplace?: Record<string, readonly TextReplaceOp[]>; revisions?: readonly { number: string; date: string; description: string }[]; revisionPatch?: { upsert?: readonly { number: string; date: string; description: string }[]; remove?: readonly string[]; replace?: readonly { number: string; replace: readonly TextReplaceOp[] }[] }; discipline?: string | null; group?: string | null; sortOrder?: number | null }): void
+setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; coordinateCitations?: boolean; name?: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef | null; fields?: Record<string, string>; fieldReplace?: Record<string, readonly TextReplaceOp[]>; revisions?: readonly { number: string; date: string; description: string }[]; revisionPatch?: { upsert?: readonly { number: string; date: string; description: string }[]; remove?: readonly string[]; replace?: readonly { number: string; replace: readonly TextReplaceOp[] }[] }; discipline?: string | null; group?: string | null; numberingScope?: string | null; sortOrder?: number | null }): void
 ```
 
-Topics: sheet, rename, title block fields, sheet group, sort order, change sheet discipline, sheet discipline, discipline id
+Topics: sheet, rename, title block fields, sheet group, numbering scope, sheet numbering scope, sort order, change sheet discipline, sheet discipline, discipline id
 
 <details><summary>Example script</summary>
 
@@ -3188,7 +3188,7 @@ export default defineScript({
   run(ctx) {
     const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan", group: "Mechanical" });
     documents.setSheet(ctx, s, { name: "Mechanical plan, Level 1", discipline: "mechanical", sortOrder: 401, fields: { drawn_by: "KE" } });
-    documents.setSheet(ctx, s, { discipline: null, group: null, sortOrder: null });
+    documents.setSheet(ctx, s, { discipline: null, group: null, numberingScope: null, sortOrder: null });
   },
 });
 ```
@@ -3197,13 +3197,13 @@ export default defineScript({
 
 ## documents.inspectSheet
 
-Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`). `titleBlock` is the title block the sheet prints with: an attached library or custom title block's name (`titleBlockSource: "library"`, with its `titleBlockRow` id and revision), else the built-in id such as `arch_d_mutinybim`.
+Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `numberingScope`, `sortOrder`, `titleBlock`, `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`). When two scopes share a printed number, pass the explicit sheet ID (an ambiguous bare number is refused with the matching scopes and IDs). `titleBlock` is the title block the sheet prints with: an attached library or custom title block's name (`titleBlockSource: "library"`, with its `titleBlockRow` id and revision), else the built-in id such as `arch_d_mutinybim`.
 
 ```ts
 inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary
 ```
 
-Topics: sheet, inspect sheet, sheet metadata, discipline, sheet group, sort order, viewport count, title block, custom title block, library title block, paper size
+Topics: sheet, inspect sheet, sheet metadata, discipline, sheet group, numbering scope, sort order, viewport count, title block, custom title block, library title block, paper size
 
 <details><summary>Example script</summary>
 
@@ -3216,7 +3216,7 @@ export default defineScript({
   run(ctx) {
     documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });
     const info = documents.inspectSheet(ctx, "M-101");
-    ctx.report("Sheet metadata", { id: info.id, discipline: info.discipline, group: info.group, viewportCount: info.viewportCount });
+    ctx.report("Sheet metadata", { id: info.id, discipline: info.discipline, group: info.group, numberingScope: info.numberingScope, viewportCount: info.viewportCount });
   },
 });
 ```
@@ -3251,13 +3251,13 @@ export default defineScript({
 
 ## documents.sheets
 
-Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet. Default report order puts explicit `sortOrder` values first. Ties and unranked sheets follow drawing-set order. Use `{ order: "number" }` to match the sheet browser and default print order throughout. A sheet whose `page_order` field holds a page number (`fields: { page_order: "3" }`) comes first in that order, by page, whatever its number.
+Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `numberingScope`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet (or filtered to one `numberingScope`, or `numberingScope: null` for legacy unscoped sheets). Default report order puts explicit `sortOrder` values first. Ties and unranked sheets follow drawing-set order. Use `{ order: "number" }` to match the sheet browser and default print order throughout. A sheet whose `page_order` field holds a page number (`fields: { page_order: "3" }`) comes first in that order, by page, whatever its number.
 
 ```ts
-sheets(ctx: ScriptContext, options?: { readonly order: "report" | "number" }): readonly SheetSummary[]
+sheets(ctx: ScriptContext, options?: { readonly order?: "report" | "number"; readonly numberingScope?: string | null }): readonly SheetSummary[]
 ```
 
-Topics: sheets, list sheets, sheet index, sheet metadata, discipline, sort order, page order, binding order
+Topics: sheets, list sheets, sheet index, sheet metadata, numbering scope, sheet numbering scope, discipline, sort order, page order, binding order
 
 <details><summary>Example script</summary>
 
@@ -3271,7 +3271,7 @@ export default defineScript({
     documents.sheet(ctx, { number: "M-101", name: "Mechanical plan", discipline: "mechanical", sortOrder: 401 });
     documents.sheet(ctx, { number: "P-101", name: "Plumbing plan", discipline: "plumbing", sortOrder: 601, fields: { page_order: "1" } });
     const list = documents.sheets(ctx);
-    ctx.report("Sheets", list.map((s) => ({ number: s.number, discipline: s.discipline, viewports: s.viewportCount })));
+    ctx.report("Sheets", list.map((s) => ({ number: s.number, discipline: s.discipline, numberingScope: s.numberingScope, viewports: s.viewportCount })));
     ctx.report("Pages", documents.sheets(ctx, { order: "number" }).map((s) => s.number)); // P-101 first: it asks for page 1
   },
 });
@@ -6379,7 +6379,7 @@ export default defineScript({
 
 ## documents.underlays
 
-Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
+Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. truncated/droppedSegments/droppedTexts/truncationNote report when the reader hit its cap and omitted part of the drawing; vectorsMissing/vectorsMissingReason report a missing vector record; externalDrawingCount counts declared CAD references, not files opened.
 
 ```ts
 underlays(ctx: ScriptContext): readonly UnderlaySummary[]
