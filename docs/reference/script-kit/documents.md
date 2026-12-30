@@ -91,6 +91,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.takeoffSchedule`](#documentstakeoffschedule): Creates the standard takeoff schedule and returns its view id.
 - [`documents.recordReferenceMeasurement`](#documentsrecordreferencemeasurement): Records source points from a calibrated PDF as pending evidence.
 - [`documents.referenceMeasurement`](#documentsreferencemeasurement): Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out.
+- [`documents.calibrateReferenceRegion`](#documentscalibratereferenceregion): Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left.
+- [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its scale in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
 - [`documents.reviewReferenceMeasurement`](#documentsreviewreferencemeasurement): Accept, omit, or reopen a reference PDF measurement with a reason.
 - [`documents.tag`](#documentstag): For a door or window, the `type` field prints the assigned type name used in its schedule.
 - [`documents.updateTag`](#documentsupdatetag): Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
@@ -144,7 +146,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.metricsPackage`](#documentsmetricspackage): Compute an agreed metric set on the saved revision the script opened, for performance-based or integrated-delivery contracts.
 - [`documents.previewBcfImport`](#documentspreviewbcfimport): Read a BCF 3.0 file back and preview what it would do, changing nothing.
 - [`documents.applyBcfImport`](#documentsapplybcfimport): Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date.
-- [`documents.underlays`](#documentsunderlays): Read kinds: ["drawing_underlay"] for saved CAD, PDF and image links. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
+- [`documents.underlays`](#documentsunderlays): Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
 - [`documents.linkCad`](#documentslinkcad): Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane.
 - [`documents.reloadCad`](#documentsreloadcad): Reload a linked CAD drawing from model files in place.
 - [`documents.editUnderlay`](#documentseditunderlay): Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.
@@ -4447,7 +4449,7 @@ export default defineScript({
 
 ## documents.recordReferenceMeasurement
 
-Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net.
+Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff. An area in several pieces takes `outlines` in place of `points`; `deductions` are holes (a shaft, a courtyard) cut out, each wholly inside one outline. Outlines and deductions may not overlap or touch. The row keeps the gross and deducted areas beside the net. A measurement wholly inside a named region of the page (documents.calibrateReferenceRegion) is measured at the region's scale: pass the region's `mmPerUnit` as `expectedMmPerUnit`. One that crosses a region's edge is refused.
 
 ```ts
 recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: "count" | "length" | "area"; pageSize: { x: number; y: number }; points?: { x: number; y: number }[]; outlines?: { x: number; y: number }[][]; deductions?: { x: number; y: number }[][] }): string
@@ -4521,6 +4523,96 @@ export default defineScript({
     });
     const row = documents.referenceMeasurement(ctx, underlayId, id);
     ctx.report("Area", { gross: row?.gross, deducted: row?.deducted, net: row?.quantity });
+  },
+});
+```
+
+</details>
+
+## documents.calibrateReferenceRegion
+
+Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left. A measurement wholly inside the region then uses its scale; one that crosses its edge is refused. Regions may not overlap or touch. A scale that no drawing uses (outside 1:1 to 1:10 000) is refused. The same `regionId` again recalibrates the region and its measurements go stale. Returns the region id. Model quantities are unchanged.
+
+```ts
+calibrateReferenceRegion(ctx: ScriptContext, input: { underlayId: string; regionId?: string; name: string; expectedDigest: string; pageSize: { x: number; y: number }; rect: { min: { x: number; y: number }; max: { x: number; y: number } }; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }): string
+```
+
+Topics: PDF, takeoff, reference measurement, mixed scale, detail scale, region scale, page region, two scales on one page, G-956
+
+Search phrases: a detail at another scale on the same pdf page, measure a 1:20 detail on a 1:100 plan, calibrate part of a page
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // Synthetic demonstration. Use the actual verified source and calibration on a project.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Reference demo level", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const digest = "sha256:" + "0".repeat(64);
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic reference", page: 1, sourceDigest: digest } });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });
+    const measurement = {
+      underlayId, label: "Reference wall", kind: "length" as const,
+      expectedDigest: digest, expectedMmPerUnit: 50,
+      pageSize: { x: 250, y: 150 }, points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    };
+    // The page is at 50 mm a point. A detail in its right part is drawn larger: 50 points there are 1 m.
+    documents.calibrateReferenceRegion(ctx, {
+      underlayId, name: "Detail 3", expectedDigest: digest, pageSize: measurement.pageSize,
+      rect: { min: { x: 150, y: 20 }, max: { x: 240, y: 140 } }, a: { x: 160, y: 30 }, b: { x: 210, y: 30 }, distanceMm: 1000,
+    });
+    const detail = documents.referenceRegions(ctx, underlayId).find((r) => r.name === "Detail 3");
+    if (!detail) throw new Error("The detail region is missing.");
+    const id = documents.recordReferenceMeasurement(ctx, {
+      ...measurement, label: "Detail 3 sill", expectedMmPerUnit: detail.mmPerUnit, points: [{ x: 160, y: 60 }, { x: 230, y: 60 }],
+    });
+    ctx.report("Sill", { scale: detail.scale, length: documents.referenceMeasurement(ctx, underlayId, id)?.quantity });
+  },
+});
+```
+
+</details>
+
+## documents.referenceRegions
+
+Lists the named regions of a linked PDF page, each with its rectangle, its scale in model mm per page point, the paper scale it works out to and the distance it was calibrated from. Empty when the page has none. Put the page's id in reads.ids.
+
+```ts
+referenceRegions(ctx: ScriptContext, underlayId: string): readonly ReferenceRegionReading[]
+```
+
+Topics: PDF, reference regions, mixed scale, region scale, read regions, G-956
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // Synthetic demonstration. Use the actual verified source and calibration on a project.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Reference demo level", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const digest = "sha256:" + "0".repeat(64);
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic reference", page: 1, sourceDigest: digest } });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });
+    const measurement = {
+      underlayId, label: "Reference wall", kind: "length" as const,
+      expectedDigest: digest, expectedMmPerUnit: 50,
+      pageSize: { x: 250, y: 150 }, points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    };
+    documents.calibrateReferenceRegion(ctx, {
+      underlayId, name: "Detail 3", expectedDigest: digest, pageSize: measurement.pageSize,
+      rect: { min: { x: 150, y: 20 }, max: { x: 240, y: 140 } }, a: { x: 160, y: 30 }, b: { x: 210, y: 30 }, distanceMm: 1000,
+    });
+    ctx.report("Regions", documents.referenceRegions(ctx, underlayId).map((r) => ({ name: r.name, scale: r.scale })));
   },
 });
 ```
@@ -5878,7 +5970,7 @@ export default defineScript({
 
 ## documents.exportModel
 
-Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }). For one combined PDF in list order use `scope: { sheets: ["M-201", "M-101"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Format `landxml` writes a LandXML 1.2 `.xml` file of the saved model's grading TIN surfaces, alignments, and civil pipe networks (`civil.exportLandXmlFile`, `options`: `linearUnit`, `diameterUnit`, `includeSurfaces`, `includeAlignments`, `networkIds`, `projectName`; see export-landxml). Format `radiance` writes a deterministic LBNL Radiance scene `.zip` archive (`sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`, `sensors.pts`, `commands.txt`, `ies/*.ies`) ready for `oconv` and `rtrace` (`electrical.exportRadianceFile`, `options`: `skyModel`, `sunAzimuthDeg`, `sunElevationDeg`, `includeLuminaires`, `gridSpacingFt`, `workplaneHeightIn`; see export-radiance). Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf), or check findings instead (`findings`: from checks.clashes, one topic each; see documents.bcfFindingTopics and clash-findings-bcf). Format `metrics-json` writes a metrics package computed on the saved revision (`metrics`: the metric set; see documents.metricsPackage and metrics-package). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model or chosen rooms, ceilings, slabs, walls with their openings, parts, run segments and fittings (`scope: { elements: [...] }`, see campus-ifc), not one level. An IFC 4.3 file (`format: "ifc"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For an IFC handoff of air handlers and diffusers connected to supply ducts, use `format: "ifc", schema: "IFC4"` on a supported whole model. See ifc-interchange-equipment. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. With `include4d: true` a whole-model IFC4X3_ADD2 export also writes the construction stages as a work schedule: one IfcWorkSchedule, an IfcTask per stage (milestones too) with its planned dates, the stage links as IfcRelSequence with their lag in calendar days, and the elements built in each stage through IfcRelAssignsToProcess; `metadata.counts` adds `tasks`, `milestones`, `taskSequences` and `taskAssignments`, and `warnings` names a stage written with no task time. See ifc-work-schedule. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.
+Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }). For one combined PDF in list order use `scope: { sheets: ["M-201", "M-101"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Format `landxml` writes a LandXML 1.2 `.xml` file of the saved model's grading TIN surfaces, alignments, and civil pipe networks (`civil.exportLandXmlFile`, `options`: `linearUnit`, `diameterUnit`, `includeSurfaces`, `includeAlignments`, `networkIds`, `projectName`; see export-landxml). Format `radiance` writes a deterministic LBNL Radiance scene `.zip` archive (`sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`, `sensors.pts`, `commands.txt`, `ies/*.ies`) ready for `oconv` and `rtrace` (`electrical.exportRadianceFile`, `options`: `skyModel`, `sunAzimuthDeg`, `sunElevationDeg`, `includeLuminaires`, `gridSpacingFt`, `workplaneHeightIn`; see export-radiance). Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf), or check findings instead (`findings`: from checks.clashes, one topic each; see documents.bcfFindingTopics and clash-findings-bcf). Format `metrics-json` writes a metrics package computed on the saved revision (`metrics`: the metric set; see documents.metricsPackage and metrics-package). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model, one level (`scope: { level }`), one model view (`scope: { view }`, see ifc-level-view-scope), or chosen rooms, ceilings, slabs, walls with their openings, parts, run segments and fittings (`scope: { elements: [...] }`, see campus-ifc), not one sheet. An IFC 4.3 file (`format: "ifc"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For an IFC handoff of air handlers and diffusers connected to supply ducts, use `format: "ifc", schema: "IFC4"` on a supported whole model. See ifc-interchange-equipment. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. With `include4d: true` a whole-model IFC4X3_ADD2 export also writes the construction stages as a work schedule: one IfcWorkSchedule, an IfcTask per stage (milestones too) with its planned dates, the stage links as IfcRelSequence with their lag in calendar days, and the elements built in each stage through IfcRelAssignsToProcess; `metadata.counts` adds `tasks`, `milestones`, `taskSequences` and `taskAssignments`, and `warnings` names a stage written with no task time. See ifc-work-schedule. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.
 
 ```ts
 exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
@@ -6089,7 +6181,7 @@ export default defineScript({
 
 ## documents.underlays
 
-Read kinds: ["drawing_underlay"] for saved CAD, PDF and image links. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
+Read kinds: ["drawing_underlay"] to list linked PDF pages, CAD drawings and images. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
 
 ```ts
 underlays(ctx: ScriptContext): readonly UnderlaySummary[]

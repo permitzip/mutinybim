@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "network-400-230v", title: "400/230 V three-phase network and loads",
+    builds: "Switches the project electrical supply standard to 400/230 V (iec_400_230), places the starter 250 A 400Y/230 V panelboard (builtin:panelboard-250-400-mcb@1), and circuits both a 230 V single-pole load and a 400 V three-pole load from it. Illustrative connectivity only; no IEC cable or breaker sizing.",
+    topics: ["400/230 V", "400Y/230", "IEC", "European", "three-phase 400V", "230V single-pole", "supply standard", "electrical.setSupplyStandard", "electrical.supplyStandard", "builtin:panelboard-250-400-mcb@1"] },
   { name: "note-about-elements", title: "Name the elements a text note is about",
     builds: "Places three synthetic duplex receptacles and one plain plan note naming all three via `about: [r1, r2, r3]`. Shows zero warnings while all three exist, deleting one is never blocked and triggers `note-about-missing-element`, and updating the note with `drafting.editNote` clears the warning.",
     topics: ["text note", "note", "about", "aboutElementIds", "note about elements", "note-about-missing-element", "deleted element", "drafting.note", "drafting.editNote", "annotation", "documents check"] },
@@ -1333,6 +1336,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "area deductions", "net area", "shaft", "outlines"],
   },
   {
+    name: "reference-region-scale",
+    title: "A detail at its own scale on a PDF page (G-956)",
+    builds: "Reads the named regions of the Showcase's synthetic plan-and-detail page and records shaft S1's width inside Detail 3 at the detail's own scale, not the page's. A measurement across the detail's edge would be refused. The measurement stays pending and the model's quantities are unchanged.",
+    fixture: "showcase",
+    topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
+  },
+  {
     name: "fire-evidence",
     title: "Fire evidence for a handoff",
     builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
@@ -1464,6 +1474,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["zone", "ceiling", "room", "type", "assembly", "provenance"],
   },
   {
+    name: "host-review",
+    title: "Find mounts left behind by an edit",
+    builds: "Hangs two boxes on a wall and stands one on a slab, then cuts a door behind the first and cuts the slab back from under the third. Reports each before and after. Nothing is moved.",
+    topics: ["building.hostReview", "stale host", "wall mounted", "opening behind device", "slab cut back", "A-1175"],
+  },
+  {
     name: "hosted-finish",
     title: "Review a room-hosted finish under a saved slab",
     builds: "Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.",
@@ -1486,6 +1502,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Markup notes",
     builds: "Draws a sheet with three hand-drawn review marks, finds the strokes that have no note with markups.list, writes one with markups.setNote and queues a check-set image where every mark prints its note beside it.",
     topics: ["markups", "markup note", "check set", "redline", "review", "print note", "sheets"],
+  },
+  {
+    name: "view-markups",
+    title: "Review markups on a model view",
+    builds: "Creates a floor plan view, adds marker and highlighter review strokes directly on the view in model coordinates with markups.addOnView, lists them with markups.viewsWithMarkups and markups.listView, yellow-lines one addressed, and queues a view PNG with markups overlaid via markups.renderView.",
+    topics: ["markups", "view markups", "model view markups", "floor plan markup", "enlarged plan markup", "redline view", "markups.addOnView", "markups.listView", "markups.viewsWithMarkups", "markups.renderView"],
   },
   {
     name: "wall-gap-review",
@@ -1516,6 +1538,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check doors and windows against their wall's ratings",
     builds: "Draws an STC 50 smoke partition with an STC 30 door, a door that matches the wall and an STC 35 window, then runs the architecture.opening_rating_below_wall check on them. It flags the STC 30 door for sound and smoke and the window for sound (a window takes no smoke barrier value), and passes the matching door. Fire is left to the rating table.",
     topics: ["door rating", "window rating", "rated below wall", "sound", "acoustic", "stc", "smoke barrier", "model check", "lint", "architecture", "wall opening ratings", "opening-rating-check"],
+  },
+  {
+    name: "door-handover",
+    title: "Review doors for handover: schedule rating, wall and code side by side",
+    builds: "Draws a 1-hour STC 50 partition with a 45-minute door, a 60-minute door and a door marked \"90\" with no unit, then reads all three with building.doorHandover. It reports the schedule's RATING cell, the wall type, the recorded building code and what to look at for each door: the 45-minute door in the 1-hour wall, and the unreadable \"90\" with no sound class. It works out no required rating.",
+    topics: ["door handover", "fire door review", "door fire rating", "door schedule rating", "wall type rating", "code of record", "rated door", "architecture"],
   },
   {
     name: "action-receipt-review",
@@ -2015,7 +2043,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "service-runs",
     title: "Service runs",
-    builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
+    builds: "Read, clear or restore HP-1's feeder assignment. Declare below-grade PVC Schedule 40 on E-104 duct bank way R1C1 independently of any assignment.",
     fixture: "showcase",
     topics: ["feeder", "service link", "conduit", "raceway", "assign", "clear", "realizedBy"],
   },
@@ -2032,6 +2060,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Checks the three Showcase G-926 samples: one slab and one run segment per campus building, and a studio wall with its window, a worktable and a duct elbow. Set interiors_only for a separate sample with the stair room and studio ceiling. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.",
     fixture: "showcase",
     topics: ["campus", "selected IFC", "chosen rooms", "selected ceilings", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "wall", "window", "part", "fitting", "elbow", "documents.exportModel", "G-926"],
+  },
+  {
+    name: "ifc-level-view-scope",
+    title: "Export one level or one view to IFC 4.3",
+    builds: "Inspects a storey and a floor plan (or 3D) view and, with write_files enabled, exports one IFC 4.3 file for that level (`scope: { level }`) and another for that view (`scope: { view }`), keeping whole-model GlobalIds and view visibility rules.",
+    fixture: "showcase",
+    topics: ["ifc", "ifc level", "ifc view", "export level to ifc", "export view to ifc", "level scope ifc", "view scope ifc", "storey ifc", "floor plan ifc", "partial ifc", "scoped IFC", "documents.exportModel", "scope"],
   },
   {
     name: "finish-schedule-join",
