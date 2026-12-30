@@ -469,7 +469,7 @@ Uses: `building.footing`, `documents.schedule`, `documents.scheduleRows`
 
 Task: part on its side
 
-Lay a part on its side (mount: "on_side"). A part type's extrusion (an outline pushed up: every prism brought in from IFC, and many catalogue parts) then lies along the part's x, its outline the cross-section, from the part's point back along x for the extrusion's height. The 3D view, sections, elevations, picking, clash, mesh export and IFC export keep that shape; plan, tags, travel and quantities read its box, which is its plan rectangle. A prism lying level in an IFC file comes in this way, every face checked; a tilted or slanted one, a cylinder lying down, and a beam, column or member lying down stay linked with the reason.
+Lay a part on its side (mount: "on_side"). A part type's extrusion (an outline pushed up: every prism brought in from IFC, and many catalogue parts) then lies along the part's x, its outline the cross-section, from the part's point back along x for the extrusion's height. The 3D view, sections, elevations, picking, clash, mesh export and IFC export keep that shape; plan, tags, travel and quantities read its box, which is its plan rectangle. A prism lying level in an IFC file comes in this way, every face checked, and so does a level member (a rafter or mullion that isn't a plain box); a tilted or slanted one, a cylinder lying down, and a beam or column its own record can't hold stay linked with the reason.
 
 1. ctx.edit({ type: "save_part_types" }) with a definition whose geometry is one { kind: "extrusion", profile, z, height }: on its side, the profile's x is the height above the part's base and its y is across.
 2. equipment.place with mount: "on_side" (and rotationDeg to turn it in plan). The clearance zones of its type turn with it (example turned-part-clearance).
@@ -552,12 +552,13 @@ Task: ifc import
 Upload an IFC file from Linked models in the app. A script can't read a chat attachment or a file on your computer.
 
 1. Open Linked models and choose Link. In Link a model, select Upload an IFC file if there is a choice of sources. Choose the .ifc file, then Upload and link.
-2. If the file is in a ZIP or RAR archive, extract it first. A chat attachment limit is separate from the file limit shown by the app.
-3. If this app does not offer IFC uploads, check the available sources in Linked models. Use Add from Autodesk Docs if offered and the file is already there.
-4. Before a linked model is opened as a branch, the person can press Preview what converts in Propose changes, where the app offers it: how many of each kind of item would become editable, how many would stay linked, and why. It makes no branch.
-5. Once the model is linked, a script reads and edits around the linked reference.
-6. Imported levels come in at the heights the file places them, which can differ from the heights it states for them (Elevation). When they all differ by one distance, the import report says how far and which way to move the linked model to read the stated heights.
-7. To send the model out as IFC, a script can make the file: search: "ifc export".
+2. If the IFC file is already on the hosted model's Files page, a script can link it on Main with the built-in host.ifc-link script: call bim_script_reference({ topic: "ifc-link" }) to list IFC files, preview file name, size, label and discipline, and apply after human approval.
+3. If the file is in a ZIP or RAR archive, extract it first. A chat attachment limit is separate from the file limit shown by the app.
+4. If this app does not offer IFC uploads, check the available sources in Linked models. Use Add from Autodesk Docs if offered and the file is already there.
+5. Before a linked model is opened as a branch, the person can press Preview what converts in Propose changes, where the app offers it: how many of each kind of item would become editable, how many would stay linked, and why. It makes no branch.
+6. Once the model is linked, a script reads and edits around the linked reference.
+7. Imported levels come in at the heights the file places them, which can differ from the heights it states for them (Elevation). When they all differ by one distance, the import report says how far and which way to move the linked model to read the stated heights.
+8. To send the model out as IFC, a script can make the file: search: "ifc export".
 
 Uses: `ctx.model`, `ctx.report`
 

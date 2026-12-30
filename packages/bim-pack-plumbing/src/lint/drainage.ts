@@ -168,6 +168,14 @@ export const drainageRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["part"],
     reads: ["load_point"],
+    // A second sewer switches the first from whole-building demand to named loads.
+    readersOf({ model: elements }, changed, otherElements) {
+      const connectionChanged = changed.some(id => {
+        const here = sewerConnectionOf(elements, id) !== null;
+        return otherElements ? here !== (sewerConnectionOf(otherElements, id) !== null) : here;
+      });
+      return connectionChanged ? drainageParts(elements).sewerConnections.flatMap(id => elements[id] ?? []) : [];
+    },
     run: (ctx, el) => {
       if (!isRole(ctx, el, "sewer_connection")) return;
       const els = ctx.model.elements;
