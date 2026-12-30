@@ -30,6 +30,19 @@ export function linkedCategoryOf(ifcClass: string): string {
   return CATEGORY_OF.get(ifcClass) ?? ifcClass;
 }
 
+/**
+ * The linked IFC categories a view's own category switch also covers. A linked
+ * door is still a door: with "Doors and windows" off, its leaf and swing go too.
+ */
+const VIEW_CATEGORY_CLASSES: Readonly<Record<string, readonly string[]>> = {
+  doors_windows: ["IFCDOOR", "IFCWINDOW"],
+};
+
+/** Each view category that covers linked work, with every IFC class it covers. */
+export const LINKED_CLASSES_BY_VIEW_CATEGORY: readonly (readonly [viewCategory: string, ifcClasses: readonly string[]])[] = Object.entries(VIEW_CATEGORY_CLASSES).map(
+  ([category, classes]) => [category, classes.flatMap((c) => [c, ...(COVERED[c] ?? [])])] as const,
+);
+
 /** The other IFC classes a category's setting covers; none for most. */
 export function classesCoveredBy(category: string): readonly string[] {
   return COVERED[category] ?? [];

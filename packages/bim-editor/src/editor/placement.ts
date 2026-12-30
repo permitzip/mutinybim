@@ -1,5 +1,5 @@
 import { linkedSnapNear } from './linked-reference/linked-reference-store'
-import { DEFAULT_CUT_HEIGHT_MM, extractLinkedWalls, linkedWallAtCut, resolveMovedWallFacePart, resolveReferenceDisplay, snapToLinkedWallFace,
+import { DEFAULT_CUT_HEIGHT_MM, extractLinkedWalls, linkedWallAtCut, resolveMovedWallFacePart, resolveReferenceDisplay, snapToLinkedWallFace, withViewCategoriesHidden,
   type LinkedWallSegment, type ReferenceItem, type SheetReference, MODEL_FRAME, describedRecordWords, elementKindTable, elementsOfKind, fromWorkFrame, isWallFaceMountable, mountingPlaneUnder, snapsToWall, wallFaceSearch, paperToModelPoint, toWorkFrame, viewModelLevel, type BimElement, type Command, type Level, type ModelState, type PartCategory, type PartHost, type PartInstance, type PartTypeDefinition, type ReferenceSnapCandidates, type Vec2, type ViewOnPaper, type WorkFrame, lengthText, type UnitSystem } from '@permitzip/bim-kernel'
 import { DEFAULT_SNAP_GRID_MM, snapGridLabel, snapToIncrement } from './snap-grid'
 
@@ -188,7 +188,8 @@ export function placementFaceAt(model: ModelState, levelId: string, raw: Vec2, l
   const walls: LinkedWallSegment[] = []
   for (const item of linked?.items ?? []) {
     if (!item.rule.snap) continue
-    const display = resolveReferenceDisplay(view?.view.props?.references?.[item.ref.sourceId], 'drawing', 'architecture')
+    const stored = view?.view.props?.references?.[item.ref.sourceId]
+    const display = withViewCategoriesHidden(resolveReferenceDisplay(stored, 'drawing', 'architecture'), stored, view?.view)
     if (!display.visible || display.categories[item.ifcClass]?.visible === false || display.hiddenElements.includes(item.ref.globalId)) continue
     const wall = indexedWall(item, backgrounds)
     if (wall) walls.push(wall)

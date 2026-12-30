@@ -1967,6 +1967,7 @@ describe("createShowcaseDemoModel", () => {
       "G-713",
       "G-721",
       "G-731",
+      "G-860",
       "G-901",
       "G-902",
       "G-903",
@@ -3012,8 +3013,12 @@ describe("createShowcaseDemoModel", () => {
         // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WINDOW TRIM ON WALL FACES");
+      } else if (sh.number === "G-860") {
+        // Two plans of the linked rooms (drawn where the host has the linked file), the table of what each draws, and the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("VIEW 2: DOORS AND WINDOWS HIDDEN");
       } else if (sh.number === "G-918") {
-        // Two 3D views of the linked rooms (drawn where the host has the linked file), the table of what each prints, and the note.
+        // Two plans of the linked rooms (drawn where the host has the linked file), the table of what each prints, and the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("IFC GLOBALID");

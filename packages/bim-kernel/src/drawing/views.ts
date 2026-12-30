@@ -63,7 +63,7 @@ import { drawingCaps, withDrawingCapitals } from "../annotation/drawing-caps";
 import { organizationOf, displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
 import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
-import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
+import { applyReferenceDisplayForView, resolveReferenceDisplay, withViewCategoriesHidden } from "../reference-display";
 import { elementsOfKind, readonlyElementValues } from "../store";
 import { resolveGraphicStyle, sectionStyleLookup, sheetGraphicStyleUse, type ResolvedGraphicStyle } from "./graphic-style";
 import { DEFAULT_PARTITION, type BimElement, type ElementId, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
@@ -4811,7 +4811,10 @@ function drawViewBody(
   const clipRegion = clipId ? modelClipRegionFor(p, frame) : undefined;
   const refStart = prims.length;
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") {
-    const refs = backgrounds.flatMap((r) => applyReferenceDisplayForView(r, resolveReferenceDisplay(view.props?.references?.[r.plan.id], "drawing", "architecture"), view));
+    const refs = backgrounds.flatMap((r) => {
+      const stored = view.props?.references?.[r.plan.id];
+      return applyReferenceDisplayForView(r, withViewCategoriesHidden(resolveReferenceDisplay(stored, "drawing", "architecture"), stored, view), view);
+    });
     if (refs.length > 0) drawReferenceLayers(prims, refs, p.min, p.max, p.toPaper);
   }
   const refEnd = prims.length;
