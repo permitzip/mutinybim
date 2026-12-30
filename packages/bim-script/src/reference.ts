@@ -2826,8 +2826,12 @@ export function searchReference(query: string, requestedLimit?: number): readonl
     const s = score(q, phrase, [{ text: r.topics.join(" "), weight: 4 }, { text: r.task, weight: 4 }, { text: r.name, weight: 3 }, { text: r.summary, weight: 1 }]);
     if (s > 0) hits.push({ hit: { kind: "recipe", name: r.name, task: r.task, summary: r.summary, steps: r.steps, uses: r.uses, example: r.example }, score: s + 1 });
   }
+  // A complete hyphenated example name identifies one script. Keep ordinary
+  // words and namespace queries in the topic ranking.
+  const namedExample = !nsPrefix && phrase.includes("-") ? phrase : null;
   for (const x of KIT_EXAMPLES) {
-    const s = score(q, phrase, [{ text: x.topics.join(" "), weight: 2 }, { text: x.title, weight: 2 }]);
+    const s = x.name === namedExample ? Number.POSITIVE_INFINITY
+      : score(q, phrase, [{ text: x.topics.join(" "), weight: 2 }, { text: x.title, weight: 2 }]);
     if (s > 0) hits.push({ hit: { kind: "example", name: x.name, title: x.title, builds: x.builds, read: `bim_script_reference({ example: "${x.name}" })` }, score: s });
   }
   let nsMatches = 0;
