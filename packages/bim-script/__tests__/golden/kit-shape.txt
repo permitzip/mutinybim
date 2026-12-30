@@ -500,6 +500,7 @@ cost.roofEdges :: roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: read
 cost.roomTrim :: roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff
 cost.roomWallFinishes :: roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff
 cost.runInsulation :: runInsulation(ctx: ScriptContext, spec?: RunInsulationSpec): RunInsulationTakeoff
+cost.sourceFromTable :: sourceFromTable(ctx: ScriptContext, text: string, spec: CostRateTableSpec): CostRateTableImport
 cost.takeoff :: takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
 cost.tileLayout :: tileLayout(ctx: ScriptContext, spec: TileLayoutSpec): TileLayout
 cost.trimStock :: trimStock(ctx: ScriptContext, spec: TrimStockSpec): TrimStockTakeoff
@@ -618,7 +619,7 @@ documents.enlargedPlan :: enlargedPlan(ctx: ScriptContext, spec: EnlargedPlanSpe
 documents.exportDecisionTemplate :: exportDecisionTemplate(ctx: ScriptContext, determinationId: string, meta: { readonly id?: string; readonly name?: string; readonly discipline: string; readonly revision?: number; readonly firmPrivateNote?: string; readonly codeCitations?: readonly string[]; readonly tags?: readonly string[] }): DecisionTemplateItem
 documents.exportModel :: exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
 documents.extractProjectTemplate :: extractProjectTemplate(workspace: unknown): { readonly schema: 'project-reference-template/v1'; readonly template: unknown; readonly sha256: string }
-documents.ffeSchedule :: ffeSchedule(ctx: ScriptContext, input?: { name?: string; id?: string; rooms?: readonly string[] }): string
+documents.ffeSchedule :: ffeSchedule(ctx: ScriptContext, input?: { name?: string; id?: string; rooms?: readonly string[]; procurement?: boolean }): string
 documents.findUnderlayVectorMarks :: findUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkSearchSpec): VectorMarkSearch
 documents.fitDiagram :: fitDiagram(ctx: ScriptContext, viewRef: string, panel: { width: Measure; height: Measure }): PrintedSize
 documents.flipWireArc :: flipWireArc(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, flipped?: boolean): void
@@ -1095,6 +1096,7 @@ rendering.setMaterialUv :: setMaterialUv(ctx: ScriptContext, elementIds: string 
 rendering.setSiteContext :: setSiteContext(ctx: ScriptContext, spec: SiteContextSpec): SiteVisualContext
 rendering.setSiteImageryGeoBounds :: setSiteImageryGeoBounds(ctx: ScriptContext, spec: SiteImageryGeoBoundsSpec): SiteImageryDrape
 rendering.setViewAtmosphere :: setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void
+rendering.showcaseRelease :: showcaseRelease(ctx: ScriptContext, request: ShowcaseRequest): void
 rendering.showcaseSnapshot :: showcaseSnapshot(ctx: ScriptContext): { revision: number, startViewId: string | null, records: number, shapes: number, omitted: { kinds: Readonly<Record<string, number>>, fileParts: number, pictures: number, sounds: number, lamps: number }, sceneJson: string }
 rendering.solarPosition :: solarPosition(ctx: ScriptContext, spec: SolarPositionSpec): SolarPosition
 rendering.stillSpec :: stillSpec(ctx: ScriptContext, spec?: StillSpecInput): StillRenderSpec
@@ -1368,6 +1370,7 @@ structural.woodPurchase :: woodPurchase(ctx: ScriptContext, spec: WoodPurchaseSp
 structural.woodPurchaseOf :: woodPurchaseOf(ctx: ScriptContext, id: string): WoodPurchaseInfo
 structural.woodSchedulesOf :: woodSchedulesOf(ctx: ScriptContext, id: string): WoodSchedulesInfo
 structural.woodTakeoff :: woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo
+thermal.allocateSeatingGains :: allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult
 thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult
 thermal.checkCfdMeshes :: checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult
 thermal.compareMeasured :: compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison

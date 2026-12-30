@@ -294,6 +294,31 @@ export type ScriptBranchAction =
       readonly closeSource?: boolean;
     };
 
+/** A request to the authenticated host. No scene data or authority comes from the script. */
+export const showcaseRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("status") }),
+  z.strictObject({
+    action: z.literal("save"),
+    requestId: z.uuid(),
+    title: z.string().trim().min(1).max(100),
+    description: z.string().trim().max(400).optional(),
+    organization: z.uuid().optional(),
+    slug: z.string().max(120).regex(/^[a-z0-9-]*$/).optional(),
+    file: z.string().min(1).max(200).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("publish"),
+    id: z.uuid(),
+    listed: z.boolean(),
+    portfolio: z.boolean(),
+    consent: z.literal(true),
+  }),
+  z.strictObject({ action: z.literal("withdraw"), id: z.uuid(), link: z.uuid() }),
+]);
+
+export type ShowcaseRequest = z.infer<typeof showcaseRequestSchema>;
+export const SHOWCASE_ALONE = "Use rendering.showcaseRelease once, in a separate layout script without edits, renders, exports, analyses or branch actions.";
+
 export type ScriptOutput =
   | {
       readonly kind: "edits";
@@ -309,6 +334,8 @@ export type ScriptOutput =
       readonly publicNote?: string;
       /** Stage model edits with an exact reviewed-input receipt, without persisting any requested files. */
       readonly reviewActions?: true;
+      /** One host operation on a saved Main revision. The model itself stays unchanged. */
+      readonly showcase?: ShowcaseRequest;
     }
   | {
       readonly kind: "part_types";
@@ -630,9 +657,13 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     detailImpacts: detailImpactsSchema,
     publicNote: publicNoteSchema,
     reviewActions: z.literal(true).optional(),
-  }),
+    showcase: showcaseRequestSchema.optional(),
+  }).refine(o => !o.showcase || (o.steps === 0 && !o.batches.length && !o.renders?.length &&
+    !o.exports?.length && !o.analyses?.length && !o.reviewActions && !o.decisionImpacts?.length &&
+    !o.detailImpacts?.length), SHOWCASE_ALONE),
   z.object({
     kind: z.literal("part_types"),
+    showcase: z.never().optional(),
     types: z.array(z.object({ typeId: z.string().min(1).max(200), definition: z.unknown() })).min(1).max(200),
     report: reportSchema,
     renders: rendersSchema,
@@ -642,6 +673,7 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("branch_action"),
+    showcase: z.never().optional(),
     label: z.string().trim().min(1).max(160),
     branchAction: scriptBranchActionSchema,
     report: reportSchema,
@@ -787,6 +819,7 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
   }
   const decisionImpacts = out.decisionImpacts && out.decisionImpacts.length > 0 ? { decisionImpacts: out.decisionImpacts } : {};
   const detailImpacts = out.detailImpacts && out.detailImpacts.length > 0 ? { detailImpacts: out.detailImpacts } : {};
+  const releasePart = out.showcase ? { showcase: out.showcase } : {};
   const actionPart = out.reviewActions ? { reviewActions: true as const } : {};
   let steps = 0;
   const batches = out.batches.map((b, bi): EditBatch => {
@@ -801,7 +834,7 @@ function parseScriptOutputInScope(raw: unknown): ScriptOutput {
     return { type: "batch_edits", label: b.label, commands: parsed.data.commands };
   });
   if (steps !== out.steps) throw new ScriptOutputError(`The output says ${out.steps} steps but its batches hold ${steps}.`);
-  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...analysesPart, ...decisionImpacts, ...detailImpacts, ...publicNote, ...actionPart };
+  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...analysesPart, ...decisionImpacts, ...detailImpacts, ...publicNote, ...actionPart, ...releasePart };
 }
 
 /** A runner's reports, held to the same size the kit keeps them to. */
