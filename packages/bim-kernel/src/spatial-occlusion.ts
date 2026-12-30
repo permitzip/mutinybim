@@ -114,7 +114,7 @@ export interface SpatialSlabOccluder {
   readonly isCeiling?: boolean;
   /** True for roof elements and roof slabs. */
   readonly isRoof?: boolean;
-  /** True for architectural roof elements above a deck (checked when `includeCeilings` is true so skylight/sky rays hit them without slicing through rooftop rooms' interior electric rays). */
+  /** True for overhead pitched/sloped cover surfaces above a deck (checked when `includeCeilings` is true so upward sky rays hit them without slicing through interior point-to-point rays). */
   readonly isRoofSurface?: boolean;
 }
 
