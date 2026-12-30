@@ -93,7 +93,9 @@ branches.rebase :: rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void
 branches.rebaseFromMain :: rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void
 branches.reopen :: reopen(ctx: ScriptContext, spec: BranchReopenSpec): void
 branches.reverseMerge :: reverseMerge(ctx: ScriptContext, spec: BranchReverseMergeSpec): void
+branches.reviewRules :: reviewRules(ctx: ScriptContext): BranchReviewRules
 branches.setApprovals :: setApprovals(ctx: ScriptContext, spec: BranchApprovalsSpec): void
+branches.setReviewRules :: setReviewRules(ctx: ScriptContext, spec: BranchReviewRulesSpec): void
 branches.undo :: undo(ctx: ScriptContext, spec?: { readonly revision?: number }): number
 building.addSurveyBenchmark :: addSurveyBenchmark(ctx: ScriptContext, point: SurveyControlPoint): string
 building.alignWall :: alignWall(ctx: ScriptContext, spec: AlignWallSpec): SupportStatus
@@ -1680,6 +1682,7 @@ set_active_phase (kernel)
 set_beam_depth (kernel)
 set_beam_end_cuts (kernel)
 set_branch_approvals (kernel)
+set_branch_review_rules (kernel)
 set_branch_system (kernel)
 set_cast_in (kernel)
 set_classification (kernel)

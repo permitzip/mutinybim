@@ -8,7 +8,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
   automation: `
     configure drawings review simulate`,
   branches: `
-    checkout close create discardChanges mergeInto questions rebase rebaseFromMain setApprovals undo`,
+    checkout close create discardChanges mergeInto questions rebase rebaseFromMain setApprovals setReviewRules undo`,
   building: `
     anchor annotateBeam annotateColumn buttFooting compareMaterialFlowAlternatives
     compareWallAlternatives foundationType hollowRectangle layoutSpaceRegion

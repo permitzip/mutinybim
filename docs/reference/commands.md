@@ -199,6 +199,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_beam_depth`](#set_beam_depth) | kernel |
 | [`set_beam_end_cuts`](#set_beam_end_cuts) | kernel |
 | [`set_branch_approvals`](#set_branch_approvals) | kernel |
+| [`set_branch_review_rules`](#set_branch_review_rules) | kernel |
 | [`set_branch_system`](#set_branch_system) | kernel |
 | [`set_cast_in`](#set_cast_in) | kernel |
 | [`set_classification`](#set_classification) | kernel |
@@ -1881,6 +1882,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - approvals: "each_step"|"none" (each_step: every agent result on a branch asks a person; none: allow unattended work on verified development branches)
 - expected: "each_step"|"none" (The rule in force now (each_step on a model that never set it))
+
+## set_branch_review_rules
+
+- autoSubmitBranches: string[] (Source branch names or glob patterns (* and ?) allowed to submit and update merge reviews automatically; [] asks every time)
+- expected: string[] (The autoSubmitBranches list in force now ([] on an unconfigured model))
 
 ## set_branch_system
 

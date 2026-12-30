@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema } from "@permitzip/bim-kernel";
-import type { BimElement, BranchApprovals, BranchBase, BranchRef, Changeset, HistoryCommitSummary, MergeConflict, MergeResolutionOutcome, MergeReversalKeptRevision, MergeReversalTarget, RecordNotDeleted, SavedVersion } from "@permitzip/bim-kernel";
+import type { BimElement, BranchApprovals, BranchBase, BranchRef, BranchReviewRules, Changeset, HistoryCommitSummary, MergeConflict, MergeResolutionOutcome, MergeReversalKeptRevision, MergeReversalTarget, RecordNotDeleted, SavedVersion } from "@permitzip/bim-kernel";
 import { coverageCheckSchema, type CoverageResult } from "./coverage";
 import { STATE_AT_MAX_IDS, UNDO_HISTORY_MAX_CHANGESETS } from "./limits";
 
@@ -258,6 +258,11 @@ export type BranchServerMessage =
        * `set_branch_approvals`). Only for people to read: every save reads the rule again. Absent when it couldn't be read, and from older servers.
        */
       readonly approvals?: BranchApprovals;
+      /**
+       * Independent rule on Main for which open development branches may submit and update reviews automatically (`set_branch_review_rules`, #4417).
+       * Only for people to read: every submission reads Main's rule again. Absent when it couldn't be read, and from older servers.
+       */
+      readonly reviewRules?: BranchReviewRules;
     }
   | { readonly type: "branch_saved"; readonly requestId: string; readonly branch: BranchRef }
   | {

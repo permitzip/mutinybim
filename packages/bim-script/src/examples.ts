@@ -1707,6 +1707,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["branch", "branches", "approval", "approvals", "protected branch", "branch protection", "no approval on branch", "owner", "settings"],
   },
   {
+    name: "branch-review-rules",
+    title: "Automatic branch review submissions and updates",
+    builds: "Reports Main's independent branch review rule (step \"inspect\"), or for a model manager on Main configures source branch names or glob patterns (step \"set\") allowed to submit and update merge reviews automatically without a separate confirmation while keeping the same discussion, expiring outdated decisions, refreshing checks, and requiring a separate decision to approve or land a merge.",
+    topics: ["branch", "branches", "review rules", "auto submit review", "auto update review", "pull request", "merge proposal", "pattern", "owner", "settings"],
+  },
+  {
     name: "branch-proposals",
     title: "Which branches have a pending merge",
     builds: "Lists visible branches, pending proposals and partial merges. An approved proposal can still be open. Check Merges in the editor for decisions. Changes nothing.",
