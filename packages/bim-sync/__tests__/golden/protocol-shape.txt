@@ -173,6 +173,7 @@ spacesOccupantsBasis = spaces:occupants_basis
 spacesParameterRates = spaces:parameter_rates
 spacesReferenceAreaDeductions = spaces:reference-area-deductions
 spacesReferenceMeasurements = spaces:reference-measurements
+spacesReferenceRegions = spaces:reference-regions
 spacesSeparators = spaces:separators
 submittalsDivergence = submittals:divergence
 submittalsRecords = submittals:records
@@ -208,6 +209,7 @@ viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
 viewsHatchedElements = views:hatched_elements
 viewsHiddenElements = views:hidden_elements
+viewsHideUnplacedMarks = views:hide_unplaced_marks
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
@@ -401,6 +403,7 @@ spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
+spaces:reference-regions
 spaces:separators
 submittals:divergence
 submittals:records
@@ -420,6 +423,7 @@ views:halftone_elements
 views:hash_marks
 views:hatched_elements
 views:hidden_elements
+views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter
@@ -615,6 +619,7 @@ spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
 spaces:reference-measurements
+spaces:reference-regions
 spaces:separators
 submittals:divergence
 submittals:records
@@ -634,6 +639,7 @@ views:halftone_elements
 views:hash_marks
 views:hatched_elements
 views:hidden_elements
+views:hide_unplaced_marks
 views:linked_hidden_elements
 views:marker_level
 views:part_mark_filter

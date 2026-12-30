@@ -1061,6 +1061,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-region-scale measures shaft S1's width in G-956's Detail 3 at the detail's scale", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-region-scale"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    // The measurement and its Storybook note.
+    expect(result.steps).toBe(2);
+    expect(result.report).toMatchObject([
+      { label: "Shaft S1 width from Detail 3", value: { region: "Detail 3", scale: "1:57", mmPerPageUnit: 20, widthM: 1.4, review: "pending" } },
+    ]);
+    const page = result.model.elements["underlay-g956-plan-and-detail"] as { referenceMeasurements?: readonly { label: string; region?: { name: string }; review: string }[] } | undefined;
+    expect(page?.referenceMeasurements?.map((r) => [r.label, r.region?.name ?? null, r.review])).toEqual([
+      ["Room 101 floor, on the plan", null, "accepted"], ["Shaft S1 opening, in Detail 3", "Detail 3", "accepted"], ["Shaft S1 width, in Detail 3 (script)", "Detail 3", "pending"],
+    ]);
+  }, 120_000);
+
   it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
