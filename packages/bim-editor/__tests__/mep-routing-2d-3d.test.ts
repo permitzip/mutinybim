@@ -491,6 +491,28 @@ describe('2D & 3D ModelSession routing: always-visible previews, mid-segment tap
     check(getModel())
   })
 
+  it.each([['45', 45], ['vertical', 90]] as const)('joins two sanitary ends at different heights with a %s drop, in the preview and the saved run (#399)', (riseStyle, slope) => {
+    const size = { shape: 'pipe', nominalMm: 4 * IN, material: 'pvc' } as const
+    const system = { id: 'waste', kind: 'sanitary', name: 'Waste' } as const
+    const run = { type: 'route_run', domain: 'pipe', levelId: 'lvl-1', size, system, slopeInPerFt: 0.25, flow: 'with_points' } as const
+    const upper = runCmd(modelWithLevel(), { ...run, idPrefix: 'up', elevationMm: 8 * FT, points: [{ x: -4 * FT, y: 0 }, { x: 0, y: 0 }] })
+    const start = runCmd(upper, { ...run, idPrefix: 'low', elevationMm: 6 * FT, points: [{ x: 12 * FT, y: 0 }, { x: 18 * FT, y: 0 }] })
+    const { session, getModel } = headlessSession(start)
+    session.armRoute({ domain: 'pipe', levelId: 'lvl-1', size, system, elevationMm: 8 * FT, slopeInPerFt: 0.25, flow: 'with_points', riseStyle })
+    session.startRouteOn('up-s1', 'end')
+    const end = { elementId: 'low-s1', port: 'start' }
+    const check = (m: ModelState) => {
+      const drop = Object.values(m.elements).find((e): e is RunSegment => e.kind === 'run_segment' && !/^(up|low)-/.test(e.id) && e.start.z - e.end.z > FT)!
+      const plan = Math.hypot(drop.end.x - drop.start.x, drop.end.y - drop.start.y)
+      expect((Math.atan2(drop.start.z - drop.end.z, plan) * 180) / Math.PI).toBeCloseTo(slope, 1)
+      expect(validateModel(m)).toEqual([])
+    }
+    session.previewRouteOnDrawing({ x: 12 * FT, y: 0 }, false, end, null)
+    check(session.routePreviewModel()!)
+    session.clickRouteOnDrawing({ x: 12 * FT, y: 0 }, false, end, null)
+    check(getModel())
+  })
+
   it('extends a short riser before turning when the elbow cannot fit on its existing end', () => {
     const duct = { domain: 'duct', levelId: 'lvl-1', size: DUCT8R, system: SA } as const
     const start = runCmd(modelWithLevel(), {

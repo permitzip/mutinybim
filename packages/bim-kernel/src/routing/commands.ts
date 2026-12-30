@@ -538,8 +538,10 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, s
       const fixedEnd = a === end && lastRise !== undefined;
       const inherited = heightGiven && !fixedEnd ? heightIfLeftOut(b.model, cmd) : undefined;
       const offer = inherited !== undefined && Math.abs(inherited - P.z) <= tol;
+      // Too steep to be the drain's own fall, so the route has to say where it drops.
+      const sloped = graded && a === end && start?.ref && !lastRise && cmd.riseStyle && cmd.riseStyle !== "vertical" ? `. To drop there on a ${turnAnglesWords([Number(cmd.riseStyle)])} slope, give a point between the two ends its new height (elevationMm)` : "";
       const action = fixedEnd ? "set the last height change to that height" : "route at that height";
-      refuse("unsupported_geometry", `${a.label} is at ${len(P.z)}; ${action} to meet it${offer ? ", or leave the height out and the route takes the connector's height" : ""}`);
+      refuse("unsupported_geometry", `${a.label} is at ${len(P.z)}; ${action} to meet it${offer ? ", or leave the height out and the route takes the connector's height" : ""}${sloped}`);
     }
     return [P];
   };
@@ -836,7 +838,9 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     };
     const fixedStub = fixed === "first" && !end && cmd.points.at(-1)?.elevationMm !== undefined && endsPlumb();
     const other = fixedStub ? "rigid" : fixed === downEnd ? kindOf(up) : kindOf(down);
-    const pitched = pitchNodes(nodes, { flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, shortestMm: shortestStraightMm(model.settings, cmd.size), units: unitSystemOf(model) });
+    // A drop this run adds by itself, to meet a fixed end lower than its grade arrives, slopes as the run asks.
+    const dropDeg = cmd.riseStyle === undefined || cmd.riseStyle === "vertical" || cmd.riseStyle === "vertices" ? undefined : Number(cmd.riseStyle);
+    const pitched = pitchNodes(nodes, { flowWithPoints, inPerFt: slope, fixed, other, tol: model.settings.connectorToleranceMm, minStraightMm: minStraight, shortestMm: shortestStraightMm(model.settings, cmd.size), ...(dropDeg !== undefined ? { dropDeg } : {}), units: unitSystemOf(model) });
     if ("refusal" in pitched) refuse("unsupported_geometry", pitched.refusal);
     pitched.nodes.forEach((point, i) => {
       const original = nodes[i];

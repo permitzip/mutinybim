@@ -217,6 +217,10 @@ left sidebar shows the route settings:
 - **Level** and **Height (ft)**.
 - For pipe, **Slope** and which way it **Falls**: **Toward the main**,
   **Down as drawn** or **Up as drawn**.
+- **Rises and drops**: straight up or down, or on a slope such as **45°**
+  where the pipe has bends for it. It applies to a height change you draw and
+  to the drop a sloped drain adds to meet a lower end. A 45° turn in plan is
+  drawn with your clicks instead.
 - **Inherit from a pipe or part** takes the height, size, system and slope
   of what you click.
 

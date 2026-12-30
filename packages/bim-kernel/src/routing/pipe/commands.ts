@@ -67,6 +67,8 @@ export interface PitchOptions {
   readonly minStraightMm: number;
   /** The shortest straight piece this size may be (`shortestStraightMm`); absent: `minStraightMm`. */
   readonly shortestMm?: number;
+  /** Degrees from level of a drop added to meet a fixed far end: the slope the route asks its height changes for. Absent: straight down. */
+  readonly dropDeg?: number;
   /** What a refusal prints lengths in (feet and inches when absent). */
   readonly units?: UnitSystem;
 }
@@ -145,7 +147,7 @@ export function pitchNodes(nodes: readonly RunPoint[], o: PitchOptions): { nodes
   const short = absorbedAt(shortest);
   if (short) return { nodes: short };
   return {
-    refusal: `Sloped at ${inPerFtLabel(o.inPerFt, o.units)}, the drain would reach its other end ${lengthText(Math.abs(miss), o.units)} ${miss > 0 ? "below" : "above"} the connection there. Leave that end open, add a rise or drop next to it, or connect into a stack, where the branch finds its own height`,
+    refusal: `Sloped at ${inPerFtLabel(o.inPerFt, o.units)}, the drain would reach its other end ${lengthText(Math.abs(miss), o.units)} ${miss > 0 ? "below" : "above"} the connection there. Leave that end open, add a rise or drop next to it, or connect into a stack, where the branch finds its own height${slopedDropWords(nodes, o, otherIdx, miss)}`,
   };
 }
 
@@ -198,13 +200,34 @@ function withSlopedLeg(nodes: readonly RunPoint[], out: readonly RunPoint[], o: 
   return null;
 }
 
+/** How steep a drop the route adds is, as height over plan length; null for straight down. */
+const dropSlope = (o: PitchOptions): number | null => (o.dropDeg === undefined || o.dropDeg >= 90 ? null : Math.tan((o.dropDeg * Math.PI) / 180));
+
+/** Why a route that asked for a sloped drop didn't get one on its last leg: too little fall left for a piece of pipe, or too little run. */
+function slopedDropWords(nodes: readonly RunPoint[], o: PitchOptions, otherIdx: number, miss: number): string {
+  const steep = dropSlope(o);
+  const near = nodes[o.fixed === "first" ? otherIdx - 1 : otherIdx + 1];
+  const far = nodes[otherIdx];
+  const downstream = (o.fixed === "first") === o.flowWithPoints;
+  if (steep === null || !near || !far || (downstream ? miss > 0 : miss < 0)) return "";
+  const reach = Math.abs(miss) / (steep - o.inPerFt / 12);
+  const length = Math.hypot(reach, reach * steep);
+  const shortest = o.shortestMm ?? o.minStraightMm;
+  if (length < shortest) return `. A ${o.dropDeg}° drop there would be ${lengthText(length, o.units, { round: "down" })} long; the shortest straight piece is ${lengthText(shortest, o.units, { round: "up" })}`;
+  const need = reach + 2 * o.minStraightMm;
+  const have = Math.hypot(near.x - far.x, near.y - far.y);
+  return have < need ? `. A ${o.dropDeg}° drop there needs about ${lengthText(need, o.units, { round: "up" })} of straight run into the connection; there is ${lengthText(have, o.units, { round: "down" })}` : "";
+}
+
 /**
  * A sloped route finishing on a connector at a fixed height, with no vertical
  * leg to take up the miss: put a drop on its last level leg, between one and
  * two shortest straight pieces from the connector, so the short piece into the
- * connector keeps the fall and meets it at its height. Only a drop the water
- * runs down (into a downstream connector, or out of an upstream one) at least
- * the shortest straight piece long; otherwise null.
+ * connector keeps the fall and meets it at its height. The drop is straight
+ * down, or at `dropDeg` when the route asks its height changes to slope. Only
+ * a drop the water runs down (into a downstream connector, or out of an
+ * upstream one) and long enough to be a piece of its own, with room for a
+ * sloped one along the leg; otherwise null.
  */
 function withDropAtEnd(nodes: readonly RunPoint[], out: readonly RunPoint[], o: PitchOptions, otherIdx: number, want: number): RunPoint[] | null {
   const nb = o.fixed === "first" ? otherIdx - 1 : otherIdx + 1;
@@ -214,18 +237,23 @@ function withDropAtEnd(nodes: readonly RunPoint[], out: readonly RunPoint[], o: 
   const origFar = nodes[otherIdx];
   if (!near || !far || !origNear || !origFar || !isPitchedOrLevel({ start: origNear, end: origFar })) return null;
   const plan = Math.hypot(near.x - far.x, near.y - far.y);
-  const back = Math.min(plan / 2, 2 * o.minStraightMm);
-  if (back < o.minStraightMm) return null;
-  const t = back / plan;
   const downstream = (o.fixed === "first") === o.flowWithPoints;
   const s = downstream ? 1 : -1;
-  const x = far.x + (near.x - far.x) * t;
-  const y = far.y + (near.y - far.y) * t;
-  const zRoute = far.z + (near.z - far.z) * t;
-  const zConnector = want + (s * o.inPerFt * back) / 12;
-  if (s * (zRoute - zConnector) < o.minStraightMm) return null;
-  const onRoute = round3(p3(x, y, zRoute));
-  const onConnector = round3(p3(x, y, zConnector));
+  const grade = o.inPerFt / 12;
+  // The plan length of a sloped drop. It takes the place of that much graded pipe, so it makes up the miss and that fall.
+  const steep = dropSlope(o);
+  const reach = steep === null ? 0 : Math.max(0, s * (far.z - want)) / (steep - grade);
+  const back = Math.min((plan - reach) / 2, 2 * o.minStraightMm);
+  if (back < o.minStraightMm) return null;
+  const at = (d: number, z: number) => round3(p3(far.x + ((near.x - far.x) * d) / plan, far.y + ((near.y - far.y) * d) / plan, z));
+  const zRoute = far.z + ((near.z - far.z) * (back + reach)) / plan;
+  const zConnector = want + s * grade * back;
+  const drop = s * (zRoute - zConnector);
+  // Two gentle bends need less room than two square ones, so a sloped drop may be as short as the size allows; the take-outs are checked once the elbows are chosen.
+  const least = steep === null ? o.minStraightMm : o.shortestMm ?? o.minStraightMm;
+  if (Math.hypot(drop, reach) < least || drop <= 0) return null;
+  const onRoute = at(back + reach, zRoute);
+  const onConnector = at(back, zConnector);
   const end = round3(p3(far.x, far.y, want));
   return o.fixed === "first" ? [...out.slice(0, otherIdx), onRoute, onConnector, end] : [end, onConnector, onRoute, ...out.slice(1)];
 }
