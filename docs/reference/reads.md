@@ -78,11 +78,13 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.control_points` | Control points |
 | `mechanical.control_points_list` | Points list schedule |
 | `mechanical.control_starter_points` | Starter control points |
+| `mechanical.diffuser-jets` | Resolve diffuser jets from a documented discharge profile |
 | `mechanical.duct_blanks` | Rectangular and straight round duct laid flat, with a cut list |
 | `mechanical.duct_size` | The duct size a system's criteria call for |
 | `mechanical.energy_code` | Energy code |
 | `mechanical.library_use_loads` | Heat per person, lights and equipment for room uses matched by name, linked or unresolved |
 | `mechanical.outdoor_air_delivery` | Hourly room and return outdoor air delivery |
+| `mechanical.room-mesh` | Generate a structured mesh for a rectangular room |
 | `mechanical.rtu_controls` | Rooftop unit controls, points, airflow and fan proof |
 | `mechanical.rtu_drawings` | Plan Building Automation sheets for one rooftop unit |
 | `mechanical.rtu_simulation` | Offline rooftop sequence, alarm events and trend samples |
