@@ -13,7 +13,6 @@ import {
   spaceOf,
   spacesOfZone,
   zonesOfSpace,
-  zonesServedBy,
   type BimElement,
   type ElementId,
   type ParamValue,
@@ -35,7 +34,7 @@ import {
   type VentilationStandardId,
 } from "./kernel-seam";
 import { occupancyIssues } from "./occupancy-issues";
-import { COUNTED_WHOLE, fedByOthers, isSupplyAirTerminal, servedAirZone, systemZonesOf, terminalZoneNames, type SystemZones } from "./system-zones";
+import { COUNTED_WHOLE, fedByOthers, isSupplyAirTerminal, servedAirZone, servedAirZonesOf, systemZonesOf, terminalZoneNames, type SystemZones } from "./system-zones";
 import type { RecirculationCheck } from "./recirculation";
 import { unitRecirculation } from "./recirculation-model";
 import type { VentilationUseRow } from "./space";
@@ -1255,7 +1254,7 @@ function withStoredInputs(result: MultiZoneVentilationResult, d: ReturnType<type
  * air intake (Vot) for a serving unit in a BIM model.
  *
  * Reads:
- * - Served zones via `zonesServedBy(elements, unitId)`, split into the ventilation zones the code counts
+ * - Served thermal and ventilation zones, split into the ventilation zones the code counts
  *   (`system-zones.ts`), with a room other units supply too counted by this unit's share of its supply air.
  * - Per-zone Voz, Vbz, Ez, Rp·Pz, and Ra·Az from `opts.engine` or `registeredVentilationReader()`.
  * - Ez stored on served spaces: the system is worked out for cooling and for heating supply, and the
@@ -1290,7 +1289,7 @@ export function evaluateMultiZoneSystemFromModel(
   }
 
   const collator = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" });
-  const servedZones = [...zonesServedBy(elements, unitId)].sort(
+  const servedZones = servedAirZonesOf(elements, unitId).sort(
     (a, b) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 
@@ -1301,7 +1300,7 @@ export function evaluateMultiZoneSystemFromModel(
       fallbackStandard,
       method,
       fallbackD,
-      `${unitMark} serves no zones in the model. Assign zones to ${unitMark} (servedBy) before evaluating multi-zone ventilation.`,
+      `${unitMark} serves no zones for ventilation. Assign a thermal or ventilation zone to ${unitMark} (servedBy) before evaluating multi-zone ventilation.`,
     );
   }
 

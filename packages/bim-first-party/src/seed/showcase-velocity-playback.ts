@@ -7,6 +7,8 @@ const sheetId = "sheet-m715";
 export function velocityPlans(): Command[] {
   return [
     { type: "create_sheet", sheetId, number: "M-715", name: "VELOCITY PLAYBACK (SYNTHETIC)", discipline: "mechanical", group: "Mechanical", sortOrder: 715 },
+    { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Occupied seats    occupied-air-speed checks all frames on the lower velocity plan." }] }] },
     { type: "create_text_note", itemId: "note-room-boundaries", ownerId: sheetId, at: { x: 297, y: 26 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "EnergyPlus inputs    room-boundaries uses matching node and surface timesteps." }] }] },
     ...plans.map((viewId, i): Command => ({
