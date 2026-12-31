@@ -3954,6 +3954,13 @@ function buildShowcase(modelId: string): ModelState {
       elementIds: ["wp-1", "wp-2"],
       values: { "electrical.photometric_profile": "exterior_wall_pack_led", "electrical.emergency_mode": "battery_pack", "electrical.emergency_runtime_min": 90, "electrical.emergency_end_factor": 0.6, "electrical.emergency_lumens": 1800, "electrical.egress_fixture": true, "electrical.lld": 0.9, "electrical.ldd": 0.9 },
     },
+    // One occupancy signal commands the studio across separate power feeds.
+    // The unswitched emergency fixture remains on its constant supply.
+    {
+      type: "set_element_values",
+      elementIds: ["sw-b1", "sw-b2", "os-b1", "lt-5", "lt-21", "lt-22", "lt-6", "lt-7", "lt-23", "lt-24", "lt-8", "rec-110", "rec-111"],
+      values: { "electrical.control_signal": "Studio occupancy OS-1" },
+    },
     // ASHRAE 90.1 / IECC controlled studio workstation receptacles bound to Zone B (OS-1) via pack electrical control parameters
     {
       type: "set_element_values",
@@ -11189,7 +11196,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(ifcCodes.model, showcaseIfcClassificationImportSheet(ifcCodes.model, ifcCodes.leftOut));
   // Sheet G-934 (#2339): the import report checks whether each object kept its IFC class, storey and system, and a plain slab its bottom and thickness.
   const ifcChecks = showcaseIfcImportChecks(m);
-  m = runCmds(ifcChecks.model, showcaseIfcImportChecksSheet(ifcChecks.model, ifcChecks.rows));
+  m = runCmds(ifcChecks.model, showcaseIfcImportChecksSheet(ifcChecks.model, ifcChecks.rows, ifcChecks.linkedReason));
   // Sheet M-720 (#2332): a flex duct written to IFC with its centreline as an Axis comes back as an editable flex run joined to its duct.
   m = showcaseIfcFlex(m);
   m = runCmds(m, showcaseIfcFlexSheet(m));
@@ -11493,6 +11500,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-476 (#2340): one instance field (acoustic rating) reviewed on the same walls and Level 1, nothing applied.
   m = runCmds(m, showcaseBulkFieldReview(m));
+  // The PWR-P1 fixtures have joined the two studio panels since E-202 was
+  // placed. Re-anchor the live diagram at its full printed size.
+  m = runCmds(m, [{ type: "move_viewport", viewportId: "vp-controls", center: { x: 410, y: 175 } }]);
   // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.
   m = runCmds(m, showcaseRecordSet(m));
   // G-942's fifth & sixth tables (#2348): roof equipment interface and foundation / pad anchor handoff.
