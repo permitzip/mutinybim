@@ -3,7 +3,7 @@ import { strict as assert } from "node:assert";
 import { DISCIPLINE_POINT } from "../src/disciplines/types";
 import { contribute, definePack, PackSet, withPackSet } from "../src/packs";
 import { layoutNote } from "../src/annotation/text-layout";
-import { layoutDraft, textBlockMaskRect, textExtent } from "../src/annotation/text-note";
+import { layoutDraft, leaderStart, textBlockMaskRect, textExtent } from "../src/annotation/text-note";
 import { withDrawingCapitals } from "../src/annotation/drawing-caps";
 import { noteContentProblem, type NoteParagraph } from "../src/annotation/rich-text";
 
@@ -77,7 +77,7 @@ test("only marked rows within the section move, including prose that ends in gen
 
 test("wide parent numbers carry their indent through native sublists", () => {
   const layout = layoutNote([heading,
-    { runs: [{ text: "Parent" }], list: { kind: "numbered", level: 0, start: 100000 } },
+    { runs: [{ text: "Parent" }], list: { kind: "numbered", level: 0, start: 9999 } },
     { runs: [{ text: "Child" }], list: { kind: "bullet", level: 1 } },
   ], { width: 90, height: null, size: 2.38 });
   const parent = layout.lines.find(l => l.paragraph === 1);
@@ -89,17 +89,28 @@ test("wide parent numbers carry their indent through native sublists", () => {
 test("ordinary list bounds stay unchanged and a second section cannot reflow the first", () => {
   const opts = { width: 35, height: null, size: 2.38 };
   for (const kind of ["bullet", "numbered"] as const) {
-    const layout = layoutNote([{ runs: [{ text: body }], list: { kind, level: 0 } }], opts);
+    const layout = layoutNote([{ runs: [{ text: body }], list: { kind, level: 0 } }], { ...opts, width: 65 });
     const block = { itemId: "a", origin: { x: 0, y: 0 }, rotation: 0, layout };
     const left = layout.lines[0]?.left;
+    const right = Math.max(...layout.lines.map(line => line.right));
     assert(left && left > 0);
     assert.equal(textExtent(block).left, left);
-    assert.equal(textBlockMaskRect(block)?.x, left - 0.8);
+    const mask = textBlockMaskRect(block);
+    assert(mask);
+    assert.equal(mask.x, left - 0.8);
+    assert(Math.abs(mask.x + mask.width - (right + 0.8)) < 1e-6);
+    assert.equal(leaderStart(block, { x: -50, y: 0 }, true).x, left - 1);
+    assert.equal(leaderStart(block, { x: 100, y: 0 }, true).x, right + 1);
   }
   const first = rows.slice(0, 2);
-  const together = layoutNote([...first, { runs: [{ text: "MECHANICAL GENERAL NOTES" }] },
-    { runs: [{ text: body }], list: { kind: "numbered", level: 0, start: 100000 } }], opts);
-  assert.deepEqual(together.lines.filter(l => l.paragraph < 2), layoutNote(first, opts).lines);
+  const all: NoteParagraph[] = [...first, { runs: [{ text: "MECHANICAL GENERAL NOTES" }] },
+    { runs: [{ text: "100000. " + body }] }];
+  const alone = layoutNote(first, opts);
+  const together = layoutNote(all, opts);
+  assert.deepEqual(together.lines.filter(l => l.paragraph < 2), alone.lines);
+  const fixed = layoutNote(all, { ...opts, height: alone.contentHeight });
+  assert(fixed.overflow);
+  assert.deepEqual(fixed.lines, alone.lines);
 });
 
 test("drawing subjects come from the active discipline registry, with no cross-model leakage", () => {

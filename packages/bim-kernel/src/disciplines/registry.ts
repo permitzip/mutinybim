@@ -163,7 +163,7 @@ export function disciplineOnDrawings(id: string, set?: PackSet): string {
 export function isDrawingSubject(subject: string, set: PackSet = activePackSet()): boolean {
   const key = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
   const subjects = set.memo("kernel.discipline#drawingSubjects", () => {
-    const names = new Set(CLASS_DISCIPLINES.map(id => key(disciplineOnDrawings(id, set))));
+    const names = new Set(CLASS_DISCIPLINES.map((id) => key(disciplineOnDrawings(id, set))));
     for (const row of listDisciplines(set)) {
       names.add(key(row.label));
       names.add(key(disciplineOnDrawings(row.id, set)));
@@ -192,7 +192,7 @@ export function disciplineCovers(scope: string, id: string, set?: PackSet): bool
   return scope === id || disciplineAncestors(id, set).includes(scope);
 }
 
-/** Whether a view's list of disciplines (`showReferenceDisciplines`, `showInDisciplines`) takes in `id`: it lists `"all"`, the id itself or a parent. */
+/** Whether a view's list of disciplines (`showReferenceDisciplines`, `referenceLabels`, `showInDisciplines`) takes in `id`: it lists `"all"`, the id itself or a parent. */
 export function disciplineListCovers(list: readonly string[], id: string): boolean {
   return list.some((d) => d === "all" || disciplineCovers(d, id));
 }

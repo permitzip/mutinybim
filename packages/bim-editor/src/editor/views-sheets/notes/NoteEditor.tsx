@@ -54,24 +54,26 @@ const NoteSize = Extension.create({
 })
 
 /** The letters are in capitals here as they print. A unit symbol prints as typed (30 mA), so it keeps its case, and its width, here too. */
-const UnitCase = Extension.create<{ size: number }>({
-  addOptions: () => ({ size: 0 }),
+const UnitCase = Extension.create<{ size: number; getAlignColumn: () => number | undefined }>({
+  addOptions: () => ({ size: 0, getAlignColumn: () => undefined }),
   name: 'unitCase',
   addProseMirrorPlugins() {
-    const size = this.options.size
+    const { size, getAlignColumn } = this.options
     // Selection changes reuse the immutable document. Avoid converting and
-    // measuring every paragraph again on each caret move.
-    let last: { doc: object; marks: DecorationSet } | undefined
+    // measuring every paragraph again on each caret move, while invalidating
+    // immediately if the document or view-scoped alignment column changes.
+    let last: { doc: object; alignColumn: number | undefined; marks: DecorationSet } | undefined
     return [
       new Plugin({
         props: {
           decorations: ({ doc }) => {
-            if (last && doc === last.doc) return last.marks
+            const alignColumn = getAlignColumn()
+            if (last && doc === last.doc && alignColumn === last.alignColumn) return last.marks
             const found: Decoration[] = []
             const json: unknown = doc.toJSON()
             if (!isNoteDocument(json)) return DecorationSet.empty
             const paragraphs = docToParagraphs(json)
-            const columns = noteMarkerColumns(paragraphs, size)
+            const columns = noteMarkerColumns(paragraphs, size, undefined, alignColumn)
             let index = 0
             doc.descendants((node, pos) => {
               if (!node.isTextblock) return true
@@ -79,8 +81,9 @@ const UnitCase = Extension.create<{ size: number }>({
               if (column && !column.length) {
                 const level = paragraphs[index - 1]?.list?.level ?? 0
                 const extra = column.indent - (level + 1) * NOTE_LIST_INDENT_EM * emForCapHeight(size)
+                const prop = extra >= 0 ? 'padding-left' : 'margin-left'
                 found.push(Decoration.node(pos, pos + node.nodeSize, {
-                  style: 'padding-left:calc(var(--note-px-mm) * ' + extra + ')!important',
+                  style: `${prop}:calc(var(--note-px-mm) * ${extra})!important`,
                 }))
               } else if (column) {
                 // Keep the underlying text and selection offsets intact. Replace
@@ -102,7 +105,7 @@ const UnitCase = Extension.create<{ size: number }>({
               for (const [from, to] of unitSymbolRanges(words)) found.push(Decoration.inline(pos + 1 + from, pos + 1 + to, { style: 'text-transform: none' }))
               return false
             })
-            last = { doc, marks: DecorationSet.create(doc, found) }
+            last = { doc, alignColumn, marks: DecorationSet.create(doc, found) }
             return last.marks
           },
         },
@@ -124,6 +127,8 @@ export interface NoteEditorProps {
   /** The note's default cap height, paper mm. */
   readonly size: number
   readonly lineSpacing: number
+  /** Shared paper-mm marker column when this note belongs to a view-scoped alignment group. */
+  readonly alignColumnMm?: number
   readonly initial: readonly NoteParagraph[]
   /** True while text overflows a fixed-height box (it won't print). */
   readonly overflow: boolean
@@ -140,8 +145,10 @@ function isNoteDocument(value: unknown): value is JSONContent {
 
 const SIZE_LABEL = (mm: number) => NOTE_SIZE_CHOICES.find((c) => Math.abs(c.mm - mm) < 0.01)?.label ?? `${mm.toFixed(2)} mm`
 
-export function NoteEditor({ printCapitals = false, origin, rotation, width, height, paper, pxPerMm, size, lineSpacing, initial, overflow, onDraft, onCommit, onDiscard }: NoteEditorProps) {
+export function NoteEditor({ printCapitals = false, origin, rotation, width, height, paper, pxPerMm, size, lineSpacing, alignColumnMm, initial, overflow, onDraft, onCommit, onDiscard }: NoteEditorProps) {
   const latest = useRef({ onDraft, onCommit, onDiscard })
+  const alignColumnRef = useRef(alignColumnMm)
+  alignColumnRef.current = alignColumnMm
   useLayoutEffect(() => {
     latest.current = { onDraft, onCommit, onDiscard }
   })
@@ -153,7 +160,7 @@ export function NoteEditor({ printCapitals = false, origin, rotation, width, hei
       StarterKit.configure({ heading: false, blockquote: false, code: false, codeBlock: false, horizontalRule: false, strike: false, link: false, dropcursor: false, gapcursor: false, trailingNode: false }),
       TextStyle,
       NoteSize,
-      UnitCase.configure({ size }),
+      UnitCase.configure({ size, getAlignColumn: () => alignColumnRef.current }),
       TextAlign.configure({ types: ['paragraph'], alignments: ['left', 'center', 'right', 'justify'], defaultAlignment: 'left' }),
     ],
     content,
@@ -196,6 +203,13 @@ export function NoteEditor({ printCapitals = false, origin, rotation, width, hei
   useEffect(() => {
     if (editor) latest.current.onDraft(docToParagraphs(editor.getJSON()))
   }, [editor])
+
+  // Refresh caret/selection marker decorations whenever the shared view-scoped group column changes.
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.view.dispatch(editor.state.tr.setMeta('alignColumn', alignColumnMm))
+    }
+  }, [editor, alignColumnMm])
 
   const em = emForCapHeight(size)
   const style: React.CSSProperties & Record<'--note-px-mm' | '--note-indent', string> = {
