@@ -69,7 +69,7 @@ function Review({ model, field, vectorViewer, onOpenModel3d }: Props & { field: 
   const frame = field.frames[index]
   const viewer = show ? vectorViewer : undefined
   useLayoutEffect(() => {
-    if (viewer) return () => viewer.setVectorField(null)
+    return viewer ? () => viewer.setVectorField(null) : undefined
   }, [viewer])
   useLayoutEffect(() => {
     if (viewer && frame) viewer.setVectorField(grid.arrows(frame, temperature))
