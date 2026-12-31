@@ -37,6 +37,26 @@ export type {
 import { ScriptRunError, type ScriptContext } from "./context";
 import { padFooting } from "./kit-pad-footing";
 import { rcBeam } from "./kit-rc-beam";
+import { eccentricBoltGroup } from "./kit-eccentric-bolt-group";
+export type {
+  BoltDesignMethod,
+  BoltDiameterIn,
+  BoltGoverningLimitState,
+  BoltGrade,
+  BoltHoleType,
+  EccentricBoltCoordSpec,
+  EccentricBoltForceDetail,
+  EccentricBoltGridSpec,
+  EccentricBoltGroupBlockResult,
+  EccentricBoltGroupCheckResult,
+  EccentricBoltGroupCheckSpec,
+  EccentricBoltGroupOutputItem,
+  EccentricBoltGroupResult,
+  EccentricBoltGroupStatus,
+  EccentricBoltPlateBearingSpec,
+  EccentricBoltSlipCriticalSpec,
+  SlipSurfaceClass,
+} from "./kit-eccentric-bolt-group";
 export type {
   RcBeamAsMinStatus,
   RcBeamBarSize,
@@ -482,4 +502,4 @@ function seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOption
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, seismicDriftCheck, seismicDriftBlock, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...rcBeam, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });
+export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, seismicDriftCheck, seismicDriftBlock, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...rcBeam, ...eccentricBoltGroup, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });

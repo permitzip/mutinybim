@@ -10,6 +10,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.rcBeamCheck`](#structuralrcbeamcheck): Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax.
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.eccentricBoltGroupCheck`](#structuraleccentricboltgroupcheck): Analyze an eccentrically loaded structural bolt group per AISC Steel Construction Manual (16th Ed.) Part 7 and ANSI/AISC 360-22 Chapter J (`struct.eccentric_bolt_group`).
+- [`structural.eccentricBoltGroupBlock`](#structuraleccentricboltgroupblock): Build a live `struct.eccentric_bolt_group` AISC 360-22 eccentric bolt group calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
@@ -329,6 +331,81 @@ export default defineScript({
     });
     const sheet = documents.sheet(ctx, { number: "S-710", name: "RC BEAM CALCULATION" });
     documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(30), y: units.mm(30) }, { title: "RC BEAM B-101 (ACI 318-19)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.eccentricBoltGroupCheck
+
+Analyze an eccentrically loaded structural bolt group per AISC Steel Construction Manual (16th Ed.) Part 7 and ANSI/AISC 360-22 Chapter J (`struct.eccentric_bolt_group`). Solves both exact 2D Instantaneous Center of Rotation (Crawford & Kulak 1971 nonlinear load-deformation law, delta_max = 0.34 in) and Elastic Vector Method side-by-side for regular grids (`grid`) or arbitrary 2D coordinates (`bolts`), computing C_icr, r0_in, C_elastic, critical bolt force, and single-bolt governing available strength across bolt shear (§J3.7, Table J3.2), optional plate bearing/tearout (§J3.10), and optional slip-critical resistance (§J3.8, Table J3.1) in LRFD or ASD. Read-only.
+
+```ts
+eccentricBoltGroupCheck(ctx: ScriptContext, spec: EccentricBoltGroupCheckSpec): EccentricBoltGroupCheckResult
+```
+
+Topics: structural, steel, bolt group, eccentric bolt group, instantaneous center, icr, elastic vector, crawford kulak, aisc 360, aisc 360-22, aisc part 7, table 7-6, table 7-7, bolt shear, slip critical, plate bearing, tearout, struct.eccentric_bolt_group
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.eccentricBoltGroupCheck(ctx, {
+      mark: "BG-101",
+      grid: { rows: 4, cols: 2, pitch_in: 3, gage_in: 3 },
+      bolt_diameter_in: 0.875,
+      bolt_grade: "A490-X",
+      shear_planes: 2,
+      pu_kips: 140,
+      load_angle_deg: 0,
+      eccentricity_x_in: 10,
+      design_method: "LRFD",
+    });
+    ctx.report("Eccentric bolt group", { status: res.status, cIcr: res.detail.cIcr, cElastic: res.detail.cElastic, groupAvailIcrKips: res.detail.groupAvailIcrKips });
+  },
+});
+```
+
+</details>
+
+## structural.eccentricBoltGroupBlock
+
+Build a live `struct.eccentric_bolt_group` AISC 360-22 eccentric bolt group calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates regular grids or arbitrary bolt coordinates, fastener grade/diameter, eccentric load, and optional slip-critical or plate bearing options upfront before placing on a sheet.
+
+```ts
+eccentricBoltGroupBlock(spec: EccentricBoltGroupCheckSpec): EccentricBoltGroupBlockResult
+```
+
+Topics: structural, steel, bolt group, eccentric bolt group, instantaneous center, icr, aisc 360-22, calc block, live block, sheet, placeCalcBlock, struct.eccentric_bolt_group
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.eccentricBoltGroupBlock({
+      mark: "BG-101",
+      grid: { rows: 5, cols: 2, pitch_in: 3, gage_in: 3 },
+      bolt_diameter_in: 0.875,
+      bolt_grade: "A325-X",
+      shear_planes: 2,
+      plate_bearing: { t_in: 0.375, fu_ksi: 58, lc_edge_in: 2.0, lc_spacing_in: 2.0625 },
+      pu_kips: 95,
+      load_angle_deg: 30,
+      eccentricity_x_in: 12,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-798", name: "ECCENTRIC BOLT GROUP" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: "ECCENTRIC BOLT GROUP BG-101 (AISC PART 7)", options: block.options });
   },
 });
 ```

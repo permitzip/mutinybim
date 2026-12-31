@@ -3837,6 +3837,58 @@ export interface RcBeamResult {
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
 export interface RcBeamBlockResult { readonly template: "struct.rc_beam"; readonly options: Readonly<Record<string, string | number>> }
+export type BoltDiameterIn = 0.625 | 0.75 | 0.875 | 1 | 1.125 | 1.25;
+export type BoltGrade = "A325-N" | "A325-X" | "A490-N" | "A490-X";
+export type SlipSurfaceClass = "A" | "B";
+export type BoltHoleType = "STD" | "OVS" | "SSLT" | "LSLT";
+export type BoltDesignMethod = "LRFD" | "ASD";
+export type BoltGoverningLimitState = "bolt_shear" | "plate_bearing" | "plate_tearout" | "slip_critical";
+export type EccentricBoltGroupStatus = "PASS" | "FAIL";
+export interface EccentricBoltGridSpec { readonly rows: number; readonly cols: number; readonly pitch_in?: number; readonly gage_in?: number }
+export interface EccentricBoltCoordSpec { readonly x_in: number; readonly y_in: number }
+export interface EccentricBoltSlipCriticalSpec { readonly mu_class: SlipSurfaceClass; readonly hole_type: BoltHoleType; readonly du?: number; readonly hf?: number }
+export interface EccentricBoltPlateBearingSpec { readonly t_in: number; readonly fu_ksi: number; readonly lc_edge_in?: number; readonly lc_spacing_in?: number; readonly deformation_considered?: boolean }
+export interface EccentricBoltGroupCheckSpec {
+  readonly mark?: string; readonly grid?: EccentricBoltGridSpec; readonly bolts?: readonly EccentricBoltCoordSpec[];
+  readonly bolt_diameter_in: BoltDiameterIn; readonly bolt_grade: BoltGrade; readonly shear_planes?: 1 | 2;
+  readonly slip_critical?: EccentricBoltSlipCriticalSpec; readonly plate_bearing?: EccentricBoltPlateBearingSpec;
+  readonly pu_kips: number; readonly load_angle_deg?: number; readonly eccentricity_x_in: number; readonly eccentricity_y_in?: number;
+  readonly design_method?: BoltDesignMethod;
+}
+export interface EccentricBoltGroupOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface EccentricBoltForceDetail {
+  readonly index: number; readonly number: number; readonly xIn: number; readonly yIn: number;
+  readonly icrDistanceIn: number | null; readonly icrDeformationIn: number; readonly icrForceRatio: number;
+  readonly elasticDirectX_kips: number; readonly elasticDirectY_kips: number;
+  readonly elasticTorsionX_kips: number; readonly elasticTorsionY_kips: number; readonly elasticResultantKips: number;
+}
+export interface EccentricBoltGroupResult {
+  readonly status: EccentricBoltGroupStatus; readonly designMethod: BoltDesignMethod;
+  readonly patternKind: "grid" | "custom"; readonly patternLabel: string; readonly boltCount: number;
+  readonly centroidIn: { readonly x_in: number; readonly y_in: number }; readonly polarInertiaIn2: number;
+  readonly boltDiameterIn: BoltDiameterIn; readonly boltGrade: BoltGrade; readonly shearPlanes: 1 | 2;
+  readonly boltAreaIn2: number; readonly fnvKsi: number; readonly puKips: number; readonly loadAngleDeg: number;
+  readonly eccentricityXIn: number; readonly eccentricityYIn: number; readonly eccentricityPerpIn: number; readonly momentAboutCgKipIn: number;
+  readonly cIcr: number; readonly r0In: number | null; readonly icrCoordsRelCgIn: { readonly x_in: number; readonly y_in: number } | null;
+  readonly icrEquilibriumResidual: number; readonly icrConverged: boolean;
+  readonly cElastic: number; readonly icrToElasticRatio: number; readonly maxElasticBoltForceKips: number;
+  readonly criticalBoltIndex: number; readonly criticalBoltNumber: number; readonly criticalBoltCoordsIn: { readonly x_in: number; readonly y_in: number };
+  readonly rnShearKips: number; readonly availShearKips: number;
+  readonly rnBearingKips: number | null; readonly rnTearoutKips: number | null; readonly rnBearingGoverningKips: number | null;
+  readonly availBearingKips: number | null; readonly bearingLimitMode: "plate_bearing" | "plate_tearout" | null; readonly tearoutChecked: boolean;
+  readonly tbKips: number | null; readonly muSlip: number | null; readonly duSlip: number | null; readonly hfSlip: number | null;
+  readonly rnSlipKips: number | null; readonly availSlipKips: number | null; readonly slipFactor: number | null;
+  readonly governingLimitState: BoltGoverningLimitState; readonly singleBoltAvailKips: number;
+  readonly phiRnKips: number | null; readonly rnOmegaKips: number | null;
+  readonly groupAvailIcrKips: number; readonly groupAvailElasticKips: number;
+  readonly phiRnIcrKips: number | null; readonly phiRnElasticKips: number | null;
+  readonly rnOmegaIcrKips: number | null; readonly rnOmegaElasticKips: number | null;
+  readonly utilizationIcr: number; readonly utilizationElastic: number; readonly passesIcr: boolean; readonly passesElastic: boolean;
+  readonly bolts: readonly EccentricBoltForceDetail[];
+  readonly outputs: Readonly<Record<string, EccentricBoltGroupOutputItem>>;
+}
+export interface EccentricBoltGroupCheckResult { readonly calc: "struct.eccentric_bolt_group"; readonly status: EccentricBoltGroupStatus; readonly detail: EccentricBoltGroupResult; readonly calculation: RunResult }
+export interface EccentricBoltGroupBlockResult { readonly template: "struct.eccentric_bolt_group"; readonly options: Readonly<Record<string, string | number>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }

@@ -3217,6 +3217,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "vertical distribution", "story force", "story shear", "overturning moment", "diaphragm force", "Fpx", "Cvx", "Fx", "Vx", "Mx", "exponent k", "asce 7", "12.8.3", "12.8.4", "12.8.5", "12.10.1.1", "calc block"],
   },
   {
+    name: "eccentric-bolt-group",
+    title: "Eccentrically loaded bolt group analysis (AISC 16th Ed. Part 7 ICR & Elastic Vector)",
+    builds: "Runs struct.eccentric_bolt_group via structural.eccentricBoltGroupCheck on synthetic bracket connections, solving both exact 2D Instantaneous Center of Rotation (Crawford & Kulak nonlinear load-deformation law) and Elastic Vector Method side-by-side with single-bolt shear (§J3.7), plate bearing/tearout (§J3.10), and slip-critical (§J3.8) checks, then places a live calculation block on sheet S-798.",
+    topics: ["structural calc", "steel connection", "eccentric bolt group", "instantaneous center", "icr", "elastic vector", "crawford kulak", "aisc 360", "aisc 360-22", "aisc part 7", "table 7-6", "table 7-7", "bolt shear", "slip critical", "plate bearing", "tearout", "structural.eccentricBoltGroupCheck", "structural.eccentricBoltGroupBlock", "struct.eccentric_bolt_group", "S-798", "calc block"],
+  },
+  {
     name: "seismic-drift-pdelta",
     title: "Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)",
     builds: "Runs struct.asce7_seismic_drift via structural.seismicDriftCheck on a synthetic 3-story frame: amplified deflection δ_x = C_d·δ_xe/I_e (Eq. 12.8-15), story drift Δ_x and drift ratio Δ_x/h_sx against Table 12.12-1 allowable drift, and §12.8.7 P-Delta stability coefficient θ (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (not_required / amplify / potentially_unstable), and a_d = 1/(1-θ) amplification. Shows null + 'Not checked' warnings when allowable_drift_ratio or P_x/V_x are omitted, then places the live calculation block via structural.seismicDriftBlock + documents.placeCalcBlock.",

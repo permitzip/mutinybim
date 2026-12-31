@@ -6,7 +6,7 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 13/63 (44 cases, 5 edge).
+Reference case coverage: **31/134 calcs** (82 cases, 24 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 4/24 (9 cases, 6 edge), `plumbing`: 4/16 (8 cases, 4 edge), `struct`: 14/64 (48 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civi
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 4 / 24 | 9 | 6 |
 | `plumbing` | 4 / 16 | 8 | 4 |
-| `struct` | 13 / 63 | 44 | 5 |
-| **Total** | **30 / 133** | **78** | **23** |
+| `struct` | 14 / 64 | 48 | 6 |
+| **Total** | **31 / 134** | **82** | **24** |
 
 ## Calculations
 
@@ -111,6 +111,7 @@ Reference case coverage: **30/133 calcs** (78 cases, 23 edge-of-range) — `civi
 | `struct.cfs_track` | Track in bending (AISI S100-16, S240-15 or S240-20) | struct | A track bent by a load that lands between two studs, by studs that pull between its anchors, or across an opening by load on the wall. Weak-axis and strong-axis bending of the plain channel with local and lateral buckling, shear, and both together. A load within 3/4 in of a stud's center is in line and bends nothing. | none yet |
 | `struct.cfs_uplift` | Uplift through a steel stud to its anchor (AISI S100-16) | struct | Follows the net uplift on one stud down to what holds the wall: screws from track to stud (tilting, bearing, their own shear, tear-out), the stud's flanges at the screws, the stud, then either the bottom track bending between its anchors and the anchor, or a hold-down on the stud. Every link has to pass. | none yet |
 | `struct.diaphragm_shear` | Diaphragm unit shear and chord force | struct | Flexible diaphragm with two supports and optional loaded overhangs: reactions, peak section shear per unit depth, maximum absolute moment, chord force T = C = M/B, aspect ratio L/B, and optional utilization against sourced shear and chord capacities (null with a Not checked warning when omitted). | 4 (4 hand) |
+| `struct.eccentric_bolt_group` | AISC 360-22 eccentric bolt group analysis (ICR & elastic vector) | struct | Eccentrically loaded bolt group shear analysis per AISC Steel Construction Manual (16th Ed.) Part 7 and ANSI/AISC 360-22 Chapter J: exact 2D Instantaneous Center of Rotation (Crawford & Kulak nonlinear load-deformation law) and Elastic Vector Method side-by-side, with single-bolt shear (§J3.7), optional plate bearing/tearout (§J3.10), and optional slip-critical (§J3.8, Table J3.1) checks in LRFD or ASD. | 4 (4 hand; 1 edge) |
 | `struct.geo_bearing_capacity_general` | General bearing capacity of a shallow footing (Vesic / Meyerhof) | struct | General bearing capacity equation (Vesic 1973 or Meyerhof 1963) with bearing capacity, shape, depth and load inclination factors, Meyerhof effective area for eccentricity, and groundwater buoyancy adjustment. Soil parameters, groundwater depth and FS are inputs with their sources; none are built in. | 3 (3 hand) |
 | `struct.geo_consolidation_settlement` | Primary consolidation settlement of layered clay (1D Terzaghi) | struct | 1D primary consolidation settlement S_c across compressible clay layers beneath a rectangular footing, with 2:1 trapezoidal or Boussinesq center stress distribution and explicit NC, OC-below-pc' and OC-crossing-pc' regimes. Every soil parameter is an input with its source; none are built in. | 3 (3 hand) |
 | `struct.geo_immediate_settlement` | Immediate (elastic) settlement of a shallow footing | struct | Elastic immediate settlement S_e = delta_q·B·(1 - nu^2)/E_s · I_s · I_f on a semi-infinite elastic half-space, with closed-form Timoshenko & Goodier / Steinbrenner / Giroud influence factors (or an explicit sourced I_s) and optional depth factor I_f. Soil modulus and Poisson's ratio are inputs with their sources; none are built in. | 3 (3 hand) |
