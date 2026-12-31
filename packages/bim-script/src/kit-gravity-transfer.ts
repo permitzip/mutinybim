@@ -47,6 +47,8 @@ export interface AddedLoadSpec {
   readonly from?: Measure;
   readonly to?: Measure;
   readonly at?: Measure;
+  /** On a dead plf along a cold-formed steel wall that states its own weight: this is something else, such as brick. Without it, the weight may be in twice, which is an error finding. */
+  readonly notOwnWeight?: true;
   /** On a floor or roof framing set: where in plan. The member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, which is an error finding. */
   readonly point?: { readonly x: Measure; readonly y: Measure };
   readonly source: string;
@@ -99,7 +101,7 @@ export interface GravityTransferInfo {
 const SPEC_OPTIONS = knownOptionKeys<GravityTransferSpec>({ framing: true, floorLoads: true, roofLoads: true, addedLoads: true, id: true });
 const FLOOR_OPTIONS = knownOptionKeys<NonNullable<GravityTransferSpec["floorLoads"]>>({ dead: true, live: true });
 const ROOF_OPTIONS = knownOptionKeys<NonNullable<GravityTransferSpec["roofLoads"]>>({ dead: true, roofLive: true, snow: true, windDown: true, windUp: true });
-const ADDED_OPTIONS = knownOptionKeys<AddedLoadSpec>({ id: true, on: true, case: true, plf: true, lb: true, from: true, to: true, at: true, point: true, source: true });
+const ADDED_OPTIONS = knownOptionKeys<AddedLoadSpec>({ id: true, on: true, case: true, plf: true, lb: true, from: true, to: true, at: true, point: true, notOwnWeight: true, source: true });
 const LOAD_OPTIONS = knownOptionKeys<StatedLoad>({ psf: true, source: true });
 
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
@@ -133,7 +135,7 @@ function addedLoad(call: string, i: number, l: AddedLoadSpec, elements: Readonly
     return { [`${k}_mm`]: Math.round(measureIn(m, "mm") * 10) / 10 };
   };
   if ((l.plf === undefined) === (l.lb === undefined)) fail(call, `${what} is a line load (plf) or a point load (lb), one of them.`);
-  return { id: l.id, on: l.on, case: l.case, ...(l.plf !== undefined ? { plf: l.plf } : {}), ...(l.lb !== undefined ? { lb: l.lb } : {}), ...mm("from"), ...mm("to"), ...mm("at"), source: l.source };
+  return { id: l.id, on: l.on, case: l.case, ...(l.plf !== undefined ? { plf: l.plf } : {}), ...(l.lb !== undefined ? { lb: l.lb } : {}), ...mm("from"), ...mm("to"), ...mm("at"), ...(l.notOwnWeight ? { not_own_weight: true as const } : {}), source: l.source };
 }
 
 function transferElement(ctx: ScriptContext, call: string, id: string): BimElement {

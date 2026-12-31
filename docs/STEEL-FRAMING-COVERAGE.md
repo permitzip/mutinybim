@@ -4,7 +4,7 @@ One row per capability. Update a row in the same change that alters it.
 
 **Status** is Complete (built and tested within the limits named), Partial, or
 Not supported. Every decision here is the implementing agent's and is
-**proposed** until the owner approves it. No engineer has approved this work.
+**proposed** until the owner approves it, which [the ledger](structural-decisions/steel-verification.md) records. No engineer has approved this work.
 [Calculations worked out apart from the program](review/cfs-verification/README.md)
 says what was compared with what, and what was not.
 [Every member and connection check](review/cfs-verification/CAPABILITIES.md) lists
@@ -73,7 +73,7 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 
 | Capability | What there is, and its tests | Status | Limits |
 | --- | --- | --- | --- |
-| Stable parts, saving, staleness, acceptance | `cfs-wall-acceptance`, `cfs-recompute`, `cfs-wall-systems` | Complete | A change to geometry, loads, products or edition makes an acceptance stale. So does the corrected header strength, on the walls it reaches only (`choice-corrected`). Other corrections to the program don't |
+| Stable parts, saving, staleness, acceptance | `cfs-wall-acceptance`, `cfs-recompute`, `cfs-wall-systems` | Complete | A change to geometry, loads, products or edition makes an acceptance stale. So do two corrections, on the walls they reach only (`choice-corrected`): a header's strength beside a jack (CFS-P4-02) and what jacks bear on (CFS-P6-12). Other corrections to the program don't |
 | Wood and steel on one host | `wall-material.ts`; `showcase-steel-framing-s631` | Complete | The second set is refused |
 | Plans, sections, 3D, schedules, cut lists, screws, waste | S-631, S-634 to S-638, S-640, S-656 and S-661 | Complete | No shop drawings and no machine files. A valley plate's and the deck's own screws are not counted |
 | Services | Punchouts in studs and floor joists, and passages, are read with services; `cfs-wall-model`, `cfs-deck-punchouts`, S-635 | Complete | A pipe that is not at a punchout is reported. Rafters, headers, trimmers and girders are taken without holes. No hole is cut or reinforced for a service |

@@ -18,7 +18,7 @@ import { isCfsWall, readCfsWallSettings } from "./cfs-wall-settings";
 export const CFS_WALL_PATH_LOADS_RULE_ID = "struct.cfs_wall_path_loads";
 const LBF = 4.4482216152605;
 const PLF = 14.593902937;
-/** Loads typed by hand are rounded. */
+/** Loads typed by hand are rounded, so one up to 2% short isn't reported. That is when to speak, not how far over its strength a wall may be: the wall's own checks allow nothing over. */
 const MORE = 1.02;
 const EDITIONS = ["2016", "2022"] as const;
 
@@ -36,7 +36,7 @@ function runPathLoads(ctx: RuleContext, el: BimElement): void {
   const commons = laid.members.filter((m) => m.role === "stud").map((m) => m.key);
   for (const path of gravityTransferSets(elements)) {
     if (!gravityTransferOf(elements, path, units)?.result.walls.some((w) => w.id === wall.id)) continue;
-    const both = EDITIONS.flatMap((edition) => { const d = cfsWallDemand(elements, wall.id, laid, { path: path.id, edition, method: design.method, ownWeight: true, bearing: layout?.bearing === "bearing" }, layWall); return "refused" in d ? [] : [d]; });
+    const both = EDITIONS.flatMap((edition) => { const d = cfsWallDemand(elements, wall.id, laid, { path: path.id, edition, method: design.method, ownWeight: true, bearing: layout?.bearing === "bearing", leastDead: null }, layWall); return "refused" in d ? [] : [d]; });
     if (both.length < EDITIONS.length) continue;
     const least = (of: (d: (typeof both)[number]) => number) => Math.min(...both.map(of));
     const stud = least((d) => Math.max(0, ...commons.map((k) => d.members[k]?.downLb ?? 0)));
@@ -60,6 +60,6 @@ export const cfsWallPathLoadsRule = (pack: string): RuleDef => ({
   title: "A steel wall checked for less vertical load than a gravity path brings it",
   scope: "element", kinds: ["component"], reads: [...TRANSFER_SUPPORT_KINDS, "opening", "determination"],
   dependencyIds: (model, el) => (isCfsWall(el) ? [...new Set([...(cfsWallOf(model.elements, el)?.dependsOn ?? []), ...gravityTransferSets(model.elements).flatMap((p) => [p.id, ...(gravityTransferOf(model.elements, p)?.dependsOn ?? [])])])] : []),
-  limits: "Common studs and headers of walls whose loads are typed by hand, against what the gravity path in the model says. A load on the path that isn't stated there isn't found. Loads by hand that are larger are left alone.",
+  limits: "Common studs and headers of walls whose loads are typed by hand, against what the gravity path in the model says. A load on the path that isn't stated there isn't found. Loads by hand that are larger are left alone, and so is one short by 2% or less, since loads are rounded when typed. That 2% is only when this speaks up. It lets no member go over its strength, which the wall's own checks hold to with nothing over, on the loads stated.",
   run: runPathLoads,
 });

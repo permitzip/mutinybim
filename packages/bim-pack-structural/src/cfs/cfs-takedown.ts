@@ -276,7 +276,7 @@ const tenth = (n: number) => Math.round(n * 10) / 10 || 0;
 const lbOf = (f: CaseForces): Partial<Record<LoadCase, number>> => Object.fromEntries(TRANSFER_CASES.map((c) => [CASE[c], f[c] / LBF]));
 const shown = (f: CaseForces): CaseLb => Object.fromEntries(TRANSFER_CASES.filter((c) => Math.abs(f[c]) > 0.5 * LBF).map((c) => [CASE[c], tenth(f[c] / LBF)]));
 
-export interface TakedownAsk { readonly path: string; readonly edition: Asce7Edition; readonly method: DesignMethod; readonly ownWeight: boolean; readonly bearing: boolean }
+export interface TakedownAsk { readonly path: string; readonly edition: Asce7Edition; readonly method: DesignMethod; readonly ownWeight: boolean; readonly bearing: boolean; /** The share of dead load stated as surely there. Null counts none of it against uplift. */ readonly leastDead: number | null }
 
 /** What a path brings to one steel wall with these members, by the worst of its combinations. */
 export function cfsWallDemand(elements: Elements, wallId: string, wall: WallLaid, ask: TakedownAsk, lay: LayWall): CfsWallDemand | { readonly refused: string } {
@@ -290,7 +290,9 @@ export function cfsWallDemand(elements: Elements, wallId: string, wall: WallLaid
   const worst = (values: (c: LoadCombination) => number) => combos.reduce((best, c) => { const v = values(c); return { down: v > best.down.v ? { v, by: c.name } : best.down, up: -v > best.up.v ? { v: -v, by: c.name } : best.up }; }, { down: { v: 0, by: "" }, up: { v: 0, by: "" } });
   const all = shareAlongWall(wall, list);
   // Its own weight is lower down than the top of its studs, so it holds nothing down there.
-  const lifted = shareAlongWall(wall, list.filter((a) => a.kind !== "own_weight"));
+  // Dead load counts against uplift only as far as someone has said it is surely there. What it lifts by itself, at a cantilever's back end, stays whole.
+  const holding = (a: Arrival): CaseForces => ({ ...a.load, dead: a.load.dead > 0 ? a.load.dead * (ask.leastDead ?? 0) : a.load.dead });
+  const lifted = shareAlongWall(wall, list.filter((a) => a.kind !== "own_weight").map((a) => ({ ...a, load: holding(a) })));
   const members: Record<string, CfsMemberDemand> = {};
   for (const [key, load] of all.members) {
     const [d, u] = [worst((c) => combine(c.factors, lbOf(load))).down, worst((c) => combine(c.factors, lbOf(lifted.members.get(key) ?? NO_FORCE))).up];
@@ -317,7 +319,8 @@ export function cfsWallDemand(elements: Elements, wallId: string, wall: WallLaid
   }
   const above = [...new Set(list.filter((a) => a.kind === "wall_above").map((a) => a.from))].sort();
   // Studs a hair apart in plan still bear on the floor one by one.
-  const spots = above.length ? list.filter((a) => a.kind === "wall_above").map((a) => worst((c) => combine(c.factors, lbOf(a.load)))) : [];
+  const spots = above.length ? list.filter((a) => a.kind === "wall_above").map((a) => ({ down: worst((c) => combine(c.factors, lbOf(a.load))).down, up: worst((c) => combine(c.factors, lbOf(holding(a)))).up })) : [];
+  const upward = Object.values(members).some((m) => m.upLb > 0) || Object.values(headers).some((h) => h.upPlf > 0) || spots.some((s) => s.up.v > 0);
   const name = (id: string) => read.result.walls.find((w) => w.id === id)?.label ?? id;
   const total = list.reduce((s, a) => addForces(s, a.load), NO_FORCE);
   const dropped = read.result.missing.filter((m) => m.from === wallId);
@@ -329,6 +332,7 @@ export function cfsWallDemand(elements: Elements, wallId: string, wall: WallLaid
     ...(!list.length ? [`Path ${ask.path} brings nothing to this wall. List the floor and roof framing that bears on it, or take the path off it`] : []),
     ...(!ask.bearing && most > 1 ? [`The wall is stated as non-bearing, and the path brings it ${Math.round(most).toLocaleString("en-US")} lb`] : []),
     ...(ask.ownWeight ? [] : ["The wall's own weight is not stated (takedown.ownWeight)"]),
+    ...(ask.leastDead === null && upward ? ["It is lifted, and nothing says how much of the dead load over it is surely there, so none is counted against that (takedown.leastDead)"] : []),
     ...all.overGap.slice(0, 1).map((g) => `Load over opening ${g.openingId} lands on track with a gap under it and no cripples down to the header`),
     ...lost,
     ...(dropped.length ? [`Under it, ${dropped.length} of its loads reach nothing: ${dropped[0]?.why ?? ""}`] : []),

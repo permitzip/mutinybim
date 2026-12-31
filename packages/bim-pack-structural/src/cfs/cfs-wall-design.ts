@@ -9,7 +9,7 @@ import { framingEdition, underEdition, type CfsEditions } from "./cfs-edition";
 import { cfsGross } from "./cfs-section";
 import type { CfsWallMember, CfsWallRole } from "./cfs-wall-members";
 import type { CfsWallDesign, CfsWallSettings } from "./cfs-wall-settings";
-import { designCfsSystems, headerPoint, type CfsAssembledHeader, type CfsPanel } from "./cfs-wall-systems";
+import { designCfsSystems, headerPoint, statedJackLb, type CfsAssembledHeader, type CfsPanel } from "./cfs-wall-systems";
 
 /**
  * What of a steel wall is checked, and what isn't. Every member the wall frames
@@ -85,7 +85,7 @@ const NAMES: Partial<Record<CfsWallRole, string>> = { stud: "Common studs", end_
 interface Loaded { readonly m: CfsWallMember; readonly u: number; readonly tributaryMm: number; readonly axialLb: number; readonly plf: number; /** The combination its axial load is the worst of, where a gravity path gives it. */ readonly by?: string }
 
 /** The wall each full-height stud holds. Kings hold their half of the opening, shared between them. */
-function loadUprights(members: readonly CfsWallMember[], openings: readonly FramingOpeningInput[], d: CfsWallDesign, pitchMm: number, demand: CfsWallDemand | null): Loaded[] {
+export function loadUprights(members: readonly CfsWallMember[], openings: readonly FramingOpeningInput[], d: CfsWallDesign, pitchMm: number, demand: CfsWallDemand | null): Loaded[] {
   const mid = (m: CfsWallMember) => (m.u0 + m.u1) / 2;
   const all = members.filter((m) => UPRIGHTS.includes(m.role)).sort((a, b) => mid(a) - mid(b));
   const lo = Math.min(...all.map((m) => m.u0));
@@ -157,7 +157,7 @@ function pathRow(d: CfsWallDesign, s: CfsWallSettings, demand: CfsWallDemand | n
   if (over && over.upLb > 0) add("tie_floor", "One stud's uplift through the floor to the wall over it", over.upLb, stated?.upliftLb, `${Math.round(over.upLb).toLocaleString("en-US")} lb. State the tie (takedown.throughFloor.upliftLb)`);
   const failed = checks.filter((c) => c.status === "over");
   const open = [...(twice.length ? [`${twice.join(", ")} ${twice.length > 1 ? "are" : "is"} stated as well as taken from the path: leave ${twice.length > 1 ? "them" : "it"} out`] : []), ...demand.open, ...checks.filter((c) => c.status === "not_checked").map((c) => `${c.label}: ${c.how}`)];
-  return { ...base, checks, status: failed.length ? "over" : open.length ? "not_checked" : "ok", why: failed.length ? failed.map((c) => `${c.label.toLowerCase()} at ${(c.ratio ?? 0).toFixed(2)}`).join(", ") : open.length ? open.join(". ") : `all of its load is in the checks: ${demand.said}` };
+  return { ...base, checks, status: failed.length ? "over" : open.length ? "not_checked" : "ok", why: failed.length ? failed.map((c) => `${c.label.toLowerCase()} at ${(c.ratio ?? 0).toFixed(2)}`).join(", ") : open.length ? open.join(". ") : `all of its load is in the checks: ${demand.said}. Dead load in it: this wall's own weight, once, what stands on it, and the floors and roofs as stated, taken to have their framing's weight in them${d.takedown?.leastDead ? `. Against uplift, ${Math.round(d.takedown.leastDead.fraction * 100)}% of the dead load over it and none of its own, as stated by ${d.takedown.leastDead.source}` : ""}` };
 }
 
 export function designCfsWall(
@@ -365,7 +365,7 @@ export function designCfsWall(
     const all = mine("jack_stud");
     const jacks = all.filter((m) => !alone.has(m.key));
     if (jacks[0]) row(`Jacks at ${name}`, jacks[0].designation, jacks.map((m) => m.key), jacks[0].lengthMm, plf === undefined || (demand && !plf) ? none : {
-      ...common, ...said(heaviest(jacks).by), ...braces(jacks[0]), lengthFt: jacks[0].lengthMm / FT, axialLb: demand ? heaviest(jacks).lb : (plf * spanFt) / all.length, ...holeIn(jacks[0]), ...(seated("interior") ? { end: seated("interior") } : {}),
+      ...common, ...said(heaviest(jacks).by), ...braces(jacks[0]), lengthFt: jacks[0].lengthMm / FT, axialLb: demand ? heaviest(jacks).lb : statedJackLb(plf, header.lengthMm, all.length) ?? 0, ...holeIn(jacks[0]), ...(seated("interior") ? { end: seated("interior") } : {}),
     });
     uprightRows(`Kings at ${name}`, loaded.filter((x) => x.m.role === "king_stud" && x.m.openingId === o.id), "opening_lips");
     const short = (target: string, list: readonly CfsWallMember[], axialLb: number, top: boolean) => {

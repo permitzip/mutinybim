@@ -12,8 +12,8 @@ import { designationKey } from "./cfs-section";
 import { cautionFinding } from "./cfs-check";
 import { cfsCodes, editionMarks, type CfsEditions } from "./cfs-edition";
 import { cfsWallDemand, takedownOf, type CfsWallDemand, type LayWall } from "./cfs-takedown";
-import { designCfsWall, type CfsCoverage, type CfsDesignRow, type CfsOpenItem, type CfsWallDesignRead } from "./cfs-wall-design";
-import { type CfsAssembledHeader, headersPressedAcross, type CfsPanel } from "./cfs-wall-systems";
+import { designCfsWall, loadUprights, type CfsCoverage, type CfsDesignRow, type CfsOpenItem, type CfsWallDesignRead } from "./cfs-wall-design";
+import { type CfsAssembledHeader, headersPressedAcross, jacksBearMore, type CfsPanel } from "./cfs-wall-systems";
 import { frameCfsWall, type CfsBox, type CfsServicePassage, type CfsWallMember } from "./cfs-wall-members";
 import { cfsWallFramingIndex, drawnSection, isCfsWall, readCfsWallSettings, trialCfsWallSettings, type CfsWallSettings, type CfsWallSettingsInput } from "./cfs-wall-settings";
 
@@ -144,12 +144,15 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
   // Everything the members, their loads and what they stand between are worked out from, and the editions.
   const down = settings.design?.takedown;
   // The wall as framed here, which may be an option being tried, under the walls the model frames over it.
-  const demand = down ? ask.of((m) => cfsWallDemand(m, wall.id, { members: result.members, openings, complete: isComplete(findings) }, { path: down.path, edition: down.asce7, method: settings.design?.method ?? "ASD", ownWeight: !!down.ownWeight, bearing: layout.bearing === "bearing" }, layWall)) : null;
+  const demand = down ? ask.of((m) => cfsWallDemand(m, wall.id, { members: result.members, openings, complete: isComplete(findings) }, { path: down.path, edition: down.asce7, method: settings.design?.method ?? "ASD", ownWeight: !!down.ownWeight, bearing: layout.bearing === "bearing", leastDead: down.leastDead?.fraction ?? null }, layWall)) : null;
   const onPath = down ? ask.of((m) => [down.path, ...(takedownOf(m, down.path, layWall)?.read.dependsOn ?? [])].filter((id) => !!m[id])) : [];
   const basis = [settings.layout, { ...settings.design, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, settings.fasteners, length, heightMm, baseMm, wall.thickness, openings, joins.start, joins.end, joins.tees, code.ok ? code.record.edition : code.state, ...(settings.systems ? [settings.systems] : []), ...(seismicReason ? ["no S400"] : []), ...editionMarks(editions), ...unavailable, ...(demand ? [demand] : [])];
   // Until 2026-12-30 these headers read stronger at a jack (CFS-P4-02). Said here, an acceptance from before then goes out of date, and no other does.
   const pressed = headersPressedAcross(settings, result.members, openings);
-  const digest = inputDigest([...basis, ...(pressed.length ? ["G5 both flanges"] : [])]);
+  // Until 2026-12-31 what these openings' jacks bear on went unchecked where loads are stated by hand (CFS-P6-12). The same goes for them.
+  const jacks = settings.design && settings.systems?.anchors ? jacksBearMore(settings, result.members, openings, Math.max(0, ...loadUprights(result.members, openings, settings.design, settings.layout.spacingMm, null).map((x) => x.axialLb))) : [];
+  const marks = [...(pressed.length ? ["G5 both flanges"] : []), ...(jacks.length ? ["jacks bear"] : [])];
+  const digest = inputDigest([...basis, ...marks]);
   const codeReason = code.ok ? null : code.reason;
   const from = [result.members, openings, result.rowsMm, codeReason, seismicReason, length, heightMm, editions, demand];
   const before = trial ? undefined : designs.get(el);
@@ -159,8 +162,14 @@ function compute(ask: Asked, el: BimElement, units: UnitSystem | undefined, had?
   for (const key of designed.orphans) findings.push({ code: "orphan-member", severity: "warning", subject: key, message: `The steel design names member ${key}, which this wall no longer has.` });
   const accepted = settings.design?.acceptedFor;
   const choice = !accepted ? "none" : accepted === digest ? "current" : "stale";
-  const corrected = choice === "stale" && pressed.length > 0 && accepted === inputDigest(basis);
-  if (corrected) findings.push({ code: "choice-corrected", severity: "warning", message: `Accepted before a header strength was corrected. Check the steel headers at ${pressed.join(", ")} again and accept wall ${wall.id} again. A cripple stands within 1.5 webs of a jack there, and the two squeeze the header's web between them (S100 G5), so it holds less than it showed.` });
+  // The marks are in the order the corrections came, so an acceptance from before either one holds the first few of them, or none.
+  const held = choice === "stale" ? marks.findIndex((_, n) => accepted === inputDigest([...basis, ...marks.slice(0, n)])) : -1;
+  const since = held < 0 ? [] : marks.slice(held);
+  if (since.length) findings.push({ code: "choice-corrected", severity: "warning", message: [
+    `Accepted before a check was corrected. Check wall ${wall.id} again and accept it again.`,
+    ...(since.includes("G5 both flanges") ? [`Steel headers at ${pressed.join(", ")}: a cripple stands within 1.5 webs of a jack there, and the two squeeze the header's web between them (S100 G5), so it holds less than it showed.`] : []),
+    ...(since.includes("jacks bear") ? [`Jacks at ${jacks.join(", ")}: they press on what the wall bears on harder than its studs do, or their load isn't stated, and only the studs were checked there (systems.anchors.bearingLb).`] : []),
+  ].join(" ") });
   else if (choice === "stale") findings.push({ code: "choice-stale", severity: "warning", message: `The steel sizes of wall ${wall.id} were accepted for other loads, geometry or editions. Check them again.` });
   const framed = isComplete(findings);
   for (const row of design) {

@@ -147,6 +147,32 @@ export function headersPressedAcross(settings: CfsWallSettings, members: readonl
   }).map((o) => o.mark || o.id);
 }
 
+/** What one jack of an opening is checked for where its loads are stated by hand. Null where no load along the opening is stated. */
+export const statedJackLb = (plf: number | undefined, headerMm: number, jacks: number): number | null => (plf === undefined ? null : (plf * headerMm) / FT / jacks);
+
+/** The jacks of each opening with a header, and what each presses on the bottom track with. */
+export function jacksBearing(d: CfsWallDesign, members: readonly CfsWallMember[], openings: readonly FramingOpeningInput[], demand: CfsWallDemand | null): { readonly name: string; readonly lb: number | null }[] {
+  return openings.flatMap((o) => {
+    const header = members.find((m) => m.openingId === o.id && m.role === "header");
+    const jacks = members.filter((m) => m.openingId === o.id && m.role === "jack_stud");
+    if (!header || !jacks.length) return [];
+    const stated = statedJackLb(d.headerPlf[o.id] ?? d.headerPlf["*"], header.lengthMm, jacks.length);
+    // A jack with loads of its own is checked for those: on top of a path's, and in place of the opening's.
+    const each = jacks.map((m) => { const own = d.members[m.key]?.axialLb; return demand ? (demand.members[m.key]?.downLb ?? 0) + (own ?? 0) : own ?? stated; });
+    return [{ name: o.mark || o.id, lb: each.some((x) => x === null) ? null : Math.max(0, ...each.map((x) => x ?? 0)) }];
+  });
+}
+
+/**
+ * The openings whose jacks press harder on what they bear on than any full-height stud does, or whose load nobody stated.
+ * Until 2026-12-31 a wall with loads stated by hand was checked there for its studs alone (CFS-P6-12).
+ */
+export function jacksBearMore(settings: CfsWallSettings, members: readonly CfsWallMember[], openings: readonly FramingOpeningInput[], studLb: number): string[] {
+  const d = settings.design;
+  if (!d || d.takedown || !settings.systems?.anchors) return [];
+  return jacksBearing(d, members, openings, null).filter((x) => x.lb === null || x.lb > studLb).map((x) => x.name);
+}
+
 export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
   const { settings: s, design: d, members, openings } = i;
   const l = s.layout;
@@ -357,9 +383,14 @@ export function designCfsSystems(i: CfsSystemsInput): CfsSystemsRead {
       list.sum("tension", "Anchor in tension", pull, a.tensionLb, "J6", `as stated by ${a.source}`, "lbf");
       list.sum("both", "Anchor in shear and tension", V / a.shearLb + pull / a.tensionLb, 1, "-", "added straight, which is never less strict than a curve");
     }
-    // By a path the jacks' own loads are known too, and they bear on the same track.
-    const down = Math.max(0, ...i.uprights.map((x) => x.axialLb), ...(demand ? members.filter((m) => m.role === "jack_stud").map((m) => demand.members[m.key]?.downLb ?? 0) : []));
-    if (down > 0) list.sum("bearing", "What a stud bears on", down, a.bearingLb, "S240-15 B1.2.2", `as stated by ${a.source}`, "lbf");
+    // Studs and jacks stand on the same track. A wide opening's jacks can press on it hardest.
+    const stud = Math.max(0, ...i.uprights.map((x) => x.axialLb));
+    const jacks = jacksBearing(d, members, openings, demand);
+    const [hardest] = jacks.filter((x) => (x.lb ?? 0) > stud).sort((x, y) => (y.lb ?? 0) - (x.lb ?? 0));
+    const down = hardest?.lb ?? stud;
+    if (down > 0) list.sum("bearing", hardest ? `What a jack at ${hardest.name} bears on` : "What a stud bears on", down, a.bearingLb, "S240-15 B1.2.2", `as stated by ${a.source}`, "lbf");
+    const unsaid = jacks.filter((x) => x.lb === null).map((x) => x.name);
+    if (unsaid.length) list.open("bearing_jacks", `What the jacks at ${unsaid.join(", ")} bear on`, "State the load along the wall over the opening (headerPlf).", "S240-15 B1.2.2");
     close("anchorage", [row("Bottom track's anchors", track.shape.designation, keys("bottom_track"), list)], "the anchor checks");
   }
 

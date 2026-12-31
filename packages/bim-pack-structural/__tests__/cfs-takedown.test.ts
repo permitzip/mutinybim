@@ -134,7 +134,7 @@ describe("what the path can't settle", () => {
 
 describe("uplift", () => {
   it("keeps its sign: 30 psf up less 0.6 of the dead load is what pulls each stud", async () => {
-    const up = await twoStories({ windUpPsf: 30 });
+    const up = await twoStories({ windUpPsf: 30, design: { takedown: { ...TAKEDOWN, leastDead: { fraction: 1, source: S } } } });
     const d = demand(up, "S3");
     expect(d.windUpStated).toBe(true);
     expect(d.total.Wu).toBeCloseTo(-3240, 0);
@@ -148,8 +148,37 @@ describe("uplift", () => {
     expect(row(wall(up, "S1"), "Loads from path GT").why).toMatch(/State the tie/);
   });
   it("settles it where the dead load is always more", async () => {
-    const light = await twoStories({ windUpPsf: 5 });
+    const light = await twoStories({ windUpPsf: 5, design: { takedown: { ...TAKEDOWN, leastDead: { fraction: 1, source: S } } } });
     expect(wall(light, "S3").items.find((x) => x.item === "uplift")).toMatchObject({ status: "worked_out" });
+    expect(row(wall(light, "S3"), "Loads from path GT").why).toMatch(/own weight, once.*Against uplift, 100% of the dead load over it and none of its own, as stated by/);
+  });
+  // On the roof's 108 sq ft: 0.6 x 30 up less 0.6 of what counts of 12 psf.
+  it.each([[null, 1944], [0, 1944], [0.75, 1360.8], [1, 1166.4]] as const)("counts only the dead load stated as surely there: %s leaves %s lb", async (fraction, lb) => {
+    const up = await twoStories({ windUpPsf: 30, design: { takedown: { ...TAKEDOWN, ...(fraction === null ? {} : { leastDead: { fraction, source: S } }) } } });
+    const d = demand(up, "S3");
+    expect(Object.values(d.members).reduce((s, x) => s + x.upLb, 0)).toBeCloseTo(lb, 0);
+    for (const set of ["S3", "S1"]) expect(row(wall(up, set), "Loads from path GT").why.includes("nothing says how much of the dead load over it is surely there")).toBe(fraction === null);
+    // What presses down is all of it, whatever is counted against uplift, and the loads by case are as they were.
+    const still = demand(await twoStories(), "S3");
+    expect(Object.values(d.members).map((x) => x.downLb)).toEqual(Object.values(still.members).map((x) => x.downLb));
+    expect(d.total.D).toBe(still.total.D);
+  });
+  it("asks for no least dead load where nothing lifts", async () => {
+    expect(row(wall(await twoStories(), "S1"), "Loads from path GT").why).not.toMatch(/leastDead/);
+  });
+});
+
+describe("a wall's own weight", () => {
+  const brick = (more: object = {}) => edit(m, (ctx) => { structural.gravityTransfer(ctx, { id: "GT", framing: ["SF", "SR"], floorLoads: FLOOR_LOADS, roofLoads: ROOF_LOADS, addedLoads: [{ id: "BR", on: "w1-1", case: "dead", plf: 40, source: S, ...more }] }); });
+  it("isn't taken with a dead line load along the same wall, unless that is said to be something else", async () => {
+    const twice = await brick();
+    expect(path(twice).findings.filter((f) => f.code === "wall-weight-twice")).toEqual([expect.objectContaining({ severity: "error", message: expect.stringMatching(/dead load BR runs along it too/) })]);
+    expect(row(wall(twice, "S1"), "Loads from path GT")).toMatchObject({ status: "not_checked", why: expect.stringMatching(/its weight may be in twice/) });
+    const said = await brick({ notOwnWeight: true });
+    expect(path(said).findings.filter((f) => f.code === "wall-weight-twice")).toEqual([]);
+    expect(row(wall(said, "S1"), "Loads from path GT").status).toBe("ok");
+    // 12 ft of it.
+    expect(demand(said, "S1").total.D! - demand(m, "S1").total.D!).toBeCloseTo(480, 0);
   });
 });
 

@@ -625,8 +625,9 @@ function notWorkedOut(sets: readonly Set_[], read: GravityTransferRead): string[
   return [
     `Lateral loads: ${panels ? `the ${panels} braced panels are checked one by one for the force stated on each. How` : "how"} wind or seismic force reaches a wall through the floors and roof is not worked out, and a wall that passes doesn't show that the building stands sideways.`,
     "Foundations: the loads that reach them are listed. Soil, settlement, the footing and anchors into it are not checked.",
-    "Dead loads: the ones stated are used. They are taken to have the framing's own weight in them, and don't follow the sizes chosen.",
-    ...(wind ? ["Uplift is followed through the gravity path. Ties, hold-downs and anchors count only where their strength is stated."] : ["Uplift: no wind lifting the roof is stated on the path, so none is followed."]),
+    "Dead loads: a floor's and a roof's are the ones stated, taken to have their framing's weight in them. A wall's own is what it states for itself, counted once. None follows the sizes chosen.",
+    "Loads not on the path: seismic, rain, flood, soil and ice. Live load isn't reduced for area, nor put on some rooms and not others beyond one continuous member's spans.",
+    ...(wind ? ["Uplift is followed through the gravity path. Dead load holds it down only by the share stated as surely there, and ties, hold-downs and anchors only where their strength is stated."] : ["Uplift: no wind lifting the roof is stated on the path, so none is followed."]),
   ];
 }
 

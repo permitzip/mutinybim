@@ -196,7 +196,7 @@ header, and has a cripple less than 1.5 webs clear of a jack at that opening. It
 new number may still pass.
 
 - The wall reads as accepted for something out of date, its sheet prints ACCEPTED
-  BEFORE A HEADER STRENGTH WAS CORRECTED: CHECK IT AGAIN, and the finding names
+  BEFORE A CHECK WAS CORRECTED: CHECK IT AGAIN, and the finding names
   the openings. The model checks show it as a warning.
 - Check those headers again with the new strength. A back-to-back one stays open until
   `webShare` is stated (CFS-P4-03). Change what fails, then accept the
@@ -233,25 +233,82 @@ changed. The checks use AISI S100-16 (2020) w/S2-20 and S240 as each set records
 
 ## Framing chosen together
 
-2026-12-30. Proposed by the coding agent that built it. **None is approved.** Owner: the repository's owner.
+2026-12-30, proposed by the coding agent that built it. **All twelve were approved by the owner on 2026-12-31**, some
+with conditions, which are in the rows. Approval is the owner's choice of how the program works. It is not a check of the
+numbers. Owner: the repository's owner.
 [What it does, what was there before and what was checked](../review/cfs-verification/BUILDING-FRAMING.md).
-No strength equation changed. The checks use AISI S100-16 (2020) w/S2-20 and S240 as each set records them,
+No strength equation changed. CFS-P6-12 changes what one check is made for. The checks use AISI S100-16 (2020) w/S2-20 and S240 as each set records them,
 and the load combinations of ASCE 7-16 or -22 as each wall states.
 
 | ID | Status | Decision | Why, and what was rejected | Consequence and limits | Reopen when | Issue |
 | --- | --- | --- | --- | --- | --- | --- |
-| CFS-P6-01 | **Proposed** | A steel wall can take each member's load from the gravity path, where it lands (`cfs-takedown.ts`). It goes to the stud in line, or to the two either side as a lever along the track, which is checked for bending | Rejected: spreading a floor's or roof's load along the wall. Joists or rafters that miss the studs would read as fine | Many walls whose joists don't line up with studs will fail at the top track, which is what S240 B1.2.3 is about. Two pieces of track or a load beam aren't modeled | A distribution member is added over the studs | #144 |
-| CFS-P6-02 | **Proposed** | An upper wall's studs and jacks come down on the wall below where each stands, through the floor only against a stated strength (`takedown.throughFloor`) | Rejected: taking the rim or blocking to be enough | A stacked wall stays open until that is stated | Blocking and stiffeners in the floor's depth are designed here | #144 |
-| CFS-P6-03 | **Proposed** | A wall's own weight is stated in psf on the wall. Floor and roof dead loads are taken to have their framing's weight in them, and don't follow the sizes chosen | Rejected: adding the framing's weight to a load that most engineers have already allowed for it in | Counted twice on one path, it is an error. A lighter choice is checked for no less dead load. Where dead load holds uplift down, the engineer has to state no more than is there | The owner wants dead loads by layers | #144 |
-| CFS-P6-04 | **Proposed** | Combinations are ASCE 7-16's or -22's, as the wall states, by the wall's method. Live load is also placed on some spans of a continuous member | The combinations are the ones wood framing already uses. Rejected: a default edition | Seismic, rain and flood loads aren't on the path. Live load reduction is the engineer's | A load case is added to the path | #144 |
-| CFS-P6-05 | **Proposed** | Sets are chosen together by the least total steel weight, each checked by its own engine under what is over it (`cfs-building.ts`) | Follows CFS-P5-01 and -02. Rejected: a solver, and choosing each set alone and then checking | It is exact among what is listed, and held to every combination tried one by one. It finds nothing that isn't listed | The owner wants another objective | #144 |
-| CFS-P6-06 | **Proposed** | A group of walls the engineer names has to take the same size. What that adds is given in pounds | Rejected: a penalty in the weight for each other size, whose amount nobody has stated, and grouping walls unasked | Where no size passes in every wall, none is recommended. Kings, jacks and headers may still differ, and are counted apart | The owner states what another size costs | #144 |
-| CFS-P6-07 | **Proposed** | A set whose loads are stated by hand, or a floor or roof stated for less than the path puts on it, leaves the whole open | Rejected: passing it with a warning. What is chosen over it would not reach its checks | Every steel wall on the way down has to take its loads from the path | - | #144 |
-| CFS-P6-08 | **Proposed** | 600 checks and 20,000 combinations unless stated. Past either, the result says it stopped | About 30 ms a check. Four stories took 191 | A result cut short is never called the lightest | Taller or more varied buildings are met | - |
-| CFS-P6-09 | **Proposed** | Putting one on is a separate step, one edit over every set, refused if the path, a set, a support or the choices have changed | Follows CFS-P5-08 | Acceptances go stale and are never renewed. One undo takes it all back | - | #144 |
-| CFS-P6-10 | **Proposed. Adds a warning** | A new model check, `struct.cfs_wall_path_loads`, finds a steel wall with loads stated by hand that are over 2% less than a path brings it | A wall can still pass for what it was told after a floor is put over it | Only walls on a path in the model. The lesser of the two editions counts, so the choice of edition is never what is reported | It proves noisy on real models | - |
-| CFS-P6-11 | **Proposed** | On a tied gable each rafter's load goes to its low wall, with a warning that the ties have to take the thrust | The roof's own checks give the tie's force. It is how wood roofs are carried already | A ridge beam's half goes to its posts | - | #144 |
-| CFS-P6-12 | **Open question. Nothing changed** | Where loads are stated by hand, what a stud bears on (`systems.anchors.bearingLb`) is checked for full-height studs and not for jacks. From a path, jacks count too | Found while building this. Counting them could fail walls that pass today, so it needs the owner's word | A jack beside a wide opening can bear more than any stud. By hand, that isn't seen | The owner decides | #144 |
+| CFS-P6-01 | **Approved 2026-12-31**, for the load paths and stated strengths described | A steel wall can take each member's load from the gravity path, where it lands (`cfs-takedown.ts`). It goes to the stud in line, or to the two either side as a lever along the track, which is checked for bending | Rejected: spreading a floor's or roof's load along the wall. Joists or rafters that miss the studs would read as fine | Many walls whose joists don't line up with studs will fail at the top track, which is what S240 B1.2.3 is about. Two pieces of track or a load beam aren't modeled | A distribution member is added over the studs | #144 |
+| CFS-P6-02 | **Approved 2026-12-31.** Conditions of transfer it doesn't cover stay open | An upper wall's studs and jacks come down on the wall below where each stands, through the floor only against a stated strength (`takedown.throughFloor`) | Rejected: taking the rim or blocking to be enough | A stacked wall stays open until that is stated | Blocking and stiffeners in the floor's depth are designed here | #144 |
+| CFS-P6-03 | **Approved 2026-12-31**, on condition that the self-weight counted is named, isn't counted twice, and that uplift has a justified least dead load. All three are done | [What dead load is and where it counts](#what-dead-load-is-and-where-it-counts). A wall's own weight is stated in psf on the wall. Floor and roof dead loads are taken to have their framing's weight in them. Against uplift, only the share of the dead load stated as surely there counts (`takedown.leastDead`) | Rejected: adding the framing's weight to a load that most engineers have already allowed for it in; taking the whole dead load to hold a wall down, since one stated high is safe for a stud pressed down and unsafe for one lifted; and a default share, which nobody has justified | With no share stated none counts, and a lifted wall stays open. A dead line load along a wall that states its own weight is an error until it is taken out or said to be something else (`notOwnWeight`). None of it follows the sizes chosen, so a lighter choice is checked for no less. The program can't tell whether a stated load does have the framing in it | The owner wants dead loads by layers | #144 |
+| CFS-P6-04 | **Approved 2026-12-31**, for the loads listed | Combinations are ASCE 7-16's or -22's, as the wall states, by the wall's method. They take dead, floor live, roof live, snow, and wind down and up. Live load is also placed on some spans of a continuous member | The combinations are the ones wood framing already uses. Rejected: a default edition | **Not included: seismic, rain, flood, soil and ice.** Live load isn't reduced for area, and isn't placed on some rooms and not others beyond one continuous member. Every comparison and its schedule say so | A load case is added to the path | #144 |
+| CFS-P6-05 | **Approved 2026-12-31** | Sets are chosen together by the least total steel weight, each checked by its own engine under what is over it (`cfs-building.ts`) | Follows CFS-P5-01 and -02. Rejected: a solver, and choosing each set alone and then checking | It is exact among what is listed, and held to every combination tried one by one. It finds nothing that isn't listed | The owner wants another objective | #144 |
+| CFS-P6-06 | **Approved 2026-12-31**, with sizes the engineer defines | A group of walls the engineer names has to take the same size. What that adds is given in pounds | Rejected: a penalty in the weight for each other size, whose amount nobody has stated, and grouping walls unasked | Where no size passes in every wall, none is recommended. Kings, jacks and headers may still differ, and are counted apart | The owner states what another size costs | #144 |
+| CFS-P6-07 | **Approved 2026-12-31** | A set whose loads are stated by hand, or a floor or roof stated for less than the path puts on it, leaves the whole open | Rejected: passing it with a warning. What is chosen over it would not reach its checks | Every steel wall on the way down has to take its loads from the path | - | #144 |
+| CFS-P6-08 | **Approved 2026-12-31**, saying where it was cut short | 600 checks and 20,000 combinations unless stated. Past either, the result says it stopped | About 30 ms a check. Four stories took 191 | A result cut short is never called the lightest | Taller or more varied buildings are met | - |
+| CFS-P6-09 | **Approved 2026-12-31** | Putting one on is a separate step, one edit over every set, refused if the path, a set, a support or the choices have changed | Follows CFS-P5-08 | Acceptances go stale and are never renewed. One undo takes it all back | - | #144 |
+| CFS-P6-10 | **Approved 2026-12-31. Adds a warning** | A new model check, `struct.cfs_wall_path_loads`, finds a steel wall with loads stated by hand that are over 2% (and over 1 lb, or 1 plf on a header) less than a path brings it | A wall can still pass for what it was told after a floor is put over it. Loads are rounded when typed, which is all the 2% is for | **The 2% is when the warning speaks, and no strength tolerance.** No check allows a member any load over its strength, and nothing here changes one. A wall 1% short of its load isn't warned about, so a wall at a ratio of 1.00 for what is stated could be at 1.01 for the path's load. Taking the loads from the path removes that. The lesser of the two editions counts | It proves noisy on real models | - |
+| CFS-P6-11 | **Approved 2026-12-31**, for the ties and the assumptions stated here | On a tied gable each rafter's load goes to its low wall, with a warning that the ties have to take the thrust | The roof's own checks give the tie's force. It is how wood roofs are carried already | A ridge beam's half goes to its posts | - | #144 |
+| CFS-P6-12 | **Approved 2026-12-31, done. Changes results** | Where loads are stated by hand, what stands on the bottom track (`systems.anchors.bearingLb`) is checked for an opening's jacks as well as for the full-height studs. The heaviest is what counts, and the check names it | The jacks' own strength was already checked for that load, and they stand on the same track. Rejected: leaving it, which passes a bearing that a wide opening's jacks overload | [What it changes, and which acceptances](#what-cfs-p6-12-changes). A wall with no load stated over an opening has this left open. The strength is the engineer's stated one: nothing here works out a track, a slab or a plate | - | #144 |
+
+### What dead load is, and where it counts
+
+| Weight | Where it is stated | Pressing down | Against uplift |
+| --- | --- | --- | --- |
+| Floor and roof: finishes, deck and their framing | The path's `floorLoads.dead` and `roofLoads.dead`, one psf each | All of it, once | `leastDead.fraction` of it, at the wall it bears on |
+| A wall's own: studs, track, board | `takedown.ownWeight`, psf of its face less its openings | All of it, once, at that wall and everything under it | None at that wall, since it hangs below the tops of its own studs. At the walls under it, `leastDead.fraction` |
+| Brick, a rim, a chimney | The path's `addedLoads`, each with its source | All of it | `leastDead.fraction` |
+| The weight of the sizes a search chooses | Nowhere. The pounds reported are steel to buy, not load | Not added | Not added |
+
+Two things are left to the engineer. One is whether a floor's or a roof's psf does include its framing. The other is
+the share that is surely there: a dead load is usually rounded up, and what was allowed for a future finish or for
+equipment isn't holding anything down yet. The 0.6 and 0.9 of ASCE 7 are applied on top of that share, not in place of it.
+Dead load that lifts by itself, at the back end of a cantilever, is never reduced.
+
+By hand, for 30 psf up and 12 psf dead on the 108 sq ft of roof over one wall, ASD: with all of the dead load
+0.6 x 30 - 0.6 x 12 = 10.8 psf, 1,166 lb. With three quarters of it 12.6 psf, 1,361 lb. With none 18 psf, 1,944 lb.
+
+### What CFS-P6-12 changes
+
+A jack carries half of the load along its header, shared with the other jacks on its side. For the same load along the
+whole wall, one 48 in window's jack against a stud at 16 in:
+
+| Loads, plf | Stud, lb | Jack, lb | Bearing was checked for | Now |
+| --- | --- | --- | --- | --- |
+| 450 by ASD | 450 x 1.333 = 600 | 450 x 51.25 / 12 / 2 = 961 | 600 | 961 |
+| 675 by LRFD | 900 | 1,441 | 900 | 1,441 |
+
+In 80 made-up walls (openings of 36 to 120 in, one or two jacks a side, studs at 16 or 24 in, S240-15 and -20, ASD and
+LRFD), the load this check is made for went up in 56 of them, the same 14 of 20 for each edition and method. The most was 3.85 times, at a
+120 in opening with one jack a side. The ratio is the same for both editions, whose rule here is the same, and for both
+methods where both loads are factored alike. No strength moved, and no other check. How many real walls go over isn't
+known: it depends on the bearing strength stated for each.
+
+| Where | Was | Now |
+| --- | --- | --- |
+| S-631, south wall, 4,000 lb stated | 629 lb, 0.16 | 961 lb, 0.24. Passes |
+| Example `steel-stud-systems`, 4,000 lb stated | 600 lb, 0.15 | 961 lb, 0.24. Passes |
+| S-631's other walls, S-661, the other examples | No bearing strength stated, or loads from a path | As they were |
+
+**Accepted walls it reaches.** One accepted before 2026-12-31 that has its loads stated by hand and
+`systems.anchors.bearingLb` stated, where an opening's jack presses harder than every full-height stud or has no load stated. It reads as
+accepted for something out of date, its sheet prints ACCEPTED BEFORE A CHECK WAS CORRECTED: CHECK IT AGAIN, and a
+`choice-corrected` finding names the openings. That includes walls whose bearing still passes, since its ratio is not the
+one that was accepted. No other acceptance moves.
+
+1. List them with a script that reads `structural.steelWalls(ctx)` and keeps those with a `choice-corrected` finding.
+2. Compare the bearing under the jacks named with what the detail holds. Add jacks, a bearing plate or a better detail where it fails.
+3. Accept the wall again. Nothing does that by itself, and a sheet already issued doesn't change.
+
+The same finding covers CFS-P4-02, and says which of the two corrections an acceptance missed. No wall in the Showcase
+was accepted. Models kept elsewhere were not looked at.
+
+**Still not in this check:** a full-height stud with loads of its own (`design.members`) presses on the track with
+them, and the check takes only its share of the wall's. Its own row is checked for all of it. Found while doing this, and left as it was.
 
 ## What is left for someone other than the author
 

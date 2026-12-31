@@ -1122,7 +1122,8 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     const node = wallNode(wallId);
     if (!node) continue;
     weights.push({ wall: wallId, psf: down.ownWeight.psf, source: down.ownWeight.source });
-    if (settings.added.some((l) => l.on === wallId && l.case === "dead" && l.plf !== undefined)) findings.push({ code: "wall-weight-twice", severity: "warning", ids: [el.id, wallId], message: `Wall ${wallId} states its own weight, and an added dead load runs along it too. Check that the added load is not the wall's weight again.` });
+    const again = settings.added.filter((l) => l.on === wallId && l.case === "dead" && l.plf !== undefined && !l.not_own_weight);
+    if (again.length) findings.push({ code: "wall-weight-twice", severity: "error", ids: [el.id, wallId], message: `Wall ${wallId} states its own weight, and dead load ${again.map((l) => l.id).join(", ")} runs along it too, so its weight may be in twice. Take it out, or say that it is something else (notOwnWeight).` });
     const length = Math.hypot(node.b.x - node.a.x, node.b.y - node.a.y);
     const clear = openingsOf(elements, wall).map((o) => ({ u0: o.centerMm - o.widthMm / 2, u1: o.centerMm + o.widthMm / 2, heightMm: o.heightMm }));
     const cuts = [...new Set([0, length, ...clear.flatMap((o) => [o.u0, o.u1]).filter((u) => u > 0 && u < length)])].sort((x, y) => x - y);

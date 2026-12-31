@@ -4,7 +4,7 @@ What the program does to carry gravity loads down through a steel building and t
 its roofs, floors and walls together, what was there before, and what was checked. Written
 2026-12-30 by one coding agent. The decisions are
 [CFS-P6-01 to -12](../../structural-decisions/steel-verification.md#framing-chosen-together).
-All of them are proposed. The same agent wrote the code, its tests and the hand counts below,
+The owner approved all of them on 2026-12-31, some with conditions. The same agent wrote the code, its tests and the hand counts below,
 so none of this is independent verification, which #144 stays open for.
 
 It adds no strength equation. Each set is framed and checked by the code that does it alone.
@@ -34,8 +34,11 @@ It adds no strength equation. Each set is framed and checked by the code that do
 5. Live load is also put on some of a continuous member's spans and not others, where that brings more.
 6. Each member takes the worst of the ASCE 7 combinations, down and up, for the edition and method the wall states.
 
-A wall is left open where any of this can't be read, where its own weight isn't stated, or where the same
-load is stated by hand as well.
+Against uplift, only the share of the dead load that is stated as surely there counts (`takedown.leastDead`), and
+none of the wall's own. [What dead load is, and where it counts](../../structural-decisions/steel-verification.md#what-dead-load-is-and-where-it-counts).
+
+A wall is left open where any of this can't be read, where its own weight isn't stated or may be in twice, where it
+is lifted and no least dead load is stated, or where the same load is stated by hand as well.
 
 ## How sets are compared
 
@@ -75,7 +78,8 @@ count: 16,025 lb dead, 12,800 lb live and 10,800 lb snow on its two footings.
 
 | Case | What it shows |
 | --- | --- |
-| Uplift | 0.6 of 30 psf up less 0.6 of the dead load leaves 1,166 lb on the upper wall, and stays open until its screws, ties and hold-downs are stated |
+| Uplift | 0.6 of 30 psf up less 0.6 of the dead load leaves 1,166 lb on the upper wall with all of the dead load counted, 1,361 lb with three quarters and 1,944 lb with none. It stays open until a share is stated, and its screws, ties and hold-downs |
+| A wall's weight in twice | A dead line load along a wall that states its own weight is an error until it is said to be something else |
 | Opening under loads | Everything over the door reaches the jacks through its header |
 | Rafters at 24 in on studs at 16 in | The loads miss the studs, and the track over them is checked for it and fails |
 | Every combination, one by one | 32 combinations put on the model and checked in turn. The search finds the same lightest |
@@ -104,6 +108,7 @@ track of the lower walls.
 - Trusses and girders that change with the search, and joists turned to bear elsewhere.
 - Dead loads are the ones stated and are taken to have the framing's weight in them. They don't
   follow the sizes chosen, so a lighter choice is checked for no less.
+- Seismic, rain, flood, soil and ice loads aren't on the path.
 - Live load isn't reduced for area. State the reduced load.
 - A drift that rests on a wall's stiffness, and floors that share load by theirs.
 - Nothing is priced. No wall, opening or support is moved, and no wall is taken to bear that isn't stated to.

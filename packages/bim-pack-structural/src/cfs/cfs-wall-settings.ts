@@ -84,6 +84,11 @@ const design = z.strictObject({
     path: z.string().trim().min(1).max(80), asce7: z.enum(["2016", "2022"]),
     /** Of the wall, on its face. The path carries it down from here, so it is stated nowhere else. */
     ownWeight: z.strictObject({ psf: z.number().finite().nonnegative().max(200), source: words }).optional(),
+    /**
+     * The share of the dead load over this wall that is surely there to hold it down, and why. A dead load stated high is safe for
+     * a stud pressed down and not for one lifted, so without this none of it is counted against uplift.
+     */
+    leastDead: z.strictObject({ fraction: z.number().finite().min(0).max(1), source: words }).optional(),
     /** What passes one stud's load through the floor from a wall above: blocking, stiffeners or squash blocks, and any tie. */
     throughFloor: z.strictObject({ availableLb: z.number().finite().positive().max(1e6), upliftLb: z.number().finite().positive().max(1e6).optional(), source: words }).optional(),
   }).optional(),
