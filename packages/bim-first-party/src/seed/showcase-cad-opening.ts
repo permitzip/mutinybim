@@ -133,6 +133,7 @@ export function showcaseCadOpeningSetup(): readonly Command[] {
       system: { id: DUCT_SYSTEM_ID, kind: "supply_air", name: "Supply air (A-1263 synthetic)" },
       from: { kind: "part", partId: CAD_OPENING_AHU_ID, connectorId: "supply" },
       points: [at(2950, 650)],
+      capEnd: true,
     },
   ];
 }
@@ -149,10 +150,11 @@ export function showcaseCadOpeningSheet(model: ModelState, run: CadOpeningRunner
   if (face.ok || arc.ok) throw new Error("A-1263: the wall face line and the arc chord must both be refused.");
 
   const ductSegs = elementsOfKind(model.elements, "run_segment").filter((s) => s.id.startsWith(DUCT_PREFIX));
+  const ductFittings = elementsOfKind(model.elements, "run_fitting").filter((f) => f.id.startsWith(DUCT_PREFIX));
   const passingDuct = ductSegs[0];
   if (!passingDuct) throw new Error("A-1263: missing synthetic supply duct passing through OP-1.");
 
-  const groupIds = [WALL_ID, OPENING_ID, CAD_OPENING_AHU_ID, ...ductSegs.map((s) => s.id)];
+  const groupIds = [WALL_ID, OPENING_ID, CAD_OPENING_AHU_ID, ...ductSegs.map((s) => s.id), ...ductFittings.map((f) => f.id)];
   const openingCmds: readonly Command[] = [
     placed.command,
     { type: "assign_elements_to_group", groupId: CAD_OPENING_GROUP, ids: groupIds },
