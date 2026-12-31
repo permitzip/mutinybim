@@ -382,10 +382,11 @@ export interface ElementCore extends ClassifiedCore {
   readonly installStatus?: InstallStatusRecord;
 }
 
-/** One step of an element's installed status: the day (YYYY-MM-DD) and, when given, who recorded it. */
+/** One step of an element's installed status: the day (YYYY-MM-DD), optional recorder, and optional concise provenance note. */
 export interface InstallStepRecord {
   readonly on: string;
   readonly by?: string;
+  readonly note?: string;
 }
 
 /** An element's installed status: each step keeps its own day, so recording the inspection never erases the install. No record: not started. */
