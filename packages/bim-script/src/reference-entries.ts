@@ -9053,6 +9053,22 @@ export default defineScript({
     topics: ["nfpa 13", "fire sprinkler calc block", "hydraulic calculation sheet", "sprinkler sheet block", "placeCalcBlock", "plumbing.fire_hydraulics", "water supply margin"],
   },
   {
+    name: "plumbing.oilInterceptor",
+    summary: "Sizes and verifies a sand and oil separator / interceptor per IPC §1003.4, ASPE Vol. 2, and API Publication 421 (`plumbing.oil_interceptor`): checks drained floor-area static volume (6 cu ft first 100 sq ft + 1 cu ft per additional 100 sq ft), 24 in minimum liquid depth, 18 in water seal, 2 in minimum vent, hydraulic elevator oil reservoir containment, Stokes' Law oil droplet rise velocity and surface area (with optional coalescing plate pack), horizontal velocity limit, and net hydraulic retention time with sediment storage allowance.",
+    signature: "oilInterceptor(ctx: ScriptContext, spec: OilInterceptorSpec): OilInterceptorResult",
+    example: layout(`    const res = plumbing.oilInterceptor(ctx, {\n      service_mode: "repair_garage",\n      drained_area_sqft: 2500,\n      design_flow_gpm: 25,\n      oil_sg: 0.85,\n      provided_volume_gal: 500,\n      liquid_depth_in: 36,\n      vent_diameter_in: 2,\n    });\n    ctx.report("Oil interceptor sizing", { status: res.status, requiredGal: res.requiredVolumeGal, hrtMin: res.actualRetentionMin, recommendedGal: res.recommendedStandardSizeGal });`, '{ calc: ["plumbing.oil_interceptor"] }'),
+    topics: ["oil interceptor", "sand oil separator", "oil water separator", "ipc 1003.4", "api 421", "stokes law", "car wash separator", "repair garage interceptor", "hydraulic elevator pit oil", "coalescing plate pack", "retention time"],
+    searchPhrases: ["sand and oil interceptor sizing", "ipc 1003.4 oil separator", "api 421 oil water separator stokes law"],
+  },
+  {
+    name: "plumbing.oilInterceptorBlock",
+    summary: "Places a live IPC §1003.4 / ASPE Vol. 2 / API 421 sand and oil interceptor sizing calculation sheet block (`plumbing.oil_interceptor`) on a sheet with design basis inputs, compliance check table, and standard commercial separator recommendation (`PASS`/`FAIL`). Validates all inputs through `plumbing.oil_interceptor` before placing.",
+    signature: "oilInterceptorBlock(ctx: ScriptContext, spec: OilInterceptorBlockSpec): OilInterceptorBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "P-515", name: "SAND & OIL INTERCEPTOR SIZING" });\n    const placed = plumbing.oilInterceptorBlock(ctx, {\n      sheet,\n      at: { x: units.mm(25), y: units.mm(25) },\n      mark: "OI-1",\n      inputs: {\n        service_mode: "repair_garage",\n        drained_area_sqft: 2500,\n        design_flow_gpm: 25,\n        oil_sg: 0.85,\n        provided_volume_gal: 500,\n        liquid_depth_in: 36,\n        vent_diameter_in: 2,\n      },\n    });\n    ctx.report("Placed oil interceptor block", { itemId: placed.itemId, status: placed.result.status, recommendedGal: placed.result.recommendedStandardSizeGal });`, '{ kinds: ["sheet"], calc: ["plumbing.oil_interceptor"] }'),
+    topics: ["oil interceptor block", "sand oil separator sheet", "oil water separator calc block", "ipc 1003.4 sheet", "placeCalcBlock", "plumbing.oil_interceptor"],
+    searchPhrases: ["oil interceptor calc sheet block", "sand oil separator calculation sheet"],
+  },
+  {
     name: "plumbing.connectCombustionVent",
     summary: "Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.",
     signature: "connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult",

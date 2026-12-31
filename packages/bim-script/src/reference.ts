@@ -17350,6 +17350,107 @@ export interface FireHydraulicsBlockResult {
   readonly result: FireHydraulicsResult;
 }
 
+export type OilInterceptorServiceMode =
+  | "parking_garage"
+  | "repair_garage"
+  | "car_wash"
+  | "hydraulic_elevator"
+  | "industrial_wash_bay"
+  | "custom";
+export interface OilInterceptorSpec {
+  readonly service_mode?: OilInterceptorServiceMode;
+  readonly drained_area_sqft?: number;
+  readonly design_flow_gpm?: number;
+  readonly floor_drain_count?: number;
+  readonly floor_drain_gpm_each?: number;
+  readonly hose_station_count?: number;
+  readonly hose_station_gpm_each?: number;
+  readonly additional_flow_gpm?: number;
+  readonly elevator_oil_reservoir_gal?: number;
+  readonly oil_sg?: number;
+  readonly water_temp_f?: number;
+  readonly droplet_diameter_microns?: number;
+  readonly turbulence_factor?: number;
+  readonly min_retention_min?: number;
+  readonly sediment_storage_pct?: number;
+  readonly min_oil_storage_pct?: number;
+  readonly provided_volume_gal?: number;
+  readonly provided_oil_storage_gal?: number;
+  readonly liquid_depth_in?: number;
+  readonly water_seal_in?: number;
+  readonly vent_diameter_in?: number;
+  readonly length_ft?: number;
+  readonly width_ft?: number;
+  readonly surface_area_ft2?: number;
+  readonly aspect_ratio_l_to_w?: number;
+  readonly coalescing_plate_pack?: boolean;
+  readonly coalescing_area_factor?: number;
+}
+export interface OilInterceptorCheckRow {
+  readonly key: string;
+  readonly label: string;
+  readonly provided: string;
+  readonly required: string;
+  readonly pass: boolean;
+  readonly basis: string;
+}
+export interface OilInterceptorChecks {
+  readonly volumeOk: boolean;
+  readonly depthOk: boolean;
+  readonly waterSealOk: boolean;
+  readonly retentionOk: boolean;
+  readonly stokesSurfaceOk: boolean;
+  readonly horizontalVelocityOk: boolean;
+  readonly oilStorageOk: boolean;
+  readonly ventOk: boolean;
+  readonly overallPass: boolean;
+}
+export interface OilInterceptorResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly serviceMode: OilInterceptorServiceMode;
+  readonly serviceLabel: string;
+  readonly flowSource: "explicit" | "derived";
+  readonly designFlowGpm: number;
+  readonly designFlowCfm: number;
+  readonly drainedAreaSqft: number;
+  readonly ipcMinVolumeFt3: number;
+  readonly ipcMinVolumeGal: number;
+  readonly stokesRiseVelocityFpm: number;
+  readonly requiredSurfaceAreaFt2: number;
+  readonly providedSurfaceAreaFt2: number;
+  readonly horizontalVelocityFpm: number;
+  readonly maxHorizontalVelocityFpm: number;
+  readonly effectiveLiquidVolumeGal: number;
+  readonly actualRetentionMin: number;
+  readonly requiredVolumeGal: number;
+  readonly governingVolumeBasis: "ipc_area" | "retention_time" | "stokes_surface" | "elevator_oil_reservoir";
+  readonly recommendedStandardSizeGal: number;
+  readonly volumeAutoSelected: boolean;
+  readonly evaluatedVolumeGal: number;
+  readonly requiredOilStorageGal: number;
+  readonly providedOilStorageGal: number;
+  readonly checks: OilInterceptorChecks;
+  readonly checkRows: readonly OilInterceptorCheckRow[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface OilInterceptorBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: OilInterceptorSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface OilInterceptorBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.oil_interceptor";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: OilInterceptorResult;
+}
+
 export interface HotWaterLoopSpec {
   /** The water heater. */
   readonly heater: string;

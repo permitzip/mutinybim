@@ -90,6 +90,23 @@ export type {
   FireSystemType,
   FireWaterSupplySpec,
 } from "./kit-fire-hydraulics";
+import {
+  oilInterceptor,
+  oilInterceptorBlock,
+  type OilInterceptorBlockResult,
+  type OilInterceptorBlockSpec,
+  type OilInterceptorResult,
+  type OilInterceptorSpec,
+} from "./kit-oil-interceptor";
+export type {
+  OilInterceptorBlockResult,
+  OilInterceptorBlockSpec,
+  OilInterceptorCheckRow,
+  OilInterceptorChecks,
+  OilInterceptorResult,
+  OilInterceptorServiceMode,
+  OilInterceptorSpec,
+} from "./kit-oil-interceptor";
 import { READ_FIXTURE_SYMBOLS_OPTIONS, readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
@@ -3558,6 +3575,28 @@ export const plumbing = {
    */
   fireHydraulicsBlock(ctx: ScriptContext, spec: FireHydraulicsBlockSpec): FireHydraulicsBlockResult {
     return fireHydraulicsBlock(ctx, spec);
+  },
+
+  /**
+   * IPC §1003.4, ASPE Vol. 2, and API Publication 421 sand and oil separator /
+   * interceptor sizing calculation (`plumbing.oil_interceptor`): static drained
+   * floor-area volume, minimum liquid depth/water seal/vent compliance,
+   * hydraulic elevator oil reservoir containment, Stokes' Law gravity rise
+   * velocity and surface area (with optional coalescing media), horizontal
+   * velocity, and hydraulic retention time net of sediment storage.
+   */
+  oilInterceptor(ctx: ScriptContext, spec: OilInterceptorSpec): OilInterceptorResult {
+    return oilInterceptor(ctx, spec);
+  },
+
+  /**
+   * Validates and places a live IPC §1003.4 / ASPE Vol. 2 / API 421 sand and
+   * oil interceptor sizing calculation block (`plumbing.oil_interceptor`) on a
+   * sheet with design basis inputs, compliance check table, and recommended
+   * standard commercial separator size.
+   */
+  oilInterceptorBlock(ctx: ScriptContext, spec: OilInterceptorBlockSpec): OilInterceptorBlockResult {
+    return oilInterceptorBlock(ctx, spec);
   },
 
   /**

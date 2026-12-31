@@ -4649,6 +4649,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "oil-interceptor-sizing",
+    title: "IPC 1003.4 sand and oil interceptor sizing with side-by-side live sheet blocks",
+    builds: "Sizes sand and oil separators per IPC 1003.4, ASPE Vol. 2, and API 421 Stokes' Law for an auto repair garage, an undersized car wash bay, a hydraulic elevator pit, and a shallow service bay, then places two side-by-side live calculation blocks (OI-1 and OI-2) on sheet P-515 with a Provenance Storybook note.",
+    topics: ["oil interceptor", "sand oil separator", "oil water separator", "ipc 1003.4", "api 421", "stokes law", "car wash separator", "repair garage", "hydraulic elevator pit", "plumbing.oilInterceptor", "plumbing.oilInterceptorBlock", "P-515"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));
