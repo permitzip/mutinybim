@@ -4,6 +4,156 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Firm and project rule settings per stage (author, review, issue)
+
+Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable: true on no-host, shows project attempts to lower a firm floor or clear requireAvailable refused in plain words, raises a project stage floor cleanly, and runs checks at review vs issue stage.
+
+Run it: `npm run example -- stage-rule-settings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stage-rule-settings.ts`](../../packages/bim-script/examples/stage-rule-settings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Firm and project check rule settings per stage (author, review, issue):
+ * - Firm sets severity floors (`review: "warning"`, `issue: "error"`) on `labels-collide-on-sheet`,
+ *   and `requireAvailable: true` on `no-host` so an unavailable required check fails with an error
+ *   finding instead of silently passing.
+ * - Stage floors raise severity only (`info` → `warning` → `error`) and never lower a finding;
+ *   omitting `stage` preserves default behavior.
+ * - Project settings can raise a firm stage floor or add a floor on a stage the firm left unset,
+ *   but lowering a firm stage floor, disabling a firm-staged/required rule, or clearing
+ *   `requireAvailable: false` is refused in plain words when set.
+ */
+import { building, checks, defineScript, documents, units } from "@permitzip/bim-script";
+
+const LABEL_RULE = "labels-collide-on-sheet";
+const HOST_RULE = "no-host";
+
+const square = (x: number, y: number, w: number) => [
+  { x: units.ft(x), y: units.ft(y) },
+  { x: units.ft(x + w), y: units.ft(y) },
+  { x: units.ft(x + w), y: units.ft(y + w) },
+  { x: units.ft(x), y: units.ft(y + w) },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Configure firm stage floors and verify project cannot lower them");
+    ctx.note({
+      publicNote:
+        "Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable on no-host, verifies project lowering is refused, raises project author floor, and checks at review vs issue stage.",
+    });
+
+    const level = building.level(ctx, { name: "Stage Rule Sample L1", elevation: units.ft(0) });
+    building.space(ctx, { level, number: "R-994A", name: "Office", outline: square(2, 2, 12) });
+    building.space(ctx, { level, number: "R-994B", name: "Storage", outline: square(6, 6, 4) });
+    const plan = documents.planView(ctx, { level, name: "Stage Rule Sample Plan", scale: 48 });
+    const sheet = documents.sheet(ctx, { number: "G-994", name: "STAGE RULE SETTINGS SAMPLE", discipline: "general" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });
+
+    // 1. Firm sets per-stage severity floors and requireAvailable.
+    checks.configureRules(ctx, {
+      layer: "firm",
+      rules: {
+        [LABEL_RULE]: { stages: { review: "warning", issue: "error" } },
+        [HOST_RULE]: { stages: { issue: "error" }, requireAvailable: true },
+      },
+      note: "Firm stage floors for review and issue gates",
+    });
+
+    // 2. Project attempting to lower a firm floor or clear requireAvailable is refused in plain words.
+    let lowerRefusal = "";
+    try {
+      checks.configureRules(ctx, {
+        layer: "project",
+        rules: { [LABEL_RULE]: { stages: { review: "info" } } },
+      });
+    } catch (err) {
+      lowerRefusal = err instanceof Error ? err.message : String(err);
+    }
+
+    let clearAvailableRefusal = "";
+    try {
+      checks.configureRules(ctx, {
+        layer: "project",
+        rules: { [HOST_RULE]: { requireAvailable: false } },
+      });
+    } catch (err) {
+      clearAvailableRefusal = err instanceof Error ? err.message : String(err);
+    }
+
+    // 3. Project can add a floor on an unset stage (author) or raise above the firm's floor.
+    checks.configureRules(ctx, {
+      layer: "project",
+      rules: {
+        [LABEL_RULE]: { stages: { author: "info" } },
+      },
+      note: "Project adds author stage floor while preserving firm review/issue floors",
+    });
+
+    const severitiesAt = (stage?: "author" | "review" | "issue") =>
+      [
+        ...new Set(
+          checks
+            .clashes(ctx, {
+              ruleset: "documents",
+              ids: [sheet],
+              onlyRules: [LABEL_RULE],
+              ...(stage ? { stage } : {}),
+              maxFindings: 100,
+            })
+            .filter((f) => f.rule === LABEL_RULE)
+            .map((f) => f.severity),
+        ),
+      ];
+
+    // Omitting stage preserves default severity; author ("info") never lowers the natural warning;
+    // review holds at warning; issue raises the warning to error.
+    const defaultSeverities = severitiesAt();
+    const authorSeverities = severitiesAt("author");
+    const reviewSeverities = severitiesAt("review");
+    const issueSeverities = severitiesAt("issue");
+
+    // When no-host cannot run (e.g. a model with no ceilings), requireAvailable: true emits an error finding.
+    const hostCheck = checks.clashReport(ctx, {
+      onlyRules: [HOST_RULE],
+      stage: "issue",
+      scope: "all",
+      detail: "compact",
+    });
+
+    ctx.report("Refused project attempts to weaken firm floor", {
+      lowerStageFloor: lowerRefusal,
+      clearRequireAvailable: clearAvailableRefusal,
+    });
+    ctx.report("Label collision severities by stage", {
+      omitted: defaultSeverities,
+      author: authorSeverities,
+      review: reviewSeverities,
+      issue: issueSeverities,
+    });
+    ctx.report("Required availability check (no-host at issue stage)", {
+      total: hostCheck.total,
+      bySeverity: hostCheck.by_severity,
+      firstFinding: hostCheck.findings?.[0]?.message ?? null,
+    });
+    ctx.report(
+      "Effective rules at issue stage",
+      checks.rules(ctx, { ids: [LABEL_RULE, HOST_RULE], stage: "issue" }).map((r) => ({
+        id: r.id,
+        defaultSeverity: r.defaultSeverity,
+        severity: r.severity,
+        stages: r.stages,
+        requireAvailable: r.requireAvailable,
+        setBy: r.setBy,
+      })),
+    );
+  },
+});
+```
+
 ## Mount a device on a wall's end and on a joined outer corner
 
 Builds an L-corner of two 150 mm walls, places a switch on the free end face (side: "end") and a sensor on the outer corner stretch past the wall's centreline end (along: -40 mm), lengthens the wall to show the wall-end switch follows automatically, and confirms building.hostReview treats both as sound.
@@ -7240,8 +7390,9 @@ import { defineScript } from "@permitzip/bim-script";
 // A script on an open proposal reads the same models with reads: { linked: true }
 // and its preview names them as linked_revisions (see branch-linked-register).
 // To pin a run on the proposal to exactly this registration, use the complete
-// reported array as reads.linkedRevisions: an edit, a report with reads.all,
-// documents.renderSheet(ctx, "M-101") or
+// reported array as reads.linkedRevisions: an edit (when you can edit the copy),
+// a report with reads.all (including view-only readers on an open proposal without
+// branch write access), linkedPoints, documents.renderSheet(ctx, "M-101") or
 // documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
 // Without the pin, sheet pictures and PDFs draw the plans Main registers now.
 // Never use model_reference IDs.
@@ -11956,6 +12107,134 @@ export default defineScript({
     const lift = routes.connectInto(ctx, { from: [{ elementId: pump.id, port: "out" }], into: main.segment(1) });
     ctx.report("condensate-pump", { pump: pump.id, lift });
     ctx.label("FCU-L1 drains to pump CP-L1, which lifts to the overhead drain");
+  },
+});
+```
+
+## Pumped condensate to a storm outfall across levels
+
+Drains an upper-level AHU's 3/4 in. primary condensate by gravity into a 1/4 in. condensate pump inlet, lifts the discharge across levels via routes.connectInto into a Level 1 stack, reads resolved startHeight/endHeight off a sloped branch's RouteHandle, and terminates the main on a drain outfall terminal (builtin:plumbing-drain-outfall@1, to_storm) with zero open ends.
+
+Run it: `npm run example -- pumped-condensate-outfall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pumped-condensate-outfall.ts`](../../packages/bim-script/examples/pumped-condensate-outfall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Pumped condensate drain to a storm outfall terminal across levels (#1122).
+// Run with `bim_run_script` or `npm run example -- pumped-condensate-outfall`.
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+const at = (x: number, y: number) => ({ x: ft(640 + x), y: ft(690 + y) });
+const AHU_TYPE = "example.ahu-condensate-1122";
+const SMALL_PUMP_TYPE = "example.condensate-pump-quarter-in";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Route an upper-level AHU primary condensate drain into a pump, across levels into a stack, and out to a storm outfall terminal." },
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const L1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const L2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
+
+    // Synthetic AHU (3/4" gravity primary drain) and condensate pump (1/4" gravity inlet, 3/4" pumped discharge).
+    const ahuDef = parts.part("Air handling unit", { category: "mechanical_equipment", type: "Condensate demo" });
+    ahuDef.box({ length: inch(40), width: inch(20), height: inch(24) });
+    ahuDef.connector("front", { id: "condensate", label: "Primary condensate", domain: "pipe", systemKind: "condensate", shape: "round", diameter: inch(0.75), flowDirection: "out" });
+
+    const pumpDef = parts.part("Condensate pump", { category: "pipe_accessory", type: "1/4 in. inlet demo" });
+    pumpDef.box({ length: inch(10), width: inch(6), height: inch(6) });
+    pumpDef.connector("back", { id: "in", label: "Pump inlet", domain: "pipe", systemKind: "condensate", shape: "round", diameter: inch(0.25), flowDirection: "in" });
+    pumpDef.connector("top", { id: "out", label: "Pumped discharge", domain: "pipe", systemKind: "condensate", shape: "round", diameter: inch(0.75), flowDirection: "out" });
+
+    ctx.edit({
+      type: "save_part_types",
+      label: "Condensate demo parts",
+      types: [
+        { typeId: AHU_TYPE, definition: ahuDef.build() },
+        { typeId: SMALL_PUMP_TYPE, definition: pumpDef.build() },
+      ],
+    });
+
+    const system = { id: "cd-outfall-demo", kind: "condensate", name: "Condensate Drain" } as const;
+    const slope = { rise: inch(0.25), per: ft(1) };
+    const pipe34 = routes.pipe(inch(0.75), "pvc");
+    const pipe15 = routes.pipe(inch(1.5), "pvc");
+
+    // 1. Outfall terminal on Level 1 (to storm), fed by a main and a multi-story stack hosted on Level 1.
+    const outfall = equipment.place(ctx, {
+      level: L1,
+      type: "builtin:plumbing-drain-outfall@1",
+      at: at(30, 6),
+      height: ft(2),
+      mark: "POC-1",
+      values: { outfall_destination: "to_storm", outfall_label: "EX. STORM" },
+    });
+    const stack = routes.along(ctx, {
+      id: "cd-stack",
+      level: L1,
+      domain: "pipe",
+      size: pipe15,
+      system,
+      height: ft(18),
+      slope,
+      points: [at(14, 6), { ...at(14, 6), height: ft(2) }, at(26, 6)],
+      to: routes.atConnector(outfall.id, "in"),
+    });
+    // Cap the open top of the condensate stack.
+    routes.capEnd(ctx, { at: routes.atRunEnd(stack.segment(1), "start") });
+
+    // 2. AHU (outlet at 2'-6") and 1/4"-inlet condensate pump (inlet at 1'-3") on Level 2.
+    const ahu = equipment.place(ctx, { level: L2, type: AHU_TYPE, at: at(0, 0), height: ft(1.5), mark: "AHU-2" });
+    const pump = equipment.place(ctx, { level: L2, type: SMALL_PUMP_TYPE, at: at(6, 0), height: ft(1), mark: "CP-2" });
+
+    // 3/4" gravity primary drain into the pump's 1/4" inlet (allowed: indirect/pump inlet).
+    const primary = routes.along(ctx, {
+      id: "cd-primary",
+      level: L2,
+      domain: "pipe",
+      size: pipe34,
+      system,
+      slope,
+      from: routes.atConnector(ahu.id, "condensate"),
+      to: routes.atConnector(pump.id, "in"),
+      points: [{ ...at(4, 0), height: inch(15) }],
+    });
+
+    // 3. Pumped discharge on Level 2 connected across levels into the Level 1 stack.
+    const liftId = routes.connectInto(ctx, {
+      id: "cd-lift",
+      from: [{ elementId: pump.id, port: "out" }],
+      into: stack.segment(1),
+    });
+
+    // 4. Sloped gravity branch off the stack (Level 1 portion, 12 ft down to 2 ft): RouteHandle reports exact resolved heights.
+    const transfer = routes.branch(ctx, {
+      id: "cd-transfer",
+      trunk: stack.segment(2),
+      level: L1,
+      domain: "pipe",
+      size: pipe15,
+      system,
+      height: ft(9),
+      slope,
+      flow: "against_points",
+      capEnd: true,
+      points: [at(14, 6), at(14, -6)],
+    });
+
+    const open = checks.openEnds(ctx, { domains: ["pipe"] });
+    ctx.report("pumped-condensate-outfall", {
+      outfall: outfall.id,
+      liftId,
+      primaryStartIn: primary.startHeight ? Math.round(units.in_(primary.startHeight, "in") * 100) / 100 : null,
+      primaryEndIn: primary.endHeight ? Math.round(units.in_(primary.endHeight, "in") * 100) / 100 : null,
+      transferStartIn: transfer.startHeight ? Math.round(units.in_(transfer.startHeight, "in") * 100) / 100 : null,
+      transferEndIn: transfer.endHeight ? Math.round(units.in_(transfer.endHeight, "in") * 100) / 100 : null,
+      openPipeEnds: open.total,
+    });
+    ctx.label("Pumped condensate routed across levels to storm outfall POC-1");
   },
 });
 ```
@@ -40028,9 +40307,11 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * unfactored): check it before relying on it.
  *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
- * Beam Schedule shows the same deflections). The overview identifies each
- * footing by ID. Turn on `footingDetails` to see its mark beside its load
- * in a separate report. Both views leave the Showcase unchanged.
+ * Beam Schedule shows the same deflections). To fit the 16 KB report limit,
+ * the overview omits `end` when a beam's two rounded end reactions match (or
+ * neither is counted) and identifies each footing by ID. Turn on
+ * `footingDetails` to see each footing mark beside its load in a separate
+ * report. Both views leave the Showcase unchanged.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- structural-load-path`.
@@ -40069,13 +40350,18 @@ export default defineScript({
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
     if (!showcase || !footingDetails) {
-      ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({
-        beam: b.label,
-        id: b.id,
-        start: b.loadCounted ? kips(b.startReaction.total) : null,
-        end: b.loadCounted ? kips(b.endReaction.total) : null,
-        ...(b.maxDeflection === undefined ? {} : { maxDeflectionIn: Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 }),
-      })));
+      // On the Showcase overview, omit `end` when it matches `start` (including uncounted `null`) to stay within 16 KB.
+      ctx.report("Beam reactions (kips)", lp.beams.map((b) => {
+        const start = b.loadCounted ? kips(b.startReaction.total) : null;
+        const end = b.loadCounted ? kips(b.endReaction.total) : null;
+        return {
+          beam: b.label,
+          id: b.id,
+          start,
+          ...(!showcase || end !== start ? { end } : {}),
+          ...(b.maxDeflection === undefined ? {} : { maxDeflectionIn: Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 }),
+        };
+      }));
       // "Live incomplete": the deflection covers only the loads that are known.
       ctx.report("Beams with incomplete live load", lp.beams.filter((b) => b.deflectionInputStatus === "Live incomplete").map((b) => ({ beam: b.label, id: b.id })));
     }
@@ -40091,7 +40377,7 @@ export default defineScript({
       "No bearing column": unloaded.filter((f) => f.columnIds.length === 0).map((f) => f.id),
       "Its column carries no counted load": unloaded.filter((f) => f.columnIds.length > 0).map((f) => f.id),
     });
-    ctx.report("Load path notes", { unsupportedBeamEnds: lp.unsupportedBeamEnds.length, problemCount: lp.problems.length, firstProblems: lp.problems.slice(0, 10), basis: lp.basis });
+    ctx.report("Load path notes", { unsupportedBeamEnds: lp.unsupportedBeamEnds.length, problemCount: lp.problems.length, firstProblems: lp.problems.slice(0, showcase ? 5 : 10), basis: lp.basis });
     if (showcase) return;
 
     const reactions = lp.beams.map((b) => kips(b.startReaction.total + b.endReaction.total));
@@ -46876,12 +47162,12 @@ Run it: `npm run example -- wood-roof-framing`, or paste it to an assistant conn
  * checked, saved as parts and inspected, with one rafter designed under the
  * project's NDS Code of Record.
  *
- * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on two 2x6 eave walls
- * 8 ft tall. 2x8 rafters at 16 in. bear on the walls with a 2 in. heel (a
+ * A 30 ft x 24 ft gable at 6/12 with 12 in. eaves sits on a south eave beam
+ * and north wall at 8 ft. 2x8 rafters at 16 in. bear with a 2 in. heel (a
  * 4 in. seat) and hang on a 3-2x12 ridge beam carried by three 6x6 posts.
  *
  * 1. Frame the roof (structural.frameRoof). It stores only the rafter stock
- *    and spacing, the walls they bear on, the ridge and its posts: nothing is
+ *    and spacing, the supports they bear on, the ridge and its posts: nothing is
  *    inferred. Rafters, the ridge beam's pieces and the posts are worked out
  *    from the roof's two planes on every read.
  * 2. Inspect it (structural.roofFraming): planes, members with stable ids,
@@ -46908,7 +47194,7 @@ const X0 = 1050 * 12;
 const Y0 = -380 * 12;
 const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
 // 2x8 at 6/12: plumb depth 7.25 x sqrt(1.25). The roof's underside at the eave edge puts the rafter's bottom
-// 2 in. below the walls' top at their outer face, 12 in. in from the edge (6 in. higher there).
+// 2 in. below the supports' top at their outer face, 12 in. in from the edge (6 in. higher there).
 const WALL_H = 96;
 const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
@@ -46916,11 +47202,15 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
-  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on two walls and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
+  notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
-    const wall = (yIn: number) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(WALL_H) });
-    const south = wall(2.75);
+    const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
+    wall(2.75, WALL_H - 9.25);
+    const south = building.beam(ctx, {
+      level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
+      material: "architecture.wood", baseOffset: inch(WALL_H),
+    });
     const north = wall(288 - 2.75);
     const roof = building.roof(ctx, { level, points: [at(0, -12), at(360, -12), at(360, 300), at(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
 
@@ -47462,7 +47752,8 @@ export default defineScript({
     footing(GX + GW - E, W / 2, 24, W - 24, "G4");
     const [t1, gt] = [truss(ctx, "T1", 1, reactions(380, 640, 480)), truss(ctx, "GT1", 2, reactions(1500, 2500, 1700))];
     const place = (type: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss: type, level: l1, at: at(...g(x, 0)), rotationDeg: 90, side: "right", height: inch(UPPER), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const garageRoof = building.roof(ctx, { level: l1, points: [at(...g(0, -12)), at(...g(GW, -12)), at(...g(GW, W + 12)), at(...g(0, W + 12))], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(UPPER + 3) });
     const garageWalls = garage.map(frame);
     const garageTrusses = structural.frameRoof(ctx, { roof: garageRoof, system: "trusses", trusses, supports: garage.slice(0, 2) });
@@ -48370,7 +48661,8 @@ export default defineScript({
     const t1 = trussType(ctx, "T1", 1, reactions(380, 520, 640, 150, -480), "A");
     const gt = trussType(ctx, "GT1", 2, reactions(1500, 2000, 2500, 600, -1700), "A");
     const place = (truss: string, x: number, count: number) => building.placeWoodTrusses(ctx, { truss, level: l2, at: at(x, 0), rotationDeg: 90, side: "right", height: inch(L2_WALL), count, ...(count > 1 ? { spacing: inch(24) } : {}) });
-    const trusses = [...place(t1.type, 0, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
+    // The location is a truss centreline. Keep both end trusses 1 1/2 in. inside the outside faces for full bearing.
+    const trusses = [...place(t1.type, 1.5, 6), ...place(gt.type, 142.5, 1), ...place(t1.type, 166.5, 6)];
     const roof = building.roof(ctx, { level: l2, points: [at(0, -12), at(W, -12), at(W, W + 12), at(0, W + 12)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(L2_WALL + 3) });
     const roofFraming = structural.frameRoof(ctx, { roof, system: "trusses", trusses, supports: [upper.south, upper.north] });
     ctx.report("2. Framing", { floor: structural.floorFraming(ctx, floorFraming).findings.map((f) => `${f.severity}: ${f.message}`), roof: structural.roofFraming(ctx, roofFraming).findings.map((f) => `${f.severity}: ${f.message}`) });
@@ -61301,6 +61593,49 @@ export default defineScript({
     // puts the head above the wall.
     ctx.note({ publicNote: "Show how a default, inherited or own window sill changes wall fit, and doors cutting holes larger than themselves." });
     ctx.label("Fit windows using their default or inherited sill");
+  },
+});
+```
+
+## Window sill above the level
+
+In the Showcase, reads the existing A-1162 windows without edits. In an empty model, places two windows on a wall whose base is 600 mm below its level: one with its 900 mm sill above the level (`sillFrom: "level"`, kept as 1500 mm above the wall's base) and one with it above the base, and reads both heights back.
+
+Run it: `npm run example -- opening-sill-from-level`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opening-sill-from-level.ts`](../../packages/bim-script/examples/opening-sill-from-level.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    // A-1162 already holds this wall in the Showcase. Read it in place, so a preview doesn't add a second one.
+    if (ctx.model.find("showcase-low-wall")) {
+      for (const id of ["showcase-low-from-level", "showcase-low-from-base"]) {
+        ctx.report(`${id}, above the level (mm)`, building.openingSill(ctx, id, "level"));
+        ctx.report(`${id}, above the wall's base (mm)`, building.openingSill(ctx, id));
+      }
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const p = (x: number) => ({ x: units.mm(250_000 + x), y: units.mm(290_000) });
+    // The wall starts 600 mm below its level, on a footing.
+    const wall = building.wall(ctx, { level, from: p(0), to: p(6000), height: units.mm(3600), thickness: units.mm(200), base: { offset: units.mm(-600) } });
+    const size = { wall, width: units.mm(900), height: units.mm(1200) };
+    // 900 mm above the level: stored as 1500 mm above the wall's base.
+    const fromLevel = building.window(ctx, { ...size, id: "demo-from-level", along: units.mm(1500), sill: units.mm(900), sillFrom: "level" });
+    // Without `sillFrom`, a sill is above the wall's base: this one is 300 mm above the level.
+    const fromBase = building.window(ctx, { ...size, id: "demo-from-base", along: units.mm(4500), sill: units.mm(900) });
+    for (const id of [fromLevel, fromBase]) {
+      ctx.report(`${id}, above the level (mm)`, building.openingSill(ctx, id, "level"));
+      ctx.report(`${id}, above the wall's base (mm)`, building.openingSill(ctx, id));
+    }
+    // An existing window moves the same way: building.setOpeningSill(ctx, fromBase, units.mm(900), "level").
+    ctx.note({ publicNote: "Show a window sill given above the level of a wall whose base is below it." });
+    ctx.label("Set window sills above the level of a wall that starts below it");
   },
 });
 ```
