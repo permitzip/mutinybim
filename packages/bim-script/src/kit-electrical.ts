@@ -13,7 +13,8 @@ import {
   type ArcFlashEquipmentClass,
   type ArcFlashIeee1584Detail,
   type ElectrodeConfig,
-  type PpeCategory,
+  type ArcFlashProjectStatus,
+  type ArcRatingDecision,
   type SupplyStandard,
 } from "@permitzip/bim-pack-electrical";
 import { partMountState, isReadonlyArray, elementsOfKind, type Command, type ConduitType, type InputRef, type ModelState, type ParamValue, type PartTypeDefinition, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
@@ -73,7 +74,8 @@ export type {
   ArcFlashIeee1584Detail,
   ElectrodeConfig,
   EnclosureType,
-  PpeCategory,
+  ArcFlashProjectStatus,
+  ArcRatingDecision,
 } from "@permitzip/bim-pack-electrical";
 
 /** Input specification for `electrical.arcFlashIeee1584` (IEEE Std 1584-2018 / NFPA 70E-2024). */
@@ -97,9 +99,11 @@ export interface ArcFlashIeee1584Spec {
 /** Result returned by `electrical.arcFlashIeee1584`. */
 export interface ArcFlashIeee1584Result {
   readonly calc: "electrical.arc_flash_ieee1584";
-  readonly passes: boolean;
+  readonly projectLimitStatus: ArcFlashProjectStatus;
   readonly exceeds40Cal: boolean;
-  readonly ppeCategory: PpeCategory;
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
+  readonly boundaryCase: "nominal" | "reduced";
   readonly governingCase: "nominal" | "reduced";
   readonly incidentEnergyCalCm2: number;
   readonly afbMm: number;
@@ -1275,7 +1279,7 @@ export const electrical = {
     });
   },
 
-  /** Runs `electrical.arc_flash_ieee1584` (IEEE Std 1584-2018 / NFPA 70E-2024) for arcing current, reduced-current variation, enclosure CF, incident energy, arc-flash boundary, and PPE category. Read only. */
+  /** Runs `electrical.arc_flash_ieee1584` (IEEE Std 1584-2018 / NFPA 70E-2024) for arcing current, reduced-current variation, enclosure CF, incident energy, arc-flash boundary, and exposure-based minimum arc rating. Read only. */
   arcFlashIeee1584(ctx: ScriptContext, spec: ArcFlashIeee1584Spec): ArcFlashIeee1584Result {
     if (typeof spec !== "object" || spec === null) {
       throw new ScriptRunError("electrical.arcFlashIeee1584: pass an input object with v_oc_kv, i_bf_ka, electrode_config, and arc_duration_ms.");
@@ -1289,12 +1293,14 @@ export const electrical = {
     const detail = calculation.run.detail as ArcFlashIeee1584Detail;
     return {
       calc: ARC_FLASH_IEEE1584_CALC_ID,
-      passes: detail.passes,
+      projectLimitStatus: detail.projectLimitStatus,
       exceeds40Cal: detail.exceeds40Cal,
-      ppeCategory: detail.ppeCategory,
+      ratingDecision: detail.ratingDecision,
+      minimumArcRatingCalCm2: detail.minimumArcRatingCalCm2,
+      boundaryCase: detail.boundaryCase,
       governingCase: detail.governingCase,
       incidentEnergyCalCm2: detail.governing.incidentEnergyCalCm2,
-      afbMm: detail.governing.afbMm,
+      afbMm: detail.boundary.afbMm,
       detail,
       calculation,
     };

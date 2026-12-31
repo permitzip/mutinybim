@@ -361,7 +361,7 @@ export const arcFlashIeee1584Calc = defineCalc({
   domain: "electrical",
   title: "Arc-flash incident energy and boundary (IEEE Std 1584-2018 / NFPA 70E-2024)",
   summary:
-    "Three-phase AC arc-flash hazard calculation per IEEE Std 1584-2018 (0.208–15 kV; VCB, VCBB, HCB, VOA, HOA): intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7, Eq. 11–15), incident energy (cal/cm² and J/cm²) and 1.2 cal/cm² arc-flash boundary (Tables 3–5) evaluated at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 PPE category.",
+    "Three-phase AC arc-flash hazard calculation per IEEE Std 1584-2018 (0.208–15 kV; VCB, VCBB, HCB, VOA, HOA): intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7, Eq. 11–15), incident energy (cal/cm² and J/cm²) and 1.2 cal/cm² arc-flash boundary (Tables 3–5) evaluated at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 incident-energy-based minimum arc rating.",
   codeFamily: null,
   needsModel: false,
   input: arcFlashIeee1584InputSchema,

@@ -2,7 +2,7 @@
 /**
  * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
  * reduced arcing current variation (VarCf), enclosure size correction factor
- * (CF), arc-flash boundary (AFB), and PPE category (`electrical.arc_flash_ieee1584`)
+ * (CF), arc-flash boundary (AFB), and minimum arc rating (`electrical.arc_flash_ieee1584`)
  * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
  * plus live calculation blocks placed on a new electrical sheet.
  *
@@ -62,9 +62,10 @@ export default defineScript({
         enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
         governing_case: lvMcc.governingCase,
         incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
-        afb_mm: Math.round(lvMcc.afbMm),
-        ppe_category: lvMcc.ppeCategory,
-        passes: lvMcc.passes,
+        afb_mm: Math.ceil(lvMcc.afbMm),
+        minimum_arc_rating_cal_cm2: lvMcc.minimumArcRatingCalCm2,
+        rating_decision: lvMcc.ratingDecision,
+        project_limit_status: lvMcc.projectLimitStatus,
       },
       mv_switchgear: {
         equipment: mvSwgr.detail.equipmentLabel,
@@ -73,9 +74,10 @@ export default defineScript({
         enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
         governing_case: mvSwgr.governingCase,
         incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
-        afb_mm: Math.round(mvSwgr.afbMm),
-        ppe_category: mvSwgr.ppeCategory,
-        passes: mvSwgr.passes,
+        afb_mm: Math.ceil(mvSwgr.afbMm),
+        minimum_arc_rating_cal_cm2: mvSwgr.minimumArcRatingCalCm2,
+        rating_decision: mvSwgr.ratingDecision,
+        project_limit_status: mvSwgr.projectLimitStatus,
       },
     });
 

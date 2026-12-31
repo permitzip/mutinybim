@@ -37,8 +37,8 @@ export const EQUIPMENT_CLASSES = [
 ] as const;
 export type ArcFlashEquipmentClass = (typeof EQUIPMENT_CLASSES)[number];
 
-export const PPE_CATEGORIES = ["no_ppe_required", "cat_1", "cat_2", "cat_3", "cat_4", "dangerous"] as const;
-export type PpeCategory = (typeof PPE_CATEGORIES)[number];
+export type ArcRatingDecision = "verify_reduced_duration" | "assess_task" | "match_incident_energy";
+export type ArcFlashProjectStatus = "not_set" | "verify_reduced_duration" | "within" | "exceeded";
 
 export type EnclosureType = "typical" | "shallow" | "open_air";
 
@@ -50,8 +50,8 @@ const CITE_SCOPE: Citation = {
   source: "code",
   code: "IEEE Std 1584",
   edition: "2018",
-  clause: "§4.2",
-  text: "IEEE Std 1584-2018 §4.2 (Range of model validity)",
+  clause: "§4.3",
+  text: "IEEE Std 1584-2018 §4.3 (sustaining arcs at low voltage)",
 };
 const CITE_IARC: Citation = {
   source: "code",
@@ -106,8 +106,8 @@ const CITE_NFPA70E: Citation = {
   source: "code",
   code: "NFPA 70E",
   edition: "2024",
-  clause: "130.5(G), Table 130.7(C)(15)(c)",
-  text: "NFPA 70E-2024 130.5(G), Table 130.7(C)(15)(c) (Incident energy PPE categories and 1.2 cal/cm² boundary)",
+  clause: "130.5(E)–(G), Table 130.5(G)",
+  text: "NFPA 70E-2024 130.5(E)–(G), Table 130.5(G) (Arc-flash boundary and incident energy analysis method)",
 };
 
 export interface EquipmentClassDefault {
@@ -339,6 +339,13 @@ function resolveGeometry(val: {
   const preset = val.equipment_class ? ARC_FLASH_EQUIPMENT_DEFAULTS[val.equipment_class] : null;
   const enclosed = isEnclosedConfig(val.electrode_config);
 
+  if (val.equipment_class && enclosed === (val.equipment_class === "open_air")) {
+    return { ok: false, path: ["equipment_class"], message: "The equipment class and electrode configuration disagree about whether the arc is enclosed." };
+  }
+  if (!enclosed && (val.enclosure_height_mm !== undefined || val.enclosure_width_mm !== undefined || val.enclosure_depth_mm !== undefined)) {
+    return { ok: false, path: ["electrode_config"], message: "Open-air electrodes cannot be modeled with an enclosure. Check the configuration or remove the enclosure dimensions." };
+  }
+
   const gapMm = val.gap_mm ?? (preset ? (preset.gapMm ?? defaultOpenAirGapMm(val.v_oc_kv)) : undefined);
   if (gapMm === undefined) {
     return { ok: false, path: ["gap_mm"], message: "Provide gap_mm explicitly, or specify equipment_class to use IEEE 1584-2018 Table 8 defaults." };
@@ -480,14 +487,14 @@ export const arcFlashIeee1584InputSchema = z
       .positive()
       .max(100_000)
       .optional()
-      .describe("Optional feeding transformer kVA for <= 240 V / <= 125 kVA screening note."),
+      .describe("Optional feeding transformer kVA for the low-voltage note. No transformer-size exemption."),
     max_incident_energy_cal_cm2: z
       .number()
       .finite()
       .positive()
       .max(500)
       .optional()
-      .describe("Optional project incident energy limit, cal/cm² (defaults to NFPA 70E 40 cal/cm² PPE ceiling)."),
+      .describe("Optional project incident energy limit at the working distance, cal/cm². No default limit."),
   })
   .strict()
   .superRefine((val, ctx) => {
@@ -578,11 +585,13 @@ export interface ArcFlashIeee1584Detail {
   readonly reduced: ArcFlashCaseResult;
   readonly governingCase: "nominal" | "reduced";
   readonly governing: ArcFlashCaseResult;
-  readonly ppeCategory: PpeCategory;
-  readonly ppeCategoryLabel: string;
+  readonly boundaryCase: "nominal" | "reduced";
+  readonly boundary: ArcFlashCaseResult;
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
   readonly exceeds40Cal: boolean;
-  readonly limitCalCm2: number;
-  readonly passes: boolean;
+  readonly limitCalCm2: number | null;
+  readonly projectLimitStatus: ArcFlashProjectStatus;
 }
 
 const log10 = Math.log10;
@@ -766,30 +775,25 @@ function computeEnclosureCorrection(
   };
 }
 
-export function classifyPpeCategory(incidentEnergyCalCm2: number): { readonly category: PpeCategory; readonly label: string } {
-  if (incidentEnergyCalCm2 <= 1.2) {
-    return { category: "no_ppe_required", label: "<= 1.2 cal/cm² — No arc-rated PPE required" };
-  }
-  if (incidentEnergyCalCm2 <= 4.0) {
-    return { category: "cat_1", label: "PPE Category 1 (min 4 cal/cm² arc rating)" };
-  }
-  if (incidentEnergyCalCm2 <= 8.0) {
-    return { category: "cat_2", label: "PPE Category 2 (min 8 cal/cm² arc rating)" };
-  }
-  if (incidentEnergyCalCm2 <= 25.0) {
-    return { category: "cat_3", label: "PPE Category 3 (min 25 cal/cm² arc rating)" };
-  }
-  if (incidentEnergyCalCm2 <= 40.0) {
-    return { category: "cat_4", label: "PPE Category 4 (min 40 cal/cm² arc rating)" };
-  }
-  return {
-    category: "dangerous",
-    label: "DANGEROUS (> 40 cal/cm²) — Energized work prohibited; exceeds 40 cal/cm² PPE limit",
-  };
+/** NFPA 70E incident energy method. The arc rating is an exposure floor,
+ * never a table category, a complete PPE selection or work authorization.
+ * Compare unrounded energy. Round the reported minimum only upward. */
+export function incidentEnergyRating(energy: number, assumedDuration: boolean): {
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
+} {
+  if (!Number.isFinite(energy) || energy < 0) throw new RangeError("Expected finite nonnegative incident energy.");
+  if (assumedDuration) return { ratingDecision: "verify_reduced_duration", minimumArcRatingCalCm2: null };
+  if (energy < 1.2) return { ratingDecision: "assess_task", minimumArcRatingCalCm2: null };
+  // Compare in cal/cm². Multiplying 2.18 by 100 before ceil would spuriously add 0.01.
+  const nearest = Number(energy.toFixed(2));
+  const minimumArcRatingCalCm2 = nearest >= energy ? nearest : Number((nearest + 0.01).toFixed(2));
+  return { ratingDecision: "match_incident_energy", minimumArcRatingCalCm2 };
 }
 
 /** Pure IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy and boundary solver. */
 export function runArcFlashIeee1584(input: ArcFlashIeee1584Input): CalcOutput<ArcFlashIeee1584Detail> {
+  arcFlashIeee1584InputSchema.parse(input);
   const geomRes = resolveGeometry(input);
   if (!geomRes.ok) {
     throw new RangeError(geomRes.message);
@@ -931,15 +935,26 @@ export function runArcFlashIeee1584(input: ArcFlashIeee1584Input): CalcOutput<Ar
     cite: [CITE_ENERGY, CITE_AFB],
   });
 
-  const ppe = classifyPpeCategory(governing.incidentEnergyCalCm2);
-  const exceeds40Cal = governing.incidentEnergyCalCm2 > 40.0;
-  const limitCalCm2 = input.max_incident_energy_cal_cm2 ?? 40.0;
-  const passes = governing.incidentEnergyCalCm2 <= limitCalCm2;
-
+  if (![iArcNomKa, iArcMinKa, cf, afbNomMm, afbMinMm, eNomJCm2, eMinJCm2].every(v => Number.isFinite(v) && v > 0)) {
+    throw new RangeError("Check the IEEE 1584 model inputs. The solution is outside the physical range.");
+  }
+  // The distance exponent varies across MV anchors. The larger boundary
+  // need not occur in the case with the larger energy at the worker.
+  const boundaryCase = reduced.afbMm > nominal.afbMm ? "reduced" : "nominal";
+  const boundary = boundaryCase === "reduced" ? reduced : nominal;
+  const energy = governing.incidentEnergyCalCm2;
+  const { ratingDecision, minimumArcRatingCalCm2 } = incidentEnergyRating(energy, reducedDurationAssumedSame);
+  const exceeds40Cal = energy > 40;
+  const limitCalCm2 = input.max_incident_energy_cal_cm2 ?? null;
+  const projectLimitStatus: ArcFlashProjectStatus = limitCalCm2 === null ? "not_set"
+    : energy > limitCalCm2 ? "exceeded" : reducedDurationAssumedSame ? "verify_reduced_duration" : "within";
+  const ratingText = ratingDecision === "verify_reduced_duration" ? "Verify reduced-current clearing time before selecting a rating."
+    : ratingDecision === "assess_task" ? "Below 1.2 cal/cm². Assess task-specific protection."
+    : `Use an arc rating of at least ${minimumArcRatingCalCm2} cal/cm² for this exposure.`;
   steps.push({
-    label: "Governing hazard & NFPA 70E-2024 PPE category",
-    detail: `${governingCase === "reduced" ? "Reduced I_arc_min" : "Nominal I_arc"} governs: ${round(governing.incidentEnergyCalCm2, 2)} cal/cm², AFB = ${lengthText(governing.afbMm, "metric")} (${round(governing.afbFt, 2)} ft) -> ${ppe.label}`,
-    cite: [CITE_ENERGY, CITE_NFPA70E],
+    label: "Incident energy method at the working distance",
+    detail: `${governingCase} energy at ${wdMm} mm. Largest boundary from the ${boundaryCase} case: ${Math.ceil(boundary.afbMm)} mm. ${ratingText} Assess task and shock hazards separately.`,
+    cite: [CITE_ENERGY, CITE_AFB, CITE_NFPA70E],
   });
 
   // Explicit engineering warnings and scope notices
@@ -979,23 +994,25 @@ export function runArcFlashIeee1584(input: ArcFlashIeee1584Input): CalcOutput<Ar
     });
   }
   if (vOcKv <= 0.24) {
-    const xfmrNote =
-      input.transformer_kva !== undefined && input.transformer_kva <= 125
-        ? `Fed by a ${input.transformer_kva} kVA (<= 125 kVA) transformer at <= 240 V: sustained arcs are less likely per IEEE 1584-2018 §4.3, but IEEE 1584-2018 removed the 2002 blanket exclusion — verify whether a sustainable arc hazard exists.`
-        : `System voltage is <= 240 V (${Math.round(vOcKv * 1000)} V): verify sustainable arc-flash likelihood per IEEE 1584-2018 §4.3 (especially when fed by a single <= 125 kVA transformer).`;
-    issues.push({ severity: "info", message: xfmrNote, cite: [CITE_SCOPE] });
+    const transformer = input.transformer_kva === undefined ? "" : `, ${input.transformer_kva} kVA transformer`;
+    issues.push({
+      severity: "info",
+      message: `At ${Math.round(vOcKv * 1000)} V and ${input.i_bf_ka} kA available fault current${transformer}, assess whether the arc can be sustained. Transformer size alone does not exclude an arc hazard.`,
+      cite: [CITE_SCOPE],
+    });
   }
   if (exceeds40Cal) {
     issues.push({
       severity: "warning",
-      message: `Governing incident energy ${round(governing.incidentEnergyCalCm2, 2)} cal/cm² exceeds the 40 cal/cm² NFPA 70E-2024 arc-rated PPE ceiling (DANGEROUS — energized work prohibited without de-energizing or engineering controls).`,
-      cite: [CITE_NFPA70E],
+      message: "High incident energy above 40 cal/cm². Review de-energization and engineering controls. A thermal rating alone cannot address blast or shock hazards.",
+      cite: [CITE_ENERGY],
     });
-  } else if (!passes && input.max_incident_energy_cal_cm2 !== undefined) {
+  }
+  if (projectLimitStatus === "exceeded") {
     issues.push({
       severity: "warning",
-      message: `Governing incident energy ${round(governing.incidentEnergyCalCm2, 2)} cal/cm² exceeds the specified project limit of ${input.max_incident_energy_cal_cm2} cal/cm².`,
-      cite: [CITE_NFPA70E],
+      message: `Calculated incident energy exceeds the specified project limit of ${limitCalCm2} cal/cm².`,
+      cite: [CITE_ENERGY],
     });
   }
 
@@ -1005,19 +1022,23 @@ export function runArcFlashIeee1584(input: ArcFlashIeee1584Input): CalcOutput<Ar
     { key: "i_arc_min_ka", label: "Reduced arcing current I_arc_min", value: round(reduced.arcingCurrentKa, 3), unit: "kA", cite: [CITE_VARCF] },
     { key: "enclosure_cf", label: "Enclosure size correction factor CF", value: round(cf, 4), unit: "ratio", cite: [CITE_CF] },
     { key: "nominal_incident_energy_cal_cm2", label: "Nominal incident energy (cal/cm²)", value: round(nominal.incidentEnergyCalCm2, 2), unit: null, cite: [CITE_ENERGY] },
-    { key: "nominal_afb_mm", label: "Nominal arc-flash boundary", value: Math.round(nominal.afbMm), unit: "mm", cite: [CITE_AFB] },
+    { key: "nominal_afb_mm", label: "Nominal arc-flash boundary", value: Math.ceil(nominal.afbMm), unit: "mm", cite: [CITE_AFB] },
     { key: "reduced_incident_energy_cal_cm2", label: "Reduced-current incident energy (cal/cm²)", value: round(reduced.incidentEnergyCalCm2, 2), unit: null, cite: [CITE_ENERGY, CITE_VARCF] },
-    { key: "reduced_afb_mm", label: "Reduced-current arc-flash boundary", value: Math.round(reduced.afbMm), unit: "mm", cite: [CITE_AFB, CITE_VARCF] },
+    { key: "reduced_afb_mm", label: "Reduced-current arc-flash boundary", value: Math.ceil(reduced.afbMm), unit: "mm", cite: [CITE_AFB, CITE_VARCF] },
     { key: "governing_case", label: "Governing arcing current case", value: governingCase, unit: null, cite: [CITE_VARCF, CITE_ENERGY] },
     { key: "incident_energy_cal_cm2", label: "Governing incident energy (cal/cm²)", value: round(governing.incidentEnergyCalCm2, 2), unit: null, cite: [CITE_ENERGY] },
     { key: "incident_energy_j_cm2", label: "Governing incident energy (J/cm²)", value: round(governing.incidentEnergyJCm2, 2), unit: null, cite: [CITE_ENERGY] },
-    { key: "afb_mm", label: "Governing arc-flash boundary (mm)", value: Math.round(governing.afbMm), unit: "mm", cite: [CITE_AFB] },
-    { key: "afb_in", label: "Governing arc-flash boundary (in)", value: round(governing.afbIn, 1), unit: "in", cite: [CITE_AFB] },
-    { key: "afb_ft", label: "Governing arc-flash boundary (ft)", value: round(governing.afbFt, 2), unit: "ft", cite: [CITE_AFB] },
-    { key: "ppe_category", label: "NFPA 70E-2024 PPE category", value: ppe.category, unit: null, cite: [CITE_NFPA70E] },
-    { key: "exceeds_40_cal", label: "Exceeds 40 cal/cm² PPE limit", value: exceeds40Cal, unit: null, cite: [CITE_NFPA70E] },
-    { key: "passes", label: `Within ${limitCalCm2} cal/cm² limit`, value: passes, unit: null, cite: [CITE_NFPA70E] },
+    { key: "boundary_case", label: "Largest arc-flash boundary case", value: boundaryCase, unit: null, cite: [CITE_AFB] },
+    { key: "afb_mm", label: "Largest arc-flash boundary (mm)", value: Math.ceil(boundary.afbMm), unit: "mm", cite: [CITE_AFB] },
+    { key: "afb_in", label: "Largest arc-flash boundary (in)", value: Math.ceil(boundary.afbIn * 10) / 10, unit: "in", cite: [CITE_AFB] },
+    { key: "afb_ft", label: "Largest arc-flash boundary (ft)", value: Math.ceil(boundary.afbFt * 100) / 100, unit: "ft", cite: [CITE_AFB] },
+    { key: "rating_decision", label: ratingText, value: ratingDecision, unit: null, cite: [CITE_NFPA70E] },
+    { key: "exceeds_40_cal", label: "Incident energy above 40 cal/cm²", value: exceeds40Cal, unit: null, cite: [CITE_ENERGY] },
+    { key: "project_limit_status", label: limitCalCm2 === null ? "No project limit supplied" : `Project limit ${limitCalCm2} cal/cm²`, value: projectLimitStatus, unit: null, cite: [CITE_ENERGY] },
   ];
+  if (minimumArcRatingCalCm2 !== null) {
+    values.push({ key: "minimum_arc_rating_cal_cm2", label: "Minimum thermal arc rating (cal/cm²)", value: minimumArcRatingCalCm2, unit: null, cite: [CITE_NFPA70E] });
+  }
 
   return {
     values,
@@ -1043,11 +1064,13 @@ export function runArcFlashIeee1584(input: ArcFlashIeee1584Input): CalcOutput<Ar
       reduced,
       governingCase,
       governing,
-      ppeCategory: ppe.category,
-      ppeCategoryLabel: ppe.label,
+      boundaryCase,
+      boundary,
+      ratingDecision,
+      minimumArcRatingCalCm2,
       exceeds40Cal,
       limitCalCm2,
-      passes,
+      projectLimitStatus,
     },
   };
 }

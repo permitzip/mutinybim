@@ -6222,10 +6222,10 @@ export default defineScript({
   },
   {
     name: "electrical.arcFlashIeee1584",
-    summary: "Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations. Computes intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7), incident energy (cal/cm² and J/cm²), and 1.2 cal/cm² arc-flash boundary (Tables 3–5) at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 PPE category. Fails closed outside IEEE 1584-2018 §4.2 validity bounds and warns when reduced_arc_duration_ms is omitted. Read only.",
+    summary: "Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations. Computes intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7), incident energy (cal/cm² and J/cm²), and 1.2 cal/cm² arc-flash boundary (Tables 3–5) at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 incident-energy-based minimum arc rating. Fails closed outside IEEE 1584-2018 §4.2 validity bounds and warns when reduced_arc_duration_ms is omitted. Read only.",
     signature: "arcFlashIeee1584(ctx: ScriptContext, spec: ArcFlashIeee1584Spec): ArcFlashIeee1584Result",
     example: kitExampleSource("arc-flash-ieee1584"),
-    topics: ["arc flash", "arc-flash", "IEEE 1584", "IEEE 1584-2018", "NFPA 70E", "NFPA 70E-2024", "incident energy", "cal/cm2", "arc flash boundary", "AFB", "PPE category", "arcing current", "VarCf", "enclosure correction factor", "VCB", "VCBB", "HCB", "VOA", "HOA", "electrical.arc_flash_ieee1584"],
+    topics: ["arc flash", "arc-flash", "IEEE 1584", "IEEE 1584-2018", "NFPA 70E", "NFPA 70E-2024", "incident energy", "cal/cm2", "arc flash boundary", "AFB", "minimum arc rating", "arcing current", "VarCf", "enclosure correction factor", "VCB", "VCBB", "HCB", "VOA", "HOA", "electrical.arc_flash_ieee1584"],
   },
   {
     name: "electrical.arcFlashIeee1584Block",
@@ -12676,14 +12676,14 @@ const authoredRecipes = defineRecipes([
   {
     name: "Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)",
     task: "arc flash hazard",
-    summary: "Compute three-phase AC arc-flash incident energy (cal/cm²), arcing current (I_arc and reduced I_arc_min via VarCf), enclosure size correction factor (CF), 1.2 cal/cm² arc-flash boundary (AFB), and NFPA 70E-2024 PPE category per IEEE Std 1584-2018, and place live calculation blocks on a sheet.",
+    summary: "Compute three-phase AC arc-flash incident energy (cal/cm²), arcing current (I_arc and reduced I_arc_min via VarCf), enclosure size correction factor (CF), 1.2 cal/cm² arc-flash boundary (AFB), and NFPA 70E-2024 incident-energy-based minimum arc rating per IEEE Std 1584-2018, and place live calculation blocks on a sheet.",
     steps: [
       "Run electrical.arcFlashIeee1584(ctx, spec) with nominal voltage v_oc_kv (0.208–15 kV), bolted fault current i_bf_ka, electrode_config (VCB, VCBB, HCB, VOA, HOA), gap/working-distance/enclosure dimensions (explicit or via equipment_class Table 8 defaults), and clearing times arc_duration_ms and reduced_arc_duration_ms.",
-      "Review governingCase (nominal vs reduced I_arc_min), incidentEnergyCalCm2, afbMm, ppeCategory, exceeds40Cal, and any TCC / 2-second cutoff warnings.",
+      "Review governingCase (nominal vs reduced I_arc_min), incidentEnergyCalCm2, boundaryCase, afbMm, ratingDecision, minimumArcRatingCalCm2, projectLimitStatus and any clearing-time warnings. Assess task and shock hazards separately.",
       "Build live block options with electrical.arcFlashIeee1584Block(spec) and place on a drawing sheet with documents.placeCalcBlock.",
     ],
     uses: ["electrical.arcFlashIeee1584", "electrical.arcFlashIeee1584Block", "documents.placeCalcBlock"],
-    topics: ["arc flash", "arc-flash", "IEEE 1584", "IEEE 1584-2018", "NFPA 70E", "incident energy", "arc flash boundary", "PPE category", "electrical.arc_flash_ieee1584"],
+    topics: ["arc flash", "arc-flash", "IEEE 1584", "IEEE 1584-2018", "NFPA 70E", "incident energy", "arc flash boundary", "minimum arc rating", "electrical.arc_flash_ieee1584"],
     example: kitExampleSource("arc-flash-ieee1584"),
   },
   {

@@ -61,8 +61,9 @@ describe("electrical.arcFlashIeee1584 and electrical.arcFlashIeee1584Block", () 
         governing_case: string;
         incident_energy_cal_cm2: number;
         afb_mm: number;
-        ppe_category: string;
-        passes: boolean;
+        rating_decision: string;
+        minimum_arc_rating_cal_cm2: number;
+        project_limit_status: string;
       };
       mv_switchgear: {
         i_arc_ka: number;
@@ -70,8 +71,9 @@ describe("electrical.arcFlashIeee1584 and electrical.arcFlashIeee1584Block", () 
         governing_case: string;
         incident_energy_cal_cm2: number;
         afb_mm: number;
-        ppe_category: string;
-        passes: boolean;
+        rating_decision: string;
+        minimum_arc_rating_cal_cm2: number;
+        project_limit_status: string;
       };
     };
 
@@ -81,9 +83,10 @@ describe("electrical.arcFlashIeee1584 and electrical.arcFlashIeee1584Block", () 
       i_arc_min_ka: 14.697,
       governing_case: "reduced",
       incident_energy_cal_cm2: 2.82,
-      afb_mm: 776,
-      ppe_category: "cat_1",
-      passes: true,
+      afb_mm: 777,
+      rating_decision: "match_incident_energy",
+      minimum_arc_rating_cal_cm2: 2.82,
+      project_limit_status: "not_set",
     });
     expect(summary.mv_switchgear).toMatchObject({
       i_arc_ka: 17.565,
@@ -91,8 +94,9 @@ describe("electrical.arcFlashIeee1584 and electrical.arcFlashIeee1584Block", () 
       governing_case: "reduced",
       incident_energy_cal_cm2: 10.69,
       afb_mm: 3262,
-      ppe_category: "cat_3",
-      passes: true,
+      rating_decision: "match_incident_energy",
+      minimum_arc_rating_cal_cm2: 10.69,
+      project_limit_status: "not_set",
     });
 
     const blocks = answer.batches
@@ -108,11 +112,11 @@ describe("electrical.arcFlashIeee1584 and electrical.arcFlashIeee1584Block", () 
       if ("refused" in spec) throw new Error(spec.refused);
       const ev = evaluateCalcSheet({ elements: {} }, spec, { tables: { table: () => null }, limits: {} });
       if ("refused" in ev) throw new Error(ev.refused);
-      expect(renderCalcSheet(spec, ev).text).toContain("PASS");
+      expect(renderCalcSheet(spec, ev).text).toContain("No comparison");
     }
   });
 
-  it("supports Table 8 equipment_class defaults and dangerous > 40 cal/cm² reporting via script kit", async () => {
+  it("supports Table 8 equipment_class defaults and an explicit project limit above 40 cal/cm² via script kit", async () => {
     const script = defineScript({
       kind: "layout",
       reads: {},
@@ -127,11 +131,12 @@ describe("electrical.arcFlashIeee1584 and electrical.arcFlashIeee1584Block", () 
           working_distance_mm: 455,
           arc_duration_ms: 1200,
           reduced_arc_duration_ms: 1500,
+          max_incident_energy_cal_cm2: 90,
         });
         ctx.report("Dangerous bus", {
-          passes: res.passes,
+          projectLimitStatus: res.projectLimitStatus,
           exceeds40Cal: res.exceeds40Cal,
-          ppeCategory: res.ppeCategory,
+          minimumArcRatingCalCm2: res.minimumArcRatingCalCm2,
           incidentEnergyCalCm2: Number(res.incidentEnergyCalCm2.toFixed(2)),
         });
         const blk = electrical.arcFlashIeee1584Block({ ...BASE_SPEC, mark: "MCC-1", title: "MCC-1 ARC FLASH" });
@@ -142,15 +147,15 @@ describe("electrical.arcFlashIeee1584 and electrical.arcFlashIeee1584Block", () 
     const out = await runScript(script, { slice: sliceWithCalcBlocks({}), values: {}, scriptHash: "sha256:arc-flash-kit" });
     if (out.kind !== "edits") throw new Error(`Expected edits, got ${out.kind}`);
     const rep = (out.report ?? []).find((r) => r.label === "Dangerous bus")?.value as {
-      passes: boolean;
+      projectLimitStatus: string;
       exceeds40Cal: boolean;
-      ppeCategory: string;
+      minimumArcRatingCalCm2: number;
       incidentEnergyCalCm2: number;
     };
     expect(rep).toEqual({
-      passes: false,
+      projectLimitStatus: "within",
       exceeds40Cal: true,
-      ppeCategory: "dangerous",
+      minimumArcRatingCalCm2: 85.35,
       incidentEnergyCalCm2: 85.35,
     });
   });

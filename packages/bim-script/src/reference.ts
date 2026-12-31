@@ -17733,7 +17733,8 @@ export interface WirewayFillSpec {
 
 export type ElectrodeConfig = "VCB" | "VCBB" | "HCB" | "VOA" | "HOA";
 export type ArcFlashEquipmentClass = "lv_panelboard_shallow" | "lv_panelboard_deep" | "lv_mcc" | "lv_switchgear" | "cable_junction_box" | "mv_switchgear_5kv" | "mv_mcc_5kv" | "mv_switchgear_15kv" | "mv_mcc_15kv" | "open_air";
-export type PpeCategory = "no_ppe_required" | "cat_1" | "cat_2" | "cat_3" | "cat_4" | "dangerous";
+export type ArcRatingDecision = "verify_reduced_duration" | "assess_task" | "match_incident_energy";
+export type ArcFlashProjectStatus = "not_set" | "verify_reduced_duration" | "within" | "exceeded";
 export type EnclosureType = "typical" | "shallow" | "open_air";
 export interface ArcFlashEnclosureDetail {
   readonly type: EnclosureType;
@@ -17777,11 +17778,13 @@ export interface ArcFlashIeee1584Detail {
   readonly reduced: ArcFlashCaseResult;
   readonly governingCase: "nominal" | "reduced";
   readonly governing: ArcFlashCaseResult;
-  readonly ppeCategory: PpeCategory;
-  readonly ppeCategoryLabel: string;
+  readonly boundaryCase: "nominal" | "reduced";
+  readonly boundary: ArcFlashCaseResult;
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
   readonly exceeds40Cal: boolean;
-  readonly limitCalCm2: number;
-  readonly passes: boolean;
+  readonly limitCalCm2: number | null;
+  readonly projectLimitStatus: ArcFlashProjectStatus;
 }
 export interface ArcFlashIeee1584Spec {
   readonly equipment_label?: string;
@@ -17801,9 +17804,11 @@ export interface ArcFlashIeee1584Spec {
 }
 export interface ArcFlashIeee1584Result {
   readonly calc: "electrical.arc_flash_ieee1584";
-  readonly passes: boolean;
+  readonly projectLimitStatus: ArcFlashProjectStatus;
   readonly exceeds40Cal: boolean;
-  readonly ppeCategory: PpeCategory;
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
+  readonly boundaryCase: "nominal" | "reduced";
   readonly governingCase: "nominal" | "reduced";
   readonly incidentEnergyCalCm2: number;
   readonly afbMm: number;

@@ -20,7 +20,7 @@ import {
   arcFlashIeee1584InputsFromOptions,
   arcFlashIeee1584SheetOptions,
   arcFlashIeee1584SheetSpec,
-  classifyPpeCategory,
+  incidentEnergyRating,
   runArcFlashIeee1584,
 } from "../src";
 
@@ -52,8 +52,8 @@ describe("electrical.arc_flash_ieee1584 (IEEE Std 1584-2018 / NFPA 70E-2024)", (
     expect(d.reduced.incidentEnergyJCm2).toBeCloseTo(53.16, 1);
     expect(Math.round(d.reduced.afbMm)).toBe(2669);
     expect(d.governingCase).toBe("reduced");
-    expect(d.ppeCategory).toBe("cat_3");
-    expect(d.passes).toBe(true);
+    expect(d.minimumArcRatingCalCm2).toBe(12.71);
+    expect(d.projectLimitStatus).toBe("not_set");
     expect(out.issues.filter((i) => i.severity === "error")).toEqual([]);
   });
 
@@ -85,7 +85,7 @@ describe("electrical.arc_flash_ieee1584 (IEEE Std 1584-2018 / NFPA 70E-2024)", (
     expect(d.reduced.incidentEnergyJCm2).toBeCloseTo(13.34, 2);
     expect(Math.round(d.reduced.afbMm)).toBe(1704);
     expect(d.governingCase).toBe("reduced");
-    expect(d.ppeCategory).toBe("cat_1");
+    expect(d.minimumArcRatingCalCm2).toBe(3.19);
   });
 
   it("evaluates all five electrode configurations (VCB, VCBB, HCB, VOA, HOA) across LV, 0.6–2.7 kV, and 2.7–15 kV", () => {
@@ -163,7 +163,7 @@ describe("electrical.arc_flash_ieee1584 (IEEE Std 1584-2018 / NFPA 70E-2024)", (
     expect(oversized.issues.some((i) => i.message.includes("1244.6 mm"))).toBe(true);
   });
 
-  it("emits explicit warnings for missing reduced_arc_duration_ms, > 2000 ms duration, <= 240 V / <= 125 kVA screening, and custom limit failure", () => {
+  it("emits explicit warnings for missing reduced_arc_duration_ms, > 2000 ms duration, low-voltage hazard review, and custom limit failure", () => {
     const out = runArcFlashIeee1584(
       arcFlashIeee1584InputSchema.parse({
         v_oc_kv: 0.208,
@@ -179,23 +179,47 @@ describe("electrical.arc_flash_ieee1584 (IEEE Std 1584-2018 / NFPA 70E-2024)", (
     expect(out.issues.some((i) => i.severity === "warning" && i.message.includes("reduced_arc_duration_ms"))).toBe(true);
     expect(out.issues.some((i) => i.severity === "warning" && i.message.includes("2000 ms"))).toBe(true);
     expect(out.issues.some((i) => i.severity === "info" && i.message.includes("75 kVA"))).toBe(true);
-    expect(out.detail.passes).toBe(false);
+    expect(out.issues.some((i) => i.message.includes("10 kA") && i.message.includes("does not exclude"))).toBe(true);
+    expect(out.detail.projectLimitStatus).toBe("exceeded");
+    expect(out.detail.minimumArcRatingCalCm2).toBeNull();
     expect(out.issues.some((i) => i.severity === "warning" && i.message.includes("4 cal/cm²"))).toBe(true);
   });
 
-  it("classifies every NFPA 70E-2024 PPE category boundary accurately", () => {
-    expect(classifyPpeCategory(1.19).category).toBe("no_ppe_required");
-    expect(classifyPpeCategory(1.2).category).toBe("no_ppe_required");
-    expect(classifyPpeCategory(1.21).category).toBe("cat_1");
-    expect(classifyPpeCategory(4.0).category).toBe("cat_1");
-    expect(classifyPpeCategory(4.01).category).toBe("cat_2");
-    expect(classifyPpeCategory(8.0).category).toBe("cat_2");
-    expect(classifyPpeCategory(8.01).category).toBe("cat_3");
-    expect(classifyPpeCategory(25.0).category).toBe("cat_3");
-    expect(classifyPpeCategory(25.01).category).toBe("cat_4");
-    expect(classifyPpeCategory(40.0).category).toBe("cat_4");
-    expect(classifyPpeCategory(40.01).category).toBe("dangerous");
+  it("uses the incident energy method without selecting a table category or declaring a task safe", () => {
+    expect(incidentEnergyRating(1.19, false)).toEqual({ ratingDecision: "assess_task", minimumArcRatingCalCm2: null });
+    for (const [energy, rating] of [[1.2, 1.2], [1.204, 1.21], [2.18, 2.18], [2.18001, 2.19], [4, 4], [4.001, 4.01], [8.01, 8.01], [12, 12], [25.01, 25.01], [40, 40], [40.001, 40.01]] as const) {
+      expect(incidentEnergyRating(energy, false)).toEqual({ ratingDecision: "match_incident_energy", minimumArcRatingCalCm2: rating });
+    }
+    expect(incidentEnergyRating(12, true)).toEqual({ ratingDecision: "verify_reduced_duration", minimumArcRatingCalCm2: null });
+    for (const value of [-1, NaN, Infinity]) expect(() => incidentEnergyRating(value, false)).toThrow();
   });
+
+  it("keeps the larger boundary even if the other current produces higher incident energy at the worker", () => {
+    const out = runArcFlashIeee1584({
+      v_oc_kv: 1, i_bf_ka: 20, electrode_config: "VCB", gap_mm: 104, working_distance_mm: 305,
+      enclosure_height_mm: 914.4, enclosure_width_mm: 914.4, enclosure_depth_mm: 914.4,
+      arc_duration_ms: 500, reduced_arc_duration_ms: 675.09,
+    });
+    expect(out.detail.governingCase).toBe("reduced");
+    expect(out.detail.boundaryCase).toBe("nominal");
+    expect(out.detail.boundary.afbMm).toBeCloseTo(3080.707, 2);
+    expect(out.values.find(row => row.key === "afb_mm")?.value).toBe(3081);
+    expect(out.values.some(row => ["ppe_category", "passes"].includes(row.key))).toBe(false);
+  });
+
+  it("applies limits to unrounded exposure and withholds a positive comparison for assumed clearing times", () => {
+    const input = {
+      v_oc_kv: 0.48, i_bf_ka: 22, electrode_config: "VCB" as const, equipment_class: "lv_mcc" as const,
+      arc_duration_ms: 50, max_incident_energy_cal_cm2: 40,
+    };
+    expect(runArcFlashIeee1584(input).detail.projectLimitStatus).toBe("verify_reduced_duration");
+    const both = { ...input, reduced_arc_duration_ms: 80 };
+    const energy = runArcFlashIeee1584(both).detail.governing.incidentEnergyCalCm2;
+    expect(runArcFlashIeee1584({ ...both, max_incident_energy_cal_cm2: energy }).detail.projectLimitStatus).toBe("within");
+    expect(runArcFlashIeee1584({ ...both, max_incident_energy_cal_cm2: energy - 0.0001 }).detail.projectLimitStatus).toBe("exceeded");
+    expect(() => runArcFlashIeee1584({ ...both, v_oc_kv: 0.1 })).toThrow();
+  });
+
 
   it("fails closed on out-of-scope IEEE 1584-2018 §4.2 inputs", () => {
     const base = {
@@ -236,6 +260,12 @@ describe("electrical.arc_flash_ieee1584 (IEEE Std 1584-2018 / NFPA 70E-2024)", (
         arc_duration_ms: 50,
       }).success,
     ).toBe(false);
+    // Never accept contradictory geometry or silently ignore an enclosure.
+    expect(arcFlashIeee1584InputSchema.safeParse({ ...base, equipment_class: "open_air" }).success).toBe(false);
+    expect(arcFlashIeee1584InputSchema.safeParse({ ...base, electrode_config: "VOA" }).success).toBe(false);
+    const open = { v_oc_kv: 0.48, i_bf_ka: 22, electrode_config: "HOA", arc_duration_ms: 50 };
+    expect(arcFlashIeee1584InputSchema.safeParse({ ...open, equipment_class: "lv_mcc" }).success).toBe(false);
+    expect(arcFlashIeee1584InputSchema.safeParse({ ...open, equipment_class: "open_air" }).success).toBe(true);
     // Unknown extra field rejected by .strict()
     expect(arcFlashIeee1584InputSchema.safeParse({ ...base, bogus: 1 }).success).toBe(false);
   });
@@ -283,8 +313,10 @@ describe("electrical.arc_flash_ieee1584 (IEEE Std 1584-2018 / NFPA 70E-2024)", (
     expect(ev.values.afb_mm ?? spec.inputs.find((i) => i.key === "governing_afb_mm")?.bind).toBeDefined();
 
     const rendered = renderCalcSheet(spec, ev);
-    expect(rendered.text).toContain("Category 1");
-    expect(rendered.text).toContain("PASS");
+    expect(rendered.text).toContain(">= 2.82 cal/cm2");
+    expect(rendered.text).toContain("No comparison");
+    expect(rendered.text).toContain("130.5(G)");
+    expect(rendered.text).not.toMatch(/PPE Category|no PPE|\bPASS\b/i);
     expect(rendered.text).not.toContain("MCC-1 | East");
   });
 });

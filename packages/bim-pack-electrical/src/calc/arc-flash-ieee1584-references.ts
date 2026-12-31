@@ -7,7 +7,7 @@ import { ARC_FLASH_IEEE1584_CALC_ID } from "./arc-flash-ieee1584";
  * covering low-voltage MCC (VCB), IEEE Std 1584-2018 Annex D.2 (480 V VCB),
  * high-fault LV switchgear with insulating barrier (VCBB), 4.16 kV MV
  * switchgear (HCB), IEEE Std 1584-2018 Annex D.1 (4.16 kV VCB), and a
- * slow-clearing > 40 cal/cm² dangerous edge case.
+ * slow-clearing fault above a 40 cal/cm² project limit.
  */
 export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
   {
@@ -37,9 +37,9 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
       governing_case: { value: "reduced" },
       incident_energy_cal_cm2: { value: 2.82, unit: null, tol: 0.02 },
       afb_mm: { value: 776, unit: "mm", tol: 2 },
-      ppe_category: { value: "cat_1" },
+      rating_decision: { value: "match_incident_energy" },
       exceeds_40_cal: { value: false },
-      passes: { value: true },
+      project_limit_status: { value: "not_set" },
     },
     source: {
       kind: "hand",
@@ -47,7 +47,7 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
         "Table 1 (VCB, 600 V) Eq. (1) at I_bf = 22 kA, G = 25 mm: I_arc_600 = 18.193 kA",
         "Eq. (25) at V_oc = 0.48 kV: I_arc = 16.764 kA; Table 2 Eq. (2) VarCf = 0.24651 => I_arc_min = 16.764 x (1 - 0.5 x 0.24651) = 14.697 kA",
         "Table 6 & Table 7 (Typical VCB, 508x508x508 mm = 20x20x20 in): Height1 = Width1 = EES = 20.000 in => CF = -0.000302(400) + 0.03441(20) + 0.4325 = 0.9999",
-        "Table 3 Eq. (3)/(26) at D = 455 mm: nominal (50 ms) = 2.00 cal/cm² (AFB = 626 mm); reduced (80 ms) = 2.82 cal/cm² (11.79 J/cm², AFB = 776 mm) => reduced governs, NFPA 70E PPE Category 1",
+        "Table 3 Eq. (3)/(26) at D = 455 mm: nominal (50 ms) = 2.00 cal/cm² (AFB = 626 mm); reduced (80 ms) = 2.82 cal/cm² (11.79 J/cm², AFB = 776 mm) => reduced governs",
       ],
     },
   },
@@ -77,8 +77,8 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
       incident_energy_j_cm2: { value: 53.16, unit: null, tol: 0.1 },
       governing_case: { value: "reduced" },
       afb_mm: { value: 2669, unit: "mm", tol: 3 },
-      ppe_category: { value: "cat_3" },
-      passes: { value: true },
+      rating_decision: { value: "match_incident_energy" },
+      project_limit_status: { value: "not_set" },
     },
     source: {
       kind: "published",
@@ -114,8 +114,8 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
       governing_case: { value: "reduced" },
       incident_energy_cal_cm2: { value: 8.65, unit: null, tol: 0.03 },
       afb_mm: { value: 1818, unit: "mm", tol: 3 },
-      ppe_category: { value: "cat_3" },
-      passes: { value: true },
+      rating_decision: { value: "match_incident_energy" },
+      project_limit_status: { value: "not_set" },
     },
     source: {
       kind: "hand",
@@ -123,7 +123,7 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
         "Table 1 (VCBB, 600 V) Eq. (1) at I_bf = 65 kA, G = 32 mm: I_arc_600 = 45.320 kA",
         "Eq. (25) at V_oc = 0.48 kV: I_arc = 39.917 kA; Table 2 Eq. (2) VarCf = 0.23675 => I_arc_min = 35.191 kA",
         "Table 6 & Table 7 (Typical VCBB, 20x20x20 in box): EES = 20.000 in => CF = -0.0002976(400) + 0.032(20) + 0.479 = 0.99996 (~1.0000)",
-        "Table 3 (VCBB) Eq. (3)/(26) at D = 610 mm: nominal (100 ms) = 8.38 cal/cm² (AFB = 1786 mm); reduced (120 ms) = 8.65 cal/cm² (36.20 J/cm², AFB = 1818 mm) => reduced governs, PPE Category 3",
+        "Table 3 (VCBB) Eq. (3)/(26) at D = 610 mm: nominal (100 ms) = 8.38 cal/cm² (AFB = 1786 mm); reduced (120 ms) = 8.65 cal/cm² (36.20 J/cm², AFB = 1818 mm) => reduced governs",
       ],
     },
   },
@@ -153,8 +153,8 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
       reduced_incident_energy_cal_cm2: { value: 10.69, unit: null, tol: 0.03 },
       governing_case: { value: "reduced" },
       afb_mm: { value: 3262, unit: "mm", tol: 4 },
-      ppe_category: { value: "cat_3" },
-      passes: { value: true },
+      rating_decision: { value: "match_incident_energy" },
+      project_limit_status: { value: "not_set" },
     },
     source: {
       kind: "hand",
@@ -162,7 +162,7 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
         "Table 1 (HCB) Eq. (1) at I_bf = 20 kA, G = 104 mm: I_arc_2700 = 17.461 kA, I_arc_14300 = 18.287 kA => Eq. (17) linear interpolation at 4.16 kV: I_arc = 17.565 kA",
         "Table 2 (HCB) Eq. (2) at 4.16 kV: VarCf = 0.05283 => I_arc_min = 17.565 x (1 - 0.5 x 0.05283) = 17.101 kA",
         "Table 6 (HCB, A = 10, B = 22) for 914.4x914.4 mm: Height1 = Width1 = (660.4 + 254 x 14.16/22) / 25.4 = 32.436 in => EES = 32.436 in => Table 7 CF = 1.1152",
-        "Tables 4 & 5 Eq. (4)–(5)/(20) at D = 910 mm: nominal (200 ms) = 9.10 cal/cm² (AFB = 2969 mm); reduced (240 ms) = 10.69 cal/cm² (44.72 J/cm², AFB = 3262 mm) => reduced governs, PPE Category 3",
+        "Tables 4 & 5 Eq. (4)–(5)/(20) at D = 910 mm: nominal (200 ms) = 9.10 cal/cm² (AFB = 2969 mm); reduced (240 ms) = 10.69 cal/cm² (44.72 J/cm², AFB = 3262 mm) => reduced governs",
       ],
     },
   },
@@ -193,8 +193,8 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
       incident_energy_j_cm2: { value: 13.34, unit: null, tol: 0.05 },
       afb_mm: { value: 1704, unit: "mm", tol: 3 },
       governing_case: { value: "reduced" },
-      ppe_category: { value: "cat_1" },
-      passes: { value: true },
+      rating_decision: { value: "match_incident_energy" },
+      project_limit_status: { value: "not_set" },
     },
     source: {
       kind: "published",
@@ -207,7 +207,7 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
     calc: ARC_FLASH_IEEE1584_CALC_ID,
     version: "1.0.0",
     edge: true,
-    label: "480 V slow-clearing fault exceeding 40 cal/cm² NFPA 70E PPE limit (dangerous FAIL)",
+    label: "480 V slow-clearing fault exceeding a 40 cal/cm² project limit",
     inputs: {
       equipment_label: "MDP-SLOW",
       v_oc_kv: 0.48,
@@ -220,6 +220,7 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
       enclosure_depth_mm: 508,
       arc_duration_ms: 1200,
       reduced_arc_duration_ms: 1500,
+      max_incident_energy_cal_cm2: 40,
     },
     expect: {
       i_arc_ka: { value: 24.242, unit: "kA", tol: 0.01 },
@@ -229,9 +230,9 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
       incident_energy_cal_cm2: { value: 85.35, unit: null, tol: 0.1 },
       afb_mm: { value: 6561, unit: "mm", tol: 5 },
       governing_case: { value: "reduced" },
-      ppe_category: { value: "dangerous" },
+      rating_decision: { value: "match_incident_energy" },
       exceeds_40_cal: { value: true },
-      passes: { value: false },
+      project_limit_status: { value: "exceeded" },
     },
     source: {
       kind: "hand",
@@ -239,7 +240,7 @@ export const ARC_FLASH_IEEE1584_REFERENCES: readonly CalcReferenceCase[] = [
         "Table 1 (VCB, 600 V) Eq. (1) at I_bf = 35 kA, G = 32 mm: I_arc_600 = 26.890 kA; Eq. (25) at 0.48 kV => I_arc = 24.242 kA",
         "Table 2 VarCf = 0.24651 => I_arc_min = 21.254 kA; standard 508x508x508 mm typical box => CF = 0.9999",
         "Table 3 Eq. (3)/(26) at D = 455 mm: nominal (1200 ms) = 77.44 cal/cm² (AFB = 6173 mm); reduced (1500 ms) = 85.35 cal/cm² (357.09 J/cm², AFB = 6561 mm)",
-        "Governing 85.35 cal/cm² > 40 cal/cm² NFPA 70E-2024 maximum arc-rated PPE ceiling => dangerous, exceeds_40_cal = true, passes = false",
+        "Governing 85.35 cal/cm² exceeds the specified 40 cal/cm² project limit",
       ],
     },
   },

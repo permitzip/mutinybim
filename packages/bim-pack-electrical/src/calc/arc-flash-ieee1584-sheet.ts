@@ -7,7 +7,6 @@ import {
   arcFlashIeee1584InputSchema,
   runArcFlashIeee1584,
   type ArcFlashIeee1584Input,
-  type PpeCategory,
 } from "./arc-flash-ieee1584";
 
 /**
@@ -71,15 +70,6 @@ const typed = (
   basis: printable(basis),
   maximumFractionDigits,
 });
-
-const PPE_TABLE_LABEL: Readonly<Record<PpeCategory, string>> = {
-  no_ppe_required: "No arc-rated PPE (<= 1.2 cal/cm2)",
-  cat_1: "Category 1 (min 4 cal/cm2)",
-  cat_2: "Category 2 (min 8 cal/cm2)",
-  cat_3: "Category 3 (min 25 cal/cm2)",
-  cat_4: "Category 4 (min 40 cal/cm2)",
-  dangerous: "DANGEROUS (> 40 cal/cm2 - prohibited)",
-};
 
 /** Build flat scalar `CalcBlockSpec` options for `electrical.arc_flash_ieee1584`. */
 export function arcFlashIeee1584SheetOptions(
@@ -178,8 +168,8 @@ export function arcFlashIeee1584SheetSpec(
     ),
     typed("i_arc_ka", "Nominal arcing current I_arc", "kA", round(d.nominal.arcingCurrentKa, 3), "IEEE 1584-2018 Table 1", 3),
     typed("i_arc_min_ka", "Reduced arcing current I_arc_min", "kA", round(d.reduced.arcingCurrentKa, 3), `VarCf = ${fmt(d.varCf, 5)} (Table 2, Eq. 2)`, 3),
-    typed("governing_energy_j_cm2", "Governing incident energy (J/cm2)", "J/cm2", round(d.governing.incidentEnergyJCm2, 2), `${d.governingCase === "reduced" ? "Reduced I_arc_min" : "Nominal I_arc"} governs`, 2),
-    typed("governing_afb_mm", "Governing arc-flash boundary", "mm", Math.round(d.governing.afbMm), "1.2 cal/cm2 (5.0 J/cm2) threshold", 0),
+    typed("governing_energy_j_cm2", "Governing incident energy (J/cm2)", "J/cm2", d.governing.incidentEnergyJCm2, `${d.governingCase === "reduced" ? "Reduced I_arc_min" : "Nominal I_arc"} governs`, 2),
+    typed("governing_afb_mm", "Governing arc-flash boundary", "mm", Math.ceil(d.boundary.afbMm), `Largest at 1.2 cal/cm2 (${d.boundaryCase})`, 0),
   ];
 
   const steps: CalcSheetStep[] = [
@@ -197,7 +187,7 @@ export function arcFlashIeee1584SheetSpec(
   const sections: NonNullable<CalcSheetSpec["sections"]>[number][] = [
     {
       title: "Nominal vs Reduced Arcing Current Comparison (IEEE 1584-2018 Sec. 4.5-4.7)",
-      headers: ["Case", "I_arc (kA)", "Duration (ms)", "E (J/cm2)", "E (cal/cm2)", "AFB (mm)", "AFB (ft)", "Status"],
+      headers: ["Case", "I_arc (kA)", "Duration (ms)", "E (J/cm2)", "E (cal/cm2)", "AFB (mm)", "AFB (ft)", "Energy case"],
       rows: [
         [
           "100% Nominal I_arc",
@@ -205,8 +195,8 @@ export function arcFlashIeee1584SheetSpec(
           fmt(d.nominal.arcDurationMs, 1),
           fmt(d.nominal.incidentEnergyJCm2, 2),
           fmt(d.nominal.incidentEnergyCalCm2, 2),
-          String(Math.round(d.nominal.afbMm)),
-          fmt(d.nominal.afbFt, 2),
+          String(Math.ceil(d.nominal.afbMm)),
+          fmt(Math.ceil(d.nominal.afbFt * 100) / 100, 2),
           d.governingCase === "nominal" ? "GOVERNING" : "Non-governing",
         ],
         [
@@ -215,19 +205,24 @@ export function arcFlashIeee1584SheetSpec(
           fmt(d.reduced.arcDurationMs, 1),
           fmt(d.reduced.incidentEnergyJCm2, 2),
           fmt(d.reduced.incidentEnergyCalCm2, 2),
-          String(Math.round(d.reduced.afbMm)),
-          fmt(d.reduced.afbFt, 2),
+          String(Math.ceil(d.reduced.afbMm)),
+          fmt(Math.ceil(d.reduced.afbFt * 100) / 100, 2),
           d.governingCase === "reduced" ? "GOVERNING" : "Non-governing",
         ],
       ],
     },
     {
-      title: "Equipment Geometry & NFPA 70E-2024 Hazard Classification",
+      title: "Equipment Geometry & Incident Energy at Working Distance",
       headers: ["Parameter", "Value", "Basis / Status"],
       rows: [
         ["Equipment / Config", `${mark ? printable(mark) : "Bus"} / ${d.electrodeConfig}`, d.equipmentClass ? `Table 8 class: ${d.equipmentClass}` : "Explicit geometry"],
         ["Enclosure (H x W x D)", enclosureSummary, d.enclosure.type === "open_air" ? "CF = 1.0000" : `H1 = ${fmt(d.enclosure.height1In ?? 0, 2)} in, W1 = ${fmt(d.enclosure.width1In ?? 0, 2)} in, EES = ${fmt(d.enclosure.eesIn ?? 0, 2)} in, CF = ${fmt(d.enclosure.cf, 4)}`],
-        ["PPE Category (NFPA 70E)", PPE_TABLE_LABEL[d.ppeCategory], d.exceeds40Cal ? "FAIL - Exceeds 40 cal/cm2 limit" : d.passes ? `PASS (<= ${fmt(d.limitCalCm2, 1)} cal/cm2)` : `FAIL (> ${fmt(d.limitCalCm2, 1)} cal/cm2 limit)`],
+        ["Minimum arc rating", d.minimumArcRatingCalCm2 === null ? "Review required" : `>= ${d.minimumArcRatingCalCm2} cal/cm2`,
+          d.ratingDecision === "verify_reduced_duration" ? "Verify reduced clearing time" :
+            d.ratingDecision === "assess_task" ? "Below 1.2 cal/cm2. Assess task hazards." : `At ${d.workingDistanceMm} mm working distance`],
+        ["Project limit", d.limitCalCm2 === null ? "Not specified" : `${d.limitCalCm2} cal/cm2`,
+          d.projectLimitStatus === "not_set" ? "No comparison" : d.projectLimitStatus === "verify_reduced_duration" ? "Verify clearing time" :
+            d.projectLimitStatus === "within" ? "Within limit" : "Exceeds limit"],
       ],
     },
   ];
@@ -246,7 +241,7 @@ export function arcFlashIeee1584SheetSpec(
     checks: [],
     citations: [
       { section: "IEEE Std 1584-2018 Sec. 4.2-4.8", edition: "2018", note: "Empirical arcing current, VarCf reduced current, enclosure CF, incident energy, and AFB equations" },
-      { section: "NFPA 70E-2024 Table 130.7(C)(15)(c)", edition: "2024", note: printable(`Governing: ${fmt(d.governing.incidentEnergyCalCm2, 2)} cal/cm2, AFB = ${lengthText(d.governing.afbMm, unitSystem)} (${fmt(d.governing.afbFt, 2)} ft) -> ${PPE_TABLE_LABEL[d.ppeCategory]}`) },
+      { section: "NFPA 70E-2024 130.5(E)-(G), Table 130.5(G)", edition: "2024", note: "Assess task, arc and shock hazards. A thermal rating alone does not authorize energized work." },
       ...warningNotes,
     ],
     sections,
