@@ -7,7 +7,7 @@ import { BEARING_TOLERANCE_MM, beamSectionBox, floorFramingOf, type FloorFraming
 import { FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, FLOOR_KEYS, floorSetsByFloor, floorSettingValues, sawnStock, type FloorGirderSetting } from "../wood-floor/floor-framing-settings";
 import { framingSetsByWall, otherWallMaterial } from "../wall-material";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
-import { FRAMING_KEYS, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS } from "../wood-framing/wall-framing-settings";
+import { FRAMING_KEYS, readFramingSettings, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf, type RoofFramingRead } from "../wood-roof/roof-framing-from-model";
 import { isConvex } from "../wood-roof/roof-framing-members";
 import { ROOF_FRAMING_CATEGORY, ROOF_FRAMING_CLASS, roofSetsByRoof, roofSettingValues, type RoofRidgePosts } from "../wood-roof/roof-framing-settings";
@@ -22,8 +22,10 @@ import { ROOF_FRAMING_CATEGORY, ROOF_FRAMING_CLASS, roofSetsByRoof, roofSettingV
  * - A floor's joists run along whichever of its edge directions needs the fewest supports inside the floor. An interior
  *   wall or beam is used only where the stated span needs it, and a girder only where walls and beams are not enough.
  * - Roofs whose planes cross are framed together, with valley rafters or built over one another.
- * - A wall is bearing when proposed or existing framing stands on it. A wall nothing is found to stand on is left
- *   unclassified unless the engineer says how to take such walls: not finding a load is no proof that there is none.
+ * - A wall is bearing when proposed or existing framing stands on it, or a beam that carries some ends on it. A wall
+ *   nothing is found to stand on is left unclassified unless the engineer says how to take such walls: not finding a
+ *   load is no proof that there is none. Under a floor or roof that isn't framed yet, what it carries can't be known, so
+ *   it is never ready to apply as non-bearing.
  *
  * What is framed already is reported and never touched, so the same proposal can be run and applied again. Nothing is
  * sized: a span limit is the engineer's own number, and every reason is given so it can be argued with.
@@ -102,6 +104,8 @@ export interface HouseFramingItem {
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
   /** What the framing would bear on. */
   readonly supports: readonly string[];
+  /** On a wall: what may yet stand on it, because it is above and not framed. */
+  readonly possibleLoads?: readonly string[];
   readonly members: number;
   /** The settings to store, for `houseFramingCommands`. Null when there is nothing to store. */
   readonly values: Readonly<Record<string, string | number>> | null;
@@ -456,7 +460,14 @@ export function proposeHouseFraming(elements: Elements, spec: HouseFramingSpec, 
   const items: HouseFramingItem[] = [];
   /** What stands on each wall, from framing kept and proposed, in words. */
   const onWall = new Map<string, string[]>();
-  const carry = (id: string, what: string): void => { if (elements[id]?.kind === "wall") (onWall.get(id) ?? onWall.set(id, []).get(id) as string[]).push(what); };
+  const carry = (id: string, what: string, through: readonly string[] = []): void => {
+    const el = elements[id];
+    if (el?.kind === "wall") (onWall.get(id) ?? onWall.set(id, []).get(id) as string[]).push(what);
+    // A beam hands it on where it ends.
+    if (el?.kind === "beam" && !through.includes(id)) for (const next of beamEnds(elements, el)) carry(next, `${nameOf(el, id)}, a beam under ${what}`, [...through, id]);
+  };
+  /** Floors and roofs with no complete framing, found or proposed: what they stand on isn't known. */
+  const unframed: { readonly what: string; readonly over: (w: Wall) => boolean }[] = [];
   const keep = (kind: "floor" | "roof" | "wall", ids: readonly string[], set: BimElement, read: { readonly findings: Read["findings"]; readonly complete: boolean; readonly members: readonly object[] } | null, supports: readonly string[]): HouseFramingItem => ({
     key: `${kind}:${ids[0]}`, kind, elementIds: ids, action: "keep", framingId: set.id,
     because: [`Framed already by ${set.id}${read?.complete === false ? ", which is not complete" : ""}: left as it is.`], findings: read ? findingsOf(read) : [], supports, members: read?.members.length ?? 0, values: null,
@@ -483,12 +494,14 @@ export function proposeHouseFraming(elements: Elements, spec: HouseFramingSpec, 
       const read = floorFramingOf(elements, set, units);
       const supports = bearersOf(elements, read?.members ?? []);
       for (const id of supports) carry(id, `the joists of ${nameOf(slab, slab.id)}`);
+      if (!read?.complete) unframed.push(overFloor(elements, slab));
       if (spec.floors && wanted(slab)) items.push(keep("floor", [slab.id], set, read, supports));
     } else if (spec.floors && wanted(slab)) {
       const item = floorItem(elements, slab, spec.floors, units);
       if (item.action === "frame") for (const id of item.supports) carry(id, `the joists of ${nameOf(slab, slab.id)}`);
+      else unframed.push(overFloor(elements, slab));
       items.push(item);
-    }
+    } else unframed.push(overFloor(elements, slab));
   }
 
   const roofSets = roofSetsByRoof(elements);
@@ -505,11 +518,16 @@ export function proposeHouseFraming(elements: Elements, spec: HouseFramingSpec, 
       const ids = [read?.roofId ?? roof.id, ...(read?.settings.settings.joined ?? [])];
       const supports = bearersOf(elements, read?.members ?? []);
       for (const id of supports) carry(id, `the rafters of ${nameOf(elements[ids[0] as string], ids[0] as string)}`);
+      if (!read?.complete) for (const id of ids) { const el = elements[id]; const shape = el && roofShape(elements, el); if (shape) unframed.push(overRoof(elements, shape)); }
       if (spec.roofs && ids.some((id) => { const el = elements[id]; return el && wanted(el); })) items.push(keep("roof", ids, set, read, supports));
     } else if (spec.roofs && wanted(roof)) {
       const shape = roofShape(elements, roof);
       if (shape) open.push(shape);
-      else items.push({ key: `roof:${roof.id}`, kind: "roof", elementIds: [roof.id], action: "manual", framingId: null, because: ["The roof's outline can't be read."], findings: [], supports: [], members: 0, values: null });
+      else unframed.push({ what: nameOf(roof, roof.id), over: () => true });
+      if (!shape) items.push({ key: `roof:${roof.id}`, kind: "roof", elementIds: [roof.id], action: "manual", framingId: null, because: ["The roof's outline can't be read."], findings: [], supports: [], members: 0, values: null });
+    } else {
+      const shape = roofShape(elements, roof);
+      if (shape) unframed.push(overRoof(elements, shape));
     }
   }
   const left = new Set(open);
@@ -519,43 +537,96 @@ export function proposeHouseFraming(elements: Elements, spec: HouseFramingSpec, 
     for (let i = 0; i < group.length; i++) for (const o of [...left]) if (roofsCross(group[i] as RoofShape, o)) { left.delete(o); group.push(o); }
     const item = roofItem(elements, group, spec.roofs as HouseRoofStock, units);
     if (item.action === "frame") for (const id of item.supports) carry(id, `the rafters of ${nameOf(elements[item.elementIds[0] as string], item.elementIds[0] as string)}`);
+    else unframed.push(...group.map((r) => overRoof(elements, r)));
     items.push(item);
   }
 
-  if (spec.walls) items.push(...wallItems(elements, spec.walls, onWall, wanted, units, keep));
+  if (spec.walls) items.push(...wallItems(elements, spec.walls, onWall, unframed, wanted, units, keep));
   return items;
 }
 
+type Wall = Extract<BimElement, { kind: "wall" }>;
+const wallTopMm = (elements: Elements, w: Wall): number => levelMm(elements, w) + Math.max(...(wallBodyProfile(w)?.map((p) => p.topMm) ?? [w.height]));
+/** Points along a wall's line, its ends drawn in a little. */
+const alongWall = (w: Wall): Vec2[] => [0.02, 0.25, 0.5, 0.75, 0.98].map((k) => ({ x: w.start.x + k * (w.end.x - w.start.x), y: w.start.y + k * (w.end.y - w.start.y) }));
+const nearRing = (p: Vec2, ring: readonly Vec2[], reach: number): boolean => insideRing(p, ring) || ring.some((a, i) => distToSegment(p, a, ring[(i + 1) % ring.length] as Vec2) < reach);
+
+/** Walls that reach up to a floor no framing is known for, whatever it will be framed with. */
+function overFloor(elements: Elements, slab: Extract<BimElement, { kind: "slab" }>): { readonly what: string; readonly over: (w: Wall) => boolean } {
+  const top = levelMm(elements, slab) + slabTop(slab).topMm;
+  return { what: nameOf(slab, slab.id), over: (w) => {
+    const gap = top - wallTopMm(elements, w);
+    return gap >= -BEARING_TOLERANCE_MM && gap <= FLOOR_ZONE_MM && alongWall(w).some((p) => nearRing(p, slab.outline, EDGE_REACH_MM));
+  } };
+}
+/** The same for a roof, by its underside over the wall. */
+function overRoof(elements: Elements, roof: RoofShape): { readonly what: string; readonly over: (w: Wall) => boolean } {
+  return { what: nameOf(roof.el, roof.el.id), over: (w) => levelMm(elements, w) < roof.topMm && alongWall(w).some((p) => { const z = roof.at(p); return z !== null && z - wallTopMm(elements, w) <= FLOOR_ZONE_MM; }) };
+}
+
+/** What a beam's two ends stand on: nothing where a post does, else the walls or beams it runs into. */
+function beamEnds(elements: Elements, beam: Extract<BimElement, { kind: "beam" }>): string[] {
+  const depth = beamSectionBox(beam)?.depth ?? 0;
+  const z = beamTopZ(beam, levelMm(elements, beam), depth);
+  const out = new Set<string>();
+  for (const [p, top] of [[beam.start, z.start], [beam.end, z.end]] as const) {
+    const reaches = (from: number, to: number): boolean => from < top && to >= top - depth - BEARING_TOLERANCE_MM;
+    const posts = elementsOfKind(elements, "column").some((c) => c.kind === "column" && Math.hypot(c.position.x - p.x, c.position.y - p.y) < 150 && reaches(levelMm(elements, c), c.height === undefined ? top : levelMm(elements, c) + c.height));
+    if (posts) continue;
+    const walls = elementsOfKind(elements, "wall").filter((w): w is Wall => w.kind === "wall" && distToSegment(p, w.start, w.end) <= w.thickness / 2 + 25 && reaches(levelMm(elements, w), wallTopMm(elements, w)));
+    for (const w of walls) out.add(w.id);
+    if (walls.length) continue;
+    for (const b of elementsOfKind(elements, "beam")) {
+      if (b.kind !== "beam" || b.id === beam.id) continue;
+      const box = beamSectionBox(b);
+      const other = beamTopZ(b, levelMm(elements, b), box?.depth ?? 0);
+      const l2 = (b.end.x - b.start.x) ** 2 + (b.end.y - b.start.y) ** 2 || 1;
+      const t = Math.min(1, Math.max(0, ((p.x - b.start.x) * (b.end.x - b.start.x) + (p.y - b.start.y) * (b.end.y - b.start.y)) / l2));
+      const at = other.start + t * (other.end - other.start);
+      if (distToSegment(p, b.start, b.end) <= (box?.width ?? 0) / 2 + 25 && at >= top - depth - BEARING_TOLERANCE_MM && at - (box?.depth ?? 0) < top) out.add(b.id);
+    }
+  }
+  return [...out].sort();
+}
+
 function wallItems(
-  elements: Elements, stock: HouseWallStock, onWall: Map<string, string[]>, wanted: (el: BimElement) => boolean, units: UnitSystem | undefined,
+  elements: Elements, stock: HouseWallStock, onWall: Map<string, string[]>, unframed: readonly { readonly what: string; readonly over: (w: Wall) => boolean }[], wanted: (el: BimElement) => boolean, units: UnitSystem | undefined,
   keep: (kind: "wall", ids: readonly string[], set: BimElement, read: ReturnType<typeof wallFramingOf>, supports: readonly string[]) => HouseFramingItem,
 ): HouseFramingItem[] {
   const walls = elementsOfKind(elements, "wall").filter((w): w is Extract<BimElement, { kind: "wall" }> => w.kind === "wall").sort((a, b) => levelMm(elements, b) - levelMm(elements, a) || (a.id < b.id ? -1 : 1));
-  // A wall under a bearing wall bears too: from the top storey down.
+  const sets = framingSetsByWall(elements);
+  const saidBearing = (w: Wall): boolean => { const set = sets.get(w.id)?.[0]; return stock.bearing?.includes(w.id) === true || (set !== undefined && readFramingSettings(set).settings.bearing === "bearing"); };
+  const maybe = new Map<string, string[]>();
+  for (const w of walls) { const what = unframed.filter((u) => u.over(w)).map((u) => `${u.what}, whose framing isn't settled yet`); if (what.length) maybe.set(w.id, what); }
+  // A wall under a bearing wall bears too, and one under a wall that may bear may: from the top storey down.
   for (const w of walls) {
-    if (!onWall.has(w.id)) continue;
+    const bears = onWall.has(w.id) || saidBearing(w);
+    if (!bears && !maybe.has(w.id)) continue;
     const base = levelMm(elements, w);
     const l = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) || 1;
     const d = { x: (w.end.x - w.start.x) / l, y: (w.end.y - w.start.y) / l };
     for (const u of walls) {
-      const topMm = levelMm(elements, u) + Math.max(...(wallBodyProfile(u)?.map((p) => p.topMm) ?? [u.height]));
+      const topMm = wallTopMm(elements, u);
       if (u === w || topMm > base + BEARING_TOLERANCE_MM || base - topMm > FLOOR_ZONE_MM) continue;
       const at = (p: Vec2) => ({ s: (p.x - w.start.x) * d.x + (p.y - w.start.y) * d.y, o: Math.abs((p.x - w.start.x) * -d.y + (p.y - w.start.y) * d.x) });
       const [p, q] = [at(u.start), at(u.end)];
       if (Math.max(p.o, q.o) > (w.thickness + u.thickness) / 2 || Math.min(l, Math.max(p.s, q.s)) - Math.max(0, Math.min(p.s, q.s)) < 300) continue;
-      (onWall.get(u.id) ?? onWall.set(u.id, []).get(u.id) as string[]).push(`bearing wall ${nameOf(w, w.id)} above`);
+      const list = bears ? onWall : maybe;
+      (list.get(u.id) ?? list.set(u.id, []).get(u.id) as string[]).push(bears ? `bearing wall ${nameOf(w, w.id)} above` : `wall ${nameOf(w, w.id)} above, which may be bearing`);
     }
   }
-  const sets = framingSetsByWall(elements);
   const out: HouseFramingItem[] = [];
   for (const w of walls) {
     if (!wanted(w)) continue;
     const set = sets.get(w.id)?.[0];
     const load = onWall.get(w.id);
+    const may = load ? [] : [...new Set(maybe.get(w.id) ?? [])];
+    const possible = may.length ? { possibleLoads: may } : {};
     if (set) {
       const read = wallFramingOf(elements, set, units);
       const item = keep("wall", [w.id], set, read, []);
-      out.push(load && read?.settings.settings.bearing !== "bearing" ? { ...item, because: [...item.because, `It carries ${[...new Set(load)].join(", ")}, but its framing does not say it is bearing.`] } : item);
+      out.push(load && read?.settings.settings.bearing !== "bearing" ? { ...item, because: [...item.because, `It carries ${[...new Set(load)].join(", ")}, but its framing does not say it is bearing.`] }
+        : may.length && read?.settings.settings.bearing !== "bearing" ? { ...item, ...possible, because: [...item.because, `Under ${may.join(", ")}: check that it carries none of it.`] } : item);
       continue;
     }
     const base = { key: `wall:${w.id}`, kind: "wall" as const, elementIds: [w.id], framingId: null, supports: [] };
@@ -575,8 +646,9 @@ function wallItems(
     const el = trialElement(elements, w, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS, values);
     const read = wallFramingOf({ ...elements, [TRIAL]: el }, el, units);
     out.push({
-      ...base, action: read?.complete ? "frame" : "manual", findings: read ? findingsOf(read) : [], members: read?.members.length ?? 0, values,
-      because: [load ? `Bearing: it carries ${[...new Set(load)].join(", ")}.` : said ? "Bearing, as stated. Nothing found stands on it." : `Nothing found stands on it. ${stock.others ? `${stock.others === "bearing" ? "Bearing" : "Non-bearing"}, as stated for such walls.` : "Say whether it is bearing: it is not framed until then."}`],
+      ...base, ...(said ? {} : possible), action: read?.complete && (said || !may.length) ? "frame" : "manual", findings: read ? findingsOf(read) : [], members: read?.members.length ?? 0, values,
+      because: [load ? `Bearing: it carries ${[...new Set(load)].join(", ")}.` : said ? "Bearing, as stated. Nothing found stands on it."
+        : may.length ? `It may carry ${may.join(", ")}. Settle that framing first and propose again, name the wall in bearing, or include it${stock.others ? ` to take it as ${stock.others === "bearing" ? "bearing" : "non-bearing"}` : " and classify it"} yourself.` : `Nothing found stands on it. ${stock.others ? `${stock.others === "bearing" ? "Bearing" : "Non-bearing"}, as stated for such walls.` : "Say whether it is bearing: it is not framed until then."}`],
     });
   }
   return out;
