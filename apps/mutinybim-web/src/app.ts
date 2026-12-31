@@ -4502,7 +4502,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             ...(canonicalActor ? { canonicalActor } : {}),
             canWrite: admitted.canWrite,
             canManage: found.access === "owner",
-            ...(seesPrivateNotes() ? {} : { privateNotesHidden: true }),
+            ...(found.access === "owner" ? {} : { privateNotesHidden: true }),
             reportWriteAccess: true,
             lineage: admitted.lineage,
             ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}),
